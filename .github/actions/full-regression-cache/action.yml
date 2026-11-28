@@ -1,6 +1,9 @@
 name: Trusted full-regression cache
 description: The original four cache roles with explicit legacy archive geometry
 inputs:
+  source-sha:
+    description: Source resolved by the trusted Rust selection job
+    required: true
   operation:
     description: Restore or save a finite cache role
     required: true
