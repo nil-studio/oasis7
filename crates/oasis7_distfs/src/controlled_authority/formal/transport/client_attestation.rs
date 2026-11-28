@@ -330,9 +330,7 @@ fn verify_paid_provider_statement(
         signature,
         key,
         || paid_provider_frame(statement, &mut shared.borrow_mut()),
-        |n| -> Result<(), PaidCheckpointError> {
-            Ok(shared.borrow_mut().charge(1, n as u64)?)
-        },
+        |n| -> Result<(), PaidCheckpointError> { Ok(shared.borrow_mut().charge(1, n as u64)?) },
     )?;
     Ok(shared.borrow_mut().consume_steps(1)?)
 }
@@ -512,10 +510,9 @@ mod paid_policy_tests {
             (&evidence, &bad_checkpoint, &policy),
             (&evidence, &checkpoint, &denied_policy),
         ] {
-            let original = fencing::verify_monotonic_checkpoint_evidence(
-                candidate, &instance, floor, trust,
-            )
-            .map_err(|error| PaidCheckpointError::from(error).0);
+            let original =
+                fencing::verify_monotonic_checkpoint_evidence(candidate, &instance, floor, trust)
+                    .map_err(|error| PaidCheckpointError::from(error).0);
             let paid =
                 verify_paid_monotonic_checkpoint(candidate, &instance, floor, trust, &mut ctx);
             assert_eq!(paid, original);
@@ -526,14 +523,10 @@ mod paid_policy_tests {
 
         let empty = MemoryBudget::new(0, 0).unwrap();
         let mut ctx = FormalBoundedContextV1::new(&empty, &work, &mut stop);
-        assert!(verify_paid_monotonic_checkpoint(
-            &evidence,
-            &instance,
-            &checkpoint,
-            &policy,
-            &mut ctx,
-        )
-        .is_err());
+        assert!(
+            verify_paid_monotonic_checkpoint(&evidence, &instance, &checkpoint, &policy, &mut ctx,)
+                .is_err()
+        );
         assert_eq!(empty.used(), 0);
 
         let mut cancel = || true;
