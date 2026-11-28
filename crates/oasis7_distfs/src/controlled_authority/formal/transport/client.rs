@@ -258,15 +258,12 @@ impl RemoteFormalEndpoint {
         hash_hex(&body.head.record_id)?;
         let pending =
             super::super::endpoint::verify_formal_rpc_checkpoint(body, &self.authority, self.role)?;
-        attestation::with_response_policy(&self.authority, paid_context, |policy| {
-            fencing::verify_monotonic_checkpoint_evidence(
-                &body.provider,
-                self.instance(),
-                &body.checkpoint,
-                policy,
-            )
-            .map_err(super::super::endpoint::fencing_error)
-        })?;
+        attestation::verify_response_checkpoint(
+            body,
+            &self.authority,
+            self.instance(),
+            paid_context,
+        )?;
         if body.checkpoint.head.position < body.head.position
             || body.checkpoint.head.position > body.head.position.saturating_add(1)
             || (!body.checkpoint.head.qualified
