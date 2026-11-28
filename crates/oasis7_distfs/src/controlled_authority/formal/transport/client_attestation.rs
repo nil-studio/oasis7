@@ -65,12 +65,108 @@ pub(super) fn with_response_policy<T>(
     )
 }
 
+// Retain the actual request graph through the original custody verifier.
+fn paid_custody_request(
+    instance: &fencing::EndpointInstanceBindingV1,
+    checkpoint: &fencing::EndpointCheckpointBindingV1,
+    challenge: &str,
+    response_digest: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<ReservedValue<fencing::ProtectedEndpointSigningRequestV1>, FormalError> {
+    let overflow = || invalid("formal RPC custody request size overflow");
+    for field in [
+        &instance.world_id,
+        &instance.chain_id,
+        &instance.endpoint_id,
+        &instance.genesis_digest,
+        &instance.endpoint_public_key,
+        &instance.instance_id,
+        &instance.storage_id,
+        &instance.storage_fingerprint,
+    ] {
+        ctx.charge(1, u64::try_from(field.len()).map_err(|_| overflow())?)?;
+    }
+    instance
+        .validate()
+        .map_err(super::super::super::endpoint::fencing_error)?;
+    let instance_bytes = encode_paid(
+        instance,
+        64 << 20,
+        ctx,
+        "formal encoding exceeds byte bound",
+        "formal RPC custody instance encoding",
+    )?;
+    // A CBOR text string needs at most nine header bytes.
+    let frame_bound = response_digest
+        .len()
+        .checked_add(9 + 8 + RESPONSE_DOMAIN.len())
+        .ok_or_else(overflow)?;
+    let mut total = std::mem::size_of::<fencing::ProtectedEndpointSigningRequestV1>()
+        .checked_add(64)
+        .and_then(|n| n.checked_add(frame_bound))
+        .ok_or_else(overflow)?;
+    for field in [
+        checkpoint.commitment.as_str(),
+        checkpoint.head.decision_hash.as_str(),
+        challenge,
+    ] {
+        ctx.charge(1, u64::try_from(field.len()).map_err(|_| overflow())?)?;
+        total = total.checked_add(field.len()).ok_or_else(overflow)?;
+    }
+    let fee = ctx
+        .memory()
+        .reserve(total, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC custody request admission"))?;
+    ctx.charge(1, instance_bytes.len() as u64)?;
+    ctx.charge(1, 64)?;
+    let instance_digest = fencing::hash_encoded(instance_bytes.as_slice());
+    drop(instance_bytes);
+    let payload = encode_paid(
+        &response_digest,
+        64 << 20,
+        ctx,
+        "formal encoding exceeds byte bound",
+        "formal RPC custody preimage encoding",
+    )?;
+    let frame_len = payload
+        .len()
+        .checked_add(8 + RESPONSE_DOMAIN.len())
+        .ok_or_else(overflow)?;
+    if frame_len > frame_bound {
+        return Err(invalid("formal RPC custody preimage bound"));
+    }
+    ctx.charge(1, frame_len as u64)?;
+    let mut preimage = Vec::with_capacity(frame_len);
+    preimage.extend_from_slice(&(RESPONSE_DOMAIN.len() as u64).to_be_bytes());
+    preimage.extend_from_slice(RESPONSE_DOMAIN.as_bytes());
+    preimage.extend_from_slice(payload.as_slice());
+    drop(payload);
+    let request = fencing::ProtectedEndpointSigningRequestV1 {
+        schema_version: 1,
+        instance_digest,
+        checkpoint: checkpoint.clone(),
+        challenge: challenge.to_owned(),
+        purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
+        preimage,
+    };
+    if request.instance_digest.capacity() != 64
+        || request.checkpoint.commitment.capacity() != checkpoint.commitment.len()
+        || request.checkpoint.head.decision_hash.capacity() != checkpoint.head.decision_hash.len()
+        || request.challenge.capacity() != challenge.len()
+        || request.preimage.capacity() > frame_bound
+    {
+        return Err(invalid("formal RPC custody request capacity"));
+    }
+    ctx.consume_steps(1)?;
+    Ok(fee.retain(request))
+}
+
 pub(super) fn verify_response_custody(
     response: &Response,
     authority: &VerifiedAuthorityV1,
     role: EndpointRole,
     response_digest: &str,
-    paid: Option<&mut FormalBoundedContextV1<'_>>,
+    mut paid: Option<&mut FormalBoundedContextV1<'_>>,
 ) -> Result<(), FormalError> {
     let instance = match role {
         EndpointRole::Primary => &authority.definition().primary.instance,
@@ -80,19 +176,36 @@ pub(super) fn verify_response_custody(
         .protected_signature
         .as_ref()
         .ok_or(FormalError::FencingUnproven)?;
-    let request = fencing::ProtectedEndpointSigningRequestV1 {
-        schema_version: 1,
-        instance_digest: instance
-            .digest()
-            .map_err(super::super::super::endpoint::fencing_error)?,
-        checkpoint: response.body.checkpoint.clone(),
-        challenge: attestation.body.challenge.clone(),
-        purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
-        preimage: bytes(RESPONSE_DOMAIN, &response_digest)?,
+    let paid_request;
+    let legacy_request;
+    let request = match paid.as_deref_mut() {
+        Some(ctx) => {
+            paid_request = paid_custody_request(
+                instance,
+                &response.body.checkpoint,
+                &attestation.body.challenge,
+                response_digest,
+                ctx,
+            )?;
+            &*paid_request
+        }
+        None => {
+            legacy_request = fencing::ProtectedEndpointSigningRequestV1 {
+                schema_version: 1,
+                instance_digest: instance
+                    .digest()
+                    .map_err(super::super::super::endpoint::fencing_error)?,
+                checkpoint: response.body.checkpoint.clone(),
+                challenge: attestation.body.challenge.clone(),
+                purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
+                preimage: bytes(RESPONSE_DOMAIN, &response_digest)?,
+            };
+            &legacy_request
+        }
     };
     with_response_policy(authority, paid, |policy| {
         let signature =
-            fencing::verify_protected_endpoint_signature(attestation, &request, instance, policy)
+            fencing::verify_protected_endpoint_signature(attestation, request, instance, policy)
                 .map_err(super::super::super::endpoint::fencing_error)?;
         if signature != response.signature
             || attestation.body.resource_binding
@@ -109,6 +222,70 @@ mod paid_policy_tests {
     use super::*;
     use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedWorkV1;
     use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn caller_paid_custody_request_matches_original_and_retains_graph() {
+        let digest = "ab".repeat(32);
+        let instance = fencing::EndpointInstanceBindingV1 {
+            schema_version: 1,
+            world_id: "world".into(),
+            chain_id: "chain".into(),
+            genesis_digest: digest.clone(),
+            authority_epoch: 1,
+            endpoint_role: EndpointRole::Primary,
+            endpoint_id: "primary".into(),
+            endpoint_public_key: digest.clone(),
+            instance_id: digest.clone(),
+            storage_id: digest.clone(),
+            storage_fingerprint: digest.clone(),
+        };
+        let checkpoint = fencing::EndpointCheckpointBindingV1 {
+            revision: 2,
+            commitment: digest.clone(),
+            head: crate::controlled_authority::replicated_protocol::HeadAnchor {
+                position: 1,
+                decision_hash: digest.clone(),
+                qualified: true,
+            },
+        };
+        let challenge = "cd".repeat(32);
+        let expected = fencing::ProtectedEndpointSigningRequestV1 {
+            schema_version: 1,
+            instance_digest: instance.digest().unwrap(),
+            checkpoint: checkpoint.clone(),
+            challenge: challenge.clone(),
+            purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
+            preimage: bytes(RESPONSE_DOMAIN, &digest).unwrap(),
+        };
+        let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalBoundedWorkV1::new(10_000, 1 << 20).unwrap();
+        let mut stop = || false;
+        let mut ctx = FormalBoundedContextV1::new(&pool, &work, &mut stop);
+        let before = (work.remaining_steps(), work.remaining_read_bytes());
+        let paid =
+            paid_custody_request(&instance, &checkpoint, &challenge, &digest, &mut ctx).unwrap();
+        assert_eq!(*paid, expected);
+        assert_eq!(pool.used(), paid.reserved_bytes());
+        assert!(pool.used() > expected.preimage.len());
+        assert!(work.remaining_steps() < before.0);
+        assert!(work.remaining_read_bytes() < before.1);
+        drop(paid);
+        assert_eq!(pool.used(), 0);
+
+        let empty = MemoryBudget::new(0, 0).unwrap();
+        let mut ctx = FormalBoundedContextV1::new(&empty, &work, &mut stop);
+        assert!(
+            paid_custody_request(&instance, &checkpoint, &challenge, &digest, &mut ctx).is_err()
+        );
+        assert_eq!(empty.used(), 0);
+        let mut cancel = || true;
+        let mut ctx = FormalBoundedContextV1::new(&pool, &work, &mut cancel);
+        assert!(matches!(
+            paid_custody_request(&instance, &checkpoint, &challenge, &digest, &mut ctx),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(pool.used(), 0);
+    }
 
     #[test]
     fn caller_paid_policy_clones_hold_real_graphs_and_release() {
