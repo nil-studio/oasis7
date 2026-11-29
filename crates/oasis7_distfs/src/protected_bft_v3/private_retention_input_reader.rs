@@ -297,7 +297,8 @@ mod tests {
 
     fn reject_header(shape: Shape, header: &[u8], consumed: u64) {
         let mut source = io::Cursor::new(header);
-        let mut decoder = serde_cbor::Deserializer::new(BoundedRead::with_shape(&mut source, shape));
+        let mut decoder =
+            serde_cbor::Deserializer::new(BoundedRead::with_shape(&mut source, shape));
         assert!(serde::de::IgnoredAny::deserialize(&mut decoder).is_err());
         drop(decoder);
         assert_eq!(source.position(), consumed, "no payload read");

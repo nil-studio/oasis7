@@ -371,7 +371,10 @@ fn original_stream_rejects_malformed_identifiers_in_raw_and_compressed_cas() {
         (kind, vec![0x98, 0x18, 0x7a, 0, 1, 0, 0]),
         (kind, vec![0x7f, 0x7a, 0, 1, 0, 0]),
         (kind, vec![0x7a, 0, 1, 0, 0]),
-        (payload, vec![0x65, b'b', b'y', b't', b'e', b's', 0x5a, 0, 1, 0, 0]),
+        (
+            payload,
+            vec![0x65, b'b', b'y', b't', b'e', b's', 0x5a, 0, 1, 0, 0],
+        ),
     ] {
         let mut malformed = canonical[..offset].to_vec();
         malformed.extend(header);
@@ -397,7 +400,12 @@ fn original_stream_rejects_malformed_identifiers_in_raw_and_compressed_cas() {
             if raw {
                 std::fs::write(directory.blob(&expected.object), &malformed).unwrap();
             }
-            assert!(directory.store().load_original_admission_input(&expected).is_err());
+            assert!(
+                directory
+                    .store()
+                    .load_original_admission_input(&expected)
+                    .is_err()
+            );
         }
     }
 }
