@@ -2881,7 +2881,8 @@
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
         "scripts/testing-manual-active-contract.test.sh",
-        "scripts/readme-link-check.sh"
+        "scripts/readme-link-check.sh",
+        "scripts/prepare-playability-l4-review.sh"
       ],
       "groups": [
         "doc_checker_contracts"
