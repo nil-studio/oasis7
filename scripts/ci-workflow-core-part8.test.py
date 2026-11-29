@@ -236,7 +236,8 @@ class WorkflowCorePart8(unittest.TestCase):
             ),
             'rust-cache.yml': ('worker-build-cache', 'shared-native-cache', 'web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
-            'ecs-packages.yml': ('web', 'native', 'native-trusted', 'build-metrics'),
+            'ecs-packages.yml': ('web', 'native', 'native-trusted'),
+            'ecs-build-metrics.yml': ('build-metrics',),
             'native-cache-diagnostic.yml': ('diagnose',),
             'storage-acceptance.yml': ('build',),
         }

@@ -1,9 +1,6 @@
 name: Daily GitHub Release
 
 on:
-  schedule:
-    # GitHub cron is UTC; 22:00 UTC is 06:00 Asia/Shanghai.
-    - cron: "0 22 * * *"
   workflow_dispatch:
     inputs:
       release_date:
