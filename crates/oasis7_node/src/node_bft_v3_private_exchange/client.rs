@@ -173,10 +173,12 @@ fn rpc(
     loop {
         live(core, cancel, deadline)?;
         let rpc_deadline = deadline.min(Instant::now() + Duration::from_secs(1));
-        match core
-            .network
-            .request_authenticated_held_to_peer_before(PROTOCOL, &bytes, peer, rpc_deadline)
-        {
+        match core.network.request_authenticated_held_to_peer_before(
+            PROTOCOL,
+            &bytes,
+            peer,
+            rpc_deadline,
+        ) {
             Ok(raw) => {
                 live(core, cancel, deadline)?;
                 let reply: Response = decode_frame(raw.as_slice())?;
@@ -280,7 +282,11 @@ pub(super) fn fetch(
         if reply.reply.manifest != manifest {
             return Err("private package manifest changed across chunks".into());
         }
-        let encoded = reply.reply.chunk_hex.as_deref().ok_or("private chunk missing")?;
+        let encoded = reply
+            .reply
+            .chunk_hex
+            .as_deref()
+            .ok_or("private chunk missing")?;
         let chunk = hex::decode(encoded).map_err(|_| "private chunk hex")?;
         let (offset, len) = manifest.operation().chunk_range(index)?;
         if offset

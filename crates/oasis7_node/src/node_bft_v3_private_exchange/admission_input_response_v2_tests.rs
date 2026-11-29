@@ -559,26 +559,43 @@ fn real_original_admission_noise_is_bound_and_charged() {
     }
     impl std::io::Write for ObservedSink<'_> {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            use oasis7_net::{TransportMemoryDirection as Direction, TRANSPORT_MEMORY_DIRECTION_BYTES};
+            use oasis7_net::{
+                TRANSPORT_MEMORY_DIRECTION_BYTES, TransportMemoryDirection as Direction,
+            };
             let used = self.network.transport_memory_usage();
             assert!(used[0] >= 2 * 1024 * 1024);
             assert!(used[1] >= 1024 * 1024);
             // A concurrently attempted candidate request cannot get a fresh
             // inbound RPC reservation while the shared pool is exhausted.
-            let competing = self.network.retain_transport_memory(
-                Direction::Inbound, TRANSPORT_MEMORY_DIRECTION_BYTES - used[0],
-            ).unwrap();
-            let error = self.network.request_authenticated_held_to_peer_before(
-                super::super::wire::PROTOCOL, b"candidate", self.peer,
-                Instant::now() + Duration::from_secs(1),
-            ).unwrap_err();
-            assert!(error.to_string().contains("transport memory capacity exhausted"));
+            let competing = self
+                .network
+                .retain_transport_memory(
+                    Direction::Inbound,
+                    TRANSPORT_MEMORY_DIRECTION_BYTES - used[0],
+                )
+                .unwrap();
+            let error = self
+                .network
+                .request_authenticated_held_to_peer_before(
+                    super::super::wire::PROTOCOL,
+                    b"candidate",
+                    self.peer,
+                    Instant::now() + Duration::from_secs(1),
+                )
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("transport memory capacity exhausted")
+            );
             drop(competing);
             self.writes += 1;
             self.bytes.extend_from_slice(bytes);
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
     let staged = super::super::admission_input_client_v2::fetch_original_admission_input_v2(
         &client,
@@ -586,7 +603,12 @@ fn real_original_admission_noise_is_bound_and_charged() {
         &request,
         &authority.bound,
         |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
-        ObservedSink { network: &client, peer: server.peer_id(), bytes: Vec::new(), writes: 0 },
+        ObservedSink {
+            network: &client,
+            peer: server.peer_id(),
+            bytes: Vec::new(),
+            writes: 0,
+        },
     )
     .unwrap();
     assert_eq!(staged.bytes, original);

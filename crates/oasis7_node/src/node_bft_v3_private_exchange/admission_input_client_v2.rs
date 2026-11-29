@@ -320,7 +320,9 @@ where
         )?;
         let raw_response = query(network, peer, &request, &mut recent, deadline)?;
         OriginalAdmissionBatchResponseV2::decode_and_stage(
-            raw_response.as_slice(), &request, &mut staging,
+            raw_response.as_slice(),
+            &request,
+            &mut staging,
         )?;
         drop(raw_response);
     }
