@@ -21,6 +21,9 @@ RUN --network=none cargo install --locked --offline --path /tmp/package-worker-s
 FROM runtime-base AS rust-package-runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends netcat-openbsd \
+        -o 'Dpkg::Options::=--path-include=/usr/share/doc/netcat-openbsd/*' \
+        -o 'Dpkg::Options::=--path-include=/usr/share/man/man1/nc_openbsd.1.gz' \
+        -o 'Dpkg::Options::=--path-include=/usr/share/man/man1/nc.openbsd.1.gz' \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=python-tools /opt/oasis7-package-python /opt/oasis7-package-python
 COPY --from=worker-tools /opt/oasis7-worker/bin/worker-build /opt/oasis7-worker/bin/worker-build
