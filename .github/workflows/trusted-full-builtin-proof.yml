@@ -1,0 +1,192 @@
+name: Trusted full canonical builtin consumer replay
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-trusted-full-builtin-proof-native-readback-base]
+    paths: [.github/workflows/trusted-full-builtin-proof.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+env:
+  SOURCE: defde62609dd3c7c4a57616f6da71d2311a32256
+  ORIGIN_RUN: '46261772225'
+  ORIGIN_ATTEMPT: '1'
+  NEED_ARTIFACT_ID: '15311157796'
+  NEED_DIGEST: 09d31de687b7c778e681c340f274ab757a184b463a9f5d59dd6aa416a4d40a2d
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '10'
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+defaults:
+  run:
+    shell: bash
+jobs:
+  consume:
+    if: >-
+      github.repository == 'nil-studio/oasis7' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.sha == 'defde62609dd3c7c4a57616f6da71d2311a32256' &&
+      github.head_ref == 'codex/engineering-trusted-full-builtin-proof-native-readback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact source and deny daemon access
+        env:
+          CONTROLLER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$GITHUB_RUN_ID" != "$ORIGIN_RUN"
+          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ && "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/trusted-full-builtin-proof.yml
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          python3 -I - <<'PY'
+          import errno, socket
+          for path in ('/run/docker.sock', '/var/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as conn:
+                  try:
+                      conn.connect(path)
+                  except OSError as error:
+                      assert error.errno in (errno.ENOENT, errno.EACCES, errno.EPERM)
+                  else:
+                      raise AssertionError('unexpected Docker access')
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: '15311157796'
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: '46261772225'
+          path: target/full-builtins-transport
+      - name: Hydrate verified original materials and execute five original cases
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
+          RUSTUP_AUTO_INSTALL: '0'
+        run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          git config --global --add safe.directory "$PWD"
+          test "$(find target/full-builtins-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = builtins.tar
+          python3 .github/actions/setup-linux-mold/setup.py --install-dir /opt/oasis7-mold/3.0.0-v1
+          python3 - <<'PY'
+          from importlib import import_module
+          import os, pathlib, sys
+          sys.path.insert(0, 'scripts')
+          material = import_module('ci-trusted-full-builtins')
+          source = os.environ['SOURCE']
+          try:
+              material.handoff.trusted_consumer(os.environ, source)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('diagnostic context passed production authority')
+          root = pathlib.Path.cwd()
+          archive = root / 'target/full-builtins-transport/builtins.tar'
+          origin_run, origin_attempt = os.environ['ORIGIN_RUN'], os.environ['ORIGIN_ATTEMPT']
+          assert origin_run != os.environ['GITHUB_RUN_ID']
+          options = (source, origin_run, origin_attempt, origin_attempt, os.environ['NEED_ARTIFACT_ID'])
+          try:
+              material.consume(root, archive, root / 'target/full-builtins-invalid', *options, '0' * 64)
+          except ValueError as error:
+              assert 'SHA-256 mismatch' in str(error)
+          else:
+              raise AssertionError('transport accepted an invalid digest')
+          assert not (root / '.distfs/builtin_wasm').exists()
+          material.consume(root, archive, root / 'target/full-builtins-import', *options, os.environ['NEED_DIGEST'])
+          blob_root = root / '.distfs/builtin_wasm/blobs'
+          modules = material.module_paths(source)
+          physical = set(modules.values())
+          assert len(modules) == 37 and len(physical) == 35
+          assert {path.name for path in blob_root.iterdir()} == {sha + '.blob' for sha in physical}
+          print(f'replayed_origin={origin_run}/{origin_attempt} replay_run={os.environ["GITHUB_RUN_ID"]}')
+          PY
+          proof=$(mktemp -d "$RUNNER_TEMP/builtin-native-readback.XXXXXX")
+          trap 'rm -rf -- "$proof"' EXIT
+          env -u RUSTC_WRAPPER cargo build --locked -p oasis7_distfs --lib \
+            --message-format=json >"$proof/distfs.jsonl"
+          library=$(python3 - "$proof/distfs.jsonl" <<'PY'
+          import json, pathlib, sys
+          with open(sys.argv[1]) as stream:
+              libraries = [pathlib.Path(filename).resolve() for entry in map(json.loads, stream)
+                           if entry['reason'] == 'compiler-artifact' and entry['target']['name'] == 'oasis7_distfs'
+                           for filename in entry['filenames'] if filename.endswith('.rlib')]
+          assert len(libraries) == 1 and libraries[0].is_file()
+          assert libraries[0].is_relative_to(pathlib.Path.cwd() / 'target/debug')
+          print(libraries[0])
+          PY
+          )
+          cat >"$proof/main.rs" <<'RUST'
+          use oasis7_distfs::{HashAlgorithm, LocalCasStore};
+          use std::{env, fs, path::PathBuf};
+
+          fn main() {
+              let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
+              assert_eq!(args.len(), 2);
+              let store = LocalCasStore::new_with_hash_algorithm(&args[0], HashAlgorithm::Sha256);
+              let manifest = fs::read_to_string(args[1].join("verified.sha256")).unwrap();
+              let mut count = 0;
+              for row in manifest.lines() {
+                  let (module, sha) = row.split_once(' ').unwrap();
+                  let approved = fs::read(args[1].join(format!("{module}.wasm"))).unwrap();
+                  let actual = store.get_verified(sha).expect("native CAS verified read");
+                  assert_eq!(actual, approved, "{module}");
+                  count += 1;
+              }
+              assert_eq!(count, 37);
+              println!("native_cas_readback_logical=37 physical=35");
+          }
+          RUST
+          rustc --edition=2024 -L dependency=target/debug/deps --extern "oasis7_distfs=$library" \
+            -C linker=/opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc "$proof/main.rs" -o "$proof/readback"
+          "$proof/readback" .distfs/builtin_wasm target/full-builtins-import
+          commands="$proof/runtime.jsonl"
+          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_runtime --lib \
+            --features test_tier_full,wasmtime --no-run --message-format=json >"$commands"
+          executable=$(python3 - "$commands" <<'PY'
+          import json, pathlib, sys
+          with open(sys.argv[1]) as stream:
+              binaries = [entry['executable'] for entry in map(json.loads, stream) if
+                          entry['reason'] == 'compiler-artifact' and entry['profile']['test'] and
+                          entry['target']['name'] == 'oasis7_runtime' and entry.get('executable')]
+          assert len(binaries) == 1
+          assert pathlib.Path(binaries[0]).resolve().is_relative_to(pathlib.Path.cwd() / 'target/debug/deps')
+          print(binaries[0])
+          PY
+          )
+          for case in \
+            tests::power_bootstrap::install_power_bootstrap_modules_registers_and_activates \
+            tests::economy_bootstrap::install_m4_economy_bootstrap_modules_is_idempotent \
+            tests::gameplay_bootstrap::install_m5_gameplay_bootstrap_modules_registers_and_activates \
+            tests::power_bootstrap::production_policy_rejects_identity_hash_even_with_online_manifest \
+            tests::power_bootstrap::movement_settlement_legacy_release_entry_cannot_be_relabelled_as_storage_v2; do
+            result=$("$executable" "$case" --exact --nocapture)
+            printf '%s\n' "$result"
+            grep -Fq '1 passed; 0 failed; 0 ignored' <<<"$result"
+          done
+          echo 'builtin_proof_only=true full_extended_passed=false'
