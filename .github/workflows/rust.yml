@@ -5377,7 +5377,7 @@ jobs:
           source-sha: ${{ needs.select.outputs.source_sha }}
           operation: restore
           role: trunk
-          raw-path: /home/runner/work/_temp/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
+          raw-path: runner-temp:ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
           trunk-version: ${{ env.TRUNK_VERSION }}
           installer-digest: ${{ hashFiles('scripts/install-ci-trunk.sh') }}
           key: trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ hashFiles('scripts/install-ci-trunk.sh') }}
@@ -5399,7 +5399,7 @@ jobs:
           source-sha: ${{ needs.select.outputs.source_sha }}
           operation: save
           role: sentinel
-          raw-path: /home/runner/work/_temp/cache-permission-sentinel
+          raw-path: runner-temp:cache-permission-sentinel
           key: oasis7-cache-permission-sentinel-trusted-v2
       - name: Run full test tier
         env:

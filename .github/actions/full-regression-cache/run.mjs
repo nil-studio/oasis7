@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {lstat, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {core, sdk} from '../../../vendor/actions-cache-explicit-context/index.mjs';
-import {fullRegressionCacheLayout} from '../../../scripts/ci-trusted-full-regression-cache-roles.mjs';
+import {decodeFullCacheActionPath, fullRegressionCacheLayout} from '../../../scripts/ci-trusted-full-regression-cache-roles.mjs';
 import {
   restoreFullCache,
   saveFullCache,
@@ -19,7 +19,6 @@ const inspectorEnvironment = Object.fromEntries(
 );
 const metadata = {
   actualKey: core.getInput('key'),
-  actualRawPath: core.getInput('raw-path'),
   setupNodeLockDigest: core.getInput('lock-digest'),
   trunkVersion: core.getInput('trunk-version'),
   installerHashFiles: core.getInput('installer-digest'),
@@ -68,8 +67,9 @@ async function save(role, state) {
 }
 
 async function main() {
-  const post = core.getState('trusted-full-cache-post') === 'true';
   const role = core.getInput('role');
+  metadata.actualRawPath = decodeFullCacheActionPath(role, core.getInput('raw-path'));
+  const post = core.getState('trusted-full-cache-post') === 'true';
   const operation = post ? 'save' : core.getInput('operation');
   const layout = fullRegressionCacheLayout(role, metadata);
   const actual = execFileSync('git', ['-c', `safe.directory=${workspace}`, '-C', workspace, 'rev-parse', 'HEAD'], {

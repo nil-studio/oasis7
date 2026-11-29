@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {tar, utils} from '../vendor/actions-cache-explicit-context/index.mjs';
-import {fullRegressionCacheLayout} from './ci-trusted-full-regression-cache-roles.mjs';
+import {decodeFullCacheActionPath, fullRegressionCacheLayout} from './ci-trusted-full-regression-cache-roles.mjs';
 
 const a = 'a'.repeat(64);
 const b = 'b'.repeat(64);
@@ -38,6 +38,27 @@ test('finite role keys and paths preserve the original SDK version geometry', ()
   assert.throws(() => fullRegressionCacheLayout('cargo-target', {}), /unsupported/);
   assert.throws(() => fullRegressionCacheLayout('npm', {setupNodeLockDigest: ''}), /lock digest/);
   assert.throws(() => fullRegressionCacheLayout('wasm-bindgen', {rustToolchain: 'nightly'}), /Rust toolchain/);
+});
+
+test('runner-temp action markers preserve the exact legacy SDK paths', () => {
+  const markerPrefix = 'runner-temp:';
+  const hostTempPrefix = '/home/runner/work/_temp/';
+  for (const [role, raw, key, metadata] of cases) {
+    const underTemp = raw.startsWith(hostTempPrefix);
+    const input = underTemp ? markerPrefix + raw.slice(hostTempPrefix.length) : raw;
+    const resolved = decodeFullCacheActionPath(role, input);
+    const layout = fullRegressionCacheLayout(role, {...metadata, actualRawPath: resolved, actualKey: key});
+    const original = fullRegressionCacheLayout(role, {...metadata, actualRawPath: raw, actualKey: key});
+    assert.deepEqual(layout, original);
+    if (underTemp) {
+      const translated = '/__w/_temp/' + raw.slice(hostTempPrefix.length);
+      for (const invalid of [raw, translated, markerPrefix + '../' + raw.split('/').pop()]) {
+        assert.throws(() => decodeFullCacheActionPath(role, invalid), /invalid runner-temp cache input/);
+      }
+    }
+  }
+  assert.throws(() => decodeFullCacheActionPath('trunk', markerPrefix + 'cache-permission-sentinel'),
+    /invalid runner-temp cache input/);
 });
 
 test('real SDK tar resolves each member from the legacy root with explicit cwd', async () => {
