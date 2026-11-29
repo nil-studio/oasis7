@@ -414,6 +414,19 @@ def check_repository_cache_budgets(workflows):
         assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
         expected = [(2, variable, repository_budget)]
+        if name == 'rust.yml':
+            formal = {role: job_body(text, f'formal-{role}-build-trusted') for role in ('debug', 'endpoint')}
+            image_bound = {role for role, body in formal.items()
+                           if 'RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body}
+            if image_bound:
+                assert image_bound == set(formal), 'both Formal cache producers must use the same image'
+                pinned = re.search(r'^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$', formal['debug'], re.M)
+                assert pinned, 'Formal cache budget must be bound to a fixed image'
+                for role, body in formal.items():
+                    assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
+                    assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
+                    assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
+                dependency_steps += len(formal)
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
         if name == 'ecs-packages.yml':
             expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))
