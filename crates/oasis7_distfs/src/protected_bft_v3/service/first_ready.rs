@@ -112,7 +112,7 @@ impl BftSignerServiceV3 {
             signer.state = state.clone();
             self.retention_reply_bound(
                 &signer,
-                BftRetentionReplyLedgerV1::Ready(ready.clone()),
+                BftRetentionReplyLedgerV1::Ready(Box::new(ready.clone())),
                 request,
                 digest,
             )
@@ -211,7 +211,7 @@ impl BftSignerServiceV3 {
             request,
             digest,
             BftSignerReplyKindV3::PrivateRetention {
-                ledger: Box::new(BftRetentionReplyLedgerV1::Ready(ready)),
+                ledger: Box::new(BftRetentionReplyLedgerV1::Ready(Box::new(ready))),
                 latest_seal: None,
                 reserved_response_bytes: next.current.current.reserved_response_bytes,
             },

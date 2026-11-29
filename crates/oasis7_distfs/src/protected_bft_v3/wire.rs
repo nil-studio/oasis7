@@ -167,7 +167,7 @@ impl SignedBftSignerRequestV3 {
 pub(crate) enum BftRetentionReplyLedgerV1 {
     Activation(super::BftPrivateRetentionActivationV1),
     FirstReserve(super::BftPrivateRetentionLedgerV1),
-    Ready(super::BftCurrentRetentionV1),
+    Ready(Box<super::BftCurrentRetentionV1>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

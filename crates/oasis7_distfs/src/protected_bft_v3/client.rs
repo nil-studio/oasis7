@@ -892,7 +892,7 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             },
         )?;
         self.checkpoint = checkpoint;
-        Ok(ready.clone())
+        Ok(ready.as_ref().clone())
     }
 
     fn checkpoint(&mut self) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
