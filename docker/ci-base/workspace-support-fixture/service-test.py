@@ -6,7 +6,6 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import os
-import os
 import platform
 import shutil
 import signal
@@ -46,6 +45,16 @@ class FixtureService(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         fixture.receive_executable(second, output, time.monotonic() + 2)
+
+        sha = digest.hex()
+        valid_receipt = f'{{"version":1,"sha256":"{sha}","passed":true}}\n'.encode()
+        fixture.verify_receipt(valid_receipt, sha)
+        for invalid in (b'', b'[]\n', valid_receipt[:-1], valid_receipt + b'\n' + b' ' * 256,
+                        valid_receipt.replace(b'"version":1', b'"version":true'),
+                        valid_receipt.replace(b'"passed":true', b'"passed":false,"passed":true'),
+                        valid_receipt.replace(sha.encode(), b'0' * 64)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                fixture.verify_receipt(invalid, sha)
 
     @unittest.skipUnless(sys.platform == 'linux' and platform.machine() == 'x86_64' and shutil.which('cc'),
                          'requires a real x86-64 Linux filter and a C compiler')
@@ -139,6 +148,56 @@ with socket.socket(fileno=int(sys.argv[2])) as receiver:
             result = subprocess.run([sys.executable, '-I', '-c', receiver_code, str(SERVICE), str(receiver.fileno())],
                                     pass_fds=(receiver.fileno(),), capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+        if os.geteuid() == 0:
+            with tempfile.TemporaryDirectory(dir='/dev/shm') as shared:
+                root = Path(shared)
+                receipt = root / 'receipt.json'
+                receipt.write_bytes(b'original')
+                # This directory is root-writable before the child policy, like
+                # the service volume. The child starts as root with no IPC FD.
+                with self.subTest('receipt volume'):
+                    result = subprocess.run([sys.executable, '-I', '-c', '''
+import errno, importlib.util, os, sys, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('service_filter', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.restrict_socket_families()
+module.restrict_fixture_writes()
+os.execv(sys.executable, [sys.executable, '-I', '-c', sys.argv[3], sys.argv[2]])
+''', str(SERVICE), shared, '''
+import errno, os, subprocess, sys, tempfile
+from pathlib import Path
+assert os.geteuid() == 0
+subprocess.run(['/usr/bin/true'], stdout=subprocess.DEVNULL, check=True)
+try:
+    os.close(os.open('/dev/zero', os.O_RDWR))
+except PermissionError as error:
+    assert error.errno == errno.EACCES
+else:
+    raise AssertionError('fixture child opened another device for writing')
+root = Path(sys.argv[1])
+receipt = root / 'receipt.json'
+for writable in ('/tmp', '/run'):
+    with tempfile.NamedTemporaryFile(dir=writable) as temp:
+        Path(temp.name).write_bytes(b'fixture writes')
+        for mutate in (lambda: (root / 'fake.json').write_bytes(b'fake'),
+                       lambda: receipt.write_bytes(b'fake'),
+                       lambda: os.rename(temp.name, receipt),
+                       lambda: os.unlink(receipt),
+                       lambda: os.truncate(receipt, 0)):
+            try:
+                mutate()
+            except OSError as error:
+                assert error.errno in (errno.EACCES, errno.EXDEV), error
+            else:
+                raise AssertionError('fixture child changed protected evidence')
+assert receipt.read_bytes() == b'original'
+'''], capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(receipt.read_bytes(), b'original')
+                    self.assertFalse((root / 'fake.json').exists())
 
 
 if __name__ == '__main__':

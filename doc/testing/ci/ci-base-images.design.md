@@ -374,6 +374,6 @@ join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `
 
 历史工具不兼容时保明确的原host兼容合同，不将候选资格转换为root权限。新digest只读Cargo族与host v4隔离；没有兼容writer时诚实记录冷构建，不新增空warm、writer或20GB额度。验证分层记录发行物/工具smoke、真实Provider/nativeViewer、原精确ELF与跨UID隔离/清理及自然完整门禁；工具smoke不代签原测试或发布。
 
-同批 `workspace-support-fixture` 仍从同一固定32f底座派生，仅增加libseccomp2及原冻结fixture/service。它没有workspace/temp/token/daemon socket输入，默认root:GID1001，专用Unix socket namedvolume由root创建且客户端只读；原生架构/no_new_privs、AF_UNIX-only与禁io_uring拒绝root、降UID、继承及SCM_RIGHTS绕过。factory只读、无网络smoke必须完整执行三个真实Linux回归，skip不算通过；原ordinary job的候选ELF与夹具业务验收另记。两叶属于同一底座的不同最小角色，不新增原生缓存writer。
+同批 `workspace-support-fixture` 仍从同一固定32f底座派生，仅增加libseccomp2及原冻结fixture/service。它没有workspace/temp/token/daemon socket输入，默认root:GID1001，专用Unix socket namedvolume由root创建且客户端只读；原生架构/no_new_privs、AF_UNIX-only与禁io_uring拒绝root、降UID、继承及SCM_RIGHTS绕过。fixture子进程额外以Landlock只允许原/run、/tmp写入及已核字符设备1:3的/dev/null写入；IPC卷不可写、rename、truncate或删除，且不继承该卷FD，supervisor独立写root-owned0444完成receipt。完成权威不取自候选root ELF可修改的文件。factory只读、无网络smoke必须完整执行三个真实Linux回归，skip不算通过；原ordinary job的候选ELF与夹具业务验收另记。两叶属于同一底座的不同最小角色，不新增原生缓存writer。
 
 实际Ubuntu镜像按默认dpkg policy剔除netcat的文档/手册，而 `dpkg --verify` 仍报告缺失。package叶只在安装该包时精确保留其doc树与两份man页，保严格全包verify和真实nc smoke，不忽略校验输出或修改共享底座裁剪策略。
