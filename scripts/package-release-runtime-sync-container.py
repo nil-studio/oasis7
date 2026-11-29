@@ -287,6 +287,26 @@ def read_report(path):
     return json_object(data)
 
 
+def run_current_checks(source):
+    if not SHA.fullmatch(source) or git('rev-parse', 'HEAD').decode().strip() != source:
+        raise ValueError('runtime sync execution requires its exact checkout')
+    os.chdir(git('rev-parse', '--show-toplevel').decode().strip())
+    for directory in (Path('.tmp'), Path('.tmp/release_gate_runtime_sync')):
+        directory.mkdir(exist_ok=True)
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            raise ValueError('runtime sync output must be a physical directory')
+    logfile = Path('.tmp/release_gate_runtime_sync/runtime-sync-checks.log')
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(logfile, flags, 0o600), 'wb') as handle:
+        # tee writes the already opened regular inode, never reopens a mutable
+        # output leaf. Preserve the original live output and pipeline exit code.
+        wrapper = Path(__file__).with_name('package-runtime-sync-check.sh')
+        process = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c',
+            'bash "$1" "$2" | tee "/dev/fd/$3"', 'runtime-sync-log', str(wrapper), source,
+            str(handle.fileno())], pass_fds=(handle.fileno(),))
+    return process.returncode if process.returncode >= 0 else 128 - process.returncode
+
+
 def report(source, output, metadata):
     if git('rev-parse', 'HEAD').decode().strip() != source:
         raise ValueError('current-source report has the wrong checkout')
@@ -344,7 +364,7 @@ def report(source, output, metadata):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('select', 'preflight', 'report'))
+    parser.add_argument('operation', choices=('select', 'preflight', 'report', 'run'))
     parser.add_argument('source')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--metadata', type=Path)
@@ -356,6 +376,8 @@ def main():
             output.write('compatible=' + str(enabled).lower() + '\n')
     elif args.operation == 'preflight':
         preflight(args.source)
+    elif args.operation == 'run':
+        raise SystemExit(run_current_checks(args.source))
     else:
         if args.output is None or args.metadata is None:
             parser.error('report requires its actual output and metadata directories')

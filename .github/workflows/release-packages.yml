@@ -434,9 +434,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_sync
-          bash "$RUNNER_TEMP/runtime-sync-tools/package-runtime-sync-check.sh" "$EXPECTED_SHA" |
-            tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log
+          python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" run "$EXPECTED_SHA"
       - name: Upload runtime sync gate summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

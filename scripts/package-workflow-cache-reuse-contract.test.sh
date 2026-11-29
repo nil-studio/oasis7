@@ -808,11 +808,12 @@ for workflow in (release, mainnet):
                 path.write_text('#!/bin/sh\n[ "${0##*/}" != "$TEST_FAIL_SCRIPT" ] || exit 23\n')
                 path.chmod(0o755)
             fixture_sha = "0" * 40
-            current_sync = name == 'release_gate_runtime_sync' and 'package-runtime-sync-check.sh' in gate
+            current_sync = name == 'release_gate_runtime_sync' and 'package-release-runtime-sync-container.py' in gate
             if current_sync:
                 tool_dir = fixture / 'runtime-sync-tools'
                 tool_dir.mkdir()
                 (tool_dir / 'package-runtime-sync-check.sh').write_bytes((root / 'scripts/package-runtime-sync-check.sh').read_bytes())
+                (tool_dir / 'package-release-runtime-sync-container.py').write_bytes((root / 'scripts/package-release-runtime-sync-container.py').read_bytes())
                 summary = fixture / 'scripts/ci-m1-wasm-summary.sh'
                 summary.write_text('#!/bin/bash\nset -euo pipefail\nmodule=\nwhile (( $# )); do\n'
                                    '  if [[ "$1" == --module-set ]]; then module="$2"; shift 2; else shift; fi\n'
@@ -836,6 +837,9 @@ for workflow in (release, mainnet):
             launcher.write_text('exec bash --noprofile --norc -e -o pipefail -s\n')
             for lane in lanes:
                 for filename in filenames:
+                    if current_sync:
+                        previous = fixture / '.tmp/release_gate_runtime_sync/runtime-sync-checks.log'
+                        previous.unlink(missing_ok=True)  # Only this fixture's preceding case log.
                     result = subprocess.run(
                         ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                         cwd=fixture, env=dict(os.environ, TEST_FAIL_SCRIPT=filename,
@@ -952,8 +956,8 @@ def sync_container_contract(workflow):
         assert '      - name: ' + title + '\n        if: ${{ !job.container.id }}\n' in steps
     assert steps.count('save-if: false') == steps.count('cache-on-failure: false') == 1
     gate_script = steps[gate:].split('        run: |\n', 1)[1].split('      - name:', 1)[0]
-    assert 'bash "$RUNNER_TEMP/runtime-sync-tools/package-runtime-sync-check.sh" "$EXPECTED_SHA" |' in gate_script
-    assert 'tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log' in gate_script
+    assert 'python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" run "$EXPECTED_SHA"' in gate_script
+    assert 'tee ' not in gate_script and 'mkdir ' not in gate_script
     wrapper = (root / 'scripts/package-runtime-sync-check.sh').read_text()
     assert 'for group in m1 m4 m5; do' in wrapper
     assert './scripts/ci-m1-wasm-summary.sh --baseline-kind candidate-build' in wrapper
@@ -1045,6 +1049,62 @@ if helper_path.exists():
             assert not helper.compatible('0' * 40) and not helper.compatible('--help')
         finally:
             os.chdir(old_cwd)
+
+# Run the real workflow fragment against existing worktree symlink/FIFO state.
+# Neither the logger nor the summary producer may open a mutable external leaf.
+import signal
+for workflow in (release, mainnet):
+    body = job_body(workflow, 'release_gate_runtime_sync')
+    if 'package-release-runtime-sync-container.py" run' not in body:
+        continue
+    gate = body.split('      - name: Run runtime sync current-source qualification\n', 1)[1].split('      - name:', 1)[0]
+    script = textwrap.dedent(gate.split('        run: |\n', 1)[1])
+    for attack in ('tmp-link', 'output-link', 'log-link', 'log-fifo', 'summary-link', 'summary-fifo'):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            fixture, outside = base / 'checkout', base / 'outside'
+            fixture.mkdir(); outside.mkdir()
+            (outside / 'marker').write_text('unchanged')
+            (fixture / 'scripts').mkdir()
+            tools = fixture / 'runtime-sync-tools'; tools.mkdir()
+            for name in ('package-release-runtime-sync-container.py','package-runtime-sync-check.sh'):
+                (tools / name).write_bytes((root / 'scripts' / name).read_bytes())
+            summary = fixture / 'scripts/ci-m1-wasm-summary.sh'
+            summary.write_text('#!/bin/bash\nset -euo pipefail\ntouch executed\n'
+                               'while (( $# )); do if [[ "$1" == --out ]]; then printf "{}" > "$2"; shift 2; else shift; fi; done\n')
+            summary.chmod(0o755)
+            subprocess.run(['git','init','-q',str(fixture)],check=True)
+            subprocess.run(['git','add','.'],cwd=fixture,check=True)
+            subprocess.run(['git','-c','user.name=Fixture','-c','user.email=f@example.invalid',
+                            '-c','commit.gpgsign=false','commit','-qm','fixture'],cwd=fixture,check=True)
+            sha = subprocess.check_output(['git','rev-parse','HEAD'],cwd=fixture,text=True).strip()
+            if attack == 'tmp-link':
+                (fixture / '.tmp').symlink_to(outside, target_is_directory=True)
+            else:
+                (fixture / '.tmp').mkdir()
+                output = fixture / '.tmp/release_gate_runtime_sync'
+                if attack == 'output-link':
+                    output.symlink_to(outside, target_is_directory=True)
+                else:
+                    output.mkdir()
+                    leaf = output / ('runtime-sync-checks.log' if attack.startswith('log-') else 'm1-summary.json')
+                    if attack.endswith('-fifo'):
+                        os.mkfifo(leaf)
+                    else:
+                        leaf.symlink_to(outside / ('marker' if attack == 'log-link' else 'missing.json'))
+            child = subprocess.Popen(['bash','-e','-o','pipefail','-c',script],cwd=fixture,
+                env=dict(os.environ, EXPECTED_SHA=sha, RUNNER_TEMP=str(fixture)),
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+            try:
+                stdout, stderr = child.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.communicate(timeout=5)
+                raise AssertionError('unsafe FIFO logging/summary blocked the workflow: ' + attack)
+            assert child.returncode != 0, attack
+            assert not (fixture / 'executed').exists(), attack
+            assert (outside / 'marker').read_text() == 'unchanged'
+            assert sorted(path.name for path in outside.iterdir()) == ['marker'], attack
 
 # The join consumes typed current-source evidence, never release identity proof.
 for workflow in (release, mainnet):
