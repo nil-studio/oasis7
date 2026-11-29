@@ -548,16 +548,45 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // nonce and subject identity for Manifest + both exact original batches.
     authority.deny_charge.store(false, Ordering::SeqCst);
     wait_connected(|| authority.holds.load(Ordering::SeqCst) == 0);
+    // Both receivers share the Network's permit pool. Observe the actual
+    // Original RPC reservation while the decoded parts are written, not
+    // merely while a response is queued on the transport.
+    struct ObservedSink<'a> {
+        network: &'a Libp2pNetwork,
+        bytes: Vec<u8>,
+        writes: usize,
+    }
+    impl std::io::Write for ObservedSink<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            use oasis7_net::{TransportMemoryDirection as Direction, TRANSPORT_MEMORY_DIRECTION_BYTES};
+            let used = self.network.transport_memory_usage();
+            assert!(used[0] >= 2 * 1024 * 1024);
+            assert!(used[1] >= 1024 * 1024);
+            // A concurrently attempted candidate request cannot get a fresh
+            // inbound RPC reservation while the shared pool is exhausted.
+            let competing = self.network.retain_transport_memory(
+                Direction::Inbound, TRANSPORT_MEMORY_DIRECTION_BYTES - used[0],
+            ).unwrap();
+            assert!(self.network.retain_transport_memory(Direction::Inbound, 1).is_err());
+            drop(competing);
+            self.writes += 1;
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
     let staged = super::super::admission_input_client_v2::fetch_original_admission_input_v2(
         &client,
         server.peer_id(),
         &request,
         &authority.bound,
         |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
-        Vec::new(),
+        ObservedSink { network: &client, bytes: Vec::new(), writes: 0 },
     )
     .unwrap();
-    assert_eq!(staged, original);
+    assert_eq!(staged.bytes, original);
+    assert!(staged.writes > 0);
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert!(authority.charges.load(Ordering::SeqCst) > previous_charge);
     let archive_root = std::env::temp_dir().join(format!(
         "o7-original-noise-cas-{}-{}",

@@ -87,19 +87,19 @@ fn query(
     request: &AdmissionBatchRequestV2,
     recent: &mut VecDeque<Instant>,
     deadline: Instant,
-) -> Result<Vec<u8>, String> {
+) -> Result<oasis7_net::HeldBytes, String> {
     admit_peer_request(recent, deadline)?;
     let payload = request.encode()?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
+    let now = Instant::now();
+    if now >= deadline {
         return Err("original admission attempt deadline exhausted".into());
     }
     network
-        .request_authenticated_to_peer_with_timeout(
+        .request_authenticated_held_to_peer_before(
             PROTOCOL_V2,
             &payload,
             peer,
-            remaining.min(RPC_LIMIT),
+            deadline.min(now + RPC_LIMIT),
         )
         .map_err(|_| "original admission Noise request denied, lost or timed out".into())
 }
@@ -298,7 +298,8 @@ where
         sign_subject,
     )?;
     let raw_manifest = query(network, peer, &manifest, &mut recent, deadline)?;
-    OriginalAdmissionBatchResponseV2::decode_for(&raw_manifest, &manifest)?;
+    OriginalAdmissionBatchResponseV2::decode_for(raw_manifest.as_slice(), &manifest)?;
+    drop(raw_manifest);
     let mut staging = BftAdmissionInputV2StreamStage::new(&template.read.reference, sink)
         .map_err(|error| error.to_string())?;
 
@@ -318,7 +319,10 @@ where
             sign_subject,
         )?;
         let raw_response = query(network, peer, &request, &mut recent, deadline)?;
-        OriginalAdmissionBatchResponseV2::decode_and_stage(&raw_response, &request, &mut staging)?;
+        OriginalAdmissionBatchResponseV2::decode_and_stage(
+            raw_response.as_slice(), &request, &mut staging,
+        )?;
+        drop(raw_response);
     }
     finish_before_attempt_deadline(staging, deadline, Instant::now)
 }
