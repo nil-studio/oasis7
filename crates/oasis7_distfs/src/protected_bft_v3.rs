@@ -54,7 +54,7 @@ pub use client::{
 };
 pub use service::{
     BftCandidateReadPolicyV3, BftFirstReserveSourceV1, BftFreshCoverageSupportV1,
-    BftFreshSourceVerifierV1, BftSignerServiceV3,
+    BftFirstReadyLocalVerifierV1, BftFreshSourceVerifierV1, BftSignerServiceV3,
 };
 pub use state::{
     BftDriverAppliedReceiptV3, BftDriverApplyIntentV3, BftSignerCandidateV3, BftSignerCheckpointV3,

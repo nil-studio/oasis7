@@ -59,6 +59,11 @@ pub(crate) enum BftSignerCommandV3 {
         expected_state_digest: String,
         reference: Box<super::BftPrivateRetentionAdmissionInputRefV1>,
     },
+    ReadyOriginalLocal {
+        operation: Box<super::BftPrivateRetentionSelectionOperationV1>,
+        local_identity_digest: String,
+        local_identity_bytes: u64,
+    },
     ProtectedTime,
     StartHeightTimer {
         expected_revision: u64,
@@ -162,6 +167,7 @@ impl SignedBftSignerRequestV3 {
 pub(crate) enum BftRetentionReplyLedgerV1 {
     Activation(super::BftPrivateRetentionActivationV1),
     FirstReserve(super::BftPrivateRetentionLedgerV1),
+    Ready(super::BftCurrentRetentionV1),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
