@@ -4,11 +4,13 @@ import hashlib
 from importlib import import_module
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 handoff = import_module('ci-trusted-full-provider')
 
@@ -25,6 +27,9 @@ class ProviderHandoffTests(unittest.TestCase):
         self.git('add', 'source.txt')
         self.git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
         self.source = self.git('rev-parse', 'HEAD').strip()
+        source_environment = mock.patch.dict(os.environ, {'SOURCE_SHA': self.source})
+        source_environment.start()
+        self.addCleanup(source_environment.stop)
         self.bundle = self.directory / 'original'
         provider = self.bundle / handoff.ProviderArtifact.DIRECTORY
         provider.mkdir(parents=True)
