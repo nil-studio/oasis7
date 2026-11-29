@@ -12,7 +12,6 @@ import posixpath
 import re
 import subprocess
 import sys
-import unicodedata
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -68,6 +67,11 @@ def _caps_of(config):
     return config['package_capabilities'] if isinstance(config, dict) and isinstance(config.get('package_capabilities'), dict) else None
 
 
+def _effective_caps(config):
+    caps = _caps_of(config)
+    return _DEFAULT_CAPS if caps is None else caps
+
+
 def _ordinary_packages(config):
     caps = _caps_of(config)
     return list(_load_sibling_ci_engine().derive_ordinary_packages(caps)) if caps is not None else list((config or {}).get('oasis7_required_packages', ()))
@@ -90,7 +94,7 @@ def _support_profiles(config):
 
 
 def _support_host_profiles(config):
-    caps = _caps_of(config)
+    caps = _effective_caps(config)
     return _load_sibling_ci_engine().derive_support_host_profiles(caps) if caps is not None else WORKSPACE_SUPPORT_HOST_PROFILES
 
 
@@ -118,11 +122,11 @@ FAST_EXECUTION_VERSION = 1
 # Clippy in ci-tests.sh. Their targets are proof inputs, never duplicate builds
 # in the ordinary inventory.
 ORDINARY_GROUP_LIBRARIES = (_BOOT_ENGINE.derive_group_library_map(_DEFAULT_CAPS)
-                            if _BOOT_ENGINE is not None else {'consensus': 'oasis7_consensus', 'node': 'oasis7_node'})
+                            if _BOOT_ENGINE is not None else {})
 ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION = 1
 ORDINARY_PARTITION_VERSION = 1
 ORDINARY_PARTITION_PACKAGES = (_BOOT_ENGINE.derive_inline_dedicated_packages(_DEFAULT_CAPS)
-                               if _BOOT_ENGINE is not None else frozenset(('oasis7_runtime', 'oasis7_world_state')))
+                               if _BOOT_ENGINE is not None else frozenset())
 DISTFS_CLIPPY_CONTRACT_VERSION = 1
 DISTFS_CLIPPY_TARGETS = frozenset((
     ('oasis7_runtime', 'lib', 'oasis7_runtime'),
@@ -2028,7 +2032,7 @@ def validate_fast_test_inventory(config):
     """Only an explicit trusted inventory may replace package-wide tests."""
     fields = {'fast_test_inventory_version', 'ordinary_fast_targets', 'ordinary_fast_rules'}
     if not (fields | {'fast_execution_version', 'ordinary_fast_component_rules',
-                     'ordinary_case_prefix_contract_version', 'ordinary_shared_incremental_contract_version',
+                     'ordinary_case_prefix_contract_version',
                      'ordinary_fast_group_contract_version', 'ordinary_fast_group_contracts'}).intersection(config):
         return
     if (not fields.issubset(config)
@@ -2044,10 +2048,6 @@ def validate_fast_test_inventory(config):
     if (prefix_capability is not None
             and (type(prefix_capability) is not int or prefix_capability != 1)):
         raise ValueError('invalid ordinary case prefix capability')
-    dedup_capability = config.get('ordinary_shared_incremental_contract_version')
-    if (dedup_capability is not None
-            and (type(dedup_capability) is not int or dedup_capability != 1)):
-        raise ValueError('invalid shared incremental contract capability')
     ordinary_pkgs = set(_ordinary_packages(config))
     identities = set()
     for key, target in targets.items():
@@ -2762,192 +2762,25 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 or builtin_attribute(values, ('allow', 'warn', 'deny', 'forbid', 'expect', 'doc', 'should_panic')))
 
     bracket_index_cache = {}
+    _lexical_engine = _load_sibling_ci_engine()
 
     def bracket_ancestors_of(tokens, closing):
-        cache_key = id(closing)
-        cached = bracket_index_cache.get(cache_key)
-        if cached is not None and cached[0] is closing:
-            return cached[1]
-        enclosing = [None] * len(tokens)
-        parent_map = {}
-        stack = []
-        for idx in range(len(tokens)):
-            if stack and stack[-1][1] == idx:
-                stack.pop()
-            enclosing[idx] = stack[-1][0] if stack else None
-            if idx in closing:
-                parent_map[idx] = enclosing[idx]
-                stack.append((idx, closing[idx]))
-
-        def ancestors(idx):
-            res = []
-            cur = enclosing[idx] if 0 <= idx < len(enclosing) else None
-            while cur is not None:
-                res.append(cur)
-                cur = parent_map[cur]
-            return res
-
-        bracket_index_cache[cache_key] = (closing, ancestors)
-        return ancestors
+        return _lexical_engine.make_bracket_ancestor_lookup(tokens, closing, bracket_index_cache)
 
     def attributes(source, native_linux=False, pretokenized=None):
         tokens, closing = pretokenized if pretokenized is not None else rust_source_inputs(source, return_tokens=True)
         ancestors_of = bracket_ancestors_of(tokens, closing)
         selection, ignored, test_owners = set(), set(), set()
-        annotations, ordinary_context = set(), set()
-        lexical_annotations = []
-        modules = [(index + 2, closing[index + 2], tokens[index + 1][1].removeprefix('r#'))
-                   for index, (_, value, _) in enumerate(tokens[:-2])
-                   if value == 'mod' and tokens[index + 1][0] == 'identifier'
-                   and tokens[index + 2][1] == '{' and index + 2 in closing]
-        module_braces = {start for start, _, _ in modules}
-
-        def module_path(index):
-            return tuple(name for start, end, name in modules if start < index < end)
-
-        # Qualified lexical ownership prevents two modules' regression() cases
-        # from cancelling out in the before/after attribute comparison. Repeated
-        # item names under mutually exclusive cfgs get separate occurrences too.
-        item_owners, occurrences = {}, {}
-        item_kinds = {'fn', 'mod', 'struct', 'enum', 'trait', 'type', 'const', 'static', 'impl', 'use'}
-        for index, (_, value, _) in enumerate(tokens[:-1]):
-            if value not in item_kinds and not (value == 'include' and tokens[index + 1][1] == '!'):
-                continue
-            name = '::'.join((*module_path(index), tokens[index + 1][1].removeprefix('r#')))
-            key = value, name
-            occurrence = occurrences.get(key, 0)
-            occurrences[key] = occurrence + 1
-            item_owners[index] = (*key, occurrence)
-            if not any(b not in module_braces for b in ancestors_of(index)):
-                ordinary_context.add(item_owners[index])
-        # A local `let` cfg is not an item. Absolute token offsets are not
-        # lexical identities: inserting an unrelated struct must not make an
-        # unchanged macOS statement look like a newly gated Linux test. Keep
-        # this exception narrow: direct free-function-body lets only, with complete
-        # statement tokens and their enclosing qualified function as identity.
-        # Changed expressions/initializers, new statements and moved scopes
-        # remain additions and go through the existing validated-driver check.
-        function_bodies, function_starts, function_body_by_left = [], {}, {}
-        for start, owner in item_owners.items():
-            if owner[0] != 'fn':
-                continue
-            cursor = start + 2
-            while cursor < len(tokens) and tokens[cursor][1] not in ('{', ';'):
-                if cursor in closing and tokens[cursor][1] in ('(', '['):
-                    cursor = closing[cursor] + 1
-                else:
-                    cursor += 1
-            if cursor in closing and tokens[cursor][1] == '{':
-                body_entry = (cursor, closing[cursor], owner)
-                function_bodies.append(body_entry)
-                function_body_by_left.setdefault(cursor, body_entry)
-                function_starts[cursor] = start
-        statement_owners, statement_occurrences, statement_context = {}, {}, {}
-        for start, (_, value, _) in enumerate(tokens):
-            if value != 'let':
-                continue
-            ancestors = ancestors_of(start)
-            innermost_left = next((b for b in ancestors if b in function_body_by_left), None)
-            if innermost_left is None:
-                continue
-            left, right, function = function_body_by_left[innermost_left]
-            if any(right < closing[opening] and tokens[opening][1] == '{'
-                   and opening not in module_braces for opening in ancestors_of(left)):
-                continue  # Impl/trait/nested-function/macro owners remain conservative.
-            if any(left < opening and closing[opening] <= right and tokens[opening][1] == '{'
-                   for opening in ancestors):
-                continue  # Nested blocks/macros retain conservative handling.
-            end = start + 1
-            while end < right and tokens[end][1] != ';':
-                if end in closing:
-                    end = closing[end] + 1
-                else:
-                    end += 1
-            if end >= right:
-                continue
-            identity = hashlib.sha256(json.dumps(
-                [token for _, token, _ in tokens[start:end + 1]],
-                ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
-            key = function, identity
-            occurrence = statement_occurrences.get(key, 0)
-            statement_occurrences[key] = occurrence + 1
-            statement_owners[start] = ('statement', f'{function[1]}#{function[2]}::let:{identity}', occurrence)
-            if function in ordinary_context:
-                statement_context[statement_owners[start]] = (function, function_starts[left], start)
-
-        # An unresolved field/statement inside an unchanged method must not get
-        # a new identity merely because an earlier module or item was inserted.
-        # Bind it to the complete function tokens, lexical owner and relative
-        # position. Any body/initializer/scope edit still requires expanded
-        # coverage; this does not prove that an unknown gate is executable.
-        reverse_closing = {end: start for start, end in closing.items()}
-
-        def declaration_start(start):
-            while start:
-                previous = tokens[start - 1][1]
-                if previous in ('pub', 'async', 'const', 'unsafe', 'extern', 'default'):
-                    start -= 1
-                elif (tokens[start - 1][0] == 'string' and start > 1
-                      and tokens[start - 2][1] == 'extern'):
-                    start -= 2
-                elif previous in (']', ')') and start - 1 in reverse_closing:
-                    opening = reverse_closing[start - 1]
-                    prefix = '#' if previous == ']' else 'pub'
-                    if opening == 0 or tokens[opening - 1][1] != prefix:
-                        break
-                    start = opening - 1
-                else:
-                    break
-            return start
-
-        def direct_declaration(start):
-            return start == 0 or tokens[start - 1][1] in ('{', '}', ';')
-
-        plain_impls, impl_occurrences = {}, {}
-        for start, owner in item_owners.items():
-            if owner[0] != 'impl':
-                continue
-            end = start + 1
-            while end < len(tokens) and tokens[end][1] not in ('{', ';'):
-                end += 1
-            header = tokens[start + 1:end]
-            if (not direct_declaration(declaration_start(start))
-                    or end not in closing or tokens[end][1] != '{'
-                    or len(header) % 3 != 1
-                    or any(kind != 'identifier' if offset % 3 == 0 else value != ':'
-                           for offset, (kind, value, _) in enumerate(header))):
-                continue  # Generic/trait/opaque impl contexts stay conservative.
-            key = (module_path(start), tuple(value for _, value, _ in tokens[declaration_start(start):end]))
-            occurrence = impl_occurrences.get(key, 0)
-            impl_occurrences[key] = occurrence + 1
-            plain_impls[end] = key, occurrence
-
-        stable_functions, function_occurrences = {}, {}
-        for left, right, _ in function_bodies:
-            start = function_starts[left]
-            parents = [opening for opening in ancestors_of(start)
-                       if right < closing[opening] and opening not in module_braces]
-            if len(parents) > 1 or parents and parents[0] not in plain_impls:
-                continue  # Nested functions, traits and macro token trees.
-            start = declaration_start(start)
-            modules_here = tuple(item_owners[opening - 2] for opening, stop, _ in modules
-                                 if opening < start < stop)
-            context = (modules_here, plain_impls.get(parents[0]) if parents else None,
-                       tuple(value for _, value, _ in tokens[start:left]))
-            occurrence = function_occurrences.get(context, 0)
-            function_occurrences[context] = occurrence + 1
-            identity = hashlib.sha256(json.dumps(
-                (context, occurrence, [value for _, value, _ in tokens[left:right + 1]]),
-                ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
-            stable_functions[left] = start, right, identity
-
-        macro_ranges = [(opening, stop) for opening, stop in closing.items()
-                        if (opening and tokens[opening - 1][1] == '!')
-                        or (opening > 1 and tokens[opening - 2][1] == '!'
-                            and tokens[opening - 1][0] == 'identifier')]
-        macro_openings = {opening for opening, _ in macro_ranges}
-        statement_context = {owner: context for owner, context in statement_context.items()
-                             if not any(b in macro_openings for b in ancestors_of(context[2]))}
+        annotations, lexical_annotations = set(), []
+        lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors_of)
+        modules, module_braces, module_path = lex['modules'], lex['module_braces'], lex['module_path']
+        item_owners, ordinary_context = lex['item_owners'], lex['ordinary_context']
+        function_bodies = lex['function_bodies']
+        function_starts, function_body_by_left = lex['function_starts'], lex['function_body_by_left']
+        statement_owners, statement_context = lex['statement_owners'], lex['statement_context']
+        declaration_start, direct_declaration = lex['declaration_start'], lex['direct_declaration']
+        stable_functions = lex['stable_functions']
+        macro_ranges, macro_openings = lex['macro_ranges'], lex['macro_openings']
 
         # Direct method-call statements have a smaller complete lexical owner
         # than the whole method body. Keep an unchanged cfg hook stable when a
@@ -4364,17 +4197,16 @@ COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
 
 
 def targeted_ordinary_artifact_partitions(plan, config=None):
-    engine = _load_sibling_ci_engine()
-    caps = (config or {}).get('package_capabilities') if isinstance((config or {}).get('package_capabilities'), dict) else None
-    compact_excl = (engine.derive_compact_excluded_packages(caps) | frozenset({'oasis7'})
-                    if caps is not None else frozenset({'oasis7', 'oasis7_world_state'}))
-    anchors = engine.derive_universal_v2_anchors(caps) if caps is not None else frozenset({'oasis7_chain_runtime'})
     dynamic = (plan.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
                and plan.get('scope') == 'targeted' and plan.get('test_policy_changed') is False
                and isinstance(plan.get('ordinary_harness_costs'), dict)
                and isinstance(plan.get('oasis7_required_packages'), list))
-    if not dynamic:
+    caps = _effective_caps(config)
+    if not dynamic or caps is None:
         return list(TARGETED_ORDINARY_ARTIFACT_PARTITIONS)
+    engine = _load_sibling_ci_engine()
+    compact_excl = engine.derive_compact_excluded_packages(caps) | frozenset({'oasis7'})
+    anchors = engine.derive_universal_v2_anchors(caps)
     return list(engine.compute_artifact_partitions(
         plan['oasis7_required_packages'], compact_excluded_packages=compact_excl, anchor_packages=anchors,
         harnesses=plan['ordinary_harness_costs'].get('harnesses', ()), dynamic_enabled=True,
@@ -4383,23 +4215,30 @@ def targeted_ordinary_artifact_partitions(plan, config=None):
 
 
 def _ordinary_packages_support_universal_v2(config, packages):
+    caps = _effective_caps(config)
+    if caps is None:
+        return False
     engine = _load_sibling_ci_engine()
-    caps = config.get('package_capabilities') if isinstance(config.get('package_capabilities'), dict) else None
-    anchors = engine.derive_universal_v2_anchors(caps) if caps is not None else frozenset({'oasis7_chain_runtime'})
     return engine.supports_universal_v2(
-        set(packages), anchor_packages=anchors, harnesses=config.get('ordinary_harness_costs', {}).get('harnesses', ()),
+        set(packages), anchor_packages=engine.derive_universal_v2_anchors(caps),
+        harnesses=config.get('ordinary_harness_costs', {}).get('harnesses', ()),
     )
 
 
 def _ordinary_runtime_full_requires_host_docker(plan, config=None):
-    caps = _caps_of(config)
-    docker_pkgs = (_load_sibling_ci_engine().derive_fixture_owner_packages(caps, 'builtin_test_modules')
-                   if caps is not None else frozenset({'oasis7_runtime'}))
+    caps = _effective_caps(config)
+    risk_targets = plan.get('ordinary_risk_targets')
+    if caps is None:
+        return bool(
+            (plan.get('test_policy_changed') is True and plan.get('oasis7_required_packages'))
+            or (isinstance(risk_targets, list) and any(
+                isinstance(target, dict) and target.get('target_kind') == 'lib' for target in risk_targets))
+        )
+    docker_pkgs = _load_sibling_ci_engine().derive_fixture_owner_packages(caps, 'builtin_test_modules')
     if (plan.get('test_policy_changed') is True
             and isinstance(plan.get('oasis7_required_packages'), list)
             and bool(docker_pkgs.intersection(plan['oasis7_required_packages']))):
         return True
-    risk_targets = plan.get('ordinary_risk_targets')
     return isinstance(risk_targets, list) and any(
         isinstance(target, dict)
         and target.get('package') in docker_pkgs
@@ -4581,9 +4420,9 @@ def complete_ordinary_partitions(config, plan):
         and tested_source_supports_capability(
             plan, 'ordinary_universal_sharding_version', ORDINARY_UNIVERSAL_SHARDING_VERSION)
     )
-    caps = _caps_of(config)
+    caps = _effective_caps(config)
     v2_anchors = (_load_sibling_ci_engine().derive_universal_v2_anchors(caps)
-                  if caps is not None else frozenset({'oasis7_chain_runtime'}))
+                  if caps is not None else frozenset())
     if (config.get('ordinary_artifact_partition_version') in (1, 2)
         and 'oasis7_required' in plan['groups']
         and plan.get('ordinary_execution') != 'inline'):
@@ -4753,7 +4592,7 @@ def custody_source_supports_compile_proof(plan, *, field='custody_compile_proof_
 
 
 WORKSPACE_SUPPORT_HOST_PROFILES = (_BOOT_ENGINE.derive_support_host_profiles(_DEFAULT_CAPS)
-                                   if _BOOT_ENGINE is not None else frozenset({'oasis7_game_client', 'oasis7_local_signer'}))
+                                   if _BOOT_ENGINE is not None else frozenset())
 
 
 def workspace_support_requires_host(plan, config=None):
@@ -4763,6 +4602,8 @@ def workspace_support_requires_host(plan, config=None):
     contract = plan.get('workspace_support_execution_contract')
     if isinstance(contract, dict) and isinstance(contract.get('host_profiles'), list):
         return bool(contract['host_profiles'])
+    if _effective_caps(config) is None:
+        return bool(plan.get('workspace_support_profiles'))
     return bool(_support_host_profiles(config).intersection(plan.get('workspace_support_profiles', ())))
 
 
@@ -4867,11 +4708,14 @@ def materialize_execution_contracts(config, plan):
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
         )
-        host_set = _support_host_profiles(config)
+        eff_caps = _effective_caps(config)
+        sup_profiles = _support_profiles(config)
+        host_set = (_support_host_profiles(config) if eff_caps is not None
+                    else frozenset(sup_profiles) | frozenset(plan.get('workspace_support_profiles', ())))
         support_map = {p: {'package': p, 'profile_id': p, 'partition': 'other',
                            'requires_host_runner': p in host_set,
                            'extra_features': [], 'wasm_compile_feature_sets': []}
-                       for p in _support_profiles(config)}
+                       for p in sup_profiles}
         dedicated_inline = _inline_partition_packages(config)
         logical_aliases = {}
 
@@ -4922,7 +4766,8 @@ def materialize_execution_contracts(config, plan):
     if engine is not None and selected_support and set(selected_support) <= set(support_map):
         sp_part = engine.compute_support_partitions(selected_support, support_map)
     else:
-        host_set = _support_host_profiles(config)
+        host_set = (_support_host_profiles(config) if _effective_caps(config) is not None
+                    else frozenset(selected_support))
         sp_part = {
             'partitions': {'custody': [], 'other': list(selected_support)},
             'host_profiles': [p for p in selected_support if p in host_set],
@@ -5320,8 +5165,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                 fast_plan_exceptions=exceptions)
     if native_fast is not None and not set(retained_groups).issubset(chosen):
         raise ValueError('ordinary consumer plan lost a required independent group')
-    if config.get('ordinary_shared_incremental_contract_version') == 1:
-        plan['ordinary_shared_incremental_contract_version'] = 1
     # Architecture graphs remain complete. Only a final, exception-free ordinary
     # plan may defer their extra profile builds to full; a mixed support input
     # cannot borrow an unrelated component's fast target contract.

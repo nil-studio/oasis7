@@ -248,7 +248,7 @@ def declared_env(body: str, indent: int) -> dict[str, str]:
     return values(match[1], indent + 2) if match else {}
 
 
-def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web: bool = False) -> dict:
+def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web: bool = False, image_sync: bool = False) -> dict:
     """Compare inputs used by the pinned action, including its implicit defaults.
 
     This establishes configuration compatibility for the same source and runner
@@ -269,9 +269,25 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     assert len(matches) == 1, (name, "expected one selected Rust cache")
     cache = matches[0]
     inputs = values(cache[2], 10)
+    sync_digest = '714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    if name == 'release_gate_runtime_sync' and '    container:' in body:
+        key = "${{ job.container.id && 'ci-ordinary-image-" + sync_digest + "' || 'ci-shared-native-trusted-v4' }}"
+        assert inputs['shared-key'] == key
+        assert ("image: ${{ needs.plan.outputs.runtimeSyncImage == 'true' && "
+                "'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:" + sync_digest + "' || '' }}") in body
+        assert 'preflight "$EXPECTED_SHA"' in body[:cache.start()]
+        assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
+        inputs['shared-key'] = 'ci-ordinary-image-' + sync_digest if image_sync else 'ci-shared-native-trusted-v4'
+    else:
+        assert not image_sync
     env = declared_env(workflow.split("\njobs:\n", 1)[0], 0)
     env.update(declared_env(body.split("    steps:", 1)[0], 4))
     env.update(declared_env(cache[2], 8))
+    if name == 'release_gate_runtime_sync' and '    container:' in body:
+        assert env['RUST_TOOLCHAIN'] == '${{ needs.plan.outputs.runtimeSyncToolchain }}'
+        # Model the current pinned source here. Different supported source pins
+        # are checked independently below and get their real host environment hash.
+        env['RUST_TOOLCHAIN'] = declared_env(workflow.split("\njobs:\n", 1)[0], 0)['RUST_TOOLCHAIN']
     prefixes = {"CARGO", "CC", "CFLAGS", "CXX", "CMAKE", "RUST"}
     prefixes.update(inputs.get("env-vars", "").split())
     # rust-cache considers all installed Rust versions, not just the default.
@@ -398,6 +414,19 @@ def check_repository_cache_budgets(workflows):
         assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
         expected = [(2, variable, repository_budget)]
+        if name == 'rust.yml':
+            formal = {role: job_body(text, f'formal-{role}-build-trusted') for role in ('debug', 'endpoint')}
+            image_bound = {role for role, body in formal.items()
+                           if 'RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body}
+            if image_bound:
+                assert image_bound == set(formal), 'both Formal cache producers must use the same image'
+                pinned = re.search(r'^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$', formal['debug'], re.M)
+                assert pinned, 'Formal cache budget must be bound to a fixed image'
+                for role, body in formal.items():
+                    assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
+                    assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
+                    assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
+                dependency_steps += len(formal)
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
         if name == 'ecs-packages.yml':
             expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))
@@ -473,6 +502,9 @@ native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
                 "release_gate_runtime_sync", "release_gate_soak")
 for name in native_gates:
     assert cache_identity(release, name)["shared-key"] == "ci-shared-native-trusted-v4", name
+for workflow in (release, mainnet):
+    if '    container:' in job_body(workflow, 'release_gate_runtime_sync'):
+        assert cache_identity(workflow, 'release_gate_runtime_sync', image_sync=True)['shared-key'].startswith('ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8')
 for wf_label, wf_text, allow_candidate in (
     ("testnet-packages.yml", testnet, True),
     ("mainnet-packages.yml", mainnet, False),
@@ -793,21 +825,44 @@ for workflow in (release, mainnet):
                 path = fixture / "scripts" / filename
                 path.write_text('#!/bin/sh\n[ "${0##*/}" != "$TEST_FAIL_SCRIPT" ] || exit 23\n')
                 path.chmod(0o755)
+            fixture_sha = "0" * 40
+            current_sync = name == 'release_gate_runtime_sync' and 'package-release-runtime-sync-container.py' in gate
+            if current_sync:
+                tool_dir = fixture / 'runtime-sync-tools'
+                tool_dir.mkdir()
+                (tool_dir / 'package-runtime-sync-check.sh').write_bytes((root / 'scripts/package-runtime-sync-check.sh').read_bytes())
+                (tool_dir / 'package-release-runtime-sync-container.py').write_bytes((root / 'scripts/package-release-runtime-sync-container.py').read_bytes())
+                summary = fixture / 'scripts/ci-m1-wasm-summary.sh'
+                summary.write_text('#!/bin/bash\nset -euo pipefail\nmodule=\nwhile (( $# )); do\n'
+                                   '  if [[ "$1" == --module-set ]]; then module="$2"; shift 2; else shift; fi\n'
+                                   'done\nname="sync-${module}-builtin-wasm-artifacts.sh"\necho "$name"\n'
+                                   '[[ "$name" != "$TEST_FAIL_SCRIPT" ]] || exit 23\n')
+                summary.chmod(0o755)
+                subprocess.run(['git', 'init', '-q', str(fixture)], check=True)
+                subprocess.run(['git', 'add', '.'], cwd=fixture, check=True)
+                subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid',
+                                '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture'], cwd=fixture, check=True)
+                fixture_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=fixture, text=True).strip()
             lanes = ("false", "true") if (
                 name == "release_gate_runtime_sync"
                 or name == "release_gate_runtime_core" and "USE_CORE_IMAGE:" in gate
             ) else ("false",)
+            if current_sync:
+                lanes = ('direct',)
             (fixture / "oasis7-runtime-core-image.sh").write_text(
                 'test "$1" = --core || exit 24\nexec ./scripts/ci-tests.sh full-core\n')
             launcher = fixture / "oasis7-runtime-sync-image.sh"
             launcher.write_text('exec bash --noprofile --norc -e -o pipefail -s\n')
             for lane in lanes:
                 for filename in filenames:
+                    if current_sync:
+                        previous = fixture / '.tmp/release_gate_runtime_sync/runtime-sync-checks.log'
+                        previous.unlink(missing_ok=True)  # Only this fixture's preceding case log.
                     result = subprocess.run(
                         ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                         cwd=fixture, env=dict(os.environ, TEST_FAIL_SCRIPT=filename,
                                               USE_IMAGE=lane, USE_CORE_IMAGE=lane,
-                                              EXPECTED_SHA="0" * 40, RUNNER_TEMP=str(fixture)),
+                                              EXPECTED_SHA=fixture_sha, RUNNER_TEMP=str(fixture)),
                         capture_output=True, text=True)
                     assert result.returncode == 23, (name, lane, filename, result.stdout, result.stderr)
                     report = fixture / ".tmp/release_gate_runtime_sync/runtime-sync-checks.log"
@@ -821,7 +876,7 @@ for workflow in (release, mainnet):
             assert "git rev-parse --verify 'HEAD^{commit}'" in body
 
 launcher = root / "scripts/package-release-runtime-sync-image.sh"
-if any("Select runtime sync image" in workflow for workflow in (release, mainnet)):
+if any("Select runtime sync image" in workflow or "Select runtime core image" in workflow for workflow in (release, mainnet)):
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory)
         subprocess.run(["git", "init", "-q", str(checkout)], check=True)
@@ -846,17 +901,19 @@ if any("Select runtime sync image" in workflow for workflow in (release, mainnet
                            env=env | overrides, check=True)
             assert output.read_text() == f"enabled={expected}\n", overrides
 
-        select("true")
-        tag = "refs/tags/2026-11-26_v1"
-        push = dict(GITHUB_EVENT_NAME="push", GITHUB_REF=tag,
-                    GITHUB_WORKFLOW_REF=f"nil-studio/oasis7/.github/workflows/release-packages.yml@{tag}")
-        select("true", **push)
-        select("false", **(push | {"EXPECTED_SHA": "0" * 40}))
-        select("false", GITHUB_REPOSITORY="example/oasis7")
-        select("false", RUNNER_ENVIRONMENT="self-hosted")
-        select("false", GITHUB_REF="refs/heads/candidate")
-        select("false", GITHUB_EVENT_NAME="pull_request")
-        select("false", GITHUB_WORKFLOW_SHA="0" * 40)
+        legacy_sync = any("Select runtime sync image" in workflow for workflow in (release, mainnet))
+        if legacy_sync:
+            select("true")
+            tag = "refs/tags/2026-11-26_v1"
+            push = dict(GITHUB_EVENT_NAME="push", GITHUB_REF=tag,
+                        GITHUB_WORKFLOW_REF=f"nil-studio/oasis7/.github/workflows/release-packages.yml@{tag}")
+            select("true", **push)
+            select("false", **(push | {"EXPECTED_SHA": "0" * 40}))
+            select("false", GITHUB_REPOSITORY="example/oasis7")
+            select("false", RUNNER_ENVIRONMENT="self-hosted")
+            select("false", GITHUB_REF="refs/heads/candidate")
+            select("false", GITHUB_EVENT_NAME="pull_request")
+            select("false", GITHUB_WORKFLOW_SHA="0" * 40)
         if any("Select runtime core image" in workflow for workflow in (release, mainnet)):
             core_job = {"GITHUB_JOB": "release_gate_runtime_core"}
             select("false", "--select-core", **core_job)
@@ -873,9 +930,344 @@ if any("Select runtime sync image" in workflow for workflow in (release, mainnet
             select("true", "--select-core", **core_job, **current)
             select("false", "--select-core", **core_job, **(current | {"EXPECTED_SHA": source}))
             select("false", "--select-core", **core_job, **(current | {"GITHUB_EVENT_NAME": "pull_request"}))
-            select("false", "--select", **core_job, **current)
+            result = subprocess.run(["bash", str(launcher), "--select"], cwd=checkout, env=env | core_job | current, capture_output=True)
+            assert result.returncode != 0
         toolchain.write_text(toolchain.read_text().replace("1.96.0", "1.92.0"))
-        select("false")
+        if legacy_sync:
+            select("false")
+        else:
+            select("false", "--select-core", **core_job, **current)
+
+# The whole sync job now executes in the fixed image; old toolchains still take
+# the original host path. Validate preflight order before any source execution.
+sync_pin = '714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+
+def sync_container_contract(workflow):
+    body = job_body(workflow, 'release_gate_runtime_sync')
+    if '    container:' not in body:
+        return False
+    header, steps = body.split('    steps:\n', 1)
+    assert '    timeout-minutes: 35\n' in header and '    runs-on: ubuntu-24.04\n' in header
+    assert '    permissions:\n      contents: read\n      packages: read\n' in header
+    assert ('    container:\n      image: ${{ needs.plan.outputs.runtimeSyncImage == \'true\' && '
+            "'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:" + sync_pin + "' || '' }}\n"
+            '      volumes:\n        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7\n'
+            '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n') in header
+    assert not any(value in header for value in ('privileged', 'docker.sock', '--user', '--group-add'))
+    assert '      runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}\n' in job_body(workflow, 'plan')
+    assert '      runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}\n' in job_body(workflow, 'plan')
+    assert '      RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}\n' in header
+    assert 'run: python3 scripts/package-release-runtime-sync-container.py select "$SOURCE_SHA"' in job_body(workflow, 'plan')
+    tools = steps.index('      - name: Save executing workflow tools before the planned source checkout\n')
+    source = steps.index('          ref: ${{ needs.plan.outputs.checkoutSha }}\n')
+    preflight = steps.index('      - name: Verify the planned runtime sync job container\n')
+    cache = steps.index('      - uses: Swatinem/rust-cache@')
+    gate = steps.index('      - name: Run runtime sync current-source qualification\n')
+    assert tools < source < preflight < cache < gate
+    protected_tools = steps[tools:source]
+    assert protected_tools.count('safe.directory') == 2
+    assert 'git config --global --add safe.directory "$GITHUB_WORKSPACE"' in protected_tools
+    assert 'git config --global --add safe.directory /home/runner/work/oasis7/oasis7' in protected_tools
+    assert protected_tools.index("stat -c '%d:%i'") < protected_tools.index('git config --global') < protected_tools.index('git show ')
+    assert steps.count('preflight "$EXPECTED_SHA"') == 1
+    assert 'Select runtime sync image' not in steps and 'GHCR_TOKEN:' not in steps
+    assert '        if: ${{ !job.container.id }}\n        uses: ./.github/actions/setup-linux-mold' in steps
+    for title in ('Install pinned Rust toolchain', 'Install Linux system dependencies'):
+        assert '      - name: ' + title + '\n        if: ${{ !job.container.id }}\n' in steps
+    assert steps.count('save-if: false') == steps.count('cache-on-failure: false') == 1
+    gate_script = steps[gate:].split('        run: |\n', 1)[1].split('      - name:', 1)[0]
+    assert 'python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" run "$EXPECTED_SHA"' in gate_script
+    assert 'tee ' not in gate_script and 'mkdir ' not in gate_script
+    wrapper = (root / 'scripts/package-runtime-sync-check.sh').read_text()
+    assert 'for group in m1 m4 m5; do' in wrapper
+    assert './scripts/ci-m1-wasm-summary.sh --baseline-kind candidate-build' in wrapper
+    assert 'package-release-runtime-sync-container.py" report "$source_sha"' in wrapper
+    collector = (root / 'scripts/ci-m1-wasm-summary.sh').read_text()
+    candidate = collector.split('  candidate-build)\n', 1)[1].split('    ;;', 1)[0]
+    assert '--candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"' in candidate
+    join = job_body(workflow, 'release_gate')
+    for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
+                       ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
+        assert f'test "$RUNTIME_SYNC_{key}" = {value}' in join
+    return True
+
+for workflow in (release, mainnet):
+    if not sync_container_contract(workflow):
+        continue
+    for changed in (
+        workflow.replace(sync_pin, '0' * 64),
+        workflow.replace('timeout-minutes: 35', 'timeout-minutes: 36'),
+        workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
+        workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
+        workflow.replace('          save-if: false', '          save-if: true'),
+        workflow.replace('test "$RUNTIME_SYNC_MODULE_COUNT" = 37', 'test "$RUNTIME_SYNC_MODULE_COUNT" = 36'),
+        workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
+        workflow.replace('      volumes:\n', '      options: --privileged\n      volumes:\n'),
+        workflow.replace('safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'),
+    ):
+        try:
+            sync_container_contract(changed)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('runtime sync container mutation was accepted')
+
+# Real Git object routing: no synthetic toolchain receipt, symlink or historical
+# worktree edits can substitute for the planned object.
+helper_path = root / 'scripts/package-release-runtime-sync-container.py'
+if helper_path.exists():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('sync_container', helper_path)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with tempfile.TemporaryDirectory() as directory:
+        checkout = Path(directory)
+        subprocess.run(['git', 'init', '-q', str(checkout)], check=True)
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(checkout)
+            (checkout / 'rust-toolchain.toml').write_bytes((root / 'rust-toolchain.toml').read_bytes())
+            for module in (1, 4, 5):
+                path = checkout / f'scripts/sync-m{module}-builtin-wasm-artifacts.sh'
+                path.parent.mkdir(exist_ok=True)
+                path.write_text('#!/bin/bash\nexit 0\n')
+                path.chmod(0o755)
+            def commit():
+                subprocess.run(['git', 'add', '-A'], check=True)
+                subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid',
+                                '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture'], check=True)
+                return helper.git('rev-parse', 'HEAD').decode().strip()
+            good = commit()
+            env = dict(GITHUB_REPOSITORY='nil-studio/oasis7', RUNNER_ENVIRONMENT='github-hosted',
+                       RUNNER_OS='Linux', RUNNER_ARCH='X64', GITHUB_SHA=good, GITHUB_WORKFLOW_SHA=good,
+                       GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
+                       GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main')
+            assert helper.selected(good, env)
+            from unittest.mock import patch
+            with patch.dict(os.environ, env | {'GITHUB_JOB': 'release_gate_runtime_sync'}, clear=True), \
+                    patch.object(helper, 'environment_preflight') as component:
+                helper.preflight(good)
+                component.assert_called_once_with(good)
+            with patch.dict(os.environ, env | {'GITHUB_EVENT_NAME': 'pull_request'}, clear=True), \
+                    patch.object(helper, 'environment_preflight') as component:
+                try:
+                    helper.preflight(good)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('component proof must not grant main package authority')
+                component.assert_not_called()
+            for changes in ({'GITHUB_REPOSITORY': 'other/oasis7'}, {'RUNNER_ENVIRONMENT': 'self-hosted'},
+                            {'GITHUB_EVENT_NAME': 'pull_request'}, {'GITHUB_WORKFLOW_SHA': '0' * 40},
+                            {'GITHUB_REF': 'refs/heads/test'}, {'RUNNER_ARCH': 'ARM64'}):
+                assert not helper.selected(good, env | changes)
+            (checkout / 'rust-toolchain.toml').write_text((root / 'rust-toolchain.toml').read_text().replace('1.96.0', '1.97.0'))
+            future = commit()
+            assert helper.compiler_channel(future) == '1.97.0' and not helper.compatible(future)
+            (checkout / 'rust-toolchain.toml').write_text('[toolchain]\nchannel="1.92.0"\n')
+            old = commit()
+            assert not helper.compatible(old) and helper.compatible(good)
+            (checkout / 'rust-toolchain.toml').unlink()
+            (checkout / 'rust-toolchain.toml').symlink_to('other')
+            assert not helper.compatible(commit())
+            assert not helper.compatible('0' * 40) and not helper.compatible('--help')
+        finally:
+            os.chdir(old_cwd)
+
+# Run the real workflow fragment against existing worktree symlink/FIFO state.
+# Neither the logger nor the summary producer may open a mutable external leaf.
+import signal
+for workflow in (release, mainnet):
+    body = job_body(workflow, 'release_gate_runtime_sync')
+    if 'package-release-runtime-sync-container.py" run' not in body:
+        continue
+    gate = body.split('      - name: Run runtime sync current-source qualification\n', 1)[1].split('      - name:', 1)[0]
+    script = textwrap.dedent(gate.split('        run: |\n', 1)[1])
+    for attack in ('tmp-link', 'output-link', 'log-link', 'log-fifo', 'summary-link', 'summary-fifo'):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            fixture, outside = base / 'checkout', base / 'outside'
+            fixture.mkdir(); outside.mkdir()
+            (outside / 'marker').write_text('unchanged')
+            (fixture / 'scripts').mkdir()
+            tools = fixture / 'runtime-sync-tools'; tools.mkdir()
+            for name in ('package-release-runtime-sync-container.py','package-runtime-sync-check.sh'):
+                (tools / name).write_bytes((root / 'scripts' / name).read_bytes())
+            summary = fixture / 'scripts/ci-m1-wasm-summary.sh'
+            summary.write_text('#!/bin/bash\nset -euo pipefail\ntouch executed\n'
+                               'while (( $# )); do if [[ "$1" == --out ]]; then printf "{}" > "$2"; shift 2; else shift; fi; done\n')
+            summary.chmod(0o755)
+            subprocess.run(['git','init','-q',str(fixture)],check=True)
+            subprocess.run(['git','add','.'],cwd=fixture,check=True)
+            subprocess.run(['git','-c','user.name=Fixture','-c','user.email=f@example.invalid',
+                            '-c','commit.gpgsign=false','commit','-qm','fixture'],cwd=fixture,check=True)
+            sha = subprocess.check_output(['git','rev-parse','HEAD'],cwd=fixture,text=True).strip()
+            if attack == 'tmp-link':
+                (fixture / '.tmp').symlink_to(outside, target_is_directory=True)
+            else:
+                (fixture / '.tmp').mkdir()
+                output = fixture / '.tmp/release_gate_runtime_sync'
+                if attack == 'output-link':
+                    output.symlink_to(outside, target_is_directory=True)
+                else:
+                    output.mkdir()
+                    leaf = output / ('runtime-sync-checks.log' if attack.startswith('log-') else 'm1-summary.json')
+                    if attack.endswith('-fifo'):
+                        os.mkfifo(leaf)
+                    else:
+                        leaf.symlink_to(outside / ('marker' if attack == 'log-link' else 'missing.json'))
+            child = subprocess.Popen(['bash','-e','-o','pipefail','-c',script],cwd=fixture,
+                env=dict(os.environ, EXPECTED_SHA=sha, RUNNER_TEMP=str(fixture)),
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+            try:
+                stdout, stderr = child.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.communicate(timeout=5)
+                raise AssertionError('unsafe FIFO logging/summary blocked the workflow: ' + attack)
+            assert child.returncode != 0, attack
+            assert not (fixture / 'executed').exists(), attack
+            assert (outside / 'marker').read_text() == 'unchanged'
+            assert sorted(path.name for path in outside.iterdir()) == ['marker'], attack
+
+# The join consumes typed current-source evidence, never release identity proof.
+for workflow in (release, mainnet):
+    if 'RUNTIME_SYNC_PURPOSE:' not in job_body(workflow, 'release_gate'):
+        continue
+    join = job_body(workflow, 'release_gate').split('        run: |\n', 1)[1]
+    script = textwrap.dedent(join)
+    values = {f'{name}_RESULT': 'success' for name in ('RUNTIME_CORE', 'RUNTIME_SUPPORT', 'RUNTIME_SYNC', 'WEB', 'SOAK')}
+    values.update(RUNTIME_SYNC_PURPOSE='current-source-freshness', RUNTIME_SYNC_MODULE_COUNT='37',
+                  RUNTIME_SYNC_LEGACY_INTEGRITY='true', RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED='false')
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=dict(os.environ, **values), capture_output=True)
+    assert result.returncode == 0, result.stderr
+    for key, value in (('RUNTIME_SYNC_PURPOSE', 'release-proof'), ('RUNTIME_SYNC_MODULE_COUNT', '36'),
+                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true')):
+        result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
+                                env=dict(os.environ, **(values | {key:value})), capture_output=True)
+        assert result.returncode != 0, (key, value)
+
+if helper_path.exists():
+    import json
+    from unittest.mock import patch
+    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    original_blob = helper.regular_blob
+    cached = {}
+    def blob(sha, path):
+        key = (sha, path)
+        if key not in cached:
+            cached[key] = original_blob(sha, path)
+        return cached[key]
+    with patch.object(helper, 'regular_blob', blob):
+        contract = helper.source_contract(source)
+        assert len(contract['approved']) == 37 and contract['storage_version'] == '0.2.0'
+        def altered(sha, path):
+            data = blob(sha, path)
+            if path == target:
+                return change(data)
+            return data
+        for target, change in (
+            ('crates/oasis7_wasm_store/src/lib.rs', lambda b:b.replace(b'M1_STORAGE_POWER_MODULE_VERSION: &str = "0.2.0"', b'M1_STORAGE_POWER_MODULE_VERSION: &str = "0.3.0"')),
+            ('crates/oasis7_builtin_wasm_modules/m1_power_storage/Cargo.toml', lambda b:b.replace(b'version = "0.2.0"', b'version = "0.1.0"')),
+            ('crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs', lambda b:b.replace(b'        M1_STORAGE_V2_HASH_MANIFEST', b'        M1_BUILTIN_HASH_MANIFEST')),
+            ('crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs', lambda b:b.replace(b'&& current_storage_hash', b'&& !current_storage_hash')),
+            ('scripts/ci-m1-wasm-summary.sh', lambda b:b.replace(b'--candidate-baseline-check', b'--unknown-check')),
+            (helper.ARTIFACTS + 'builtin_wasm_candidate_baseline.v1.json', lambda b:b.replace(b'"purpose": "candidate-build"', b'"purpose": "release-build"')),
+            (helper.ARTIFACTS + 'm1_builtin_modules.sha256', lambda b:re.sub(rb'(?<==)[0-9a-f]{64}', b'0' * 64, b, count=1)),
+        ):
+            with patch.object(helper, 'regular_blob', altered):
+                try:
+                    helper.source_contract(source)
+                except (ValueError, KeyError):
+                    pass
+                else:
+                    raise AssertionError('unsupported source contract accepted: ' + target)
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            output = directory / 'compiler-output'
+            def other_compiler(sha, path):
+                data = blob(sha, path)
+                return data.replace(b'1.96.0', b'1.97.0') if path == 'rust-toolchain.toml' else data
+            context = dict(GITHUB_REPOSITORY='nil-studio/oasis7', RUNNER_ENVIRONMENT='github-hosted',
+                           RUNNER_OS='Linux', RUNNER_ARCH='X64', GITHUB_SHA=source, GITHUB_WORKFLOW_SHA=source,
+                           GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
+                           GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main',
+                           GITHUB_OUTPUT=str(output))
+            with patch.object(helper, 'regular_blob', other_compiler), \
+                    patch.object(sys, 'argv', ['sync-tools', 'select', source]), \
+                    patch.dict(os.environ, context):
+                helper.main()
+            assert output.read_text() == 'compatible=false\ntoolchain=1.97.0\n'
+            channel = dict(line.split('=', 1) for line in output.read_text().splitlines())['toolchain']
+            bindir = directory / 'bin'; bindir.mkdir()
+            rustup = bindir / 'rustup'
+            rustup.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RECORD"\n')
+            rustup.chmod(0o755)
+            body = job_body(release, 'release_gate_runtime_sync')
+            setup = body.split('      - name: Install pinned Rust toolchain\n', 1)[1].split('      - name:', 1)[0]
+            command = textwrap.dedent(setup.split('        run: |\n', 1)[1])
+            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command], check=True,
+                env=dict(os.environ, PATH=str(bindir)+os.pathsep+os.environ['PATH'], RUST_TOOLCHAIN=channel,
+                         OASIS7_WASM_TOOLCHAIN='nightly-2025-12-11', OASIS7_WASM_TARGET='wasm32-unknown-unknown',
+                         RECORD=str(directory/'record')))
+            assert 'toolchain install 1.97.0 --profile default' in (directory/'record').read_text()
+            assert 'default 1.97.0' in (directory/'record').read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'github-output'
+            with patch.object(helper, 'source_contract', side_effect=ValueError('unsupported historical source')), \
+                    patch.object(sys, 'argv', ['sync-tools', 'select', source]), \
+                    patch.dict(os.environ, {'GITHUB_OUTPUT':str(output)}):
+                try:
+                    helper.main()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('unsupported history silently selected a host fallback')
+            assert not output.exists()
+        summaries = {}
+        for group, ids in contract['members'].items():
+            entries = contract['entries']
+            summaries[group] = dict(purpose='candidate-build', baseline_sha256=contract['baseline_sha256'],
+                module_count=len(ids), canonical_platform='linux-x86_64',
+                identity_build_recipe=contract['build_recipe'],
+                module_hashes={module:contract['approved'][module] for module in ids},
+                identity_hashes={module:entries[module]['identity_hash'] for module in ids},
+                receipt_evidence={module:dict(wasm_hash=contract['approved'][module], purpose='candidate-build',
+                    build_manifest_schema_version=3, source_input_rule_version=2,
+                    builder_recipe=contract['build_recipe']['builder_recipe'],
+                    **{key:entries[module][key] for key in ('source_inputs','source_hash','build_manifest_hash')}) for module in ids})
+        # Component fixtures only: actual native execution remains the cloud acceptance.
+        for mutation in ('valid', 'release-purpose', 'missing-module', 'wrong-source', 'old-storage', 'recipe', 'boolean-count', 'symlink-summary', 'fifo-summary'):
+            with tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+                rows = json.loads(json.dumps(summaries))
+                first = rows['m1']
+                if mutation == 'release-purpose': first['purpose'] = 'release-build'
+                if mutation == 'missing-module': first['module_hashes'].pop('m1.power.storage')
+                if mutation == 'wrong-source': first['receipt_evidence']['m1.power.storage']['source_hash'] = '0' * 64
+                if mutation == 'old-storage': first['module_hashes']['m1.power.storage'] = '35ee85efeeb41317ff63432131a67541856e36f7d5845ce9237bc8c63497ef06'
+                if mutation == 'recipe': first['identity_build_recipe']['profile'] = 'debug'
+                if mutation == 'boolean-count': first['module_count'] = True
+                for group, row in rows.items():
+                    (out / (group + '-summary.json')).write_text(json.dumps(row))
+                if mutation in ('symlink-summary', 'fifo-summary'):
+                    victim = out / 'm1-summary.json'
+                    victim.unlink()
+                    if mutation == 'symlink-summary':
+                        victim.symlink_to(out / 'm4-summary.json')
+                    else:
+                        os.mkfifo(victim)
+                with patch.dict(os.environ, {'GITHUB_OUTPUT':str(out / 'outputs')}):
+                    try:
+                        helper.report(source, out, out / 'metadata')
+                    except (ValueError, OSError):
+                        assert mutation != 'valid', mutation
+                        assert not (out / 'outputs').exists()
+                    else:
+                        assert mutation == 'valid', mutation
+                        actual = json.loads((out / 'current-source-freshness.json').read_text())
+                        assert actual['release_identity_generated'] is False
+                        assert actual['historical_rebuild'] == 'not-run' and actual['module_count'] == 37
 
 print("ok: compatible cache readers share exclusive writers, old sources stay cold, and gate failures propagate")
 

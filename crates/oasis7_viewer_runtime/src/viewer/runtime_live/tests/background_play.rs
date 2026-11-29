@@ -125,11 +125,11 @@ fn provider_bridge_5xx_gets_local_letai_recovery_hint() {
     );
 
     assert!(
-        hint.contains("local-letai-provider-bridge.log"),
-        "provider 5xx hint should point at the local LetAI bridge log"
+        hint.contains("local provider bridge log"),
+        "provider 5xx hint should point at the local provider bridge log"
     );
     assert!(
-        hint.contains("proxy/upstream LetAI reachability"),
+        hint.contains("proxy/upstream provider reachability"),
         "provider 5xx hint should explain the likely operator checks"
     );
 }
@@ -141,15 +141,15 @@ fn provider_gateway_timeout_gets_local_letai_recovery_hint() {
     );
 
     assert!(
-        hint.contains("local-letai-provider-bridge.log"),
-        "timeout hint should point at the local LetAI bridge log"
+        hint.contains("local provider bridge log"),
+        "timeout hint should point at the local provider bridge log"
     );
     assert!(
-        hint.contains("scripts/run-local-letai-game-test.sh"),
-        "timeout hint should point at the canonical local LetAI wrapper"
+        hint.contains("provider bridge smoke or chat probe"),
+        "timeout hint should point at the provider bridge smoke/probe check"
     );
     assert!(
-        hint.contains("proxy/upstream LetAI reachability"),
+        hint.contains("proxy/upstream provider reachability"),
         "timeout hint should explain the likely operator checks"
     );
 }

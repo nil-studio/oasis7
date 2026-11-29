@@ -1442,7 +1442,22 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn(text, writer.split('    steps:', 1)[0])
                 self.assertIn(text, reader.split('    steps:', 1)[0])
             self.assertIn('!(', reader.split('    steps:', 1)[0])
-            self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
+            if scope.startswith('formal-') and 'RUST_FORMAL_BUILD_IMAGE:' in writer:
+                boundary = f'      - name: Identify {scope} workspace cache'
+                self.assertEqual(reader.count(boundary), 1)
+                self.assertEqual(writer.count(boundary), 1)
+                legacy = reader.split(boundary)[1]
+                image = writer.split(boundary)[1]
+                apt = re.search(r'^      - name: Install native libraries\n.*?(?=^      - |\Z)',
+                                legacy, re.M | re.S)[0]
+                self.assertEqual(legacy.replace(apt, '', 1).strip(), image.strip())
+                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
+                if 'FORMAL_CANDIDATE_IMAGE:' in reader:
+                    self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', reader)
+                    self.assertIn("if: env.FORMAL_CANDIDATE_IMAGE == ''", apt)
+                self.assertIn('Verify the trusted Formal image and workspace', writer)
+            else:
+                self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
             for job in (reader, writer):
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
@@ -1675,8 +1690,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     )
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
                     continue
-                if name == 'full-regression' and 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job:
-                    image = re.search(r'(?m)^          image=ghcr[.]io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', job)
+                if name == 'full-regression' and ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job
+                                                  or 'full-regression-provider' in JOBS):
+                    image = re.search(r'(?m)^(?:          image=|      image: )ghcr[.]io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', job)
                     self.assertIsNotNone(image)
                     keys = re.findall(r'(?m)^          shared-key: ([^\n]+)$', job)
                     self.assertEqual(keys, [f'ci-rust-full-regression-{image[1]}-native-v1'])
@@ -1685,6 +1701,16 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
+                if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
+                    image = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
+                                      JOBS['formal-debug-build-trusted'])
+                    self.assertIsNotNone(image)
+                    image_key = f'ci-formal-{component[1]}-deps-image-{image[1]}'
+                    if name.endswith('-trusted'):
+                        namespace = image_key
+                    else:
+                        self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
+                        namespace = f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_key}' || '{namespace}' }}}}"
                 self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
@@ -1738,6 +1764,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         expected = {'viewer-js-required','viewer-performance-report','site-quality','workspace-support-legacy',
                     'workspace-support-other','full-regression','candidate-full-regression'}
         expected = {name for name in expected if name in JOBS or name not in ('viewer-performance-report', 'site-quality')}
+        if 'full-regression-provider' in JOBS:
+            expected.remove('full-regression')
+            job = JOBS['full-regression']
+            self.assertIn('role: npm', job)
+            self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
+            self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
+            self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in JOBS:
             self.assertNotIn('oasis7_viewer', JOBS['launcher-web'])
@@ -1765,7 +1798,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertLess(job.index(preparation), job.index('uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2'))
         for name in (n for n in ('launcher-web', 'full-regression') if n in JOBS):
             job=JOBS[name]
-            self.assertIn('uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',job)
+            if name == 'full-regression' and 'full-regression-provider' in JOBS:
+                step = job.split('      - name: Cache pinned Trunk release archive', 1)[1].split('      - ', 1)[0]
+                for token in ('uses: ./.github/actions/full-regression-cache', 'operation: restore', 'role: trunk',
+                              'raw-path: /home/runner/work/_temp/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz'):
+                    self.assertIn(token, step)
+            else:
+                self.assertIn('uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',job)
             self.assertIn("hashFiles('scripts/install-ci-trunk.sh')",job)
             self.assertNotIn('cargo install trunk',job)
             self.assertNotIn('restore-keys:',job)

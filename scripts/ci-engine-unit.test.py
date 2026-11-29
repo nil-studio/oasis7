@@ -14,11 +14,13 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from ci_engine import (  # noqa: E402
-    assign_lpt_shards, classify_item_bodies, compute_artifact_partitions, compute_inline_partitions,
-    compute_support_partitions, derive_ordinary_packages, derive_required_wasm_packages,
-    derive_support_profiles, eval_cfg_expr, extract_source_inputs, reconcile_cross_version_members,
-    scan_rust_source_inputs, supports_universal_v2, tokenize_rust_source,
-    validate_package_capabilities_against_workspace, validate_package_capabilities_static,
+    DarkSliceProofResult, assign_lpt_shards, classify_item_bodies, compute_artifact_partitions,
+    compute_inline_partitions, compute_support_partitions, derive_ordinary_packages,
+    derive_required_wasm_packages, derive_support_profiles, eval_cfg_expr, extract_source_inputs,
+    index_rust_lexical_scopes, make_bracket_ancestor_lookup, prove_dark_slice_isolation,
+    reconcile_cross_version_members, scan_rust_source_inputs, supports_universal_v2,
+    tokenize_rust_source, validate_package_capabilities_against_workspace,
+    validate_package_capabilities_static,
 )
 
 
@@ -64,6 +66,19 @@ class RustSourceGraphTests(unittest.TestCase):
         self.assertEqual(data_lits, ("skip.txt", "CARGO_MANIFEST_DIR", "/frag.rs", "raw.txt"))
         with self.assertRaises(ValueError):
             scan_rust_source_inputs('const BAD: &str = "unterminated')
+
+    def test_lexical_scope_indexing_and_cached_ancestors(self):
+        src = 'mod inner { pub struct T; impl T { fn m() {} } pub fn free() { let x = 1; mac!(let y = 2;); } }\n'
+        tokens, closing = scan_rust_source_inputs(src, return_tokens=True)
+        cache = {}
+        anc = make_bracket_ancestor_lookup(tokens, closing, cache)
+        self.assertIs(make_bracket_ancestor_lookup(tokens, closing, cache), anc)
+        lex = index_rust_lexical_scopes(tokens, closing, anc)
+        owners = set(lex["item_owners"].values())
+        self.assertIn(("fn", "inner::free", 0), owners)
+        self.assertIn(("fn", "inner::m", 0), owners)
+        self.assertEqual(len(lex["statement_context"]), 1)
+        self.assertEqual(len(lex["stable_functions"]), 2)
 
 
 class ShardSchedulerTests(unittest.TestCase):
@@ -350,6 +365,343 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             # Deleting the crate shrinks active package names monotonically without tripping the ceiling.
             (sandbox / "crates/oasis7_proto/Cargo.toml").unlink()
             self.assertEqual(gate.check_executor_hardcoded_package_ratchet(sandbox), [])
+
+    def test_live_six_package_golden_contract_projections(self):
+        import json
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text(encoding="utf-8"))
+        caps = cfg["package_capabilities"]
+        planner = self._load_mod("_planner_golden", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_golden", "ci-test-artifacts.py")
+
+        ord_pkgs = set(derive_ordinary_packages(caps))
+        sup_profiles = derive_support_profiles(caps)
+        self.assertTrue({"oasis7_chain_runtime", "oasis7_runtime", "oasis7_world_state",
+                         "oasis7_game_client", "oasis7_browser_game_client"} <= ord_pkgs)
+        self.assertNotIn("oasis7_distfs", ord_pkgs)
+        self.assertNotIn("oasis7_distfs", sup_profiles)
+        self.assertIn("distfs", cfg["package_groups"]["oasis7_distfs"])
+        self.assertTrue(sup_profiles["oasis7_game_client"]["requires_host_runner"])
+        self.assertFalse(sup_profiles["oasis7_browser_game_client"]["requires_host_runner"])
+
+        # 1) oasis7_chain_runtime: universal-v2 odd/even 2-shard anchor vs policy-changed host Docker provider_preview_wasm
+        ch_fast = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
+            "ordinary_artifact_delivery_version": 2, "ordinary_universal_sharding_version": 1,
+            "ordinary_dynamic_partition_version": 1, "ordinary_controls_in_rust_baseline_version": 1,
+            "ordinary_harness_costs": cfg["ordinary_harness_costs"],
+            "oasis7_required_packages": ["oasis7_chain_runtime"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(
+            (ch_fast["mode"], ch_fast["supports_universal_v2"], ch_fast["candidate_container_eligible"],
+             ch_fast["logical_harness_aliases"], ch_fast["required_host_docker_wasm_fixtures"], ch_fast["artifact_partitions"]),
+            ("artifact-v2", True, True, {"oasis7_chain_runtime": "runtime-tests"}, [], ["native-0", "native-1"]),
+        )
+        ch_policy = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": True, "ordinary_artifact_partition_version": 1,
+            "ordinary_artifact_delivery_version": 1, "oasis7_required_packages": ["oasis7_chain_runtime"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })
+        self.assertEqual(
+            (ch_policy["ordinary_execution_contract"]["candidate_container_eligible"],
+             ch_policy["ordinary_execution_contract"]["required_host_docker_wasm_fixtures"]),
+            (False, ["provider_preview_wasm"]),
+        )
+        self.assertTrue(art.preview_provider_required({
+            "selection": {"suite": "ordinary"}, "execution_plan": ch_policy,
+            "binaries": {"ch": {"package": "oasis7_chain_runtime", "test": True, "target_kind": ["lib"], "features": ["test_tier_full"]}},
+        }))
+
+        # 2) oasis7_runtime + 3) oasis7_world_state + 4) oasis7_distfs delegated Clippy: inline parallel vs compact exclusion & host Docker
+        inline_pair = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_execution": "inline",
+            "ordinary_partitions": ["oasis7_runtime", "oasis7_world_state"],
+            "ordinary_fast_targets": [{"package": "oasis7_runtime"}, {"package": "oasis7_world_state"}],
+            "distfs_clippy_group": "rust_baseline",
+            "oasis7_required_packages": ["oasis7_runtime", "oasis7_world_state"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(
+            (inline_pair["mode"], inline_pair["candidate_container_eligible"], inline_pair["partitions"], inline_pair["delegated_clippy"]),
+            ("inline", True, ["oasis7_runtime", "oasis7_world_state"], [
+                "oasis7_runtime:lib:oasis7_runtime", "oasis7_runtime:test:pr_fast_incremental",
+                "oasis7_world_state:lib:oasis7_world_state", "oasis7_world_state:test:pr_fast_reducers",
+            ]),
+        )
+        rt_policy = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": True, "ordinary_artifact_partition_version": 1,
+            "oasis7_required_packages": ["oasis7_runtime"], "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })
+        self.assertEqual(
+            (rt_policy["ordinary_execution_contract"]["candidate_container_eligible"],
+             rt_policy["ordinary_execution_contract"]["required_host_docker_wasm_fixtures"]),
+            (False, ["builtin_test_modules"]),
+        )
+        self.assertTrue(art.BuiltinTestArtifact.required({
+            "selection": {"suite": "ordinary"}, "execution_plan": rt_policy,
+            "binaries": {"rt": {"package": "oasis7_runtime", "test": True, "target_kind": ["lib"], "features": ["wasmtime", "test_tier_full"]}},
+        }))
+
+        ws_compact_guarded = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
+            "ordinary_dynamic_partition_version": 1, "ordinary_controls_in_rust_baseline_version": 1,
+            "ordinary_harness_costs": cfg["ordinary_harness_costs"],
+            "oasis7_required_packages": ["oasis7_world_state"], "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(ws_compact_guarded["artifact_partitions"], ["native-0", "native-1", "native-2", "native-3"])
+
+        # 5) oasis7_game_client (host runner) & 6) oasis7_browser_game_client (container image): dual-domain projections
+        gc_plan = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1, "test_policy_changed": False,
+            "oasis7_required_packages": ["oasis7_game_client"], "oasis7_required_wasm_packages": [],
+            "workspace_support_profiles": ["oasis7_game_client"],
+        })
+        self.assertEqual(gc_plan["ordinary_execution_contract"]["selected_packages"], ["oasis7_game_client"])
+        self.assertEqual(gc_plan["workspace_support_execution_contract"]["host_profiles"], ["oasis7_game_client"])
+        self.assertEqual(gc_plan["workspace_support_execution_contract"]["image_profiles"], [])
+        self.assertTrue(planner.workspace_support_requires_host(gc_plan, cfg))
+
+        bgc_plan = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1, "test_policy_changed": False,
+            "oasis7_required_packages": ["oasis7_browser_game_client"], "oasis7_required_wasm_packages": [],
+            "workspace_support_profiles": ["oasis7_browser_game_client"],
+        })
+        self.assertEqual(bgc_plan["ordinary_execution_contract"]["selected_packages"], ["oasis7_browser_game_client"])
+        self.assertEqual(bgc_plan["workspace_support_execution_contract"]["host_profiles"], [])
+        self.assertEqual(bgc_plan["workspace_support_execution_contract"]["image_profiles"], ["oasis7_browser_game_client"])
+        self.assertFalse(planner.workspace_support_requires_host(bgc_plan, cfg))
+
+        # Fail-closed verification when both config and _DEFAULT_CAPS lack package_capabilities
+        saved_default = planner._DEFAULT_CAPS
+        try:
+            planner._DEFAULT_CAPS = None
+            self.assertEqual(planner._effective_caps({"package_capabilities": {}}), {})
+            self.assertTrue(planner._ordinary_runtime_full_requires_host_docker(
+                {"test_policy_changed": True, "oasis7_required_packages": ["synth_pkg"]}, {}))
+            self.assertTrue(planner.workspace_support_requires_host(
+                {"scope": "targeted", "workspace_support_profiles": ["synth_sup"]}, {}))
+            fc_sup = planner.materialize_execution_contracts({}, {
+                "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+                "test_policy_changed": False, "workspace_support_profiles": ["synth_sup"],
+            })["workspace_support_execution_contract"]
+            self.assertEqual((fc_sup["host_profiles"], fc_sup["image_profiles"]), (["synth_sup"], []))
+        finally:
+            planner._DEFAULT_CAPS = saved_default
+
+
+class DarkSliceIsolationProofTests(unittest.TestCase):
+    ROOTS = {"alpha_pkg": "crates/alpha_pkg", "beta_pkg": "crates/beta_pkg", "gamma_pkg": "crates/gamma_pkg", "delta_pkg": "crates/delta_pkg"}
+
+    def _prove(self, changed_files, **kwargs):
+        return prove_dark_slice_isolation(
+            changed_files=changed_files,
+            package_roots=kwargs.pop("package_roots", self.ROOTS),
+            forbidden_paths=kwargs.pop("forbidden_paths", frozenset()),
+            **kwargs,
+        )
+
+    def test_d1_private_and_crate_mod_with_tests_and_integration_target(self):
+        base_mod = "pub fn live() -> u32 { 1 }\n"
+        head_mod = (
+            "pub fn live() -> u32 { 1 }\n"
+            "mod dark_clock;\n"
+            "pub(crate) mod dark_shared;\n"
+            "pub(super) mod dark_helper;\n"
+        )
+        res = self._prove({
+            "crates/alpha_pkg/src/sub/mod.rs": (base_mod, head_mod),
+            "crates/alpha_pkg/src/sub/dark_clock.rs": (None, "pub struct Clock;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ticks() {}\n}\n"),
+            "crates/alpha_pkg/src/sub/dark_clock/detail.rs": (None, "pub fn helper() -> u8 { 1 }\n"),
+            "crates/alpha_pkg/src/sub/dark_shared.rs": (None, "pub struct Shared;\n#[tokio::test]\nasync fn async_ok() {}\n"),
+            "crates/alpha_pkg/src/sub/dark_helper/mod.rs": (None, "pub fn id() -> impl Copy { 1 }\n"),
+            "crates/alpha_pkg/tests/new_fault_test.rs": (None, "#[test]\nfn fault_ok() {}\n"),
+        })
+        self.assertIsInstance(res, DarkSliceProofResult)
+        self.assertEqual(res.tier, "D1")
+        self.assertIsNone(res.fallback_reason)
+        self.assertEqual(res.owner_packages, ("alpha_pkg",))
+        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("sub::dark_clock::", "sub::dark_helper::", "sub::dark_shared::")})
+        self.assertEqual(res.added_test_targets, {"alpha_pkg": ("new_fault_test",)})
+        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
+
+    def test_d1_existing_cfg_test_only_and_ignored_test_nonempty_flag(self):
+        base_lib = "pub fn stable() -> usize { 42 }\nmod outer {\n    pub fn f() {}\n}\n"
+        head_lib = (
+            "pub fn stable() -> usize { 42 }\n"
+            "mod outer {\n    pub fn f() {}\n    #[cfg(test)]\n    mod tests {\n        #[test]\n        fn nested_ok() {}\n    }\n}\n"
+            "#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n"
+        )
+        res = self._prove({"crates/alpha_pkg/src/lib.rs": (base_lib, head_lib)})
+        self.assertEqual(res.tier, "D1")
+        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("added_tests::", "outer::tests::")})
+        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
+
+        res_ign = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                "pub fn stable() -> usize { 42 }\n",
+                "pub fn stable() -> usize { 42 }\n#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n",
+            ),
+        })
+        self.assertEqual(res_ign.tier, "D1")
+        self.assertEqual(res_ign.expect_nonempty_lib_tests, {"alpha_pkg": False})
+
+    def test_d2_public_mod_new_type_and_existing_struct_field_fallback(self):
+        # pub mod -> D2
+        r_pub = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\npub mod fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        })
+        self.assertEqual(r_pub.tier, "D2")
+        self.assertEqual(r_pub.dark_module_filters, {"alpha_pkg": ("fresh::",)})
+
+        # Disabling D2 forces fallback
+        r_no_d2 = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\npub mod fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        }, allow_d2_public_additive=False)
+        self.assertEqual((r_no_d2.tier, r_no_d2.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Unreferenced new top-level struct -> D2
+        base_s = "pub struct Cfg {\n    pub a: u32,\n}\n"
+        r_new_type = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (base_s, base_s + "pub struct UnusedHelper { pub x: u8 }\n"),
+        })
+        self.assertEqual(r_new_type.tier, "D2")
+
+        # Appending field to existing struct (even with #[serde(default)]) -> fallback
+        head_s = "pub struct Cfg {\n    pub a: u32,\n    #[serde(default)]\n    pub b: Option<u64>,\n}\n"
+        r_field = self._prove({"crates/alpha_pkg/src/lib.rs": (base_s, head_s)})
+        self.assertEqual((r_field.tier, r_field.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        r_enum = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub enum E { A }\n", "pub enum E { A, #[serde(default)] B }\n"),
+        })
+        self.assertEqual((r_enum.tier, r_enum.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+    def test_pub_use_leak_and_existing_live_fn_or_cfg_feature_modifications_fallback(self):
+        # pub use re-export leak
+        r_reexport = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\nmod fresh;\npub use fresh::Fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        })
+        self.assertEqual((r_reexport.tier, r_reexport.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Tiny edit inside existing fn body
+        r_fn = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() -> u32 { 1 }\n", "pub fn f() -> u32 { 2 }\n"),
+        })
+        self.assertEqual((r_fn.tier, r_fn.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Mounting pre-existing (non-added) module file
+        r_existing_mod = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\nmod already_there;\n"),
+        })
+        self.assertEqual((r_existing_mod.tier, r_existing_mod.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Production #[cfg(feature = "extra")] and #[cfg(any(test, not(feature = "extra")))] are NOT stripped
+        r_feat = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                "pub fn f() {}\n",
+                'pub fn f() {}\n#[cfg(feature = "extra")]\nfn live_extra() {}\n',
+            ),
+        })
+        self.assertEqual((r_feat.tier, r_feat.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        r_any_cfg = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 1 }\n',
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 2 }\n',
+            ),
+        })
+        self.assertEqual((r_any_cfg.tier, r_any_cfg.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # File deletion
+        r_del = self._prove({"crates/alpha_pkg/src/old.rs": ("pub fn old() {}\n", None)})
+        self.assertEqual((r_del.tier, r_del.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+    def test_global_side_effects_and_impl_coherence_gate(self):
+        base = {"crates/alpha_pkg/src/lib.rs": ("", "mod dark;\n")}
+        for snippet in (
+            "#[macro_export]\nmacro_rules! m { () => {}; }\n",
+            "#[no_mangle]\npub fn sym() {}\n",
+            "#[unsafe(no_mangle)]\npub fn sym24() {}\n",
+            '#[cfg_attr(target_os = "linux", unsafe(no_mangle))]\npub fn sym_cfg() {}\n',
+            '#[cfg_attr(unix, link_section = ".init")]\nstatic SCFG: u8 = 1;\n',
+            '#[export_name = "raw_sym"]\npub fn exp() {}\n',
+            '#[link_section = ".init"]\nstatic S: u8 = 1;\n',
+            "#[used]\nstatic U: u8 = 1;\n",
+            "#[global_allocator]\nstatic A: u8 = 1;\n",
+            "#[panic_handler]\nfn p(_: &u8) -> ! { loop {} }\n",
+            'pub extern "C" fn ffi_entry() {}\n',
+        ):
+            r = self._prove({**base, "crates/alpha_pkg/src/dark.rs": (None, snippet)})
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "global_symbol_or_macro_export"), msg=snippet)
+
+        # Coherence: external trait for external type -> fallback
+        r_orphan = self._prove({
+            **base,
+            "crates/alpha_pkg/src/dark.rs": (None, "impl std::fmt::Display for ExistingType { fn fmt(&self) {} }\n"),
+        })
+        self.assertEqual((r_orphan.tier, r_orphan.fallback_reason), ("fallback", "external_trait_coherence_risk"))
+
+        # Inherent impl on external type or via type alias -> fallback
+        for bad_impl in (
+            "impl ExistingType { fn hijack(&self) {} }\n",
+            "type Alias = crate::Existing;\nimpl Alias { pub fn value(&self) -> u8 { 2 } }\n",
+        ):
+            r_inherent = self._prove({**base, "crates/alpha_pkg/src/dark.rs": (None, bad_impl)})
+            self.assertEqual((r_inherent.tier, r_inherent.fallback_reason), ("fallback", "external_trait_coherence_risk"), msg=bad_impl)
+
+        # Allowed: external trait for local type, and local trait for external type
+        r_ok = self._prove({
+            **base,
+            "crates/alpha_pkg/src/dark.rs": (
+                None,
+                "struct LocalT;\ntrait LocalTr {}\n"
+                "impl std::fmt::Debug for LocalT {}\n"
+                "impl LocalTr for ExistingType {}\n"
+                "impl LocalT { fn ok(&self) {} }\n",
+            ),
+        })
+        self.assertEqual(r_ok.tier, "D1")
+
+    def test_manifest_control_and_uncertain_path_gates(self):
+        # Manifest / non-rs / proc-macro / forbidden / > max_owner_packages
+        for bad_files, kw in (
+            ({"crates/alpha_pkg/Cargo.toml": ("[package]\n", "[package]\n# x\n")}, {}),
+            ({"crates/alpha_pkg/build.rs": (None, "fn main() {}\n")}, {}),
+            ({"crates/alpha_pkg/src/data.json": (None, "{}\n")}, {}),
+            ({"crates/alpha_pkg/src/main.rs": (None, "fn main() {}\n")}, {}),
+            ({"crates/alpha_pkg/src/dark.rs": (None, "struct X;\n")}, {"proc_macro_packages": frozenset({"alpha_pkg"})}),
+            ({"crates/alpha_pkg/src/dark.rs": (None, "struct X;\n")}, {"forbidden_paths": frozenset({"crates/alpha_pkg/src/dark.rs"})}),
+            ({
+                "crates/alpha_pkg/src/d.rs": (None, "struct A;\n"),
+                "crates/beta_pkg/src/d.rs": (None, "struct B;\n"),
+                "crates/gamma_pkg/src/d.rs": (None, "struct C;\n"),
+                "crates/delta_pkg/src/d.rs": (None, "struct D;\n"),
+            }, {"max_owner_packages": 3}),
+        ):
+            r = self._prove(bad_files, **kw)
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "manifest_or_control_path_changed"))
+
+        # Uncertain #[path] / generated or out-of-subtree include! / nested tests/
+        for bad_src in (
+            '#[cfg_attr(unix, path = "u.rs")] mod u;\n',
+            'include!(concat!(env!("OUT_DIR"), "/gen.rs"));\n',
+            'include!(dynamic_path!());\n',
+            'const S: &str = include_str!("../outside.txt");\n',
+            '#[path = "../outside.rs"] mod esc;\n',
+        ):
+            r = self._prove({"crates/alpha_pkg/src/dark.rs": (None, bad_src)})
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "uncertain_module_or_include"), msg=bad_src)
+
+        r_nested_test = self._prove({"crates/alpha_pkg/tests/common/mod.rs": (None, "pub fn h() {}\n")})
+        self.assertEqual((r_nested_test.tier, r_nested_test.fallback_reason), ("fallback", "uncertain_module_or_include"))
 
 
 if __name__ == "__main__":
