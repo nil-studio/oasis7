@@ -297,13 +297,13 @@ flowchart TD
 
 1. **路径与清单门禁（`manifest_or_control_path_changed`）**：触及 `forbidden_paths`、`Cargo.toml`、`Cargo.lock`、`build.rs`、proc-macro 包、非 `.rs` 源码文件、二进制入口或涉及包数不在 `1..=max_owner_packages` 范围内时立即回退；删除既有 `.rs` 文件直接回退 `existing_live_item_modified`。
 2. **模块路径确定性门禁（`uncertain_module_or_include`）**：对变更 `.rs` 执行词法闭合检查与 `extract_source_inputs`；存在 `uncertain_paths == True`、`generated`/`unknown` 类型的 `include*!`、跨出新增暗模块子树的 `include*!` 或 `#[path]` 挂载、或 `tests/` 下嵌套非顶层测试辅助文件时立即回退。
-3. **既有 `.rs` 增量分类（`D1` / `D2` / `existing_live_item_modified`）**：仅剥离严格在 `test=False` 下关闭的纯 `#[cfg(test)]` 项（保留 `#[cfg(feature = "...")]`、`#[cfg(not(test))]` 等生产条件编译项），对非测试 token 流比对增量与 `classify_item_bodies` 区间；任何删除/替换即回退，仅纯追加时区分：
+3. **既有 `.rs` 增量分类（`D1` / `D2` / `existing_live_item_modified`）**：仅剥离在**全部 feature/target 赋值下均蕴含 `test`** 的纯 `#[cfg(test)]` 项（保留 `#[cfg(any(test, not(feature = "...")))]`、`#[cfg(feature = "...")]`、`#[cfg(not(test))]` 等生产条件编译项），对非测试 token 流比对增量；任何删除/替换即回退，仅纯追加时区分：
    - **`D1`（`dark-isolated`）**：既有非测试区差异仅包含指向本次新增 `.rs` 文件的私有/包内模块声明（`mod <ident>;`、`pub(crate) mod <ident>;`、`pub(super) mod <ident>;`），无 `pub use` 重导出，既有 `fn`（`body`）与 `type_body` 零改动。
-   - **`D2`（`dark-public-additive`）**：在 `allow_d2_public_additive` 开启前提下，既有 `fn`（`body`）与既有公开签名 token 零改动，但包含指向新增 `.rs` 文件的 `pub mod <ident>;`、新增未引用类型定义（`struct`/`enum`/`type`），或在既有 `struct` 的 `type_body` 中仅追加带 `#[serde(default)]` 的可选字段。
-   - 其他任何既有活跃项修改一律回退 `existing_live_item_modified`。
+   - **`D2`（`dark-public-additive`）**：在 `allow_d2_public_additive` 开启前提下，既有 `fn`（`body`）、既有公开签名与既有 `type_body` token 零改动，仅允许指向新增 `.rs` 文件的 `pub mod <ident>;` 或新增未引用顶层类型定义（`struct`/`enum`/`type`）。
+   - 其他任何既有活跃项修改（包括在既有 `struct`/`enum` 中追加字段或变体，即便带 `#[serde(default)]`，因派生 `Serialize`/`PartialEq` 等可能改变现网行为）一律回退 `existing_live_item_modified`。
 4. **新增暗模块全局副作用与 Coherence 门禁**：扫描新增 `.rs` 文件的 token 流：
-   - 命中 `#[macro_export]`、`#[no_mangle]`、`#[export_name]`、`#[link_section]`、`#[used]`、`#[global_allocator]`、`#[panic_handler]`（含 Rust 2024 `#[unsafe(...)]` 形式）或 `extern "<abi>" fn` 导出时回退 `global_symbol_or_macro_export`；
-   - 对非测试区 `impl` 块校验 Coherence / 防方法劫持：对 `impl ... Trait for TargetType`，要求 `TargetType` 或 `Trait` 至少其一定义于本次新增暗模块内；对固有 `impl TargetType`，要求 `TargetType` 定义于本次新增暗模块内；否则回退 `external_trait_coherence_risk`。
+   - 命中 `#[macro_export]`、`#[no_mangle]`、`#[export_name]`、`#[link_section]`、`#[used]`、`#[global_allocator]`、`#[panic_handler]`（含 Rust 2024 `#[unsafe(...)]` 及 `#[cfg_attr(..., ...)]` 嵌套条件属性）或 `extern "<abi>" fn` 导出时回退 `global_symbol_or_macro_export`；
+   - 对非测试区 `impl` 块校验 Coherence / 防方法劫持：对 `impl ... Trait for TargetType`，要求 `TargetType`（仅限本次新增名义类型 `struct`/`enum`/`union`，不含 `type` 别名）或 `Trait` 至少其一定义于本次新增暗模块内；对固有 `impl TargetType`，要求 `TargetType` 为本次新增名义类型；否则回退 `external_trait_coherence_risk`。
 5. **单测过滤前缀提取与非空断言标记**：沿包根 `src/lib.rs` 模块树推导新增暗模块及既有文件变更 `#[cfg(test)]` 块的过滤前缀写入 `dark_module_filters[pkg]`；记录新增/修改的顶层 `tests/<target>.rs` 到 `added_test_targets[pkg]`；扫描新增/变更测试 token 中是否存在非 `#[ignore]` 的 `*::test` / `test` 属性，设置 `expect_nonempty_lib_tests[pkg]`。
 
 ### 8.3 L2 策略配置、L3 物化契约与执行侧闭环
