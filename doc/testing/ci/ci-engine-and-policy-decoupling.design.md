@@ -1,6 +1,6 @@
 # CI 控制面通用引擎与业务策略解耦设计
 
-- 状态：target execution contract（系统设计已定稿，实现与迁移由 [#7344](https://github.com/nil-studio/oasis7/issues/7344) 及其原生子任务分片承接；文档合入本身不改变当前生效的 CI 执行路径）
+- 状态：active execution contract（主架构已由 [#7344](https://github.com/nil-studio/oasis7/issues/7344) 与 [#7471](https://github.com/nil-studio/oasis7/issues/7471) 合入生效，残余棘轮与退役死代码收口由 [#7563](https://github.com/nil-studio/oasis7/issues/7563) 承接）
 - 专业 owner：`repository_health_engineer`；安全、受信基线与容器隔离边界经独立审读闭环
 - 固定审读基线：`nil-studio/oasis7@e1d796bdc71e42f0627ac2e53e38813c6f8f266c`
 - 上游要求：[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)、[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)
@@ -61,7 +61,7 @@
 | **Rust 静态源码与 `cfg` 分析** | 内嵌于 `plan-rust-required-scope.py`（约 `1,800` 行闭包），夹杂 `oasis7_custody_worker` 与 `pixel_world_bridge` 特判 | 独立为 `scripts/ci_engine/rust_source_graph.py`，零业务标识，纯内存接口，平台假定通过闭合枚举配置传入 | 抽离词法、模块挂载、`type_body`/`body` 属性归属与 `cfg` 求值器，剥离硬编码钩子（`PR 2/5`、`PR 3/5`） |
 | **包能力建模与多版本拓扑配对** | 包归属分散在 `oasis7_required_packages`、`SUPPORT_PROFILES`（27 包）、`WORKSPACE_SUPPORT_HOST_PROFILES` 等多处；双域包耦合在过程分支 | 单一 `<pkg>` 主键表 `package_capabilities` 可组合声明 `ordinary_package` 与 `support_profile`；分层执行 Schema 自洽校验与同树 `Cargo.toml` 配对校验，明确新包保守覆盖与删改名规则 | 建立可组合能力 Schema 与跨版本 add/remove/rename 校验及单测（`PR 2/5`、`PR 3/5`） |
 | **全链路执行消费者解耦** | `rust.yml` `workflow-plan`、`ci-test-artifacts.py` 与 `ci-tests.sh`（全部 3 处 `importlib` 动态加载 planner：`L571`、`L664`、`L1620`）各自重复推导容器资格、分片与 support/WASM 编译路由 | `selection.json` 物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`；在目标终态（`S4`/`S5`）三处消费者全部直读物化契约与独立无引擎 helper，候选侧直接与间接 `0` 引擎导入 | 对齐 `rust.yml` 容器输出、改造 `ci-test-artifacts.py` 与 `ci-tests.sh` 全部 3 处动态导入点（`PR 3/5`、`PR 4/5`） |
-| **受信提取布局与同目录启动** | `rust.yml`、`check-local.py` 与 `ci-local-check-plan.py` 仅单文件拷贝顶层脚本；`ci-local-input.py` 在宿主进程 `spec_from_file_location` 加载基线 planner 易落入候选 `sys.path`；裸加 `-P` 打断 `ci-custody-platform.py` 同目录导入 | `git archive "${ref}:scripts" ci_engine` 精确落盘 `$authority/ci_engine`（覆盖 GHA、`check-local.py`、`ci-local-check-plan.py` 及全部 `FIXED_TESTS` 临时仓夹具）；统一受信启动器与同目录显式文件加载彻底阻断候选路径注入 | 落地统一启动器、全提取器/夹具同步与跨目录真实入口启动单测（`PR 2/5`） |
+| **受信提取布局与同目录启动** | `rust.yml`、`check-local.py` 与 `ci-local-check-plan.py` 仅单文件拷贝顶层脚本；`ci-local-input.py` 在宿主进程 `spec_from_file_location` 加载基线 planner 易落入候选 `sys.path`；裸加 `-P` 打断同目录 `ci_process_runner.py` 等受信辅助模块导入 | `git archive "${ref}:scripts" ci_engine` 精确落盘 `$authority/ci_engine`（覆盖 GHA、`check-local.py`、`ci-local-check-plan.py` 及全部 `FIXED_TESTS` 临时仓夹具）；统一受信启动器与同目录显式文件加载彻底阻断候选路径注入 | 落地统一启动器、全提取器/夹具同步与跨目录真实入口启动单测（`PR 2/5`） |
 | **独立等价校验、回滚矩阵与防回退** | 缺少新旧算法独立对照与混合版本矩阵；`check_ci_fast_path_health()` 仅测 `changed_test_policy()` 局部抽样 | `PR 3/5` 对照保留的独立旧算法与固定历史快照校验；`check-ci-scope-paths.py` 补齐完整路由探针与动态 `Cargo.toml` AST 禁令；按显式支持矩阵管理回滚与垫片退出 | 落地动态 AST 门禁、完整路由场景探针、版本支持矩阵测试与 Hosted 遥测收口（`PR 2/5`–`PR 5/5`） |
 
 ---
@@ -70,7 +70,7 @@
 
 <a id="three-layer-architecture"></a>
 
-控制面按职责与信任域严格划分为单向依赖的三层；**在目标终态（`S4`/`S5`），`scripts/ci_engine/` 仅被受信规划侧（`$RUNNER_TEMP/ci-authority` 及本地 `check-local.py` / `ci-local-check-plan.py` 隔离提取目录）与静态门禁加载，候选构建/执行侧（`ci-test-artifacts.py` 与 `ci-tests.sh`）对 `ci_engine` 保持直接与间接零导入**：
+控制面按职责与信任域严格划分为单向依赖的三层；**在当前生效终态（`S5`），`scripts/ci_engine/` 仅被受信规划侧（`$RUNNER_TEMP/ci-authority` 及本地 `check-local.py` / `ci-local-check-plan.py` 隔离提取目录）与静态门禁加载，候选构建/执行侧（`ci-test-artifacts.py` 与 `ci-tests.sh`）对 `ci_engine` 保持直接与间接零导入**：
 
 ```mermaid
 flowchart TD
@@ -79,8 +79,8 @@ flowchart TD
         LAUNCH["统一受信启动器 (python3 -P)\nrun-ci-authority-python.py\n(非 symlink 校验 + 唯一挂载 $authority)"]
         SCHEMA["L2 可组合能力契约层\nci_engine/capability_schema.py\n(分层结构/同树拓扑校验 + 双域派生投影)"]
         ENG["L1 纯机制引擎层 (0 个工作区包/目标字面量)\nci_engine/rust_source_graph.py\nci_engine/shard_scheduler.py"]
-        PLAN["L3b 规划协调入口\nplan-rust-required-scope.py\n(物化 ordinary & support 双契约 + 独立旧基准对照)"]
-        HELPERS["既有同目录受信组件\nci-custody-platform.py -> ci_process_runner.py\nci-required-result.py / ci-full-result.py"]
+        PLAN["L3b 规划协调入口\nplan-rust-required-scope.py\n(物化 ordinary & support 双契约)"]
+        HELPERS["同目录受信治理与判定组件\nci-formal-plan.py / ci_process_runner.py\nci-python-control-contracts.py\nci-required-result.py / ci-full-result.py"]
     end
 
     SEL["不可变计划产物 selection.json\n(ordinary_execution_contract +\nworkspace_support_execution_contract + 身份 SHA)"]
@@ -112,7 +112,7 @@ flowchart TD
    - 仅依赖 Python 3.12 标准库；输入输出均为纯不可变数据结构（`dict`、`frozenset`、`dataclass(frozen=True)`）。
    - **硬禁令（MUST NOT）**：不得出现仓库内任何 workspace/standalone package 名、`lib`/`bin`/`test` target 名或 `crates/*`、`tools/*` 子目录字面量（涵盖 `oasis7_*`、`launcher_web`、`wasm_build_suite`、`pixel_world_bridge` 等全部存量与未来新增包）；不得直接调用 `git`、`cargo` 或网络 I/O；不得读取全局环境变量改变选测结论。
    - 包含三个内聚子模块：
-     - `rust_source_graph.py`：Rust 源码词法分词、`include!` / `include_bytes!` / `include_str!` 调用提取、静态 `mod` / `#[path]` 路由闭合、结构体/枚举 `type_body` 与函数 `body` 稳定词法归属、以及参数化平台/feature 集合上的三值（`True` / `False` / `None`）`cfg` 布尔求值。
+     - `rust_source_graph.py`：Rust 源码词法分词、`include!` / `include_bytes!` / `include_str!` 调用提取、静态 `mod` / `#[path]` 路由闭合、结构体/枚举 `type_body` 与函数 `body` 稳定词法归属、参数化平台/feature 集合上的三值（`True` / `False` / `None`）`cfg` 布尔求值、以及属性栈与外层测试函数扫描等纯语法辅助。
      - `shard_scheduler.py`：基于成本映射表、预算阈值与可切分库能力特征，在规划期一次性计算紧凑分片集合（`artifact_partitions`）、`universal-v2` 资格、重型库逻辑别名与 support 分区映射。
      - `capability_schema.py`：分层执行 `package_capabilities` 静态 Schema/字典序/归属自洽校验与（当目标提交树存在根 `Cargo.toml` 时的）同树成员双向对齐校验，拒绝未知键、非法类型、路径逃逸或物理冲突组合，并派生 `ordinary`、`workspace_support` 与 `wasm` 视图。
 
@@ -141,8 +141,8 @@ flowchart TD
    - **跨 Runner Job `authority_artifact` 往返**：`select` 既有的 `actions/upload-artifact`（上传 `${{ runner.temp }}/ci-authority`）与下游 `workflow-governance`、`formal-*`、`required-gate`、`explicit-full-gate` 的 `actions/download-artifact` 原样保持 `$RUNNER_TEMP/ci-authority/ci_engine` 相对层级。
 
 2. **统一受信启动器 `run-ci-authority-python.py` 与进程内 `spec_from_file_location` 同目录锚定加载**：
-   - **子进程统一 `-P` 启动器**：Python 3.12 的 `python3 -P <script.py>` 会同时移除 CWD 与 `<script.py>` 所在目录；裸加 `-P` 会打断 `$authority/ci-custody-platform.py` 对同目录 `$authority/ci_process_runner.py` 的导入。因此新增 `scripts/run-ci-authority-python.py`（随 `select` 与 `check-local.py` 提取至 `$authority/`，旧基线无该文件时兼容回退）：
-     - 以 `env -u PYTHONPATH python3 -P "$authority/run-ci-authority-python.py" "$authority/<entry>.py" [args...]` 启动**全部** `$authority` Python 子进程入口（`plan-rust-required-scope.py`、`ci-custody-platform.py`、`ci-formal-plan.py`、`ci-python-control-contracts.py`、`ci-required-result.py`、`ci-full-result.py`）；
+   - **子进程统一 `-P` 启动器**：Python 3.12 的 `python3 -P <script.py>` 会同时移除 CWD 与 `<script.py>` 所在目录；裸加 `-P` 会打断 `$authority` 顶层脚本对同目录辅助模块（如 `$authority/ci_process_runner.py` 或 `$authority/ci_engine`）的导入。因此新增 `scripts/run-ci-authority-python.py`（随 `select` 与 `check-local.py` 提取至 `$authority/`，旧基线无该文件时兼容回退）：
+     - 以 `env -u PYTHONPATH python3 -P "$authority/run-ci-authority-python.py" "$authority/<entry>.py" [args...]` 启动**全部**活跃 `$authority` Python 子进程入口（`plan-rust-required-scope.py`、`ci-formal-plan.py`、`ci-python-control-contracts.py`、`ci-required-result.py`、`ci-full-result.py`；原 `ci-custody-platform.py` 已随 `oasis7_custody_worker` 下线一并退役）；
      - 启动器在 `.resolve()` 前递归断言 `$authority` 及内部全部脚本/子目录非 symlink，随后将 `str(authority.resolve())` 作为**唯一非标准库路径**置于 `sys.path[0]`（剔除 CWD 与候选工作区），再通过 `runpy.run_path` 运行目标入口。
    - **进程内 `spec_from_file_location` 显式同级锚定（防 `ci-local-input.py` 信任旁路与 `python3 -` 缺包）**：当 `plan-rust-required-scope.py` 被宿主进程通过 `importlib.util.spec_from_file_location` 直接加载时（例如 [`scripts/ci-local-input.py`](../../../scripts/ci-local-input.py) `referenced_inputs()` 在候选 `check-local.py` 进程内加载 `policy/plan-rust-required-scope.py`，或 `S3` 过渡期 `ci-tests.sh` 以 `python3 -` stdin 模式加载同目录 planner），宿主 `sys.path[0]` 为候选 `root/scripts` 或 `''`（仓根）。因此，`plan-rust-required-scope.py` 加载 `ci_engine` 时**严禁依赖环境 `sys.path` 搜索**，必须先对自身 `Path(__file__)`、父目录及同级 `ci_engine/` 断言非 symlink，再按显式文件路径 `Path(__file__).resolve().parent / "ci_engine/__init__.py"`（设置 `submodule_search_locations=[str(sibling_ci_engine)]`）绑定同源包；`ci-local-input.py` 同样直接绑定 `policy` 目录下的同源模块，彻底封堵“基线 planner 误加载候选脏 `scripts/ci_engine`”的供应链旁路，同时消除 `S3` 过渡期 `python3 -` 下的 `ModuleNotFoundError`。
 
@@ -159,7 +159,7 @@ flowchart TD
      - **新增成员（`pkg in candidate_members - policy_members`）**：`policy_sha` 规划器识别到工作区新增未见于 `policy_sha.package_capabilities` 的成员包时，禁止将其视为忽略或免检，自动按**保守单调覆盖**纳入必跑构建/测试与宿主安全默认（不允许候选配置自授跳过或放宽容器隔离），同时候选 `baseline` 的 `check-ci-scope-paths.py` 强制校验候选 `package_capabilities` 已为该新包补齐合法声明（合入 `main` 后下一轮 `policy_sha` 即原生生效，无需拆两步前置 PR）。
      - **删除成员（`pkg in policy_members - candidate_members`）**：保留对 `base`/`policy` 侧该旧包全部反向消费者的完整覆盖与 `rust_baseline` / `workflow_governance` 检查，仅在生成针对 `tested_sha` 源码树的 `cargo` 目标参数时过滤已不存在的旧 manifest 目标；候选 `check-ci-scope-paths.py` 校验候选注册表已同步移除残留键。
      - **重命名成员**：等价于旧名删除 + 新名新增的双端并集覆盖，两端反向消费者与新包目标均不得遗漏。
-   - **缩减覆盖与隔离类字段仅认 `policy_sha`**：对既有成员修改 `ordinary_fast_component_rules`、关闭 `full_tier_requires_host_docker`、移除 `ordinary_package`/`support_profile` 或调整 `clippy_delegation_contracts`，在当次 PR `select` 中一律以 `policy_sha` 为准；仅单调增补的 `ordinary_harness_costs`、保序非空路径规则及受控治理单测登记沿用 `ordinary_scope_config_slice_version=2` 单 PR 快速收敛。
+   - **缩减覆盖与隔离类字段仅认 `policy_sha`**：对既有成员修改 `ordinary_fast_component_rules`、关闭 `full_tier_requires_host_docker`、移除 `ordinary_package`/`support_profile` 或调整 `distfs_clippy_contract_version`，在当次 PR `select` 中一律以 `policy_sha` 为准；仅单调增补的 `ordinary_harness_costs`、保序非空路径规则及受控治理单测登记沿用 `ordinary_scope_config_slice_version=2` 单 PR 快速收敛。
 
 ---
 
@@ -173,14 +173,14 @@ flowchart TD
 
 - **可组合双域覆盖模型（解决 `tier_role` 互斥失真）**：实仓中 `oasis7_game_client` 与 `oasis7_browser_game_client` 同时承担 `oasis7_required_packages`（含快速目标与有界 private adapter inline 交接）与 `SUPPORT_PROFILES`（含宿主 runner 与 portable/host/security 混改保护）双重职责；`oasis7_consensus` / `oasis7_distfs` / `oasis7_net` / `oasis7_node` 则属于独立组件组。因此，**不采用二选一互斥枚举**，而是通过正交可组合字段声明各包覆盖责任：
   - `ordinary_package`: `bool`（必选；唯一权威派生 `oasis7_required_packages` 集合）；
-  - `support_profile`: 可选闭合对象 `{"profile_id": str, "partition": "custody" | "other", "requires_host_runner": bool, "extra_features": list[str], "wasm_compile_feature_sets": list[list[str]]}` 或 `null`（唯一权威派生 27 包 `SUPPORT_PROFILES`、`support_partitions()`、`WORKSPACE_SUPPORT_HOST_PROFILES` 及 Worker WASM 编译组合检查；允许与 `ordinary_package: true` 同时启用以无损表达双域包，保持 `full_plan()` 双侧完整库存及 `5202–5228` 有界快速交接语义不变）；
+  - `support_profile`: 可选闭合对象 `{"profile_id": str, "partition": "custody" | "other", "requires_host_runner": bool, "extra_features": list[str], "wasm_compile_feature_sets": list[list[str]]}` 或 `null`（唯一权威派生当前全部活跃 support 包的 `SUPPORT_PROFILES`、`support_partitions()`、`WORKSPACE_SUPPORT_HOST_PROFILES` 及 WASM 编译组合检查，模块增删如 `oasis7_custody_worker` 下线时无需维护固定包数常量；允许与 `ordinary_package: true` 同时启用以无损表达双域包，保持 `full_plan()` 双侧完整库存及有界快速交接语义不变）；
   - `inline_dedicated_partition`: `bool`（可选，默认 `false`；物理约束：仅当 `ordinary_package == true` 时允许为 `true`）；
   - `compact_non_runtime_excluded`: `bool`（可选，默认 `false`；仅 `ordinary_package == true` 有效，声明该重型包被选中时禁止收缩为紧凑 `artifact_partitions`）；
   - `required_wasm_build`: `bool`（可选，默认 `false`；唯一权威派生 `oasis7_required_wasm_packages`，支持 `oasis7_agent_api` 等非 `ordinary` 包开启）；
   - `full_tier_requires_host_docker`: `bool`（可选，默认 `false`；声明全量测试或风险目标需宿主机 Docker 守护进程，禁止进入 `--user 1001:1001` 无 Docker socket 容器）；
   - `host_docker_wasm_fixtures`: 可选枚举列表 `list["builtin_test_modules" | "provider_preview_wasm"]`（默认 `[]`；声明测试运行前需由宿主 Docker `build-wasm-module.sh` 物化的内置 WASM 夹具，与 `full_tier_requires_host_docker` 同源校验）；
   - `splittable_lib_harness`: 可选闭合对象 `{"logical_alias": str, "universal_v2_anchor": bool}`（声明库测试二进制逻辑别名及 `universal-v2` 奇偶拆批锚点）；
-  - `group_library_proof`: 可选闭合对象 `{"group": str}`（配合顶层 `clippy_delegation_contracts` 裁定组件组证明与严格 Clippy 委派）；
+  - `group_library_proof`: 可选闭合对象 `{"group": str}`（权威派生 `ORDINARY_GROUP_LIBRARIES` 组件组库目标证明；`distfs` 严格 Clippy 转交目标继续由受 `distfs_clippy_contract_version` 门控的审计常量 `DISTFS_CLIPPY_TARGETS` / `DISTFS_CLIPPY_COMMANDS` 固化并物化至 `ordinary_execution_contract.delegated_clippy`）；
   - `platform_cfg_assumptions`: 可选闭合对象，**仅限标准 Cargo/rustc 平台与 feature 事实**（`assumed_target_archs`: `["x86_64" | "aarch64" | "wasm32"]` 子集、`known_target_features`: 真实存在于该包 `Cargo.toml` `[features]` 的列表、`external_ffi_bridge_group`: 有效组名；严禁传入业务函数名、宏名或 AST 片段）。
   - **全覆盖准入不变量**：每个工作区成员包必须至少命中 `ordinary_package == true`、`support_profile != null` 或 `package_groups.<pkg>` 非空有效业务组之一，禁止通过配置制造无门禁归属的孤儿工作区包。
 
@@ -189,11 +189,11 @@ flowchart TD
 | 原硬编码位置 | 原硬编码标识 | 统一 Schema 字段（`ci-required-scope.json`） | 引擎与全链路消费者语义 |
 | --- | --- | --- | --- |
 | `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `ORDINARY_PARTITION_PACKAGES` (`oasis7_runtime`, `oasis7_world_state`) | `package_capabilities.<pkg>.inline_dedicated_partition: true` | 有界 `inline` 选中的快速目标包全部具备该特征且包数 `>= 2` 时按包并行分区，否则 `["all"]` |
-| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `DISTFS_CLIPPY_TARGETS` & `ORDINARY_GROUP_LIBRARIES` | `package_capabilities.<pkg>.group_library_proof` + `clippy_delegation_contracts` | 规划期一次性算出委派列表写入 `ordinary_execution_contract.delegated_clippy` |
-| `plan-rust-required-scope.py` & `ci-tests.sh`（`L571`、`L664`、`L1620`） | `SUPPORT_PROFILES`（27 包）、`support_partitions`、`WORKSPACE_SUPPORT_HOST_PROFILES`、`run_worker_wasm_compile_checks` | `package_capabilities.<pkg>.support_profile` (`profile_id`, `partition`, `requires_host_runner`, `extra_features`, `wasm_compile_feature_sets`) | 规划期物化写入 `workspace_support_execution_contract`；`ci-tests.sh` 全部 3 处内联 Python 改为直读契约与纯标准库 JSON/`Cargo.toml` 检查，彻底清零动态导入 planner |
+| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `ORDINARY_GROUP_LIBRARIES` & `DISTFS_CLIPPY_TARGETS` | `package_capabilities.<pkg>.group_library_proof` + `distfs_clippy_contract_version` | 独立组件组库证明由 `group_library_proof` 派生；`distfs` 严格 Clippy 转交由规划期一次性写入 `ordinary_execution_contract.delegated_clippy` |
+| `plan-rust-required-scope.py` & `ci-tests.sh`（`L571`、`L664`、`L1620`） | `SUPPORT_PROFILES`、`support_partitions`、`WORKSPACE_SUPPORT_HOST_PROFILES`、`run_worker_wasm_compile_checks` | `package_capabilities.<pkg>.support_profile` (`profile_id`, `partition`, `requires_host_runner`, `extra_features`, `wasm_compile_feature_sets`) | 规划期物化写入 `workspace_support_execution_contract`；`ci-tests.sh` 全部 3 处内联 Python 改为直读契约与纯标准库 JSON/`Cargo.toml` 检查，彻底清零动态导入 planner |
 | `ci-test-artifacts.py` | `PORTABLE_REQUIRED_PACKAGES` 兜底常量 | `package_capabilities.<pkg>.required_wasm_build: true` | 规划期写入 `ordinary_execution_contract.required_wasm_packages`，执行器零硬编码兜底表 |
 | `rust.yml` (`workflow-plan`)、`plan-rust-required-scope.py`、`ci-test-artifacts.py` | `oasis7_runtime` / `oasis7_chain_runtime` / `local_test_provider` 容器准入与 `BuiltinTestArtifact` / `ProviderArtifact` | `full_tier_requires_host_docker`、`host_docker_wasm_fixtures` 及目标级 `requires_host_docker_material` | 规划器一次性裁定 `candidate_container_eligible` 与 `required_host_docker_wasm_fixtures`；`rust.yml` 作业容器路由与 `ci-test-artifacts.py` 预检/夹具物化 100% 同源 |
-| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `runtime-tests` / `oasis7-lib-tests` 别名、`{'oasis7', 'oasis7_world_state'}` 紧凑分片排除及平台 `cfg` 特例 | `splittable_lib_harness`、`compact_non_runtime_excluded`、`platform_cfg_assumptions` | 规划期物化 `artifact_partitions`、`supports_universal_v2`、`logical_harness_aliases`；`rust_source_graph` 按闭合平台枚举求值 `cfg` |
+| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `runtime-tests` 别名、`oasis7_world_state` 紧凑分片排除及平台 `cfg` 特例 | `splittable_lib_harness`、`compact_non_runtime_excluded`、`platform_cfg_assumptions` | 规划期物化 `artifact_partitions`、`supports_universal_v2`、`logical_harness_aliases`；`rust_source_graph` 按闭合平台枚举求值 `cfg` |
 
 <a id="explicit-execution-contract"></a>
 
@@ -203,7 +203,7 @@ flowchart TD
 
 | 契约对象（位于 `selection.json`） | Producer → 真实 Consumers | 核心物化字段（`version: 1`） | 排序、幂等性与失败边界 |
 | --- | --- | --- | --- |
-| `ordinary_execution_contract` | `select`（`policy_sha`）→<br>1. `rust.yml` `workflow-plan`（读取 `$RUNNER_TEMP/selection.json` 输出 `ordinary_candidate_image`）<br>2. `ci-test-artifacts.py`（`oasis7-test-build-*` / `oasis7-required` / `rust-baseline`） | `version`、`mode` (`"inline"` \| `"artifact-v1"` \| `"artifact-v2"`)、`supports_universal_v2`、`candidate_container_eligible`、`artifact_partitions`、`partitions`、`logical_harness_aliases`、`required_wasm_packages`、`required_host_docker_wasm_fixtures`、`deferred_cases`、`delegated_clippy` | 所有列表与字典键严格稳定排序；若契约字段与顶层兼容字段冲突，或 `candidate_container_eligible == false` 时被传入 `--forbid-docker`，立即非零退出阻断 |
+| `ordinary_execution_contract` | `select`（`policy_sha`）→<br>1. `rust.yml` `workflow-plan`（读取 `$RUNNER_TEMP/selection.json` 输出 `ordinary_candidate_image`）<br>2. `ci-test-artifacts.py`（`oasis7-test-build-*` / `oasis7-required` / `rust-baseline`） | `version`、`mode` (`"inline"` \| `"artifact-v1"` \| `"artifact-v2"`)、`supports_universal_v2`、`candidate_container_eligible`、`selected_packages`、`artifact_partitions`、`partitions`、`logical_harness_aliases`、`required_wasm_packages`、`required_host_docker_wasm_fixtures`、`deferred_cases`、`delegated_clippy` | 所有列表与字典键严格稳定排序；若契约字段与顶层兼容字段冲突，或 `candidate_container_eligible == false` 时被传入 `--forbid-docker`，立即非零退出阻断 |
 | `workspace_support_execution_contract` | `select`（`policy_sha`）→<br>`scripts/ci-tests.sh`（`workspace-support` / `workspace-support-other` / `full-regression`，覆盖 `L571` WASM 编译组合、`L664` 分区/host 路由、`L1620` 完整 feature 展开全部 3 处入口） | `version`、`selected_profiles`、`partitions` (`{"custody": [...], "other": [...]}`)、`host_profiles`、`image_profiles`、`expanded_targets_by_profile`、`complete_features_by_profile`、`wasm_compile_checks` | `ci-tests.sh` 在 `--support-plan-file` 模式下直读该契约（`scope == "full"` 时用纯标准库 `json` 读取候选 `ci-required-scope.json` 的 `package_capabilities` 合并新增 support 包），本地无计划单跑模式同样直读纯 JSON 与标准库 `tomllib` 检查，在 `PR 4/5`（`S4`）彻底清零全部 3 处 `importlib` 动态加载 |
 
 > **工作流投影边界说明**：`rust.yml` 的 `workflow-plan` 步骤直接从本地文件 `$RUNNER_TEMP/selection.json` 读取 `ordinary_execution_contract.candidate_container_eligible` 生成布尔型 Job output `ordinary_candidate_image`（无需将该大对象塞入 `outputs.plan` JSON 字符串投影）；若未来需新增 `outputs.plan` 顶层投影键，仍须同步更新 `workflow-plan` 与 `&validate-complete-selection` 双白名单。
@@ -221,21 +221,21 @@ flowchart TD
 3. **独立的旧算法基准对照与完整计划防回退探针**：
    - **避免同源错误自证**：`PR 3/5` 双写期的等价校验不能只比对同一新算法产出的两份序列化字段，必须在过渡模块中保留未改动的旧版过程式参考计算（配合固定历史提交 `5173a13`、`506202b` 等黄金快照），逐项比对选测集合、分区、双域 `game_client` 交接、`candidate_container_eligible`、Clippy 委派与 WASM/Docker 夹具归属 100% 一致；
    - **完整路由场景探针**：在保留既有 `check_ci_fast_path_health()` 活体探针基础上，补充覆盖**单包 inline、双包并行 inline、重型库拆批、宿主 Docker 风险目标回退与严格 Clippy 委派**五类完整计划端到端路由断言，补齐原探针只测 `changed_test_policy()` 的盲区。
-4. **L3 协调/执行脚本硬编码棘轮**：对 `plan-rust-required-scope.py`、`ci-test-artifacts.py` 与 `ci-tests.sh` 中残留的工作区包名字面量设置单调递减上限，在 `PR 5/5` 锁死在契约规定的最小值（普通分片/容器/Clippy/support 路由包名硬编码清零）。
+4. **L3 协调/执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 同时强制两项约束：（a）`ci-tests.sh`、`ci-test-artifacts.py` 与 `plan-rust-required-scope.py` 中过渡垫片符号与普通分片/容器/support 路由硬编码集合严格为 **`0`**；（b）通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 对 `plan-rust-required-scope.py` 与 `ci-test-artifacts.py` 中受审保留的结构常量（如 `DISTFS_CLIPPY_TARGETS` 及快速组件库存表）所含活跃工作区包名字面量实施单调不增的零松弛上限棘轮，禁止新增未入 `package_capabilities` 的硬编码包名分支。
 
 ### 7.2 五切片演进、跨版本支持矩阵与阶段受限回滚契约
 
-实施按以下五个有序切片串行推进（对应 [#7344](https://github.com/nil-studio/oasis7/issues/7344) 及其原生子 Issue，同一时刻至多 1 个在途开放 PR）：
+实施按以下五个有序切片串行推进（已由 [#7344](https://github.com/nil-studio/oasis7/issues/7344) 与 [#7471](https://github.com/nil-studio/oasis7/issues/7471) 完成主架构落地，残余棘轮锁紧与退役伞包死代码清理由 [#7563](https://github.com/nil-studio/oasis7/issues/7563) 收口，同一时刻至多 1 个在途开放 PR）：
 
 1. **`PR 1/5 [Slice: Docs]`（本设计）**：合入本设计文档并挂接索引，零运行态变更。
 2. **`PR 2/5 [Slice: Dark]`（纯引擎、全入口精确解包、统一启动器与动态 AST 门禁）**：新增 `scripts/ci_engine/`、`scripts/run-ci-authority-python.py` 与 `< 0.5s` `unittest.TestCase` 单测 `scripts/ci-engine-unit.test.py`（登记 `FIXED_TESTS` + `EVOLVING_POLICY_TESTS` + `scoped_control_paths` + `python_control_contracts`）；在 `rust.yml` `select`、`scripts/check-local.py`（`plan_from_baseline`）、`scripts/ci-local-input.py`（显式同级绑定防宿主 `sys.path` 旁路）、`scripts/ci-local-check-plan.py` 及全部 6 处临时目录测试夹具（含 `FIXED_TESTS` 的 `ci-workflow.test.py:run_selection`）落地 `ls-tree` 无 symlink 校验、`${ref}:scripts` 子树解包与 `-P` 统一启动器；在 `ci-full-result.py` 纳入 `DefinitionDigest`；在 `check-ci-scope-paths.py` 开启全仓动态词表 AST 门禁。
 3. **`PR 3/5 [Slice: Adapter]`（可组合 `package_capabilities`、规划器同级锚定切换、双契约物化与独立基准校验）**：在 `ci-required-scope.json` 落地可组合 `package_capabilities`（分层支持无 `Cargo.toml` 合成仓 `full_plan` 与真实仓同树配对，含双域包及 add/remove/rename 规则），将 `plan-rust-required-scope.py` 以显式同级非 symlink 文件路径绑定 `ci_engine`（确保 `S3` 过渡期 `ci-tests.sh` `python3 -` 调用不缺包）并物化双写 `ordinary_execution_contract` 与 `workspace_support_execution_contract`；同步切换 `rust.yml` `workflow-plan` 容器资格读取；内置独立旧参考实现等价断言与五类完整路由探针。
 4. **`PR 4/5 [Slice: Adapter]`（`ci-test-artifacts.py` 与 `ci-tests.sh` 全三处调用点零引擎依赖切换）**：改造 `ci-test-artifacts.py` 与 `scripts/ci-tests.sh`（全部 3 处原 `importlib` 入口：`L571`、`L664`、`L1620`）全面消费物化双契约与纯标准库 JSON/`tomllib`（仅对不含物化契约的 `S2` 旧计划保留单函数只读兼容垫片），在 `check-ci-scope-paths.py` 开启候选执行侧直接与传递 `0` `ci_engine` 导入静态门禁。
-5. **`PR 5/5 [Slice: Chore]`（旧参考代码与兼容垫片清理、棘轮锁死及 Hosted 遥测收口）**：满足下方支持矩阵验证与生产观察门槛后，删除过渡期冻结的旧参考实现与 `S2` 兼容垫片，收紧 `check-ci-scope-paths.py` 硬编码棘轮至 `0`，刷新 `.agents/skills/optimizing-ci/` 文档并归档 `#7344` 生产遥测对比。
+5. **`PR 5/5 [Slice: Chore]`（旧参考代码与兼容垫片清理、定量 AST 棘轮锁死及 Hosted 遥测收口）**：满足下方支持矩阵验证与生产观察门槛后，删除过渡期冻结的旧参考实现与 `S2` 兼容垫片，清零过渡与普通路由硬编码符号并将 `check-ci-scope-paths.py` 的 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 收紧锁死至零松弛真实下界，刷新 `.agents/skills/optimizing-ci/` 文档并归档 `#7344` 生产遥测对比。
 
 #### 显式跨版本支持矩阵与回滚边界（LIFO 逆序回滚合同）
 
-定义各阶段控制面状态：`S0`（当前基线）、`S2`（`PR 2/5` 合入：具备 `$authority/ci_engine` 与统一启动器，旧计划输出）、`S3`（`PR 3/5` 合入：新规划器显式同级绑定 `ci_engine` 并产出双契约 + 保留顶层旧字段，`ci-tests.sh` 暂维持旧调用）、`S4`（`PR 4/5` 合入：执行器与 `ci-tests.sh` 全部消费双契约、候选 `0` 引擎导入 + 保留 `S2` 旧计划兼容垫片）、`S5`（`PR 5/5` 合入：移除旧参考与 `S2` 垫片，强制要求双契约 `v1`）：
+定义各阶段控制面状态：`S0`（初始基线）、`S2`（`PR 2/5` 合入：具备 `$authority/ci_engine` 与统一启动器，旧计划输出）、`S3`（`PR 3/5` 合入：新规划器显式同级绑定 `ci_engine` 并产出双契约 + 保留顶层旧字段，`ci-tests.sh` 暂维持旧调用）、`S4`（`PR 4/5` 合入：执行器与 `ci-tests.sh` 全部消费双契约、候选 `0` 引擎导入 + 保留 `S2` 旧计划兼容垫片）、`S5`（`PR 5/5` 合入，当前生效态：移除旧参考与 `S2` 垫片，强制要求双契约 `v1`）：
 
 | Producer（`policy_sha` `select`） | Consumer（`tested_sha` `artifacts` + `ci-tests.sh`） | 是否必须支持 | 行为与验证方式 |
 | --- | --- | :---: | --- |
@@ -251,5 +251,5 @@ flowchart TD
 
 ### 7.3 残余边界与生产效率验收口径
 
-- **区分开发指标与 Hosted 生产效率证据**：`< 0.5s` 纯内存单测与 `0` 业务包字面量属于代码可维护性与快速本地反馈指标，本身不直接证明云端墙钟耗时。
+- **区分开发指标与 Hosted 生产效率证据**：`< 0.5s` 纯内存单测、L1 引擎 `0` 业务包字面量与 L3 定量 AST 上限棘轮属于代码可维护性与快速本地反馈指标，本身不直接证明云端墙钟耗时。
 - **#7344 结项生产遥测口径**：在全部切片收口时，对照迁移前后可比样本窗口（区分热缓存与冷缓存，绑定具体 `source_sha` / `tested_sha` / `policy_sha` 与 GitHub Actions Run ID），核验同类普通代码 PR 的端到端 P95 耗时、单次运行总计费 Runner 分钟数以及慢路径回退原因计数（`test_policy_changed=true` / `full`）无劣化并消除因包名漏改触发的回退。
