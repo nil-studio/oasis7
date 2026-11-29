@@ -553,6 +553,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // merely while a response is queued on the transport.
     struct ObservedSink<'a> {
         network: &'a Libp2pNetwork,
+        peer: libp2p::PeerId,
         bytes: Vec<u8>,
         writes: usize,
     }
@@ -567,7 +568,11 @@ fn real_original_admission_noise_is_bound_and_charged() {
             let competing = self.network.retain_transport_memory(
                 Direction::Inbound, TRANSPORT_MEMORY_DIRECTION_BYTES - used[0],
             ).unwrap();
-            assert!(self.network.retain_transport_memory(Direction::Inbound, 1).is_err());
+            let error = self.network.request_authenticated_held_to_peer_before(
+                super::super::wire::PROTOCOL, b"candidate", self.peer,
+                Instant::now() + Duration::from_secs(1),
+            ).unwrap_err();
+            assert!(error.to_string().contains("transport memory capacity exhausted"));
             drop(competing);
             self.writes += 1;
             self.bytes.extend_from_slice(bytes);
@@ -581,7 +586,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
         &request,
         &authority.bound,
         |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
-        ObservedSink { network: &client, bytes: Vec::new(), writes: 0 },
+        ObservedSink { network: &client, peer: server.peer_id(), bytes: Vec::new(), writes: 0 },
     )
     .unwrap();
     assert_eq!(staged.bytes, original);
