@@ -96,7 +96,17 @@ pub(super) fn request_digest(
     body: &RequestBody,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(String, MemoryReservation), FormalError> {
-    let payload = encoded(body, ctx)?;
+    value_digest(Some(DIGEST_DOMAIN), body, ctx)
+}
+
+// Domain-prefixed authority/Request hashes and the fencing instance's raw
+// CBOR hash share the same encoder and live output reservation.
+pub(super) fn value_digest<T: Serialize>(
+    domain: Option<&str>,
+    value: &T,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(String, MemoryReservation), FormalError> {
+    let payload = encoded(value, ctx)?;
     ctx.consume_steps(1)?;
     let fee = ctx
         .memory()
@@ -104,15 +114,20 @@ pub(super) fn request_digest(
         .map_err(|_| invalid("formal RPC request digest admission"))?;
     let mut hash = blake3::Hasher::new();
     // Same original domain preimage, streamed without a second full Vec.
-    for part in [
-        &(DIGEST_DOMAIN.len() as u64).to_be_bytes()[..],
-        DIGEST_DOMAIN.as_bytes(),
-        payload.as_slice(),
-    ] {
-        for chunk in part.chunks(8192) {
-            ctx.charge(1, chunk.len() as u64)?;
-            hash.update(chunk);
+    if let Some(domain) = domain {
+        for part in [
+            &(domain.len() as u64).to_be_bytes()[..],
+            domain.as_bytes(),
+        ] {
+            for chunk in part.chunks(8192) {
+                ctx.charge(1, chunk.len() as u64)?;
+                hash.update(chunk);
+            }
         }
+    }
+    for chunk in payload.as_slice().chunks(8192) {
+        ctx.charge(1, chunk.len() as u64)?;
+        hash.update(chunk);
     }
     ctx.charge(1, 64)?;
     let digest = hash.finalize().to_hex().to_string();
