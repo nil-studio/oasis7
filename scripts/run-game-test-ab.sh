@@ -210,8 +210,8 @@ fail_if_software_renderer() {
   render_mode=$(state_render_mode "$state_json")
   software_safe_reason=$(state_software_safe_reason "$state_json")
   if renderer_is_software "$renderer"; then
-    if [[ "$render_mode" == "software_safe" ]]; then
-      echo "note: browser is using SwiftShader/software WebGL, but viewer entered software_safe mode (reason=${software_safe_reason:-unknown}); continue with minimal closure validation" >&2
+    if [[ "$render_mode" == "viewer" ]]; then
+      echo "note: browser is using SwiftShader/software WebGL, but viewer entered canonical viewer mode (reason=${software_safe_reason:-unknown}); continue with minimal closure validation" >&2
       return 0
     fi
     if [[ "$HEADED" -eq 1 ]]; then
@@ -219,7 +219,7 @@ fail_if_software_renderer() {
     else
       mode_label='headless'
     fi
-    echo "error: ${mode_label} browser is using SwiftShader/software WebGL; viewer did not enter software_safe mode (see $BROWSER_ENV_JSON, renderer=$renderer, renderMode=${render_mode:-<none>}, softwareSafeReason=${software_safe_reason:-<none>}, userAgent=$user_agent, agentBrowserArgs=${browser_args:-<none>})" >&2
+    echo "error: ${mode_label} browser is using SwiftShader/software WebGL; viewer did not enter canonical viewer mode (see $BROWSER_ENV_JSON, renderer=$renderer, renderMode=${render_mode:-<none>}, softwareSafeReason=${software_safe_reason:-<none>}, userAgent=$user_agent, agentBrowserArgs=${browser_args:-<none>})" >&2
     return 1
   fi
   return 0
