@@ -1452,6 +1452,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                 legacy, re.M | re.S)[0]
                 self.assertEqual(legacy.replace(apt, '', 1).strip(), image.strip())
                 self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
+                if 'FORMAL_CANDIDATE_IMAGE:' in reader:
+                    self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', reader)
+                    self.assertIn("if: env.FORMAL_CANDIDATE_IMAGE == ''", apt)
                 self.assertIn('Verify the trusted Formal image and workspace', writer)
             else:
                 self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
@@ -1698,12 +1701,16 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
-                if component and 'RUST_FORMAL_BUILD_IMAGE:' in job:
-                    self.assertTrue(name.endswith('-trusted'))
+                if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
                     image = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
                                       JOBS['formal-debug-build-trusted'])
                     self.assertIsNotNone(image)
-                    namespace = f'ci-formal-{component[1]}-deps-image-{image[1]}'
+                    image_key = f'ci-formal-{component[1]}-deps-image-{image[1]}'
+                    if name.endswith('-trusted'):
+                        namespace = image_key
+                    else:
+                        self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
+                        namespace = f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_key}' || '{namespace}' }}}}"
                 self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
