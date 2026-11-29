@@ -313,10 +313,7 @@ impl RemoteFormalEndpoint {
             &signed.request,
             &signed.digest,
             deadline,
-            Some((
-                minimum_fee,
-                &mut work.bounded_context(memory, cancelled),
-            )),
+            Some((minimum_fee, &mut work.bounded_context(memory, cancelled))),
         )?;
         if !matches!(&verified.body.result, Ok(Value::Query(_)) | Err(_)) {
             return Err(invalid("formal paid Query response type"));
