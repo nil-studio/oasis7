@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 import ast
+from collections.abc import Mapping, Set as AbstractSet
+from dataclasses import dataclass
+import difflib
 import hashlib
 import json
+import posixpath
 import re
+from typing import Literal
 import unicodedata
 
 _OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}"}
@@ -544,3 +549,574 @@ def index_rust_lexical_scopes(tokens: list[tuple[str, str, int]], closing: dict[
         "declaration_start": declaration_start, "direct_declaration": direct_declaration,
         "stable_functions": stable_functions, "macro_ranges": macro_ranges, "macro_openings": macro_openings,
     }
+
+
+@dataclass(frozen=True)
+class DarkSliceProofResult:
+    tier: Literal["D1", "D2", "fallback"]
+    owner_packages: tuple[str, ...]
+    dark_module_filters: dict[str, tuple[str, ...]]
+    added_test_targets: dict[str, tuple[str, ...]]
+    expect_nonempty_lib_tests: dict[str, bool]
+    fallback_reason: str | None = None
+
+
+_GLOBAL_SIDE_EFFECT_ATTRS = frozenset({
+    "macro_export", "no_mangle", "export_name", "link_section", "used", "global_allocator", "panic_handler",
+})
+_MANIFEST_OR_BUILD_NAMES = frozenset({"Cargo.toml", "Cargo.lock", "build.rs"})
+_FIELD_DISALLOWED_KEYWORDS = frozenset({"fn", "mod", "struct", "enum", "impl", "trait", "use", "type", "const", "static"})
+
+
+def _dark_fallback(reason: str, owner_packages: tuple[str, ...] = ()) -> DarkSliceProofResult:
+    return DarkSliceProofResult("fallback", tuple(sorted(owner_packages)), {}, {}, {}, reason)
+
+
+def _normalize_rel_path(path: str) -> str | None:
+    if not path or path.startswith("/") or "\\" in path:
+        return None
+    norm = posixpath.normpath(path)
+    return None if (norm in (".", "..") or norm.startswith("../") or norm.startswith("/")) else norm
+
+
+def _rebuild_closing(tokens: list[tuple[str, str, int]]) -> dict[int, int]:
+    closing, stack = {}, []
+    for idx, (_, val, _) in enumerate(tokens):
+        if val in _OPEN_TO_CLOSE:
+            stack.append((val, idx))
+        elif val in _CLOSE_TO_OPEN and stack and stack[-1][0] == _CLOSE_TO_OPEN[val]:
+            closing[stack.pop()[1]] = idx
+    return closing
+
+
+def _is_pure_cfg_test_attr(attr_tokens: list[tuple[str, str, int]]) -> bool:
+    if len(attr_tokens) < 4 or attr_tokens[0][0] != "identifier" or attr_tokens[0][1].removeprefix("r#") != "cfg" or attr_tokens[1][1] != "(" or attr_tokens[-1][1] != ")":
+        return False
+    expr = attr_tokens[2:-1]
+    feats, archs = set(), set()
+    for i in range(len(expr) - 2):
+        if expr[i][0] == "identifier" and expr[i + 1][1] == "=" and expr[i + 2][0] == "string":
+            val = _unquote_rust_string(expr[i + 2][1])
+            if val is not None:
+                key = expr[i][1].removeprefix("r#")
+                (feats if key == "feature" else archs if key == "target_arch" else set()).add(val)
+    fs, ts = frozenset(feats), frozenset(archs)
+    return eval_cfg_expr(expr, target_archs=ts, features=fs, test=False) is False and eval_cfg_expr(expr, target_archs=ts, features=fs, test=True) is not False
+
+
+def _strip_cfg_test_items(tokens: list[tuple[str, str, int]], closing: dict[int, int]):
+    live, test_spans, i, n = [], [], 0, len(tokens)
+    while i < n:
+        if tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] == "[" and (i + 1) in closing:
+            chain_start, is_test_only = i, False
+            while i < n and tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] == "[" and (i + 1) in closing:
+                end_attr = closing[i + 1]
+                is_test_only |= _is_pure_cfg_test_attr(tokens[i + 2 : end_attr])
+                i = end_attr + 1
+            if is_test_only:
+                j, item_end = i, n - 1
+                while j < n:
+                    if j in closing and tokens[j][1] in ("(", "["):
+                        j = closing[j] + 1
+                    elif j in closing and tokens[j][1] == "{":
+                        item_end = closing[j]; break
+                    elif tokens[j][1] == ";":
+                        item_end = j; break
+                    else:
+                        j += 1
+                test_spans.append((chain_start, item_end))
+                i = item_end + 1
+                continue
+            live.extend(tokens[chain_start:i])
+            continue
+        live.append(tokens[i]); i += 1
+    return live, _rebuild_closing(live), test_spans
+
+
+def _attr_head_names(attr_tokens: list[tuple[str, str, int]]) -> set[str]:
+    names, idx, parts = set(), 0, []
+    while idx < len(attr_tokens) and attr_tokens[idx][0] == "identifier":
+        parts.append(attr_tokens[idx][1].removeprefix("r#"))
+        idx += 1
+        if idx < len(attr_tokens) and attr_tokens[idx][1] == "::":
+            idx += 1
+        else:
+            break
+    if parts:
+        names.add(parts[-1])
+        if parts[-1] == "unsafe" and idx < len(attr_tokens) and attr_tokens[idx][1] == "(" and attr_tokens[-1][1] == ")":
+            names.update(_attr_head_names(attr_tokens[idx + 1 : -1]))
+    return names
+
+
+def _has_global_side_effects(tokens: list[tuple[str, str, int]], closing: dict[int, int]) -> bool:
+    i, n = 0, len(tokens)
+    while i < n:
+        kind, val, _ = tokens[i]
+        if val == "#" and i + 1 < n:
+            open_idx = i + (2 if tokens[i + 1][1] == "!" else 1)
+            if open_idx in closing and tokens[open_idx][1] == "[":
+                if _attr_head_names(tokens[open_idx + 1 : closing[open_idx]]) & _GLOBAL_SIDE_EFFECT_ATTRS:
+                    return True
+                i = closing[open_idx] + 1; continue
+        if kind == "identifier" and val == "extern" and i + 2 < n and tokens[i + 1][0] == "string" and tokens[i + 2][1] == "fn":
+            return True
+        i += 1
+    return False
+
+
+def _has_serde_default_attr(attr_tokens: list[tuple[str, str, int]]) -> bool:
+    if len(attr_tokens) < 4 or attr_tokens[0][0] != "identifier" or attr_tokens[0][1].removeprefix("r#") != "serde" or attr_tokens[1][1] != "(" or attr_tokens[-1][1] != ")":
+        return False
+    return any(
+        part and part[0][0] == "identifier" and part[0][1].removeprefix("r#") == "default"
+        and (len(part) == 1 or (len(part) >= 3 and part[1][1] == "=" and part[2][0] == "string"))
+        for part in _split_top_level_commas(attr_tokens[2:-1])
+    )
+
+
+def _consume_visibility(tokens: list[tuple[str, str, int]], closing: dict[int, int], idx: int) -> tuple[str, int]:
+    if idx < len(tokens) and tokens[idx][0] == "identifier" and tokens[idx][1] == "pub":
+        if idx + 1 < len(tokens) and tokens[idx + 1][1] == "(" and (idx + 1) in closing:
+            return "restricted", closing[idx + 1] + 1
+        return "public", idx + 1
+    return "private", idx
+
+
+def _is_additive_serde_default_fields(ins_tokens: list[tuple[str, str, int]]) -> bool:
+    tokens = ins_tokens[1:] if (ins_tokens and ins_tokens[0][1] == ",") else ins_tokens
+    if not tokens:
+        return False
+    closing, i, n, count = _rebuild_closing(tokens), 0, len(tokens), 0
+    while i < n:
+        has_default = False
+        while i < n and tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] == "[" and (i + 1) in closing:
+            attr = tokens[i + 2 : closing[i + 1]]
+            if _attr_head_names(attr) & _GLOBAL_SIDE_EFFECT_ATTRS:
+                return False
+            has_default |= _has_serde_default_attr(attr)
+            i = closing[i + 1] + 1
+        _, i = _consume_visibility(tokens, closing, i)
+        if not has_default or i + 2 >= n or tokens[i][0] != "identifier" or tokens[i][1] in _FIELD_DISALLOWED_KEYWORDS or tokens[i + 1][1] != ":":
+            return False
+        i += 2
+        type_start, angle_depth = i, 0
+        while i < n:
+            val = tokens[i][1]
+            if i in closing and val in ("(", "["):
+                i = closing[i] + 1; continue
+            if val in ("{", ";") or (tokens[i][0] == "identifier" and val in _FIELD_DISALLOWED_KEYWORDS):
+                return False
+            if val == "<":
+                angle_depth += 1
+            elif val == ">" and angle_depth > 0:
+                angle_depth -= 1
+            elif val == "," and angle_depth == 0:
+                break
+            i += 1
+        if i == type_start or angle_depth != 0:
+            return False
+        count += 1
+        i += (i < n and tokens[i][1] == ",")
+    return count > 0
+
+
+def _parse_top_level_dark_insertions(
+    ins_tokens: list[tuple[str, str, int]], file_rel: str, inline_mod_path: tuple[str, ...],
+    added_src_files: AbstractSet[str], allow_d2: bool,
+) -> Literal["D1", "D2", "fallback"]:
+    if not ins_tokens:
+        return "D1"
+    closing, tier, i, n = _rebuild_closing(ins_tokens), "D1", 0, len(ins_tokens)
+    base_dir = posixpath.dirname(file_rel) if (file_rel.endswith("/lib.rs") or file_rel.endswith("/mod.rs")) else file_rel[:-3]
+    if inline_mod_path:
+        base_dir = posixpath.join(base_dir, *inline_mod_path)
+    while i < n:
+        while i < n and ins_tokens[i][1] == "#" and i + 1 < n and ins_tokens[i + 1][1] == "[" and (i + 1) in closing:
+            attr = ins_tokens[i + 2 : closing[i + 1]]
+            names = _attr_head_names(attr)
+            if (names & _GLOBAL_SIDE_EFFECT_ATTRS) or "path" in names or ("cfg_attr" in names and any(t[0] == "identifier" and t[1].removeprefix("r#") == "path" for t in attr[1:])):
+                return "fallback"
+            i = closing[i + 1] + 1
+        vis, i = _consume_visibility(ins_tokens, closing, i)
+        if i >= n or ins_tokens[i][0] != "identifier":
+            return "fallback"
+        kw = ins_tokens[i][1]
+        if kw == "mod":
+            if i + 2 >= n or ins_tokens[i + 1][0] != "identifier" or ins_tokens[i + 2][1] != ";":
+                return "fallback"
+            mod_name = ins_tokens[i + 1][1].removeprefix("r#")
+            if posixpath.join(base_dir, f"{mod_name}.rs") not in added_src_files and posixpath.join(base_dir, mod_name, "mod.rs") not in added_src_files:
+                return "fallback"
+            if vis == "public":
+                if not allow_d2:
+                    return "fallback"
+                tier = "D2"
+            i += 3; continue
+        if kw in ("struct", "enum", "type") and i + 1 < n and ins_tokens[i + 1][0] == "identifier":
+            if not allow_d2:
+                return "fallback"
+            tier, j, ended = "D2", i + 2, False
+            while j < n:
+                if j in closing and ins_tokens[j][1] in ("(", "["):
+                    j = closing[j] + 1
+                elif j in closing and ins_tokens[j][1] == "{":
+                    i, ended = closing[j] + 1, True; break
+                elif ins_tokens[j][1] == ";":
+                    i, ended = j + 1, True; break
+                else:
+                    j += 1
+            if not ended:
+                return "fallback"
+            continue
+        return "fallback"
+    return tier
+
+
+def _collect_defined_types_and_traits(tokens: list[tuple[str, str, int]]) -> tuple[set[str], set[str]]:
+    dts, dtrs = set(), set()
+    for i in range(len(tokens) - 1):
+        if tokens[i][0] == "identifier" and tokens[i + 1][0] == "identifier":
+            name = tokens[i + 1][1].removeprefix("r#")
+            if tokens[i][1] in ("struct", "enum", "type", "union"):
+                dts.add(name)
+            elif tokens[i][1] == "trait":
+                dtrs.add(name)
+    return dts, dtrs
+
+
+def _extract_primary_type_ident(seg: list[tuple[str, str, int]]) -> str | None:
+    i, n = 0, len(seg)
+    while i < n and (seg[i][0] == "lifetime" or seg[i][1] in ("!", "&", "*", "mut", "const", "dyn")):
+        i += 1
+    if i >= n or seg[i][0] != "identifier":
+        return None
+    last = seg[i][1].removeprefix("r#")
+    i += 1
+    while i + 1 < n and seg[i][1] == "::" and seg[i + 1][0] == "identifier":
+        last = seg[i + 1][1].removeprefix("r#"); i += 2
+    return last
+
+
+def _check_impl_coherence(tokens: list[tuple[str, str, int]], closing: dict[int, int], defined_types: AbstractSet[str], defined_traits: AbstractSet[str]) -> bool:
+    i, n = 0, len(tokens)
+    while i < n:
+        if tokens[i][0] == "identifier" and tokens[i][1] == "impl" and (i == 0 or tokens[i - 1][1] in ("{", "}", ";", "]", "unsafe")):
+            j, brace_idx = i + 1, None
+            while j < n:
+                if j in closing and tokens[j][1] in ("(", "["):
+                    j = closing[j] + 1
+                elif tokens[j][1] == "{" and j in closing:
+                    brace_idx = j; break
+                elif tokens[j][1] == ";":
+                    break
+                else:
+                    j += 1
+            if brace_idx is not None:
+                header, h_idx = tokens[i + 1 : brace_idx], 0
+                if h_idx < len(header) and header[h_idx][1] == "<":
+                    depth, h_idx = 1, h_idx + 1
+                    while h_idx < len(header) and depth > 0:
+                        depth += (header[h_idx][1] == "<") - (header[h_idx][1] == ">"); h_idx += 1
+                body_hdr, depth, for_idx = header[h_idx:], 0, None
+                for k_idx, (tk, tv, _) in enumerate(body_hdr):
+                    depth += (tv in "<([") - (tv in ">)]")
+                    if depth == 0 and tk == "identifier" and tv == "where":
+                        body_hdr = body_hdr[:k_idx]; break
+                    if depth == 0 and tk == "identifier" and tv == "for" and for_idx is None:
+                        for_idx = k_idx
+                if for_idx is not None:
+                    if _extract_primary_type_ident(body_hdr[:for_idx]) not in defined_traits and _extract_primary_type_ident(body_hdr[for_idx + 1 :]) not in defined_types:
+                        return False
+                elif _extract_primary_type_ident(body_hdr) not in defined_types:
+                    return False
+                i = brace_idx + 1; continue
+        i += 1
+    return True
+
+
+def _has_runnable_test_attr(tokens: list[tuple[str, str, int]], closing: dict[int, int]) -> bool:
+    i, n = 0, len(tokens)
+    while i < n:
+        if tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] == "[" and (i + 1) in closing:
+            has_test = has_ignore = False
+            while i < n and tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] == "[" and (i + 1) in closing:
+                names = _attr_head_names(tokens[i + 2 : closing[i + 1]])
+                has_test |= "test" in names
+                has_ignore |= "ignore" in names
+                i = closing[i + 1] + 1
+            if has_test and not has_ignore:
+                return True
+            continue
+        i += 1
+    return False
+
+
+def _module_path_from_src_rel(crate_rel: str) -> str:
+    rel = crate_rel.removeprefix("src/").removesuffix(".rs")
+    return "" if rel == "lib" else (rel[:-4] if rel.endswith("/mod") else rel).replace("/", "::")
+
+
+def _extract_test_span_filter_prefix(file_mod: str, span_tokens: list[tuple[str, str, int]]) -> str | None:
+    closing, i, n = _rebuild_closing(span_tokens), 0, len(span_tokens)
+    while i < n and span_tokens[i][1] == "#" and i + 1 < n and span_tokens[i + 1][1] == "[" and (i + 1) in closing:
+        i = closing[i + 1] + 1
+    _, i = _consume_visibility(span_tokens, closing, i)
+    if i + 1 < n and span_tokens[i][0] == "identifier" and span_tokens[i + 1][0] == "identifier":
+        kw, name = span_tokens[i][1], span_tokens[i + 1][1].removeprefix("r#")
+        if kw == "mod":
+            return f"{file_mod}::{name}::" if file_mod else f"{name}::"
+        if kw == "fn":
+            return f"{file_mod}::{name}" if file_mod else name
+    return f"{file_mod}::" if file_mod else None
+
+
+def _collapse_module_prefixes(prefixes: set[str]) -> tuple[str, ...]:
+    kept: list[str] = []
+    for pref in sorted(prefixes):
+        if not any(existing.endswith("::") and pref.startswith(existing) for existing in kept):
+            kept.append(pref)
+    return tuple(kept)
+
+
+def _split_top_level_items(tokens: list[tuple[str, str, int]], closing: dict[int, int]) -> list[list[tuple[str, str, int]]]:
+    items, i, n = [], 0, len(tokens)
+    while i < n:
+        start = i
+        while i < n and tokens[i][1] == "#" and i + 1 < n and tokens[i + 1][1] in ("[", "!"):
+            open_idx = i + (2 if tokens[i + 1][1] == "!" else 1)
+            if open_idx in closing and tokens[open_idx][1] == "[":
+                i = closing[open_idx] + 1; continue
+            break
+        while i < n:
+            if i in closing and tokens[i][1] in ("(", "["):
+                i = closing[i] + 1
+            elif i in closing and tokens[i][1] == "{":
+                i = closing[i] + 1; break
+            elif tokens[i][1] == ";":
+                i += 1; break
+            else:
+                i += 1
+        items.append(tokens[start:i])
+    return items
+
+
+def _item_header_and_brace(item: list[tuple[str, str, int]]) -> tuple[str | None, str | None, int | None]:
+    closing, i, n = _rebuild_closing(item), 0, len(item)
+    while i < n and item[i][1] == "#" and i + 1 < n and item[i + 1][1] == "[" and (i + 1) in closing:
+        i = closing[i + 1] + 1
+    _, i = _consume_visibility(item, closing, i)
+    if i + 1 >= n or item[i][0] != "identifier" or item[i + 1][0] != "identifier":
+        return None, None, None
+    kw, name = item[i][1], item[i + 1][1].removeprefix("r#")
+    if kw not in ("struct", "mod"):
+        return kw, name, None
+    j = i + 2
+    while j < n and item[j][1] not in ("{", ";"):
+        j = (closing[j] + 1) if (j in closing and item[j][1] in ("(", "[")) else (j + 1)
+    return (kw, name, j) if (j < n and item[j][1] == "{" and closing.get(j) == n - 1) else (kw, name, None)
+
+
+def _diff_module_items(
+    base_tokens: list[tuple[str, str, int]], base_closing: dict[int, int],
+    head_tokens: list[tuple[str, str, int]], head_closing: dict[int, int], *,
+    rel_path: str, inline_mod_path: tuple[str, ...], added_src_files: AbstractSet[str],
+    allow_d2: bool, extra_defined_types: set[str],
+) -> Literal["D1", "D2", "fallback"]:
+    b_items, h_items = _split_top_level_items(base_tokens, base_closing), _split_top_level_items(head_tokens, head_closing)
+    b_sigs = [tuple((k, v) for k, v, _ in it) for it in b_items]
+    h_sigs = [tuple((k, v) for k, v, _ in it) for it in h_items]
+    if b_sigs == h_sigs:
+        return "D1"
+    tier: Literal["D1", "D2"] = "D1"
+
+    def accept_inserted(items: list[list[tuple[str, str, int]]]) -> bool:
+        nonlocal tier
+        for h_item in items:
+            ins_tier = _parse_top_level_dark_insertions(h_item, rel_path, inline_mod_path, added_src_files, allow_d2)
+            if ins_tier == "fallback":
+                return False
+            if ins_tier == "D2":
+                tier = "D2"
+                extra_defined_types.update(_collect_defined_types_and_traits(h_item)[0])
+        return True
+
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, b_sigs, h_sigs, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "delete" or (tag == "insert" and not accept_inserted(h_items[j1:j2])):
+            return "fallback"
+        if tag == "insert":
+            continue
+        h_chunk, h_cursor = h_items[j1:j2], 0
+        for b_item in b_items[i1:i2]:
+            b_kw, b_name, b_brace = _item_header_and_brace(b_item)
+            if b_kw not in ("struct", "mod") or b_brace is None:
+                return "fallback"
+            match_idx = next((k for k in range(h_cursor, len(h_chunk)) if _item_header_and_brace(h_chunk[k])[:2] == (b_kw, b_name) and _item_header_and_brace(h_chunk[k])[2] is not None), None)
+            if match_idx is None or not accept_inserted(h_chunk[h_cursor:match_idx]):
+                return "fallback"
+            h_item = h_chunk[match_idx]
+            h_brace = _item_header_and_brace(h_item)[2]
+            assert h_brace is not None
+            if [(k, v) for k, v, _ in b_item[:b_brace]] != [(k, v) for k, v, _ in h_item[:h_brace]]:
+                return "fallback"
+            b_inner, h_inner = b_item[b_brace + 1 : -1], h_item[h_brace + 1 : -1]
+            if b_kw == "struct":
+                if not allow_d2:
+                    return "fallback"
+                inner_ops = difflib.SequenceMatcher(None, [(k, v) for k, v, _ in b_inner], [(k, v) for k, v, _ in h_inner], autojunk=False).get_opcodes()
+                if any(t in ("delete", "replace") or (t == "insert" and not _is_additive_serde_default_fields(h_inner[ij1:ij2])) for t, _, _, ij1, ij2 in inner_ops):
+                    return "fallback"
+                tier = "D2"
+            else:
+                sub = _diff_module_items(b_inner, _rebuild_closing(b_inner), h_inner, _rebuild_closing(h_inner), rel_path=rel_path, inline_mod_path=(*inline_mod_path, b_name), added_src_files=added_src_files, allow_d2=allow_d2, extra_defined_types=extra_defined_types)
+                if sub == "fallback":
+                    return "fallback"
+                if sub == "D2":
+                    tier = "D2"
+            h_cursor = match_idx + 1
+        if not accept_inserted(h_chunk[h_cursor:]):
+            return "fallback"
+    return tier
+
+
+def prove_dark_slice_isolation(
+    *, changed_files: Mapping[str, tuple[str | None, str | None]], package_roots: Mapping[str, str],
+    forbidden_paths: AbstractSet[str], max_owner_packages: int = 3,
+    proc_macro_packages: AbstractSet[str] = frozenset(), allow_d2_public_additive: bool = True,
+) -> DarkSliceProofResult:
+    """Prove whether a candidate diff is an isolated Dark slice (D1 / D2) or must fail-closed."""
+    if not changed_files or max_owner_packages < 1:
+        return _dark_fallback("manifest_or_control_path_changed")
+    norm_forbidden = {p for raw in forbidden_paths if (p := _normalize_rel_path(raw)) is not None}
+    norm_roots = sorted(((pkg, r.strip("/")) for pkg, r in package_roots.items()), key=lambda it: (-len(it[1]), it[0]))
+
+    def owner_of(rel_path: str) -> tuple[str, str] | None:
+        for pkg, root in norm_roots:
+            if not root:
+                return pkg, rel_path
+            if rel_path.startswith(root + "/"):
+                return pkg, rel_path[len(root) + 1 :]
+        return None
+
+    # Step 1: Path and manifest gate
+    parsed_files, owners, added_src_by_pkg, added_tests_by_pkg = {}, set(), {}, {}
+    for raw_path, (base_text, head_text) in changed_files.items():
+        rel_path = _normalize_rel_path(raw_path)
+        if rel_path is None or rel_path in norm_forbidden or posixpath.basename(rel_path) in _MANIFEST_OR_BUILD_NAMES or not rel_path.endswith(".rs"):
+            return _dark_fallback("manifest_or_control_path_changed")
+        matched = owner_of(rel_path)
+        if matched is None or matched[0] in proc_macro_packages or matched[1] == "src/main.rs" or matched[1].startswith("src/bin/") or not (matched[1].startswith("src/") or matched[1].startswith("tests/")) or (base_text is None and head_text is None):
+            return _dark_fallback("manifest_or_control_path_changed")
+        owners.add(matched[0])
+        parsed_files[rel_path] = (matched[0], matched[1], base_text, head_text)
+    owner_packages = tuple(sorted(owners))
+    if not (1 <= len(owner_packages) <= max_owner_packages):
+        return _dark_fallback("manifest_or_control_path_changed", owner_packages)
+    for rel_path, (pkg, crate_rel, base_text, head_text) in parsed_files.items():
+        if head_text is None:
+            return _dark_fallback("existing_live_item_modified", owner_packages)
+        if crate_rel.startswith("tests/"):
+            sub = crate_rel.removeprefix("tests/")
+            if "/" in sub:
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+            added_tests_by_pkg.setdefault(pkg, set()).add(sub.removesuffix(".rs"))
+        elif base_text is None:
+            added_src_by_pkg.setdefault(pkg, set()).add(rel_path)
+
+    # Step 2: Module path determinism gate
+    tokenized_head, tokenized_base = {}, {}
+    for rel_path, (pkg, _, base_text, head_text) in parsed_files.items():
+        try:
+            scan_rust_source_inputs(head_text, return_tokens=True)
+            if base_text is not None:
+                scan_rust_source_inputs(base_text, return_tokens=True)
+        except ValueError:
+            return _dark_fallback("uncertain_module_or_include", owner_packages)
+        head_mods, head_includes, head_uncertain = extract_source_inputs(head_text)
+        if head_uncertain:
+            return _dark_fallback("uncertain_module_or_include", owner_packages)
+        file_dir, pkg_added = posixpath.dirname(rel_path), added_src_by_pkg.get(pkg, set())
+        if base_text is None:
+            if any((_normalize_rel_path(posixpath.join(file_dir, m["path"])) not in pkg_added) for m in head_mods if m["path"] is not None):
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+            if any(c["kind"] in ("generated", "unknown") or c["path"] is None or (_normalize_rel_path(posixpath.join(file_dir, c["path"])) not in pkg_added) for c in head_includes):
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+        else:
+            base_mods, base_includes, base_uncertain = extract_source_inputs(base_text)
+            if base_uncertain:
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+            base_path_mods = {(m["name"], m["path"]) for m in base_mods if m["path"] is not None}
+            if any(m["path"] is not None and (m["name"], m["path"]) not in base_path_mods for m in head_mods):
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+            base_inc_sigs = {(c["macro"], c["kind"], c["path"]) for c in base_includes}
+            if any(c["kind"] in ("generated", "unknown") or c["path"] is None or ((c["macro"], c["kind"], c["path"]) not in base_inc_sigs and _normalize_rel_path(posixpath.join(file_dir, c["path"])) not in pkg_added) for c in head_includes):
+                return _dark_fallback("uncertain_module_or_include", owner_packages)
+            tokenized_base[rel_path] = tokenize_rust_source(base_text)
+        tokenized_head[rel_path] = tokenize_rust_source(head_text)
+
+    # Step 3: Existing .rs file incremental classification
+    overall_tier: Literal["D1", "D2"] = "D1"
+    changed_test_spans_by_file, extra_defined_types_by_pkg = {}, {}
+    for rel_path, (pkg, crate_rel, base_text, _) in parsed_files.items():
+        if base_text is None or crate_rel.startswith("tests/"):
+            continue
+        b_toks, b_close = tokenized_base[rel_path]
+        h_toks, h_close = tokenized_head[rel_path]
+        b_live, b_live_close, b_test_spans = _strip_cfg_test_items(b_toks, b_close)
+        h_live, h_live_close, h_test_spans = _strip_cfg_test_items(h_toks, h_close)
+        base_test_sigs = {tuple((k, v) for k, v, _ in b_toks[s : e + 1]) for s, e in b_test_spans}
+        for s, e in h_test_spans:
+            if tuple((k, v) for k, v, _ in h_toks[s : e + 1]) not in base_test_sigs:
+                changed_test_spans_by_file.setdefault(rel_path, []).append(h_toks[s : e + 1])
+        file_tier = _diff_module_items(b_live, b_live_close, h_live, h_live_close, rel_path=rel_path, inline_mod_path=(), added_src_files=added_src_by_pkg.get(pkg, set()), allow_d2=allow_d2_public_additive, extra_defined_types=extra_defined_types_by_pkg.setdefault(pkg, set()))
+        if file_tier == "fallback":
+            return _dark_fallback("existing_live_item_modified", owner_packages)
+        if file_tier == "D2":
+            overall_tier = "D2"
+
+    # Step 4: Added dark module global side-effect & Coherence gate
+    defined_types_by_pkg = {pkg: set(extra_defined_types_by_pkg.get(pkg, set())) for pkg in owner_packages}
+    defined_traits_by_pkg = {pkg: set() for pkg in owner_packages}
+    added_live_by_pkg: dict[str, list[tuple[list[tuple[str, str, int]], dict[int, int]]]] = {pkg: [] for pkg in owner_packages}
+    for rel_path, (pkg, crate_rel, base_text, _) in parsed_files.items():
+        if base_text is not None and not crate_rel.startswith("tests/"):
+            continue
+        h_toks, h_close = tokenized_head[rel_path]
+        if _has_global_side_effects(h_toks, h_close):
+            return _dark_fallback("global_symbol_or_macro_export", owner_packages)
+        if base_text is None and crate_rel.startswith("src/"):
+            h_live, h_live_close, _ = _strip_cfg_test_items(h_toks, h_close)
+            dt, dtr = _collect_defined_types_and_traits(h_live)
+            defined_types_by_pkg[pkg].update(dt)
+            defined_traits_by_pkg[pkg].update(dtr)
+            added_live_by_pkg[pkg].append((h_live, h_live_close))
+    for pkg in owner_packages:
+        if any(not _check_impl_coherence(hl, hc, defined_types_by_pkg[pkg], defined_traits_by_pkg[pkg]) for hl, hc in added_live_by_pkg[pkg]):
+            return _dark_fallback("external_trait_coherence_risk", owner_packages)
+
+    # Step 5: Unit test filter prefix derivation & non-empty assertion flag
+    dark_module_filters, expect_nonempty_lib_tests, added_test_targets = {}, {}, {}
+    for pkg in owner_packages:
+        prefixes, has_tests = set(), False
+        for rel_path, (f_pkg, crate_rel, base_text, _) in parsed_files.items():
+            if f_pkg != pkg or not crate_rel.startswith("src/"):
+                continue
+            file_mod = _module_path_from_src_rel(crate_rel)
+            if base_text is None:
+                if file_mod:
+                    prefixes.add(f"{file_mod}::")
+                has_tests |= _has_runnable_test_attr(*tokenized_head[rel_path])
+            else:
+                for span_toks in changed_test_spans_by_file.get(rel_path, ()):
+                    if pref := _extract_test_span_filter_prefix(file_mod, span_toks):
+                        prefixes.add(pref)
+                    has_tests |= _has_runnable_test_attr(span_toks, _rebuild_closing(span_toks))
+        if prefixes:
+            dark_module_filters[pkg] = _collapse_module_prefixes(prefixes)
+        expect_nonempty_lib_tests[pkg] = has_tests
+        if added_tests_by_pkg.get(pkg):
+            added_test_targets[pkg] = tuple(sorted(added_tests_by_pkg[pkg]))
+
+    return DarkSliceProofResult(overall_tier, owner_packages, dark_module_filters, added_test_targets, expect_nonempty_lib_tests, None)
