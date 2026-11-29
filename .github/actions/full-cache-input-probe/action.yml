@@ -1,0 +1,19 @@
+name: Inspect trusted full cache input translation
+description: Check the real runner input values and legacy cache identity
+runs:
+  using: node24
+  main: check.mjs
+inputs:
+  role:
+    description: Fixed role under the runner temp directory
+    required: true
+  old-path:
+    description: Legacy absolute workflow input
+    required: true
+  marker:
+    description: Fixed path marker
+    required: true
+  version:
+    description: Trunk version
+  installer-digest:
+    description: Trunk installer hashFiles digest
