@@ -2368,7 +2368,9 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=False), \
              mock.patch.object(sys, "argv", admit_argv), \
              mock.patch.object(module, "GitHub", return_value=api), \
+             mock.patch.object(module, "datetime", wraps=datetime) as clock, \
              redirect_stdout(out2):
+            clock.now.return_value = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
             module.main()
         self.assertIn("run_main_fast=true\n", gh_out_path.read_text(encoding="utf-8"))
         self.assertTrue(json.loads(receipt_path.read_text(encoding="utf-8"))["run_main_fast"])
