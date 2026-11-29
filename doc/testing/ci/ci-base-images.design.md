@@ -370,6 +370,6 @@ join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `
 
 镜像构建先校验三份发行物，再网络隔离安装 Python、编译已下载的锁定 Worker。最终镜像不带构建缓存或凭据；非root/network-none smoke 实际校验 Markdown解析、Worker版本、Node22/24、双Rust目标/rust-src、LLVM、Docker CLI/Buildx、经包校验的 nc 与只读工具。生产工厂仍构建并扫描全部 target，只有可信 main 统一发布；原40分钟 builder、10分钟 publisher 和 fork 只读包拉取边界保持。当前新叶尚未发布，不使用占位 digest 切换消费者。
 
-消费者后续以同一批四个完整 job 切换，保 core40m/support25m、原 full-core/full-support 命令、第一父文档范围、原来源/完整CI资格、输出及聚合。受保护计划仍允许历史 tag 的产品 SHA 不同于执行 workflow；CI成功不是在持daemon外层root运行任意产品ELF的授权。跨 UID fixture 复用固定32f、无宿主卷/socket/network 的隔离子容器，由可信接口通过匿名FD送入精确ELF与冻结fixture，不能用宽权限或outer root短路代签。具体接口与四job接线在独立评审和正式digest后交付，不改已通过的37模块 sync 入口。
+消费者后续以同一批四个完整 job 切换，保 core40m/support25m、原 full-core/full-support 命令、第一父文档范围、原来源/完整CI资格、输出及聚合。受保护计划仍允许历史 tag 的产品 SHA 不同于执行 workflow；完整root job仅对已通过原资格且planned SHA等于可信workflow/event SHA的源码开放，PR即使相等也不新增资格，历史来源保原UID1001 host兼容。CI成功不是在持daemon外层root执行任意产品ELF或Cargo metadata的授权。跨 UID fixture 复用统一受审隔离服务：无宿主workspace/temp/token/daemon socket，只暴露专用root拥有且客户端只读的Unix socket namedvolume；Runner强制bridge时使用原生架构/no_new_privs、AF_UNIX-only与禁io_uring的强制边界，保继承与拒绝负例。具体服务leaf/可信Git冻结接口由共同实现交付，不能另造第二套信任模型或用outer root短路；四job仅在正式digest和独立评审后切换。sync相同来源选路漏洞独立小修，不重复其37业务组件验证。
 
 历史工具不兼容时保明确的原host兼容合同，不将候选资格转换为root权限。新digest只读Cargo族与host v4隔离；没有兼容writer时诚实记录冷构建，不新增空warm、writer或20GB额度。验证分层记录发行物/工具smoke、真实Provider/nativeViewer、原精确ELF与跨UID隔离/清理及自然完整门禁；工具smoke不代签原测试或发布。
