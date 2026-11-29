@@ -154,6 +154,31 @@ class AdmissionTests(unittest.TestCase):
                 self.api.list_caches.return_value = []
         self.api.delete_cache.assert_not_called()
 
+    def test_formal_image_dependency_writers_require_their_exact_role_source_and_namespace(self):
+        self.run.update(event='schedule', path='.github/workflows/rust.yml')
+        for component, other in (('debug', 'endpoint'), ('endpoint', 'debug')):
+            family = f'formal-{component}-image'
+            namespace, workflow, job = admission.FAMILIES[family]
+            image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
+            environment = self.environment | {
+                'OASIS7_DEPENDENCY_CACHE_FAMILY': family, 'RUST_FORMAL_BUILD_IMAGE': image,
+                'GITHUB_JOB': job, 'GITHUB_EVENT_NAME': 'schedule',
+                'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{workflow}@refs/heads/main',
+                'INPUT_SHARED-KEY': namespace, 'INPUT_CACHE-PROVIDER': 'github',
+            }
+            self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
+            self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
+            for override in ({'GITHUB_JOB': f'formal-{other}-build-trusted'},
+                             {'INPUT_SHARED-KEY': f'ci-formal-{component}-deps-trusted-v1'},
+                             {'INPUT_SHARED-KEY': admission.FAMILIES[f'formal-{other}-image'][0]},
+                             {'RUST_FORMAL_BUILD_IMAGE': image[:-1] + '0'},
+                             {'INPUT_CACHE-PROVIDER': 'other'}, {'GITHUB_EVENT_NAME': 'push'},
+                             {'GITHUB_WORKSPACE': str(self.root)}):
+                with self.subTest(component=component, override=override):
+                    self.api.list_caches.reset_mock()
+                    self.assertFalse(admission.check_archive(self.archive, environment | override, self.api)['allowed'])
+                    self.api.list_caches.assert_not_called()
+
     def test_image_writer_binds_the_main_dispatch_and_exact_namespace(self):
         mode = self.root / 'image-event.json'
         mode.write_text(json.dumps({'inputs': {'run_mode': 'image-native'}}))

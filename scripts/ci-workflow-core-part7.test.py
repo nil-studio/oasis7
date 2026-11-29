@@ -98,6 +98,10 @@ class WorkflowCorePart7(unittest.TestCase):
                 values = dict(re.findall(r'^      ([A-Z_]+): (.*)$', environment[1], re.M))
                 if image:
                     self.assertEqual(values.pop('RUST_FORMAL_BUILD_IMAGE'), '*formal-trusted-image')
+                candidate_image = not suffix and 'FORMAL_CANDIDATE_IMAGE:' in job
+                if candidate_image:
+                    self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', values)
+                    self.assertEqual(values.pop('FORMAL_CANDIDATE_IMAGE'), '*formal-candidate-image')
                 values = {key: json.loads(value) for key, value in values.items()}
                 self.assertEqual(values, expected)
                 actual = build_environment(f'formal-{component}')
@@ -106,13 +110,17 @@ class WorkflowCorePart7(unittest.TestCase):
                           if 'uses: Swatinem/rust-cache@' in step]
                 self.assertEqual(len(caches), 2, name)
                 namespace = f'ci-formal-{component}-deps-trusted-v1'
-                if image:
+                if image or candidate_image:
                     pinned = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
                                        JOBS['formal-debug-build-trusted'])
                     self.assertIsNotNone(pinned)
-                    namespace = f'ci-formal-{component}-deps-image-{pinned[1]}'
-                for cache in caches:
-                    self.assertIn(f'shared-key: {namespace}\n', cache)
+                    image_namespace = f'ci-formal-{component}-deps-image-{pinned[1]}'
+                for index, cache in enumerate(caches):
+                    cache_namespace = image_namespace if image else namespace
+                    if candidate_image and index == 0:
+                        cache_namespace = (f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_namespace}' "
+                                           f"|| '{namespace}' }}}}")
+                    self.assertIn(f'shared-key: {cache_namespace}\n', cache)
                     if image:
                         self.assertIn('cache-provider: github', cache)
                     self.assertIn('add-rust-environment-hash-key: true', cache)
