@@ -253,13 +253,12 @@ fn check_reserve_transition(
     if next.current.original != expected.current.original {
         return Err(invalid("PG Reserve changes original Fresh receipt"));
     }
+    if expected.reservation == next.reservation
+        && expected.current.signer.state == next.current.signer.state
+    {
+        return Ok(());
+    }
     match (&expected.reservation, &next.reservation) {
-        (Some(original), Some(reservation))
-            if original == reservation
-                && expected.current.signer.state == next.current.signer.state =>
-        {
-            Ok(())
-        }
         (None, Some(reservation)) => {
             let reference = reservation.input.descriptor()?;
             let (ledger, state) = first_reservation::reserve_body(
@@ -275,13 +274,8 @@ fn check_reserve_transition(
             {
                 return Err(invalid("PG first Reserve exact predecessor differs"));
             }
-            check_receipt_transition(
-                &expected.current.signer,
-                &next.current.signer,
-                &reservation.ledger.receipt.body,
-            )
+            Ok(())
         }
-        (None, None) if expected.current.signer.state == next.current.signer.state => Ok(()),
         _ => Err(invalid(
             "PG Reserve replaces original input, receipt or State",
         )),
@@ -306,9 +300,7 @@ fn check_envelope_transition(
     }
     if next.original_operations == expected.original_operations {
         if next.current_retention != expected.current_retention {
-            return Err(invalid(
-                "PG Ready requires the complete new original operation",
-            ));
+            return Err(invalid("PG Ready requires a new original operation"));
         }
         return check_reserve_transition(&expected.current, &next.current);
     }

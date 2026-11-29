@@ -338,15 +338,14 @@ fn pg_ready_transaction(admin: &mut Client) {
     let digest = &signer.state.binding_digest;
     let generation = signer.lease_generation;
     let token = &signer.lease_token_digest;
+    let read = |db: &mut PostgresBftSignerBackendV3| {
+        db.read_original_operation_envelope_for_lease(generation, token)
+            .unwrap()
+    };
     for name in ["ready-normal", "ready-lost", "ready-disconnect"] {
         insert_envelope(admin, name, &before);
         let mut writer = backend(name, digest);
-        assert_eq!(
-            writer
-                .read_original_operation_envelope_for_lease(generation, token)
-                .unwrap(),
-            before
-        );
+        assert_eq!(read(&mut writer), before);
         match name {
             "ready-lost" => writer.after_commit = Some(lost_reply),
             "ready-disconnect" => writer.after_commit = Some(terminate_connection),
@@ -358,11 +357,7 @@ fn pg_ready_transaction(admin: &mut Client) {
             assert!(writer.read_for_lease(generation, token).is_err());
         }
         let mut cold = backend(name, digest);
-        assert_eq!(
-            cold.read_original_operation_envelope_for_lease(generation, token)
-                .unwrap(),
-            after
-        );
+        assert_eq!(read(&mut cold), after);
         let stored = codec::Stored::new(
             name,
             after.current.current.signer.clone(),
@@ -382,22 +377,14 @@ fn pg_ready_transaction(admin: &mut Client) {
             .unwrap();
         let mut charged_whole = after.clone();
         charged_whole.current = charged;
-        assert_eq!(
-            cold.read_original_operation_envelope_for_lease(generation, token)
-                .unwrap(),
-            charged_whole
-        );
+        assert_eq!(read(&mut cold), charged_whole);
         // The actual Noise charge primitive consumes the same whole namespace.
         let next = charged_whole
             .prepare_original_response_charge(generation, token, 33)
             .unwrap();
         cold.compare_and_commit_original_operation_envelope(&charged_whole, &next)
             .unwrap();
-        assert_eq!(
-            cold.read_original_operation_envelope_for_lease(generation, token)
-                .unwrap(),
-            next
-        );
+        assert_eq!(read(&mut cold), next);
         cold.release_lease(generation, token).unwrap();
         let mut reopened = backend(name, digest);
         let new_token = hash(98);
@@ -420,38 +407,29 @@ fn pg_ready_transaction(admin: &mut Client) {
                 .read_original_operation_envelope_for_lease(generation, token)
                 .is_err()
         );
+        let rejects = |expected: &BftOriginalRetentionTxnSnapshotV1, next| {
+            assert!(
+                backend(name, digest)
+                    .compare_and_commit_original_operation_envelope(expected, next)
+                    .is_err()
+            );
+        };
         let mut downgraded = recovered.clone();
         downgraded.current_retention = None;
-        assert!(
-            backend(name, digest)
-                .compare_and_commit_original_operation_envelope(&recovered, &downgraded)
-                .is_err()
-        );
+        rejects(&recovered, &downgraded);
         let mut rollback = recovered.clone();
         rollback.current.current.reserved_response_bytes -= 1;
-        assert!(
-            backend(name, digest)
-                .compare_and_commit_original_operation_envelope(&recovered, &rollback)
-                .is_err()
-        );
+        rejects(&recovered, &rollback);
         let mut altered = recovered.clone();
         let operation = altered.original_operations.values_mut().next().unwrap();
         operation.signed_request_bytes.push(5);
         operation.original_request_digest =
             Original::request_digest_from_original_bytes(&operation.signed_request_bytes);
         altered.current.current.reserved_response_bytes += 1;
-        assert!(
-            backend(name, digest)
-                .compare_and_commit_original_operation_envelope(&recovered, &altered)
-                .is_err()
-        );
+        rejects(&recovered, &altered);
         let mut stale = recovered.clone();
         stale.current.current.signer.protected_time_floor_ms += 1;
-        assert!(
-            backend(name, digest)
-                .compare_and_commit_original_operation_envelope(&stale, &recovered)
-                .is_err()
-        );
+        rejects(&stale, &recovered);
         assert_eq!(
             reopened
                 .read_original_operation_envelope_for_lease(generation + 2, &new_token)
