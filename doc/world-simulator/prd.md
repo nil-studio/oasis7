@@ -55,8 +55,8 @@
 - 追踪主键: `PRD-WORLD_SIMULATOR-xxx`
 - 测试与发布参考: `testing-manual.md`
 - 跨模块模式 taxonomy: `doc/product/player-entry-distribution/prd.md`
-- 普通用户发行体验: `doc/product/player-entry-distribution/prd.md`；Pages、Release 资产、静态镜像与下载门禁的专业合同: `doc/site/prd.md` 与 `doc/site/prd.md`
-- UI 视觉短期样本池: `doc/ui_review_result/README.md`
+- 普通用户发行体验: `doc/product/player-entry-distribution/prd.md`；Pages、Release 资产、静态镜像与下载门禁的专业合同: `doc/site/prd.md`
+- UI 视觉评审证据：[testing 专业入口](../testing/README.md#visual-review-evidence)
 - 常用 active supporting docs:
   - `doc/world-simulator/viewer/README.md`
   - `doc/world-simulator/viewer/viewer-manual.manual.md`
