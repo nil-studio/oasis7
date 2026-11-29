@@ -1,0 +1,142 @@
+name: Workspace support managed service proof
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-workspace-support-managed-proof-base]
+    paths: [.github/workflows/workspace-support-managed-proof.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+jobs:
+  fixture:
+    if: >-
+      github.repository == 'nil-studio/oasis7' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == true &&
+      github.head_ref == 'codex/engineering-workspace-support-managed-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{fixture: true, lane: selected}, {fixture: false, lane: unselected}]
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      volumes:
+        - oasis7-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}:/oasis7-support-ipc:ro
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    services:
+      cross-uid:
+        image: ${{ matrix.fixture && 'ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:0bf26535f9ce653a2e94708d9cdbe29bf56e00c4c005942ffb5bff6c39d4cd90' || '' }}
+        options: >-
+          --init --read-only --cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,exec,nosuid,nodev
+          --tmpfs /run:rw,noexec,nosuid,nodev
+        volumes:
+          - oasis7-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}:/oasis7-support-ipc
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: 7a9070be40ca8b2fbb697e2745e2372088fceb17
+      SERVICE_SOURCE: dd693d14fd8e40aeddaab0e798af3d37d1fb941e
+      SERVICE_SHA256: 05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3
+      CONTROLLER: ${{ github.event.pull_request.head.sha }}
+      ACTUAL_BASE: ${{ github.event.pull_request.base.sha }}
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      RUSTUP_AUTO_INSTALL: 0
+    steps:
+      - name: Verify managed job isolation
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /run/docker.sock
+          test ! -w /var/run/docker.sock
+          /usr/bin/python3 -I - <<'PY_SOCKET'
+          import errno, socket
+          for path in ('/run/docker.sock', '/var/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise RuntimeError('workspace support reached a Docker daemon')
+          PY_SOCKET
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify the unselected service was not started
+        if: ${{ ! matrix.fixture }}
+        run: |
+          set -euo pipefail
+          test "$ACTUAL_BASE" = "$SOURCE"
+          test ! -e /oasis7-support-ipc/fixture.sock
+          test ! -e /oasis7-support-ipc/receipt.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: ${{ matrix.fixture }}
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Freeze inputs and validate the exact released toolchain
+        if: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          test "$ACTUAL_BASE" = "$SOURCE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/workspace-support-managed-proof.yml
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          client="$(mktemp "$RUNNER_TEMP/workspace-fixture-client.XXXXXX")"
+          git --no-replace-objects show "$SERVICE_SOURCE:docker/ci-base/workspace-support-fixture/service.py" > "$client"
+          printf '%s  %s\n' "$SERVICE_SHA256" "$client" | sha256sum --check
+          chmod 0400 "$client"
+          printf 'FIXTURE_CLIENT=%s\n' "$client" >> "$GITHUB_ENV"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          [[ "$(node --version)" == v22.* ]]
+          npm --version
+          test "$(worker-build --version)" = 0.7.5
+          test "$(rustc --version | cut -d' ' -f2)" = 1.96.0
+          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          dpkg-query -W wayland-protocols
+          python3 -I .github/actions/setup-linux-mold/setup.py
+          printf 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=%s\n' /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc >> "$GITHUB_ENV"
+      - name: Run the original fixture and verify its protected receipt
+        if: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          if missing="$(python3 -I "$FIXTURE_CLIENT" --verify-receipt 2>&1)"; then
+            echo "Unexpected service completion before the fixture ran" >&2
+            exit 1
+          fi
+          printf '%s\n' "$missing" | grep -F "No such file or directory: '/oasis7-support-ipc/receipt.json'"
+          cargo build -p oasis7_game_client --bin oasis7_game_client --locked
+          python3 -I "$FIXTURE_CLIENT" --client
+          /usr/bin/python3 -I - <<'PY_RECEIPT'
+          import hashlib, os, stat, sys
+
+          path = os.environ['FIXTURE_CLIENT']
+          with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+              if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                  raise ValueError('workspace fixture client is not a regular file')
+              client = source.read(65537)
+          if len(client) > 65536 or hashlib.sha256(client).hexdigest() != '05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3':
+              raise ValueError('workspace fixture client differs from its frozen publication')
+          sys.argv = ['workspace-fixture-client', '--verify-receipt']
+          exec(compile(client, sys.argv[0], 'exec'), {'__name__': '__main__'})
+          PY_RECEIPT
+          test ! -e /oasis7-support-ipc/fixture.sock
