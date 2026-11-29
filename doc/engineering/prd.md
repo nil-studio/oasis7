@@ -77,7 +77,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本页的现行流程�
   - PRD-ENGINEERING-022: As a `producer_system_designer`, I want external memory and reflection patterns benchmarked against our file-native governance model, so that future self-evolution upgrades borrow structure without replacing repo-native truth.
   - PRD-ENGINEERING-024: As a 项目经理/模块 owner, I want doc surface area governance formalized, so that I can distinguish active reading surfaces from audit/archive material and keep the default reading path usable even when `doc/` keeps growing.
   - PRD-ENGINEERING-025: As a 项目经理/模块 owner, I want doc corpus maintenance cost formalized, so that I can see when doc governance has shifted from reading-surface clutter to path-level maintenance debt and open the right follow-up task.
-  - PRD-ENGINEERING-026: As a 项目经理/文档治理评审者, I want a canonical `doc/devlog` archive entrypoint, so that I can navigate historical daily logs by month and hotspot instead of scanning day files blindly.
+  - PRD-ENGINEERING-026: As a 项目经理/文档治理评审者, I want a canonical retired daily-log summary, so that I can navigate historical daily logs by month and hotspot instead of scanning day files blindly.
   - PRD-ENGINEERING-027: As a 项目经理/Viewer owner, I want a canonical `doc/world-simulator/viewer/` path entrypoint, so that I can navigate the largest hotspot path by intent instead of scanning nearly 300 files blindly.
   - PRD-ENGINEERING-028: As a 项目经理/P2P owner, I want a canonical `doc/p2p/node/` path entrypoint, so that I can navigate the densest `p2p` hotspot path by intent instead of scanning nearly 70 files blindly.
   - PRD-ENGINEERING-029: As a 项目经理/Testing owner, I want a canonical `doc/testing/evidence/` path entrypoint, so that I can navigate the densest testing hotspot path by intent instead of scanning nearly 50 evidence files blindly.
@@ -122,8 +122,8 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本页的现行流程�
   - AC-21: `doc/engineering/**` 仍可读治理专题标题统一使用 `oasis7` 品牌；旧品牌名仅允许出现在历史正文引用或实现兼容说明中。
   - AC-26: 仓库若显式提交 `.codex/config.toml` 作为 repo-local Codex 默认执行配置，则该文件必须可被 Git 追踪，且默认 `sandbox_mode` 需以仓库工作流要求的显式值落盘，不得依赖用户本机全局配置隐式兜底。
   - AC-27: 模块入口按文档的现行职责分流并定位实际主责条款，历史材料按需追溯；已有规范承接后，不以补齐历史专题文件作为当前验收。
-  - AC-27A: [运行治理入口](governance/README.md)提供 `scripts/doc-inventory-report.sh` 的使用方法和后续处置，能够复算 `doc/` 总量、模块密度、热点子目录、`doc/devlog` backlog 与非归档 near-limit 文件，并区分入口阅读面问题与存量维护成本。
-  - AC-27B: `doc/devlog` 必须存在一个 canonical archive entrypoint，用于按月份和高体量热点导航历史日文件；该入口只能承担历史归档职责，不得重新成为运行态真值。
+  - AC-27A: [运行治理入口](governance/README.md)提供 `scripts/doc-inventory-report.sh` 的使用方法和后续处置，能够复算 `doc/` 总量、模块密度、热点子目录、near-limit 文件，并区分入口阅读面问题与存量维护成本。
+  - AC-27B: [退役日记摘要](evidence/retired-devlog-summary.md)必须可达，用于按月份和高体量热点导航历史日文件；该入口只能承担历史归档职责，不得重新成为运行态真值。
   - AC-27C: 对已进入路径级治理的热点子域，必须存在一个子目录级 canonical landing page；至少 `doc/world-simulator/viewer/` 需要通过 `viewer/README.md` 把 `manual`、`software_safe`、runtime live 与定向检索区分开来，避免继续由 `viewer-manual.manual.md` 或 `prd.index.md` 单独承担全部首读分流。
   - AC-27D: `doc/p2p/node/` 必须存在一个 canonical 子目录入口 `node/README.md`，能把节点奖励/资产、复制链路、PoS 时间、身份引导与 WASM 编译护栏分开导航，避免继续让 `p2p` 模块 README 或 `prd.index.md` 单独承担整个热点子域的首读分流。
   - AC-27E: `doc/testing/evidence/` 必须存在一个 canonical 子目录入口 `evidence/README.md`，能把 release gate、hosted access / browser、p2p / legacy network-rehearsal evidence、governance drill、claim/audit matrix 与定向验证 evidence 分开导航，避免继续让 `testing` 模块 README 或 `prd.index.md` 单独承担整个热点子域的首读分流。
@@ -178,7 +178,7 @@ Trace ID: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586
   - current self-evolution, memory, reflection and external-workflow boundaries: `doc/engineering/workflow/source-of-truth.md`; pending scope is retained in `doc/engineering/prd.md`, and default-vs-library skill reachability is in `.agents/skills/README.md`
   - current document organization and consumption-layer rules: `doc/engineering/doc-governance/doc-structure-standard.design.md`; inventory and maintenance-cost follow-up routing: `doc/engineering/governance/README.md`
   - `doc/testing/evidence/README.md`（当前 testing evidence 子域分流与维护边界；一次性路径落位专题已退役）
-  - `doc/devlog/README.md`
+  - `doc/engineering/evidence/retired-devlog-summary.md`
   - `doc/world-simulator/viewer/README.md`
   - `scripts/doc-inventory-report.sh`
   - `doc/*/README.md`
@@ -257,7 +257,7 @@ Trace ID: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586
 | PRD-ENGINEERING-016 | TASK-ENGINEERING-030/036 | `test_tier_required` | 角色职责卡存在性、字段完整性、推荐技能区段与根 `AGENTS.md` 入口映射检查 | 人机协作分工清晰度与执行一致性 |
 | PRD-ENGINEERING-024 | TASK-ENGINEERING-106/107/108/109/110/111/112/114（历史） | historical-only | 一次性专题与完整路径 allowlist 已退役；当前按文档组织规范检查受影响的模块 README、索引与默认阅读面，历史实施记录从 Git 和原任务追溯 | 仓库文档消费层与模块导航 |
 | PRD-ENGINEERING-025 | historical `doc-corpus-maintenance-governance`（已退役） | historical-only | 当前方法由 `governance/README.md` 承接；需要库存分析时运行 `scripts/doc-inventory-report.sh`，按发现安排有界维护，不恢复旧专题或 handoff 材料 | 文档治理阶段判断、路径级治理与季度复核 |
-| PRD-ENGINEERING-026 | `devlog-history-compaction` | historical-only | 一次性专题三件套已退役删除；当前验证入口为 `doc/devlog/README.md` compact archive summary、engineering 根入口/主项目/索引回写与 `doc-governance-check` | `doc/devlog` 历史入口、`PRD-ENGINEERING-025` 第一条 follow-up 收口 |
+| PRD-ENGINEERING-026 | `devlog-history-compaction` | historical-only | 一次性专题三件套已退役删除；当前验证入口为 `doc/engineering/evidence/retired-devlog-summary.md` compact archive summary、engineering 根入口/主项目/索引回写与 `doc-governance-check` | 退役日记历史入口、`PRD-ENGINEERING-025` 第一条 follow-up 收口 |
 | PRD-ENGINEERING-027 | historical `world-simulator-viewer-path-governance`（已退役） | historical-only | 当前检查 `doc/world-simulator/viewer/README.md` 首读分流、维护触发器、`doc/world-simulator/README.md` / `doc/world-simulator/prd.index.md` 上游可达性与 `doc-governance-check`；原三件套从 git history 与 PR 与实际验证记录 追溯 | `world-simulator/viewer` 热点子域入口与 `PRD-ENGINEERING-025` 第二条 follow-up 的长期承接 |
 | PRD-ENGINEERING-028 | historical `p2p-node-path-governance`（已退役） | `test_tier_required` | 当前检查 `doc/p2p/node/README.md` 首读分流、维护触发器、`doc/p2p/README.md` / `doc/p2p/prd.index.md` 上游可达性与 `doc-governance-check`；原三件套从 git history 与 PR 与实际验证记录 追溯 | `p2p/node` 热点子域入口与 `PRD-ENGINEERING-025` 第三条 follow-up 的长期承接 |
 | PRD-ENGINEERING-029 | `testing-evidence-path-governance` | historical-only | 一次性专题三件套已退役删除；当前验证入口为 `doc/testing/evidence/README.md` 首读分流、`doc/testing/README.md` / `doc/testing/prd.index.md` / engineering 根入口回写与 `doc-governance-check` | `testing/evidence` 热点子域入口、`PRD-ENGINEERING-025` 第四条 follow-up 收口 |

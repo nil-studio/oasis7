@@ -31,7 +31,7 @@
 - 上述 standalone content standard 没有另建 PRD 或本地 project ledger；它们的规范正文由 design 文件承接，任务与执行证据使用 Git、PR 与实际 CI 记录。
 - `doc/engineering/doc-governance/README.md` 是 doc-governance 簇级分流入口；本索引保留相关规范与执行记录的可达性，读者不必从长表中判断治理问题归属。
 - `doc/engineering/rust-governance/README.md` 是 Rust 工程治理簇级分流入口；本索引保留文件结构及工程契约专题的精确检索，不复制已完成专题的 design / project。
-- `engineering` 根目录默认只保留 `README.md / prd.md / design.md / prd.index.md` 四个模块文件入口；PR、实际 CI 与评审记录承载交付事实，Issue 按需；治理专题已分别下沉到 `doc-governance/`、`rust-governance/` 与 `governance/`。`doc-structure-standard` 负责组织、职责和消费层边界，`governance/README.md` 负责 inventory 和维护成本 follow-up 路由；workflow source of truth 与 `.agents/skills/README.md` 分别承接 self-evolution task/evidence boundary 与 skill reachability。已完成且规则已被这些 current authorities 承接的一次性专题不再作为 live 三件套暴露。`doc/devlog` 的当前入口是 `doc/devlog/README.md` compact archive summary，不再通过 active 专题三件套暴露。
+- `engineering` 根目录默认只保留 `README.md / prd.md / design.md / prd.index.md` 四个模块文件入口；PR、实际 CI 与评审记录承载交付事实，Issue 按需；治理专题已分别下沉到 `doc-governance/`、`rust-governance/` 与 `governance/`。`doc-structure-standard` 负责组织、职责和消费层边界，`governance/README.md` 负责 inventory 和维护成本 follow-up 路由；workflow source of truth 与 `.agents/skills/README.md` 分别承接 self-evolution task/evidence boundary 与 skill reachability。已完成且规则已被这些 current authorities 承接的一次性专题不再作为 live 三件套暴露。退役日记的历史入口是 `doc/engineering/evidence/retired-devlog-summary.md` compact archive summary，不再通过 active 专题三件套暴露。
 
 ## 历史审计留痕
 - 2026-11 `document-corpus-inventory-v3` 的逐对象 hash、语义/证据元数据绑定、冻结组及静态委托入口已退役；顶层 registry 与完整路径 allowlist 同时退役。实际目录与 Markdown 导航承接入口核对，原 README 保留职责与例外，既有四产品模块边界继续有效。历史审读记录保留在 Git history，原始专业证据保留其自身身份与适用范围。
@@ -47,5 +47,5 @@
 - 2026-03 core release-candidate / next-round producer/QA/LiveOps 一次性 handoff 面与 release-candidate readiness / version / go-no-go 根目录三件套已退役删除；历史发布候选证据保留在 Git history 与 git history，当前角色证据 sink 为 PR、实际 CI 与评审记录（Issue 按需） 与 按风险安排的实际评审记录；历史 `.pm` execution log 只作为迁移前追溯层。
 - 2026-03 self-evolution file-based PM（`PRD-ENGINEERING-021`）全套文档已退役删除（历史背景从 Git history 追溯），当前开发、验证、评审与交付规则以 `doc/engineering/workflow/source-of-truth.md` 为准。
 - 2026-03/05 dated self-evolution memory, external-workflow borrowing and skill-surface triplets，以及 2026-04 dated document-reading-surface and corpus-maintenance triplets 已退役删除；当前规则以 workflow source of truth、doc structure standard、engineering governance README、当前 PR 与按需 Issue 中的剩余义务 与 `.agents/skills/README.md` 为准。历史决策和 rollout 证据保留在 Git history 与 GitHub task issue evidence comments。
-- 2026-04 `devlog-history-compaction` 一次性专题三件套已退役删除；`doc/devlog/README.md` 保留 compact archive summary，当前交付事实使用 Git、PR、实际 CI 和评审记录，Issue/Project 按需使用。
+- 2026-04 `devlog-history-compaction` 一次性专题三件套已退役删除；`doc/engineering/evidence/retired-devlog-summary.md` 保留 compact archive summary，当前交付事实使用 Git、PR、实际 CI 和评审记录，Issue/Project 按需使用。
 - 2026-02 oversized Rust file splitting round3 三件套已退役删除；当前 Rust 1200 行治理统一从 `doc/engineering/rust-governance/README.md` 分流，历史 round3 审读证据保留在 Git history logs 与 git history。

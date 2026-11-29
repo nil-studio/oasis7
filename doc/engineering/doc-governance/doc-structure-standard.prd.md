@@ -21,7 +21,7 @@
 - 不包含历史文档迁移计划、批量改名策略与脚本实施细节。
 
 ## 接口 / 数据
-- 规范适用范围：`doc/**/*.md`（`doc/devlog/**` 仍按既有不可变原则维护）。
+- 规范适用范围：`doc/**/*.md`（历史证据保留原始版本、窗口与结论）。
 - 规范主入口：`doc/README.md`、`doc/<module>/README.md`、`doc/<module>/prd.md`。
 - 追踪主键：`PRD-ENGINEERING-015`。
 - 标准载体：
