@@ -19,8 +19,8 @@ Important guardrail:
 - It does NOT replace manual long-play sessions or real-player card filling.
 - For producer / release manual play, use:
   ./scripts/run-producer-playtest.sh --open-headed
-- For local real LetAI bridge + gameplay startup, run
-  ./scripts/run-local-letai-game-test.sh first, then pass its GAME_URL via --url
+- For local real provider-backed gameplay, start a configured Provider bridge,
+  then run ./scripts/run-launcher-stack.sh and pass its GAME_URL via --url
   when you want A/B metrics against that live stack.
 
 Options:

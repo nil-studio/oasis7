@@ -166,10 +166,12 @@ def select(root: Path, base: str, head: str, worktree: bool, full: bool) -> tupl
                         and normalized(current(path)) != normalized(previous(path))}
     targets = deleted | changed_markdown
     all_files = full or any(any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL_PATHS) for path in paths)
-    strict = changed_markdown.intersection(files)
-    selected = set(files if all_files else strict)
+    # Root entry documents share link integrity checks, but are not product/design corpus inputs.
+    link_sources = sorted(set(files) | {name for name in ("README.md", "README.en.md") if current(name) is not None})
+    strict = changed_markdown.intersection(link_sources)
+    selected = set(link_sources if all_files else strict)
     contents = {}
-    for source in files:
+    for source in link_sources:
         text = current(source)
         contents[source] = text
         links = {path for link in parse_markdown_links(text) if (path := repository_link(source, link.target)) is not None}
@@ -252,7 +254,7 @@ def select(root: Path, base: str, head: str, worktree: bool, full: bool) -> tupl
                 continue
             report(source, target, f"references missing markdown path: {target}",
                    historical_failure=target not in base_files)
-    return sorted(selected), relevant or bool(selected), errors
+    return sorted(selected.intersection(files)), relevant or bool(selected), errors
 
 
 def main() -> int:

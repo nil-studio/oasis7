@@ -9,13 +9,14 @@ usage() {
 Usage: ./scripts/viewer-real-agent-chat-regression.sh [options] [-- launcher args...]
 
 Run the local real-provider Agent chat browser regression:
-1. optionally start the canonical local LetAI game stack
+1. optionally start the local launcher stack against an already running real Provider
 2. open the Viewer in a Playwright browser automation session
 3. send a direct chat message to agent-0
 4. require a real inbound Agent reply and reject local mock reply markers
 
 Options:
   --url <url>                 Use an existing Viewer URL; skip stack bootstrap
+  Without --url, configure and start a real Provider bridge before running.
   --out-dir <path>            Artifact root (default: output/playwright/viewer-real-agent-chat)
   --startup-timeout <secs>    Wait timeout for a bootstrapped stack (default: 300)
   --agent-id <id>             Target agent id (default: agent-0)
@@ -169,7 +170,7 @@ export PATH="$node_bin_dir:$PATH"
 
 stack_pid=""
 stack_meta=""
-stack_log="$out_dir/local-letai-stack.log"
+stack_log="$out_dir/local-provider-stack.log"
 managed_ports=()
 
 stack_port_listeners() {
@@ -199,7 +200,7 @@ wait_for_stack_ports_clean() {
     sleep_ms 250
   done
   if [[ "$report" -eq 1 ]]; then
-    echo "error: local LetAI stack cleanup left managed ports listening: ${managed_ports[*]}" >&2
+    echo "error: local provider stack cleanup left managed ports listening: ${managed_ports[*]}" >&2
     printf '%s\n' "$listeners" >&2
   fi
   return 1
@@ -213,7 +214,7 @@ terminate_stack_port_listeners() {
   fi
   # This wrapper owns the canonical local playtest ports while it runs.
   # If polite launcher shutdown leaves children behind, terminate those listeners.
-  echo "warning: terminating leftover local LetAI stack listener pids: ${pids//$'\n'/ }" >&2
+  echo "warning: terminating leftover local provider stack listener pids: ${pids//$'\n'/ }" >&2
   while IFS= read -r pid; do
     [[ -n "$pid" ]] || continue
     kill "$pid" >/dev/null 2>&1 || true
@@ -244,10 +245,9 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 if [[ -z "$GAME_URL" ]]; then
-  stack_out="$out_dir/local-letai-stack"
+  stack_out="$out_dir/local-provider-stack"
   mkdir -p "$stack_out"
-  stack_meta="$stack_out/launcher/session.meta"
-  stack_provider_bind="$(free_bind_addr)"
+  stack_meta="$stack_out/session.meta"
   stack_viewer_port="$(free_port)"
   stack_live_bind="$(free_bind_addr)"
   stack_web_bind="$(free_bind_addr)"
@@ -255,21 +255,13 @@ if [[ -z "$GAME_URL" ]]; then
     "$stack_viewer_port"
     "${stack_live_bind##*:}"
     "${stack_web_bind##*:}"
-    "${stack_provider_bind##*:}"
   )
   stack_cmd=(
-    ./scripts/run-local-letai-game-test.sh
-    --bind "$stack_provider_bind"
-    --startup-profile playtest
-    --provider-smoke-mode degraded
-    --skip-chat-probe
-    --reuse-existing-build
-    --no-chat-echo
+    ./scripts/run-launcher-stack.sh
     --auto-play
     --output-dir "$stack_out"
-    --
+    --meta-file "$stack_meta"
     --chain-disable
-    --skip-llm-provider-preflight
     --viewer-port "$stack_viewer_port"
     --live-bind "$stack_live_bind"
     --web-bind "$stack_web_bind"
@@ -277,7 +269,7 @@ if [[ -z "$GAME_URL" ]]; then
   if [[ "${#LAUNCHER_ARGS[@]}" -gt 0 ]]; then
     stack_cmd+=("${LAUNCHER_ARGS[@]}")
   fi
-  printf 'Starting local LetAI stack:'
+  printf 'Starting local provider stack:'
   printf ' %q' "${stack_cmd[@]}"
   printf '\n'
   "${stack_cmd[@]}" >"$stack_log" 2>&1 &
@@ -285,7 +277,7 @@ if [[ -z "$GAME_URL" ]]; then
 
   for ((i = 0; i < STARTUP_TIMEOUT_SECS; i++)); do
     if ! kill -0 "$stack_pid" >/dev/null 2>&1; then
-      echo "error: local LetAI stack exited before readiness; log: $stack_log" >&2
+      echo "error: local provider stack exited before readiness; log: $stack_log" >&2
       tail -n 120 "$stack_log" >&2 || true
       exit 1
     fi
