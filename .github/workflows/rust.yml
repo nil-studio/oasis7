@@ -284,6 +284,7 @@ jobs:
     outputs:
       formal_image_compatible: ${{ steps.formal-image-contract.outputs.compatible }}
       legacy_support_image_compatible: ${{ steps.legacy-support-image-contract.outputs.compatible }}
+      legacy_support_fixture_required: ${{ steps.legacy-support-image-contract.outputs.fixture_required }}
       viewer_image_compatible: ${{ steps.viewer-image-contract.outputs.compatible }}
       plan: ${{ steps.workflow-plan.outputs.plan }}
       selection_artifact: ${{ steps.selection-artifacts.outputs.selection_artifact }}
@@ -701,6 +702,44 @@ jobs:
             fi
           fi
           printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
+          if [[ "$compatible" != true ]]; then
+            printf 'fixture_required=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -I - "$TESTED_SHA" <<'PY_FIXTURE'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          plan = json.loads((Path(os.environ['RUNNER_TEMP']) / 'selection.json').read_bytes())
+          if not isinstance(plan, dict) or plan.get('scope') not in ('targeted', 'full', 'explicit-full'):
+              raise ValueError('invalid workspace support plan scope')
+          groups = plan['groups']
+          if not isinstance(groups, list) or any(not isinstance(group, str) for group in groups):
+              raise ValueError('invalid workspace support plan groups')
+          profiles = []
+          legacy = (plan.get('custody_execution_version') != 1
+                    and plan.get('workspace_support_direct_gate_version') not in (1, 2))
+          if legacy and plan['scope'] == 'full':
+              raw = subprocess.check_output(['git', 'show', sys.argv[1] + ':scripts/ci-required-scope.json'])
+              config = json.loads(raw)
+              for capability in config['package_capabilities'].values():
+                  profile = capability.get('support_profile')
+                  if isinstance(profile, dict):
+                      profiles.append(profile['profile_id'])
+              if not profiles:
+                  raise ValueError('missing full workspace support profile inventory')
+          elif legacy and plan['scope'] == 'targeted' and 'workspace_support' in groups:
+              contract = plan['workspace_support_execution_contract']
+              if type(contract['version']) is not int or contract['version'] != 1:
+                  raise ValueError('unknown workspace support execution contract')
+              profiles = contract['partitions'].get('other', [])
+          if (not isinstance(profiles, list) or any(not isinstance(value, str) or not value for value in profiles)
+                  or len(set(profiles)) != len(profiles)):
+              raise ValueError('invalid effective workspace support profiles')
+          required = 'oasis7_game_client' in profiles
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+              output.write(f'fixture_required={str(required).lower()}\n')
+          PY_FIXTURE
       - name: Select the compatible Viewer image environment
         id: viewer-image-contract
         env:
