@@ -239,7 +239,10 @@ pub(super) fn verify_response_custody(
             }
             None => {
                 legacy_signature = fencing::verify_protected_endpoint_signature(
-                    attestation, request, instance, policy,
+                    attestation,
+                    request,
+                    instance,
+                    policy,
                 )
                 .map_err(super::super::super::endpoint::fencing_error)?;
                 legacy_signature.as_str()
@@ -517,7 +520,11 @@ fn verify_paid_custody<'s>(
         request_fee: None,
     };
     let result = fencing::verify_protected_endpoint_signature_with(
-        attestation, request, instance, policy, &mut ops,
+        attestation,
+        request,
+        instance,
+        policy,
+        &mut ops,
     )
     .map_err(|error: PaidCheckpointError| error.0)?;
     ops.ctx.consume_steps(1)?;
@@ -732,10 +739,9 @@ mod paid_policy_tests {
             (&bad_provider, &policy),
             (&attestation, &denied),
         ] {
-            let original = fencing::verify_protected_endpoint_signature(
-                candidate, &request, &instance, trust,
-            )
-            .map_err(|error| PaidCheckpointError::from(error).0);
+            let original =
+                fencing::verify_protected_endpoint_signature(candidate, &request, &instance, trust)
+                    .map_err(|error| PaidCheckpointError::from(error).0);
             let paid = verify_paid_custody(candidate, &request, &instance, trust, &mut ctx);
             assert_eq!(paid.map(str::to_owned), original);
             assert_eq!(pool.used(), 0);
@@ -744,9 +750,7 @@ mod paid_policy_tests {
         assert!(work.remaining_read_bytes() < before.1);
         let empty = MemoryBudget::new(0, 0).unwrap();
         let mut ctx = FormalBoundedContextV1::new(&empty, &work, &mut stop);
-        assert!(
-            verify_paid_custody(&attestation, &request, &instance, &policy, &mut ctx).is_err()
-        );
+        assert!(verify_paid_custody(&attestation, &request, &instance, &policy, &mut ctx).is_err());
         assert_eq!(empty.used(), 0);
         let mut cancel = || true;
         let mut ctx = FormalBoundedContextV1::new(&pool, &work, &mut cancel);
