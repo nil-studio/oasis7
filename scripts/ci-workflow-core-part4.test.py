@@ -84,6 +84,9 @@ def without_optional_dependency_cache_install(workflow, config=None):
                      '        id: dependency-cache-tools\n' + condition +
                      '        continue-on-error: true\n'
                      '        run: python3 scripts/ci-rust-cache-admission.py install\n')
+        if suffix == '-trusted' and 'RUST_FORMAL_BUILD_IMAGE:' in job[0]:
+            installer = installer.replace('run: python3 scripts/ci-rust-cache-admission.py install\n',
+                                          'run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release\n')
         component = base.removesuffix('-build')
         diagnostics = (f'      - name: Upload {component} build diagnostics\n'
                        '        if: always()\n'
