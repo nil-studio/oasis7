@@ -30,13 +30,13 @@
 
 ## 根目录收口
 - 模块根目录主入口保留：`README.md`、`prd.md`、`design.md`、`prd.index.md`；`playability_test_card.md` 是当前模板入口。
-- 根目录中仍被 release/evidence 文档直接引用的 `card_*.md` 仅作为 evidence-linked legacy samples 保留，不作为当前入口；未被当前文档引用的单次样本卡不再保留在仓库。
+- 2026-03/04 七张单次结果卡已移出活跃树，正式 evidence 引用[退役前固定版本](https://github.com/nil-studio/oasis7/tree/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result)中的原卡；历史卡不作为当前入口。
 - 新增单次结果卡不得进入模块根目录；需要保留的专题回归卡组与专题执行资产放入子目录（如 `topics/` 或 `evidence/`）。
 - 可变模块状态、任务交接与下一任务仅记录在 GitHub task issue evidence comments。
 
 ## 历史证据边界
 - 所有带日期的单次卡片与发布证据包只证明其记录窗口内的观察，不构成当前可玩性、发布或继续游玩门禁结论。
-- 当前保留的根目录 `card_*.md` 均因仍被正式 evidence 文档引用而作为 historical evidence-linked samples 保留；其旧版 `pass`、`通过`、`继续可玩`、`需观察` 或阻断标签不得聚合为当前结论。
+- 已退役的 3 月、4 月卡均属于 historical evidence-linked samples；其旧版 `pass`、`通过`、`继续可玩`、`需观察` 或阻断标签不得聚合为当前结论。
 - 这些旧卡早于当前 player-leverage 必填字段，不能替代新鲜的 L4A/L4B 执行。当前主张边界以根级 `testing-manual.md` 和 `doc/product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md` 为准。
 
 ## 维护约定

@@ -14,7 +14,7 @@
 ## 卡片覆盖范围
 | 卡片 ID | 测试场景 | 测试者 | 结论标签 | 证据路径 |
 | --- | --- | --- | --- | --- |
-| `card_2026_03_10_23_27_43` | 微循环复测 / 世界可读性增强验收 | `qa_engineer` | `需观察` | `doc/playability_test_result/card_2026_03_10_23_27_43.md` |
+| `card_2026_03_10_23_27_43` | 微循环复测 / 世界可读性增强验收 | `qa_engineer` | `需观察` | [card_2026_03_10_23_27_43.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_10_23_27_43.md) |
 
 ## 评分摘要
 | 维度 | 分数 | 说明 |
@@ -29,7 +29,7 @@
 ## 高优问题摘要
 | Issue ID | 严重级 | 当前状态 | owner | 是否阻断发布 | 证据路径 |
 | --- | --- | --- | --- | --- | --- |
-| `N/A` | `N/A` | `closed` | `qa_engineer` | `no` | `doc/playability_test_result/card_2026_03_10_23_27_43.md` |
+| `N/A` | `N/A` | `closed` | `qa_engineer` | `no` | [card_2026_03_10_23_27_43.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_10_23_27_43.md) |
 
 ## 关联测试 / 运行证据
 | 类型 | 路径 | 说明 |
