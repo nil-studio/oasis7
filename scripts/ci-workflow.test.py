@@ -852,11 +852,15 @@ def full_regression_cache_token_steps(job):
     assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
     assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
     assert '    cache-mode: write\n' in header and '    timeout-minutes: 210\n' in header
-    assert '    needs: [select, full-regression-provider]\n' in header
+    builtin_dependency = 'full-regression-builtins' in header
+    needs = 'select, full-regression-provider' + (', full-regression-builtins' if builtin_dependency else '')
+    assert f'    needs: [{needs}]\n' in header
+    builtin_condition = "needs.full-regression-builtins.result == 'success' && " if builtin_dependency else ''
     condition = header.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
     assert ' '.join(condition.split()) == (
         "always() && !cancelled() && needs.select.result == 'success' && "
-        "needs.full-regression-provider.result == 'success' && github.workflow_sha == github.sha && "
+        "needs.full-regression-provider.result == 'success' && " + builtin_condition +
+        "github.workflow_sha == github.sha && "
         "needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && "
         "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))"
     )
