@@ -732,7 +732,7 @@ if plan_input:
         if (not isinstance(images, list) or any(not isinstance(p, str) for p in hosts + images)
                 or len(set(hosts + images)) != len(hosts + images)
                 or set(hosts + images) != set(profiles)
-                or set(parts_map) != {'custody', 'other'} or parts_map['custody']
+                or set(parts_map) != {'custody', 'other'}
                 or not set(feats_map) <= set(profiles)):
             raise SystemExit('invalid support host/image or partition coverage')
         wasm_map = contract.get('wasm_compile_checks', {})
@@ -766,6 +766,8 @@ if (not isinstance(profiles, list) or not profiles or
 if plan_input and plan.get('scope') == 'full':
     if cand_profiles is None:
         raise SystemExit('missing scripts/ci-required-scope.json for full workspace support scope')
+    if contract is not None and contract['partitions']['custody']:
+        raise SystemExit('full support transition cannot remap a trusted custody partition')
     missing = set(profiles) - set(cand_profiles)
     if missing:
         manifests = load_artifacts().workspace_package_manifests()
