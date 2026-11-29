@@ -122,9 +122,12 @@ need、跨 run 或未来 attempt，按官方精确 artifact ID 取同 run 文件
 复用原 checker 和树哈希验证并生成原两个环境值。之前成功 producer
 的同 run artifact 可以供失败 job 重跑。消费材料不包括原 shell 文件。
 显式提交 SHA 或 main 分支名由可信选测解析。解析结果、工作流 SHA、
-事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider 的
-控制步骤仍在宿主运行，canonical 构建在同一固定镜像内。完整回归保留
-现场 cargo-deny 安装和文档治理虚拟环境的 pip 安装。
+事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider
+同样使用固定 32f job container。root 仅用于确认宿主绑定并准备
+本次的 target、临时目录和 artifact 落点。setpriv 以 UID/GID 1001、
+实际 Docker socket 组、空能力集和 no-new-privs 执行原 canonical
+构建及 checker。仅此可信作业可以访问原 socket。完整回归保留现场
+cargo-deny 安装和文档治理虚拟环境的 pip 安装。
 
 npm、Trunk、wasm-bindgen 和 sentinel 的适配复用原缓存几何与
 V2 SDK。npm lock 来自同源实际 runner hashFiles，对照固定 setup-node

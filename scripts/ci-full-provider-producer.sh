@@ -1,69 +1,102 @@
 #!/usr/bin/env bash
-# Build only the canonical Provider on the trusted hosted daemon; transport the sealed bundle.
+# Build the canonical Provider as UID 1001 inside the trusted hosted job container.
 set -euo pipefail
-source_sha=${1:?expected trusted source}
-image=ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
-root=/home/runner/work/oasis7/oasis7
-temp=/home/runner/work/_temp
-socket=/var/run/docker.sock
-test "$GITHUB_ACTIONS" = true
-test "$GITHUB_REPOSITORY" = nil-studio/oasis7
-test "$GITHUB_REF" = refs/heads/main
-test "$GITHUB_WORKFLOW_REF" = nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main
-test "$GITHUB_JOB" = full-regression-provider
-test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
-test "$source_sha" = "$GITHUB_SHA"
-test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
-test "$GITHUB_WORKSPACE" = "$root"
-test "$RUNNER_TEMP" = "$temp"
-test "$(id -u):$(id -g)" = 1001:1001
-test -S "$socket"
-test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}"
-case "$GITHUB_EVENT_NAME" in
-  schedule) ;;
-  workflow_dispatch)
-    python3 - "$GITHUB_EVENT_PATH" <<'PY_DISPATCH'
+
+verify_provider_job() {
+  [[ "${GITHUB_ACTIONS:-}" == true &&
+     "${GITHUB_REPOSITORY:-}" == nil-studio/oasis7 &&
+     "${GITHUB_REF:-}" == refs/heads/main &&
+     "${GITHUB_WORKFLOW_REF:-}" == nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main &&
+     "${GITHUB_JOB:-}" == full-regression-provider &&
+     "${GITHUB_SHA:-}" == "${GITHUB_WORKFLOW_SHA:-}" &&
+     "$1" =~ ^[0-9a-f]{40}$ && "$1" == "${GITHUB_SHA:-}" &&
+     "${RUNNER_ENVIRONMENT:-}/${RUNNER_OS:-}/${RUNNER_ARCH:-}" == github-hosted/Linux/X64 ]] || return 1
+  case "${GITHUB_EVENT_NAME:-}" in
+    schedule) ;;
+    workflow_dispatch)
+      python3 -I - "$GITHUB_EVENT_PATH" <<'PY_DISPATCH'
 import json, pathlib, sys
 path = pathlib.Path(sys.argv[1])
 assert path.is_absolute() and not path.is_symlink() and path.stat().st_size <= 1024 * 1024
 inputs = json.loads(path.read_text())['inputs']
 assert inputs.get('run_mode') == 'full'
 PY_DISPATCH
-    ;;
-  *) exit 2 ;;
-esac
-cd "$root"
-test "$(git rev-parse HEAD)" = "$source_sha"
-test -z "$(git status --porcelain)"
-scratch=$(mktemp -d "$temp/provider.XXXXXX")
-name="oasis7-full-provider-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-trap 'docker rm --force "$name" >/dev/null 2>&1 || true; rm -rf -- "$scratch"' EXIT
-mkdir -p target
-mkdir target/full-provider-transport
-gid=$(stat -c %g "$socket")
-docker run --name "$name" --rm --init --pull=never --platform linux/amd64 \
-  --user 1001:1001 --group-add "$gid" --workdir "$root" \
-  --mount "type=bind,source=$root,target=$root" \
-  --mount "type=bind,source=$scratch,target=$scratch" \
-  --mount "type=bind,source=$socket,target=$socket" \
-  --env "HOME=$scratch" --env "TMPDIR=$scratch" --env "CARGO_HOME=$scratch/cargo" \
-  --env "SOURCE_SHA=$source_sha" --env "ORIGIN_RUN=$GITHUB_RUN_ID" --env "ORIGIN_ATTEMPT=$GITHUB_RUN_ATTEMPT" \
-  --env "WORKSPACE_ID=$(stat -c '%d:%i' "$root")" \
-  --env CARGO_INCREMENTAL --env CARGO_PROFILE_DEV_DEBUG --env CARGO_PROFILE_TEST_DEBUG \
-  --env CARGO_TERM_COLOR --env CARGO_NET_RETRY --env CARGO_REGISTRIES_CRATES_IO_PROTOCOL \
-  "$image" bash -euo pipefail -c '
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+run_provider_in_image() (
+  set -euo pipefail
+  local source_sha=${1:?expected trusted source}
+  local root=/home/runner/work/oasis7/oasis7 temp=/home/runner/work/_temp
+  local socket=/var/run/docker.sock gid scratch entry
+  test "$(id -u):$(id -g)" = 0:0
+  test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
+  test -S "$socket"
+  test ! -L "$socket"
+  gid=$(stat -c %g "$socket")
+  [[ "$gid" =~ ^[1-9][0-9]*$ ]]
+  test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' "$root")"
+  test "$(stat -c '%d:%i' "$RUNNER_TEMP")" = "$(stat -c '%d:%i' "$temp")"
+  command -v setpriv >/dev/null
+  test "$(realpath -e "$temp")" = "$temp"
+  cd "$root"
+  test "$(pwd -P)" = "$root"
+  test "$(git -c safe.directory="$root" rev-parse HEAD)" = "$source_sha"
+  test -z "$(git -c safe.directory="$root" status --porcelain)"
+
+  scratch=$(mktemp -d "$temp/provider.XXXXXX")
+  trap 'rm -rf -- "$scratch"' EXIT
+  for entry in target .tmp; do
+    test ! -e "$entry"
+    test ! -L "$entry"
+  done
+  install -d -m 0755 -o 1001 -g 1001 target .tmp target/full-provider-transport
+  chown 1001:1001 "$scratch"
+  # The quoted program is evaluated only by the reduced-privilege shell.
+  # shellcheck disable=SC2016
+  env -i SOCKET_GID="$gid" PATH=/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_HOME=/opt/oasis7-rust/rustup \
+    HOME="$scratch" TMPDIR="$scratch" CARGO_HOME="$scratch/cargo" \
+    GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$root" \
+    SOURCE_SHA="$source_sha" ORIGIN_RUN="$GITHUB_RUN_ID" ORIGIN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+    WORKSPACE_ID="$(stat -c '%d:%i' "$root")" \
+    CARGO_INCREMENTAL="$CARGO_INCREMENTAL" CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
+    CARGO_PROFILE_TEST_DEBUG="$CARGO_PROFILE_TEST_DEBUG" CARGO_TERM_COLOR="$CARGO_TERM_COLOR" \
+    CARGO_NET_RETRY="$CARGO_NET_RETRY" CARGO_REGISTRIES_CRATES_IO_PROTOCOL="$CARGO_REGISTRIES_CRATES_IO_PROTOCOL" \
+    setpriv --reuid 1001 --regid 1001 --groups "$gid" --inh-caps=-all --ambient-caps=-all \
+      --bounding-set=-all --no-new-privs bash -euo pipefail -c '
     test "$(stat -c "%d:%i" "$PWD")" = "$WORKSPACE_ID"
     test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
     test "$(id -u):$(id -g)" = 1001:1001
+    test "$(id -G | tr " " "\n" | sort -u)" = "$(printf "1001\n%s\n" "$SOCKET_GID" | sort -u)"
+    python3 -I - <<PY_CAPS
+from pathlib import Path
+status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+    if int(status[name].strip(), 16):
+        raise SystemExit("canonical Provider must run without Linux capabilities")
+if status["NoNewPrivs"].strip() != "1":
+    raise SystemExit("canonical Provider must prohibit new privileges")
+print("provider_privileges=uid1001,gid1001,socket-group,no-caps,no-new-privs")
+PY_CAPS
+    docker info --format "{{.ServerVersion}}" >/dev/null
     test -z "$(git status --porcelain)"
     python3 .github/actions/setup-linux-mold/setup.py --install-dir "$TMPDIR/mold"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TMPDIR/mold/bin/oasis7-mold-gcc"
     bundle=$(mktemp -d "$PWD/target/full-provider-build.XXXXXX")
-    trap '\''rm -rf -- "$bundle"'\'' EXIT
+    cleanup_bundle() { rm -rf -- "$bundle"; }
+    trap cleanup_bundle EXIT
     python3 scripts/ci-test-artifacts.py prepare-provider --repo-root "$PWD" --bundle "$bundle" --output "$bundle/environment.sh"
     python3 scripts/ci-trusted-full-provider.py pack --root "$PWD" --bundle "$bundle" \
       --source "$SOURCE_SHA" --run-id "$ORIGIN_RUN" --attempt "$ORIGIN_ATTEMPT" \
       --archive target/full-provider-transport/provider.tar
-  '
-digest=$(sha256sum target/full-provider-transport/provider.tar | cut -d ' ' -f1)
-printf 'digest=%s\nattempt=%s\nsource=%s\n' "$digest" "$GITHUB_RUN_ATTEMPT" "$source_sha" >>"$GITHUB_OUTPUT"
+    '
+  digest=$(sha256sum target/full-provider-transport/provider.tar | cut -d ' ' -f1)
+  printf 'digest=%s\nattempt=%s\nsource=%s\n' "$digest" "$GITHUB_RUN_ATTEMPT" "$source_sha" >>"$GITHUB_OUTPUT"
+)
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  verify_provider_job "${1:?expected trusted source}"
+  run_provider_in_image "$1"
+fi
