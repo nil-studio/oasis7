@@ -534,11 +534,49 @@ GOVERNANCE_SPLIT_TEST_RE = re.compile(
 EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
     'scripts/plan-rust-required-scope.test.py',
     'scripts/ci-bin-ownership.test.py',
+    'scripts/ci-cache-maintenance.test.py',
+    'scripts/ci-cache-policy.test.py',
+    'scripts/ci-contract-jobs.test.py',
+    'scripts/ci-engine-unit.test.py',
     'scripts/ci-formal-process.test.py',
     'scripts/ci-full-result.test.py',
+    'scripts/ci-local-check.test.py',
+    'scripts/ci-portable-cache-container-contract.test.py',
+    'scripts/ci-release-web-image.test.py',
+    'scripts/ci-rust-cache-admission.test.py',
+    'scripts/ci-storage-acceptance.test.py',
+    'scripts/ci-support-profiles.test.py',
     'scripts/ci-workflow.test.py',
     'scripts/ci-workspace-cache.test.py',
 ))
+
+
+def _sibling_python_impl_candidates(path):
+    stem = path.removesuffix('.test.py')
+    parent_dir, _, name = stem.rpartition('/')
+    prefix = (parent_dir + '/') if parent_dir else ''
+    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+
+
+def _is_evolving_governance_split_source(path, old_cfg, new_cfg, before, after, *, repo=None):
+    if path in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+        return True
+    if not path.endswith('.test.py'):
+        return False
+    old_pcc = old_cfg.get('python_control_contracts', {})
+    new_pcc = new_cfg.get('python_control_contracts', {})
+    old_scp = old_cfg.get('scoped_control_paths', {})
+    new_scp = new_cfg.get('scoped_control_paths', {})
+    for own_impl in _sibling_python_impl_candidates(path):
+        if (own_impl in old_pcc or own_impl in new_pcc
+                or own_impl in old_scp or own_impl in new_scp
+                or bool(git('ls-tree', '-z', before, '--', own_impl, repo=repo))
+                or bool(git('ls-tree', '-z', after, '--', own_impl, repo=repo))):
+            return False
+    return any(
+        path.startswith(parent.removesuffix('.test.py') + '-')
+        for parent in EVOLVING_GOVERNANCE_SPLIT_PARENTS
+    )
 
 
 def _is_order_preserving_subsequence(old_seq, new_seq):
@@ -574,7 +612,9 @@ def _controlled_governance_test_split_diff(old_cfg, new_cfg, before, after, path
         return None
     added_set = set(added_tests)
     for other_path in set(paths) - {'scripts/ci-required-scope.json'} - added_set:
-        if other_path.endswith('.test.py') and other_path not in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+        if other_path.endswith('.test.py') and not _is_evolving_governance_split_source(
+            other_path, old_cfg, new_cfg, before, after, repo=repo
+        ):
             return None
     for test_path in added_tests:
         if (GOVERNANCE_SPLIT_TEST_RE.fullmatch(test_path) is None

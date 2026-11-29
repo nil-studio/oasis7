@@ -30,9 +30,18 @@ PLANNER_TEST = 'scripts/plan-rust-required-scope.test.py'
 EVOLVING_POLICY_TESTS = frozenset({
     PLANNER_TEST,
     'scripts/ci-bin-ownership.test.py',
+    'scripts/ci-cache-maintenance.test.py',
+    'scripts/ci-cache-policy.test.py',
+    'scripts/ci-contract-jobs.test.py',
     'scripts/ci-engine-unit.test.py',
     'scripts/ci-formal-process.test.py',
     'scripts/ci-full-result.test.py',
+    'scripts/ci-local-check.test.py',
+    'scripts/ci-portable-cache-container-contract.test.py',
+    'scripts/ci-release-web-image.test.py',
+    'scripts/ci-rust-cache-admission.test.py',
+    'scripts/ci-storage-acceptance.test.py',
+    'scripts/ci-support-profiles.test.py',
     'scripts/ci-workflow.test.py',
     'scripts/ci-workspace-cache.test.py',
 })
@@ -74,6 +83,30 @@ FIXED_TESTS = {
         'Ownership.test_shared_launch_configuration_and_artifact_adapter_do_not_depend_on_world',
         'Ownership.test_no_cross_package_source_borrowing_from_binary_directories',
     ],
+    'scripts/ci-cache-maintenance.test.py': [
+        'RetentionTests.test_dry_run_never_deletes',
+        'RetentionTests.test_invalid_api_fields_cannot_produce_a_deletion_plan',
+        'RetentionTests.test_later_inventory_failure_or_missing_current_causes_zero_deletes',
+        'RetentionTests.test_other_refs_unknown_keys_and_other_families_are_never_deleted',
+        'TrustTests.test_pr_tag_local_and_wrong_sha_are_rejected_before_any_api_call',
+        'TrustTests.test_real_run_identity_is_required_and_old_run_timestamp_is_used',
+    ],
+    'scripts/ci-cache-policy.test.py': [
+        'AdmissionTests.test_every_repository_ref_and_cache_family_counts_before_upload',
+        'AdmissionTests.test_exact_immutable_key_and_unknown_quota_are_never_saved',
+        'AdmissionTests.test_invalid_rotation_reserve_fails_closed_and_zero_preserves_default_admission',
+        'CapacityEvidenceTests.test_incomplete_or_invalid_inventory_cannot_fall_back_or_use_quota',
+        'OrdinaryUploadBudgetTests.test_existing_key_remains_immutable',
+    ],
+    'scripts/ci-contract-jobs.test.py': [
+        'TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block',
+        'TestContractJobs.test_rejects_markers_outside_jobs',
+        'TestContractJobs.test_rejects_missing_begin_marker',
+        'TestContractJobs.test_rejects_missing_end_marker',
+        'TestContractJobs.test_rejects_symlink_parent_directory',
+        'TestContractJobs.test_rejects_symlink_workflow',
+        'TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config',
+    ],
     'scripts/ci-engine-unit.test.py': [
         'AuthorityLauncherTests.test_launcher_isolates_cwd_allows_sibling_and_rejects_symlink',
         'CapabilitySchemaTests.test_rejects_order_physical_and_orphan_violations',
@@ -112,7 +145,51 @@ FIXED_TESTS = {
         'Qualification.test_missing_platform_result_or_inventory_entry_fails',
         'Qualification.test_source_policy_attempt_and_repository_are_bound',
     ],
+    'scripts/ci-local-check.test.py': [
+        'Entry.test_empty_plan_is_not_success_and_unique_reports_preserve_previous',
+        'Entry.test_old_policy_cannot_be_replaced_by_candidate_and_unknown_stays_blocked',
+        'Entry.test_report_write_failure_never_leaves_success_summary',
+        'Entry.test_selected_unsupported_group_and_full_block_before_any_driver',
+        'Evidence.test_counts_require_real_completion_and_reject_zero_skip_unknown',
+        'InputCapture.test_ignored_directory_symlink_cannot_hide_baseline_input',
+        'InputCapture.test_symlink_unreadable_and_external_dependency_block',
+        'SupportContracts.test_invalid_and_expanded_support_plans_never_start_the_driver',
+        'SupportContracts.test_support_failure_unknown_zero_and_skipped_cases_stop_later_profiles',
+    ],
+    'scripts/ci-portable-cache-container-contract.test.py': [
+        'PortableContainerContract.test_image_mount_uid_role_and_scope_mutations_fail_closed',
+        'PortableContainerContract.test_original_prepare_admission_and_exact_key_negatives_are_preserved',
+        'PortableContainerContract.test_preflight_and_mold_cannot_move_after_tool_io',
+    ],
+    'scripts/ci-release-web-image.test.py': [
+        'SourceCompatibility.test_each_tool_change_and_missing_source_reject',
+        'SourceCompatibility.test_matching_symlinks_or_missing_material_do_not_admit',
+    ],
     'scripts/ci-required-result.test.py': None,
+    'scripts/ci-rust-cache-admission.test.py': [
+        'AdmissionTests.test_archive_growth_during_inventory_cannot_reuse_admission',
+        'AdmissionTests.test_candidate_stale_workflow_wrong_job_and_wrong_family_cannot_upload',
+        'AdmissionTests.test_known_create_shape_and_private_archive_directory_are_required',
+        'AdmissionTests.test_missing_inventory_invalid_budget_and_bad_archive_fail_closed',
+        'AdmissionTests.test_real_tar_failure_never_authorizes_upload',
+        'AdmissionTests.test_unknown_family_is_not_echoed_at_any_denied_checkpoint',
+    ],
+    'scripts/ci-storage-acceptance.test.py': [
+        'Contracts.test_summary_rejects_missing_duplicate_mixed_identity_and_failed_jobs',
+        'Contracts.test_summary_rejects_partial_nonzero_timeout_cancelled_or_unclean',
+        'FixtureContracts.test_results_outside_fixture_and_temporary_symlink_rejected',
+        'FixtureContracts.test_wrong_runner_identity_rejected_before_filesystem_operations',
+    ],
+    'scripts/ci-support-profiles.test.py': [
+        'Profiles.test_failure_is_not_completed',
+        'Profiles.test_game_client_ci_cannot_silently_skip_missing_isolation',
+        'Profiles.test_game_client_hosted_cross_uid_failure_prevents_completion',
+        'Profiles.test_invalid_lists_fail_before_execution',
+        'Profiles.test_old_trusted_plan_cannot_narrow_support',
+        'Profiles.test_plan_omissions_and_unknown_versions_rejected',
+        'ViewerChecks.test_viewer_failed_build_does_not_smoke_stale_dist',
+        'ViewerChecks.test_viewer_zero_exit_with_detached_child_cannot_reach_security_smoke',
+    ],
     'scripts/ci-workflow.test.py': [
         'AllWorkflowJobsTimeoutGuardTests.test_every_executable_workflow_job_declares_timeout_minutes',
         'BrowserDownloadCache.test_archive_writer_rejects_foreign_identity_unbounded_restore_and_unadmitted_save',
@@ -167,6 +244,41 @@ FIXED_TESTS = {
         'SelectionAndMigration.test_full_dispatch_executes_fixed_and_selected_baseline_contracts',
     ],
 }
+
+
+def _sibling_python_impl_candidates(path):
+    stem = path.removesuffix('.test.py')
+    parent_dir, _, name = stem.rpartition('/')
+    prefix = (parent_dir + '/') if parent_dir else ''
+    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+
+
+def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, scoped_control_paths=None):
+    """Resolve an evolving suite or its pure `<stem>-*.test.py` shard to its fixed-redline parent."""
+    if not isinstance(path, str) or not path.endswith('.test.py'):
+        return None
+    if path in EVOLVING_POLICY_TESTS and FIXED_TESTS.get(path):
+        return path
+    if path in FIXED_TESTS:
+        return None
+    for own_impl in _sibling_python_impl_candidates(path):
+        if isinstance(contracts, dict) and own_impl in contracts:
+            return None
+        if isinstance(scoped_control_paths, dict) and own_impl in scoped_control_paths:
+            return None
+        if root is not None:
+            candidate_impl = Path(root) / own_impl
+            if candidate_impl.exists() or candidate_impl.is_symlink():
+                return None
+            if policy_sha is not None and checked(
+                ['git', '--literal-pathspecs', 'ls-tree', policy_sha, '--', own_impl], root=root
+            ).strip():
+                return None
+    for parent in sorted(EVOLVING_POLICY_TESTS, key=len, reverse=True):
+        if FIXED_TESTS.get(parent) and path.startswith(parent.removesuffix('.test.py') + '-'):
+            return parent
+    return None
+
 
 
 def checked(command, *, root, env=None):
@@ -785,10 +897,19 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
                 changed_paths=migration, retained='fixed baseline safety tests and real Rust fixture',
                 historical_contracts_delegated_to_candidate=selected), sort_keys=True), flush=True)
         for path in selected:
-            # Evolving policy/topology suites are guarded by their immutable
-            # baseline safety subset in FIXED_TESTS while the complete updated
-            # candidate suite runs against the candidate checkout.
-            if path in EVOLVING_POLICY_TESTS and FIXED_TESTS.get(path):
+            # Evolving policy/topology suites and their pure `<stem>-*.test.py`
+            # shards are guarded by their immutable baseline safety subset in
+            # FIXED_TESTS while the complete updated candidate suite runs
+            # against the candidate checkout.
+            if evolving_policy_owner(
+                path,
+                config['python_control_contracts'],
+                root=root,
+                policy_sha=policy_sha,
+                scoped_control_paths=config.get('scoped_control_paths'),
+            ):
+                if not migration and not (root / path).is_file():
+                    raise ValueError('candidate removed registered Python tests: ' + path)
                 candidate_tasks[path] = None
                 continue
             if not migration:

@@ -462,30 +462,70 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         reordered_head = self.commit()
         self.assertEqual(selector.select(self.config, split_base, reordered_head, profile='pr-fast')['scope'], 'full')
 
-        # 6) Splitting a non-EVOLVING_POLICY_TESTS suite (e.g. ci-local-check.test.py) keeps scope='full'
-        #    so policy_sha ci-python-control-contracts.py authorizes baseline identity migration.
-        self.write('scripts/ci-local-check.test.py', '# non-evolving suite\n')
+        # 6) Re-splitting an existing pure evolving shard (e.g. ci-workflow-core-part9.test.py) also narrows to targeted
+        self.write('scripts/ci-workflow-core-part9.test.py', '# existing shard\n')
         self.write('scripts/ci-required-scope.json', json.dumps(self.config))
-        nonevolving_base = self.commit()
-        nonevolving_new = 'scripts/ci-local-check-part2.test.py'
-        nonevolving_cfg = copy.deepcopy(self.config)
-        nonevolving_cfg['scoped_control_paths'][nonevolving_new] = ['workflow_governance']
-        nonevolving_cfg['workflow_governance_python_tests'] = [
-            *nonevolving_cfg['workflow_governance_python_tests'],
-            nonevolving_new,
+        reshard_base = self.commit()
+        reshard_new = 'scripts/ci-workflow-core-part98.test.py'
+        reshard_cfg = copy.deepcopy(self.config)
+        reshard_cfg['scoped_control_paths'][reshard_new] = ['workflow_governance']
+        reshard_cfg['workflow_governance_python_tests'] = [
+            *reshard_cfg['workflow_governance_python_tests'],
+            reshard_new,
         ]
-        nonevolving_cfg['python_control_contracts'][nonevolving_new] = {
+        reshard_cfg['python_control_contracts'][reshard_new] = {
             'group': 'workflow_governance',
-            'tests': [nonevolving_new],
+            'tests': [reshard_new],
         }
-        self.write('scripts/ci-local-check.test.py', '# retired case into part2\n')
-        self.write(nonevolving_new, '# split part2\n')
-        self.write('scripts/ci-required-scope.json', json.dumps(nonevolving_cfg))
-        nonevolving_head = self.commit()
-        self.assertEqual(
-            selector.select(self.config, nonevolving_base, nonevolving_head, profile='pr-fast')['scope'],
-            'full',
-        )
+        self.write('scripts/ci-workflow-core-part9.test.py', '# split out part98\n')
+        self.write(reshard_new, '# split shard part98\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(reshard_cfg))
+        reshard_head = self.commit()
+        reshard_plan = selector.select(self.config, reshard_base, reshard_head, profile='pr-fast')
+        self.assertEqual(reshard_plan['scope'], 'targeted', reshard_plan['reasons'])
+        self.assertEqual(set(reshard_plan['groups']), {'baseline', 'workflow_governance'})
+
+        # 7) Splitting a non-EVOLVING_POLICY_TESTS suite (e.g. ci-postgres.test.py), a sibling
+        #    module test owning its own .py (ci-local-check-plan.test.py), or a kebab-case test
+        #    paired with a snake_case .py module keeps scope='full' so policy_sha authorizes migration.
+        self.write('scripts/ci_workflow_custom.py', 'X = 1\n')
+        snake_cfg = copy.deepcopy(self.config)
+        snake_cfg['scoped_control_paths']['scripts/ci-workflow-custom.test.py'] = ['workflow_governance']
+        snake_cfg['workflow_governance_python_tests'] = [
+            *snake_cfg['workflow_governance_python_tests'],
+            'scripts/ci-workflow-custom.test.py',
+        ]
+        snake_cfg['python_control_contracts']['scripts/ci-workflow-custom.test.py'] = {
+            'group': 'workflow_governance',
+            'tests': ['scripts/ci-workflow-custom.test.py'],
+        }
+        for source_test, split_target, base_cfg in (
+            ('scripts/ci-postgres.test.py', 'scripts/ci-postgres-part2.test.py', self.config),
+            ('scripts/ci-local-check-plan.test.py', 'scripts/ci-local-check-plan-part2.test.py', self.config),
+            ('scripts/ci-workflow-custom.test.py', 'scripts/ci-workflow-custom-part2.test.py', snake_cfg),
+        ):
+            with self.subTest(source_test=source_test):
+                self.write(source_test, '# non-evolving suite\n')
+                self.write('scripts/ci-required-scope.json', json.dumps(base_cfg))
+                nonevolving_base = self.commit()
+                nonevolving_cfg = copy.deepcopy(base_cfg)
+                nonevolving_cfg['scoped_control_paths'][split_target] = ['workflow_governance']
+                nonevolving_cfg['workflow_governance_python_tests'] = [
+                    *nonevolving_cfg['workflow_governance_python_tests'],
+                    split_target,
+                ]
+                nonevolving_cfg['python_control_contracts'][split_target] = {
+                    'group': 'workflow_governance',
+                    'tests': [split_target],
+                }
+                self.write(source_test, '# retired case into part2\n')
+                self.write(split_target, '# split part2\n')
+                self.write('scripts/ci-required-scope.json', json.dumps(nonevolving_cfg))
+                nonevolving_head = self.commit()
+                self.assertEqual(
+                    selector.select(base_cfg, nonevolving_base, nonevolving_head, profile='pr-fast')['scope'],
+                    'full',
+                )
 
     def test_standalone_non_workspace_cargo_manifests_scope_to_owners_and_keep_root_or_patch_full(self):
         cases = {
