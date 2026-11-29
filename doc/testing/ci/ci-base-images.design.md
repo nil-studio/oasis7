@@ -324,7 +324,7 @@ ECS `publish-preview` 使用正式 `ghcr.io/nil-studio/oasis7/ci-ecs-oss-publish
 
 ## Release/Mainnet runtime-sync 完整 job container
 
-Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；实施见 #7554。
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用[共享产物要求声明](ci-tiered-execution.prd.md#ci-formal-process)，实施见 #7554。
 
 两条runtime-sync gate验证当前源码freshness及已批准active WASM字节，而不以当前源码重建冻结历史release identity。原默认release `--check`只适用于匹配历史source/recipe；Storage0.2.0有独立权威，不能把新源码与旧Storage0.1清单比较，也不能改写旧六文件消除拒绝。
 
