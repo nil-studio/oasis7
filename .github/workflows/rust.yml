@@ -4112,7 +4112,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:PACKAGE_DIGEST_PENDING' || '' }}
+      image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -4123,7 +4123,7 @@ jobs:
         password: ${{ github.token }}
     services:
       cross-uid:
-        image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' && 'ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:SERVICE_DIGEST_PENDING' || '' }}
+        image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' && 'ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:0bf26535f9ce653a2e94708d9cdbe29bf56e00c4c005942ffb5bff6c39d4cd90' || '' }}
         options: >-
           --init --read-only --cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID
           --security-opt no-new-privileges
@@ -4258,7 +4258,7 @@ jobs:
         if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
         with:
           save-if: false
-          shared-key: ci-rust-package-runtime-PACKAGE_DIGEST_PENDING-legacy-support
+          shared-key: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf-legacy-support
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
