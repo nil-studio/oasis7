@@ -2255,6 +2255,19 @@ jobs:
           test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
           test ! -w /var/run/docker.sock
           test ! -w /run/docker.sock
+          python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise SystemExit('trusted Formal image must not access the Docker daemon')
+          PY_SOCKET
           test "$PWD" = "$GITHUB_WORKSPACE"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
