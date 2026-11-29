@@ -348,3 +348,64 @@ fn original_stream_requires_an_unchanged_second_pass_and_exact_reference() {
             .is_err()
     );
 }
+
+#[test]
+fn original_stream_rejects_malformed_identifiers_in_raw_and_compressed_cas() {
+    use std::io::Cursor;
+    let input = vector();
+    let canonical = input.canonical_bytes().unwrap();
+    let kind = canonical
+        .windows(b"OriginalData".len())
+        .position(|bytes| bytes == b"OriginalData")
+        .unwrap()
+        - 1;
+    let payload = canonical
+        .windows(b"bytes".len() + 1)
+        .position(|bytes| bytes == b"\x65bytes")
+        .unwrap();
+    // Only the exact object payload may carry a large byte string. A map
+    // key, enum identifier, or misplaced bytes key must not reach a Visitor.
+    for (offset, header) in [
+        (1, vec![0x5a, 0, 1, 0, 0]),
+        (kind, vec![0x5a, 0, 1, 0, 0]),
+        (kind, vec![0x98, 0x18, 0x7a, 0, 1, 0, 0]),
+        (kind, vec![0x7f, 0x7a, 0, 1, 0, 0]),
+        (kind, vec![0x7a, 0, 1, 0, 0]),
+        (
+            payload,
+            vec![0x65, b'b', b'y', b't', b'e', b's', 0x5a, 0, 1, 0, 0],
+        ),
+    ] {
+        let mut malformed = canonical[..offset].to_vec();
+        malformed.extend(header);
+        malformed.extend(std::iter::repeat_n(0xff, 65536));
+        let mut expected = input.descriptor().unwrap();
+        expected.object.digest = blake3::hash(&malformed).to_hex().to_string();
+        expected.object.bytes = malformed.len() as u64;
+        assert!(
+            BftPrivateRetentionAdmissionInputV1::from_canonical_reader(
+                &expected,
+                Cursor::new(&malformed),
+            )
+            .is_err()
+        );
+        let directory = Scratch::new();
+        let store = directory.store();
+        assert_eq!(
+            store.persist_object(&malformed, malformed.len()).unwrap(),
+            expected.object
+        );
+        drop(store);
+        for raw in [false, true] {
+            if raw {
+                std::fs::write(directory.blob(&expected.object), &malformed).unwrap();
+            }
+            assert!(
+                directory
+                    .store()
+                    .load_original_admission_input(&expected)
+                    .is_err()
+            );
+        }
+    }
+}
