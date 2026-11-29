@@ -233,7 +233,11 @@ class WorkflowCorePart7(unittest.TestCase):
             else:
                 self.assertIn('./scripts/ci-tests.sh full-extended', JOBS[name])
             if name == 'full-regression' and 'full-regression-provider' in JOBS:
-                self.assertIn('needs: [select, full-regression-provider]', JOBS[name])
+                jobs = 'select, full-regression-provider'
+                if 'full-regression-builtins' in JOBS:
+                    jobs += ', full-regression-builtins'
+                    self.assertIn("needs.full-regression-builtins.result == 'success'", JOBS[name])
+                self.assertIn(f'needs: [{jobs}]', JOBS[name])
                 self.assertIn("needs.full-regression-provider.result == 'success'", JOBS[name])
             else:
                 self.assertIn('needs: select', JOBS[name])
@@ -335,6 +339,7 @@ class WorkflowCorePart7(unittest.TestCase):
                             'needs.oasis7-test-build-trusted.result': 'skipped',
                             'needs.select.result': 'success' if name == 'oasis7-required' else result,
                             'needs.full-regression-provider.result': result,
+                            'needs.full-regression-builtins.result': result,
                             'github.workflow_sha': 'source', 'github.sha': 'source',
                             'needs.select.outputs.run_oasis7_required': 'false',
                             'fromJSON(needs.select.outputs.plan).scope': scope,
