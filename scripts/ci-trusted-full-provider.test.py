@@ -199,7 +199,7 @@ prepare_full_provider_artifact
         metadata.mkdir(parents=True)
         inventory = {}
         for ident in range(37):
-            module = f'm1.fixture.{ident}'
+            module = 'm1.power.storage' if ident == 36 else f'm1.fixture.{ident}'
             body = f'fixture bytes {ident}'.encode()
             inventory[module] = hashlib.sha256(body).hexdigest()
             (metadata / (module + '.wasm')).write_bytes(body)
@@ -226,10 +226,22 @@ prepare_full_provider_artifact
             original = self.archive
             self.archive = archive
             first_wasm = next(iter(inventory)) + '.wasm'
+            artifact_root = Path(__file__).resolve().parents[1] / 'crates/oasis7_runtime/src/world/artifacts'
+            historical = builtins.baseline.hashes((artifact_root / 'm1_builtin_modules.sha256').read_bytes())
+            storage = 'm1.power.storage'
+            current = (metadata / f'{storage}.wasm').read_bytes()
+
+            def legacy_storage_seal(rows):
+                for entry, data in rows:
+                    if entry.name == builtins.SEAL:
+                        data = data.replace(hashlib.sha256(current).hexdigest().encode(), historical[storage].encode())
+                    yield entry, data
+
             for index, change in enumerate((
                     lambda rows: [(entry, b'/forged') if entry.name == first_wasm else (entry, data)
                                   for entry, data in rows],
-                    lambda rows: [(entry, data) for entry, data in rows if entry.name != first_wasm])):
+                    lambda rows: [(entry, data) for entry, data in rows if entry.name != first_wasm],
+                    legacy_storage_seal)):
                 altered = self.rewrite(change, name=f'invalid-builtin-{index}.tar')
                 with self.assertRaises(ValueError):
                     builtins.consume(**(options | dict(target=self.directory / f'rewrite-{index}',
