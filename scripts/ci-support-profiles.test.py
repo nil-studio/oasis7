@@ -285,7 +285,13 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         if fail_protocol:
             script += 'run() { echo "contract $*"; return 19; }\n'
         if fail_local_fixture:
-            script += 'run() { echo "contract $*"; [[ "$1" != sudo ]] || return 41; }\n'
+            script += """run() {
+    echo "contract $*"
+    if [[ "$1" == sudo || ( "${2:-}" == -I && "$3" == "${OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT:-}" ) ]]; then
+        return 41
+    fi
+}
+"""
         if fail:
             script += 'run_cargo() { return 17; }\n'
         if fail_expanded:
@@ -506,6 +512,25 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         unrelated = self.invoke('["oasis7_agent_harness"]', environment=environment)
         self.assertEqual(unrelated.returncode, 0, unrelated.stderr)
         self.assertNotIn('sudo', unrelated.stdout)
+
+    def test_game_client_service_receipt_is_required_before_completion(self):
+        client = '/ci-temp/fixture-client.py'
+        environment = dict(os.environ, GITHUB_ACTIONS='true', RUNNER_OS='Linux',
+                           RUNNER_ENVIRONMENT='github-hosted',
+                           OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT=client)
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                result = self.invoke('["oasis7_game_client", "oasis7_model_provider"]',
+                                     environment=environment, fail_local_fixture=fail)
+                self.assertEqual(result.returncode, 41 if fail else 0, result.stderr)
+                lines = result.stdout.splitlines()
+                self.assertLess(
+                    lines.index('cargo build -p oasis7_game_client --bin oasis7_game_client --locked'),
+                    lines.index(f'contract {sys.executable} -I {client} --client'),
+                )
+                self.assertNotIn('sudo', result.stdout)
+                self.assertEqual('support profile completed' in result.stdout, not fail)
+                self.assertEqual('cargo test -p oasis7_model_provider --all-targets' in lines, not fail)
 
     def test_game_client_ci_cannot_silently_skip_missing_isolation(self):
         for platform, runner in (('', 'github-hosted'), ('macOS', 'github-hosted'),
