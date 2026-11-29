@@ -532,34 +532,42 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
     for recorded in [false, true] {
         let name = if recorded { "pg-recorded" } else { "pg-legacy" };
         insert_envelope(admin, name, &initial);
-        let service = BftSignerServiceV3::open_with_fresh_coverage(
-            binding.clone(),
-            Box::new(Key(33)),
-            vec![Box::new(Key(31)), Box::new(Key(32))],
-            Box::new(backend(name, &digest)),
-            BftFreshCoverageSupportV1 {
-                attestor: role.clone(),
-                marker: marker.clone(),
-                verifier: Box::new(FreshSource(marker.clone())),
-            },
-        )
-        .unwrap();
-        let source = Box::new(ReserveSource(input.clone()));
         let timeout = Duration::from_secs(20);
-        let service = if recorded {
-            service.with_recorded_first_reservation(source, timeout)
-                .and_then(|service| service.with_first_ready(Box::new(ReadySource(input.clone()))))
-        } else {
-            service.with_first_reservation(source, timeout)
-        }
-        .unwrap();
+        let (service_binding, service_digest, service_marker, service_role, service_input) =
+            (binding.clone(), digest.clone(), marker.clone(), role.clone(), input.clone());
+        let open = move || {
+            let service = BftSignerServiceV3::open_with_fresh_coverage(
+                service_binding.clone(),
+                Box::new(Key(33)),
+                vec![Box::new(Key(31)), Box::new(Key(32))],
+                Box::new(backend(name, &service_digest)),
+                BftFreshCoverageSupportV1 {
+                    attestor: service_role.clone(),
+                    marker: service_marker.clone(),
+                    verifier: Box::new(FreshSource(service_marker.clone())),
+                },
+            )
+            .unwrap();
+            let source = Box::new(ReserveSource(service_input.clone()));
+            if recorded {
+                service.with_recorded_first_reservation(source, timeout)
+                    .and_then(|service| service.with_first_ready(Box::new(ReadySource(service_input.clone()))))
+            } else {
+                service.with_first_reservation(source, timeout)
+            }.unwrap()
+        };
+        let service = open();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(timeout)).unwrap();
             service.serve_connection(&mut stream).unwrap();
+            drop(service);
             if recorded {
+                // Recreate the service and PostgreSQL connection; no hot
+                // checkpoint, old response or retained object cache survives.
+                let service = open();
                 let (mut stream, _) = listener.accept().unwrap();
                 stream.set_read_timeout(Some(timeout)).unwrap();
                 service.serve_connection(&mut stream).unwrap();
@@ -591,6 +599,8 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
             ledger
         );
         let original = BftFirstReservedOriginalV1 { ledger: ledger.clone(), input: input.clone() };
+        assert!(lease.ready_first_private_retention(&role, &marker, &activation, &original, &hash(91), 128).is_err());
+        assert_eq!(lease.checkpoint().unwrap().state.revision, 2);
         let ready = lease.ready_first_private_retention(&role, &marker, &activation, &original, &hash(90), 128);
         assert_eq!(ready.is_ok(), recorded);
         let ready = ready.ok();
