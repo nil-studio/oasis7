@@ -126,7 +126,7 @@ Use the following split and avoid duplicate definitions:
 | Existing Task/PR (optional Issue or Project view) | `How/When/Who` (tasks, dependency, owner, status, execution plan) | rewriting target-state requirements |
 | Git, PR, actual CI, and review records | implementation and verification evidence; link the relevant Task/Issue when used | a parallel progress ledger or a source of new requirements |
 
-The [retired devlog summary](../../doc/devlog/README.md) is for historical lookup only. Do not create daily devlog files.
+The [retired devlog summary](../../doc/engineering/evidence/retired-devlog-summary.md) is for historical lookup only. Do not create daily devlog files.
 
 Guardrails:
 - Product feature design/implementation status summaries are allowed next to their requirements; retain evidence links and baseline, and keep detailed execution history in Task/PR. They are not a second progress ledger.

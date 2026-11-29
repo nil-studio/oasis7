@@ -77,14 +77,12 @@
 - `doc/<module>/**/*.md`：专题设计、实现方案、复盘与历史说明。
 - `doc/<module>/README.md`：模块目录索引（按主题子目录导航）。
 - PR、实际 CI 与评审记录（Issue 按需）：维护执行过程与验证事实。旧 `task_uid` 仅按历史记录追溯，不依赖退役 `.pm` 映射作为当前入口。
-- `doc/devlog/README.md`：历史归档摘要入口；原始 `doc/devlog/2026-*.md` daily 文件已删除，日级细节从 Git history、相关模块 PR、实际 CI 与评审记录（Issue 按需）追溯，不再作为运行态真值。
 - `doc/**/archive/` 不作为默认文档结构；历史专题仅在模块目录内保留并在索引中标注。少量 manifest-backed evidence asset archive（例如退役视觉证据图片）只作追溯证据，不作为当前 release / viewer / gameplay 首读入口。
 
 ## 顶层目录分类与例外
 
 一级目录直接从实际 `doc/` 目录和本页 Markdown 导航读取，每个目录的真实 `README.md` 是入口。职责、维护角色和例外理由保留在这些现有说明中，不再维护独立 registry 或完整路径 allowlist；文件增删不需要同步第二份路径清单。`product` 承载既有四个逻辑产品模块，物理目录数量不决定产品模块数量。
 
-- 历史摘要例外：[devlog 历史入口](devlog/README.md)，由 `repository_health_engineer` 维护旧引用与历史定向，不作为运行态任务或证据真值。
 - 短周期视觉评审由 [testing 专业入口](testing/README.md#visual-review-evidence) 承接，不再保留独立一级空样本池。
 - 新增、删除或重分类一级目录时，维护该目录 README 的职责/例外说明及本页的准确链接；门禁核对真实入口和导航，例外是否仍有必要由相应维护角色按其原说明复核。
 
