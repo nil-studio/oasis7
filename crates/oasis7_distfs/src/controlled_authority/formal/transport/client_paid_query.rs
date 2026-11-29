@@ -101,6 +101,41 @@ fn paid_source_len<T: serde::Serialize>(
     Ok(count.length)
 }
 
+// The original source reservation stays live in the caller. The digest and
+// signature have distinct fees, retained with the signed request.
+struct PaidSignedQueryRequest {
+    request: Request,
+    digest: String,
+    _digest_fee: MemoryReservation,
+    _signature_fee: MemoryReservation,
+}
+
+fn sign_paid_query_request(
+    body: RequestBody,
+    key: &SigningKey,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<PaidSignedQueryRequest, FormalError> {
+    let (digest, digest_fee) = request_auth::request_digest(&body, ctx)?;
+    let frame = request_auth::frame(REQUEST_DOMAIN, &body, ctx)?;
+    ctx.charge(1, frame.as_ref().len() as u64)?;
+    let signature_fee = ctx
+        .memory()
+        .reserve(128 + size_of::<String>(), MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal paid Query signature admission"))?;
+    ctx.charge(1, 128)?;
+    let signature = hex::encode(key.sign(frame.as_ref()).to_bytes());
+    if signature.capacity() != 128 {
+        return Err(invalid("formal paid Query signature capacity"));
+    }
+    ctx.consume_steps(0)?;
+    Ok(PaidSignedQueryRequest {
+        request: Request { signature, body },
+        digest,
+        _digest_fee: digest_fee,
+        _signature_fee: signature_fee,
+    })
+}
+
 impl RemoteFormalEndpoint {
     // Admission for the signed Query DTO before any RequestBody clone, digest
     // CBOR, signing preimage, or TCP connection. Count the immutable source
@@ -180,11 +215,15 @@ impl RemoteFormalEndpoint {
             .unwrap_or_else(|| Instant::now() + self.timeout);
         let _signed_request_owner =
             self.prepay_signed_query_request(request, memory, work, cancelled)?;
-        let (signed, digest) = self.signed_request(Command::Query(request.to_owned()))?;
+        let signed = {
+            let mut ctx = work.bounded_context(memory, cancelled);
+            let body = self.signed_request_body(Command::Query(request.to_owned()))?;
+            sign_paid_query_request(body, &self.key, &mut ctx)?
+        };
         work.consume_steps(0, cancelled)?;
         let mut stream = wire::connect_and_write_paid_before_deadline(
             &self.address,
-            &signed,
+            &signed.request,
             deadline,
             memory,
             work,
@@ -242,8 +281,8 @@ impl RemoteFormalEndpoint {
         let mut auth_cancelled = || cancelled() || Instant::now() >= deadline;
         self.verify_authenticated_response(
             verified,
-            &signed,
-            &digest,
+            &signed.request,
+            &signed.digest,
             deadline,
             Some((
                 minimum_fee,
@@ -264,6 +303,72 @@ impl RemoteFormalEndpoint {
 mod tests {
     use super::*;
     use crate::controlled_authority::formal::endpoint::FormalArchiveReadWorkV1;
+
+    #[test]
+    fn paid_query_signer_preserves_original_request_bytes_and_output_fees() {
+        let body = || RequestBody {
+            schema_version: 1,
+            world: FormalWorldIdentityV1 {
+                world_id: "world".into(),
+                chain_id: "chain".into(),
+                genesis_digest: "ab".repeat(32),
+            },
+            authority_id: "ab".repeat(32),
+            instance_digest: "cd".repeat(32),
+            challenge: "ef".repeat(32),
+            minimum: FormalHeadRefV1 {
+                position: 1,
+                record_id: "12".repeat(32),
+            },
+            command: Command::Query("source".repeat(4096)),
+            archive_read_grant: None,
+        };
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let before = work.remaining_read_bytes();
+        let signed = sign_paid_query_request(
+            body(),
+            &key,
+            &mut work.bounded_context(&memory, &mut || false),
+        )
+        .unwrap();
+        let original = bytes(REQUEST_DOMAIN, &signed.request.body).unwrap();
+        assert_eq!(
+            signed.request.signature,
+            hex::encode(key.sign(&original).to_bytes())
+        );
+        assert_eq!(
+            signed.digest,
+            hash(request_auth::DIGEST_DOMAIN, &signed.request.body).unwrap()
+        );
+        assert_eq!(
+            memory.used(),
+            signed._digest_fee.bytes() + signed._signature_fee.bytes()
+        );
+        assert!(before - work.remaining_read_bytes() >= original.len() as u64);
+        drop(signed);
+        assert_eq!(memory.used(), 0);
+
+        let low = FormalArchiveReadWorkV1::new(1000, 128).unwrap();
+        assert!(matches!(
+            sign_paid_query_request(
+                body(),
+                &key,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert!(matches!(
+            sign_paid_query_request(
+                body(),
+                &key,
+                &mut work.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+    }
 
     #[test]
     fn signed_query_source_count_charges_original_bytes_and_stops_on_first_error() {
