@@ -2422,10 +2422,8 @@ class DarkSliceContractTests(unittest.TestCase):
         self.assertNotIn('dark_slice_plan', ad)
 
     def test_enforced_dark_plan_compatible_with_baseline_checks_and_architecture(self):
-        blobs = {
-            'base_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\n'},
-            'head_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\nmod d;\n', 'crates/alpha_core/src/d.rs': 'struct D;\n#[test]\nfn ok() {}\n'},
-        }
+        blobs = {'base_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\n'},
+                 'head_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\nmod d;\n', 'crates/alpha_core/src/d.rs': 'struct D;\n#[test]\nfn ok() {}\n'}}
         repo_root = Path(__file__).resolve().parent.parent
         head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo_root, text=True).strip()
         plan = self._run_dark(
@@ -2434,20 +2432,22 @@ class DarkSliceContractTests(unittest.TestCase):
                 'fast_plan_version': 1, 'fast_execution_version': 1, 'ordinary_execution': 'inline',
                 'ordinary_fast_targets': [{'package': 'alpha_core'}], 'ordinary_partitions': ['all'],
                 'ordinary_clippy_group': 'rust_baseline', 'test_policy_changed': False,
+                'workspace_support_partition_version': 1, 'workspace_support_partitions': ['other'],
+                'workspace_support_direct_gate_version': 2, 'custody_execution_version': 1,
                 'tested_sha': head_sha, 'source_sha': head_sha,
                 'architecture': {'version': 1, 'mode': 'targeted', 'build_policy_version': 1, 'build_policy': 'ordinary-targets'},
             },
         )
-        self.assertFalse({'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_partitions', 'ordinary_clippy_group'} & set(plan))
+        self.assertFalse({'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_partitions',
+                          'ordinary_clippy_group', 'workspace_support_direct_gate_version', 'custody_execution_version'} & set(plan))
         self.assertNotIn('build_policy_version', plan['architecture'])
         with tempfile.TemporaryDirectory() as tmp:
             pfile = Path(tmp) / 'selection.json'
             pfile.write_text(json.dumps(plan), encoding='utf-8')
-            env = {k: v for k, v in os.environ.items() if k != 'SOURCE_SHA'}
             res = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name('ci-test-artifacts.py')), 'required-args',
                  '--repo-root', str(repo_root), '--plan', str(pfile), '--phase', 'baseline-checks'],
-                capture_output=True, text=True, check=False, env=env,
+                capture_output=True, text=True, check=False, env={k: v for k, v in os.environ.items() if k != 'SOURCE_SHA'},
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn('standalone_tool_lockfiles', res.stdout)
