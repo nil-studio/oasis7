@@ -579,6 +579,46 @@ fn real_original_admission_noise_is_bound_and_charged() {
         archive_root.0.join("cas"),
     ))
     .unwrap();
+    // Exercise the actual private-descriptor publication path on rejected
+    // exact-original candidates before the real Noise attempt can publish.
+    {
+        use super::super::admission_input_client_v2::publish_verified_original_stage;
+        use super::super::staging::PrivateStage;
+        use std::io::Write;
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+        for malformed in [
+            original[..original.len() - 1].to_vec(),
+            {
+                let mut altered = original.clone();
+                altered[0] ^= 1;
+                altered
+            },
+            {
+                let mut extended = original.clone();
+                extended.push(0);
+                extended
+            },
+        ] {
+            let mut stage = PrivateStage::new(malformed.len(), deadline).unwrap();
+            stage.write_all(&malformed).unwrap();
+            assert!(publish_verified_original_stage(stage, &pinned, &archive, deadline).is_err());
+            assert!(archive.load_original_admission_input(&pinned).is_err());
+        }
+        let mut wrong = pinned.clone();
+        wrong.admission_digest = "ff".repeat(32);
+        let mut stage = PrivateStage::new(original.len(), deadline).unwrap();
+        stage.write_all(&original).unwrap();
+        assert!(publish_verified_original_stage(stage, &wrong, &archive, deadline).is_err());
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+        let mut expired = PrivateStage::new(original.len(), deadline).unwrap();
+        expired.write_all(&original).unwrap();
+        assert!(
+            publish_verified_original_stage(expired, &pinned, &archive, Instant::now()).is_err()
+        );
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+    }
     let verified_cold =
         super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
             &client,
