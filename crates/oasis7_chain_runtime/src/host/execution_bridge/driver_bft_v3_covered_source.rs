@@ -27,6 +27,35 @@ impl FormalBftHeaderLedgerExecutionV3 {
         super::private_store::source_activation::inject_reservation_cut();
     }
 
+    #[cfg(test)]
+    pub(crate) fn verify_completed_local_publication_for_test(
+        &self,
+        binding: &BftSignerBindingV3,
+        attestor: &BftPrivateRetentionAttestorV1,
+        marker: &BftPrivateRetentionCreationMarkerV1,
+        input: &BftPrivateRetentionAdmissionInputV1,
+        expected_identity: (&str, u64),
+        deadline: Instant,
+    ) -> Result<(String, u64), String> {
+        let basename = super::private_store::source_activation::pending_original_basename(input)?;
+        let original = read_authenticated_original(
+            &self.ledger,
+            &self.store,
+            binding,
+            attestor,
+            marker,
+            Some(&basename),
+        )?;
+        let proof = original.verify_completed_local_publication(
+            input,
+            &self.store,
+            expected_identity,
+            deadline,
+        )?;
+        self.ledger.verify_carriers()?;
+        Ok(proof)
+    }
+
     pub(crate) fn covered_source_binding_parts(
         &self,
         creation_identity: &str,

@@ -691,6 +691,27 @@ fn activation_case(received: bool) {
     } else {
         dir.join(format!("candidate-{:020}.cbor", original.key.height))
     };
+    let identity_digest = blake3_hex(&candidate_bytes);
+    let identity = (identity_digest.as_str(), candidate_bytes.len() as u64);
+    let verify_local = |ledger: &FormalBftHeaderLedgerExecutionV3, identity, deadline| {
+        ledger.verify_completed_local_publication_for_test(
+            &binding, &attestor, &marker, &original, identity, deadline,
+        )
+    };
+    let reopen = || {
+        FormalBftHeaderLedgerExecutionV3::open_from_handoff(
+            &records,
+            store.clone(),
+            h.anchor.clone(),
+            h.target.clone(),
+            h.material.clone(),
+            h.reader.clone(),
+            false,
+        )
+        .unwrap()
+    };
+    let proof_deadline = || Instant::now() + Duration::from_secs(30);
+    assert!(verify_local(&recovered_ledger, identity, proof_deadline()).is_err());
     drop(recovered_ledger);
     let reserve_options = serde_json::json!({
         "schema_version":1, "creation_identity":creation, "attestor":attestor,
@@ -820,9 +841,71 @@ fn activation_case(received: bool) {
     assert!(pending_path.with_extension("reservation.cbor").is_file());
     assert!(!pending_path.exists());
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    {
+        let ledger = reopen();
+        assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+    }
     *verified_reader.lock().unwrap() = None;
     session("--reserve-first-private-source-input", &mut node_value).unwrap();
     assert_eq!(fs::read(&pending_path).unwrap(), candidate_bytes);
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    {
+        let ledger = reopen();
+        if received {
+            assert!(
+                verify_local(&ledger, identity, proof_deadline())
+                    .unwrap_err()
+                    .contains("requires schema9")
+            );
+        } else {
+            let expected = (identity_digest.clone(), identity.1);
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
+            let wrong_digest = "ff".repeat(32);
+            assert!(
+                verify_local(&ledger, (wrong_digest.as_str(), identity.1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
+            );
+            assert!(
+                verify_local(&ledger, (identity.0, identity.1 + 1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
+            );
+            assert!(
+                verify_local(&ledger, identity, Instant::now())
+                    .unwrap_err()
+                    .contains("deadline expired")
+            );
+            for kind in [
+                BftPrivateRetentionInputObjectKindV1::PublicationMetadata,
+                BftPrivateRetentionInputObjectKindV1::Dependency,
+            ] {
+                let object = original
+                    .objects
+                    .iter()
+                    .find(|object| object.kind == kind)
+                    .unwrap();
+                let path = store
+                    .blobs_dir()
+                    .join(format!("{}.blob", object.reference.digest));
+                let exact = fs::read(&path).unwrap();
+                let permissions = fs::metadata(&path).unwrap().permissions();
+                fs::remove_file(&path).unwrap();
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                fs::write(&path, b"corrupt local publication object").unwrap();
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                fs::write(&path, exact).unwrap();
+                fs::set_permissions(&path, permissions).unwrap();
+            }
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
+        }
+    }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
 
     let ordinary = crate::identity_receipt::dispatch(
