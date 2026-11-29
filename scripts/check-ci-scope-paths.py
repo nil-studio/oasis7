@@ -666,8 +666,8 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
-    "scripts/plan-rust-required-scope.py": 58,
-    "scripts/ci-test-artifacts.py": 58,
+    "scripts/plan-rust-required-scope.py": 40,
+    "scripts/ci-test-artifacts.py": 47,
 }
 
 
@@ -686,7 +686,7 @@ def collect_workspace_package_names(repo_root: Path) -> set[str]:
             except (OSError, ValueError, UnicodeError):
                 continue
             pkg = parsed.get("package")
-            if isinstance(pkg, dict) and isinstance(pkg.get("name"), str) and pkg["name"] != "oasis7":
+            if isinstance(pkg, dict) and isinstance(pkg.get("name"), str):
                 names.add(pkg["name"])
     return names
 
@@ -706,7 +706,7 @@ def check_executor_hardcoded_package_ratchet(repo_root: Path) -> list[str]:
     checks = (
         ("scripts/ci-tests.sh", ("_S2_FALLBACK_SUPPORT", "_S2_FALLBACK_HOST", "_s2_legacy_support_contract",
                                  "SUPPORT_PROFILES", "WORKSPACE_SUPPORT_HOST_PROFILES")),
-        ("scripts/ci-test-artifacts.py", ("_s2_legacy_ordinary_contract",)),
+        ("scripts/ci-test-artifacts.py", ("_s2_legacy_ordinary_contract", "SHARED_INCREMENTAL_SOURCES", "coalesce_build_invocations")),
         ("scripts/plan-rust-required-scope.py", ("legacy_eligible",)),
     )
     for rel, forbidden_tokens in checks:

@@ -12,7 +12,6 @@ import posixpath
 import re
 import subprocess
 import sys
-import unicodedata
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -2033,7 +2032,7 @@ def validate_fast_test_inventory(config):
     """Only an explicit trusted inventory may replace package-wide tests."""
     fields = {'fast_test_inventory_version', 'ordinary_fast_targets', 'ordinary_fast_rules'}
     if not (fields | {'fast_execution_version', 'ordinary_fast_component_rules',
-                     'ordinary_case_prefix_contract_version', 'ordinary_shared_incremental_contract_version',
+                     'ordinary_case_prefix_contract_version',
                      'ordinary_fast_group_contract_version', 'ordinary_fast_group_contracts'}).intersection(config):
         return
     if (not fields.issubset(config)
@@ -2049,10 +2048,6 @@ def validate_fast_test_inventory(config):
     if (prefix_capability is not None
             and (type(prefix_capability) is not int or prefix_capability != 1)):
         raise ValueError('invalid ordinary case prefix capability')
-    dedup_capability = config.get('ordinary_shared_incremental_contract_version')
-    if (dedup_capability is not None
-            and (type(dedup_capability) is not int or dedup_capability != 1)):
-        raise ValueError('invalid shared incremental contract capability')
     ordinary_pkgs = set(_ordinary_packages(config))
     identities = set()
     for key, target in targets.items():
@@ -5170,8 +5165,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                 fast_plan_exceptions=exceptions)
     if native_fast is not None and not set(retained_groups).issubset(chosen):
         raise ValueError('ordinary consumer plan lost a required independent group')
-    if config.get('ordinary_shared_incremental_contract_version') == 1:
-        plan['ordinary_shared_incremental_contract_version'] = 1
     # Architecture graphs remain complete. Only a final, exception-free ordinary
     # plan may defer their extra profile builds to full; a mixed support input
     # cannot borrow an unrelated component's fast target contract.
