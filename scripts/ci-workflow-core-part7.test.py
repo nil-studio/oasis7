@@ -94,16 +94,27 @@ class WorkflowCorePart7(unittest.TestCase):
                 job = JOBS[name]
                 environment = re.search(r'^    env:\n((?:      .*\n)+)', job, re.M)
                 self.assertIsNotNone(environment, name)
-                values = {key: json.loads(value) for key, value in re.findall(
-                    r'^      ([A-Z_]+): (.*)$', environment[1], re.M)}
+                image = suffix == '-trusted' and 'RUST_FORMAL_BUILD_IMAGE:' in job
+                values = dict(re.findall(r'^      ([A-Z_]+): (.*)$', environment[1], re.M))
+                if image:
+                    self.assertEqual(values.pop('RUST_FORMAL_BUILD_IMAGE'), '*formal-trusted-image')
+                values = {key: json.loads(value) for key, value in values.items()}
                 self.assertEqual(values, expected)
                 actual = build_environment(f'formal-{component}')
                 self.assertEqual({key: actual[key] for key in expected}, values)
                 caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                           if 'uses: Swatinem/rust-cache@' in step]
                 self.assertEqual(len(caches), 2, name)
+                namespace = f'ci-formal-{component}-deps-trusted-v1'
+                if image:
+                    pinned = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
+                                       JOBS['formal-debug-build-trusted'])
+                    self.assertIsNotNone(pinned)
+                    namespace = f'ci-formal-{component}-deps-image-{pinned[1]}'
                 for cache in caches:
-                    self.assertIn(f'shared-key: ci-formal-{component}-deps-trusted-v1', cache)
+                    self.assertIn(f'shared-key: {namespace}\n', cache)
+                    if image:
+                        self.assertIn('cache-provider: github', cache)
                     self.assertIn('add-rust-environment-hash-key: true', cache)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS', cache)
                     self.assertIn("OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}", cache)
@@ -114,8 +125,14 @@ class WorkflowCorePart7(unittest.TestCase):
                 self.assertIn('save-if: false', caches[0])
                 self.assertNotIn('GH_TOKEN:', caches[0])
                 self.assertNotIn('OASIS7_DEPENDENCY_CACHE_FAMILY:', caches[0])
-                self.assertIn('PATH: ${{ steps.dependency-cache-tools.outputs.path }}', caches[1])
-                self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}', caches[1])
+                if image:
+                    self.assertIn('NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}', caches[1])
+                    self.assertIn('OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}', caches[1])
+                    self.assertIn("steps.dependency-cache-tools.outputs.guard_ready == 'true'", caches[1])
+                    self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}-image', caches[1])
+                else:
+                    self.assertIn('PATH: ${{ steps.dependency-cache-tools.outputs.path }}', caches[1])
+                    self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}', caches[1])
                 self.assertIn('GH_TOKEN: ${{ github.token }}', caches[1])
                 self.assertIn('OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}', caches[1])
                 self.assertNotRegex(caches[1].split('          save-if:', 1)[1],
@@ -125,7 +142,8 @@ class WorkflowCorePart7(unittest.TestCase):
                         self.assertNotIn('steps.dependency-cache-tools.outputs.path', step)
                         self.assertNotIn('OASIS7_DEPENDENCY_CACHE_', step)
                 bodies.append(caches)
-            self.assertEqual(bodies[0], bodies[1])
+            if not image:
+                self.assertEqual(bodies[0], bodies[1])
 
     def test_formal_dependency_upload_only_admits_successful_trusted_full_components(self):
         def evaluate(condition, values):
@@ -169,6 +187,7 @@ class WorkflowCorePart7(unittest.TestCase):
                             'github.job': name, 'github.event_name': event, 'github.ref': ref,
                             'github.workflow_sha': 'a' if matching else 'b', 'github.sha': 'a',
                             'inputs.run_mode': mode, 'steps.dependency-cache-tools.outcome': installation,
+                            'steps.dependency-cache-tools.outputs.guard_ready': 'true',
                             'job.status': result}
                         active = evaluate(header, values)
                         reads, writes = evaluate(reader, values), evaluate(writer, values)
@@ -181,6 +200,10 @@ class WorkflowCorePart7(unittest.TestCase):
                             self.assertEqual(writes, eligible and installation == 'success')
                             self.assertEqual(active and writes and evaluate(save, values),
                                              active and eligible and installation == 'success' and result == 'success')
+                            if 'RUST_FORMAL_BUILD_IMAGE:' in job:
+                                values['steps.dependency-cache-tools.outputs.guard_ready'] = ''
+                                self.assertFalse(evaluate(writer, values))
+                                self.assertFalse(evaluate(save, values))
 
     def test_formal_suites_share_build_and_propagate_all_failures(self):
         matrix = JOBS['formal-process-tests']

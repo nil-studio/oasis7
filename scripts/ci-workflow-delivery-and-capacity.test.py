@@ -332,6 +332,13 @@ class AptWorkflow(unittest.TestCase):
                     del expected['rust', name, 'Install native libraries']
                 packages = (ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()
                 self.assertLessEqual(set(self.NATIVE), set(packages))
+        for name in ('formal-debug-build-trusted', 'formal-endpoint-build-trusted'):
+            if 'RUST_FORMAL_BUILD_IMAGE:' in JOBS[name]:
+                self.assertIn('Verify the trusted Formal image and workspace', JOBS[name])
+                self.assertIn('pkg-config --modversion', JOBS[name])
+                self.assertLessEqual(set(self.NATIVE),
+                                     set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
+                del expected['rust', name, 'Install native libraries']
         ordinary = JOBS['oasis7-test-build-trusted']
         if '    container:' in ordinary:
             self.assertIn('name: Verify trusted ordinary image and source', ordinary)
