@@ -47,7 +47,7 @@
 
 ## 工程模块入口矩阵
 
-以下是核心工程域及尚待迁入 testing 的可玩性专业入口的人工导航；职责和维护角色用于找到实际处理出口，不另建机器登记表。
+以下是核心工程域的人工导航；职责和维护角色用于找到实际处理出口，不另建机器登记表。
 
 | 目录入口 | PRD 主文档 | 设计主文档 | 维护角色 | 职责 |
 | --- | --- | --- | --- | --- |
@@ -56,7 +56,6 @@
 | [game](game/README.md) | [prd.md](game/prd.md) | [design.md](game/design.md) | `gameplay_designer` | 玩法循环、规则层、发行可玩性 |
 | [headless-runtime](headless-runtime/README.md) | [prd.md](headless-runtime/prd.md) | [design.md](headless-runtime/design.md) | `runtime_engineer` | 无界面运行链路与生产稳定性 |
 | [p2p](p2p/README.md) | [prd.md](p2p/prd.md) | [design.md](p2p/design.md) | `blockchain_ops_engineer` | 网络、共识、分布式存储 |
-| [playability_test_result](playability_test_result/README.md) | [prd.md](playability_test_result/prd.md) | [design.md](playability_test_result/design.md) | `qa_engineer` | 可玩性结果卡与收口证据 |
 | [testing](testing/README.md) | [prd.md](testing/prd.md) | [design.md](testing/design.md) | `qa_engineer` | 分层测试体系与发布门禁 |
 | [world-runtime](world-runtime/README.md) | [prd.md](world-runtime/prd.md) | [design.md](world-runtime/design.md) | `runtime_engineer` | 运行时内核、WASM、治理与审计 |
 | [world-simulator](world-simulator/README.md) | [prd.md](world-simulator/prd.md) | [design.md](world-simulator/design.md) | `runtime_engineer` | 世界模拟、Viewer、LLM 与场景系统 |

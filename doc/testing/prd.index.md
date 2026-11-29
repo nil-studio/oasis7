@@ -29,6 +29,8 @@
 - 需要重新统计时，以 `./scripts/doc-inventory-report.sh` 的 module density / hotspot 状态为准，并把正式报告结果写入具体审计任务；`find doc/testing -type f` / `rg --files doc/testing` 只可作为本地探索辅助，不能替代正式 inventory 状态。
 
 ## 热点子域导航
+
+- [可玩性测试与证据](playability/README.md)：[可玩性证据 PRD](playability/playability-evidence.prd.md)、[统一专业设计](playability/playability-evidence.design.md)、[锁定的发布前测试手册](playability/game-test.prd.md)。
 | 子域 | 适合回答的问题 |
 | --- | --- |
 | `benchmarks/` | 测试成熟度对标、单实现栈等价要求、历史缺口矩阵与 claims denylist；不维护当前网络状态 |
