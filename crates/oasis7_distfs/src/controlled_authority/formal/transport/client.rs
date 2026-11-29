@@ -291,24 +291,46 @@ impl RemoteFormalEndpoint {
     }
 
     // Both callers construct the exact same signed request identity.
-    fn signed_request_body(&self, command: Command) -> Result<RequestBody, FormalError> {
-        Ok(RequestBody {
-            schema_version: 1,
-            world: self.authority.definition().world.clone(),
-            authority_id: self.authority.authority_id()?,
-            instance_digest: self
-                .instance()
-                .digest()
-                .map_err(super::super::endpoint::fencing_error)?,
-            challenge: fencing::fresh_challenge().map_err(wire::io)?,
-            minimum: self.minimum.clone(),
-            command,
-            archive_read_grant: self.archive_read_grant.clone(),
-        })
+    fn signed_request_body(
+        &self,
+        command: Command,
+        paid: Option<&mut FormalBoundedContextV1<'_>>,
+    ) -> Result<(RequestBody, Option<[MemoryReservation; 2]>), FormalError> {
+        let world = self.authority.definition().world.clone();
+        let (authority_id, instance_digest, fees) = match paid {
+            Some(ctx) => {
+                let (authority, instance, fees) = paid_query::paid_request_identities(
+                    self.authority.definition(),
+                    self.instance(),
+                    ctx,
+                )?;
+                (authority, instance, Some(fees))
+            }
+            None => (
+                self.authority.authority_id()?,
+                self.instance()
+                    .digest()
+                    .map_err(super::super::endpoint::fencing_error)?,
+                None,
+            ),
+        };
+        Ok((
+            RequestBody {
+                schema_version: 1,
+                world,
+                authority_id,
+                instance_digest,
+                challenge: fencing::fresh_challenge().map_err(wire::io)?,
+                minimum: self.minimum.clone(),
+                command,
+                archive_read_grant: self.archive_read_grant.clone(),
+            },
+            fees,
+        ))
     }
 
     fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
-        let body = self.signed_request_body(command)?;
+        let (body, _fees) = self.signed_request_body(command, None)?;
         let digest = hash(request_auth::DIGEST_DOMAIN, &body)?;
         let request = Request {
             signature: hex::encode(self.key.sign(&bytes(REQUEST_DOMAIN, &body)?).to_bytes()),
