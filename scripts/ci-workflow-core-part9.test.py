@@ -514,24 +514,44 @@ class WorkflowCorePart9(unittest.TestCase):
         if re.search(r'^FROM rust-build AS rust-ordinary-builder$', dockerfile, re.M):
             targets.append('rust-ordinary-builder')
             self.assertRegex(dockerfile, r'(?m)^FROM docker:[0-9]+[.][0-9]+[.][0-9]+-cli@sha256:[0-9a-f]{64} AS docker-cli-tools$')
-        if re.search(r'^FROM rust-build AS rust-custody-wasm$', dockerfile, re.M):
+        # Migration contract: the dedicated leaf may be removed only when the
+        # surviving full and release images retain the same Node22/tool contract.
+        legacy_custody_image = 'FROM rust-build AS rust-custody-wasm\n' in dockerfile
+        node_stage = 'custody-node-tools' if legacy_custody_image else 'web-node-tools'
+        node_arg = 'CUSTODY_NODE_BASE' if legacy_custody_image else 'WEB_NODE_BASE'
+        self.assertIn(f'ARG {node_arg}=node:22-bookworm-slim', dockerfile)
+        self.assertIn('FROM ${' + node_arg + '} AS ' + node_stage + '\n', dockerfile)
+        full_parent = 'rust-custody-wasm' if legacy_custody_image else 'rust-build'
+        if legacy_custody_image:
             targets.append('rust-custody-wasm')
-            self.assertIn('ARG CUSTODY_NODE_BASE=node:22-bookworm-slim', dockerfile)
-            self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', dockerfile)
+            tool_leaf = dockerfile.split('FROM rust-build AS rust-custody-wasm\n', 1)[1].split('\nFROM ', 1)[0]
+        else:
+            self.assertNotIn('rust-custody-wasm', dockerfile)
+            self.assertNotIn('rust-custody-wasm', ci_base)
+            self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
+            self.assertNotIn('custody-node-tools', dockerfile)
+            tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        for tool in ('/usr/local/bin/node /opt/oasis7-node22/bin/node',
+                     '/usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm'):
+            self.assertIn(f'COPY --from={node_stage} {tool}', tool_leaf)
+        self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node22/bin/npm', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node22/bin/npx', tool_leaf)
         if re.search(r'^FROM rust-build AS rust-viewer$', dockerfile, re.M):
             targets.append('rust-viewer')
             self.assertIn('activate --prebuilt --browser agent', (ROOT / 'docker/ci-base/build.sh').read_text())
             self.assertIn('COPY --from=viewer-browser . /opt/oasis7-viewer-browser/', dockerfile)
-        if re.search(r'^FROM rust-custody-wasm AS rust-full-regression$', dockerfile, re.M):
-            targets.append('rust-full-regression')
-            full_leaf = dockerfile.split('FROM rust-custody-wasm AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
-            self.assertIn('apt-get install -y --no-install-recommends clang llvm', full_leaf)
-            self.assertIn('COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker', full_leaf)
-            self.assertNotIn('dockerd', full_leaf)
+        self.assertIn(f'FROM {full_parent} AS rust-full-regression\n', dockerfile)
+        targets.append('rust-full-regression')
+        full_leaf = dockerfile.split(f'FROM {full_parent} AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertIn('apt-get install -y --no-install-recommends clang llvm', full_leaf)
+        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker', full_leaf)
+        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx', full_leaf)
+        self.assertNotIn('dockerd', full_leaf)
         if re.search(r'^FROM rust-viewer AS rust-release-web$', dockerfile, re.M):
             targets.append('rust-release-web')
             leaf = dockerfile.split('FROM rust-viewer AS rust-release-web\n', 1)[1].split('\nFROM ', 1)[0]
-            self.assertIn('COPY --from=custody-node-tools /usr/local/bin/node /opt/oasis7-node22/bin/node', leaf)
+            self.assertIn(f'COPY --from={node_stage} /usr/local/bin/node /opt/oasis7-node22/bin/node', leaf)
             self.assertIn('netcat-openbsd xvfb xauth', leaf)
             smoke = (ROOT / 'docker/ci-base/build.sh').read_text().split('if [[ "$target" == rust-release-web ]]; then', 1)[1]
             self.assertIn('--network none --user 1001:1001', smoke)
@@ -593,7 +613,7 @@ class WorkflowCorePart9(unittest.TestCase):
         expected_groups = (
             ('base', {'runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build'}),
             ('specialized', {'codeql-rust', 'api-runtime', 'rust-ordinary-builder', 'rust-full-regression'}),
-            ('app-wasm' if 'rust-viewer' in targets else 'specialized', {'rust-custody-wasm', 'rust-viewer'}),
+            ('app-wasm' if 'rust-viewer' in targets else 'specialized', ({'rust-custody-wasm', 'rust-viewer'} if legacy_custody_image else {'rust-viewer'})),
             ('release-web', {'rust-release-web'}),
             ('ecs-oss', {'ecs-oss-publisher'}),
             ('package-runtime', {'rust-package-runtime'}),
@@ -685,7 +705,7 @@ class WorkflowCorePart9(unittest.TestCase):
         if 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in writer:
             launcher = (ROOT / 'scripts/ci-trusted-full-regression.py').read_text()
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-custody-wasm AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM (?:rust-custody-wasm|rust-build) AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             for tool in ('clang --print-targets | grep -w wasm32', 'llvm-ar --version'):
                 self.assertLess(launcher.index(tool), launcher.index("['./scripts/ci-tests.sh', 'full-extended']"))
