@@ -326,10 +326,12 @@ ECS `publish-preview` 使用正式 `ghcr.io/nil-studio/oasis7/ci-ecs-oss-publish
 
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；实施见 #7554。
 
-两条 runtime-sync gate 在可信 plan 已冻结且验证完整CI的产品SHA后，以该Git对象中的常规 `rust-toolchain.toml` 与三个同步入口判定固定714 ordinary-builder兼容性。工具链不符、缺失、软链或旧式 `rust-toolchain` 时，保原宿主安装与只读v4缓存，不把历史tag余项算作已迁。
+两条runtime-sync gate验证当前源码freshness及已批准active WASM字节，而不以当前源码重建冻结历史release identity。原默认release `--check`只适用于匹配历史source/recipe；Storage0.2.0有独立权威，不能把新源码与旧Storage0.1清单比较，也不能改写旧六文件消除拒绝。
 
-兼容分支整个job进入固定digest，沿既有trusted writer默认root的Docker权限边界。只额外绑定原canonical checkout别名，不新增socket挂载、privileged、hostPID或环境变量伪装；验证两个workspace别名同device/inode、实际planned HEAD、Ubuntu24.04、完整Rust/nightly目标和rust-src，以及真实默认daemon/API/Buildx driver。执行workflow的两个Python工具在产品checkout前保存且执行时按workflowGit blob再验，不能执行历史产品版本的预检。BASH_ENV只切换到真实canonical目录，不改GITHUB_*。
+可信plan要求实际产品Git对象携带已知candidate descriptor/native检查协议及支持的active版本选择；缺失/未知历史源明确拒绝，不自动fallback冒绿。支持该协议但compiler ABI不符时，保原host工具准备。兼容分支整个job使用固定714，沿既有trusted writer默认root Docker边界；同物理canonical checkout、默认daemon/API/Buildx、双Rust目标与rust-src均实际校验，不新增socket挂载、privileged或环境伪装。执行workflow工具在产品checkout前保存并按Git原blob再验。mold使用同固定setup.py及原SHA/smoke直接准备，镜像不再写其辅助archive；host分支原action不变。
 
-mold使用原固定setup.py和原SHA/真实链接smoke直接准备，不再从镜像分支读写旧mold辅助archive；宿主分支原mold action不变。只读依赖cache使用现有714完整digest族和完整Rust/WASM环境hash，不新增writer/warm或容量额度，也不冒用旧host v4命中。实际paths/version/命中与冷准备耗时按正式日志分别记录。
+两条job复用原 `ci-m1-wasm-summary.sh --baseline-kind candidate-build`，执行全部M1=10/M4=22/M5=5真实receipt4构建，并逐组调用原native `--candidate-baseline-check`。原descriptor、完整membership、source/recipe、actual WASM/metadata/identity与legacy冻结SHA检查均保留，不能只换shell flag而略过native。报告再独立约束37实际WASM hash符合Runtime当前已批准active release bytes：目前36旧版加Storage0.2专用材料，Storage映射交叉核对共享Runtime常量、模块Cargo版本与现有Runtime selector/专用identity；未知版本、错配或选择变化拒绝。六legacy与两Storage0.2材料均不由本gate生成/更新。
 
-原35分钟、三个M1/M4/M5 `--check`、pipefail、报告根和artifact身份全部保留，镜像内不重新安装编译器或系统库。原mixed launcher的sync模式退役；同文件独立runtime-core模式保持。受控短验证只运行这三个canonical检查并核真实收据/源码/清理，不执行发布、core/support或额外缓存预热。
+join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `release_identity_generated=false`。原core gate继续完整Runtime current/legacy lookup；候选身份不成为release证明或activation。历史完整重建报告not-run：旧实际image、匹配源码/recipe与历史材料不可用时不能重标新receipt代替。实际发布仍保原source plan/完整CI/其它gate与资格，不由此工程证据单独授权。
+
+原35分钟、全部37模块、pipefail、报告根与artifact身份保持；固定digest只读缓存与host v4隔离，不新增warm/writer/额度。实际日志分别核冷准备、paths/version与真实命中。原mixed sync launcher退役，独立core模式保持。真实完整验收只在本地与独审完成后按同一冻结源码执行，不盲重跑、不抬预算。

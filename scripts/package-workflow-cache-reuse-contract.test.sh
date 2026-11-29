@@ -807,10 +807,29 @@ for workflow in (release, mainnet):
                 path = fixture / "scripts" / filename
                 path.write_text('#!/bin/sh\n[ "${0##*/}" != "$TEST_FAIL_SCRIPT" ] || exit 23\n')
                 path.chmod(0o755)
+            fixture_sha = "0" * 40
+            current_sync = name == 'release_gate_runtime_sync' and 'package-runtime-sync-check.sh' in gate
+            if current_sync:
+                tool_dir = fixture / 'runtime-sync-tools'
+                tool_dir.mkdir()
+                (tool_dir / 'package-runtime-sync-check.sh').write_bytes((root / 'scripts/package-runtime-sync-check.sh').read_bytes())
+                summary = fixture / 'scripts/ci-m1-wasm-summary.sh'
+                summary.write_text('#!/bin/bash\nset -euo pipefail\nmodule=\nwhile (( $# )); do\n'
+                                   '  if [[ "$1" == --module-set ]]; then module="$2"; shift 2; else shift; fi\n'
+                                   'done\nname="sync-${module}-builtin-wasm-artifacts.sh"\necho "$name"\n'
+                                   '[[ "$name" != "$TEST_FAIL_SCRIPT" ]] || exit 23\n')
+                summary.chmod(0o755)
+                subprocess.run(['git', 'init', '-q', str(fixture)], check=True)
+                subprocess.run(['git', 'add', '.'], cwd=fixture, check=True)
+                subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid',
+                                '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture'], cwd=fixture, check=True)
+                fixture_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=fixture, text=True).strip()
             lanes = ("false", "true") if (
                 name == "release_gate_runtime_sync"
                 or name == "release_gate_runtime_core" and "USE_CORE_IMAGE:" in gate
             ) else ("false",)
+            if current_sync:
+                lanes = ('direct',)
             (fixture / "oasis7-runtime-core-image.sh").write_text(
                 'test "$1" = --core || exit 24\nexec ./scripts/ci-tests.sh full-core\n')
             launcher = fixture / "oasis7-runtime-sync-image.sh"
@@ -821,7 +840,7 @@ for workflow in (release, mainnet):
                         ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                         cwd=fixture, env=dict(os.environ, TEST_FAIL_SCRIPT=filename,
                                               USE_IMAGE=lane, USE_CORE_IMAGE=lane,
-                                              EXPECTED_SHA="0" * 40, RUNNER_TEMP=str(fixture)),
+                                              EXPECTED_SHA=fixture_sha, RUNNER_TEMP=str(fixture)),
                         capture_output=True, text=True)
                     assert result.returncode == 23, (name, lane, filename, result.stdout, result.stderr)
                     report = fixture / ".tmp/release_gate_runtime_sync/runtime-sync-checks.log"
@@ -919,7 +938,7 @@ def sync_container_contract(workflow):
     source = steps.index('          ref: ${{ needs.plan.outputs.checkoutSha }}\n')
     preflight = steps.index('      - name: Verify the planned runtime sync job container\n')
     cache = steps.index('      - uses: Swatinem/rust-cache@')
-    gate = steps.index('      - name: Run runtime sync release gate\n')
+    gate = steps.index('      - name: Run runtime sync current-source qualification\n')
     assert tools < source < preflight < cache < gate
     protected_tools = steps[tools:source]
     assert protected_tools.count('safe.directory') == 2
@@ -933,11 +952,19 @@ def sync_container_contract(workflow):
         assert '      - name: ' + title + '\n        if: ${{ !job.container.id }}\n' in steps
     assert steps.count('save-if: false') == steps.count('cache-on-failure: false') == 1
     gate_script = steps[gate:].split('        run: |\n', 1)[1].split('      - name:', 1)[0]
-    for module in (1, 4, 5):
-        command = f'./scripts/sync-m{module}-builtin-wasm-artifacts.sh --check'
-        assert gate_script.count(command) == 2  # Original command and echo.
-    assert gate_script.index('sync-m1-') < gate_script.index('sync-m4-') < gate_script.index('sync-m5-')
-    assert 'run_runtime_sync | tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log' in gate_script
+    assert 'bash "$RUNNER_TEMP/runtime-sync-tools/package-runtime-sync-check.sh" "$EXPECTED_SHA" |' in gate_script
+    assert 'tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log' in gate_script
+    wrapper = (root / 'scripts/package-runtime-sync-check.sh').read_text()
+    assert 'for group in m1 m4 m5; do' in wrapper
+    assert './scripts/ci-m1-wasm-summary.sh --baseline-kind candidate-build' in wrapper
+    assert 'package-release-runtime-sync-container.py" report "$source_sha"' in wrapper
+    collector = (root / 'scripts/ci-m1-wasm-summary.sh').read_text()
+    candidate = collector.split('  candidate-build)\n', 1)[1].split('    ;;', 1)[0]
+    assert '--candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"' in candidate
+    join = job_body(workflow, 'release_gate')
+    for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
+                       ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
+        assert f'test "$RUNTIME_SYNC_{key}" = {value}' in join
     return True
 
 for workflow in (release, mainnet):
@@ -949,7 +976,7 @@ for workflow in (release, mainnet):
         workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
         workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
         workflow.replace('          save-if: false', '          save-if: true'),
-        workflow.replace('sync-m5-builtin-wasm-artifacts.sh --check', 'sync-m5-builtin-wasm-artifacts.sh'),
+        workflow.replace('test "$RUNTIME_SYNC_MODULE_COUNT" = 37', 'test "$RUNTIME_SYNC_MODULE_COUNT" = 36'),
         workflow.replace('      volumes:\n', '      options: --privileged\n      volumes:\n'),
         workflow.replace('safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'),
     ):
@@ -1018,6 +1045,115 @@ if helper_path.exists():
             assert not helper.compatible('0' * 40) and not helper.compatible('--help')
         finally:
             os.chdir(old_cwd)
+
+# The join consumes typed current-source evidence, never release identity proof.
+for workflow in (release, mainnet):
+    if 'RUNTIME_SYNC_PURPOSE:' not in job_body(workflow, 'release_gate'):
+        continue
+    join = job_body(workflow, 'release_gate').split('        run: |\n', 1)[1]
+    script = textwrap.dedent(join)
+    values = {f'{name}_RESULT': 'success' for name in ('RUNTIME_CORE', 'RUNTIME_SUPPORT', 'RUNTIME_SYNC', 'WEB', 'SOAK')}
+    values.update(RUNTIME_SYNC_PURPOSE='current-source-freshness', RUNTIME_SYNC_MODULE_COUNT='37',
+                  RUNTIME_SYNC_LEGACY_INTEGRITY='true', RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED='false')
+    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=dict(os.environ, **values), capture_output=True)
+    assert result.returncode == 0, result.stderr
+    for key, value in (('RUNTIME_SYNC_PURPOSE', 'release-proof'), ('RUNTIME_SYNC_MODULE_COUNT', '36'),
+                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true')):
+        result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
+                                env=dict(os.environ, **(values | {key:value})), capture_output=True)
+        assert result.returncode != 0, (key, value)
+
+if helper_path.exists():
+    import json
+    from unittest.mock import patch
+    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    original_blob = helper.regular_blob
+    cached = {}
+    def blob(sha, path):
+        key = (sha, path)
+        if key not in cached:
+            cached[key] = original_blob(sha, path)
+        return cached[key]
+    with patch.object(helper, 'regular_blob', blob):
+        contract = helper.source_contract(source)
+        assert len(contract['approved']) == 37 and contract['storage_version'] == '0.2.0'
+        def altered(sha, path):
+            data = blob(sha, path)
+            if path == target:
+                return change(data)
+            return data
+        for target, change in (
+            ('crates/oasis7_wasm_store/src/lib.rs', lambda b:b.replace(b'M1_STORAGE_POWER_MODULE_VERSION: &str = "0.2.0"', b'M1_STORAGE_POWER_MODULE_VERSION: &str = "0.3.0"')),
+            ('crates/oasis7_builtin_wasm_modules/m1_power_storage/Cargo.toml', lambda b:b.replace(b'version = "0.2.0"', b'version = "0.1.0"')),
+            ('crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs', lambda b:b.replace(b'        M1_STORAGE_V2_HASH_MANIFEST', b'        M1_BUILTIN_HASH_MANIFEST')),
+            ('crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs', lambda b:b.replace(b'&& current_storage_hash', b'&& !current_storage_hash')),
+            ('scripts/ci-m1-wasm-summary.sh', lambda b:b.replace(b'--candidate-baseline-check', b'--unknown-check')),
+            (helper.ARTIFACTS + 'builtin_wasm_candidate_baseline.v1.json', lambda b:b.replace(b'"purpose": "candidate-build"', b'"purpose": "release-build"')),
+            (helper.ARTIFACTS + 'm1_builtin_modules.sha256', lambda b:re.sub(rb'(?<==)[0-9a-f]{64}', b'0' * 64, b, count=1)),
+        ):
+            with patch.object(helper, 'regular_blob', altered):
+                try:
+                    helper.source_contract(source)
+                except (ValueError, KeyError):
+                    pass
+                else:
+                    raise AssertionError('unsupported source contract accepted: ' + target)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'github-output'
+            with patch.object(helper, 'source_contract', side_effect=ValueError('unsupported historical source')), \
+                    patch.object(sys, 'argv', ['sync-tools', 'select', source]), \
+                    patch.dict(os.environ, {'GITHUB_OUTPUT':str(output)}):
+                try:
+                    helper.main()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('unsupported history silently selected a host fallback')
+            assert not output.exists()
+        summaries = {}
+        for group, ids in contract['members'].items():
+            entries = contract['entries']
+            summaries[group] = dict(purpose='candidate-build', baseline_sha256=contract['baseline_sha256'],
+                module_count=len(ids), canonical_platform='linux-x86_64',
+                identity_build_recipe=contract['build_recipe'],
+                module_hashes={module:contract['approved'][module] for module in ids},
+                identity_hashes={module:entries[module]['identity_hash'] for module in ids},
+                receipt_evidence={module:dict(wasm_hash=contract['approved'][module], purpose='candidate-build',
+                    build_manifest_schema_version=3, source_input_rule_version=2,
+                    builder_recipe=contract['build_recipe']['builder_recipe'],
+                    **{key:entries[module][key] for key in ('source_inputs','source_hash','build_manifest_hash')}) for module in ids})
+        # Component fixtures only: actual native execution remains the cloud acceptance.
+        for mutation in ('valid', 'release-purpose', 'missing-module', 'wrong-source', 'old-storage', 'recipe', 'boolean-count', 'symlink-summary', 'fifo-summary'):
+            with tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+                rows = json.loads(json.dumps(summaries))
+                first = rows['m1']
+                if mutation == 'release-purpose': first['purpose'] = 'release-build'
+                if mutation == 'missing-module': first['module_hashes'].pop('m1.power.storage')
+                if mutation == 'wrong-source': first['receipt_evidence']['m1.power.storage']['source_hash'] = '0' * 64
+                if mutation == 'old-storage': first['module_hashes']['m1.power.storage'] = '35ee85efeeb41317ff63432131a67541856e36f7d5845ce9237bc8c63497ef06'
+                if mutation == 'recipe': first['identity_build_recipe']['profile'] = 'debug'
+                if mutation == 'boolean-count': first['module_count'] = True
+                for group, row in rows.items():
+                    (out / (group + '-summary.json')).write_text(json.dumps(row))
+                if mutation in ('symlink-summary', 'fifo-summary'):
+                    victim = out / 'm1-summary.json'
+                    victim.unlink()
+                    if mutation == 'symlink-summary':
+                        victim.symlink_to(out / 'm4-summary.json')
+                    else:
+                        os.mkfifo(victim)
+                with patch.dict(os.environ, {'GITHUB_OUTPUT':str(out / 'outputs')}):
+                    try:
+                        helper.report(source, out, out / 'metadata')
+                    except (ValueError, OSError):
+                        assert mutation != 'valid', mutation
+                        assert not (out / 'outputs').exists()
+                    else:
+                        assert mutation == 'valid', mutation
+                        actual = json.loads((out / 'current-source-freshness.json').read_text())
+                        assert actual['release_identity_generated'] is False
+                        assert actual['historical_rebuild'] == 'not-run' and actual['module_count'] == 37
 
 print("ok: compatible cache readers share exclusive writers, old sources stay cold, and gate failures propagate")
 
