@@ -14,9 +14,11 @@ output=.tmp/release_gate_runtime_sync
 test ! -L "$output"
 mkdir -p "$output"
 for group in m1 m4 m5; do
-  test ! -e "$output/$group-summary.json" && test ! -L "$output/$group-summary.json"
+  test ! -e "$output/$group-summary.json"
+  test ! -L "$output/$group-summary.json"
 done
-test ! -e "$output/current-source-freshness.json" && test ! -L "$output/current-source-freshness.json"
+test ! -e "$output/current-source-freshness.json"
+test ! -L "$output/current-source-freshness.json"
 metadata=$(mktemp -d "$root/.tmp/runtime-sync-current.XXXXXX")
 # Keep partial real material on failure for the bounded runner's diagnostics.
 # The original entrypoint runs the native candidate-baseline checker after each
