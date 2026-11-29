@@ -184,7 +184,11 @@ impl Stored {
         if old.current_retention.is_some() && next.current_retention.is_none() {
             return Err(super::invalid("PG cannot downgrade current retention"));
         }
-        *self = Self::new(&self.namespace, next.current.current.signer.clone(), Some(next))?;
+        *self = Self::new(
+            &self.namespace,
+            next.current.current.signer.clone(),
+            Some(next),
+        )?;
         Ok(())
     }
     fn validate(&self) -> Result<(), BftSignerErrorV3> {

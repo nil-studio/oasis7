@@ -173,13 +173,19 @@ fn check_retention_fence(
         || expected.marker != next.marker
         || next.reserved_response_bytes <= expected.reserved_response_bytes
     {
-        return Err(invalid("PG retention fence, floor, marker or spend differs"));
+        return Err(invalid(
+            "PG retention fence, floor, marker or spend differs",
+        ));
     }
-    let head = after.state.private_retention.as_ref()
+    let head = after
+        .state
+        .private_retention
+        .as_ref()
         .ok_or_else(|| invalid("PG retention requires covered State"))?;
     head.validate_supported_head(&after.state.binding_digest)?;
     if head.source != next.marker.source
-        || head.retained_material_bytes
+        || head
+            .retained_material_bytes
             .and_then(|bytes| bytes.checked_add(next.reserved_response_bytes))
             .is_none_or(|total| total > BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1)
     {
@@ -196,7 +202,9 @@ fn check_receipt_transition(
     let state = if body.head.schema_version == 3 {
         before.state.with_first_ready_head(body.head.clone())?
     } else {
-        before.state.with_original_coverage_head(body.head.clone())?
+        before
+            .state
+            .with_original_coverage_head(body.head.clone())?
     };
     if state != after.state
         || body.before_revision != before.state.revision
@@ -215,7 +223,9 @@ fn check_fresh_transition(
     next: &BftFreshCoverageSnapshotV1,
 ) -> Result<(), BftSignerErrorV3> {
     check_retention_fence(expected, next)?;
-    let activation = next.original.as_ref()
+    let activation = next
+        .original
+        .as_ref()
         .ok_or_else(|| invalid("PG Fresh original receipt absent"))?;
     if let Some(original) = &expected.original {
         if activation != original || next.signer.state != expected.signer.state {
@@ -235,14 +245,21 @@ fn check_reserve_transition(
     next: &BftFirstReserveSnapshotV1,
 ) -> Result<(), BftSignerErrorV3> {
     check_retention_fence(&expected.current, &next.current)?;
-    let activation = expected.current.original.as_ref()
+    let activation = expected
+        .current
+        .original
+        .as_ref()
         .ok_or_else(|| invalid("PG Reserve requires original Fresh receipt"))?;
     if next.current.original != expected.current.original {
         return Err(invalid("PG Reserve changes original Fresh receipt"));
     }
     match (&expected.reservation, &next.reservation) {
-        (Some(original), Some(reservation)) if original == reservation
-            && expected.current.signer.state == next.current.signer.state => Ok(()),
+        (Some(original), Some(reservation))
+            if original == reservation
+                && expected.current.signer.state == next.current.signer.state =>
+        {
+            Ok(())
+        }
         (None, Some(reservation)) => {
             let reference = reservation.input.descriptor()?;
             let (ledger, state) = first_reservation::reserve_body(
@@ -265,7 +282,9 @@ fn check_reserve_transition(
             )
         }
         (None, None) if expected.current.signer.state == next.current.signer.state => Ok(()),
-        _ => Err(invalid("PG Reserve replaces original input, receipt or State")),
+        _ => Err(invalid(
+            "PG Reserve replaces original input, receipt or State",
+        )),
     }
 }
 
@@ -278,20 +297,28 @@ fn check_envelope_transition(
     if next == expected {
         return Ok(());
     }
-    if expected.original_operations.iter().any(|(id, original)| {
-        next.original_operations.get(id) != Some(original)
-    }) {
+    if expected
+        .original_operations
+        .iter()
+        .any(|(id, original)| next.original_operations.get(id) != Some(original))
+    {
         return Err(invalid("PG original operation history changed"));
     }
     if next.original_operations == expected.original_operations {
         if next.current_retention != expected.current_retention {
-            return Err(invalid("PG Ready requires the complete new original operation"));
+            return Err(invalid(
+                "PG Ready requires the complete new original operation",
+            ));
         }
         return check_reserve_transition(&expected.current, &next.current);
     }
-    let mut added = next.original_operations.iter()
+    let mut added = next
+        .original_operations
+        .iter()
         .filter(|(id, _)| !expected.original_operations.contains_key(*id));
-    let (_, operation) = added.next().ok_or_else(|| invalid("PG original operation missing"))?;
+    let (_, operation) = added
+        .next()
+        .ok_or_else(|| invalid("PG original operation missing"))?;
     if added.next().is_some() {
         return Err(invalid("PG requires exactly one new original operation"));
     }
@@ -301,7 +328,9 @@ fn check_envelope_transition(
             || next.current.reservation != expected.current.reservation
             || next.current.current.original != expected.current.current.original
         {
-            return Err(invalid("PG Ready replaces an original or current selection"));
+            return Err(invalid(
+                "PG Ready replaces an original or current selection",
+            ));
         }
         check_retention_fence(&expected.current.current, &next.current.current)?;
         let before = &expected.current.current.signer;
@@ -310,9 +339,12 @@ fn check_envelope_transition(
         check_receipt_transition(before, after, body)?;
         if operation.operation_id != format!("first-ready:{}", body.operation_digest)
             || operation.original_lease_token_digest != before.lease_token_digest
-            || operation.cumulative_reserved_response_bytes != next.current.current.reserved_response_bytes
+            || operation.cumulative_reserved_response_bytes
+                != next.current.current.reserved_response_bytes
         {
-            return Err(invalid("PG Ready original operation fence or spend differs"));
+            return Err(invalid(
+                "PG Ready original operation fence or spend differs",
+            ));
         }
         // validate() binds the exact Ready and Reserve record, reference and
         // selection to their original receipts and the full current State.
@@ -322,7 +354,9 @@ fn check_envelope_transition(
             return Err(invalid("PG cannot downgrade Ready"));
         }
         check_reserve_transition(&expected.current, &next.current)?;
-        if expected.prepare_single_atomic_operation(next.current.clone(), operation.clone())? != *next {
+        if expected.prepare_single_atomic_operation(next.current.clone(), operation.clone())?
+            != *next
+        {
             return Err(invalid("PG complete original operation differs"));
         }
         Ok(())
@@ -398,7 +432,11 @@ impl BftSignerBackendV3 for PostgresBftSignerBackendV3 {
         next: &BftFreshCoverageSnapshotV1,
     ) -> Result<(), BftSignerErrorV3> {
         self.run(|stored| {
-            check_lease(stored.signer(), expected.signer.lease_generation, &expected.signer.lease_token_digest)?;
+            check_lease(
+                stored.signer(),
+                expected.signer.lease_generation,
+                &expected.signer.lease_token_digest,
+            )?;
             let mut whole = stored.retention()?.clone();
             if whole.current.current != *expected {
                 return Err(invalid("PG Fresh expected tuple differs"));
@@ -424,7 +462,11 @@ impl BftSignerBackendV3 for PostgresBftSignerBackendV3 {
         next: &BftFirstReserveSnapshotV1,
     ) -> Result<(), BftSignerErrorV3> {
         self.run(|stored| {
-            check_lease(stored.signer(), expected.current.signer.lease_generation, &expected.current.signer.lease_token_digest)?;
+            check_lease(
+                stored.signer(),
+                expected.current.signer.lease_generation,
+                &expected.current.signer.lease_token_digest,
+            )?;
             let mut whole = stored.retention()?.clone();
             if whole.current != *expected || next.reservation.is_none() {
                 return Err(invalid("PG FirstReserve expected tuple differs"));
@@ -451,7 +493,11 @@ impl BftSignerBackendV3 for PostgresBftSignerBackendV3 {
     ) -> Result<(), BftSignerErrorV3> {
         self.run(|stored| {
             let signer = &expected.current.current.signer;
-            check_lease(stored.signer(), signer.lease_generation, &signer.lease_token_digest)?;
+            check_lease(
+                stored.signer(),
+                signer.lease_generation,
+                &signer.lease_token_digest,
+            )?;
             if stored.retention()? != expected {
                 return Err(invalid("PG whole retention expected envelope differs"));
             }
