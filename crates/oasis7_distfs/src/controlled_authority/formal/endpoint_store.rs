@@ -16,7 +16,7 @@ const HOT: &str = "formal-checkpoint-v1.cbor";
 const DOMAIN: &str = "oasis7.formal.endpoint_checkpoint.sign.v1";
 #[path = "endpoint_store_minimum_paid.rs"]
 mod minimum_paid;
-use minimum_paid::MinimumOps;
+use minimum_paid::{MinimumOps, RemoteMinimumOps};
 pub(super) type PaidMinimumWitness =
     oasis7_proto::memory_budget::ReservedValue<Vec<minimum_paid::PaidRaw>>;
 #[cfg(test)]
@@ -633,9 +633,10 @@ impl Store {
         let mut head = body.head.clone();
         let mut cursor = body.head_node.clone().or(body.imported_head_node.clone());
         let mut witness = Vec::new();
+        let mut visited = 0;
         while head.position > minimum.position {
             ops.charge(0)?;
-            if witness.len() >= 64 {
+            if visited >= 64 {
                 return Err(invalid("formal ancestry witness bound"));
             }
             let id = cursor.ok_or_else(|| invalid("formal minimum history unavailable"))?;
@@ -667,6 +668,7 @@ impl Store {
             head = link.head.clone();
             cursor = Some(link.node.clone());
             ops.push(&mut witness, raw)?;
+            visited += 1;
         }
         ops.charge(head.record_id.len())?;
         ops.charge(minimum.record_id.len())?;
@@ -699,14 +701,9 @@ impl Store {
         if body.version != 1 {
             return Err(invalid("formal RPC checkpoint version"));
         }
-        let mut nodes = witness.iter();
-        Self::walk_minimum(&body, minimum, &mut |_: &str| {
-            nodes
-                .next()
-                .cloned()
-                .ok_or_else(|| invalid("formal RPC missing ancestry bridge"))
-        })?;
-        if nodes.next().is_some() {
+        let mut ops = RemoteMinimumOps::new(witness);
+        Self::walk_minimum(&body, minimum, &mut ops)?;
+        if ops.has_remaining() {
             return Err(invalid("formal RPC extra ancestry nodes"));
         }
         Ok(body)
