@@ -408,6 +408,10 @@ class History:
 
 class Attempts(unittest.TestCase):
     def setUp(self):
+        # Keep the production 30-day query relative to the fixed history below.
+        clock = mock.patch.object(module, "datetime", wraps=datetime)
+        clock.start().now.return_value = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        self.addCleanup(clock.stop)
         self.receipt, self.green, self.gate = fixture()
         self.green.update(created_at="2026-10-30T10:00:00Z", run_started_at="2026-10-30T10:00:00Z",
                           updated_at="2026-10-30T10:30:00Z")

@@ -2881,7 +2881,8 @@
         "scripts/resolve-product-doc-ci-range.test.py",
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
-        "scripts/testing-manual-active-contract.test.sh"
+        "scripts/testing-manual-active-contract.test.sh",
+        "scripts/readme-link-check.sh"
       ],
       "groups": [
         "doc_checker_contracts"
@@ -3013,7 +3014,9 @@
     {
       "match": [
         "scripts/worktree-harness*",
-        "scripts/launcher-help*"
+        "scripts/launcher-help*",
+        "scripts/run-producer-playtest.sh",
+        "scripts/run-game-test-ab.sh"
       ],
       "groups": [
         "operational_contracts"
