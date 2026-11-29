@@ -29,7 +29,7 @@
 | 截图 | `output/playwright/playability/manual-20260310-round009/mlf007-baseline-3d-mid.png` / `output/playwright/playability/manual-20260310-round009/mlf007-selected-3d-mid.png` / `output/playwright/playability/manual-20260310-round009/mlf007-selected-3d-near.png` / `output/playwright/playability/manual-20260310-round009/mlf007-selected-2d-marker.png` | 覆盖 baseline、3D 中近景与 2D marker。 |
 | console / semantic 结果 | `output/playwright/playability/manual-20260310-round009/console.log` / `output/playwright/playability/manual-20260310-round009/console.errors.log` / `output/playwright/playability/manual-20260310-round009/state-selected-3d-mid.json` / `output/playwright/playability/manual-20260310-round009/state-selected-2d.json` | `console.errors.log` 为空；状态快照保持 connected。 |
 | 视频（如有） | `output/playwright/playability/manual-20260310-round009/mlf008-visual-check.webm` | 视角切换短录屏。 |
-| playability 卡片 / 评分 | `doc/playability_test_result/card_2026_03_10_23_27_43.md` | QA 评分与结论标签。 |
+| playability 卡片 / 评分 | [card_2026_03_10_23_27_43.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_10_23_27_43.md) | QA 评分与结论标签。 |
 
 ## 长跑 / 在线证据
 | 套件 | summary 路径 | failures / timeline 路径 | 结论 |
