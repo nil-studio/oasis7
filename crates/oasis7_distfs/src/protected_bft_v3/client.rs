@@ -849,8 +849,12 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             local_identity_digest: local_identity_digest.into(),
             local_identity_bytes,
         })?;
-        let BftSignerReplyKindV3::PrivateRetention { ledger, latest_seal: None, reserved_response_bytes } =
-            RemoteBftSignerProviderV3::checked_result(&reply)? else {
+        let BftSignerReplyKindV3::PrivateRetention {
+            ledger,
+            latest_seal: None,
+            reserved_response_bytes,
+        } = RemoteBftSignerProviderV3::checked_result(&reply)?
+        else {
             return Err(invalid("first Ready reply kind"));
         };
         let super::wire::BftRetentionReplyLedgerV1::Ready(ready) = ledger.as_ref() else {
@@ -862,22 +866,31 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             || choice.local_identity_digest != local_identity_digest
             || choice.local_identity_bytes != local_identity_bytes
         {
-            return Err(invalid("first Ready selection differs from original request"));
+            return Err(invalid(
+                "first Ready selection differs from original request",
+            ));
         }
-        ready.verify(&self.binding, attestor, &super::BftFirstReserveSnapshotV1 {
-            current: super::BftFreshCoverageSnapshotV1 {
-                signer: super::BftSignerBackendSnapshotV3 {
-                    state: checkpoint.state.clone(),
-                    lease_generation: checkpoint.lease_generation,
-                    lease_token_digest: super::crypto::digest_hex(super::wire::BFT_SIGNER_LEASE_DOMAIN_V3, &self.credential.token)?,
-                    protected_time_floor_ms: 0,
+        ready.verify(
+            &self.binding,
+            attestor,
+            &super::BftFirstReserveSnapshotV1 {
+                current: super::BftFreshCoverageSnapshotV1 {
+                    signer: super::BftSignerBackendSnapshotV3 {
+                        state: checkpoint.state.clone(),
+                        lease_generation: checkpoint.lease_generation,
+                        lease_token_digest: super::crypto::digest_hex(
+                            super::wire::BFT_SIGNER_LEASE_DOMAIN_V3,
+                            &self.credential.token,
+                        )?,
+                        protected_time_floor_ms: 0,
+                    },
+                    marker: marker.clone(),
+                    original: Some(activation.clone()),
+                    reserved_response_bytes: *reserved_response_bytes,
                 },
-                marker: marker.clone(),
-                original: Some(activation.clone()),
-                reserved_response_bytes: *reserved_response_bytes,
+                reservation: Some(original.clone()),
             },
-            reservation: Some(original.clone()),
-        })?;
+        )?;
         self.checkpoint = checkpoint;
         Ok(ready.clone())
     }

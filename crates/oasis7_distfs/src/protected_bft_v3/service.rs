@@ -95,10 +95,10 @@ pub(super) struct ReplyDataV3 {
     pub(super) state_digest: String,
 }
 
-#[path = "service/first_reservation.rs"]
-mod first_reservation;
 #[path = "service/first_ready.rs"]
 mod first_ready;
+#[path = "service/first_reservation.rs"]
+mod first_reservation;
 pub use first_ready::BftFirstReadyLocalVerifierV1;
 #[path = "service/fresh_coverage.rs"]
 mod fresh_coverage;
@@ -744,7 +744,11 @@ impl BftSignerServiceV3 {
         }
         match command {
             BftSignerCommandV3::ReadyOriginalLocal { .. } => self.ready_first_original(
-                runtime, snapshot, request, request_digest, original_request_bytes,
+                runtime,
+                snapshot,
+                request,
+                request_digest,
+                original_request_bytes,
             ),
             BftSignerCommandV3::ReservePrivateRetentionInput { .. } => self.reserve_first_original(
                 runtime,
