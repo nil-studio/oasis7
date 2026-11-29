@@ -38,6 +38,8 @@
 - 承接跨模块测试范围定义、证据归档与趋势基线建设。
 
 ## 热点子域导航
+
+- [可玩性测试与证据](playability/README.md)：反馈卡、唯一评分合同、真实玩家测试、专题卡组与发布证据。
 - `evidence/`：发布证据、趋势基线与审计留痕；当前已补 `evidence/README.md` 作为热点子域入口。
 - `ci/`：CI、wasm determinism、tiering 与 gate 保护。
 - `longrun/`：长稳、chaos、soak 与在线稳定性。

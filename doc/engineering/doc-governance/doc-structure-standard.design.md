@@ -164,7 +164,7 @@ Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748；承接[游戏设计领
 按实际改动和依赖关系选择重验范围，并说明保留旧结果的依据；批量、外部内容或生成配置变化须考虑关联产物。字段/规格通过不证明表达或体验有效，拟议检查器不算已执行证据，未检查项不能计入通过结论。具体自动化接线与测试升级沿原开发流程和[测试选择树](../../../testing-manual.md#testing-default-selection-tree)实施；本规范不改变当前文档 CI 选择器，不要求所有文档变更运行整库素材或游戏回归。
 
 ## 3. 一级模块组织规范
-每个实际一级目录提供真实 `README.md` 并由根导航到达。核心工程域（`core`、`engineering`、`game`、`headless-runtime`、`p2p`、`testing`、`world-runtime`、`world-simulator`）按职责沿用以下入口约定；可玩性专业入口在迁入 testing 前沿用原约定。`readme`、`scripts`、`site` 是轻量辅助目录，只要求真实 README 和根导航，按实际职责保留其他文件，不为凑文件名创建空文档：
+每个实际一级目录提供真实 `README.md` 并由根导航到达。核心工程域（`core`、`engineering`、`game`、`headless-runtime`、`p2p`、`testing`、`world-runtime`、`world-simulator`）按职责沿用以下入口约定。可玩性证据与真实试玩规范归属 testing 的专题目录。`readme`、`scripts`、`site` 是轻量辅助目录，只要求真实 README 和根导航，按实际职责保留其他文件，不为凑文件名创建空文档：
 
 ```text
 doc/<module>/

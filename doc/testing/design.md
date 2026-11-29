@@ -48,7 +48,7 @@
 ## 4. 集成点
 - `testing-manual.md`
 - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`
-- `doc/playability_test_result/prd.md`
+- `doc/testing/playability/playability-evidence.prd.md`
 - `doc/core/prd.md`
 - `doc/scripts/prd.md`
 - `scripts/prepare-playability-l4-review.sh`：在一个 worktree 固定 L4 packet、role/persona cards、L4B card、可选校准 notes、summary 与命令。
@@ -96,7 +96,7 @@ This matrix is per frozen object, not a whole-file rewrite list. It preserves th
 
 | Frozen object | QA receiver consumption | Retention, owner, and unresolved proof |
 | --- | --- | --- |
-| `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `V-INDUSTRIAL`; retain the onboarding steps and evidence questions as the gameplay sample input. | Preserve its date, candidate, and verdict; gameplay owns experience interpretation. A current same-candidate execution is still required for current claims. |
+| `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `V-INDUSTRIAL`; retain the onboarding steps and evidence questions as the gameplay sample input. | Preserve its date, candidate, and verdict; gameplay owns experience interpretation. A current same-candidate execution is still required for current claims. |
 | `doc/testing/benchmarks/mainstream-public-chain-testing-benchmark.design.md` | `V-FINALITY` and `V-RECOVERY`; use benchmark dimensions only to select topology/scale context. | Keep benchmark design as a reference, not a run result; Ops/P2P own actual environment and finality evidence. |
 | `doc/testing/benchmarks/mainstream-public-chain-testing-benchmark.prd.md` | `V-FINALITY`; use the benchmark acceptance context when a chain-scale claim is in scope. | Retain its distinct PRD obligations; QA still needs current candidate measurements and Ops provenance. |
 | `doc/testing/evidence/README.md` | Evidence index used to locate candidate-specific raw artifacts across the receiver scenes. | Preserve as navigation only; each artifact must independently satisfy identity, digest, window, and owner checks. |
@@ -269,10 +269,10 @@ Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1、O7-REQ-bacdddac-0615-4
 | 原消费者 | 接收并保留的事实 | 不可替代的判断 |
 | --- | --- | --- |
 | [L4 原结果](#l4-result-record)与[人工判断](#l4-judgment-boundary) | 当前 attempt、事实与原件、失败/停止、reviewed_attempt 和既有独立阻断 | ACK、环境推进、固定路线或自动分数不产生玩家杠杆/continue；未执行与失败分开，重跑不覆盖原评审 |
-| [评分证据](../playability_test_result/design.md#feedback-score-evidence-boundary)与[比较边界](../playability_test_result/design.md#feedback-score-comparison-boundary) | 当前尝试、来源分组、完整/缺失/排除卡、原值及逐卡阻断；比较继续按该设计的原比较条款 | 同组均值只描述该组，不能补缺卡、跨来源或抵消另一比较单位的阻断 |
+| [评分证据](playability/playability-evidence.design.md#feedback-score-evidence-boundary)与[比较边界](playability/playability-evidence.design.md#feedback-score-comparison-boundary) | 当前尝试、来源分组、完整/缺失/排除卡、原值及逐卡阻断；比较继续按该设计的原比较条款 | 同组均值只描述该组，不能补缺卡、跨来源或抵消另一比较单位的阻断 |
 | [总纲证据分层](../game/gameplay/gameplay-top-level-design.design.md#evidence-layer-boundary)与[比较单位](../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary) | 当前目标/入口/profile 的真实行动、原结果和后继选择；结构、live/provider、L4 和 L5 分别给依据 | 局部工业或成熟样本不代签全部受支持路径；原 gameplay/领域 owner 仍核实际因果和范围 |
 | [真人观察](manual/first-session-human-playtest.manual.md#human-study-assessment) | 实际人数/情境、独立或提示完成、原话、领域事实和未观察；候选变化保留复测关联 | 内部校准、外部真人、Agent 分开；被询问意愿、预约接续与自发返回不互换，小样本不推出留存 |
-| [L4 汇总](templates/playability-l4-summary-template.md#verdict-summary)与[发布材料](../playability_test_result/templates/playability-release-evidence-bundle-template.md#评分摘要) | 原 RunResult、已评来源与适用比较单位、独立 blocker、各层未证明项及当前 owner 判断 | 材料生成、分数或局部 pass 不自行提升公开阶段；发行/公开 claim 仍由原 authority 接收 |
+| [L4 汇总](templates/playability-l4-summary-template.md#verdict-summary)与[发布材料](playability/templates/playability-release-evidence-bundle-template.md#评分摘要) | 原 RunResult、已评来源与适用比较单位、独立 blocker、各层未证明项及当前 owner 判断 | 材料生成、分数或局部 pass 不自行提升公开阶段；发行/公开 claim 仍由原 authority 接收 |
 
 不属于同一比较单位的样本只作相邻观察；范围不明只支持原 watch，正在支持更强 claim 时保持 hold；已有独立 blocker 不被另一正向样本、未知总分或重跑消除。核对采用原产品要求及各消费者既有方法，不按文档文件数或只挑成功样本声明全量。某个声明内的必需路径/消费者尚无可核对记录时保留原 gap/owner/下一步；只完成该受测子范围，不删掉上位要求。
 

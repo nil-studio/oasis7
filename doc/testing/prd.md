@@ -185,7 +185,7 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 
 产品承接范围：[REQ-WR-PE-001](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) 的玩家可归因行动与下一选择、[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的证据层级不可代签，以及 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的同一比较单位。本条约束采样与评审如何保留这些边界，不负责实现玩法因果链，也不证明真实玩家愿意继续。
 
-runner 只自动填写实际动作、状态/进度变化、返回结果、时间与证据路径。时间推进、progress 增长、ACK 或 player 一致性不能直接生成 `agent_continue_observed`、玩家杠杆满分或 `world_activity_only=no`。继续结论和[玩家杠杆五分项](../playability_test_result/playability_test_card.md#30-玩家杠杆汇总)由 `producer_system_designer` / `qa_engineer` 逐项核对动作、可归因变化、结果解释、新决策与继续理由后填写；缺观察记未知，不能自动填 0 或 5。固定脚本路线保留实际 `execution_mode`，不能改名为自主规划证据。
+runner 只自动填写实际动作、状态/进度变化、返回结果、时间与证据路径。时间推进、progress 增长、ACK 或 player 一致性不能直接生成 `agent_continue_observed`、玩家杠杆满分或 `world_activity_only=no`。继续结论和[玩家杠杆五分项](playability/playability_test_card.md#30-玩家杠杆汇总)由 `producer_system_designer` / `qa_engineer` 逐项核对动作、可归因变化、结果解释、新决策与继续理由后填写；缺观察记未知，不能自动填 0 或 5。固定脚本路线保留实际 `execution_mode`，不能改名为自主规划证据。
 
 模板和旧 runner 导入的产物默认为 `unreviewed`；缺实际试玩证据时 L4B 保持 `missing`，证据不足时不推断“agent 不愿继续”。自动事实追加到本次 attempt，不自动覆盖已经评审的最终 verdict；复核须绑定当前候选和尝试，保留旧结论。对应验证：L4-C04。
 
@@ -194,7 +194,7 @@ runner 只自动填写实际动作、状态/进度变化、返回结果、时间
 
 产品承接范围：[REQ-ENTRY-MODE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) 的 primary mode 证据独立性，以及 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 中适用环境影响体验时的比较边界。本条只约束 L4 所选 Viewer canonical/compat 构建与入口；alias 不增加玩家模式，未覆盖 pure_api 的完整独立验收。具体 alias anchors、dist copy 和 test API 保留专业定义。
 
-[Viewer entry compatibility PRD](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md)、[配套 design](../world-simulator/viewer/viewer-web-entry-compatibility.design.md)、[game-test design](../playability_test_result/game-test.design.md)和[总手册](../../testing-manual.md#l4-toolchain-validation)必须使用同一构建/驱动边界。保留 canonical/compat alias 与原有 anchors；API 一致性仅适用于显式测试产物。浏览器 URL/session 取自本次 harness/producer 输出，不能用固定端口或另一会话替代。锁定 game-test 原文的适用范围由其配套 design 明确，不以旧 `test_api=1` 示例恢复 release 测试接口。对应验证：L4-C05。
+[Viewer entry compatibility PRD](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md)、[配套 design](../world-simulator/viewer/viewer-web-entry-compatibility.design.md)、[game-test design](playability/playability-evidence.design.md)和[总手册](../../testing-manual.md#l4-toolchain-validation)必须使用同一构建/驱动边界。保留 canonical/compat alias 与原有 anchors；API 一致性仅适用于显式测试产物。浏览器 URL/session 取自本次 harness/producer 输出，不能用固定端口或另一会话替代。锁定 game-test 原文的适用范围由其配套 design 明确，不以旧 `test_api=1` 示例恢复 release 测试接口。对应验证：L4-C05。
 
 <a id="l4-scaffold-output"></a>
 #### L4 scaffold 输出
@@ -331,7 +331,7 @@ Trace ID: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78
   - `doc/testing/templates/playability-l4-summary-template.md`
   - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`（当前跨 surface 性能覆盖、runtime/LLM observability 与 Viewer Web gate authority）
   - `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md`
-  - `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md`
+  - `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md`
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
   - `doc/testing/ci/ci-builtin-wasm-docker-canonical-gate.prd.md`
   - `scripts/check-windows-paths.sh`

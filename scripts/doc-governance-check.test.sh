@@ -585,4 +585,29 @@ if [[ "${OASIS7_DOC_GOVERNANCE_TEST_ENV_CHILD:-}" != 1 ]]; then
   grep -Fxq 'doc-governance-check.test: OK' "$TMPDIR/foreign-ci-range.out"
 fi
 
+
+# Exercise the actual scaffold consumer in a disposable Git repository without
+# starting any game process or using credentials. The copied card must be exact.
+(
+  unset OASIS7_HARNESS_TEST_ROOT
+  scaffold_root="$TMPDIR/playability-scaffold"
+  mkdir -p "$scaffold_root/scripts" "$scaffold_root/doc/testing/templates" \
+    "$scaffold_root/doc/testing/playability"
+  cp "$ROOT_DIR/scripts/prepare-playability-l4-review.sh" \
+    "$ROOT_DIR/scripts/worktree-harness-lib.sh" "$scaffold_root/scripts/"
+  cp "$ROOT_DIR"/doc/testing/templates/playability-l4-*-template.md \
+    "$scaffold_root/doc/testing/templates/"
+  cp "$ROOT_DIR/doc/testing/playability/playability_test_card.md" \
+    "$scaffold_root/doc/testing/playability/"
+  cd "$scaffold_root"
+  git init -q
+  git -c user.name=fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false commit --allow-empty -qm fixture
+  bash scripts/prepare-playability-l4-review.sh --output-dir "$scaffold_root/result" \
+    --run-id doc-migration --role qa_engineer --persona new_player_confused \
+    >"$TMPDIR/playability-scaffold.out"
+  cmp doc/testing/playability/playability_test_card.md result/l4b-agent-playtest-card.md
+  test -s result/manifest.json
+)
+
 echo "doc-governance-check.test: OK"
