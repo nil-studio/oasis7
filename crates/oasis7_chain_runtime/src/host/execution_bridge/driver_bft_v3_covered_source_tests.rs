@@ -710,7 +710,8 @@ fn activation_case(received: bool) {
         )
         .unwrap()
     };
-    assert!(verify_local(&recovered_ledger, identity, deadline).is_err());
+    let proof_deadline = || Instant::now() + Duration::from_secs(30);
+    assert!(verify_local(&recovered_ledger, identity, proof_deadline()).is_err());
     drop(recovered_ledger);
     let reserve_options = serde_json::json!({
         "schema_version":1, "creation_identity":creation, "attestor":attestor,
@@ -842,7 +843,7 @@ fn activation_case(received: bool) {
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
     {
         let ledger = reopen();
-        assert!(verify_local(&ledger, identity, deadline).is_err());
+        assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
     }
     *verified_reader.lock().unwrap() = None;
     session("--reserve-first-private-source-input", &mut node_value).unwrap();
@@ -851,32 +852,58 @@ fn activation_case(received: bool) {
     {
         let ledger = reopen();
         if received {
-            assert!(verify_local(&ledger, identity, deadline).is_err());
+            assert!(
+                verify_local(&ledger, identity, proof_deadline())
+                    .unwrap_err()
+                    .contains("requires schema9")
+            );
         } else {
             let expected = (identity_digest.clone(), identity.1);
-            assert_eq!(verify_local(&ledger, identity, deadline).unwrap(), expected);
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
+            let wrong_digest = "ff".repeat(32);
             assert!(
-                verify_local(&ledger, ("wrong", identity.1), deadline).is_err()
+                verify_local(&ledger, (wrong_digest.as_str(), identity.1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
             );
             assert!(
-                verify_local(&ledger, (identity.0, identity.1 + 1), deadline).is_err()
+                verify_local(&ledger, (identity.0, identity.1 + 1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
             );
-            assert!(verify_local(&ledger, identity, Instant::now()).is_err());
-            for object in original.objects.iter().filter(|object| {
-                object.kind == BftPrivateRetentionInputObjectKindV1::PublicationMetadata
-                    || object.kind == BftPrivateRetentionInputObjectKindV1::Dependency
-            }).take(2) {
-                let path = store.blobs_dir().join(format!("{}.blob", object.reference.digest));
+            assert!(
+                verify_local(&ledger, identity, Instant::now())
+                    .unwrap_err()
+                    .contains("deadline expired")
+            );
+            for kind in [
+                BftPrivateRetentionInputObjectKindV1::PublicationMetadata,
+                BftPrivateRetentionInputObjectKindV1::Dependency,
+            ] {
+                let object = original
+                    .objects
+                    .iter()
+                    .find(|object| object.kind == kind)
+                    .unwrap();
+                let path = store
+                    .blobs_dir()
+                    .join(format!("{}.blob", object.reference.digest));
                 let exact = fs::read(&path).unwrap();
                 let permissions = fs::metadata(&path).unwrap().permissions();
                 fs::remove_file(&path).unwrap();
-                assert!(verify_local(&ledger, identity, deadline).is_err());
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
                 fs::write(&path, b"corrupt local publication object").unwrap();
-                assert!(verify_local(&ledger, identity, deadline).is_err());
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
                 fs::write(&path, exact).unwrap();
                 fs::set_permissions(&path, permissions).unwrap();
             }
-            assert_eq!(verify_local(&ledger, identity, deadline).unwrap(), expected);
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
         }
     }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
