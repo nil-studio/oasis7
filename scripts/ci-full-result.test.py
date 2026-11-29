@@ -798,6 +798,10 @@ class InheritedAttempts(unittest.TestCase):
 class PeriodicAdmission(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        # Keep find_verified's real 30-day query relative to this fixed history.
+        clock = mock.patch.object(module, "datetime", wraps=datetime)
+        clock.start().now.return_value = self.now
+        self.addCleanup(clock.stop)
         receipt, run, _ = fixture()
         self.green = dict(run, id=40, run_attempt=1, created_at="2026-10-30T08:00:00Z",
                           run_started_at="2026-10-30T08:00:00Z", updated_at="2026-10-30T10:00:00Z")
