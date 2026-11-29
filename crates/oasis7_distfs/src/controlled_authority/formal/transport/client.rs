@@ -144,7 +144,10 @@ fn verify_provider_head(
         || (anchor.qualified
             && (anchor.position != head.position || {
                 if let Some(ctx) = paid {
-                    ctx.charge(1, anchor.decision_hash.len().max(head.record_id.len()) as u64)?;
+                    ctx.charge(
+                        1,
+                        anchor.decision_hash.len().max(head.record_id.len()) as u64,
+                    )?;
                 }
                 anchor.decision_hash != head.record_id
             }))
