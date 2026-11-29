@@ -50,6 +50,10 @@ FAMILIES = {
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
     'formal-debug': ('ci-formal-debug-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
     'formal-endpoint': ('ci-formal-endpoint-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
+    'formal-debug-image': ('ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42',
+                            '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
+    'formal-endpoint-image': ('ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42',
+                            '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
     'ecs': ('oasis7-ecs-native-linux-ecs-v2', '.github/workflows/ecs-packages.yml', 'native-trusted'),
     'ecs-image': ('oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42',
                   '.github/workflows/ecs-packages.yml', 'native-trusted'),
@@ -145,7 +149,8 @@ def trusted_writer(environment, api):
     namespace, workflow, job = FAMILIES[family]
     sha, event, run_id = (environment.get(name, '') for name in
                          ('GITHUB_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_RUN_ID'))
-    rust_full = family in ('shared-native', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
+    formal_image = family in ('formal-debug-image', 'formal-endpoint-image')
+    rust_full = formal_image or family in ('shared-native', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
     events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image else
@@ -194,11 +199,16 @@ def trusted_writer(environment, api):
         if (environment.get('RUST_ECS_NATIVE_IMAGE') != expected_image
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
             raise AdmissionError('ECS dependency upload requires its exact image and GitHub provider')
+    if formal_image:
+        expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
+        if (environment.get('RUST_FORMAL_BUILD_IMAGE') != expected_image
+                or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
+            raise AdmissionError('Formal dependency upload requires its exact image and GitHub provider')
     if family in ('release-linux-image', 'testnet-linux-image'):
         expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
         if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
             raise AdmissionError('native package dependency upload requires its exact image')
-    if component_image or ordinary_image or family in ('shared-native', 'rust-image-native', 'ecs-image') or package_source:
+    if component_image or ordinary_image or formal_image or family in ('shared-native', 'rust-image-native', 'ecs-image') or package_source:
         try:
             # The plan must still describe the actual checkout after the build.
             git_environment = {key: value for key, value in environment.items()
