@@ -2319,8 +2319,8 @@ jobs:
           save-if: >-
             ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&
             github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
-          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
+            github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
           cache-on-failure: false
       - *formal-debug-formal-debug-cache-identity
       - *formal-debug-formal-debug-workspace-cache
@@ -2651,8 +2651,8 @@ jobs:
           save-if: >-
             ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&
             github.job == 'formal-endpoint-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
-          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
+            github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
           cache-on-failure: false
       - *formal-endpoint-formal-endpoint-cache-identity
       - *formal-endpoint-formal-endpoint-workspace-cache
