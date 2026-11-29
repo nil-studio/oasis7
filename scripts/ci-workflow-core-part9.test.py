@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Self-contained core workflow candidate full, browser/codegen/security, bindgen cache, and auxiliary workflow contract tests (part 9)."""
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -233,6 +234,47 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertIn('path: target/full-provider-transport', producer)
         self.assertIn('name: full-regression-provider-${{ github.run_attempt }}', producer)
         self.assertIn('    cache-mode: none', producer)
+        if '    container:' in producer:
+            self.assertIn(f'ci-rust-full-regression@sha256:{pin}', producer)
+            self.assertIn('options: --user 0:0 --init', producer)
+            for forbidden in ('--privileged', '--group-add', 'docker.sock:', 'GHCR_TOKEN:', 'docker run'):
+                self.assertNotIn(forbidden, producer)
+            launcher = (ROOT / 'scripts/ci-full-provider-producer.sh').read_text()
+            self.assertIn('verify_provider_job "${1:?expected trusted source}"', launcher)
+            self.assertIn('env -i SOCKET_GID="$gid" PATH=', launcher)
+            self.assertIn('GIT_OPTIONAL_LOCKS=0', launcher)
+            self.assertIn('local provider_target="$provider_manifest_parent/target"', launcher)
+            self.assertIn('for entry in target .tmp "$provider_target"; do', launcher)
+            self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$provider_target"', launcher)
+            self.assertIn('test ! -w "$PWD"', launcher)
+            self.assertIn('test ! -w "$PWD/.git"', launcher)
+            self.assertIn('chown 0:0 "$root" "$root/.git"', launcher)
+            self.assertIn('git config --global --add safe.directory "$PWD"', launcher)
+            self.assertIn('status["NoNewPrivs"].strip()', launcher)
+            self.assertIn('setpriv --reuid 1001 --regid 1001 --groups "$gid"', launcher)
+            for capability in ('--inh-caps=-all', '--ambient-caps=-all', '--bounding-set=-all', '--no-new-privs'):
+                self.assertIn(capability, launcher)
+            for forbidden in ('chown -R', 'chmod 777', 'docker run'):
+                self.assertNotIn(forbidden, launcher)
+            source = 'a' * 40
+            authority = dict(os.environ, GITHUB_ACTIONS='true', GITHUB_REPOSITORY='nil-studio/oasis7',
+                             GITHUB_REF='refs/heads/main',
+                             GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main',
+                             GITHUB_JOB='full-regression-provider', GITHUB_SHA=source, GITHUB_WORKFLOW_SHA=source,
+                             GITHUB_EVENT_NAME='schedule', RUNNER_ENVIRONMENT='github-hosted',
+                             RUNNER_OS='Linux', RUNNER_ARCH='X64')
+            command = ['bash', '-c', 'source "$1"; verify_provider_job "$2"', 'provider-auth',
+                       str(ROOT / 'scripts/ci-full-provider-producer.sh')]
+            self.assertEqual(subprocess.run(command + [source], env=authority, check=False).returncode, 0)
+            for key, value in [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', 'refs/heads/other'),
+                               ('GITHUB_JOB', 'full-regression'), ('GITHUB_WORKFLOW_SHA', 'b' * 40)]:
+                with self.subTest(key=key):
+                    denied = subprocess.run(command + [source], env=authority | {key: value}, check=False)
+                    self.assertNotEqual(denied.returncode, 0)
+            self.assertNotEqual(subprocess.run(command + ['b' * 40], env=authority,
+                                               check=False).returncode, 0)
+        else:
+            self.assertIn('Pull the fixed image for the canonical Provider', producer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
         self.assertIn('shared-key: ci-shared-native-trusted-v4', candidate)
         for job in (writer, candidate):
