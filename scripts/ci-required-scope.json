@@ -2769,6 +2769,7 @@
         "scripts/game-world-state-sync*",
         "scripts/state-sync-closure*",
         "scripts/s10-*",
+        "scripts/release-gate.sh",
         "scripts/release-gate-*",
         "scripts/build-game-launcher-bundle*",
         "scripts/testnet-packages-linux*",
