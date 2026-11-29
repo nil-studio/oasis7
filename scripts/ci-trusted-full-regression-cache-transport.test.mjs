@@ -39,7 +39,7 @@ test('only the original trusted main full source is authorized', () => {
     ACTIONS_CACHE_SERVICE_V2: 'True',
     ACTIONS_CACHE_MODE: 'write',
   };
-  const identity = {head: sha, platform: 'linux', uid: 1001, gid: 1001};
+  const identity = {head: sha, selectedSource: sha, platform: 'linux', uid: 1001, gid: 1001};
   verifyFullCacheAuthority(env, identity, 'save');
   for (const [key, value] of [
     ['GITHUB_REF', 'refs/pull/1/merge'],
@@ -57,7 +57,12 @@ test('only the original trusted main full source is authorized', () => {
   assert.throws(() => verifyFullCacheAuthority(env, {...identity, uid:0}, 'save'));
   const dispatch = {...env, GITHUB_EVENT_NAME:'workflow_dispatch'};
   verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'full', source_ref:''});
-  assert.throws(() => verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'full', source_ref:sha}));
+  for (const source_ref of [sha, 'main']) {
+    verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'full', source_ref});
+    assert.throws(() => verifyFullCacheAuthority(
+      dispatch, {...identity, selectedSource:digest.slice(0, 40)}, 'save', {run_mode:'full', source_ref}));
+  }
+  assert.throws(() => verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'fast'}));
 });
 
 test('SDK restores only the exact validated role archive before reporting hit', async () => {

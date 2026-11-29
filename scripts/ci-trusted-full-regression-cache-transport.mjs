@@ -72,7 +72,7 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
       environment.GITHUB_REF !== mainRef ||
       environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust.yml@${mainRef}` ||
       environment.GITHUB_JOB !== 'full-regression' ||
-      !commit.test(sha) || sha !== environment.GITHUB_WORKFLOW_SHA || sha !== identity.head ||
+      !commit.test(sha) || sha !== environment.GITHUB_WORKFLOW_SHA || sha !== identity.head || sha !== identity.selectedSource ||
       !positiveId.test(environment.GITHUB_RUN_ID || '') ||
       !positiveId.test(environment.GITHUB_RUN_ATTEMPT || '') ||
       environment.RUNNER_ENVIRONMENT !== 'github-hosted' ||
@@ -85,8 +85,8 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
   }
   if (environment.GITHUB_EVENT_NAME !== 'schedule' &&
       !(environment.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
-        dispatchInputs?.run_mode === 'full' && [undefined, ''].includes(dispatchInputs.source_ref))) {
-    throw new Error('full cache transport requires the unpinned main full run');
+        dispatchInputs?.run_mode === 'full')) {
+    throw new Error('full cache transport requires the current main full run');
   }
 }
 

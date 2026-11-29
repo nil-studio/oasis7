@@ -76,7 +76,8 @@ async function main() {
     env:inspectorEnvironment, encoding:'utf8', timeout:10_000, maxBuffer:1024,
   }).trim();
   verifyFullCacheAuthority(environment, {
-    head:actual, platform:process.platform, uid:process.getuid(), gid:process.getgid(),
+    head:actual, selectedSource:core.getInput('source-sha', {required:true}),
+    platform:process.platform, uid:process.getuid(), gid:process.getgid(),
   }, operation, await dispatchInputs());
   await verifyFullCacheGeometry(environment, layout);
   const expectedAction = await lstat(`${workspace}/.github/actions/full-regression-cache/run.mjs`);

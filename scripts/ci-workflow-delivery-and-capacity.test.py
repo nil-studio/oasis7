@@ -332,6 +332,13 @@ class AptWorkflow(unittest.TestCase):
                     del expected['rust', name, 'Install native libraries']
                 packages = (ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()
                 self.assertLessEqual(set(self.NATIVE), set(packages))
+        for name in ('formal-debug-build-trusted', 'formal-endpoint-build-trusted'):
+            if 'RUST_FORMAL_BUILD_IMAGE:' in JOBS[name]:
+                self.assertIn('Verify the trusted Formal image and workspace', JOBS[name])
+                self.assertIn('pkg-config --modversion', JOBS[name])
+                self.assertLessEqual(set(self.NATIVE),
+                                     set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
+                del expected['rust', name, 'Install native libraries']
         ordinary = JOBS['oasis7-test-build-trusted']
         if '    container:' in ordinary:
             self.assertIn('name: Verify trusted ordinary image and source', ordinary)
@@ -351,7 +358,8 @@ class AptWorkflow(unittest.TestCase):
         if not rust_image_cache_namespace('net', JOBS['net']):
             expected['rust', 'net', 'Install WASM C compiler'] = ['clang', 'llvm']
         expected['rust', 'candidate-full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
-        if 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']:
+        if ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']
+                or 'full-regression-provider' in JOBS):
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
             self.assertIn('FROM rust-custody-wasm AS rust-full-regression\n', dockerfile)
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
