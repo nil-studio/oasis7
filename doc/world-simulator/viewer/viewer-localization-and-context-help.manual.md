@@ -25,7 +25,6 @@ paths = (
     'crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx',
     'crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx',
     'crates/oasis7_viewer/viewer.html',
-    'crates/oasis7_client_launcher/src/main.rs',
     'site/assets/app.js',
 )
 for value in paths:
@@ -82,7 +81,7 @@ npm --prefix crates/oasis7_viewer run test:ui -- \
 4. 在受控测试环境拒绝 localStorage 或 history 写入，核当前切换仍可使用；重新打开时只按实际可恢复值断言。不得在个人真实账号中清站点数据来制造样例。
 5. 切语言前后核当前目标、原操作、可安全保留草稿、权限与结果不改变；缺中文/英文时按 LH-FALLBACK 记缺陷，不删除该语言测试。
 
-Launcher 行为只在实际改动该入口时沿 [main_tests.rs](../../../crates/oasis7_client_launcher/src/main_tests.rs) 的 `parse_ui_language_supports_zh_and_en_aliases` 与 `ui_language_detect_from_values_prefers_current_launcher_value_and_falls_back_to_lang` 核语言别名和 env/LANG/default；其字体安装测试另核嵌入路径，不代签字形呈现。官网变化按 [site-discovery-check.py](../../../scripts/site-discovery-check.py) 和 [site-discovery-browser.test.cjs](../../../scripts/site-discovery-browser.test.cjs) 的配对页/浏览器语言场景；手册 `/doc/` 直接路径与无配对故事页不应被套入 Viewer 默认规则。没有改动或执行的相邻入口只记录源码边界，不声称回归通过。
+官网变化按 [site-discovery-check.py](../../../scripts/site-discovery-check.py) 和 [site-discovery-browser.test.cjs](../../../scripts/site-discovery-browser.test.cjs) 的配对页/浏览器语言场景；手册 `/doc/` 直接路径与无配对故事页不应被套入 Viewer 默认规则。没有改动或执行的相邻入口只记录源码边界，不声称回归通过。
 
 <a id="lh-parameters"></a>
 ## 4. LH-PARAMETERS：插槽、动态原文和格式
@@ -96,7 +95,7 @@ Launcher 行为只在实际改动该入口时沿 [main_tests.rs](../../../crates
 <a id="lh-candidate"></a>
 ## 5. LH-CANDIDATE：实际采用与运行准备
 
-只在相关内容已经采用、任务授权且环境具备时运行后续章节。沿 [S6 浏览器闭环手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md)选择已有 execution lane、就绪检查、采样和 cleanup；缺构建/WASM/metadata、身份、权限或启动条件时记录 blocker，不用另一 lane 冒充本次环境。LetAI 专属 hold 继续沿 [Viewer 手册](viewer-manual.manual.md#本地真实-llm-游戏测试)，本手册不恢复其排期。
+只在相关内容已经采用、任务授权且环境具备时运行后续章节。沿 [S6 浏览器闭环手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md)选择已有 execution lane、就绪检查、采样和 cleanup；缺构建/WASM/metadata、身份、权限或启动条件时记录 blocker，不用另一 lane 冒充本次环境。
 
 在原 PR/运行记录固定 source/tested tree、bundle、采用 H/G 修订、入口、world、主体、原请求可见范围、locale、viewport、文字缩放、输入方式、实际字体与 lane。沿 [S6 页面采样](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#3-打开页面并采样)记录操作前、动作、等待/故障、恢复与最终页面；`__AW_TEST__` 只读取诊断，正式操作从可见 UI 完成。只关闭本任务拥有的会话。
 

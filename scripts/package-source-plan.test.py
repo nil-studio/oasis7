@@ -3,6 +3,8 @@ import importlib.util
 import os
 from pathlib import Path
 import subprocess
+import json
+import sys
 import tempfile
 spec = importlib.util.spec_from_file_location("source_plan", Path(__file__).with_name("package-source-plan.py"))
 plan = importlib.util.module_from_spec(spec)
@@ -38,6 +40,20 @@ with tempfile.TemporaryDirectory() as temporary:
             try: plan.resolve(bad, True)
             except ValueError: pass
             else: raise AssertionError(bad)
+        # Image routing is separate from the immutable source/qualification plan.
+        cli_env = dict(os.environ, REQUESTED_REF="v1.2.3", GITHUB_SHA=sha,
+                       GITHUB_WORKFLOW_SHA=sha, GITHUB_REPOSITORY="nil-studio/oasis7")
+        outputs = []
+        for image_args in ([], ["--release-web-image-source", sha]):
+            output = root / ("image-output" if image_args else "legacy-output")
+            subprocess.run([sys.executable, plan.__file__, "--release", *image_args],
+                           env=cli_env | {"GITHUB_OUTPUT": str(output)}, check=True)
+            outputs.append(dict(line.split("=", 1) for line in output.read_text().splitlines()))
+        assert outputs[0]["sourcePlan"] == outputs[1]["sourcePlan"]
+        assert outputs[0]["checkoutSha"] == outputs[1]["checkoutSha"] == sha
+        assert "webImageCompatible" not in outputs[0]
+        assert outputs[1]["webImageCompatible"] == "false"  # Historic tree lacks the image tool inputs.
+        assert json.loads(outputs[1]["sourcePlan"])["resolvedRef"] == "refs/tags/v1.2.3"
         git("checkout", "-q", "--orphan", "outside-protected-history")
         git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "outside")
         git("tag", "v9.9.9")
@@ -107,10 +123,42 @@ for name in ("mainnet-packages", "testnet-packages", "release-packages"):
     if name != "release-packages":
         assert "cache-mode: read" in workflow
         for cache in re.findall(r"uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=      - |\Z)", workflow, re.S):
-            if name == "testnet-packages" and "shared-key: oasis7-package-native-" in cache:
+            image_cache = re.search(r"shared-key: oasis7-package-native-linux-x64-\$\{\{ inputs\.build_profile \}\}-image-([0-9a-f]{64})", cache)
+            if name == "testnet-packages" and image_cache:
+                image = "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:" + image_cache[1]
+                assert f"RUST_PACKAGE_NATIVE_IMAGE: {image}" in cache
+                assert "OASIS7_DEPENDENCY_CACHE_FAMILY: testnet-linux-image" in cache
+                assert "NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}" in cache
+                assert "save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}" in cache
+            elif name == "testnet-packages" and "shared-key: oasis7-package-native-" in cache:
                 assert "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}" in cache
             else:
                 assert "save-if: false" in cache
+for workflow in ("release", "testnet", "mainnet"):
+    native_yaml = (repo / ".github/workflows" / (workflow + "-packages.yml")).read_text()
+    native = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
+    image = re.search(r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})", native)
+    if image:
+        assert "image: ${{ matrix.os == 'ubuntu-24.04' && '" + image[0] + "' || '' }}" in native
+        assert native.count("options: --user 1001:1001 --init") == 1
+        assert "packages: read" in native and "timeout-minutes: 180" in native
+        assert "sudo apt-get " not in native and "        volumes:" not in native
+        assert "name: Install pinned Rust toolchain\n        if: runner.os != 'Linux'" in native
+        assert "RUST_PACKAGE_NATIVE_IMAGE: " + image[0] in native
+        assert "INPUT_SHARED-KEY" not in native
+        if workflow != "mainnet":
+            assert "steps.dependency-cache-tools.outputs.guard_ready" in native
+        if workflow == "release":
+            assert f"shared-key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native
+            assert "OASIS7_DEPENDENCY_CACHE_FAMILY: release-linux-image" in native
+            assert "dpkg-deb --version" in native
+        elif workflow == "testnet":
+            assert "container: &testnet-native-container" in native
+            trusted = re.search(r"(?ms)^  package-native-trusted:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
+            assert "container: *testnet-native-container" in trusted
+            assert "steps: *testnet-native-steps" in trusted
+            assert "cache-mode: write" in trusted and "timeout-minutes: 180" in trusted
+
 release = (repo / ".github/workflows/release-packages.yml").read_text()
 assert 'test "$object" = "$PLANNED_SHA"' in release
 assert "cache-mode: none" in release
@@ -227,3 +275,170 @@ for platform, asset in (("linux-x64", "oasis7-linux-x64.deb"),
             (checksum_root / sourceplan).write_text("tampered")
             assert subprocess.run(["shasum", "-a", "256", "-c", platform + "-SHA256SUMS"], cwd=checksum_root, capture_output=True).returncode != 0
 print("ok: Testnet SOURCEPLAN final upload selection, missing-file rejection and checksum integrity on all native platforms")
+
+# Exercise the exact checksum shell used by each migrated Linux package
+# consumer, and compare the manifest bytes with the legacy Perl verifier.
+mainnet = (repo / ".github/workflows/mainnet-packages.yml").read_text()
+installer = testnet.split("  package-installers:\n", 1)[1]
+fixed_installer = "name: Verify the Linux packaging runtime" in installer
+if fixed_installer:
+    image = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9"
+    assert "image: ${{ matrix.os == 'ubuntu-24.04' && '" + image + "' || '' }}" in installer
+    assert "options: --user 1001:1001 --init" in installer
+    assert "timeout-minutes: 90" in installer
+    assert "name: Install pinned Rust toolchain\n        if: runner.os != 'Linux'" in installer
+    assert "sudo apt-get" not in installer
+    assert "--native-binaries" in installer and "--web-dist" in installer
+    assert "volumes:" not in installer and "actions: write" not in installer
+
+for name, body, migrated in (
+    ("Mainnet", mainnet, "name: Verify the fixed Linux package toolchain" in mainnet),
+    ("Testnet", installer, fixed_installer),
+):
+    if not migrated:
+        continue
+    block = body.split("      - name: Write BUILDINFO\n", 1)[1].split("      - name:", 1)[0]
+    checksum_run = block.split('            cd "${bundle}"\n', 1)[1].rsplit("          fi", 1)[0]
+    with tempfile.TemporaryDirectory() as temporary:
+        bundle = Path(temporary)
+        (bundle / "bin").mkdir()
+        payloads = ("BUILDINFO", "bin/launcher with spaces", "bin/runtime")
+        for file in payloads:
+            (bundle / file).write_text(f"fixture for {file}\n")
+        expected = subprocess.check_output(["shasum", "-a", "256", *payloads], cwd=bundle)
+        subprocess.run([workflow_bash, "-e", "-o", "pipefail", "-c", checksum_run], cwd=bundle, check=True)
+        assert (bundle / "SHA256SUMS").read_bytes() == expected
+        subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=bundle, check=True,
+                       capture_output=True)
+        (bundle / "bin/runtime").write_text("tampered\n")
+        assert subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=bundle,
+                              capture_output=True).returncode != 0
+    print(f"ok: {name} Linux checksum shell preserves bytes and rejects tampered payload")
+
+
+soak_selector = repo / "scripts/package-release-soak-image.py"
+if soak_selector.is_file():
+    with tempfile.TemporaryDirectory() as directory:
+        checkout = Path(directory)
+        def soak_git(*args):
+            return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+        def commit_fixture():
+            soak_git("add", "rust-toolchain.toml", "scripts")
+            soak_git("-c", "user.name=Fixture", "-c", "user.email=test@example.test",
+                     "-c", "commit.gpgsign=false", "commit", "-qm", "source")
+            return soak_git("rev-parse", "HEAD")
+
+        soak_git("init", "-q")
+        (checkout / "scripts").mkdir()
+        toolchain = checkout / "rust-toolchain.toml"
+        toolchain.write_bytes((repo / toolchain.name).read_bytes())
+        for name in ("release-gate.sh", "p2p-longrun-soak.sh", "s10-five-node-game-soak.sh"):
+            path = checkout / "scripts" / name
+            path.write_text("#!/usr/bin/env bash\n")
+            path.chmod(0o755)
+        modern = commit_fixture()
+        toolchain.write_text(toolchain.read_text().replace("1.96.0", "1.92.0"))
+        historical = commit_fixture()
+        output = checkout / "github-output"
+        env = dict(os.environ, GITHUB_REPOSITORY="nil-studio/oasis7", GITHUB_JOB="plan",
+                   GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
+                   GITHUB_WORKFLOW_REF="nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main",
+                   GITHUB_SHA=historical, GITHUB_WORKFLOW_SHA=historical, GITHUB_OUTPUT=str(output))
+
+        def soak_result(source, expected, **overrides):
+            output.write_text("")
+            subprocess.run([sys.executable, str(soak_selector), source], cwd=checkout,
+                           env=env | overrides, check=True)
+            assert output.read_text() == f"compatible={expected}\n", (source, overrides)
+
+        soak_result(modern, "true")
+        soak_result(historical, "false")
+        soak_result(modern, "false", GITHUB_REF="refs/heads/codex/untrusted")
+        soak_result(modern, "false", GITHUB_REPOSITORY="fork/oasis7")
+        soak_result(modern, "false", GITHUB_WORKFLOW_SHA=modern)
+        soak_result("not-a-sha", "false")
+        ref = "refs/tags/v2.0.0"
+        tagged = dict(
+            GITHUB_REF=ref, GITHUB_EVENT_NAME="push", GITHUB_SHA=modern, GITHUB_WORKFLOW_SHA=modern,
+            GITHUB_WORKFLOW_REF=f"nil-studio/oasis7/.github/workflows/release-packages.yml@{ref}")
+        soak_result(modern, "true", **tagged)
+        soak_result(historical, "false", **tagged)
+        (checkout / "scripts/s10-five-node-game-soak.sh").chmod(0o644)
+        toolchain.write_bytes((repo / toolchain.name).read_bytes())
+        missing_executable = commit_fixture()
+        soak_result(missing_executable, "false")
+    print("ok: soak image selects the verified Git object and rejects unsafe or incompatible sources")
+
+# The publisher only consumes already-qualified assets. Its image must not
+# change source qualification or the final write action/asset selection.
+import re
+
+def validate_release_publisher(text):
+    job = text.split('  publish-release:\n', 1)[1]
+    header, steps = job.split('    steps:\n', 1)
+    assert 'needs: [plan, package-native]\n' in header
+    assert ("if: >-\n      always() && !cancelled() && needs.plan.result == 'success' &&\n"
+            "      needs.package-native.result == 'success'\n") in header
+    assert '    cache-mode: none\n' in header and '    timeout-minutes: 10\n' in header
+    assert '    runs-on: ubuntu-24.04\n' in header and '    env:' not in header
+    image = '    container:' in header
+    if image:
+        assert ('    permissions:\n      contents: write\n      packages: read\n') in header
+        assert header.split('    container:\n',1)[1] == (
+            '      image: ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:ba7c763f7b634b672c6dccef1384bce4daf7abd44a65d613696a748891e3c0ed\n'
+            '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n'
+            '      options: --user 1001:1001 --init\n'
+            '    defaults:\n      run:\n        shell: bash\n')
+        preflight, steps = steps.split('      - name: Download packaged assets\n',1)
+        assert preflight.startswith('      - name: Verify the preinstalled publisher tools\n')
+        for command in ('test "$(id -u):$(id -g)" = 1001:1001',
+                        'test "$(command -v gh)" = /usr/local/bin/gh',
+                        "gh --version | grep -E '^gh version 2[.]105[.]0( |$)'",
+                        '/usr/local/bin/node -e', 'jq -ne', "sha256sum --version | grep -F 'sha256sum (GNU coreutils)'"):
+            assert command in preflight
+        assert 'if:' not in preflight and 'continue-on-error:' not in preflight
+        steps = '      - name: Download packaged assets\n' + steps
+    else:
+        assert '    permissions:\n      contents: write\n' in header
+        assert '      packages:' not in header
+    assert 'id-token:' not in header and 'actions: write' not in header
+    assert re.findall(r'^      - name: (.+)$', steps, re.M) == [
+        'Download packaged assets', 'Download viewer web delivery', 'Generate checksums',
+        'Verify release tag still matches plan', 'Publish GitHub release']
+    assert 'uses: actions/checkout@' not in steps
+    assert re.findall(r'^        uses: (.+)$', steps, re.M) == [
+        'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+        'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+        'softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3']
+    assert 'pattern: release-asset-*\n          path: output/release/assets\n          merge-multiple: true' in steps
+    assert 'name: release-viewer-web-delivery\n          path: output/release/assets' in steps
+    assert 'test "$kind" = commit' in steps and 'test "$object" = "$PLANNED_SHA"' in steps
+    assert "'.checkoutSha == $sha'" in steps
+    assert 'grep -Fqx "commit=$PLANNED_SHA"' in steps
+    assert 'while [[ "$kind" == tag ]]; do' in steps
+    assert 'tag_name: ${{ steps.tag.outputs.value }}' in steps
+    assert 'generate_release_notes: true' in steps
+    assert 'continue-on-error:' not in steps
+    files = steps.split('          files: |\n',1)[1]
+    assert files.splitlines() == ['            output/release/assets/' + name for name in (
+        '*-SOURCEPLAN.json', '*-BUILDINFO', 'oasis7-linux-x64.deb', 'oasis7-macos-x64.dmg',
+        'oasis7-windows-x64.exe', 'oasis7-linux-x64-ops-tools.tar.gz', 'oasis7-macos-x64-ops-tools.tar.gz',
+        'oasis7-windows-x64-ops-tools.tar.gz', 'oasis7-viewer-web-delivery.tar.gz', 'oasis7-checksums.txt')]
+
+publisher_text = (Path(__file__).resolve().parent.parent / '.github/workflows/release-packages.yml').read_text()
+validate_release_publisher(publisher_text)
+if '    container:' in publisher_text.split('  publish-release:\n',1)[1]:
+    for broken in (
+            publisher_text.replace('ci-api-runtime@sha256:', 'ci-runtime@sha256:'),
+            publisher_text.replace('--user 1001:1001 --init', '--user 0:0 --privileged'),
+            publisher_text.replace('      packages: read', '      packages: write'),
+            publisher_text.replace('      contents: write', '      contents: read'),
+            publisher_text.replace('timeout-minutes: 10', 'timeout-minutes: 11'),
+            publisher_text.replace('test "$object" = "$PLANNED_SHA"', ':'),
+            publisher_text.replace('pattern: release-asset-*', 'pattern: *'),
+            publisher_text.replace('            output/release/assets/oasis7-checksums.txt\n', '')):
+        try: validate_release_publisher(broken)
+        except AssertionError: pass
+        else: raise AssertionError('publisher source/image/permission/asset drift accepted')
+print('ok: publisher fixed API tools preserve original source, checksum and final release boundary')

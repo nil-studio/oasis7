@@ -2,15 +2,20 @@
 //! Storage is not authority: the provider must verify the returned state from
 //! its admitted H and protected predecessor before adopting a checkpoint.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path};
 
-use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore, decode_local_blob_into};
+use oasis7_cas::{
+    BlobStore, HashAlgorithm, LocalCasStore, decode_local_blob_into, decode_local_blob_with,
+};
 
 use super::binding::{BftSignerErrorV3, invalid};
 use super::crypto::{BFT_SIGNER_MAX_FRAME_BYTES_V3, decode_bounded, encode_bounded};
 use super::state::BftSignerStateV3;
+
+const SUCCESSOR_ARCHIVE_PIN_SCOPE: &str = "successor-archive-v1";
 fn hash(value: &str) -> Result<(), BftSignerErrorV3> {
     if value.len() != 64
         || !value
@@ -142,34 +147,106 @@ impl LocalBftSuccessorArchiveStoreV1 {
             bytes: u64::try_from(bytes.len())
                 .map_err(|_| invalid("successor archive length overflow"))?,
         };
+        // One bounded CAS retention shard per immutable object. Do not read or
+        // rewrite global pins.json: it may have arbitrarily many historical pins.
+        let expected_pins = BTreeSet::from([reference.digest.clone()]);
+        let pin_path = self
+            .store
+            .pin_scope_shard_path(SUCCESSOR_ARCHIVE_PIN_SCOPE, &reference.digest)
+            .map_err(cas_error)?;
+        reject_link_components(&pin_path)?;
+        // Refuse a malformed, oversized, aliased, or unexpected existing pin
+        // carrier. Never overwrite it to make a damaged receipt appear valid.
+        match fs::symlink_metadata(&pin_path) {
+            Ok(_) => self
+                .store
+                .verify_pin_scope_shard(
+                    SUCCESSOR_ARCHIVE_PIN_SCOPE,
+                    &reference.digest,
+                    &expected_pins,
+                )
+                .map_err(cas_error)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(error)),
+        }
+        let pin_dir = pin_path
+            .parent()
+            .ok_or_else(|| invalid("successor archive pin directory"))?;
+        directories.push(pin_dir.to_path_buf());
+        directories.push(
+            pin_dir
+                .parent()
+                .ok_or_else(|| invalid("successor archive pin scope root"))?
+                .to_path_buf(),
+        );
         self.store
             .put(&reference.digest, bytes)
             .map_err(cas_error)?;
-        // Prune may win between these individually locked CAS operations.
-        // Pin checks existence under the retention lock, so this fails before
-        // returning a reference. Retrying the same bytes is idempotent.
-        self.store.pin(&reference.digest).map_err(cas_error)?;
+        // Prune may win between the CAS put and the separately retention-locked
+        // shard publication; the shard API rechecks existence under its lock.
+        reject_link_components(&pin_path)?;
+        self.store
+            .replace_pin_scope_shard(
+                SUCCESSOR_ARCHIVE_PIN_SCOPE,
+                &reference.digest,
+                &expected_pins,
+            )
+            .map_err(cas_error)?;
         sync_regular_file(
             &self
                 .store
                 .blobs_dir()
                 .join(format!("{}.blob", reference.digest)),
         )?;
-        sync_regular_file(self.store.pins_path())?;
+        sync_regular_file(&pin_path)?;
         for directory in directories {
             if !fs::symlink_metadata(&directory).map_err(io_error)?.is_dir() {
                 return Err(invalid("successor archive directory publication changed"));
             }
             sync_directory(&directory)?;
         }
+        self.store
+            .verify_pin_scope_shard(
+                SUCCESSOR_ARCHIVE_PIN_SCOPE,
+                &reference.digest,
+                &expected_pins,
+            )
+            .map_err(cas_error)?;
         // CAS put may encounter an existing object. It is not a successful
         // checkpoint preparation unless a fresh bounded reread is exact.
-        if self.load_object(&reference, maximum)? != bytes {
-            return Err(invalid(
-                "successor archive reread differs from original material",
-            ));
-        }
+        self.verify_object_bytes(&reference, bytes, maximum)?;
         Ok(reference)
+    }
+
+    fn verify_object_bytes(
+        &self,
+        reference: &BftSuccessorWindowArchiveRefV1,
+        original: &[u8],
+        maximum: usize,
+    ) -> Result<(), BftSignerErrorV3> {
+        let (file, size, encoded_limit) = self.open_object(reference, maximum)?;
+        if size != original.len() {
+            return Err(invalid("successor archive reread length mismatch"));
+        }
+        decode_local_blob_with(
+            HashAlgorithm::Blake3,
+            &reference.digest,
+            file.take(encoded_limit),
+            size,
+            Some(23),
+            |reader| {
+                let mut buffer = [0; 16 * 1024];
+                for chunk in original.chunks(buffer.len()) {
+                    reader.read_exact(&mut buffer[..chunk.len()])?;
+                    if &buffer[..chunk.len()] != chunk {
+                        return Err(std::io::Error::other("archive reread bytes changed"));
+                    }
+                }
+                Ok(())
+            },
+        )
+        .map_err(cas_error)?;
+        Ok(())
     }
 
     fn load_bytes(
@@ -186,6 +263,31 @@ impl LocalBftSuccessorArchiveStoreV1 {
         reference: &BftSuccessorWindowArchiveRefV1,
         maximum: usize,
     ) -> Result<Vec<u8>, BftSignerErrorV3> {
+        let (file, size, encoded_limit) = self.open_object(reference, maximum)?;
+        // Read a fresh descriptor, bypassing CAS's decoded range cache. A
+        // cached correct object cannot prove that today's disk publication
+        // will survive the checkpoint/minimum transaction or a cold reopen.
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| invalid("successor archive read allocation"))?;
+        decode_local_blob_into(
+            HashAlgorithm::Blake3,
+            &reference.digest,
+            file.take(encoded_limit),
+            &mut bytes,
+            size,
+        )
+        .map_err(cas_error)?;
+        reference.validate_bytes(&bytes)?;
+        Ok(bytes)
+    }
+
+    pub(super) fn open_object(
+        &self,
+        reference: &BftSuccessorWindowArchiveRefV1,
+        maximum: usize,
+    ) -> Result<(File, usize, u64), BftSignerErrorV3> {
         validate_object_limit(maximum)?;
         reference.validate()?;
         let size = usize::try_from(reference.bytes)
@@ -206,20 +308,7 @@ impl LocalBftSuccessorArchiveStoreV1 {
         if file.metadata().map_err(io_error)?.len() > encoded_limit {
             return Err(invalid("successor archive encoded length bound"));
         }
-        // Read a fresh descriptor, bypassing CAS's decoded range cache. A
-        // cached correct object cannot prove that today's disk publication
-        // will survive the checkpoint/minimum transaction or a cold reopen.
-        let mut bytes = Vec::new();
-        decode_local_blob_into(
-            HashAlgorithm::Blake3,
-            &reference.digest,
-            file.take(encoded_limit),
-            &mut bytes,
-            size,
-        )
-        .map_err(cas_error)?;
-        reference.validate_bytes(&bytes)?;
-        Ok(bytes)
+        Ok((file, size, encoded_limit))
     }
 }
 

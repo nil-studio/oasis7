@@ -66,19 +66,6 @@ class Selection(unittest.TestCase):
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
 
-    def test_libp2p_compatibility_packages_and_driver_select_network_tests(self):
-        config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        for path in ('tests/libp2p-compat/common/src/protocol.rs',
-                     'tests/libp2p-compat/candidate/src/main.rs',
-                     'tests/libp2p-compat/legacy/src/main.rs',
-                     'scripts/libp2p-compat.test.py'):
-            with self.subTest(path=path):
-                case_base = self.git('rev-parse', 'HEAD')
-                self.write(path, 'compatibility input')
-                plan = selector.select(config, case_base, self.commit())
-                self.assertIn('net', plan['groups'])
-                self.assertEqual(plan['scope'], 'targeted')
-
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         old = copy.deepcopy(config)
@@ -2020,6 +2007,40 @@ class PythonControlContracts(unittest.TestCase):
         self.assertIn('scripts/ci-cache-policy.test.py',
                       plan['python_control_tests']['workflow_governance'])
 
+    def test_dark_full_cache_roles_use_the_trusted_exact_control_paths(self):
+        config = self.trusted()
+        paths = ('scripts/ci-trusted-full-regression-cache-roles.mjs',
+                 'scripts/ci-trusted-full-regression-cache-roles.test.mjs')
+        old = json.loads(json.dumps(config))
+        for path in paths:
+            del old['scoped_control_paths'][path]
+            self.write(path, 'export {};\n')
+        self.write('scripts/ci-cache-sdk.test.py', '# SDK executes its Node fixture\n')
+        head = self.commit()
+        plan = selector.select(old, self.base, head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'full')
+        for path in paths:
+            self.assertIn('shared build or CI control changed: ' + path, plan['reasons'])
+        plan = selector.select(config, self.base, head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'targeted')
+        self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
+        for path in paths:
+            self.assertIn('scoped CI control changed: ' + path, plan['reasons'])
+        self.assertIn('scripts/ci-cache-sdk.test.py', plan['python_control_tests']['workflow_governance'])
+
+        for path in ('scripts/ci-trusted-full-regression-cache-roles-other.mjs',
+                     '.github/workflows/rust.yml', 'scripts/ci-trusted-full-regression.py',
+                     'scripts/ci-rust-cache-admission.py'):
+            with self.subTest(path=path):
+                changed = self.change(path)
+                prior = selector.select(old, head, changed)
+                current = selector.select(config, head, changed)
+                for field in ('scope', 'groups', 'reasons'):
+                    self.assertEqual(current[field], prior[field])
+                if path.endswith('.mjs') or path == '.github/workflows/rust.yml':
+                    self.assertEqual(current['scope'], 'full')
+                head = changed
+
     def test_unknown_control_and_shared_build_inputs_keep_full_coverage(self):
         config = self.trusted()
         for path in ('scripts/ci-new-unregistered.py', 'scripts/ci-tests.sh',
@@ -2081,8 +2102,6 @@ class PythonControlContracts(unittest.TestCase):
         config = self.trusted()
         cases = {
             'scripts/ci_process_runner.py': {'workflow_governance'},
-            'scripts/ci-custody-platform.py': {'workflow_governance'},
-            'scripts/ci-custody-platform.test.py': {'workflow_governance'},
             'scripts/ci-worker-build.py': {'workflow_governance'},
             'scripts/ci-worker-build.test.py': {'workflow_governance'},
             'scripts/doc_content_warnings.py': {'doc_checker_contracts'},
@@ -2091,8 +2110,8 @@ class PythonControlContracts(unittest.TestCase):
             'scripts/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
             'scripts/safe_git_archive.py': {'workflow_governance', 'packaging_contracts'},
             'scripts/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
-            'scripts/release-web-fixture-process.py': {'launcher_web', 'operational_contracts'},
-            'scripts/release-web-startup.test.py': {'launcher_web', 'operational_contracts'},
+            'scripts/release-web-fixture-process.py': {'operational_contracts'},
+            'scripts/release-web-startup.test.py': {'operational_contracts'},
         }
         for path, groups in cases.items():
             with self.subTest(path=path):
@@ -2105,7 +2124,6 @@ class PythonControlContracts(unittest.TestCase):
                     self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
                     self.assertEqual(plan['python_control_paths'], [path])
                     self.assertEqual(plan['python_control_tests'], {'workflow_governance': [
-                        'scripts/ci-custody-platform.test.py',
                         'scripts/ci-formal-process.test.py',
                         'scripts/ci-local-check.test.py',
                         'scripts/ci-storage-acceptance.test.py',

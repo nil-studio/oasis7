@@ -1,5 +1,6 @@
 use super::super::coordinator::FormalDurabilityEndpoint;
 use super::*;
+use oasis7_proto::memory_budget::MemoryReservation;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,6 +9,9 @@ mod attestation;
 #[path = "client_observation.rs"]
 mod observation;
 pub use observation::VerifiedEndpointObservationV1;
+#[path = "client_paid_query.rs"]
+mod paid_query;
+pub use paid_query::PaidRemoteFormalQueryV1;
 #[path = "client_native.rs"]
 mod native;
 #[path = "client_native_context.rs"]
@@ -15,6 +19,35 @@ mod native_context;
 #[path = "client_native_history.rs"]
 mod native_history;
 pub(crate) use native_context::VerifiedNativeRpcContextV1;
+// The digest is already the canonical 64-byte hex value produced by the
+// shared paid encoder. Admit the bounded domain preimage and original
+// Ed25519 hex/key/signature workspace while that digest is still retained.
+fn verify_paid_response_signature(
+    digest: &str,
+    signature: &str,
+    key: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(), FormalError> {
+    ctx.consume_steps(1)?;
+    let _phase = ctx
+        .memory()
+        .reserve(
+            4096 + 96
+                + 2 * std::mem::size_of::<Vec<u8>>()
+                + std::mem::size_of::<ed25519_dalek::VerifyingKey>()
+                + std::mem::size_of::<ed25519_dalek::Signature>(),
+            MemoryClass::Ordinary,
+        )
+        .map_err(|_| invalid("formal RPC response signature admission"))?;
+    verify_with_preimage(
+        signature,
+        key,
+        || bytes(RESPONSE_DOMAIN, &digest),
+        |n| ctx.charge(1, n as u64),
+    )?;
+    ctx.consume_steps(1)
+}
+
 pub struct RemoteFormalEndpoint {
     address: SocketAddr,
     timeout: Duration,
@@ -25,6 +58,9 @@ pub struct RemoteFormalEndpoint {
     minimum: FormalHeadRefV1,
     last_checkpoint: Option<fencing::EndpointCheckpointBindingV1>,
     last_native_context: Option<VerifiedNativeRpcContextV1>,
+    // Only the original caller-paid Query path retains an authenticated
+    // minimum across calls. This fee follows the minimum for its lifetime.
+    _paid_minimum_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
     archive_read_grant: Option<SignedArchiveReadGrantV1>,
     #[cfg(test)]
     last_native_restore_source_reads: usize,
@@ -94,6 +130,7 @@ impl RemoteFormalEndpoint {
             minimum,
             last_checkpoint: None,
             last_native_context: None,
+            _paid_minimum_fee: None,
             archive_read_grant,
             #[cfg(test)]
             last_native_restore_source_reads: 0,
@@ -123,7 +160,8 @@ impl RemoteFormalEndpoint {
         Ok((body.result?, body.head))
     }
 
-    fn call_verified(&mut self, command: Command) -> Result<(ResponseBody, bool), FormalError> {
+    // The paid and legacy RPC callers sign the exact same request identity.
+    fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
         let body = RequestBody {
             schema_version: 1,
             world: self.authority.definition().world.clone(),
@@ -142,23 +180,66 @@ impl RemoteFormalEndpoint {
             signature: hex::encode(self.key.sign(&bytes(REQUEST_DOMAIN, &body)?).to_bytes()),
             body,
         };
+        Ok((request, digest))
+    }
+
+    fn call_verified(&mut self, command: Command) -> Result<(ResponseBody, bool), FormalError> {
+        let (request, digest) = self.signed_request(command)?;
         let deadline = self
             .operation_deadline
             .unwrap_or_else(|| Instant::now() + self.timeout);
         let mut stream =
             wire::connect_and_write_before_deadline(&self.address, &request, deadline)?;
         let response: Response = wire::read_before_deadline(&mut stream, deadline)?;
-        verify(
-            RESPONSE_DOMAIN,
-            &hash(
-                "oasis7.formal.endpoint.rpc.response_body.v1",
-                &response.body,
-            )?,
-            &response.signature,
-            &self.instance().endpoint_public_key,
+        let pending =
+            self.verify_authenticated_response(&response, &request, &digest, deadline, None)?;
+        Ok((response.body, pending))
+    }
+
+    // Shared real signature, protected attestation, checkpoint and minimum
+    // verification for ordinary calls and caller-paid Query data.
+    fn verify_authenticated_response(
+        &mut self,
+        response: &Response,
+        request: &Request,
+        digest: &str,
+        deadline: Instant,
+        paid: Option<(MemoryReservation, &mut FormalBoundedContextV1<'_>)>,
+    ) -> Result<bool, FormalError> {
+        let paid_digest;
+        let legacy_digest;
+        let (paid_minimum_fee, response_digest, mut paid_context) = match paid {
+            Some((fee, ctx)) => {
+                paid_digest = paid_response_digest(&response.body, ctx)?;
+                verify_paid_response_signature(
+                    paid_digest.as_str(),
+                    &response.signature,
+                    &self.instance().endpoint_public_key,
+                    ctx,
+                )?;
+                (Some(fee), paid_digest.as_str(), Some(ctx))
+            }
+            None => {
+                legacy_digest = hash(RESPONSE_DIGEST_DOMAIN, &response.body)?;
+                verify(
+                    RESPONSE_DOMAIN,
+                    &legacy_digest,
+                    &response.signature,
+                    &self.instance().endpoint_public_key,
+                )?;
+                (None, legacy_digest.as_str(), None)
+            }
+        };
+        // Custody must verify precisely the same immutable response preimage.
+        // The caller-paid digest owner remains live across both checks.
+        attestation::verify_response_custody(
+            response,
+            &self.authority,
+            self.role,
+            response_digest,
+            paid_context.as_deref_mut(),
         )?;
-        attestation::verify_response_custody(&response, &self.authority, self.role)?;
-        let body = response.body;
+        let body = &response.body;
         if body.schema_version != 1
             || body.request_digest != digest
             || body.challenge != request.body.challenge
@@ -175,25 +256,14 @@ impl RemoteFormalEndpoint {
             ));
         }
         hash_hex(&body.head.record_id)?;
-        let pending = super::super::endpoint::verify_formal_rpc_checkpoint(
-            &body,
+        let pending =
+            super::super::endpoint::verify_formal_rpc_checkpoint(body, &self.authority, self.role)?;
+        attestation::verify_response_checkpoint(
+            body,
             &self.authority,
-            self.role,
-        )?;
-        fencing::verify_monotonic_checkpoint_evidence(
-            &body.provider,
             self.instance(),
-            &body.checkpoint,
-            &fencing::TrustedFencingPolicyV1 {
-                provider_public_key: self.authority.policy().fencing_provider_public_key.clone(),
-                authorized_resource_bindings: self
-                    .authority
-                    .policy()
-                    .authorized_fencing_resource_bindings
-                    .clone(),
-            },
-        )
-        .map_err(super::super::endpoint::fencing_error)?;
+            paid_context,
+        )?;
         if body.checkpoint.head.position < body.head.position
             || body.checkpoint.head.position > body.head.position.saturating_add(1)
             || (!body.checkpoint.head.qualified
@@ -204,13 +274,32 @@ impl RemoteFormalEndpoint {
         {
             return Err(invalid("formal RPC provider/head checkpoint mismatch"));
         }
-        let native_context =
-            native_context::context_after_authenticated_call(&body, &self.authority, self.role)?;
+        // The old RPC legitimately caches a native restore promotion context.
+        // A paid Query is data-only: caching these full response-derived copies
+        // would leave uncharged heap after its original paid owner is dropped.
+        // It must not create or retain such a privileged native context.
+        let native_context = if paid_minimum_fee.is_none() {
+            Some(native_context::context_after_authenticated_call(
+                body,
+                &self.authority,
+                self.role,
+            )?)
+        } else {
+            None
+        };
         self.remaining_timeout(deadline)?;
-        self.last_native_context = Some(native_context);
-        self.last_checkpoint = Some(body.checkpoint.clone());
+        self.last_native_context = native_context;
+        self.last_checkpoint = if paid_minimum_fee.is_none() {
+            Some(body.checkpoint.clone())
+        } else {
+            None
+        };
+        // A paid Query still advances its anti-rollback minimum. Its caller
+        // reserved the real String clone before verification; retain that fee
+        // in the endpoint until the next authenticated call or endpoint drop.
         self.minimum = body.head.clone();
-        Ok((body, pending))
+        self._paid_minimum_fee = paid_minimum_fee;
+        Ok(pending)
     }
     fn complete(&mut self, command: Command) -> Result<(), FormalError> {
         match self.call(command)?.0 {
@@ -501,3 +590,66 @@ impl FormalDurabilityEndpoint for RemoteFormalEndpoint {
 
 #[path = "client_committed_history.rs"]
 mod committed_history;
+
+#[cfg(test)]
+mod response_signature_tests {
+    use super::*;
+    use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedWorkV1;
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn paid_response_signature_preserves_original_verdict_and_budget() {
+        let digest = "ab".repeat(32);
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let public = hex::encode(key.verifying_key().to_bytes());
+        let signature = hex::encode(
+            key.sign(&bytes(RESPONSE_DOMAIN, &digest).unwrap())
+                .to_bytes(),
+        );
+        let wrong = hex::encode(key.sign(b"not the response preimage").to_bytes());
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let empty = MemoryBudget::new(0, 0).unwrap();
+        let work = FormalBoundedWorkV1::new(1000, 1 << 20).unwrap();
+        let mut stop = || false;
+        let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
+        let before = (work.remaining_steps(), work.remaining_read_bytes());
+        verify_paid_response_signature(&digest, &signature, &public, &mut ctx).unwrap();
+        assert_eq!(memory.used(), 0);
+        assert!(work.remaining_steps() < before.0);
+        assert!(work.remaining_read_bytes() < before.1);
+        let before = (work.remaining_steps(), work.remaining_read_bytes());
+        assert!(matches!(
+            verify_paid_response_signature(&digest, &wrong, &public, &mut ctx),
+            Err(FormalError::Invalid(reason)) if reason == "formal signature verification"
+        ));
+        assert_eq!(memory.used(), 0);
+        assert!(work.remaining_steps() < before.0);
+        assert!(work.remaining_read_bytes() < before.1);
+        assert!(matches!(
+            verify_paid_response_signature(
+                &digest,
+                &signature,
+                &public,
+                &mut FormalBoundedContextV1::new(&empty, &work, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal RPC response signature admission"
+        ));
+        assert_eq!(empty.used(), 0);
+        assert!(matches!(
+            verify_paid_response_signature(
+                &digest,
+                &signature,
+                &public,
+                &mut FormalBoundedContextV1::new(&memory, &work, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+        ctx.consume_steps(work.remaining_steps()).unwrap();
+        assert!(matches!(
+            verify_paid_response_signature(&digest, &signature, &public, &mut ctx),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read steps"
+        ));
+        assert_eq!(memory.used(), 0);
+    }
+}

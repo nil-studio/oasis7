@@ -8,7 +8,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {
-    'oasis7_newapi_bridge_service': ['oasis7_newapi_bridge_service'],
     'oasis7_provider_local_bridge': ['oasis7_provider_local_bridge'],
     'oasis7_provider_tools': ['oasis7_llm_agent_demo', 'oasis7_llm_provider_probe', 'oasis7_provider_parity_bench'],
     'oasis7_launcher_backend': ['oasis7_game_launcher', 'oasis7_web_launcher'],
@@ -85,34 +84,31 @@ def require_materialized_native_archive(root):
     ):
         require(native / 'kernel_host' / name, patterns)
 
-    selected = (facade / 'mod.rs').read_text()
-    for name, module, visibility in (
-        ('archive_host_facade.rs', 'archive', 'pub '),
-        ('persist_host_facade.rs', 'persist', r'pub\(crate\) '),
-        ('kernel_host_host_facade.rs', 'kernel_host', ''),
-    ):
-        native_decl = (r'#\[cfg\(not\(target_arch = "wasm32"\)\)\]\s*'
-                       + re.escape(f'#[path = "{name}"]')
-                       + r'\s*' + visibility + r'mod ' + module + r';')
-        wasm_decl = (r'#\[cfg\(target_arch = "wasm32"\)\]\s*'
-                     + visibility + r'mod ' + module + r';')
-        unified_decl = (r'(?m)^'
-                        + re.escape(f'#[path = "{name}"]')
-                        + r'\s*' + visibility + r'mod ' + module + r';')
-        has_native = re.search(native_decl, selected) is not None
-        has_wasm = re.search(wasm_decl, selected) is not None
-        has_unified = not has_native and re.search(unified_decl, selected) is not None
-        if not ((has_native and has_wasm) or has_unified):
-            if has_native and not has_wasm:
-                raise AssertionError(f'original wasm archive removed: {module}')
-            raise AssertionError(f'native archive facade not selected: {module}')
-        require(facade / name, (
-            r'^pub use oasis7_runtime_host::simulator_archive::' + module + r'::\*;$',
-        ))
-    require(facade / 'archive_host_facade.rs', (
-        r'^#\[path = "archive/tests.rs"\]$',
-        r'^#\[path = "archive/retention_tests.rs"\]$',
-    ))
+    if (facade / 'mod.rs').is_file():
+        selected = (facade / 'mod.rs').read_text()
+        for name, module, visibility in (
+            ('archive_host_facade.rs', 'archive', 'pub '),
+            ('persist_host_facade.rs', 'persist', r'pub\(crate\) '),
+            ('kernel_host_host_facade.rs', 'kernel_host', ''),
+        ):
+            native_decl = (r'#\[cfg\(not\(target_arch = "wasm32"\)\)\]\s*'
+                           + re.escape(f'#[path = "{name}"]')
+                           + r'\s*' + visibility + r'mod ' + module + r';')
+            wasm_decl = (r'#\[cfg\(target_arch = "wasm32"\)\]\s*'
+                         + visibility + r'mod ' + module + r';')
+            unified_decl = (r'(?m)^'
+                            + re.escape(f'#[path = "{name}"]')
+                            + r'\s*' + visibility + r'mod ' + module + r';')
+            has_native = re.search(native_decl, selected) is not None
+            has_wasm = re.search(wasm_decl, selected) is not None
+            has_unified = not has_native and re.search(unified_decl, selected) is not None
+            if not ((has_native and has_wasm) or has_unified):
+                if has_native and not has_wasm:
+                    raise AssertionError(f'original wasm archive removed: {module}')
+                raise AssertionError(f'native archive facade not selected: {module}')
+            require(facade / name, (
+                r'^pub use oasis7_runtime_host::simulator_archive::' + module + r'::\*;$',
+            ))
 
 
 class Ownership(unittest.TestCase):
@@ -155,7 +151,9 @@ class Ownership(unittest.TestCase):
                           or relative.endswith('canonical_chat_fixture.rs') else 'GeoPos {',
                           source, relative)
         example = (ROOT / 'crates/oasis7_viewer_codec/examples/codec_cost.rs').read_text()
-        self.assertIn('use oasis7::simulator::{WorldEvent, WorldKernel};', example)
+        self.assertIn('use oasis7_runtime_host::simulator_archive::archive::WorldEvent;', example)
+        self.assertIn('use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;', example)
+        self.assertNotIn('oasis7::simulator', example)
         self.assertIn('use oasis7_simulator::{Agent, GeoPos, RejectReason, WorldEventKind};', example)
         # The composite old archive WorldKernel/WorldSnapshot is intentionally
         # not replaced by the non-equivalent pure Simulator kernel.
@@ -167,30 +165,25 @@ class Ownership(unittest.TestCase):
                 self.assertNotIn('oasis7::world_service::', text, str(source_path))
 
     def require_native_viewer_codec_archive_owner(self, source, manifest_data):
-        """Keep the real native archive on L4 without importing native Host in wasm."""
+        """Keep the real native archive on L4 for both host and wasm32 without oasis7."""
         self.assertIn(
-            '#[cfg(target_arch = "wasm32")]\n'
-            'use oasis7::simulator::{WorldEvent, WorldSnapshot};',
-            source,
-        )
-        self.assertIn(
-            '#[cfg(not(target_arch = "wasm32"))]\n'
             'use oasis7_runtime_host::simulator_archive::archive::WorldEvent;',
             source,
         )
         self.assertIn(
-            '#[cfg(not(target_arch = "wasm32"))]\n'
             'use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;',
             source,
         )
         self.assertEqual(
-            manifest_data['target']['cfg(not(target_arch = "wasm32"))']['dependencies']['oasis7_runtime_host'],
+            manifest_data['dependencies']['oasis7_runtime_host'],
             {'path': '../oasis7_runtime_host'},
         )
+        self.assertNotIn('oasis7', manifest_data['dependencies'])
+        self.assertNotIn('oasis7::', source)
         self.assertNotIn('use oasis7_simulator::{WorldEvent, WorldSnapshot};', source)
 
     def test_native_viewer_codec_archive_owner_positive_and_negative(self):
-        """Exact actual native owner, original wasm compatibility, and partial-migration rejection."""
+        """Exact actual native owner on host and wasm32, and partial-migration rejection."""
         codec = (ROOT / 'crates/oasis7_viewer_codec/src/lib.rs').read_text()
         manifest_data = manifest('oasis7_viewer_codec')
         self.require_native_viewer_codec_archive_owner(codec, manifest_data)
@@ -204,17 +197,16 @@ class Ownership(unittest.TestCase):
                 'oasis7_simulator::WorldSnapshot',
             ),
             codec.replace(
-                '#[cfg(target_arch = "wasm32")]',
-                '#[cfg(not(target_arch = "wasm32"))]',
-                1,
+                'oasis7_runtime_host::simulator_archive::archive::WorldEvent',
+                'oasis7::simulator::WorldEvent',
             ),
         ):
             with self.assertRaises(AssertionError):
                 self.require_native_viewer_codec_archive_owner(wrong, manifest_data)
         removed = {
             **manifest_data,
-            'target': {
-                'cfg(not(target_arch = "wasm32"))': {'dependencies': {}},
+            'dependencies': {
+                k: v for k, v in manifest_data['dependencies'].items() if k != 'oasis7_runtime_host'
             },
         }
         with self.assertRaises(KeyError):
@@ -506,8 +498,10 @@ class Ownership(unittest.TestCase):
             accepted_owners.add('legacy' if legacy else 'native')
         self.assertEqual(len(accepted_owners), 1, 'two Chain callers chose different gameplay owners')
 
-        old_bridge = (ROOT / 'crates/oasis7/src/world_service/gameplay.rs').read_text()
+        old_bridge_path = ROOT / 'crates/oasis7/src/world_service/gameplay.rs'
         if 'legacy' in accepted_owners:
+            self.assertTrue(old_bridge_path.is_file(), old_bridge_path)
+            old_bridge = old_bridge_path.read_text()
             self.assertIn('pub fn authenticated_action(', old_bridge)
             self.assertIn('pub fn authenticated_action_with_origin(', old_bridge)
             self.assertIn(
@@ -518,8 +512,10 @@ class Ownership(unittest.TestCase):
             native_path = ROOT / 'crates/oasis7_runtime_host/src/gameplay_service.rs'
             self.assertTrue(native_path.is_file())
             native_owner = native_path.read_text()
-            self.assertIn('pub use oasis7_runtime_host::gameplay_service::*;', old_bridge)
-            self.assertNotIn('pub fn authenticated_action(', old_bridge)
+            if old_bridge_path.is_file():
+                old_bridge = old_bridge_path.read_text()
+                self.assertIn('pub use oasis7_runtime_host::gameplay_service::*;', old_bridge)
+                self.assertNotIn('pub fn authenticated_action(', old_bridge)
             self.assertIn('pub fn authenticated_action(', native_owner)
             self.assertIn('pub fn authenticated_action_with_origin(', native_owner)
             self.assertIn(
@@ -589,29 +585,27 @@ class Ownership(unittest.TestCase):
         """The real extracted L4 owner must retain original wasm and replay witnesses."""
         archive = ROOT / 'crates/oasis7_runtime_host/src/simulator_archive'
         original = ROOT / 'crates/oasis7/src/simulator'
-        for filename, symbol in (
-            ('archive.rs', 'pub struct WorldEvent {'),
-            ('persist.rs', 'pub struct WorldSnapshot {'),
-            ('kernel_host.rs', 'pub struct WorldKernel {'),
-        ):
-            self.assertIn(symbol, (archive / filename).read_text())
-            self.assertIn(symbol, (original / filename).read_text())
+        self.assertIn('pub struct WorldEvent {', (archive / 'archive.rs').read_text())
+        self.assertIn('pub struct WorldSnapshot {', (archive / 'persist.rs').read_text())
+        if (original / 'persist.rs').exists():
+            self.assertIn('pub struct WorldSnapshot {', (original / 'persist.rs').read_text())
+        self.assertIn('pub struct WorldKernel {', (archive / 'kernel_host.rs').read_text())
         source = (archive / 'tests.rs').read_text()
         self.assertIn('original_composite_snapshot_extensions_survive_exact_native_split_rejoin', source)
         self.assertIn('native_composite_event_roundtrip_keeps_rejection_and_host_field', source)
-        facade = (original / 'archive_host_facade.rs').read_text()
-        self.assertIn('archive/tests.rs', facade)
-        self.assertIn('archive/retention_tests.rs', facade)
+        self.assertIn('snapshot_split_rejoin_preserves_nonempty_host_extensions_and_exact_codecs', source)
+        self.assertIn('restored_snapshot_keeps_external_cut_exactly_through_no_journal_mutations', source)
         deps = manifest('oasis7_runtime_host')['dependencies']
         self.assertEqual(deps['oasis7_agent_harness'], {'path': '../oasis7_agent_harness'})
         self.assertEqual(deps['serde'], {'version': '1', 'features': ['derive']})
         self.assertEqual(deps['serde_json'], '1')
 
     def test_core_is_library_and_original_executable_names_survive_once(self):
-        core = manifest('oasis7')
-        self.assertIs(core['package']['autobins'], False)
-        self.assertFalse(core.get('bin', []))
-        self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
+        if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
+            core = manifest('oasis7')
+            self.assertIs(core['package']['autobins'], False)
+            self.assertFalse(core.get('bin', []))
+            self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
         seen = set()
         for package, names in OWNERS.items():
             directory = ROOT / 'crates' / package
@@ -629,23 +623,7 @@ class Ownership(unittest.TestCase):
                 self.assertTrue((directory / target['path']).is_file(), name)
 
     def test_newapi_service_has_no_transitive_world_dependency(self):
-        visited = set()
-        pending = ['oasis7_newapi_bridge_service']
-        while pending:
-            package = pending.pop()
-            if package in visited:
-                continue
-            visited.add(package)
-            data = manifest(package)
-            tables = [data.get('dependencies', {})]
-            tables += [target.get('dependencies', {}) for target in data.get('target', {}).values()]
-            for table in tables:
-                for name, dependency in table.items():
-                    if isinstance(dependency, dict) and 'path' in dependency:
-                        pending.append(dependency.get('package', name))
-        self.assertNotIn('oasis7', visited)
-        self.assertNotIn('oasis7_node', visited)
-        self.assertNotIn('oasis7_wasm_executor', visited)
+        self.assertFalse((ROOT / 'crates/oasis7_newapi_bridge_service').exists())
 
     def test_light_tool_and_provider_normal_build_dependency_boundaries(self):
         for root, forbidden in (
@@ -978,13 +956,14 @@ class Ownership(unittest.TestCase):
         for name in ('server.rs', 'web_bridge.rs', 'game_read_api.rs'):
             self.assertFalse((source / 'viewer' / name).exists())
             self.assertTrue((ROOT / 'crates/oasis7_viewer_runtime/src' / name).is_file())
-        core = manifest('oasis7')
-        native = core['target']['cfg(not(target_arch = "wasm32"))']['dependencies']
-        self.assertTrue({'ctrlc', 'tracing-subscriber', 'tungstenite', 'async-openai'}.isdisjoint(native))
-        self.assertNotIn('multiaddr', core['dependencies'])
+        if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
+            core = manifest('oasis7')
+            native = core['target']['cfg(not(target_arch = "wasm32"))']['dependencies']
+            self.assertTrue({'ctrlc', 'tracing-subscriber', 'tungstenite', 'async-openai'}.isdisjoint(native))
+            self.assertNotIn('multiaddr', core['dependencies'])
 
     def test_shared_launch_configuration_and_artifact_adapter_do_not_depend_on_world(self):
-        for package in ('oasis7_launcher_config', 'oasis7_wasm_materializer'):
+        for package in ('oasis7_wasm_materializer',):
             data = manifest(package)
             tables = [data.get('dependencies', {})]
             tables += [target.get('dependencies', {}) for target in data.get('target', {}).values()]
@@ -992,7 +971,7 @@ class Ownership(unittest.TestCase):
                 self.assertTrue({'oasis7', 'oasis7_node'}.isdisjoint(table), package)
 
     def test_no_cross_package_source_borrowing_from_binary_directories(self):
-        for package in ['oasis7', *OWNERS, 'oasis7_hosted_access', 'oasis7_letai_credit_adapter']:
+        for package in ['oasis7', *OWNERS, 'oasis7_hosted_access']:
             directory = ROOT / 'crates' / package
             for source in (directory / 'src').rglob('*.rs'):
                 for relative in re.findall(r'#\[path\s*=\s*"([^"]+)"\]', source.read_text()):

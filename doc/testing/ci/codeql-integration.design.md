@@ -319,20 +319,6 @@ GitHub 原生 `queue: max` 支持同一 concurrency group 保留多个待执行�
 
 轻型语言默认档为 20 分钟，扩展档和 Rust PR 场景保持 45 分钟。Rust default 的默认分支维护任务为 90 分钟，使用现有 runner、自动线程/内存选择和完整默认查询集。分析前以同一次 GitHub 响应的 Date 与实际 job started_at 计算已用时间，扣除请求耗时和时间精度余量；分析分配为 min(75, floor((剩余秒数−600)/60)) 分钟，不足一分钟即失败。预留 600 秒用于 SARIF 上传、关联记录和 artifact；准备耗时计入总截止，失败与取消保留原状态。这些是资源预算，不是完成承诺。
 
-### 6.6 CFG 关系规模定向诊断
-
-Rust 求值日志的闭包行数不能直接代表独占耗时、实际物理存储或最终消费者结果。需要定位巨大 CFG 关系的来源时，使用单独默认关闭的手动诊断入口；冻结业务源码与官方 bundle，沿用真实 Cargo target、features、vendor 和 native 前置，不运行官方安全查询集或公共数据流验收，不上传 SARIF 或数据库。
-
-整个诊断 job 最多 45 分钟，含准备、完整提取、定向查询、解码、图分析和证据上传。所有子进程受固定截止和独立进程组清理约束；artifact 总上限 256 MiB，输出不完整、截断、未知身份或超时均保持诊断不完整，不补造阴性或根因。共享扫描槽位和权限边界保持。
-
-测量应针对实际 `intraSplitsSucc` 和 `startsSplits` 输入，而非用最终 CFG 或源码行数代替。允许在 runner 私有 pack 副本中仅暴露这些原有定义，补丁须校验固定原始 SHA、只改变可见性/诊断出口，并核对官方原件和业务源码不变。先按 scope 聚合，保留无法归属及跨 scope 情况；再对有限 top scope 导出受 cap 限制的端点，记录实际覆盖范围。不能把未选 scope、缺失端点或超大分量当作零贡献。图分量和可达对数量是规模证据，不自动证明 evaluator row-count 口径、CPU 瓶颈或等价优化成立；新提取与旧运行分别标识，Rust HOLD 和原性能目标不因诊断完成解除。
-
-官方默认工作负载的耗时归因使用 `codeql-rust-cfg-diagnostic.yml` 的默认关闭 `profile=true` 分支。固定 e205 业务输入和官方2.27.3 bundle，复用隔离、完整默认suite清单及生产自动资源；actual job55分钟，提取前冻结至多40分钟共享提取/查询截止且不晚于job截止前600秒，实际起点、端点及分配秒数先保存。Action实际config-queries与完整默认清单逐项核对后才执行；关闭tuple-counting是测量设置，不算性能收益，不追加公共见证、decode或上传。
-
-查询证据写入门184MiB，结束先冻结不可覆盖的profile-query-terminal及原始profile哈希；后续身份、资源、锁观测及核心terminal必须在复制数据库日志前持久化。日志复制仍无条件有界尝试，失败不删除已保存的核心证据。完成核心capture后，独立生成官方 `--format=predicates --minify-output` 的有界字段投影，不保存重复的RA和appearsAs大字段；旧模型诊断消费者不变。摘要增量上限8MiB，写入门不超过248MiB、终态总cap256MiB不变，命令至多20秒、阶段30秒且截止不晚于job截止前300秒；空间/时间不足零spawn，已有摘要不覆盖。仅清洁成功/清洁timeout且核心证据通过可运行摘要；unsafe或核心不完整拒绝。摘要PARTIAL/NOT_RUN独立于主查询，不覆盖原始失败或profile；完整查询、完整profile及投影摘要均成功才算本诊断完整，仍不代生产容量或Rust完整验收。证据cap不限制数据库/BQRS写入。
-
-摘要字段投影只消费官方predicates摘要，不直接把原始事件当稳定摘要：每条记录至多32MiB、总输入256MiB、物理记录十万条，按 `codeql_summary_schema_2_27_3.json` 冻结的19种已观测字段/类型/策略签名识别记录；这只是旧partial输入的适配白名单，不是永久官方schema。识别raHash、predicateName、position、completion标记及两类计时；先识别唯一版本头；官方无timing字段的cache元记录单独计数而不按零耗时排名，所有可比较记录仍要求完整计时字段；仅允许同一raHash及同名predicate的一条SENTINEL_EMPTY元记录与一条IN_LAYER计时记录，并分别计数、不重复归因；拒绝同类重复、名称冲突、未知缺字段和截断，保留-1标记计数而不当零或据此推断是否完成。literal `millis` 与非负 `predicateIterationMillis` subtotal 分成两份排名各至多50条，绝不混排或相加；首次写stdout前核最终JSON编码（含转义）至多1MiB，不跨记录加总、不把共享alias重复归因、不称独占CPU。父执行器管理投影worker和官方CLI整个进程组，命令仍20秒且总产物增量8MiB（含receipt预留），语法/容量/时间失败均保留PARTIAL。旧text/dedup候选已在唯一离线测试中因RA逐条输出触cap淘汰，失败证据保留。
-
 ## 7. 查询、提取、缓存与扫描覆盖
 
 本节正文（含 §7.1–§7.2 Rust/WASM 提取、诊断、缓存与扫描覆盖）已按 #6507 拆分至同目录分册 [`codeql-rust-extraction-and-coverage.md`](codeql-rust-extraction-and-coverage.md)，不改变既有需求映射、安全约束与验证边界。
@@ -425,10 +411,6 @@ GitHub 原生结果检查、告警状态和配置覆盖提示另行读取；job 
 
 建议完整 main 覆盖 24 小时内有成功记录；超期标记不健康而不是继续显示旧绿灯。权限不足或 API 不可用标成 unknown，不认定没有告警。
 
-Rust default 的平台补采入口为 `codeql-platform-observation.yml`，只接受本仓 `main` 的手动 dispatch，输入已完成生产 run、最新 attempt 和完整 source SHA；ref/category 固定为 `refs/heads/main` / `oasis7/rust-repo/default`。从 dispatch 的可信 main SHA checkout，复用现有 upload association reader 验证 job/check/provider、官方 SARIF ID、artifact digest 与唯一 analysis；不得按同 SHA、时间或上传步骤成功推断平台接收。入口只有 contents/actions/checks/security-events read 权限，不执行提取、查询、上传 SARIF 或设置变更。
-
-补采 API 共用 240 秒绝对预算，job 上限 7 分钟。精确 analysis 查询保持最多 10 页；findings 先读取 main 全仓 CodeQL open alerts，再按目标 SHA/ref/category 筛选，使用独立的最多 100 页预算，每页 100 条，收据记录该上限。读取遇到短页才算结束；100 个满页仍属不完整，丢弃部分 findings 并保留 unknown，不以 analysis 的结果数推算告警总量或提前终止。身份、API 或总预算失败同样保留 unknown，并尽可能上传失败报告。报告保留 analysis 的错误、警告、结果数与读取到的 open findings；alerts 的 most_recent_instance 仅表示当前观察，不能冒充本次扫描新发现，也不能证明完整历史或零告警。关联成功只补足 CQ-R05 的平台观察，不代签 manifest/宏/target 覆盖或持续启用验收。
-
 ## 10. 执行安全与供应链
 
 使用 ephemeral GitHub-hosted Ubuntu runner；不访问用户本机、链网、云账户或发布 environment。默认 `permissions: contents: read`；仅扫描上传相关 job 授予 `security-events: write`，必要时给予只读 Actions/PR 权限。`plan` 不给写权限。
@@ -459,9 +441,9 @@ build.rs/宏可能执行不可信代码，最小权限仍不等于无风险。�
 | --- | --- | --- | --- | --- | --- |
 | [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R01](codeql-integration.design.md#cq-r01) | 全面接入四语言 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T02..06、T15/T37 与 `codeql-workflow.test.py` 的 first_introduction/default-extended 配置用例核对四语言选择和查询类别。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T16/17：四语言 default/extended 实际提取、执行、上传、控制样本及 coverage diagnostics 分别验真 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不证明所有缺陷均可检出；本次不证明扫描已运行 |
 | [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R02](codeql-integration.design.md#cq-r02) | 不拖慢普通开发主链 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T01、`codeql-workflow.test.py` 的 permissions_pins_and_no_business_chain 检查无关文档零重型计划与不引入业务构建。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）核对 §16 结构指标、required DAG/实际消费者及可比较运行耗时；静态测试不能证明 CI 延迟或 advisory 分类已有效 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不保证共享 hosted runner 绝无排队影响；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R03](codeql-integration.design.md#cq-r03) | package 影响与分析上下文完整 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 和 `codeql-acceptance.test.py` 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不证明不受支持 nightly 路径；本次不证明扫描已运行 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R03](codeql-integration.design.md#cq-r03) | package 影响与分析上下文完整 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不证明不受支持 nightly 路径；本次不证明扫描已运行 |
 | [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R04](codeql-integration.design.md#cq-r04) | 并行而不抢占无限资源 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py` 的 shared_queue_empty_guard_and_cancel、baseline_maintenance_extended_single_slot 只核对配置合同。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T18..21：同PR新head取消、跨PR不互取消、pending保留、1/2槽位真实峰值及容量/取消状态，缺运行保留未验证 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不保证 GitHub 提供跨 workflow 优先级；本次不证明扫描已运行 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R05](codeql-integration.design.md#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源](../../../scripts/security/codeql-health.test.py)；离线：`scripts/security/codeql-health.test.py` 的 execution/upload/findings、旧analysis/新attempt、错误/分页预算用例，加 `codeql-upload-association.test.py` 的官方关联、错attempt/provider/digest/重复artifact负例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 观察态不等于安全合入担保；本次不证明扫描已运行 |
+| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R05](codeql-integration.design.md#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py`、`codeql-rust-production.test.py` 与 `codeql-plan.test.py` 的失败可见性与门禁约束用例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 观察态不等于安全合入担保；本次不证明扫描已运行 |
 | [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R09](codeql-integration.design.md#cq-r09) | 能运营、排障、回退 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T15/T37、`codeql-workflow.test.py` 的 disabled_modes_and_lifecycle/illegal_configuration_fails 与 health错误用例。按Hosted 验收与回退（`codeql-operations.md#hosted-验收与回退`）在明确授权后验证设置读回、baseline/observe/off实际计划、已有运行处置及required policy不变；文档不授权更改设置 | 现有 PR 与实际验证记录：fixture 与 hosted、tested tree、运行环境及原始输出分列；本次仅 docs 检查 | 不承诺当前已有健康运行数据；本次不证明扫描已运行 |
 
 <a id="12-最少-pr-的交付划分"></a>

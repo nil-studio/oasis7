@@ -1,6 +1,7 @@
 //! Test-only RPC ownership. An assertion failure must not detach a server from
 //! the storage/provider lifetime that it is still using.
 use super::*;
+use crate::controlled_authority::formal::endpoint::store::paid_minimum_read_count;
 use std::{collections::VecDeque, fmt::Debug, net::TcpListener, time::Instant};
 pub(super) const RPC_TIMEOUT: Duration = Duration::from_secs(3);
 const DIAGNOSTIC_LIMIT: usize = 32;
@@ -8,6 +9,7 @@ const DIAGNOSTIC_LIMIT: usize = 32;
 pub(super) struct Diagnostics {
     events: Mutex<VecDeque<String>>,
     pub(super) errors: Mutex<Vec<FormalError>>,
+    pub(super) minimum_reads: Mutex<Vec<usize>>,
     pub(super) joined: AtomicBool,
 }
 impl Diagnostics {
@@ -40,14 +42,33 @@ impl OwnedRpcServer {
         endpoint: FileFormalEndpoint,
         keepalive: K,
     ) -> Result<Self, FormalError> {
+        Self::start_configured(endpoint, keepalive, None)
+    }
+    /// The same real signed RPC fixture, now with server-lifetime original
+    /// budget/work and the production paid Query dispatcher enabled.
+    pub(super) fn start_prepaid<K: Send + 'static>(
+        endpoint: FileFormalEndpoint,
+        keepalive: K,
+        limits: crate::controlled_authority::formal::transport::FormalRpcFrameAdmissionLimitsV1,
+    ) -> Result<Self, FormalError> {
+        Self::start_configured(endpoint, keepalive, Some(limits))
+    }
+    fn start_configured<K: Send + 'static>(
+        endpoint: FileFormalEndpoint,
+        keepalive: K,
+        limits: Option<
+            crate::controlled_authority::formal::transport::FormalRpcFrameAdmissionLimitsV1,
+        >,
+    ) -> Result<Self, FormalError> {
         let listener =
             TcpListener::bind("127.0.0.1:0").map_err(|error| invalid(error.to_string()))?;
         let address = listener
             .local_addr()
             .map_err(|error| invalid(error.to_string()))?;
-        let server = super::super::super::super::super::transport::FormalEndpointServer::new(
+        let server = crate::controlled_authority::formal::transport::FormalEndpointServer::new_with_frame_admission(
             endpoint,
             RPC_TIMEOUT,
+            limits,
         )?;
         let stop = Arc::new(AtomicBool::new(false));
         let diagnostics = Arc::new(Diagnostics::default());
@@ -64,7 +85,13 @@ impl OwnedRpcServer {
                 while !server_stop.load(Ordering::Acquire) {
                     let started = Instant::now();
                     captured.record("server serve_one begin".into());
+                    let before = paid_minimum_read_count();
                     let result = server.serve_one(&listener);
+                    let mut reads = captured.minimum_reads.lock().unwrap();
+                    if reads.len() < DIAGNOSTIC_LIMIT {
+                        reads.push(paid_minimum_read_count() - before);
+                    }
+                    drop(reads);
                     captured.record(format!(
                         "server serve_one elapsed_us={} result={result:?}",
                         started.elapsed().as_micros()

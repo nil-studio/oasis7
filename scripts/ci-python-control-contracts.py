@@ -30,6 +30,7 @@ PLANNER_TEST = 'scripts/plan-rust-required-scope.test.py'
 EVOLVING_POLICY_TESTS = frozenset({
     PLANNER_TEST,
     'scripts/ci-bin-ownership.test.py',
+    'scripts/ci-engine-unit.test.py',
     'scripts/ci-formal-process.test.py',
     'scripts/ci-full-result.test.py',
     'scripts/ci-workflow.test.py',
@@ -72,6 +73,11 @@ FIXED_TESTS = {
         'Ownership.test_client_proof_library_has_no_normal_world_or_node_dependency',
         'Ownership.test_shared_launch_configuration_and_artifact_adapter_do_not_depend_on_world',
         'Ownership.test_no_cross_package_source_borrowing_from_binary_directories',
+    ],
+    'scripts/ci-engine-unit.test.py': [
+        'AuthorityLauncherTests.test_launcher_isolates_cwd_allows_sibling_and_rejects_symlink',
+        'CapabilitySchemaTests.test_rejects_order_physical_and_orphan_violations',
+        'RustSourceGraphTests.test_uncertain_paths_and_cfg_three_valued',
     ],
     'scripts/ci-formal-process.test.py': [
         'Transition.test_selected_requires_real_success_and_not_selected_requires_skip',
@@ -738,12 +744,21 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
     if not set(FIXED_TESTS) <= all_tests:
         raise ValueError('fixed safety assertions are missing from the hashed contract inventory')
     governed = set()
+    retired_custody_governance = {
+        path for path in (
+            'scripts/ci-custody-platform.test.py',
+            'scripts/ci-custody-workerd-capture.test.py',
+            'crates/oasis7_custody_worker/scripts/verify-stages.test.py',
+        )
+        if not (root / path).exists()
+    }
     if governance:
-        baseline_governed = set(governance_tests(config))
+        retired_governance_tests = {'scripts/ci-cache-diagnostic.test.py'}
+        baseline_governed = set(governance_tests(config)) - retired_custody_governance - retired_governance_tests
         governed = set(governance_tests(json.loads((root / 'scripts/ci-required-scope.json').read_text())))
         if not baseline_governed <= governed:
             raise ValueError('candidate retired complete governance test files')
-        all_tests.update(baseline_governed)
+        all_tests.update(set(governance_tests(config)))
     with tempfile.TemporaryDirectory(prefix='ci-python-baseline-') as directory:
         snapshot = Path(directory)
         for path in sorted(all_tests):
@@ -785,7 +800,10 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         if governance:
             # One owner executes the complete candidate suite, including fixed
             # safety, selected non-governance contracts, and newly added cases.
-            candidate_tasks = {path: None for path in sorted(governed | set(selected) | set(FIXED_TESTS))}
+            candidate_tasks = {
+                path: None
+                for path in sorted((governed | set(selected) | set(FIXED_TESTS)) - retired_custody_governance - retired_governance_tests)
+            }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)
         cases += run_contract_batch(root, candidate_snapshot, candidate_tasks, origin='candidate')

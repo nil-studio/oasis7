@@ -3,21 +3,66 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant};
 #[path = "readiness.rs"]
 mod readiness;
+#[path = "server_request_admission.rs"]
+mod request_admission;
+#[path = "server_request_auth.rs"]
+mod request_auth;
+/// Explicit, process-lifetime server read-admission settings. These are not
+/// request-side GEN evidence and never authorize a Qualified transition.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormalRpcFrameAdmissionLimitsV1 {
+    pub ordinary_bytes: usize,
+    pub work_steps: u64,
+    pub work_bytes: u64,
+}
 pub struct FormalEndpointServer {
     endpoint: FileFormalEndpoint,
     timeout: Duration,
+    frame_admission: Option<(
+        oasis7_proto::memory_budget::MemoryBudget,
+        super::super::endpoint::FormalArchiveReadWorkV1,
+    )>,
     last_rpc: std::time::Instant,
     #[cfg(test)]
     readiness_counts: (u64, u64),
 }
 impl FormalEndpointServer {
     pub fn new(endpoint: FileFormalEndpoint, timeout: Duration) -> Result<Self, FormalError> {
+        Self::new_with_frame_admission(endpoint, timeout, None)
+    }
+    /// Both normal/recovery and healthy activation call this once at startup.
+    /// Optional mode admits raw request/response frames, typed Request decoding
+    /// and Request authentication, pre-dispatch/guarded/Response minimum walks,
+    /// checkpoint bytes/digest, and retained ancestry wire copies. Other command
+    /// payloads, remaining signing, guard state and GEN proof are separate.
+    pub fn new_with_frame_admission(
+        endpoint: FileFormalEndpoint,
+        timeout: Duration,
+        limits: Option<FormalRpcFrameAdmissionLimitsV1>,
+    ) -> Result<Self, FormalError> {
         if timeout.is_zero() || timeout > Duration::from_secs(60) {
             return Err(invalid("formal RPC timeout in (0,60s]"));
         }
+        let frame_admission = limits
+            .map(|limit| {
+                if limit.ordinary_bytes < 4096 || limit.work_steps == 0 || limit.work_bytes == 0 {
+                    return Err(invalid("formal RPC frame admission policy"));
+                }
+                let memory =
+                    oasis7_proto::memory_budget::MemoryBudget::new(limit.ordinary_bytes, 0)
+                        .map_err(|_| invalid("formal RPC frame admission memory"))?;
+                let work = super::super::endpoint::FormalArchiveReadWorkV1::new(
+                    limit.work_steps,
+                    limit.work_bytes,
+                )?;
+                Ok((memory, work))
+            })
+            .transpose()?;
         Ok(Self {
             endpoint,
             timeout,
+            frame_admission,
             last_rpc: std::time::Instant::now(),
             #[cfg(test)]
             readiness_counts: (0, 0),
@@ -94,7 +139,36 @@ impl FormalEndpointServer {
     ) -> Result<(), FormalError> {
         wire::address(peer)?;
         wire::configure(stream, self.timeout)?;
-        let request: Request = wire::read(stream)?;
+        // One absolute RPC window also fences the prepaid Store Query, response
+        // copy, CBOR encoding and physical write. The process-owned Work meter
+        // is never reset between requests; socket timeouts alone do not stop
+        // an otherwise continuously progressing sequence of short reads.
+        let request_deadline = Instant::now() + self.timeout;
+        let mut cancelled = || Instant::now() >= request_deadline;
+        // Both original-pool owners remain live through authentication,
+        // dispatch, response signing and physical output. Borrow the DTO.
+        let legacy_request;
+        let paid_request;
+        let _paid_frame;
+        let request: &Request = match self.frame_admission.as_ref() {
+            Some((memory, work)) => {
+                let (value, frame) = wire::read_paid_before_deadline::<Request>(
+                    stream,
+                    request_deadline,
+                    memory,
+                    work,
+                    request_admission::layout(),
+                    &mut cancelled,
+                )?;
+                paid_request = value;
+                _paid_frame = frame;
+                std::borrow::Borrow::borrow(&paid_request)
+            }
+            None => {
+                legacy_request = wire::read(stream)?;
+                &legacy_request
+            }
+        };
         let body = &request.body;
         hash_hex(&body.challenge)?;
         hash_hex(&body.minimum.record_id)?;
@@ -125,38 +199,122 @@ impl FormalEndpointServer {
                 return Err(invalid("sealed archive delegation cannot mutate"));
             }
             grant.verify(authority, self.endpoint.role())?;
-            grant.body.reader_public_key.clone()
+            grant.body.reader_public_key.as_str()
         } else {
-            authority.definition().writer_public_key.clone()
+            authority.definition().writer_public_key.as_str()
         };
-        verify(REQUEST_DOMAIN, body, &request.signature, &request_key)?;
+        match self.frame_admission.as_ref() {
+            Some((memory, work)) => request_auth::verify_request(
+                body,
+                &request.signature,
+                request_key,
+                &mut work.bounded_context(memory, &mut cancelled),
+            )?,
+            None => verify(REQUEST_DOMAIN, body, &request.signature, request_key)?,
+        }
         if let Some(grant) = &body.archive_read_grant {
             self.endpoint
                 .verify_sealed_archive_grant_scope(grant, &body.minimum)?;
         }
-        let request_digest = hash("oasis7.formal.endpoint.rpc.request_digest.v1", body)?;
+        // Declare the fee first so every early exit drops the digest before it.
+        let _paid_request_digest_fee;
+        let request_digest = match self.frame_admission.as_ref() {
+            Some((memory, work)) => {
+                let (digest, fee) = request_auth::request_digest(
+                    body,
+                    &mut work.bounded_context(memory, &mut cancelled),
+                )?;
+                _paid_request_digest_fee = Some(fee);
+                digest
+            }
+            None => {
+                _paid_request_digest_fee = None;
+                hash("oasis7.formal.endpoint.rpc.request_digest.v1", body)?
+            }
+        };
+        // Retain the true paid five-state owner and response-copy lease
+        // through signing AND the common prepaid physical output writer.
+        let mut _paid_query_owner: Option<super::super::endpoint::PaidFormalRequestQueryV1> = None;
+        let mut _paid_query_copy_lease: Option<oasis7_proto::memory_budget::MemoryReservation> =
+            None;
         let response = match &body.command {
             Command::Head
             | Command::ArchiveChunk { .. }
             | Command::ArchiveObject(_)
-            | Command::BusinessIndexPath { .. } => self.endpoint.sign_formal_rpc_read_response(
-                request_digest,
-                body.challenge.clone(),
-                body.minimum.clone(),
-                &body.command,
-            )?,
+            | Command::BusinessIndexPath { .. } => {
+                let budget = self
+                    .frame_admission
+                    .as_ref()
+                    .map(|(memory, work)| RpcReadBudget::new(memory, work, &mut cancelled));
+                self.endpoint.sign_formal_rpc_read_response(
+                    request_digest,
+                    body.challenge.clone(),
+                    body.minimum.clone(),
+                    &body.command,
+                    budget,
+                )?
+            }
             _ => {
-                self.endpoint.verify_minimum(&body.minimum)?;
-                let result = self.execute(body.command.clone());
+                match self.frame_admission.as_ref() {
+                    Some((memory, work)) => self.endpoint.verify_minimum_bounded(
+                        &body.minimum,
+                        memory,
+                        work,
+                        &mut cancelled,
+                    ),
+                    None => self.endpoint.verify_minimum(&body.minimum),
+                }?;
+                let result = match (&body.command, self.frame_admission.as_ref()) {
+                    (Command::Query(key), Some((memory, work))) => {
+                        // The original process-owned Ordinary pool and continuing
+                        // Work serve Store Index -> all five typed Request states.
+                        self.endpoint
+                            .query_data_bounded(key, memory, work, &mut cancelled)
+                            .and_then(|paid| {
+                                use oasis7_proto::memory_budget::MemoryClass;
+                                let workspace = paid.response_copy_workspace()?;
+                                let fee = memory
+                                    .reserve(workspace, MemoryClass::Ordinary)
+                                    .map_err(|_| invalid("formal paid Query response admission"))?;
+                                work.consume_steps(1, &mut cancelled)?;
+                                let outcome = match paid.state() {
+                                    Some(state) => {
+                                        FormalQueryOutcomeV1::Recorded(Box::new(state.clone()))
+                                    }
+                                    None => FormalQueryOutcomeV1::NotRecorded,
+                                };
+                                _paid_query_copy_lease = Some(fee);
+                                _paid_query_owner = Some(paid);
+                                Ok(Value::Query(Box::new(outcome)))
+                            })
+                    }
+                    // No paid-mode fallback to the old unbounded query.
+                    _ => self.execute(body.command.clone()),
+                };
+                let budget = self
+                    .frame_admission
+                    .as_ref()
+                    .map(|(memory, work)| RpcReadBudget::new(memory, work, &mut cancelled));
                 self.endpoint.sign_formal_rpc_response(
                     request_digest,
                     body.challenge.clone(),
                     body.minimum.clone(),
                     result,
+                    budget,
                 )?
             }
         };
-        wire::write(stream, &response)
+        match self.frame_admission.as_ref() {
+            Some((memory, work)) => wire::write_prepaid_frame_before_deadline(
+                stream,
+                response.response(),
+                request_deadline,
+                memory,
+                work,
+                &mut cancelled,
+            ),
+            None => wire::write(stream, response.response()),
+        }
     }
     fn execute(&mut self, command: Command) -> Result<Value, FormalError> {
         match command {

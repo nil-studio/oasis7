@@ -11,7 +11,7 @@ Testnet 在同一个不可变 source plan 后并行启动 Web 构建与原生编
 - 通用规则：[开发流程规范](../../engineering/workflow/source-of-truth.md)
 - 上游要求：[CI 分级执行 PRD](ci-tiered-execution.prd.md)
 - 可执行测试命令和平台限制：[testing-manual.md](../../../testing-manual.md)
-- 提案：[CI 基础镜像](ci-base-images.design.md)
+- 提案：[CI 基础镜像](ci-base-images.design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)
 
 **实施边界**：[快速反馈与周期回归设计](#ci-fast-pr-periodic-full-design)已在当前候选接线。以下接口描述同一变更内的选择器、driver、workflow 和发布消费者；生效范围仍由可信 BASE、部署的 workflow 与实际保护决定。hosted 完整覆盖、十分钟/P95 和四小时容量分别待实测，不能由本地 fixture 或文档状态代签。
 
@@ -39,11 +39,9 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 | 独立输入 | 精确路径 | 普通验证组 |
 | --- | --- | --- |
 | GitHub Issue/PR 模板、评审说明与 Dependabot 配置 | `.github/ISSUE_TEMPLATE/*.yml`（6 个固定表单与 `config.yml`）、`.github/pull_request_template.md`、`.github/instructions/pr-review.instructions.md`、`.github/dependabot.yml` | baseline、workflow_governance |
-| 独立 CodeQL 扫描、诊断与平台观测 workflow | `.github/workflows/codeql.yml`、`codeql-rust-capacity.yml`、`codeql-rust-cargo-check.yml`、`codeql-rust-native-diagnostic.yml`、`codeql-rust-cfg-diagnostic.yml`、`codeql-rust-wasm-context.yml`、`codeql-rust-wasm-metadata.yml`、`codeql-platform-observation.yml` | baseline、workflow_governance |
-| 独立打包、缓存、预览、站点、编译指标与确定性 workflow | `.github/workflows/ci-base-images.yml`、`ecs-packages.yml`、`mainnet-packages.yml`、`newapi-bridge-service-package.yml`、`release-packages.yml`、`rust-cache.yml`（以上含 `packaging_contracts`）；`testnet-packages.yml`（含 `packaging_contracts`、`operational_contracts`、`windows_rollout`）；`pages.yml`（含 `site_quality`）；`compile-metrics.yml`（含 `compile_metrics`）；`daily-github-release.yml`、`hosted-login-linux-build.yml`、`native-cache-diagnostic.yml`、`pr-fast-preview.yml`、`storage-acceptance.yml`、`wasm-darwin-docker-evidence.yml`、`wasm-determinism-gate.yml` | baseline、workflow_governance 及对应专项合同组 |
+| 独立 CodeQL 扫描 workflow | `.github/workflows/codeql.yml` | baseline、workflow_governance |
+| 独立打包、缓存、预览、站点与确定性 workflow | `.github/workflows/ci-base-images.yml`、`ecs-packages.yml`、`mainnet-packages.yml`、`newapi-bridge-service-package.yml`、`release-packages.yml`、`rust-cache.yml`（以上含 `packaging_contracts`）；`testnet-packages.yml`（含 `packaging_contracts`、`operational_contracts`、`windows_rollout`）；`pages.yml`（含 `site_quality`）；`daily-github-release.yml`、`hosted-login-linux-build.yml`、`native-cache-diagnostic.yml`、`pr-fast-preview.yml`、`storage-acceptance.yml`、`wasm-darwin-docker-evidence.yml`、`wasm-determinism-gate.yml` | baseline、workflow_governance 及对应专项合同组 |
 | 独立非 Python CI/构建脚本与测试 | `scripts/ci-cache-diagnostic.README.md`、`ci-compile-metrics*.sh`、`ci-rust-cache-admission*.cjs`、`ci-rust-governance-report*.sh`、`ci-tests-warning-zero-contract.test.sh`、`ci-browser-tools/package*.json`、`build-viewer-software-safe.sh`、`build-game-launcher-bundle*.sh`、`build-wasm-module.test.sh`、`build-wasm-builder-workspace.test.sh`、`build-builtin-wasm-candidate-batch.test.sh` | baseline 及对应 `workflow_governance` / `packaging_contracts` / `operational_contracts` / `compile_metrics` / Viewer / `site_quality` 消费者组 |
-
-WASM Context、WASM Metadata 与 Platform Observation 的 YAML 准入、权限、固定输入、预算及失败/输出合同由 `workflow_governance` 中各自的 CodeQL 测试承接。对应脚本、测试与说明的独立修改保留这些检查；普通验证不启动诊断本体，也不改变其 main-only 手动入口或结果资格。
 
 精确分类只影响共享控制的全量判定，不提前结束该路径的分析，也不撤销 Cargo、嵌入输入、测试消费者或其他规则选择的组；混合修改取并集，删除与重命名两端分别判定。未列入表中的 `.github` 文件仍保守全量，包括新增或改名后的 workflow、共享 Actions、`command-center.yml` 及 `rust.yml`。`scripts/security/**` 继续使用既有 workflow_governance 规则，CodeQL 的独立扫描、运营开关与 required/advisory 边界不变。
 
@@ -51,7 +49,7 @@ WASM Context、WASM Metadata 与 Platform Observation 的 YAML 准入、权限�
 
 可信 scope 配置的 `workspace_support_profile_paths` 可逐 profile 登记跨 package 的真实测试输入路径；命中时在原 Cargo/目录选择之上追加 `workspace_support` 与该 profile，不把整个 support 组扩大。该映射不登记新输入的 ownership，未知路径仍失败，profile 名称及路径必须通过配置验证。现有非 package support 规则、显式整组请求及共享控制/不确定输入继续保留全部 support profiles。
 
-custody Worker 的真实原生 HTTP/SQLite 集成依赖指定 hosted_identity authority、会话与 fixture 文件，因此这些文件单独变化也执行 Worker 完整平台 profile；其他 backend 功能不因此增加该平台测试。
+custody Worker（`crates/oasis7_custody_worker/`）及其 CI 执行与 54 条跨 crate `workspace_support_profile_paths` 触发规则均已下线并物理删除：`hosted_identity` 等跨 crate 文件不再触发 custody 平台测试，其他 backend 功能也不因此增加该平台测试。
 
 `./scripts/ci-tests.sh required` 是普通必要测试的本地入口；`full` 保留广覆盖回归。Rust workflow 的四小时完整回归按[当前分层接口](#ci-fast-pr-periodic-full-design)执行；真实产品测试、WASM 确定性、共识、持久化、安全、升级恢复和跨平台打包继续保留。
 
@@ -148,7 +146,7 @@ python3 scripts/ci-contract-jobs.py --write
 
 ## 调度和结果
 
-select 先产生明确的非空逻辑组列表，按资源组并行执行。普通组使用原生 job，`operational_contracts` 与 `windows_rollout`、`fleet_health` 按真实消费输入各自独立命中而不再无条件连带触发；fleet-health 在全量、未细分规则或旧 BASE 下使用 Linux/Windows/macOS 三平台矩阵，当可信配置启用 `fleet_health_subcontracts_version=1` 且 `scope=targeted` 时按实际命中的子契约（`fleet_script`、`hosted_access`、`macos_signer`、`host_cleanup` 及并入的 `windows_rollout`）收敛 `fleet_health_oses` 与宿主 Rust 安装/测试步骤；可信配置启用 `contract_job_consolidation_version=1/2/3/4/5` 时，保留全部逻辑组与细粒度选择不变，由 `group_jobs` 将超短或完全同环境的组并入兼容宿主 job（v1 含 `codex_agent_config_validation`、`macos_package_contract` 归 `baseline`，`compile_metrics` 归 `doc-checker-contracts`；v2 进一步将同容器镜像 `consensus` 并入 `node`、同容器镜像 `pixel_world_bridge` 并入 `scenario-regression`、同前置环境的 `viewer_performance_report` 并入 `viewer-js-required`；v3 进一步将 `packaging_contracts` 并入保留 `ruby` 与 Rust 工具链的 `doc-checker-contracts`、将 `cargo_tooling_contracts` 并入已预热 `ci-rust-build` 与 `rust-cache` 的 `scenario-regression`，并将 `windows_rollout` 并入 `fleet-health` 的 `windows-2022` 节点，仅选中 `windows_rollout` 而未选 `fleet_health` 时矩阵只启动 `windows-2022`；v4 进一步将使用相同固定 `ci-rust-build` 镜像与 `--user 1001:1001` 的 `operational_contracts` 并入 `workflow-governance`，仅选中 `operational_contracts` 时跳过治理专用步骤；v5 进一步将 `doc_checker_contracts`、`compile_metrics`、`packaging_contracts` 并入 `baseline`，并将 `site_quality` 并入 `viewer-js-required`）按选中条件执行，原独立旧 job 在新能力生效后必须 skipped，旧 BASE 过渡期继续独立运行。可信配置与固定 tested 源码启用 `workspace_support_direct_gate_version=1` 且本次未启用 custody 拆分、所选 support profile 均无需 host 专用依赖时，直接运行单容器 `workspace-support-other (image)` 并跳过 `workspace-support-legacy` 与独立 `workspace-support` 汇总 job，由 `required-gate` 零 checkout 直接验证 `workspace-support-other=success` 且 `workspace-support=skipped`。最终唯一 `required-gate` 使用可靠的 always 汇总，并显式依赖 select、所有组及直连 `workspace-support-other`。选中组对应宿主必须 success；未选中组可以 skipped 或 success；被归并退役的旧独立 job 或直连跳过的 `workspace-support` 出现非 skipped，或任何失败、取消、缺失、未知及意外 skipped 都必须阻断。fleet 矩阵不吞退出码，采用 fail-fast=false。
+select 先产生明确的非空逻辑组列表，按资源组并行执行。普通组使用原生 job，`operational_contracts` 与 `windows_rollout`、`fleet_health` 按真实消费输入各自独立命中而不再无条件连带触发；fleet-health 在全量、未细分规则或旧 BASE 下使用 Linux/Windows/macOS 三平台矩阵，当可信配置启用 `fleet_health_subcontracts_version=1` 且 `scope=targeted` 时按实际命中的子契约（`fleet_script`、`hosted_access`、`macos_signer`、`host_cleanup` 及并入的 `windows_rollout`）收敛 `fleet_health_oses` 与宿主 Rust 安装/测试步骤；可信配置启用 `contract_job_consolidation_version=1/2/3/4/5` 时，保留全部逻辑组与细粒度选择不变，由 `group_jobs` 将超短或完全同环境的组并入兼容宿主 job（v1 含 `codex_agent_config_validation`、`macos_package_contract` 归 `baseline`，`compile_metrics` 归 `doc-checker-contracts`；v2 进一步将同容器镜像 `consensus` 并入 `node`、同容器镜像 `pixel_world_bridge` 并入 `scenario-regression`、同前置环境的 `viewer_performance_report` 并入 `viewer-js-required`；v3 进一步将 `packaging_contracts` 并入保留 `ruby` 与 Rust 工具链的 `doc-checker-contracts`、将 `cargo_tooling_contracts` 并入已预热 `ci-rust-build` 与 `rust-cache` 的 `scenario-regression`，并将 `windows_rollout` 并入 `fleet-health` 的 `windows-2022` 节点，仅选中 `windows_rollout` 而未选 `fleet_health` 时矩阵只启动 `windows-2022`；v4 进一步将使用相同固定 `ci-rust-build` 镜像与 `--user 1001:1001` 的 `operational_contracts` 并入 `workflow-governance`，仅选中 `operational_contracts` 时跳过治理专用步骤；v5 进一步将 `doc_checker_contracts`、`compile_metrics`、`packaging_contracts` 并入 `baseline`，并将 `site_quality` 并入 `viewer-js-required`）按选中条件执行，原独立旧 job 在新能力生效后必须 skipped，旧 BASE 过渡期继续独立运行。当前生效配置已下线 `custody` 分区与 `custody_execution_version`（4 个 `custody-*` job 保持条件 `skipped`，`workspace_support_partitions` 统一收敛为 `['other']`）；当可信配置与固定 tested 源码启用 `workspace_support_direct_gate_version=1/2` 且所选 support profile 均无需 host 专用依赖时，直接运行单容器 `workspace-support-other (image)`（含 `oasis7_dev_test_worker`、`oasis7_custody_core` 等活跃支持包）并跳过 `workspace-support-legacy` 与独立 `workspace-support` 汇总 job，由 `required-gate` 零 checkout 直接验证 `workspace-support-other=success` 且 `workspace-support=skipped`。最终唯一 `required-gate` 使用可靠的 always 汇总，并显式依赖 select、所有组及直连 `workspace-support-other`。选中组对应宿主必须 success；未选中组可以 skipped 或 success；被归并退役的旧独立 job 或直连跳过的 `workspace-support` 出现非 skipped，或任何失败、取消、缺失、未知及意外 skipped 都必须阻断。fleet 矩阵不吞退出码，采用 fail-fast=false。
 
 记录 source HEAD、base 和实际测试对象及运行链接。普通 PR 权限只读，从同一事件 BASE 提取可信选择器、scope 配置与结果汇总器，候选 checkout 的 driver 执行真实测试；候选控制变化不能缩小基线覆盖。CI 控制、安全或兼容边界变化接受对应能力的独立评审。
 
@@ -345,9 +343,11 @@ Release / Mainnet native gate 在 job 范围对齐 Cargo 重试、registry 协�
 
 registry 下载内容与 target 编译产物分别核对复用价值。当前固定的 `rust-cache` 将两者一并归档；合并 native 族减少重复库存，但各小 gate 会恢复更大的归档，恢复/解压成本与编译收益必须由实际 hosted 数据分别评估。
 
-`workspace-support-legacy` 在可信计划声明版本化分区时，以 custody / other 两路 matrix 执行完整原 profile 命令。custody worker 的 native 单测、role/WASM 正反编译、真实 World barrier、fixture、TypeScript 和平台测试仍由原 verifier 完整执行；其他支持包不再与其串联。full 在分区前扩展候选完整 profile 库存，缺失、重复、未知分区及任何失败均阻断。本地未指定 `--support-partition` 时，校验完整计划后执行全部选中 profile；显式 custody / other 仍按计划核对并收窄。旧 BASE 保留 all，矩阵 `fail-fast: false`、最多两路，最终 required/full gate 经稳定 support 汇总等待整个选中矩阵的真实终态。
+> **当前状态（Custody CI 下线与物理删除）：** `crates/oasis7_custody_worker/`、`scripts/ci-custody-*` 及 `.github/workflows/rust.yml` 中的 4 个 `custody-*` job 均已下线并物理删除——`scripts/ci-required-scope.json` 移除 `custody_execution_version`、`custody_compile_proof_version`、`custody_policy_tests_version`、`custody_node_shards_version`、`oasis7_custody_worker` 及 54 条跨 crate `workspace_support_profile_paths` 规则；`support_partitions` 将所有 profile 归入 `other`，`scripts/ci-tests.sh` 不再执行 `verify.sh --platform` 或 `run_worker_wasm_compile_profiles`，而 `workspace-support-other`（含 `oasis7_dev_test_worker`、`oasis7_custody_core` 等）继续独立正常运行。以下为历史分阶段执行与 `policy_sha` 兼容结构说明。
 
-Custody 的可信分阶段执行保留 `custody_execution_version=1`，将 native、wasm-production、wasm-approval 放到三个独立产物 runner，并单列原生合同 runner。完整 core/worker 单测与 native fixture 构建并行，仍是最终 support 汇总的必要条件；它不生产 Node 消费者所需的二进制，因此消费者不等待该合同 job。native 产物承接 Launcher 回归、真实 World commit barrier、contract 和 context-body fixtures；production 构建四个生产角色、Wrangler dry-run 和 native harness；approval 产生真实 approval fixture 与 release approval harness。每个 WASM producer 内保持原角色构建锁与顺序，不在共享 build 目录并发。基础能力只接受明确 `test_policy_changed=false`；策略变更仅按下述完整扩展能力准入，字段不确定时仍保留 legacy 路径。
+`workspace-support-legacy` 在可信计划声明版本化分区时，按 `other` 分区执行活跃支持包命令；旧 BASE 仍可能出现 custody / other 两路 matrix。custody worker 的原 verifier 与 WASM 编译检查已在当前 driver 下线；其他支持包（含 `oasis7_dev_test_worker`、`oasis7_custody_core` 等）继续独立执行。full 在分区前扩展候选完整 profile 库存，缺失、重复、未知分区及任何失败均阻断。本地未指定 `--support-partition` 时，校验完整计划后执行全部选中 profile；显式 other 仍按计划核对并收窄。旧 BASE 保留 all，矩阵 `fail-fast: false`，最终 required/full gate 经稳定 support 汇总（或直连门禁）等待选中任务的真实终态。
+
+Custody 的历史分阶段执行保留 `custody_execution_version=1` 兼容分支，但当前生效配置不再下发该字段，使 `custody-native-contracts`、`custody-native`、`custody-wasm-production` 与 `custody-node` 保持条件 `skipped`。以下为历史三路产物与合同 runner 结构：将 native、wasm-production、wasm-approval 放到三个独立产物 runner，并单列原生合同 runner。完整 core/worker 单测与 native fixture 构建并行，仍是最终 support 汇总的必要条件；它不生产 Node 消费者所需的二进制，因此消费者不等待该合同 job。native 产物承接 Launcher 回归、真实 World commit barrier、contract 和 context-body fixtures；production 构建四个生产角色、Wrangler dry-run 和 native harness；approval 产生真实 approval fixture 与 release approval harness。每个 WASM producer 内保持原角色构建锁与顺序，不在共享 build 目录并发。基础能力只接受明确 `test_policy_changed=false`；策略变更仅按下述完整扩展能力准入，字段不确定时仍保留 legacy 路径。
 
 可信 BASE 的 `custody_policy_tests_version=1` 在 `pr-fast/main-fast`、`fast_plan_version=1`、明确 `test_policy_changed=true` 且选中 Worker profile 时，允许复用完整 custody 图。该能力依赖严格整数版本的 custody v1、独立 WASM proof v1 和 support 分区，且固定 tested revision 的配置必须声明同一父子能力；候选只能收回不可消费的能力，不能自授权。旧 BASE 或旧 tested 源码缺少该能力时，继续原 legacy verifier 和 expanded-feature 尾部；显式非法版本、缺失父能力或不可读声明失败。默认和 full profile、其他 support profiles、原 source/tested/policy 及完整选组不因此改变。
 
@@ -383,7 +383,7 @@ producer 沿用四小时 schedule 或 `run_mode=full` 手动事件，只接受�
 
 ECS 原生独立迁移到 `oasis7-ecs-native-linux-ecs-v2`，仍只允许既有 main 可信 lane 成功保存。计划源码缺少新工具链 helper 的历史包跳过这一 Rust 缓存路径，继续原冷构建；不能把缺失 helper 的空指纹作为新族写入。
 
-Linux 原生发行包仍按工具链、target 和 profile 共享 `oasis7-package-native-…-trusted-v2`；Testnet 的 Linux-only packaging-profile main workflow dispatch 仅在计划源码和 workflow revision 均等于 event SHA 时选择独立的 write-scoped 原生作业。其他分支、tag、旧 SHA 或 workflow/source 不同版本均只读，两条路径互斥，不重复编译。
+Release、Mainnet 和 Testnet 的 Linux 原生发行包按 Rust 镜像摘要、linux-x64 和 profile 共享 `oasis7-package-native-linux-x64-<profile>-image-<digest>`。Mainnet 只读，Release 和 Testnet 保留各自原有的可信 writer 条件与最终归档 20 GB 准入。Testnet 的 Linux-only packaging-profile main workflow dispatch 仅在计划源码和 workflow revision 均等于 event SHA 时选择独立的 write-scoped 原生作业；其余入口只读，两条路径互斥。缺少历史 Rust pin 时用 job 私有 Rustup 目录按原源码选择版本并走冷构建。旧宿主归档保持独立维护和保护，镜像不跨环境恢复该族。
 
 非 Linux 原生包仅在 OS、target 和 profile 匹配时读取对应 Release 原生包缓存；Storage / Compile 的独立边界不扩展。core/support 的文档 gate 使用计划提交父子范围和完整历史；必要命令通过 `tee` 输出日志时启用 Bash `pipefail`，上游失败必须使 gate 失败。
 
@@ -512,6 +512,12 @@ Release 在可信 main manual dispatch 且计划 source 等于 event/workflow SH
 
 <a id="ci-cache-budget-validation"></a>
 [容量治理回归](../../../scripts/ci-cache-maintenance.test.py)覆盖保存未确认后的补偿、多页 API 完整性重读、同兼容组两代/压力下一代、Release 平台/架构分组、严格源码祖先退休、current 与稳定恢复锚点、族/ref/version 归属、活动访问保护、两次计划交集、身份变化、歧义和未知项保留、后页失败零删除、部分删除及幂等；[容量准入回归](../../../scripts/ci-cache-policy.test.py)回放高压库存、workspace 和依赖上传先后以及 full 的轮换空间。[workflow 接线回归](../../../scripts/ci-workflow.test.py)核对无新保存仍执行可信补偿维护、候选无删除权限、固定维护并发及必要 CI 结果不变。[发布缓存回归](../../../scripts/package-workflow-cache-reuse-contract.test.sh)核对实际工具链/环境 hash 与 writer/reader 对应关系。真实 hosted 保存、删除后库存和冷热构建收益分别由实际运行记录证明。
+
+### Rust 基线的架构检查
+
+required 和 explicit-full 流程中，`rust-architecture` 与 `rust-baseline` 使用相同选择、固定容器、只读缓存及 runner 路由，各有 32 分钟上限。架构作业按原可信计划执行常规完整或定向的依赖检查与 Cargo 检查。原基线仍执行格式、安全、卫生、Clippy、所选 WASM 检查和独立锁文件检查。显式本地及完整分层入口继续执行原组合。
+
+汇总先根据受校验的选择确认两作业状态，并核对回执的运行号、来源、实测提交、树、计划摘要和编译环境。失败、缺失或选中作业被跳过会阻止 required gate。失败项重跑可使用同一运行、较早尝试的成功结果，要求原选择和执行身份仍匹配。旧版可信结果验证器继续核对它认识的原依赖。
 
 <a id="ci-install-apt-design"></a>
 ## 6. apt 的有界安装
@@ -738,6 +744,8 @@ Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7
 
 原 `formal-test-build` / `formal-test-build-trusted` job 名保留，职责改为下载两路精确输出 artifact、执行 `merge-formal` 完整核验并分包，不编译或写 workspace 缓存。选中的合并入口须在对应两组件均 success、另一对均 skipped 后才可运行；任一必选组件失败、取消、缺失或跳过均阻断。矩阵和固定汇总继续要求两个合并入口恰有一项 success 且另一项 skipped，保持可信 BASE 汇总合同。
 
+退休 umbrella 的正式动态批次在最后一次真实构建中为空。新源码由 Chain 原生 harness 构建 core，专用 `ci_formal_required_features` 保留既有依赖 feature，普通构建默认不启用。Chain、DistFS 和 shell 继续执行原用例。合并和执行仍拒绝缺少可信 authority 要求的 executable 或批次。
+
 组件 manifest 明确区分 `formal-debug` 与 `formal-endpoint`，绑定同一 run/source/tested/checkout、计划、Formal 配置及 authority、工具链、平台和构建身份；`merge-formal` 按真实 Cargo target 库存核对 variant/package/kind/name、profile/features、文件摘要与实际测试列表，拒绝漏项、重复逻辑目标、跨角色或部分组件。相同字节的不同真实目标保留各自身份。组件不能直接进入完整 Formal 的 pack/run。全部核验通过才生成 `formal` 完整 bundle，合并不补编。
 
 组件 artifact 名包含实际 producer run/attempt，并通过 job outputs 传给合并入口。同 run、同源码失败重跑可组合较早 attempt 的成功组件；producer attempt 必须为正整数且不晚于当前 attempt，记录两路来源，拒绝跨 run、未来 attempt 或身份不一致。组件成功后可独立完成可信缓存维护，维护不等待分包、测试或 full-regression，也不影响 required/full 结论。
@@ -925,9 +933,9 @@ Controlled crash-publication shutdown must distinguish a zero-budget Pending bef
 
 ## Worker 生产编译的精确平台组合
 
-Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、完整 feature/平台覆盖和可信基线要求，不新增游戏权限。
+Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、完整 feature/平台覆盖和可信基线要求，不新增游戏权限。（注：`oasis7_custody_worker` 的 CI 执行与 `run_worker_wasm_compile_profiles()` 已随 custody CI 下线停用，本节保留其历史编译组合契约说明。）
 
-生产模块名含 `test_session` 不等于 Rust 测试，但其新增 cfg 必须证明实际可编译。可信 planner 与可信 CI driver 共用封闭 Worker wasm 编译组合：四个角色分别单独编译，另分别编译 Owner+approval-harness、Identity+native-runtime-harness。每条均为 `wasm32-unknown-unknown`、`--no-default-features`、`--locked` 的独立命令；不合并互斥角色。六项已有主线平台 driver 先例，可信 driver 继续执行原 `verify.sh --platform` 并直接执行同一精确编译命令库存，使新候选不能仅凭声明一个 feature 或脚本名取得证明。
+生产模块名含 `test_session` 不等于 Rust 测试，但其新增 cfg 必须证明实际可编译。可信 planner 与可信 CI driver 共用封闭 Worker wasm 编译组合：四个角色分别单独编译，另分别编译 Owner+approval-harness、Identity+native-runtime-harness。每条均为 `wasm32-unknown-unknown`、`--no-default-features`、`--locked` 的独立命令；不合并互斥角色。六项已有主线平台 driver 先例，可信 driver 在未下线前执行原 `verify.sh --platform` 并直接执行同一精确编译命令库存，使新候选不能仅凭声明一个 feature 或脚本名取得证明。
 
 该证据只用于同属 Worker 的静态、无环、无 opaque 生产模块路径，要求父路径与局部 cfg 在同一个实际组合全部成立。未声明 feature、未知谓词、矛盾角色、跨包路径及不可证明的 mount 保持拒绝。编译时 `test=false`；该库存不执行或授权 wasm `#[test]`、ignored 用例，不改变原 native/expanded 测试组合和忽略用例 runner 登记要求。新增平台组合须独立审查并先进入可信 main；候选自行修改 planner/config 不成为该候选的授权来源。
 

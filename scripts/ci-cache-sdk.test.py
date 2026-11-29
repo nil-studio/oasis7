@@ -57,8 +57,12 @@ class CacheSdkTests(unittest.TestCase):
             # endpoints, credentials or HTTP proxies from the hosted job.
             import os
             environment = {'PATH': os.environ['PATH'], 'HOME': temporary,
-                           'TMPDIR': temporary, 'LANG': 'C.UTF-8'}
-            result = run(['node', '--test', str(ACTION / 'sdk.test.cjs')], ROOT,
+                           'TMPDIR': temporary, 'LANG': 'C.UTF-8',
+                           'CACHE_SDK_FIXTURE_PYTHON': sys.executable}
+            suites = [str(ACTION / 'sdk.test.cjs'),
+                      str(ROOT / 'scripts/ci-trusted-full-regression-cache-roles.test.mjs'),
+                      str(ROOT / 'scripts/ci-trusted-full-regression-cache-transport.test.mjs')]
+            result = run(['node', '--test', *suites], ROOT,
                          environment, 'ci-tools', 'cache-sdk-loopback',
                          Path(temporary) / 'processes.jsonl', timeout_seconds=120)
             self.assertTrue(result['passed'], result)

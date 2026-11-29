@@ -40,6 +40,107 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn archive_publishes_one_scoped_pin_per_object_without_touching_legacy_pins() {
+    let root = Scratch::new();
+    let store = root.store();
+    let cas = LocalCasStore::new(root.path().join("cas"));
+    let old = cas.put_bytes(b"legacy protected blob").unwrap();
+    cas.pin(&old).unwrap();
+    let legacy_before = fs::read(cas.pins_path()).unwrap();
+    let orphan = cas.put_bytes(b"unreferenced old blob").unwrap();
+    let reference = store.persist_object(b"scoped original", 1024).unwrap();
+    let expected = std::collections::BTreeSet::from([reference.digest.clone()]);
+    cas.verify_pin_scope_shard(SUCCESSOR_ARCHIVE_PIN_SCOPE, &reference.digest, &expected)
+        .unwrap();
+    let shard = cas
+        .pin_scope_shard_path(SUCCESSOR_ARCHIVE_PIN_SCOPE, &reference.digest)
+        .unwrap();
+    let before = fs::read(&shard).unwrap();
+    assert_eq!(
+        store.persist_object(b"scoped original", 1024).unwrap(),
+        reference
+    );
+    assert_eq!(fs::read(&shard).unwrap(), before);
+    assert_eq!(fs::read(cas.pins_path()).unwrap(), legacy_before);
+    assert!(cas.prune_orphan_blobs().unwrap() > 0);
+    assert!(cas.has(&old).unwrap());
+    assert!(cas.has(&reference.digest).unwrap());
+    assert!(!cas.has(&orphan).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn huge_sparse_legacy_pin_file_is_never_read_or_rewritten_by_archive_persist() {
+    let root = Scratch::new();
+    let cas = LocalCasStore::new(root.path().join("cas"));
+    fs::create_dir_all(cas.root()).unwrap();
+    let sparse = fs::File::create(cas.pins_path()).unwrap();
+    sparse.set_len(8 * 1024 * 1024 * 1024).unwrap();
+    let original = b"new independent archive with huge legacy pins";
+    let reference = root.store().persist_object(original, 256).unwrap();
+    assert_eq!(
+        fs::metadata(cas.pins_path()).unwrap().len(),
+        8 * 1024 * 1024 * 1024
+    );
+    assert_eq!(root.store().load_object(&reference, 256).unwrap(), original);
+    cas.verify_pin_scope_shard(
+        SUCCESSOR_ARCHIVE_PIN_SCOPE,
+        &reference.digest,
+        &std::collections::BTreeSet::from([reference.digest.clone()]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn damaged_existing_archive_pin_is_not_silently_repaired() {
+    let root = Scratch::new();
+    let store = root.store();
+    let data = b"original retained object";
+    let reference = store.persist_object(data, 1024).unwrap();
+    let pin = store
+        .store
+        .pin_scope_shard_path(SUCCESSOR_ARCHIVE_PIN_SCOPE, &reference.digest)
+        .unwrap();
+    for corrupted in [b"{bad".to_vec(), vec![b' '; 8192]] {
+        fs::write(&pin, &corrupted).unwrap();
+        assert!(store.persist_object(data, 1024).is_err());
+        assert_eq!(fs::read(&pin).unwrap(), corrupted);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn archive_rejects_aliased_existing_pin_and_parent_without_writing_targets() {
+    use std::os::unix::fs::symlink;
+    let root = Scratch::new();
+    let external = Scratch::new();
+    let store = root.store();
+    let data = b"object with original pin";
+    let reference = store.persist_object(data, 1024).unwrap();
+    let pin = store
+        .store
+        .pin_scope_shard_path(SUCCESSOR_ARCHIVE_PIN_SCOPE, &reference.digest)
+        .unwrap();
+    let target = external.path().join("outside.json");
+    fs::write(&target, b"keep external bytes").unwrap();
+    fs::remove_file(&pin).unwrap();
+    symlink(&target, &pin).unwrap();
+    assert!(store.persist_object(data, 1024).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
+    fs::remove_file(&pin).unwrap();
+    fs::hard_link(&target, &pin).unwrap();
+    assert!(store.persist_object(data, 1024).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
+    fs::remove_file(&pin).unwrap();
+    let scope = pin.parent().unwrap();
+    let saved = root.path().join("detached-scope");
+    fs::rename(scope, &saved).unwrap();
+    symlink(external.path(), scope).unwrap();
+    assert!(store.persist_object(b"another object", 1024).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"keep external bytes");
+}
+
+#[test]
 fn typed_raw_objects_keep_caller_limits_and_fresh_reopen_without_state_authority() {
     let root = Scratch::new();
     let bytes = vec![b'p'; 8192];
@@ -91,6 +192,99 @@ fn independent_reopen_keeps_exact_original_bytes_and_duplicate_publication() {
             disk_before,
             "same-reference publication must not replace the original immutable object"
         );
+    }
+}
+
+#[test]
+fn exact_streaming_readback_rejects_wrong_bytes_lengths_and_fresh_disk_changes() {
+    let root = Scratch::new();
+    let store = root.store();
+    for original in [b"raw original".to_vec(), vec![63; 128 * 1024]] {
+        let reference = store.persist_object(&original, original.len()).unwrap();
+        store
+            .verify_object_bytes(&reference, &original, original.len())
+            .unwrap();
+        let mut wrong = original.clone();
+        *wrong.last_mut().unwrap() ^= 1;
+        assert!(
+            store
+                .verify_object_bytes(&reference, &wrong, original.len())
+                .is_err()
+        );
+        assert!(
+            store
+                .verify_object_bytes(&reference, &original[..original.len() - 1], original.len())
+                .is_err()
+        );
+        assert!(
+            store
+                .verify_object_bytes(&reference, &original, original.len() - 1)
+                .is_err()
+        );
+        let mut forged = reference.clone();
+        forged.bytes += 1;
+        assert!(
+            store
+                .verify_object_bytes(&forged, &original, original.len() + 1)
+                .is_err()
+        );
+        let path = root.blob(&reference);
+        let disk = fs::read(&path).unwrap();
+        for broken in [&disk[..disk.len() - 1], b"changed disk bytes".as_slice()] {
+            fs::write(&path, broken).unwrap();
+            assert!(
+                store
+                    .verify_object_bytes(&reference, &original, original.len())
+                    .is_err()
+            );
+            assert_eq!(fs::read(&path).unwrap(), broken);
+        }
+    }
+}
+
+#[test]
+fn near_capacity_original_cas_readback_keeps_exact_buffer_capacity() {
+    let root = Scratch::new();
+    let mut original = vec![33; 66 * 1024 * 1024 - 17];
+    for compressible in [true, false] {
+        if !compressible {
+            let mut state = 0x3141_5926_5358_9793u64;
+            for chunk in original.chunks_mut(8) {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                chunk.copy_from_slice(&state.to_le_bytes()[..chunk.len()]);
+            }
+        }
+        let reference = root
+            .store()
+            .persist_object(&original, original.len())
+            .unwrap();
+        let path = root.blob(&reference);
+        assert_eq!(
+            fs::metadata(&path).unwrap().len() < original.len() as u64,
+            compressible
+        );
+        let reopened = root.store();
+        let reread = reopened.load_object(&reference, original.len()).unwrap();
+        assert_eq!(reread, original);
+        assert_eq!(
+            reread.capacity(),
+            original.len(),
+            "cold read must not grow to 128 MiB"
+        );
+        drop(reread);
+        assert_eq!(
+            reopened.persist_object(&original, original.len()).unwrap(),
+            reference
+        );
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let truncated = file.metadata().unwrap().len() - 1;
+        file.set_len(truncated).unwrap();
+        drop(file);
+        assert!(reopened.load_object(&reference, original.len()).is_err());
+        assert!(reopened.persist_object(&original, original.len()).is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), truncated);
     }
 }
 

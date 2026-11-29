@@ -44,7 +44,7 @@ Actions 工具归档的兼容性还包含实际 archive path 和压缩方式；�
 
 归档运输库前置固定 `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9` 所用 SDK 6.1.0 和 npm integrity 锁。可审源补丁仅增加 V2 的显式 archiveWorkingDirectory 与下载后、首次 tar 解析前的 beforeExtract 回调；默认不传选项时保持上游行为，V1 显式选用则拒绝，回调失败传播 ValidationError。原 raw paths、压缩方法、版本 salt 与 getCacheVersion 不变，不通过修改 GITHUB_* 环境伪造工作根。
 
-第三方 SDK 生成库和许可证置于 `vendor/actions-cache-explicit-context/`，自有构建入口、源补丁及 provenance 保留在 `.github/actions/cache-sdk/`。npm 元数据没有 toolkit Git commit，provenance 如实记录为空；不能以 npm 字段缺失冒称源码证明。该构建包复用现有 vendored-source 的 Dependabot 精确例外，版本升级须与上游快照、源补丁、lock、provenance 及生成库同批审阅；不独立自动更新这份固定依赖闭包。构建使用固定 ncc 的 minify 输出，避免第三方生成格式的行尾空白，不手工改写字符串或放宽全局格式检查。清洁复现入口是在该目录执行 `npm ci --ignore-scripts --no-audit --no-fund && npm run build`，回执绑定输入与生成文件摘要，真实 SDK tar 四向及本地 V2 HTTP 回归只证明运输行为，不代表共享缓存上传。本前置默认没有动作入口和生产调用；有限 contract、提取前有界检查以及原两个 mixed producer 的 container 切换在后续消费批次交付，原权限、准入、6/12 分钟和 20 GB 预算保持。
+第三方 SDK 生成库和许可证置于 `vendor/actions-cache-explicit-context/`，自有构建入口、源补丁及 provenance 保留在 `.github/actions/cache-sdk/`。npm 元数据没有 toolkit Git commit，provenance 如实记录为空；不能以 npm 字段缺失冒称源码证明。该构建包复用现有 vendored-source 的 Dependabot 精确例外，版本升级须与上游快照、源补丁、lock、provenance 及生成库同批审阅；不独立自动更新这份固定依赖闭包。构建使用固定 ncc 的 minify 输出，避免第三方生成格式的行尾空白，不手工改写字符串或放宽全局格式检查。清洁复现入口是在该目录执行 `npm ci --ignore-scripts --no-audit --no-fund && npm run build`，回执绑定输入与生成文件摘要，真实 SDK tar 四向及本地 V2 HTTP 回归只证明运输行为，不代表共享缓存上传。固定库通过有限动作入口服务两个原工具缓存producer；原权限、准入、6/12分钟和20 GB预算保持，生产验收仍以该源码的正式job收据为准。
 
 
 镜像 digest 加入依赖系统库或工具链的 native 缓存身份，防止跨环境恢复不兼容产物。镜像拉取或依赖探测失败时保持 job 失败，按已有流程退回上一已验证 digest 或回退迁移提交。禁止以自动 apt 回退掩盖镜像缺件，让安装步骤重新进入常规路径。
@@ -129,8 +129,195 @@ moving their writers. Candidate full regression retains its current
 runner until its canonical build can use an isolated Docker boundary.
 
 
+#### 可信全量测试的宿主缓存兼容
+
+四个角色保留原宿主路径、SDK 归档成员和版本。归档安装工作目录固定为
+`/home/runner/work/oasis7/oasis7`，Linux X64 使用原 `zstd-without-long` 与
+`enableCrossOsArchive=false`。容器内路径或解包后的内容摘要不能替代 SDK
+版本输入。
+
+| 角色 | 原始缓存路径 | 键与保存条件 |
+| --- | --- | --- |
+| npm | `/home/runner/.npm` | 原 setup-node 对 Viewer lockfile 的 `glob.hashFiles` 结果，保留 `node-cache-Linux-x64-npm-`；原主键精确命中时跳过 post 保存 |
+| Trunk | `/home/runner/work/_temp/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz` | 原 Linux/X64、固定版本和安装脚本的 GitHub `hashFiles`；安装仍核 SHA 和实际工具版本 |
+| wasm-bindgen | `/home/runner/.cache/oasis7/wasm-bindgen-cli/<lock-version>` | 原 Rust、锁定 CLI 版本和两个工具定义文件的 GitHub `hashFiles`；原可信 main、未精确命中、准备成功后保存 |
+| sentinel | `/home/runner/work/_temp/cache-permission-sentinel` | 原固定 `oasis7-cache-permission-sentinel-trusted-v2`，只写入明确的可信 main 见证 |
+
+离线角色模块消费实际 metadata 提供的摘要和原主键，拒绝替换根及降级
+匹配；它不会计算 setup-node 的 lock 文件摘要或授权保存。后续接线要求
+以实际运行的原 metadata 生成器锁定这些值，再用 SDK V2 解包前检查逐角色
+限制成员类型、后缀和字节上限。每个真实 post 保存仍需绑定该 job、source、
+ref、原动作结果、实际归档大小和仓库预算，拒绝不能触发预约。离线 tar
+夹具不证明缓存 API、实际历史版本命中或正常 main 保存。
+
+完整容器入口需预置当前 Rust 稳定版和锁定夜间版、WASM targets/rust-src、
+Node22/npm、当前 mold、clang/LLVM、固定 cargo-deny、能执行原 venv 合同的
+Python，以及 Trunk 与 wasm-bindgen 的原版本校验。Provider 如从原可信
+宿主构建阶段交接，应同 run 锁定真实 source、canonical recipe、构件清单
+及 SHA，容器使用原 checker 验证后才接收；候选不获得该宿主权限。
+
 ### 有限归档 Adapter 的消费边界
 
 有限入口位于 `.github/actions/portable-cache-transport/`，直接导入上述固定 SDK，不另行安装依赖或打包自有逻辑。它只接受原 `worker-build` 与三种 `browser-archive` component，由原 metadata helper 派生 key、root、条目与字节上限；调用者不能指定 cwd、raw paths 或 fallback keys。SDK 使用固定宿主 canonical 工作根，保留原归档相对成员和缓存版本，不改 `GITHUB_*`。执行前核对实际 checkout HEAD、工作区和动作目录 inode、可信 main workflow/job、V2/read-write 模式与 UID/GID；save 仍依赖原 helper 的 REST/库存/20 GB 准入及测量结果，不新增授权路径。
 
-恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。当前阶段只有入口与回归，没有生产 workflow 调用；两个 mixed job 的容器切换和自然 writer/reader 证据由下一消费批次独立交付。
+恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。browser-archive-cache与worker-build-cache分别以正式runtime3984与rust-build068f（含原固定Rust1.96与zstd）固定摘要运行，使用此有限入口。两个job保UID/GID1001、init与原6/12分钟/main/workflow/source守卫；原mixed Docker launcher和BASH_ENV分派删除，不维护两套执行路径。
+
+
+两producer只把原runner workspace/temp同目录绑定到固定canonical路径，Worker另把该job已有私有temp绑定到原cache parent，不挂home范围或授daemon权限。预检核对真实dev/inode、checkout SHA、UID、GNU tar/zstd及Docker socket不可连接；runner的实际cwd可以是同inode映射路径，收据记录observed_cwd，SDK始终明确使用canonical archiveWorkingDirectory。原GITHUB_*不重写。Browser命令显式原cache-base，Worker命令显式原root，因此rawpaths/getCacheVersion不变；Browser仅输出原准入report已有upload_bound_bytes，save必须绑定对应原admit输出。
+
+Worker的mold仍由原固定setup.py核对原SHA并执行真实ELF smoke，安装于原owned /opt/oasis7-mold/3.0.0-v1。此job停止写辅助mold archive，避免默认Node cwd变化污染原宿主同key；其它job的mold cache策略不变。源码/工具预检与准备均计入原12分钟，后续正式日志记录setup-seconds；单次观察不作因果提速结论。四种原工具root各执行host默认/container显式cwd四向实际SDK tar回归，缓存API/version/exact hit与实际main准入及sharedsave另行核对，自然exacthit跳过save不能冒签新上传。
+
+### Release Web 的 Node22 headed leaf
+
+#7342 的 `rust-release-web` 继承 `rust-viewer` 的 Rust、Chrome、字体和固定
+浏览器 npm 闭包，再复制同一固定 `custody-node-tools` Node22/npm 到
+`/opt/oasis7-node22`，并预置原门禁所需 netcat-openbsd/Xvfb/xauth。继承的
+Node24 action runtime 保留，生产脚本显式选择 Node22 CLI，不改变其它leaf。
+无daemon、socket或新增capability。构建接收实际Ubuntu/Node24/Node22/Rust
+父镜像digest及当前稳定/夜间工具链，保原可追溯labels。
+
+构建后在network-none、UID/GID1001的容器内执行真实Node22/npm检查、稳定
+wasm32编译和Xvfb中的headless=false Chrome页面回归；不以headless替代
+原发布headed门禁。原target扫描/同run构件和main可信发布链保持，新增
+release-web独立publish分组仍10分钟，避免给现app-wasm组合追加串行上传
+使其越原预算。此片只发布工具，不切换writer/readers或改变其资格/缓存；
+正式digest发布后再同批接入三个job，消费PR继续承担22/25/25分钟、历史
+tag工具兼容、独立digest缓存族及原20GB/保存准入验收。
+
+### Web 发布门禁与依赖 writer 的镜像批次
+
+以下为 #7342 实施合同；正式leaf已发布，三job接线仍是待合入候选。
+
+`rust-cache.yml::web-wasm-cache` 与 Release/Mainnet 的两个
+`release_gate_web` 是同一 Web 工具闭包的 producer/consumer：保留 Node22、
+Rust1.96、wasm32 target、Trunk0.21.14，以及原 Xvfb headed 门禁。writer
+预算22分钟、两个 reader 各25分钟；原构建、测试、报告和发布资格检查不变。
+本批不包含 shared-native writer 或其宿主消费者。实施和实际验收见 #7342。
+
+现 rust-viewer 包含 Chrome/浏览器闭包但为 Node24，不能冒称满足原 Node22
+要求。专用 rust-release-web leaf 复用该浏览器与 Rust底座，使用同源固定
+Node22/npm，并预置 netcat-openbsd、xvfb、xauth；不含 Docker socket、额外
+capability 或新的动态权限。正式发布不可变 digest 后才接生产消费。
+
+两个发布 reader 的镜像选择由执行工作流的可信 plan 决定：以精确
+checkoutSha 对照冻结镜像构建源的 rust-toolchain.toml、浏览器 helper/进程
+helper、浏览器构建时使用的 apt/DNS helper、浏览器 npm manifest/lock 与
+bindgen helper 的 Git blob。所有文件
+须为存在的普通文件，目标 commit 及输入须完整。材料变化、缺失、symlink
+或未知 commit 均继续既有 host 分支；仅产品源码变化可使用同一镜像。
+兼容检测不替代 sourcePlan、原资格核验或允许候选保存缓存。
+
+新镜像 writer 和兼容 reader 只能使用独立完整 digest 的 cache namespace
+及真实环境 hash，不沿原 release-packages-web-wasm-trusted-v3 声称同ABI。
+旧tag host分支继续只读原旧族，原对象按已有维护保护规则保留；切换后
+不再重复预热旧 Web 族。新增族必须贯通原 main/workflow/source/job guard、
+20GB库存、post保存准入及maintenance识别，不新增无界双warm或人为cache
+miss。原 finite portable-cache adapter 的四角色不包含 Cargo target。
+
+实际验收分列工具/真实 headed-WASM闭包、生产 writer 准入与保存、reader
+恢复后的原门禁及历史host fallback；短fixture或sharedcache exacthit导致的
+save跳过不得冒签新增上传。正式发布后的新命名空间首次miss如实报告。
+
+本批消费固定正式 `ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59`，
+镜像源 d5319297d754a9c7d4de347a2ce8e1a20ba43591、可信发布
+45965554793/release-web140396891588已成功，2m48/10m。源码兼容同时
+核 executing workflow 与目标tag的完整Docker/build/package清单、browser
+Chrome/字体/apt/DNS/npm材料与编译器三项env；不信
+候选自报兼容。SOURCEPLAN JSON及原资格核验保持，路由bool单独输出。
+
+镜像激活仍以Node24满足原browser helper合同，后续npm/Web业务选择
+Node22；native agent CLI从旧npx fallback0.37.1变为正式canonical0.43.0，
+须以未修改参数/断言的原headed Web业务验收，不能仅靠DOM工具smoke。
+历史材料不兼容保旧hostroute。镜像不执行宿主stable-only normalize，
+避免卸载其不可变nightly；原host分支保此步骤。三个镜像分支沿原Web
+完整hash选择集CARGO/CC/CFLAGS/CXX/CMAKE/RUST，并纳入完整
+RUST_RELEASE_WEB_IMAGE；host分支不注入哪怕空的新RUST变量，保原v3
+指纹。原Web直接stable Cargo不沿native无关的OASIS7_WASM扩展伪造命中。
+
+镜像只运行原固定mold setup.py/SHA/ELF验证，不从这些job写宿主mold
+辅助archive；host分支原composite不变。该非业务缓存策略变化需单列cold
+成本，原Web主族、20GB/post-preload及历史v3维护保护不变。有限portable
+adapter仍只承担原四种下载归档，不接受Cargo target。
+
+writer也必须在任何构建/cache之前通过与reader相同的冻结image-source材料
+校验；不能因固定镜像仍可运行就把漂移源码用旧工具写入同family。镜像
+分支first checkout使用完整历史/内容以取得实际发布commit；历史host分支
+继续原depth1+sparse linker checkout。镜像source不匹配直接拒绝，不能静默
+跨ABI保存。当前完整Docker/build文件采用保守整体比对，相关材料变化
+须更新受审镜像/pin；不得用省略工具输入换取命中。
+
+The trusted full-regression job uses the image for npm dependency
+installation, the original `full-extended` command, and the governance
+report. GitHub cache actions remain on the host for npm, Trunk,
+wasm-bindgen, and the sentinel, retaining their original keys, roots,
+and permissions. Host Rust setup remains for the existing cache action
+and tool preparation. Native Cargo restore uses the separate read-only
+image identity, so the prior host target cache cannot enter the image.
+The runner mounts only the workspace and selected tool data. The
+original local Docker socket is bound for the trusted test command
+alone after checking the trusted execution identity. Candidate full
+regression continues through the original runner.
+
+镜像材料集合只包括实际构建/安装闭包：Dockerfile/build、两包清单、Rust
+工具链、viewer-context 内四个 Python helper 与 npm manifest/lock，以及
+bindgen 安装定义。`agent-browser-lib.sh` 与 `viewer-web-dist-contract.sh`
+没有复制进镜像：前者从当前完整 checkout 调用已激活的浏览器 CLI，后者
+描述同一产品源码生成的 Web 产物布局；两者由同一 tested SHA 构建/执行，
+不与镜像内一份旧脚本交换数据。因此其产品路径调整不属于工具镜像输入
+漂移，不以定向字符串规范化或更换发布来源规避检查。原 CLI 参数与功能
+合同继续由该 tested SHA 的原 headed 门禁核验；实际镜像输入任一变化、
+缺失或软链仍拒绝镜像，完整 Docker/build 保守比对及三编译器环境保留。
+
+### Storage 诊断探针准入
+
+`diagnostics-probe-admission` 只执行 Bash 内建比较，使用固定 runtime3984
+和 UID/GID1001/init；不 checkout、不安装工具、不访问缓存/API或构件。
+增加的 packages read 仅用于拉取正式镜像，不持久化凭据。原2分钟预算、
+opt-in 和 repository/event/main ref/workflowSHA=sourceSHA 四项拒绝脚本
+保持原样；预检确认实际非root Bash5。它只为后继运输探针做来源准入，
+不执行 Cargo/Storage 矩阵，不产生验收passed或授予新的写权限。镜像拉取
+成本记在该2分钟job内，独立shell夹具不代签自然main准入或Storage验收。
+
+### Pages 完整作业环境
+
+Pages 的单一 deploy job 使用固定 runtime49a、UID/GID1001/init，以及原
+Bash shell。四个站点质量脚本只需 Python标准库、Node离线测试和基础工具；
+configure-pages使用Node24，upload-pages-artifact使用GNU tar及其原隐藏文件/
+.git/.github排除规则。保留手动触发、github-pages环境/URL、5分钟、原
+contents/pages/id-token权限和四动作顺序、site路径及默认github-pages
+artifact名；仅增packages read拉取正式镜像，不扩大站点部署授权。
+
+迁移实测只用受审隔离host/image两lane、pages read、enablement:false和
+独立artifact名，核原site的内容、相对路径和mode。不得在该测试调用
+部署动作、索取OIDC或启用Pages；只读A/B运输不代签真实生产部署。
+
+### Release 资格完成后的发布环境
+
+Release `publish-release` 使用正式api-runtime ba7c、UID/GID1001/init和原
+Bash语义；只增packages read拉取镜像，保contents write、原10分钟、上游
+资格、两个产物下载、七文件SHA256、tag逐层解注释/精确SHA、三平台
+SOURCEPLAN与BUILDINFO绑定和最终softprops动作/文件清单。业务shell仅
+使用gh/jq/GNU coreutils；action各自使用runner Node24，镜像自身的
+/usr/local/bin/node也以绝对路径实测，不借action Node冒认工具闭包。
+
+只读验证复用同一历史成功run/source的七个真实exact产物，核ZIP摘要及
+原metadata格式后执行原checksum/tag检查；缺字段原逻辑应拒绝，不生成
+或升级receipt。受控错误source用例不授资格，不调用softprops、OIDC或
+发布。ECS依赖oss2/STS的供应链预制是独立后批，不在此作业现场pip安装。
+
+### ECS OSS publisher SDK leaf
+
+ECS `publish-preview` 的 OSS SDK 运行时采用独立 `ecs-oss-publisher` leaf，继承已发布 API runtime 的完整 digest；不改既有 Dockerfile/build.sh，避免改变 Release Web 的镜像材料身份。供应链和消费者分别交付，消费者只有在取得正式 digest 与实际能力证据后接线。统一 CI Base Images 增加唯一目标及独立发布组，保留原 12 个目标的构建、全部 OS 扫描、同 run 归档和可信发布，原 40 分钟构建及 10 分钟发布预算不变。
+
+`docker/ci-base/ecs-oss/artifacts.json` 固定 Python3.12/Linux amd64 的 15 个 SDK 发行物（包括 `oss2==2.19.1`、`crcmod==1.7`）和三个构建工具的完整版本、官方 PyPI URL、字节数及 SHA256。下载阶段逐项校验；其后的 wheel 构建和安装以 `RUN --network=none`、`--no-index --no-deps --no-build-isolation` 执行，不允许 PEP517 另取未锁工具。最终层只复制 SDK 专用只读 venv，不包含编译器、构建工具或 pip。
+
+私有父镜像仅由新目标使用只读 packages token 登录拉取；其余目标的 token 为空且不进入该登录分支。临时 Docker 客户端配置不进入上下文或 Docker ARG，构建前清除 token 环境。实际受控 fork PR #7509（head `eng-cc/oasis7-ci-validation`、base `nil-studio/oasis7`）以原 fork 的 Contents/Packages read token 成功拉取固定 ba7 父并离线验证 Node24/Python3.12/GH2.105；本地匿名或个人 token 的拒绝不作为 fork 兼容性的依据。正式 leaf 发布后仍须复核该模型下的 leaf 读取。
+
+非 root、无网络 smoke 验证全部 SDK 版本、真实 crcmod C 扩展和 CRC 已知向量、显式虚假 STS 凭据的纯本地签名；禁止构造 live `OssStore`，不访问 OSS、IMDS，不申请 OIDC。后续消费者 PR 只有取得正式 digest 后才接线，保留原资格、10 分钟、环境审批、短期凭据动作与 immutable/channel-last CAS；真实合法发布仍由原授权运行验收，供应链 smoke 不代签发布。
+
+
+ECS `publish-preview` 使用正式 `ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:524d6cd5cbeb5190ade258a4f4e6ae0c63dc6839fa84b6700f58f99884ae99a4`（可信 source cdb2bfea、run46135901013，13构建/5发布组全部通过）。UID/GID1001与init、显式Bash、最小packagesread用于固定镜像拉取；原contents/actions read与id-token write、环境审批和串行发布锁保持。作业内不再安装Python依赖。
+
+原可信checkout后、下载和获取短期凭据前，预检实际main/workflowSHA/HEAD、venv路径/只读性、Node24/GH2.105、SDK版本及真实C扩展启用状态。原fresh/retained/rollback参数、下载材料和immutable/channel-last发布命令逐字保留。测试以独立原job快照校验完整序列及安全负例，不靠任意前缀裁剪放宽。
+
+正式leaf已通过真实fork PR #7531/run46136758480 的只读拉取：固定OCI revision与digest，network-none UID1001下15SDK版本、显式假STS本地签名、C扩展直接导入/实际启用和CRC向量通过。该证明不调用OSS/OIDC或发布，实际受保护的ECS业务发布仍由原合法运行验收。

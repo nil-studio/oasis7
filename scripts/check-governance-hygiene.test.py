@@ -75,6 +75,89 @@ class RustHygieneTests(unittest.TestCase):
 
 
 class ScopePathsTests(unittest.TestCase):
+    def postgres_fixture(self, root):
+        contract = json.loads((SCRIPTS_DIR / 'ci-required-scope.json').read_text())['postgres_test_contract']
+        paths = ['scripts/ci-postgres.py', 'scripts/ci-postgres.test.py', 'scripts/ci_process_runner.py']
+        data = {'postgres_test_contract': contract, 'groups': {'distfs': {}},
+                'package_groups': {'oasis7_distfs': ['distfs']},
+                'scoped_control_paths': {p: ['workflow_governance'] for p in paths},
+                'python_control_contracts': {p: {'group': 'workflow_governance', 'tests': [paths[1]]}
+                                             for p in paths}}
+        files = {p: '# installed\n' for p in paths}
+        files.update({'crates/oasis7_distfs/Cargo.toml': '[package]\nname="oasis7_distfs"\n[lib]\npath="src/lib.rs"\n',
+                      'crates/oasis7_distfs/src/lib.rs': 'pub mod protected_bft_v3;\n',
+                      'crates/oasis7_distfs/src/protected_bft_v3/mod.rs': '// backend pending\n'})
+        for path, contents in files.items():
+            destination = root / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(contents)
+        return data, paths
+
+    def missing_postgres_paths(self, root, data):
+        scope = root / 'scripts/ci-required-scope.json'
+        scope.write_text(json.dumps(data))
+        return scope_paths.find_missing_scope_paths(root, scope)
+
+    def test_postgres_prerequisite_requires_atomic_pair_and_only_its_json_positions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data, _ = self.postgres_fixture(root)
+            pair = [data['postgres_test_contract'][key] for key in ('module', 'source')]
+            self.assertEqual(self.missing_postgres_paths(root, data), [])
+            data['rules'] = [*pair, 'scripts/unrelated-missing.py']
+            self.assertEqual([path for _, path in self.missing_postgres_paths(root, data)], data['rules'])
+            del data['rules']
+            for key in ('postgres_test_contract.module', 'postgres_test_contract.source'):
+                data[key] = 'crates/unrelated/src/missing.rs'
+                self.assertEqual(self.missing_postgres_paths(root, data), [(key, data[key])])
+                del data[key]
+            for present, absent in (pair, pair[::-1]):
+                with self.subTest(present=present):
+                    file = root / present
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text('// installed\n')
+                    self.assertEqual([path for _, path in self.missing_postgres_paths(root, data)], [absent])
+                    file.unlink()
+            for path in pair:
+                (root / path).write_text('// installed\n')
+            self.assertEqual(self.missing_postgres_paths(root, data), [])
+
+    def test_postgres_prerequisite_requires_real_resources_and_nonempty_governed_contracts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data, paths = self.postgres_fixture(root)
+            expected = {data['postgres_test_contract'][key] for key in ('module', 'source')}
+            for path in paths:
+                with self.subTest(resource=path):
+                    (root / path).unlink()
+                    self.assertTrue(expected <= {p for _, p in self.missing_postgres_paths(root, data)})
+                    (root / path).write_text('# installed\n')
+                for section in ('scoped_control_paths', 'python_control_contracts'):
+                    changed = json.loads(json.dumps(data))
+                    del changed[section][path]
+                    self.assertTrue(expected <= {p for _, p in self.missing_postgres_paths(root, changed)})
+                for tests in ([], ['scripts/missing.test.py'], ['scripts/ci_process_runner.py']):
+                    changed = json.loads(json.dumps(data))
+                    changed['python_control_contracts'][path]['tests'] = tests
+                    self.assertTrue(expected <= {p for _, p in self.missing_postgres_paths(root, changed)})
+
+    def test_postgres_prerequisite_rejects_wrong_contract_or_cargo_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data, _ = self.postgres_fixture(root)
+            mutations = [('version', 2), ('module', 'crates/oasis7_distfs/src/../bad.rs'),
+                         ('source', 'crates/oasis7_distfs/src/other/tests.rs'),
+                         ('case', 'unrelated::tests::same_name'),
+                         ('target', dict(data['postgres_test_contract']['target'], target_name='wrong'))]
+            for key, value in mutations:
+                with self.subTest(key=key):
+                    changed = json.loads(json.dumps(data))
+                    changed['postgres_test_contract'][key] = value
+                    self.assertTrue(self.missing_postgres_paths(root, changed))
+            for path in ('crates/oasis7_distfs/src/lib.rs', 'crates/oasis7_distfs/Cargo.toml'):
+                (root / path).unlink()
+                self.assertTrue(self.missing_postgres_paths(root, data))
+
     def test_flags_missing_exact_path_and_skips_globs_and_reserved_prefixes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -96,6 +179,126 @@ class ScopePathsTests(unittest.TestCase):
             )
             missing = scope_paths.find_missing_scope_paths(root, scope)
             self.assertEqual([p for _, p in missing], ["crates/missing/src/ghost.rs"])
+
+    def test_fast_path_canary_accepts_healthy_fixture_and_catches_regressions(self) -> None:
+        import hashlib
+
+        planner = SCRIPTS_DIR / "plan-rust-required-scope.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            src = root / "crates/demo/src"
+            src.mkdir(parents=True)
+            build_rs = root / "crates/demo/build.rs"
+            build_rs.write_text("fn main() {}\n", encoding="utf-8")
+            anchor_rs = root / "crates/demo/src/anchor.rs"
+            anchor_rs.write_text("pub fn anchor() -> u8 { 1 }\n", encoding="utf-8")
+            caller_rs = root / "crates/demo/src/caller.rs"
+            caller_rs.write_text("pub fn call() -> u8 { super::anchor::anchor() }\n", encoding="utf-8")
+            (root / "crates/demo/Cargo.toml").write_text(
+                '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[features]\ndefault = []\ntest_tier_required = []\ntest_tier_full = ["test_tier_required"]\n',
+                encoding="utf-8",
+            )
+            (src / "lib.rs").write_text(
+                "pub mod anchor;\npub mod caller;\npub mod domain;\n",
+                encoding="utf-8",
+            )
+            domain_rs = src / "domain.rs"
+            domain_rs.write_text(
+                'const META: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/meta.txt"));\n'
+                "pub fn ok() -> usize { META.len() }\n",
+                encoding="utf-8",
+            )
+
+            def sha(path: Path) -> str:
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+
+            base_scope = {
+                "generated_inputs": [
+                    {
+                        "package": "demo",
+                        "producer": "crates/demo/build.rs",
+                        "producer_sha256": sha(build_rs),
+                        "outputs": ["meta.txt"],
+                    }
+                ],
+                "ordinary_scale_contract": {
+                    "anchors": {"crates/demo/src/anchor.rs": sha(anchor_rs)}
+                },
+                "ordinary_fast_support_contracts": [
+                    {"package": "demo", "callers": {"crates/demo/src/caller.rs": sha(caller_rs)}}
+                ],
+                "ordinary_fast_targets": {
+                    "demo-lib": {
+                        "package": "demo",
+                        "target_kind": "lib",
+                        "target_name": "demo",
+                        "default_features": False,
+                        "features": ["test_tier_required"],
+                        "cases": [],
+                    }
+                },
+                "ordinary_fast_component_rules": [
+                    {"match": ["crates/demo/src/**"], "exclude": [], "targets": ["demo-lib"]}
+                ],
+            }
+            scope = root / "scripts/ci-required-scope.json"
+            scope.write_text(json.dumps(base_scope), encoding="utf-8")
+
+            self.assertEqual(scope_paths.check_ci_fast_path_health(root, scope, planner), [])
+
+            # 1. Stale producer_sha256 anchor caught
+            build_rs.write_text("fn main() { println!(\"changed\"); }\n", encoding="utf-8")
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("stale SHA-256 for crates/demo/build.rs" in e for e in errs), errs)
+            build_rs.write_text("fn main() {}\n", encoding="utf-8")
+
+            # 2. Unregistered OUT_DIR include_bytes! caught
+            domain_rs.write_text(
+                'const SECRET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/unregistered.bin"));\n'
+                "pub fn ok() -> usize { SECRET.len() }\n",
+                encoding="utf-8",
+            )
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("unregistered OUT_DIR" in e for e in errs), errs)
+
+            # 3. Narrow-unproven test_tier_full gate on production file caught
+            domain_rs.write_text(
+                "pub fn ok() -> usize { 1 }\n"
+                '#[cfg(all(test, feature = "test_tier_full"))]\n'
+                "fn full_only_helper() -> usize { 2 }\n",
+                encoding="utf-8",
+            )
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("narrow-unproven #[cfg(...test_tier_full...)]" in e for e in errs), errs)
+
+            # 4. Conditional #[cfg_attr(..., path = ...)] (including bracket inside string literal) caught
+            domain_rs.write_text(
+                '#[cfg_attr(all(test, doc = "a]b"), path = "anchor.rs")]\nmod sub;\npub fn ok() -> usize { 1 }\n',
+                encoding="utf-8",
+            )
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("uncertain module path attribute" in e for e in errs), errs)
+
+            # 4b. Comment-separated include_bytes /* c */ ! OUT_DIR & >200-char doc-comment inline #[path] caught
+            domain_rs.write_text(
+                'const X: &[u8] = include_bytes /* c */ !(concat!(env!("OUT_DIR"), "/unregistered.bin"));\n'
+                '# /* c */ [r#path = "sub"]\n'
+                + ("/// " + ("x" * 220) + "\n")
+                + "pub mod inline_mod {}\npub fn ok() -> usize { X.len() }\n",
+                encoding="utf-8",
+            )
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("unregistered OUT_DIR" in e for e in errs), errs)
+            self.assertTrue(any("uncertain module path attribute" in e for e in errs), errs)
+
+            # 5. Ambiguous foo.rs + foo/mod.rs caught
+            domain_rs.write_text("pub fn ok() -> usize { 1 }\n", encoding="utf-8")
+            (src / "domain").mkdir()
+            (src / "domain/mod.rs").write_text("pub fn conflict() {}\n", encoding="utf-8")
+            errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
+            self.assertTrue(any("ambiguous Rust module files" in e for e in errs), errs)
 
 
 class DocCargoTestCommandsTests(unittest.TestCase):
