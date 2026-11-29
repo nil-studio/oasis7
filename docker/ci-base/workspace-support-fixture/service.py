@@ -19,6 +19,7 @@ import time
 
 ROOT = Path('/opt/oasis7-support-fixture')
 SOCKET = Path('/oasis7-support-ipc/fixture.sock')
+RECEIPT = SOCKET.with_name('receipt.json')
 REQUEST = struct.Struct('!8sQ32s')
 MAGIC = b'O7UIDv1\0'
 ELF = 'oasis7_game_client'
@@ -69,7 +70,8 @@ def restrict_socket_families():
         require(seccomp.seccomp_attr_set(context, ATTR_NO_NEW_PRIVS, 1))
         unix_only = ArgumentComparison(0, CMP_NE, socket.AF_UNIX, 0)
         for call in ('socket', 'socketpair', 'recvmsg', 'recvmmsg', 'pidfd_getfd',
-                     'io_uring_setup', 'io_uring_enter', 'io_uring_register'):
+                     'io_uring_setup', 'io_uring_enter', 'io_uring_register',
+                     'ptrace', 'process_vm_readv', 'process_vm_writev'):
             number = seccomp.seccomp_syscall_resolve_name(call.encode())
             if number < 0:
                 raise RuntimeError(f'missing required syscall rule for {call}')
@@ -79,6 +81,43 @@ def restrict_socket_families():
         require(seccomp.seccomp_load(context))
     finally:
         seccomp.seccomp_release(context)
+
+
+class LandlockPath(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [('allowed_access', ctypes.c_uint64), ('parent_fd', ctypes.c_int32)]
+
+
+def restrict_fixture_writes():
+    # Linux x86-64 numbers from asm/unistd_64.h. The service has already
+    # constrained the native syscall ABI and enabled no-new-privileges.
+    create_ruleset, add_rule, restrict_self = 444, 445, 446
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+
+    def call(number, *arguments):
+        result = libc.syscall(ctypes.c_long(number), *arguments)
+        if result < 0:
+            raise OSError(ctypes.get_errno(), 'cannot apply workspace fixture Landlock')
+        return result
+
+    if call(create_ruleset, None, ctypes.c_size_t(0), 1) < 3:
+        raise RuntimeError('workspace fixture requires Landlock ABI 3 with truncate rights')
+    # WRITE_FILE, REMOVE_*, MAKE_*, REFER, TRUNCATE. Existing read and exec
+    # access is sufficient for the original fixture and its installed tools.
+    writes = ctypes.c_uint64((1 << 1) | sum(1 << bit for bit in range(4, 15)))
+    ruleset = call(create_ruleset, ctypes.byref(writes), ctypes.sizeof(writes), 0)
+    try:
+        for mount in ('/run', '/tmp'):
+            directory = os.open(mount, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                rule = LandlockPath(writes.value, directory)
+                call(add_rule, ruleset, 1, ctypes.byref(rule), 0)  # PATH_BENEATH
+            finally:
+                os.close(directory)
+        call(restrict_self, ruleset, 0)
+    finally:
+        os.close(ruleset)
 
 
 def verify_envelope():
@@ -148,7 +187,8 @@ def run_original_fixture(executable, digest):
     allowed = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/tmp'}
     deadline = time.monotonic() + 67
     with subprocess.Popen(command, env=allowed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, start_new_session=True) as process:
+                          stderr=subprocess.STDOUT, start_new_session=True, close_fds=True,
+                          preexec_fn=restrict_fixture_writes) as process:
         try:
             report = bytearray()
             with selectors.DefaultSelector() as waits:
@@ -200,26 +240,45 @@ def serve():
         run_original_fixture(executable, digest)
         connection.settimeout(2)
         result = json.dumps({'version': 1, 'sha256': digest, 'passed': True}, separators=(',', ':'))
-        connection.sendall(result.encode() + b'\n')
+        raw = result.encode() + b'\n'
+        with tempfile.NamedTemporaryFile(prefix='.receipt-', dir=RECEIPT.parent, delete=False) as file:
+            file.write(raw)
+            file.flush()
+            os.fchmod(file.fileno(), 0o444)
+        os.replace(file.name, RECEIPT)
+        connection.sendall(raw)
 
 
-def run_client():
+def require_client_mount():
     if (os.geteuid(), os.getegid()) != (1001, 1001):
         raise PermissionError('workspace fixture client requires UID/GID 1001')
     mount_fields = (entry.split() for entry in Path('/proc/self/mountinfo').read_text().splitlines())
     if not any(entry[4] == str(SOCKET.parent) and 'ro' in entry[5].split(',') for entry in mount_fields):
         raise PermissionError('workspace fixture client requires its read-only socket volume')
+
+
+def original_executable():
     workspace = Path(os.environ['GITHUB_WORKSPACE'])
     source = workspace / 'target/debug' / ELF
     if Path.cwd().resolve(strict=True) != workspace or source.resolve(strict=True) != source:
         raise ValueError('workspace fixture requires the original compiled executable path')
-    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as executable:
-        details = os.fstat(executable.fileno())
-        if (not stat.S_ISREG(details.st_mode) or details.st_uid != 1001
-                or not details.st_mode & stat.S_IXUSR
-                or details.st_mode & (stat.S_ISUID | stat.S_ISGID | 0o022)
-                or not 20 <= details.st_size <= MAX_ELF):
-            raise ValueError('workspace fixture client requires a bounded owner-executable ELF')
+    return os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb')
+
+
+def check_executable(executable):
+    details = os.fstat(executable.fileno())
+    if (not stat.S_ISREG(details.st_mode) or details.st_uid != 1001
+            or not details.st_mode & stat.S_IXUSR
+            or details.st_mode & (stat.S_ISUID | stat.S_ISGID | 0o022)
+            or not 20 <= details.st_size <= MAX_ELF):
+        raise ValueError('workspace fixture client requires a bounded owner-executable ELF')
+    return details
+
+
+def run_client():
+    require_client_mount()
+    with original_executable() as executable:
+        details = check_executable(executable)
         digest = hashlib.file_digest(executable, 'sha256').digest()
         executable.seek(0)
         with socket.socket(socket.AF_UNIX) as connection:
@@ -237,16 +296,46 @@ def run_client():
                 line = reply.readline(257)
                 if len(line) > 256 or not line.endswith(b'\n') or reply.read(1):
                     raise ValueError('workspace fixture returned an invalid receipt')
-    receipt = json.loads(line)
-    if (set(receipt) != {'version', 'sha256', 'passed'} or type(receipt['version']) is not int
-            or receipt['version'] != 1 or receipt['sha256'] != digest.hex() or receipt['passed'] is not True):
-        raise ValueError('workspace fixture receipt does not match the executable')
+    verify_receipt(line, digest.hex())
     print('isolated workspace fixture passed sha256=' + digest.hex(), flush=True)
+
+
+def verify_receipt(raw, digest):
+    def unique_object(fields):
+        values = dict(fields)
+        if len(values) != len(fields):
+            raise ValueError('workspace fixture receipt contains duplicate fields')
+        return values
+
+    if len(raw) > 256 or not raw.endswith(b'\n'):
+        raise ValueError('workspace fixture returned an invalid receipt')
+    receipt = json.loads(raw, object_pairs_hook=unique_object)
+    if (not isinstance(receipt, dict) or set(receipt) != {'version', 'sha256', 'passed'}
+            or type(receipt['version']) is not int or receipt['version'] != 1
+            or receipt['sha256'] != digest or receipt['passed'] is not True):
+        raise ValueError('workspace fixture receipt does not match the executable')
+
+
+def verify_persisted_receipt():
+    require_client_mount()
+    with os.fdopen(os.open(RECEIPT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as file:
+        info = os.fstat(file.fileno())
+        if (not stat.S_ISREG(info.st_mode) or (info.st_uid, info.st_gid) != (0, 1001)
+                or stat.S_IMODE(info.st_mode) != 0o444 or info.st_nlink != 1):
+            raise PermissionError('workspace fixture receipt did not come from the service')
+        receipt = file.read(257)
+    with original_executable() as executable:
+        check_executable(executable)
+        digest = hashlib.file_digest(executable, 'sha256').hexdigest()
+    verify_receipt(receipt, digest)
+    print('persisted workspace fixture receipt sha256=' + digest, flush=True)
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--client']:
         run_client()
+    elif sys.argv[1:] == ['--verify-receipt']:
+        verify_persisted_receipt()
     elif not sys.argv[1:]:
         serve()
     else:
