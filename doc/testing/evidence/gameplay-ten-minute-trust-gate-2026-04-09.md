@@ -22,9 +22,9 @@
 - debug / probe lane:
   - `--no-llm` / observer-only / pure API parity / PostOnboarding headed rerun 只用于中循环和 UI 语义排障，不形成正式留存放行。
   - 代表证据:
-    - `doc/playability_test_result/card_2026_03_19_09_40_56.md`
-    - `doc/playability_test_result/card_2026_03_19_13_25_04.md`
-    - `doc/playability_test_result/card_2026_03_22_15_56_13.md`
+    - [card_2026_03_19_09_40_56.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_19_09_40_56.md)
+    - [card_2026_03_19_13_25_04.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_19_13_25_04.md)
+    - [card_2026_03_22_15_56_13.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_22_15_56_13.md)
 
 ## Floor recovery recap
 - failed fresh slice run id: `20260409-172309`
