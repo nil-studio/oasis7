@@ -231,8 +231,8 @@ def compatible(source):
 
 
 def selected(source, env):
-    return (eligible(env) and compatible(source)
-            and (env.get('GITHUB_EVENT_NAME') != 'push' or source == env.get('GITHUB_SHA')))
+    # Source qualification does not promote a historical product into outer-root authority.
+    return (eligible(env) and source == env.get('GITHUB_WORKFLOW_SHA') and compatible(source))
 
 
 def preflight(source):
