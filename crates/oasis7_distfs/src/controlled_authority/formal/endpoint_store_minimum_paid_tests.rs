@@ -239,3 +239,44 @@ fn paid_minimum_entry_and_child_cancel_preserve_cause_and_release_every_owner() 
         }
     });
 }
+
+#[test]
+fn remote_minimum_borrows_original_witness_and_preserves_signed_bridge() {
+    with_minimum_history_fixture(|ep, min| {
+        let store = &ep.store;
+        let bytes = store.checkpoint_bytes().unwrap();
+        let key = &ep.instance().endpoint_public_key;
+        let witness = store.minimum_witness(min).unwrap();
+        assert_eq!(witness.len(), 2);
+        let mut ops = RemoteMinimumOps::new(&witness);
+        let raw = ops.load("").unwrap();
+        assert!(std::ptr::eq(raw, witness[0].as_slice()));
+        let mut ops = RemoteMinimumOps::new(&witness);
+        let discarded = Store::walk_minimum(&store.body, min, &mut ops).unwrap();
+        assert_eq!((discarded.len(), discarded.capacity()), (0, 0));
+        assert!(!ops.has_remaining());
+        let verified = Store::verify_remote_minimum(&bytes, key, min, &witness).unwrap();
+        assert_eq!(verified, store.body);
+
+        let mut extra = witness.clone();
+        extra.push(witness[0].clone());
+        let mut corrupt = witness.clone();
+        corrupt[1][0] ^= 1;
+        for (input, label) in [
+            (&witness[..1], "formal RPC missing ancestry bridge"),
+            (extra.as_slice(), "formal RPC extra ancestry nodes"),
+            (corrupt.as_slice(), "formal ancestry node checksum/bound"),
+        ] {
+            refused(Store::verify_remote_minimum(&bytes, key, min, input), label);
+        }
+        let mut fork = min.clone();
+        fork.record_id = "ff".repeat(32);
+        assert_eq!(
+            Store::verify_remote_minimum(&bytes, key, &fork, &witness).unwrap_err(),
+            FormalError::Rollback("formal minimum canonical fork".into())
+        );
+        let mut bad_hot = bytes.clone();
+        bad_hot[0] ^= 1;
+        assert!(Store::verify_remote_minimum(&bad_hot, key, min, &witness).is_err());
+    });
+}
