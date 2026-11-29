@@ -83,6 +83,13 @@ run_provider_in_image() (
     owned_targets+=("$entry")
   done
   install -d -m 0755 -o 1001 -g 1001 target .tmp "${output%/*}"
+  if [[ "$material" == builtins ]]; then
+    # The shared candidate summary creates this directory unconditionally,
+    # then exits before hydration. Keep its empty path root-owned.
+    test ! -e "$root/.distfs" && test ! -L "$root/.distfs" || exit 1
+    install -d -m 0755 -o 0 -g 0 "$root/.distfs/builtin_wasm/blobs"
+    owned_targets+=("$root/.distfs")
+  fi
   chown 1001:1001 "$scratch"
   # The quoted program is evaluated only by the reduced-privilege shell.
   # shellcheck disable=SC2016

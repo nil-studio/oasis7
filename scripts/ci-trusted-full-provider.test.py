@@ -193,6 +193,30 @@ prepare_full_provider_artifact
             handoff.trusted_consumer(dispatch, old)
 
 
+    def test_protected_builtin_checkout_requires_the_exact_precreated_distfs_leaf(self):
+        # The original sync script runs mkdir -p for this leaf before its
+        # candidate-only branch. An existing leaf needs no checkout writes.
+        root = self.directory / 'protected'
+        root.mkdir()
+        leaf = root / '.distfs/builtin_wasm/blobs'
+        root.chmod(0o555)
+        try:
+            original = subprocess.run(['mkdir', '-p', str(leaf)], capture_output=True, check=False)
+            if os.geteuid() != 0:
+                self.assertNotEqual(original.returncode, 0)
+            else:
+                self.assertTrue(leaf.is_dir())
+            root.chmod(0o755)
+            leaf.mkdir(parents=True, exist_ok=True)
+            for path in (leaf, leaf.parent, leaf.parent.parent, root):
+                path.chmod(0o555)
+            subprocess.run(['mkdir', '-p', str(leaf)], check=True)
+            self.assertEqual(list(leaf.iterdir()), [])
+        finally:
+            for path in (root, leaf.parent.parent, leaf.parent, leaf):
+                if path.exists():
+                    path.chmod(0o755)
+
     def test_builtin_transport_rejects_foreign_origin_nonapproved_bytes_and_missing_module(self):
         builtins = import_module('ci-trusted-full-builtins')
         metadata = self.checkout / '.tmp/runtime-sync-current.fixture'
