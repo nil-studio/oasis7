@@ -489,6 +489,22 @@ impl BftFirstReserveSourceV1 for ReserveSource {
         Ok(pg_price())
     }
 }
+struct ReadySource(Arc<BftPrivateRetentionAdmissionInputV1>);
+impl BftFirstReadyLocalVerifierV1 for ReadySource {
+    fn verify_local(
+        &self,
+        _: &BftSignerBindingV3,
+        original: &BftFirstReservedOriginalV1,
+        digest: &str,
+        bytes: u64,
+        _: std::time::Instant,
+    ) -> Result<Box<dyn Send>, BftSignerErrorV3> {
+        if original.input != self.0 || digest != hash(90) || bytes != 128 {
+            return Err(invalid("PG test Local material differs"));
+        }
+        Ok(Box::new(self.0.clone()))
+    }
+}
 fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
     let digest = binding.digest().unwrap();
     let sample = retained(binding);
@@ -520,32 +536,55 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
     for recorded in [false, true] {
         let name = if recorded { "pg-recorded" } else { "pg-legacy" };
         insert_envelope(admin, name, &initial);
-        let service = BftSignerServiceV3::open_with_fresh_coverage(
-            binding.clone(),
-            Box::new(Key(33)),
-            vec![Box::new(Key(31)), Box::new(Key(32))],
-            Box::new(backend(name, &digest)),
-            BftFreshCoverageSupportV1 {
-                attestor: role.clone(),
-                marker: marker.clone(),
-                verifier: Box::new(FreshSource(marker.clone())),
-            },
-        )
-        .unwrap();
-        let source = Box::new(ReserveSource(input.clone()));
         let timeout = Duration::from_secs(20);
-        let service = if recorded {
-            service.with_recorded_first_reservation(source, timeout)
-        } else {
-            service.with_first_reservation(source, timeout)
-        }
-        .unwrap();
+        let (service_binding, service_digest, service_marker, service_role, service_input) = (
+            binding.clone(),
+            digest.clone(),
+            marker.clone(),
+            role.clone(),
+            input.clone(),
+        );
+        let open = move || {
+            let service = BftSignerServiceV3::open_with_fresh_coverage(
+                service_binding.clone(),
+                Box::new(Key(33)),
+                vec![Box::new(Key(31)), Box::new(Key(32))],
+                Box::new(backend(name, &service_digest)),
+                BftFreshCoverageSupportV1 {
+                    attestor: service_role.clone(),
+                    marker: service_marker.clone(),
+                    verifier: Box::new(FreshSource(service_marker.clone())),
+                },
+            )
+            .unwrap();
+            let source = Box::new(ReserveSource(service_input.clone()));
+            if recorded {
+                service
+                    .with_recorded_first_reservation(source, timeout)
+                    .and_then(|service| {
+                        service.with_first_ready(Box::new(ReadySource(service_input.clone())))
+                    })
+            } else {
+                service.with_first_reservation(source, timeout)
+            }
+            .unwrap()
+        };
+        let service = open();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(timeout)).unwrap();
             service.serve_connection(&mut stream).unwrap();
+            drop(service);
+            if recorded {
+                // Recreate the service and PostgreSQL connection; no hot
+                // checkpoint, old response or retained object cache survives.
+                let service = open();
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(timeout)).unwrap();
+                service.serve_connection(&mut stream).unwrap();
+            }
         });
         let provider = RemoteBftSignerProviderV3::new(
             address,
@@ -572,7 +611,82 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
                 .unwrap(),
             ledger
         );
+        let original = BftFirstReservedOriginalV1 {
+            ledger: ledger.clone(),
+            input: input.clone(),
+        };
+        assert!(
+            lease
+                .ready_first_private_retention(
+                    &role,
+                    &marker,
+                    &activation,
+                    &original,
+                    &hash(91),
+                    128
+                )
+                .is_err()
+        );
+        assert_eq!(lease.checkpoint().unwrap().state.revision, 2);
+        let ready = lease.ready_first_private_retention(
+            &role,
+            &marker,
+            &activation,
+            &original,
+            &hash(90),
+            128,
+        );
+        assert_eq!(ready.is_ok(), recorded);
+        let ready = ready.ok();
+        let checkpoint = lease.checkpoint().unwrap();
+        if let Some(ready) = &ready {
+            assert_eq!(checkpoint.state.revision, 3);
+            assert!(
+                lease
+                    .ready_first_private_retention(
+                        &role,
+                        &marker,
+                        &activation,
+                        &original,
+                        &hash(91),
+                        128
+                    )
+                    .is_err()
+            );
+            assert_eq!(
+                &lease
+                    .ready_first_private_retention(
+                        &role,
+                        &marker,
+                        &activation,
+                        &original,
+                        &hash(90),
+                        128
+                    )
+                    .unwrap(),
+                ready
+            );
+        }
         drop(lease);
+        let checkpoint = if let Some(ready) = &ready {
+            let mut reopened = provider.acquire(binding).unwrap();
+            assert_eq!(
+                &reopened
+                    .ready_first_private_retention(
+                        &role,
+                        &marker,
+                        &activation,
+                        &original,
+                        &hash(90),
+                        128
+                    )
+                    .unwrap(),
+                ready
+            );
+            reopened.checkpoint().unwrap()
+        } else {
+            checkpoint
+        };
         server.join().unwrap();
         let mut cold = backend(name, &digest);
         let token = hash(96);
@@ -589,7 +703,11 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
         let original = envelope.current.reservation.unwrap();
         assert_eq!(original.ledger, ledger);
         assert_eq!(original.input, input);
-        assert_eq!(envelope.original_operations.len(), usize::from(recorded));
+        assert_eq!(envelope.current_retention, ready);
+        assert_eq!(
+            envelope.original_operations.len(),
+            2 * usize::from(recorded)
+        );
         assert!(envelope.current.current.reserved_response_bytes > 0);
     }
 }
