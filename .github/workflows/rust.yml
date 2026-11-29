@@ -4220,7 +4220,8 @@ jobs:
           test -d "$(rustc +"$OASIS7_WASM_TOOLCHAIN" --print sysroot)/lib/rustlib/src/rust"
           pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
           dpkg-query -W wayland-protocols
-          printf 'RUSTUP_AUTO_INSTALL=0\n' >> "$GITHUB_ENV"
+          printf '%s\n' 'RUSTUP_AUTO_INSTALL=0' \
+            'OASIS7_SUPPORT_CAPACITY_CACHE_FAMILY=ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf-legacy-support' >> "$GITHUB_ENV"
       - name: Stage the frozen workspace fixture client
         id: workspace-fixture-client
         if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}

@@ -83,7 +83,8 @@ emit('identity', utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
          'RUNNER_OS', 'RUNNER_ARCH', 'OASIS7_SUPPORT_SOURCE_SHA',
          'OASIS7_SUPPORT_TESTED_SHA', 'OASIS7_SUPPORT_POLICY_SHA',
          'OASIS7_SUPPORT_RANGE_BASE', 'OASIS7_SUPPORT_JOB_STATUS')},
-     cache_family='ci-shared-native-trusted-v4',
+     cache_family=(os.environ.get('OASIS7_SUPPORT_CAPACITY_CACHE_FAMILY')
+                   or 'ci-shared-native-trusted-v4'),
      directory_semantics='independent overlapping observations; do not sum; hardlinks counted once per directory')
 for label, path in [('workspace', root), ('runner-temp', temporary), ('tmp', Path('/tmp'))]:
     try:
