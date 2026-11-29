@@ -531,6 +531,8 @@ pub(super) fn connect_and_write_paid_before_deadline<T: Serialize>(
         return Err(invalid("formal RPC bounded frame"));
     }
     // The remote first-read timeout begins only after CBOR encode/admission.
+    // Cancellation after the final encode charge must not open a socket.
+    work.consume_steps(0, cancelled)?;
     let mut stream = TcpStream::connect_timeout(address, remaining(deadline)?).map_err(io)?;
     configure(&stream, remaining(deadline)?)?;
     let header = length.to_be_bytes();
