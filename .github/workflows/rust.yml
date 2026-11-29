@@ -683,7 +683,7 @@ jobs:
           PRIORITY_HOST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') }}
         run: |
           set -euo pipefail
-          image_source=0008a1da11c154a3ea3abe6c58adb748168f79d6
+          image_source=dd693d14fd8e40aeddaab0e798af3d37d1fb941e
           fixture=crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py
           fixture_blob=4bd393428fbefcceb70e9bc3295ee7757f657b3e
           compatible=false
@@ -4226,7 +4226,7 @@ jobs:
         if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}
         run: |
           set -euo pipefail
-          publication=SERVICE_PUBLICATION_SOURCE_PENDING
+          publication=dd693d14fd8e40aeddaab0e798af3d37d1fb941e
           if ! git --no-replace-objects cat-file -e "${publication}^{commit}"; then
             git fetch --no-tags --no-recurse-submodules https://github.com/nil-studio/oasis7.git "$publication"
           fi
@@ -4234,7 +4234,7 @@ jobs:
           git --no-replace-objects merge-base --is-ancestor "$publication" "$OASIS7_SUPPORT_TESTED_SHA"
           client="$(mktemp "$RUNNER_TEMP/workspace-fixture-client.XXXXXX")"
           git --no-replace-objects show "$publication:docker/ci-base/workspace-support-fixture/service.py" > "$client"
-          printf '%s  %s\n' 'SERVICE_CLIENT_SHA256_PENDING' "$client" | sha256sum --check
+          printf '%s  %s\n' '05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3' "$client" | sha256sum --check
           chmod 0400 "$client"
           printf 'path=%s\n' "$client" >> "$GITHUB_OUTPUT"
       - name: Stabilize Rust cache toolchains
@@ -4338,7 +4338,7 @@ jobs:
               if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
                   raise ValueError('workspace fixture client is not a regular file')
               client = source.read(65537)
-          if len(client) > 65536 or hashlib.sha256(client).hexdigest() != 'SERVICE_CLIENT_SHA256_PENDING':
+          if len(client) > 65536 or hashlib.sha256(client).hexdigest() != '05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3':
               raise ValueError('workspace fixture client differs from its frozen publication')
           sys.argv = ['workspace-fixture-client', '--verify-receipt']
           exec(compile(client, sys.argv[0], 'exec'), {'__name__': '__main__'})
