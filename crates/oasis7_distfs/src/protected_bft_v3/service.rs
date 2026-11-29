@@ -48,6 +48,7 @@ pub struct BftSignerServiceV3 {
     first_reserve: Option<(Box<dyn BftFirstReserveSourceV1>, std::time::Duration)>,
     first_reserve_uses_original_envelope: bool,
     first_reserve_records_original: bool,
+    first_ready: Option<Box<dyn BftFirstReadyLocalVerifierV1>>,
     candidate_read_policy: Option<BftCandidateReadPolicyV3>,
     pub(super) binding: BftSignerBindingV3,
     pub(super) provider_key: Box<dyn BftSigningKeyHandleV3>,
@@ -94,8 +95,11 @@ pub(super) struct ReplyDataV3 {
     pub(super) state_digest: String,
 }
 
+#[path = "service/first_ready.rs"]
+mod first_ready;
 #[path = "service/first_reservation.rs"]
 mod first_reservation;
+pub use first_ready::BftFirstReadyLocalVerifierV1;
 #[path = "service/fresh_coverage.rs"]
 mod fresh_coverage;
 pub use first_reservation::BftFirstReserveSourceV1;
@@ -145,6 +149,7 @@ impl BftSignerServiceV3 {
         self.first_reserve = Some((support, operation_timeout));
         self.first_reserve_uses_original_envelope = false;
         self.first_reserve_records_original = false;
+        self.first_ready = None;
         Ok(self)
     }
 
@@ -236,6 +241,7 @@ impl BftSignerServiceV3 {
             first_reserve: None,
             first_reserve_uses_original_envelope: false,
             first_reserve_records_original: false,
+            first_ready: None,
             candidate_read_policy: None,
             binding,
             provider_key,
@@ -693,6 +699,7 @@ impl BftSignerServiceV3 {
                 BftSignerCommandV3::Checkpoint
                     | BftSignerCommandV3::ProvisionPrivateRetention { .. }
                     | BftSignerCommandV3::ReservePrivateRetentionInput { .. }
+                    | BftSignerCommandV3::ReadyOriginalLocal { .. }
             )
         {
             return Err(invalid(
@@ -736,6 +743,13 @@ impl BftSignerServiceV3 {
             ));
         }
         match command {
+            BftSignerCommandV3::ReadyOriginalLocal { .. } => self.ready_first_original(
+                runtime,
+                snapshot,
+                request,
+                request_digest,
+                original_request_bytes,
+            ),
             BftSignerCommandV3::ReservePrivateRetentionInput { .. } => self.reserve_first_original(
                 runtime,
                 snapshot,

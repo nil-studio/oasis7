@@ -712,6 +712,38 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unregistered input'):
             self.run_plan()
 
+    def test_package_runtime_leaf_inputs_select_their_actual_consumers(self):
+        root = 'docker/ci-base/package-runtime/'
+        for name in ('Dockerfile', 'build.sh', 'artifacts.json', 'prepare.py', 'prepare.test.py', 'smoke.py'):
+            self.write(root + name, 'fixture\n')
+        self.commit()
+        plan = self.run_plan()
+        self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
+        for name in ('Dockerfile', 'build.sh', 'artifacts.json'):
+            self.assertIn(root + name, plan['reasons']['actions-repo'])
+        for name in ('artifacts.json', 'prepare.py', 'prepare.test.py', 'smoke.py'):
+            self.assertIn(root + name, plan['reasons']['python-repo'])
+
+    def test_package_runtime_leaf_metadata_does_not_register_neighbors_or_rename(self):
+        for path in ('docker/ci-base/package-runtime/other.json', 'docker/ci-base/package-runtime/nested/Dockerfile',
+                     'docker/ci-base/package-runtime/artifacts.json.extra'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path, 'fixture\n'); self.commit()
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('docker/ci-base/package-runtime/artifacts.json', '{}'); self.commit()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', 'docker/ci-base/package-runtime/artifacts.json', 'docker/ci-base/package-runtime/unowned.json')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', 'docker/ci-base/package-runtime/unowned.json', 'docker/ci-base/package-runtime/artifacts.json')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+
     def test_dependabot_configuration_selects_its_python_coverage_consumer(self):
         self.write('.github/dependabot.yml', 'version: 2\nupdates: []\n')
         self.commit()

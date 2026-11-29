@@ -131,7 +131,7 @@ impl BftSignerServiceV3 {
                             .as_ref()
                             .ok_or_else(|| invalid("original envelope absent"))?,
                         original,
-                        request,
+                        &request.body.command,
                         &self.binding,
                     )?;
                 }
@@ -299,6 +299,21 @@ impl BftSignerServiceV3 {
         request: &SignedBftSignerRequestV3,
         request_digest: &str,
     ) -> Result<u64, BftSignerErrorV3> {
+        self.retention_reply_bound(
+            signer,
+            BftRetentionReplyLedgerV1::FirstReserve(original.ledger.clone()),
+            request,
+            request_digest,
+        )
+    }
+
+    pub(super) fn retention_reply_bound(
+        &self,
+        signer: &BftSignerBackendSnapshotV3,
+        ledger: BftRetentionReplyLedgerV1,
+        request: &SignedBftSignerRequestV3,
+        request_digest: &str,
+    ) -> Result<u64, BftSignerErrorV3> {
         let upper = SignedBftSignerReplyV3 {
             body: BftSignerReplyBodyV3 {
                 schema_version: 3,
@@ -318,9 +333,7 @@ impl BftSignerServiceV3 {
                     provider_signature_hex: "0".repeat(128),
                 })),
                 result: BftSignerReplyKindV3::PrivateRetention {
-                    ledger: Box::new(BftRetentionReplyLedgerV1::FirstReserve(
-                        original.ledger.clone(),
-                    )),
+                    ledger: Box::new(ledger),
                     latest_seal: None,
                     reserved_response_bytes: u64::MAX,
                 },
@@ -374,10 +387,10 @@ fn recorded_operation(
     Ok(operation)
 }
 
-fn verify_recorded_original(
+pub(super) fn verify_recorded_original(
     envelope: &BftOriginalRetentionTxnSnapshotV1,
     original: &BftFirstReservedOriginalV1,
-    retry: &SignedBftSignerRequestV3,
+    command: &BftSignerCommandV3,
     binding: &BftSignerBindingV3,
 ) -> Result<(), BftSignerErrorV3> {
     let id = format!(
@@ -396,7 +409,7 @@ fn verify_recorded_original(
         .lease
         .as_ref()
         .ok_or_else(|| invalid("first Reserve original request lease absent"))?;
-    if request.body.command != retry.body.command
+    if &request.body.command != command
         || lease.generation != original.ledger.receipt.body.original_lease_generation
         || lease_digest(&lease.token)? != stored.original_lease_token_digest
         || recorded_operation(

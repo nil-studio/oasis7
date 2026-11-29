@@ -53,8 +53,8 @@ pub use client::{
     BftSignerLeaseV3, BftSignerProviderV3, RemoteBftSignerLeaseV3, RemoteBftSignerProviderV3,
 };
 pub use service::{
-    BftCandidateReadPolicyV3, BftFirstReserveSourceV1, BftFreshCoverageSupportV1,
-    BftFreshSourceVerifierV1, BftSignerServiceV3,
+    BftCandidateReadPolicyV3, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
+    BftFreshCoverageSupportV1, BftFreshSourceVerifierV1, BftSignerServiceV3,
 };
 pub use state::{
     BftDriverAppliedReceiptV3, BftDriverApplyIntentV3, BftSignerCandidateV3, BftSignerCheckpointV3,
