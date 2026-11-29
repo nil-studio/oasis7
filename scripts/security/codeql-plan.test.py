@@ -789,6 +789,25 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unregistered input: ' + path):
             self.run_plan()
 
+    def test_remote_provider_template_routes_known_consumers(self):
+        path = 'scripts/provider-remote-https/remote-provider-bridge.env.example'
+        for value in ('PROVIDER=first\n', 'PROVIDER=second\n', None):
+            self.base = self.git('rev-parse', 'HEAD')
+            if value is None:
+                (self.root / path).unlink()
+            else:
+                self.write(path, value)
+            self.commit()
+            result = self.run_plan()
+            self.assertEqual(result['selected_units'], ['actions-repo', 'python-repo'])
+            for unit in ('actions-repo', 'python-repo'):
+                self.assertIn(path, result['reasons'][unit])
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('scripts/provider-remote-https/unknown.env.example', 'X=1\n')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+
     def test_ci_required_scope_selects_its_python_and_actions_consumers(self):
         path = 'scripts/ci-required-scope.json'
         self.write(path, '{"groups":["baseline"]}\n')
