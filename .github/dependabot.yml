@@ -54,6 +54,8 @@ updates:
     directories:
       - "/docker/wasm-builder"
       - "/docker/ci-base/ecs-oss"
+      - "/docker/ci-base/package-runtime"
+      - "/docker/ci-base/workspace-support-fixture"
     schedule:
       interval: cron
       cronjob: "0 9 * * 1,3"

@@ -361,3 +361,19 @@ Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用[共享产物要
 join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `release_identity_generated=false`。原core gate继续完整Runtime current/legacy lookup；候选身份不成为release证明或activation。历史完整重建报告not-run：旧实际image、匹配源码/recipe与历史材料不可用时不能重标新receipt代替。实际发布仍保原source plan/完整CI/其它gate与资格，不由此工程证据单独授权。
 
 原35分钟、全部37模块、pipefail、报告根与artifact身份保持；固定digest只读缓存与host v4隔离，不新增warm/writer/额度。实际日志分别核冷准备、paths/version与真实命中。原mixed sync launcher退役，独立core模式保持。真实完整验收只在本地与独审完成后按同一冻结源码执行，不盲重跑、不抬预算。
+
+## Package runtime core/support 完整容器的工具闭包
+
+本节承接 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[原共享产物要求](ci-tiered-execution.prd.md#ci-formal-process)与 #7257。旧 core/support launcher 的宿主位置是既有混合实现，不把它提升为跨 UID 夹具必须使用宿主 PID 的要求。普通业务阶段继续 UID1001，原跨 UID 夹具保持 UID1001 允许、UID1002 拒绝、私有目录不可读、时限/恢复/撤销/过期和完整进程清理。
+
+新 `rust-package-runtime` 工具叶从正式固定 `ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427` 派生，保 Rust1.96、原 nightly/两个 WASM targets、Node22、clang/LLVM、Docker28.5.2/Buildx0.29.1 与原生库。独立 Dockerfile/build 入口只补原 OpenBSD netcat、Markdown3.0.0/mdurl0.1.2 的两个锁定 wheel 只读 venv，以及两个 support 真实无条件调用的 worker-build0.7.5。Worker 源 crate 固定大小与官方 SHA；其 Cargo.lock 每个依赖必须是带 checksum 的 crates.io 包，依赖下载与 `--locked --offline` 编译分层；Python 不解析额外依赖、不执行 PEP517、不联网安装。新叶不改旧 Dockerfile/build.sh，避免让已发布 Web 镜像的完整材料检查回退。
+
+镜像构建先校验三份发行物，再网络隔离安装 Python、编译已下载的锁定 Worker。最终镜像不带构建缓存或凭据；非root/network-none smoke 实际校验 Markdown解析、Worker版本、Node22/24、双Rust目标/rust-src、LLVM、Docker CLI/Buildx、经包校验的 nc 与只读工具。生产工厂仍构建并扫描全部 target，只有可信 main 统一发布；原40分钟 builder、10分钟 publisher 和 fork 只读包拉取边界保持。当前新叶尚未发布，不使用占位 digest 切换消费者。
+
+消费者后续以同一批四个完整 job 切换，保 core40m/support25m、原 full-core/full-support 命令、第一父文档范围、原来源/完整CI资格、输出及聚合。受保护计划仍允许历史 tag 的产品 SHA 不同于执行 workflow；完整root job仅对已通过原资格且planned SHA等于可信workflow/event SHA的源码开放，PR即使相等也不新增资格，历史来源保原UID1001 host兼容。CI成功不是在持daemon外层root执行任意产品ELF或Cargo metadata的授权。四job的跨 UID fixture 复用已交付 `ci-run-isolated-game-client-fixture.py`：可信控制器将精确ELF与冻结fixture经匿名stdin送入network-none子容器，不挂宿主workspace/temp/token/daemon socket；原业务ELF不在持daemon外层root执行。候选ordinary legacy lane不持daemon，另复用同一受审夹具的Unix服务叶；不把其运输限制强加到本批已具可信daemon的四job。四job仅在正式digest和独立评审后切换。sync相同来源选路漏洞独立小修，不重复其37业务组件验证。
+
+历史工具不兼容时保明确的原host兼容合同，不将候选资格转换为root权限。新digest只读Cargo族与host v4隔离；没有兼容writer时诚实记录冷构建，不新增空warm、writer或20GB额度。验证分层记录发行物/工具smoke、真实Provider/nativeViewer、原精确ELF与跨UID隔离/清理及自然完整门禁；工具smoke不代签原测试或发布。
+
+同批 `workspace-support-fixture` 仍从同一固定32f底座派生，仅增加libseccomp2及原冻结fixture/service。它没有workspace/temp/token/daemon socket输入，默认root:GID1001，专用Unix socket namedvolume由root创建且客户端只读；原生架构/no_new_privs、AF_UNIX-only与禁io_uring拒绝root、降UID、继承及SCM_RIGHTS绕过。fixture子进程额外以Landlock只允许原/run、/tmp写入及已核字符设备1:3的/dev/null写入；IPC卷不可写、rename、truncate或删除，且不继承该卷FD，supervisor独立写root-owned0444完成receipt。完成权威不取自候选root ELF可修改的文件。factory只读、无网络smoke必须完整执行三个真实Linux回归，skip不算通过；原ordinary job的候选ELF与夹具业务验收另记。两叶属于同一底座的不同最小角色，不新增原生缓存writer。
+
+实际Ubuntu镜像按默认dpkg policy剔除netcat的文档/手册，而 `dpkg --verify` 仍报告缺失。package叶只在安装该包时精确保留其doc树与两份man页，保严格全包verify和真实nc smoke，不忽略校验输出或修改共享底座裁剪策略。
