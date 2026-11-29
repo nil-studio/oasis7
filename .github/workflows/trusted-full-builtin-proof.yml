@@ -1,0 +1,204 @@
+name: Trusted full canonical builtin transport proof
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-trusted-full-builtin-proof-distfs-base]
+    paths: [.github/workflows/trusted-full-builtin-proof.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+env:
+  SOURCE: defde62609dd3c7c4a57616f6da71d2311a32256
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '10'
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+defaults:
+  run:
+    shell: bash
+jobs:
+  produce:
+    if: >-
+      github.repository == 'nil-studio/oasis7' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.sha == 'defde62609dd3c7c4a57616f6da71d2311a32256' &&
+      github.head_ref == 'codex/engineering-trusted-full-builtin-proof-distfs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.pack.outputs.digest }}
+      attempt: ${{ steps.pack.outputs.attempt }}
+      source: ${{ steps.pack.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact proof source and execute the confined canonical producer
+        id: pack
+        env:
+          CONTROLLER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/trusted-full-builtin-proof.yml
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          source scripts/ci-full-provider-producer.sh
+          if verify_provider_job "$SOURCE" builtins; then echo "unexpected production authority" >&2; exit 1; fi
+          run_provider_in_image "$SOURCE" builtins
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: builtin-transport-proof-${{ github.run_attempt }}
+          path: target/full-builtins-transport/builtins.tar
+          if-no-files-found: error
+          retention-days: 2
+  consume:
+    needs: produce
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact source and deny daemon access
+        env:
+          CONTROLLER: ${{ github.event.pull_request.head.sha }}
+          NEED_SOURCE: ${{ needs.produce.outputs.source }}
+          NEED_ATTEMPT: ${{ needs.produce.outputs.attempt }}
+          NEED_DIGEST: ${{ needs.produce.outputs.digest }}
+          NEED_ARTIFACT_ID: ${{ needs.produce.outputs.artifact-id }}
+        run: |
+          test "$NEED_SOURCE" = "$SOURCE"
+          test "$NEED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
+          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ && "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/trusted-full-builtin-proof.yml
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          python3 -I - <<'PY'
+          import errno, socket
+          for path in ('/run/docker.sock', '/var/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as conn:
+                  try:
+                      conn.connect(path)
+                  except OSError as error:
+                      assert error.errno in (errno.ENOENT, errno.EACCES, errno.EPERM)
+                  else:
+                      raise AssertionError('unexpected Docker access')
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.produce.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+          path: target/full-builtins-transport
+      - name: Hydrate verified original materials and execute five original cases
+        env:
+          SOURCE_SHA: ${{ needs.produce.outputs.source }}
+          NEED_DIGEST: ${{ needs.produce.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.produce.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.produce.outputs.artifact-id }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
+          RUSTUP_AUTO_INSTALL: '0'
+        run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          git config --global --add safe.directory "$PWD"
+          test "$(find target/full-builtins-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = builtins.tar
+          python3 .github/actions/setup-linux-mold/setup.py --install-dir /opt/oasis7-mold/3.0.0-v1
+          python3 - <<'PY'
+          from importlib import import_module
+          import hashlib, os, pathlib, sys
+          sys.path.insert(0, 'scripts')
+          material = import_module('ci-trusted-full-builtins')
+          source = os.environ['SOURCE_SHA']
+          try:
+              material.handoff.trusted_consumer(os.environ, source)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('diagnostic context passed production authority')
+          root = pathlib.Path.cwd()
+          archive = root / 'target/full-builtins-transport/builtins.tar'
+          options = (source, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'],
+                     os.environ['NEED_ATTEMPT'], os.environ['NEED_ARTIFACT_ID'])
+          try:
+              material.consume(root, archive, root / 'target/full-builtins-invalid', *options, '0' * 64)
+          except ValueError as error:
+              assert 'SHA-256 mismatch' in str(error)
+          else:
+              raise AssertionError('transport accepted an invalid digest')
+          assert not (root / '.distfs/builtin_wasm').exists()
+          material.consume(root, archive, root / 'target/full-builtins-import', *options, os.environ['NEED_DIGEST'])
+          blob_root = root / '.distfs/builtin_wasm/blobs'
+          expected = set(material.module_paths(source).values())
+          assert len(expected) == 37
+          assert {path.name for path in blob_root.iterdir()} == {sha + '.blob' for sha in expected}
+          for sha in sorted(expected):
+              with material.handoff.verified_file(blob_root / (sha + '.blob'), material.MAX_MODULE_BYTES) as blob:
+                  assert hashlib.file_digest(blob, 'sha256').hexdigest() == sha
+          print('native_cas_readback_verified=37')
+          PY
+          commands=$(mktemp "$RUNNER_TEMP/builtin-test-build.XXXXXX")
+          trap 'rm -f -- "$commands"' EXIT
+          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_runtime --lib \
+            --features test_tier_full,wasmtime --no-run --message-format=json >"$commands"
+          executable=$(python3 - "$commands" <<'PY'
+          import json, pathlib, sys
+          with open(sys.argv[1]) as stream:
+              binaries = [entry['executable'] for entry in map(json.loads, stream) if
+                          entry['reason'] == 'compiler-artifact' and entry['profile']['test'] and
+                          entry['target']['name'] == 'oasis7_runtime' and entry.get('executable')]
+          assert len(binaries) == 1
+          assert pathlib.Path(binaries[0]).resolve().is_relative_to(pathlib.Path.cwd() / 'target/debug/deps')
+          print(binaries[0])
+          PY
+          )
+          for case in \
+            tests::power_bootstrap::install_power_bootstrap_modules_registers_and_activates \
+            tests::economy_bootstrap::install_m4_economy_bootstrap_modules_is_idempotent \
+            tests::gameplay_bootstrap::install_m5_gameplay_bootstrap_modules_registers_and_activates \
+            tests::power_bootstrap::production_policy_rejects_identity_hash_even_with_online_manifest \
+            tests::power_bootstrap::movement_settlement_legacy_release_entry_cannot_be_relabelled_as_storage_v2; do
+            result=$("$executable" "$case" --exact --nocapture)
+            printf '%s\n' "$result"
+            grep -Fq '1 passed; 0 failed; 0 ignored' <<<"$result"
+          done
+          echo 'builtin_proof_only=true full_extended_passed=false'
