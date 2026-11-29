@@ -2329,7 +2329,7 @@ class DarkSliceContractTests(unittest.TestCase):
 
     def test_validate_config_dark_slice_contract_schema(self):
         real_cfg = json.loads(Path(__file__).with_name('ci-required-scope.json').read_text())
-        self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'shadow')
+        self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'enforced')
         selector.validate_config(real_cfg)
         for mutation in (
             {'mode': 'invalid'}, {'version': 2}, {'max_owner_packages': 4},

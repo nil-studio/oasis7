@@ -105,7 +105,7 @@
   "fleet_health_subcontracts_version": 1,
   "dark_slice_contract": {
     "version": 1,
-    "mode": "shadow",
+    "mode": "enforced",
     "max_owner_packages": 3,
     "allow_d2_public_additive": true,
     "excluded_capabilities": [
