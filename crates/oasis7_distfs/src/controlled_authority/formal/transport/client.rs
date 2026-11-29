@@ -128,6 +128,56 @@ fn verify_response_identity(
     hash_hex(&body.head.record_id)
 }
 
+// The final provider/head predicate is shared with the legacy caller.
+fn verify_provider_head(
+    head: &FormalHeadRefV1,
+    checkpoint: &fencing::EndpointCheckpointBindingV1,
+    mut paid: Option<&mut FormalBoundedContextV1<'_>>,
+) -> Result<(), FormalError> {
+    if let Some(ctx) = paid.as_deref_mut() {
+        ctx.consume_steps(1)?;
+    }
+    let anchor = &checkpoint.head;
+    if anchor.position < head.position
+        || anchor.position > head.position.saturating_add(1)
+        || (!anchor.qualified && Some(anchor.position) != head.position.checked_add(1))
+        || (anchor.qualified
+            && (anchor.position != head.position || {
+                if let Some(ctx) = paid {
+                    ctx.charge(
+                        1,
+                        anchor.decision_hash.len().max(head.record_id.len()) as u64,
+                    )?;
+                }
+                anchor.decision_hash != head.record_id
+            }))
+    {
+        return Err(invalid("formal RPC provider/head checkpoint mismatch"));
+    }
+    Ok(())
+}
+
+fn clone_paid_minimum(
+    head: &FormalHeadRefV1,
+    fee: &MemoryReservation,
+) -> Result<FormalHeadRefV1, FormalError> {
+    let bytes = std::mem::size_of::<FormalHeadRefV1>()
+        .checked_add(head.record_id.len())
+        .ok_or_else(|| invalid("formal paid Query minimum owner layout"))?;
+    if fee.bytes() != bytes {
+        return Err(invalid("formal paid Query minimum owner layout"));
+    }
+    let mut record_id = String::with_capacity(head.record_id.len());
+    if record_id.capacity() != head.record_id.len() {
+        return Err(invalid("formal paid Query minimum owner capacity"));
+    }
+    record_id.push_str(&head.record_id);
+    Ok(FormalHeadRefV1 {
+        position: head.position,
+        record_id,
+    })
+}
+
 pub struct RemoteFormalEndpoint {
     address: SocketAddr,
     timeout: Duration,
@@ -240,9 +290,9 @@ impl RemoteFormalEndpoint {
         Ok((body.result?, body.head))
     }
 
-    // The paid and legacy RPC callers sign the exact same request identity.
-    fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
-        let body = RequestBody {
+    // Both callers construct the exact same signed request identity.
+    fn signed_request_body(&self, command: Command) -> Result<RequestBody, FormalError> {
+        Ok(RequestBody {
             schema_version: 1,
             world: self.authority.definition().world.clone(),
             authority_id: self.authority.authority_id()?,
@@ -254,8 +304,12 @@ impl RemoteFormalEndpoint {
             minimum: self.minimum.clone(),
             command,
             archive_read_grant: self.archive_read_grant.clone(),
-        };
-        let digest = hash("oasis7.formal.endpoint.rpc.request_digest.v1", &body)?;
+        })
+    }
+
+    fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
+        let body = self.signed_request_body(command)?;
+        let digest = hash(request_auth::DIGEST_DOMAIN, &body)?;
         let request = Request {
             signature: hex::encode(self.key.sign(&bytes(REQUEST_DOMAIN, &body)?).to_bytes()),
             body,
@@ -333,18 +387,9 @@ impl RemoteFormalEndpoint {
             body,
             &self.authority,
             self.instance(),
-            paid_context,
+            paid_context.as_deref_mut(),
         )?;
-        if body.checkpoint.head.position < body.head.position
-            || body.checkpoint.head.position > body.head.position.saturating_add(1)
-            || (!body.checkpoint.head.qualified
-                && Some(body.checkpoint.head.position) != body.head.position.checked_add(1))
-            || (body.checkpoint.head.qualified
-                && (body.checkpoint.head.position != body.head.position
-                    || body.checkpoint.head.decision_hash != body.head.record_id))
-        {
-            return Err(invalid("formal RPC provider/head checkpoint mismatch"));
-        }
+        verify_provider_head(&body.head, &body.checkpoint, paid_context.as_deref_mut())?;
         // The old RPC legitimately caches a native restore promotion context.
         // A paid Query is data-only: caching these full response-derived copies
         // would leave uncharged heap after its original paid owner is dropped.
@@ -358,6 +403,14 @@ impl RemoteFormalEndpoint {
         } else {
             None
         };
+        // Both old and replacement minimum fees remain live until installation.
+        let paid_minimum = paid_minimum_fee
+            .as_ref()
+            .map(|fee| clone_paid_minimum(&body.head, fee))
+            .transpose()?;
+        if let Some(ctx) = paid_context {
+            ctx.consume_steps(0)?;
+        }
         self.remaining_timeout(deadline)?;
         self.last_native_context = native_context;
         self.last_checkpoint = if paid_minimum_fee.is_none() {
@@ -368,7 +421,7 @@ impl RemoteFormalEndpoint {
         // A paid Query still advances its anti-rollback minimum. Its caller
         // reserved the real String clone before verification; retain that fee
         // in the endpoint until the next authenticated call or endpoint drop.
-        self.minimum = body.head.clone();
+        self.minimum = paid_minimum.unwrap_or_else(|| body.head.clone());
         self._paid_minimum_fee = paid_minimum_fee;
         Ok(pending)
     }
@@ -730,6 +783,73 @@ mod paid_response_identity_tests {
     use super::*;
     use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedWorkV1;
     use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn caller_paid_final_head_keeps_original_predicate_and_exact_minimum_fee() {
+        let head = FormalHeadRefV1 {
+            position: 2,
+            record_id: "ab".repeat(4096),
+        };
+        let checkpoint = fencing::EndpointCheckpointBindingV1 {
+            revision: 2,
+            commitment: "cd".repeat(32),
+            head: crate::controlled_authority::replicated_protocol::HeadAnchor {
+                position: head.position,
+                decision_hash: head.record_id.clone(),
+                qualified: true,
+            },
+        };
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalBoundedWorkV1::new(1000, 1 << 20).unwrap();
+        let mut stop = || false;
+        let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
+        let before = work.remaining_read_bytes();
+        verify_provider_head(&head, &checkpoint, Some(&mut ctx)).unwrap();
+        assert_eq!(
+            before - work.remaining_read_bytes(),
+            head.record_id.len() as u64
+        );
+        for (position, qualified, mismatch) in [
+            (1, true, false),
+            (3, true, false),
+            (3, false, false),
+            (4, false, false),
+            (2, false, false),
+            (2, true, true),
+        ] {
+            let mut candidate = checkpoint.clone();
+            candidate.head.position = position;
+            candidate.head.qualified = qualified;
+            if mismatch {
+                candidate.head.decision_hash.push('x');
+            }
+            assert_eq!(
+                verify_provider_head(&head, &candidate, Some(&mut ctx)),
+                verify_provider_head(&head, &candidate, None)
+            );
+        }
+        let low = FormalBoundedWorkV1::new(1000, 128).unwrap();
+        let mut ctx = FormalBoundedContextV1::new(&memory, &low, &mut stop);
+        assert!(matches!(
+            verify_provider_head(&head, &checkpoint, Some(&mut ctx)),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        let mut cancel = || true;
+        let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut cancel);
+        assert!(matches!(
+            verify_provider_head(&head, &checkpoint, Some(&mut ctx)),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        let bytes = std::mem::size_of::<FormalHeadRefV1>() + head.record_id.len();
+        let fee = memory.reserve(bytes, MemoryClass::Ordinary).unwrap();
+        let copy = clone_paid_minimum(&head, &fee).unwrap();
+        assert_eq!(copy, head);
+        assert_eq!(copy.record_id.capacity(), head.record_id.len());
+        assert_eq!(memory.used(), bytes);
+        drop(copy);
+        drop(fee);
+        assert_eq!(memory.used(), 0);
+    }
 
     #[test]
     fn caller_paid_identity_preserves_freshness_and_original_work() {

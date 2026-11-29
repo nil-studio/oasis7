@@ -38,6 +38,8 @@
 - 承接跨模块测试范围定义、证据归档与趋势基线建设。
 
 ## 热点子域导航
+
+- [可玩性测试与证据](playability/README.md)：反馈卡、唯一评分合同、真实玩家测试、专题卡组与发布证据。
 - `evidence/`：发布证据、趋势基线与审计留痕；当前已补 `evidence/README.md` 作为热点子域入口。
 - `ci/`：CI、wasm determinism、tiering 与 gate 保护。
 - `longrun/`：长稳、chaos、soak 与在线稳定性。
@@ -47,6 +49,16 @@
 - `performance/`：runtime / viewer 性能观测与方法学。
 - `manual/`：系统测试手册分册、Web UI 闭环、Playwright 实跑、public-testnet attach 与模型视觉评审；先读 `doc/testing/manual/README.md`。
 - `chaos-plans/`：专项 chaos plan 入口。
+
+<a id="visual-review-evidence"></a>
+## UI / 视觉评审证据
+
+- `viewer_engineer` 按[模型视觉评审 SOP](manual/model-visual-review-sop-2026-05-29.manual.md)和[Viewer 视觉设计规范](../world-simulator/viewer/viewer-visual-design-spec-2026-06-05.design.md)执行评审。短周期截图与卡片由实际 PR 引用；需要在仓库长期留存的原始证据按 [evidence 入口](evidence/README.md)归档，保留候选、时间窗口和原判定。
+- 原一级 UI 样本池无活跃评审卡，已退役；空池不表示当前 UI 质量已通过。新评审无需恢复空目录或独立索引；可复用规则回写专业文档，实际评审结果保留在 PR 与证据记录。
+
+## 历史执行记录
+
+旧 daily devlog 已退役，历史月份与热点摘要见[工程历史证据](../engineering/evidence/retired-devlog-summary.md)；现行执行事实以 Git、PR、实际 CI 与评审记录为准，不再创建一级 devlog 目录。
 
 ## 高密度提示
 - 本页不维护容易漂移的文件数量或状态快照；当前模块库存、热点子目录与 `action_required` 等治理状态统一以 `./scripts/doc-inventory-report.sh` 为准。`find` / `rg --files` 只可作为本地探索辅助，不能替代正式报告状态。

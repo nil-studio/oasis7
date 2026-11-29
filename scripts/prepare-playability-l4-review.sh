@@ -368,7 +368,7 @@ for persona_id in "${SELECTED_PERSONAS[@]}"; do
   } >"$OUTPUT_DIR/persona-cards/${persona_id}.md"
 done
 
-cp "$ROOT_DIR/doc/playability_test_result/playability_test_card.md" "$L4B_AGENT_CARD_PATH"
+cp "$ROOT_DIR/doc/testing/playability/playability_test_card.md" "$L4B_AGENT_CARD_PATH"
 {
   printf '# Optional Internal Human Corroboration\n\n'
   printf 'Use this only as optional calibration evidence for `L4B`.\n\n'

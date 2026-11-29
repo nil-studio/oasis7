@@ -66,7 +66,7 @@ Worker 来源 adapter 读取受控路径及固定提交，解析层建立带证�
 
 <a id="DES-CC-ARCH-001"></a>
 
-从[文档总入口](../../README.md)和 core 模块地图枚举声明的产品与工程模块，再读取明确链接的模块/专题主责。首个实现至少覆盖玩家入口与 Viewer、Agent 接入/Harness/Provider、Simulator 与权威 Runtime、World Service、网络/共识/存储、协议与 WASM 扩展、测试/构建/发行/运维，以及指挥中心自身；不是只展示 Rust crate。`playability_test_result`、历史记录或纯文档域以其实际性质显示，不能强画成运行服务。
+从[文档总入口](../../README.md)和 core 模块地图枚举声明的产品与工程模块，再读取明确链接的模块/专题主责。首个实现至少覆盖玩家入口与 Viewer、Agent 接入/Harness/Provider、Simulator 与权威 Runtime、World Service、网络/共识/存储、协议与 WASM 扩展、测试/构建/发行/运维，以及指挥中心自身；不是只展示 Rust crate。testing 下的可玩性证据专题、历史记录或纯文档域以其实际性质显示，不能强画成运行服务。
 
 “全工程”表示已核对所选提交中声明的模块清单和允许元数据清单，所有条目均可定位或有明确缺口，不表示所有隐式语义关系都已发现。四产品域是关联维度，专业模块与 crate 是另一种分组，多对多关系必须有来源；engineering 不成为第五游戏产品域。默认图聚合主要系统，折叠项和未归属组件仍可查找。
 

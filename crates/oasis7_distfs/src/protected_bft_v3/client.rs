@@ -130,6 +130,18 @@ pub trait BftSignerLeaseV3: Send {
         Err(invalid("first original Reserve is unsupported"))
     }
 
+    fn ready_first_private_retention(
+        &mut self,
+        _attestor: &super::BftPrivateRetentionAttestorV1,
+        _marker: &super::BftPrivateRetentionCreationMarkerV1,
+        _activation: &super::BftPrivateRetentionActivationV1,
+        _original: &super::BftFirstReservedOriginalV1,
+        _local_identity_digest: &str,
+        _local_identity_bytes: u64,
+    ) -> Result<super::BftCurrentRetentionV1, BftSignerErrorV3> {
+        Err(invalid("first Ready is unsupported"))
+    }
+
     fn checkpoint(&mut self) -> Result<BftSignerCheckpointV3, BftSignerErrorV3>;
     fn protected_time_ms(&mut self) -> Result<i64, BftSignerErrorV3>;
     fn start_height_timer(
@@ -811,6 +823,76 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         )?;
         self.checkpoint = checkpoint;
         Ok(retained.ledger)
+    }
+
+    fn ready_first_private_retention(
+        &mut self,
+        attestor: &super::BftPrivateRetentionAttestorV1,
+        marker: &super::BftPrivateRetentionCreationMarkerV1,
+        activation: &super::BftPrivateRetentionActivationV1,
+        original: &super::BftFirstReservedOriginalV1,
+        local_identity_digest: &str,
+        local_identity_bytes: u64,
+    ) -> Result<super::BftCurrentRetentionV1, BftSignerErrorV3> {
+        if attestor.provider_public_key != self.trust.provider_public_key {
+            return Err(invalid("first Ready attestor differs from pinned provider"));
+        }
+        let body = &original.ledger.receipt.body;
+        let operation = super::BftPrivateRetentionSelectionOperationV1::ReadyOriginalLocal {
+            reference: original.input.descriptor()?,
+            expected_revision: body.after_revision,
+            expected_state_digest: body.after_state_digest.clone(),
+            expected_head_digest: body.head.digest()?,
+        };
+        let (request, reply) = self.command(BftSignerCommandV3::ReadyOriginalLocal {
+            operation: Box::new(operation.clone()),
+            local_identity_digest: local_identity_digest.into(),
+            local_identity_bytes,
+        })?;
+        let BftSignerReplyKindV3::PrivateRetention {
+            ledger,
+            latest_seal: None,
+            reserved_response_bytes,
+        } = RemoteBftSignerProviderV3::checked_result(&reply)?
+        else {
+            return Err(invalid("first Ready reply kind"));
+        };
+        let super::wire::BftRetentionReplyLedgerV1::Ready(ready) = ledger.as_ref() else {
+            return Err(invalid("first Ready ledger kind"));
+        };
+        let checkpoint = self.verified_checkpoint(&request, &reply, self.credential.generation)?;
+        let choice = &ready.selection_index.selections[0];
+        if choice.operation != operation
+            || choice.local_identity_digest != local_identity_digest
+            || choice.local_identity_bytes != local_identity_bytes
+        {
+            return Err(invalid(
+                "first Ready selection differs from original request",
+            ));
+        }
+        ready.verify(
+            &self.binding,
+            attestor,
+            &super::BftFirstReserveSnapshotV1 {
+                current: super::BftFreshCoverageSnapshotV1 {
+                    signer: super::BftSignerBackendSnapshotV3 {
+                        state: checkpoint.state.clone(),
+                        lease_generation: checkpoint.lease_generation,
+                        lease_token_digest: super::crypto::digest_hex(
+                            super::wire::BFT_SIGNER_LEASE_DOMAIN_V3,
+                            &self.credential.token,
+                        )?,
+                        protected_time_floor_ms: 0,
+                    },
+                    marker: marker.clone(),
+                    original: Some(activation.clone()),
+                    reserved_response_bytes: *reserved_response_bytes,
+                },
+                reservation: Some(original.clone()),
+            },
+        )?;
+        self.checkpoint = checkpoint;
+        Ok(ready.as_ref().clone())
     }
 
     fn checkpoint(&mut self) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {

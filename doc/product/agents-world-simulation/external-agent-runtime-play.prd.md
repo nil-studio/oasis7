@@ -9,9 +9,9 @@
 - Owner role：`producer_system_designer`
 - 专业域权威：[Decision Provider](../../world-simulator/llm/decision-provider-contract.prd.md)、[Continuous Agent Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)、[Runtime cognition lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)
 - Last reviewed：2026-10-10
-- 适用入口：外部 Runtime 合法自主入场、接入后的 Agent 决策与持续游玩；玩家通过现行 `viewer` / `pure_api` 入口观察和间接引导。
+- 适用入口：外部 Runtime 合法自主入场、接入后的 Agent 决策与持续游玩；技术预览期玩家通过 `viewer` 主验收面观察和间接引导；`pure_api` 为实验性协议扩展。
 
-本文拥有“用户带现有 Agent Runtime 来玩 oasis7”的端到端产品目标、首期范围与组合验收。`active` 表示本文是有效产品要求，不表示 OpenClaw、Codex 或任一适配组合已可用、通过验收或获准公开发行。协议、适配实现、世界结算和具体支持证据仍由专业域拥有。
+本文保留“用户带现有 Agent Runtime 来玩 oasis7”的实验性扩展目标与协议契约；技术预览候选仅要求适用 L1–L3 自动化回归，不另设外部 Runtime 或 pure API 的 L4/L5 玩家放行门禁。此处不删除既有权限、原结果、恢复等协议义务，也不将实验目标视作已交付。`active` 表示本文是有效产品要求，不表示 OpenClaw、Codex 或任一适配组合已可用、通过验收或获准公开发行。协议、适配实现、世界结算和具体支持证据仍由专业域拥有。
 
 ## 设计适用性与生命周期闭合
 

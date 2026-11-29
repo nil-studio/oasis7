@@ -65,9 +65,9 @@
 
 ### 玩家访问模式与证据边界
 
-- 正式玩家访问模式只有 `viewer` 与 `pure_api`：`viewer` 是 Web/UI surface，`pure_api` 是无 UI surface。兼容 alias、execution lane、provider、deployment 和 session context 都不会产生新的玩家访问模式。
+- 技术预览期唯一正式玩家主验收面为 SolidJS Web `viewer`，L4A/L4B/L5 只在该主验收面取证；`pure_api` 为无 UI 协议契约、L1–L3 自动化回归与实验性扩展，不再独立互锁玩家候选放行。兼容 alias、execution lane、provider、deployment 和 session context 都不会产生新的玩家访问模式。
 - `hosted_public_join` 是 `viewer` 下的 deployment/session context，不是独立模式，也不表示更高的可用性或发布就绪。每份 claim 与 evidence 必须绑定一个 primary mode；`viewer` 与 `pure_api` 的证据不得互相代签。
-- `pure_api` 只有在专业域规定的可玩性与 parity 前置条件成立且有对应证据时，才能支持正式可玩结论；observer 或 blocked 是该模式下的结果分类，不是第三种入口。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 维护。
+- `pure_api` 保留专业域的能力、权限、恢复和结果契约；其 L1–L3 证据不支持正式玩家可玩性结论，observer 或 blocked 仍是受限结果分类。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 维护。
 
 ### Hosted 玩家进入与会话边界
 
@@ -91,7 +91,7 @@
 
 Agent 离线工作是否继续，只由其独立且仍有效的授权范围、到期条件和专业合同决定。玩家会话恢复不得延长、扩大或复活已失效的 Agent 授权；授权失效后，Agent 必须停止产生新的越权世界动作，或按专业合同把尚未生效的动作明确置为待决、暂停或拒绝，不能伪装成已完成。若 intent 已由权威系统接受，玩家登录中断也不能把它误报为已取消或从历史中隐藏。
 
-`viewer` 与 `pure_api` 的正式 surface 至少要区分“会话阻塞”“已确认尚未生效的待决请求”“提交结果未知、待核对”“Agent 授权失效或暂停”和“已确认提交及其结果”。会话、读取资格和 Agent 授权是与请求结果正交的状态；登录失败或授权失效不能覆盖已知结果，也不能将未知结果改写为未生效。Viewer 必须以玩家可读形式呈现原请求、当前因果状态与安全下一步；无 UI 的 `pure_api` 必须返回语义等价、可由客户端消费的结构化状态与下一步类别，不要求内建玩家界面。
+`viewer` 主验收面与 `pure_api` 协议消费者 至少要区分“会话阻塞”“已确认尚未生效的待决请求”“提交结果未知、待核对”“Agent 授权失效或暂停”和“已确认提交及其结果”。会话、读取资格和 Agent 授权是与请求结果正交的状态；登录失败或授权失效不能覆盖已知结果，也不能将未知结果改写为未生效。Viewer 必须以玩家可读形式呈现原请求、当前因果状态与安全下一步；无 UI 的 `pure_api` 必须返回语义等价、可由客户端消费的结构化状态与下一步类别，不要求内建玩家界面。
 
 下一步可以是 reconnect/re-auth、按原请求核对、等待明确的服务恢复、查看 receipt、重新规划，或专业域明确允许的撤回/替代。查询和原请求幂等重试不得换成新的意图；另行发起新动作必须有新的显式授权，并保留与原请求的关系，不能作为恢复流程的隐含副作用。查询仍按当前读取权限与世界/主体绑定验证；重新认证或持有旧请求引用不自动授予读取他人私有结果的权限。
 
@@ -119,7 +119,7 @@ Site 的静态发布、导航、维护权限与专业验收继续由 [Site PRD](
 - SC-2：每个公开入口都能指向对应的模式、版本、平台和可重复验证路径。
 - SC-3：发行资产、Launcher 转移与主 Web 入口不会把内部、回退或假模式宣称为真实发布体验。
 - SC-4：公开 claim 变更可追踪到专业 PRD-ID、QA 结论与 LiveOps 同步 owner。
-- SC-5：访问结论只绑定 `viewer` 或 `pure_api` 之一，execution/provider/deployment/session context 不被升格为新模式；两种模式的可玩性、parity、observer 或 blocked 结论均有各自证据且不得互相代签。
+- SC-5：访问结论只绑定 `viewer` 或 `pure_api` 之一，execution/provider/deployment/session context 不被升格为新模式；Viewer 玩家结论与 API 协议、observer 或 blocked 结论分别保留自身证据，不能互相代签；API 不承担独立 L4/L5 放行义务。
 - SC-6：至少一条发行证据链以同一版本和 primary mode 贯通公开发现、正确的平台/模式选择、下载安装或 Web/pure API 进入、玩家核对版本/backend/mode，以及 unsupported、失败或手动升级时的真实恢复说明；仅对适用的 Viewer/Launcher 路径验证 Launcher 到达声明的真实后端。每个受支持的平台/入口组合分别验证，`viewer` 与 `pure_api` 仍不得互相代签。
 - SC-7：产品样例证明免费客户端、账户和基础进入与可选的 hosting/storage/support 便利服务相分离，后者不授予世界权力；成长、认可和区域协作仍以世界内有代价、可审计的资产、行动和有界资格为基础，且长期目标不被误报为当前技术预览可用性或发行就绪。
 - SC-8：每个支持手动覆盖升级的平台资产都在不可逆处理前给出兼容判定；兼容时可继续，只有能证明原状态未改写时才提供绑定明确旧版本与备份来源的回退，未知或可能已改写时停止并禁止盲目降级。本地回退不会被表达为权威世界、identity/session authority、committed receipt 或网络已接受行动的回退。

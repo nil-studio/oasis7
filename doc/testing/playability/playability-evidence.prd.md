@@ -1,34 +1,12 @@
-# playability_test_result PRD
+# 可玩性证据与反馈 PRD
 
 审计轮次: 6
 
-## 目标
-- 建立 playability_test_result 模块设计主文档，统一需求边界、技术方案与验收标准。
-- 确保模块后续改动可追溯到 PRD-ID、任务和测试。
+本专题属于 testing；统一可玩性证据字段、评分、缺陷闭环及发布引用，保留既有 `PRD-PLAYABILITY_TEST_RESULT-xxx` 与 Trace ID。真实玩家执行步骤由[锁定的发布前测试手册](game-test.prd.md)承接，系统测试层级由 [testing PRD](../prd.md) 承接，不在此重复。
 
-## 范围
-- 覆盖 playability_test_result 模块当前能力设计、接口边界、测试口径与演进路线。
-- 覆盖 PRD-ID 到 GitHub task issue evidence comments 的任务映射。
-- 不覆盖实现代码逐行说明与历史过程记录。
-
-## 接口 / 数据
-- PRD 主入口: `doc/playability_test_result/prd.md`
-- 可变任务状态与历史: GitHub task issue evidence comments
-- 文件级索引: `doc/playability_test_result/prd.index.md`
-- 追踪主键: `PRD-PLAYABILITY_TEST_RESULT-xxx`
-- 测试与发布参考: `testing-manual.md`
-
-## 里程碑
-- M1 (2026-03-03): 完成模块设计 PRD 主体重写与任务改造。
-- M2: 补齐模块设计验收清单与关键指标。
-- M3: 建立 PRD-ID -> Task -> Test 的长期追踪闭环。
-
-## 风险
-- 模块边界演进快，文档同步可能滞后。
-- 指标口径不稳定会降低验收一致性。
 ## 1. Executive Summary
 - Problem Statement: 可玩性反馈卡片与结论分散在历史记录中，缺乏支撑版本比较、问题收口与发布决策的统一结构。
-- Proposed Solution: 将 playability_test_result 模块定义为可玩性证据层，统一反馈数据结构、评分口径、缺陷闭环与发布引用规则。
+- Proposed Solution: 将 testing 可玩性证据专题定义为可玩性证据层，统一反馈数据结构、评分口径、缺陷闭环与发布引用规则。
 - Success Criteria:
   - SC-1: 每个发布候选版本至少生成 1 轮标准化反馈卡片集合。
   - SC-2: 反馈卡片包含场景、操作链路、问题等级、复现证据四类核心字段。
@@ -69,7 +47,7 @@
 - Acceptance Criteria:
   - AC-1: PRD 明确卡片字段、评分口径、问题分级标准。
   - AC-2: PRD、模板与 evidence bundle 定义采集、汇总、复盘三类可重复任务。
-  - AC-3: 与 `doc/playability_test_result/game-test.prd.md`、`testing-manual.md` 口径一致。
+  - AC-3: 与 `doc/testing/playability/game-test.prd.md`、`testing-manual.md` 口径一致。
   - AC-4: 历史卡片可按版本进行检索与对比。
   - AC-5: 前期工业引导的 `首个制成品 / 停机恢复 / 首座工厂单元` 具备可重复执行的专题卡组与 required-tier 手动回归链路。
   - AC-6: 正式卡片与 evidence bundle 都必须显式记录 `player_leverage_score` / `leverage verdict` / `world_activity_only`，并回答“玩家做了什么、世界因此变了什么、是否打开新决策”。
@@ -87,23 +65,23 @@ AC-1 的复算验收包括：原反例五维 `5/5/5/3/3` 得到 `4.2`；四档�
 <a id="feedback-score-evidence-level"></a>
 #### 评分证据的层级承接
 
-Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；局部承接[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)及其[AC](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#ac-wr-pe-002)。评分卡保留当前尝试、原始回答与人类/AI 来源及评审归属；数值标签不升级为产品 go、L5 或公开发布结论。该子义务由[评分证据隔离](design.md#feedback-score-evidence-boundary)承接；不覆盖所有 claim 消费者或实际试玩证据。
+Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；局部承接[REQ-WR-PE-002](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)及其[AC](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#ac-wr-pe-002)。评分卡保留当前尝试、原始回答与人类/AI 来源及评审归属；数值标签不升级为产品 go、L5 或公开发布结论。该子义务由[评分证据隔离](playability-evidence.design.md#feedback-score-evidence-boundary)承接；不覆盖所有 claim 消费者或实际试玩证据。
 
 <a id="feedback-score-comparison-scope"></a>
 #### 评分汇总与产品比较单位
 
-Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；局部承接[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003)及其[AC](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#ac-wr-pe-003)。卡片合同定义的同组均值仅是描述性数值汇总；产品建议仍独立核对体验目标、formal 入口、候选/变更、证据窗口及影响解释的适用环境。同评分组不证明该比较单位相同，其他组的正向均值不得抵消当前阻断。该子义务由[评分比较边界](design.md#feedback-score-comparison-boundary)承接；不新增评分字段、重分组算法或产品 go 判定器。
+Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；局部承接[REQ-WR-PE-003](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003)及其[AC](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#ac-wr-pe-003)。卡片合同定义的同组均值仅是描述性数值汇总；产品建议仍独立核对体验目标、formal 入口、候选/变更、证据窗口及影响解释的适用环境。同评分组不证明该比较单位相同，其他组的正向均值不得抵消当前阻断。该子义务由[评分比较边界](playability-evidence.design.md#feedback-score-comparison-boundary)承接；不新增评分字段、重分组算法或产品 go 判定器。
 
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: 可玩性卡片模板、结果聚合脚本、手动长玩记录流程。
 - Evaluation Strategy: 以问题检出率、重复缺陷比例、闭环时长、版本体验评分变化，以及 `world_activity_only` 误报被提前拦截的比例评估。
 
 ## 4. Technical Specifications
-- Architecture Overview: playability_test_result 作为发布证据层，对接 game/testing 模块，负责收集和沉淀面向玩家体验的定性与定量证据。
+- Architecture Overview: 可玩性证据专题作为发布证据层，对接 game/testing 模块，负责收集和沉淀面向玩家体验的定性与定量证据。
 - Integration Points:
-  - `doc/playability_test_result/README.md`
-  - `doc/playability_test_result/game-test.prd.md`
-  - `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md`
+  - `doc/testing/playability/README.md`
+  - `doc/testing/playability/game-test.prd.md`
+  - `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md`
   - `testing-manual.md`
 - Edge Cases & Error Handling:
   - 空卡片：缺关键字段时禁止提交并提示必填项。

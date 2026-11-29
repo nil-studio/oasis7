@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 mod archive_delegation;
 mod client;
 mod durable_set;
+#[path = "transport/server_request_auth.rs"]
+mod request_auth;
 pub use archive_delegation::{
     ArchiveReadGrantBodyV1, SignedArchiveReadGrantV1, archive_read_grant_signing_bytes,
 };

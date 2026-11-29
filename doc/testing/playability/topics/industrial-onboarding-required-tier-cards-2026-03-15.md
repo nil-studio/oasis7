@@ -6,7 +6,7 @@
 - 对应任务：`TASK-GAME-020`、`TASK-GAME-020 / T4 / qa_engineer`
 - 对应需求：`doc/game/gameplay/gameplay-top-level-design.prd.md`
 - 对应测试主入口：`testing-manual.md`
-- 对应标准卡模板：`doc/playability_test_result/playability_test_card.md`
+- 对应标准卡模板：`doc/testing/playability/playability_test_card.md`
 
 本卡组把“首个制成品 / 停机恢复 / 首座工厂单元”收口为 `test_tier_required` 的人工复核最小集。
 当 runtime / viewer / gameplay 改动影响以下任一体验时，必须至少抽跑对应卡片：

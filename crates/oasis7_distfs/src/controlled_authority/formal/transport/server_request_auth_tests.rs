@@ -213,7 +213,7 @@ fn prepaid_request_auth_respects_live_raw_typed_owners_and_retains_digest_fee() 
     let raw = context_wire::encode_paid(&request, 64 << 20, &mut ctx, "wire", "encode").unwrap();
     let paid = decode_closed_cbor_data_v1::<Request>(
         &raw,
-        super::super::request_admission::layout(),
+        super::super::server::request_admission::layout(),
         &CborDataLimitsV1 {
             max_wire_bytes: 64 << 20,
             max_graph_bytes: 1 << 30,

@@ -4,9 +4,7 @@ use std::time::{Duration, Instant};
 #[path = "readiness.rs"]
 mod readiness;
 #[path = "server_request_admission.rs"]
-mod request_admission;
-#[path = "server_request_auth.rs"]
-mod request_auth;
+pub(super) mod request_admission;
 /// Explicit, process-lifetime server read-admission settings. These are not
 /// request-side GEN evidence and never authorize a Qualified transition.
 #[derive(Clone, Copy, serde::Deserialize)]

@@ -29,10 +29,10 @@
 ## 样本明细
 | Sample ID | 来源文档 | 首次结论 | 最终结论 | 是否阶段内逃逸 | 发现日期 | 关闭日期 | 修复时长 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `POD-WEB-20260319-094056` | `doc/playability_test_result/card_2026_03_19_09_40_56.md` | `pass` | `pass` | `no` | `2026-03-19` | `2026-03-19` | `0d` | `#46 PostOnboarding` headed Web/UI required-tier 在 fresh bundle 下首次通过。 |
+| `POD-WEB-20260319-094056` | [card_2026_03_19_09_40_56.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_19_09_40_56.md) | `pass` | `pass` | `no` | `2026-03-19` | `2026-03-19` | `0d` | `#46 PostOnboarding` headed Web/UI required-tier 在 fresh bundle 下首次通过。 |
 | `POD-NOUI-20260319-101444` | `doc/testing/evidence/post-onboarding-headless-smoke-2026-03-19.md` | `pass` | `pass` | `no` | `2026-03-19` | `2026-03-19` | `0d` | 无 UI live-protocol smoke 首次确认 `step(8) -> step(24)` 与 `RuntimeEvent` feed 正常。 |
 | `CB-RUNTIME-600S-20260322-121320` | `doc/testing/evidence/closed-beta-runtime-s10-2026-03-22.md` | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | clean-room `600s+` soak 与 replay/rollback drill 在当前 candidate 上一次通过。 |
-| `CB-WEB-20260322-155613` | `doc/playability_test_result/card_2026_03_22_15_56_13.md` | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | 同候选 headed Web/UI rerun 一次通过，首屏主目标与顶部总结保持清晰。 |
+| `CB-WEB-20260322-155613` | [card_2026_03_22_15_56_13.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_22_15_56_13.md) | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | 同候选 headed Web/UI rerun 一次通过，首屏主目标与顶部总结保持清晰。 |
 | `CB-PUREAPI-REQ-20260322-183650` | `doc/testing/evidence/pure-api-parity-validation-2026-03-19.md` | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | 同候选 pure API required-tier rerun 一次通过，到达 `post_onboarding.choose_midloop_path`。 |
 | `CB-PUREAPI-FULL-20260322-183750` | `doc/testing/evidence/pure-api-parity-validation-2026-03-19.md` | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | 同候选 pure API full-tier rerun 一次通过，并保持 `step_c` 抽样稳定。 |
 | `CB-NOUI-20260322-183832` | `doc/testing/evidence/post-onboarding-headless-smoke-2026-03-19.md` | `pass` | `pass` | `no` | `2026-03-22` | `2026-03-22` | `0d` | 同候选 no-UI smoke rerun 一次通过，时间线保持 `1 -> 9 -> 33`。 |

@@ -91,6 +91,25 @@ class GitFixture(unittest.TestCase):
 
 
 class ScopeCliTests(GitFixture):
+    def test_root_readmes_check_links_without_entering_product_corpus(self):
+        for name in ("README.md", "README.en.md"):
+            with self.subTest(name=name):
+                self.write(name, "# Entry\n[Guide](doc/other/topic.md#missing)\n")
+                result = self.invoke()
+                self.assert_status(result, 1)
+                self.assertIn(name, result.stderr)
+                self.assertNotIn(name, self.selected())
+                self.write(name, "# Entry\n[Guide](doc/other/topic.md#kept)\n")
+                self.assert_status(self.invoke(), 0)
+
+    def test_unchanged_root_readme_rejects_deleted_link_target(self):
+        self.write("README.en.md", "# Entry\n[Script](src/example.py)\n")
+        self.base = self.commit("root entry")
+        (self.root / "src/example.py").unlink()
+        result = self.invoke()
+        self.assert_status(result, 1)
+        self.assertIn("README.en.md", result.stderr)
+
     def test_unrelated_implementation_edit_skips_document_checks(self):
         self.write("src/example.py", "VALUE = 2\n")
         result = self.invoke()

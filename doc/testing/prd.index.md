@@ -29,6 +29,8 @@
 - 需要重新统计时，以 `./scripts/doc-inventory-report.sh` 的 module density / hotspot 状态为准，并把正式报告结果写入具体审计任务；`find doc/testing -type f` / `rg --files doc/testing` 只可作为本地探索辅助，不能替代正式 inventory 状态。
 
 ## 热点子域导航
+
+- [可玩性测试与证据](playability/README.md)：[可玩性证据 PRD](playability/playability-evidence.prd.md)、[统一专业设计](playability/playability-evidence.design.md)、[锁定的发布前测试手册](playability/game-test.prd.md)。
 | 子域 | 适合回答的问题 |
 | --- | --- |
 | `benchmarks/` | 测试成熟度对标、单实现栈等价要求、历史缺口矩阵与 claims denylist；不维护当前网络状态 |
@@ -79,7 +81,7 @@ Manual convergence note: Web UI manual 当前按 driver / evidence mode 分流�
 ## 覆盖规则
 - 纳入规则：列出 `doc/testing/**` 下专题 PRD、实际承接的设计及相关 PR、CI 与评审记录（Issue 按需）。本次 coverage 与 testcase-tiering 两份 PRD 共用 CI 分级执行设计的独立章节，不复制设计正文；下方 launcher 两个完成态专题保留既有退休例外，其历史拆解从 PR、实际验证记录与 Git 历史追溯。
 - 活跃补充：`testing-manual.md`、`*.manual.md` 与仍被当前模块 PRD / 项目态直接引用的 blocker/supporting spec，可在“活跃补充文档”区定向列出，但不并入下方三件套长表。
-- 排除规则：不纳入 `doc/devlog/**`、`doc/testing/evidence/**`、`doc/testing/templates/**` 与其他非 PRD 配对文档。
+- 排除规则：不纳入 `doc/testing/evidence/**`、`doc/testing/templates/**` 与其他非 PRD 配对文档。
 - 按需进入：evidence、template、blocker、closure 说明与历史归档继续保留可检索性；除非它们重新成为当前 operator 或 owner 的直接入口，否则不进入默认首屏。
 
 ## 专题清单（含历史完成项，按文件名精确检索）

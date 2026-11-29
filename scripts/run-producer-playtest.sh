@@ -23,7 +23,7 @@ Usage: ./scripts/run-producer-playtest.sh [options] [run-launcher-stack options.
 Prepare the bundle-first Web stack for producer / release manual play.
 
 Operator-facing local playtest menu:
-- Local real LetAI provider-backed gameplay: ./scripts/run-local-letai-game-test.sh
+- Local real provider-backed gameplay: start a configured Provider bridge, then ./scripts/run-launcher-stack.sh
 - Producer / release manual play: ./scripts/run-producer-playtest.sh --open-headed
 - QA / subagent evidence: ./scripts/worktree-harness.sh up, then optional run-game-test-ab.sh --url
 

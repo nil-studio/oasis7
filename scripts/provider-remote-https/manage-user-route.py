@@ -7,9 +7,6 @@ import sys
 from pathlib import Path
 
 
-DEFAULT_BASE_URL = "https://api.letai.run/v1"
-
-
 def load_json_object(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -110,7 +107,7 @@ def upsert_user(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Manage per-user bridge bearer token -> LetAI route mappings."
+        description="Manage per-user bridge bearer token -> Provider route mappings."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -127,12 +124,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Generate a new bridge bearer token even if the user already has one.",
     )
-    upsert.add_argument("--api-key", required=True, help="Upstream LetAI token_key.")
+    upsert.add_argument("--api-key", required=True, help="Upstream Provider API key.")
     upsert.add_argument("--model", required=True, help="Upstream model name.")
     upsert.add_argument(
         "--base-url",
-        default=DEFAULT_BASE_URL,
-        help=f"Upstream base URL. Default: {DEFAULT_BASE_URL}",
+        required=True,
+        help="Explicit upstream Provider base URL.",
     )
     upsert.add_argument("--system-prompt", help="Optional route-scoped system prompt.")
     upsert.add_argument(

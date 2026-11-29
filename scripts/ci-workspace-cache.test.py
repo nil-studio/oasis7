@@ -673,7 +673,7 @@ class BoundedWorkspace(unittest.TestCase):
                 chosen = cache.measure_cache(args, report)
             self.assertEqual(report['full_selection_raw_bytes'], observed)
             self.assertTrue(report['eligible'], report)
-            self.assertLessEqual(report['raw_bytes'], 6 * 1024 ** 3)
+            self.assertLessEqual(report['raw_bytes'], cache.policy.FAMILIES['ordinary']['staging_bytes'])
             self.assertLess(len(chosen['files']), len(state['files']))
             digest.assert_not_called()
             copy.assert_not_called()

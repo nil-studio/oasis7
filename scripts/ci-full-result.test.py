@@ -408,6 +408,10 @@ class History:
 
 class Attempts(unittest.TestCase):
     def setUp(self):
+        # Keep the production 30-day query relative to the fixed history below.
+        clock = mock.patch.object(module, "datetime", wraps=datetime)
+        clock.start().now.return_value = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        self.addCleanup(clock.stop)
         self.receipt, self.green, self.gate = fixture()
         self.green.update(created_at="2026-10-30T10:00:00Z", run_started_at="2026-10-30T10:00:00Z",
                           updated_at="2026-10-30T10:30:00Z")
@@ -798,6 +802,10 @@ class InheritedAttempts(unittest.TestCase):
 class PeriodicAdmission(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        # Keep find_verified's real 30-day query relative to this fixed history.
+        clock = mock.patch.object(module, "datetime", wraps=datetime)
+        clock.start().now.return_value = self.now
+        self.addCleanup(clock.stop)
         receipt, run, _ = fixture()
         self.green = dict(run, id=40, run_attempt=1, created_at="2026-10-30T08:00:00Z",
                           run_started_at="2026-10-30T08:00:00Z", updated_at="2026-10-30T10:00:00Z")
@@ -2364,7 +2372,9 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=False), \
              mock.patch.object(sys, "argv", admit_argv), \
              mock.patch.object(module, "GitHub", return_value=api), \
+             mock.patch.object(module, "datetime", wraps=datetime) as clock, \
              redirect_stdout(out2):
+            clock.now.return_value = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
             module.main()
         self.assertIn("run_main_fast=true\n", gh_out_path.read_text(encoding="utf-8"))
         self.assertTrue(json.loads(receipt_path.read_text(encoding="utf-8"))["run_main_fast"])

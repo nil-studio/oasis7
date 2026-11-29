@@ -65,6 +65,11 @@ impl NodeBftPrivateCandidateFetchV3 for Fetch {
             }
         }
     }
+    fn hold_for_consumption(&self) -> Option<Box<dyn Send>> {
+        self.reservation
+            .as_ref()
+            .map(|reservation| Box::new(Arc::clone(reservation)) as Box<dyn Send>)
+    }
     fn cancel(&mut self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -153,28 +158,35 @@ fn authorization(
         }
     }
 }
+// Field order drops decoded reply storage before returning the original
+// transport permit. Callers may only borrow the decoded response.
+struct DecodedReply {
+    reply: Response,
+    _raw: oasis7_net::HeldBytes,
+}
+
 fn rpc(
     core: &ClientCore,
     peer: libp2p::PeerId,
     request: &Request,
     cancel: &AtomicBool,
     deadline: Instant,
-) -> Result<Response, String> {
+) -> Result<DecodedReply, String> {
     request.validate()?;
     let bytes = encode_frame(request)?;
     let expected = request.request_digest()?;
     loop {
         live(core, cancel, deadline)?;
-        let timeout = deadline
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_secs(1));
-        match core
-            .network
-            .request_authenticated_to_peer_with_timeout(PROTOCOL, &bytes, peer, timeout)
-        {
+        let rpc_deadline = deadline.min(Instant::now() + Duration::from_secs(1));
+        match core.network.request_authenticated_held_to_peer_before(
+            PROTOCOL,
+            &bytes,
+            peer,
+            rpc_deadline,
+        ) {
             Ok(raw) => {
                 live(core, cancel, deadline)?;
-                let reply: Response = decode_frame(&raw)?;
+                let reply: Response = decode_frame(raw.as_slice())?;
                 if reply.domain != DOMAIN
                     || reply.request_digest != expected
                     || reply.chunk_index != request.chunk_index
@@ -182,7 +194,7 @@ fn rpc(
                     return Err("private reply does not echo original request".into());
                 }
                 reply.manifest.operation().validate()?;
-                return Ok(reply);
+                return Ok(DecodedReply { reply, _raw: raw });
             }
             Err(WorldError::NetworkRequestFailed {
                 retryable: false, ..
@@ -241,10 +253,11 @@ pub(super) fn fetch(
         cancel,
         deadline,
     )?;
-    if reply.chunk_hex.is_some() {
+    if reply.reply.chunk_hex.is_some() {
         return Err("private manifest response included data".into());
     }
-    let manifest = reply.manifest;
+    let manifest = reply.reply.manifest.clone();
+    drop(reply);
     target.operation = manifest.operation();
     let auth = authorization(core, &target, &request.value, &signer, cancel, deadline)?;
     let total = usize::try_from(manifest.total_bytes).map_err(|_| "private package total size")?;
@@ -271,24 +284,30 @@ pub(super) fn fetch(
             cancel,
             deadline,
         )?;
-        if reply.manifest != manifest {
+        if reply.reply.manifest != manifest {
             return Err("private package manifest changed across chunks".into());
         }
-        let chunk = hex::decode(reply.chunk_hex.as_ref().ok_or("private chunk missing")?)
-            .map_err(|_| "private chunk hex")?;
+        let encoded = reply
+            .reply
+            .chunk_hex
+            .as_deref()
+            .ok_or("private chunk missing")?;
+        let chunk = hex::decode(encoded).map_err(|_| "private chunk hex")?;
         let (offset, len) = manifest.operation().chunk_range(index)?;
         if offset
             != stage
                 .stream_position()
                 .map_err(|_| "private staging position")?
             || chunk.len() != len as usize
-            || hex::encode(&chunk) != reply.chunk_hex.unwrap_or_default()
+            || hex::encode(&chunk) != encoded
         {
             return Err("private chunk exact range/encoding".into());
         }
         stage
             .write_all(&chunk)
             .map_err(|_| "private staging write")?;
+        drop(chunk);
+        drop(reply);
     }
     live(core, cancel, deadline)?;
     let package = super::package::decode_staged(stage, &manifest)?;
@@ -297,4 +316,67 @@ pub(super) fn fetch(
     }
     live(core, cancel, deadline)?;
     Ok(package)
+}
+
+#[cfg(test)]
+mod consumption_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    fn operation() -> (
+        Fetch,
+        mpsc::Sender<Result<NodeBftPrivateCandidatePackageV3, String>>,
+        Arc<AtomicUsize>,
+    ) {
+        let active = Arc::new(AtomicUsize::new(1));
+        let (sender, receiver) = mpsc::channel();
+        let fetch = Fetch {
+            receiver,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            alive: Arc::new(AtomicBool::new(true)),
+            deadline: Instant::now() + Duration::from_secs(30),
+            reservation: Some(Arc::new(Reservation(active.clone()))),
+            done: false,
+        };
+        (fetch, sender, active)
+    }
+
+    #[test]
+    fn successful_poll_retains_count_through_consumption() {
+        let (mut fetch, sender, active) = operation();
+        assert!(matches!(fetch.poll(), Ok(None)));
+        let hold = fetch.hold_for_consumption().unwrap();
+        assert!(sender.send(Ok(super::super::tests::package())).is_ok());
+        let package = fetch.poll().unwrap().unwrap();
+        assert!(fetch.hold_for_consumption().is_none());
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        fetch.cancel();
+        drop(fetch);
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        drop(package);
+        drop(hold);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn failed_disconnected_and_cancelled_fetch_release_count() {
+        for failure in 0..3 {
+            let (mut fetch, sender, active) = operation();
+            let hold = fetch.hold_for_consumption().unwrap();
+            match failure {
+                0 => assert!(sender.send(Err("failed".into())).is_ok()),
+                1 => {}
+                _ => {
+                    assert!(sender.send(Ok(super::super::tests::package())).is_ok());
+                    fetch.cancel();
+                }
+            }
+            drop(sender);
+            assert!(fetch.poll().is_err());
+            drop(fetch);
+            assert_eq!(active.load(Ordering::Acquire), 1);
+            drop(hold);
+            assert_eq!(active.load(Ordering::Acquire), 0);
+        }
+    }
 }
