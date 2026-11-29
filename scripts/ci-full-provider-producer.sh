@@ -31,6 +31,8 @@ run_provider_in_image() (
   local source_sha=${1:?expected trusted source}
   local root=/home/runner/work/oasis7/oasis7 temp=/home/runner/work/_temp
   local socket=/var/run/docker.sock gid scratch entry tree_sha
+  local provider_manifest_parent="$root/crates/oasis7_builtin_wasm_modules/local_test_provider"
+  local provider_target="$provider_manifest_parent/target"
   test "$(id -u):$(id -g)" = 0:0
   test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
   test -S "$socket"
@@ -54,10 +56,13 @@ run_provider_in_image() (
 
   scratch=$(mktemp -d "$temp/provider.XXXXXX")
   trap 'rm -rf -- "$scratch"' EXIT
-  for entry in target .tmp; do
+  test "$(realpath -e "$provider_manifest_parent")" = "$provider_manifest_parent"
+  for entry in target .tmp "$provider_target"; do
     test ! -e "$entry"
     test ! -L "$entry"
   done
+  install -d -m 0755 -o 1001 -g 1001 "$provider_target"
+  trap 'rm -rf -- "$scratch" "$provider_target"' EXIT
   install -d -m 0755 -o 1001 -g 1001 target .tmp target/full-provider-transport
   chown 1001:1001 "$scratch"
   # The quoted program is evaluated only by the reduced-privilege shell.
