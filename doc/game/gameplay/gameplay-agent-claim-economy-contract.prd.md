@@ -275,7 +275,7 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 
 本节是本次明确提出、供原 Gameplay owner 评审采纳的首版 `agent-disposition-v1` 政策，不是历史批准、当前实现或可用性记录。经济选择只在此维护；[领域执行合同](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-authority-formation)拥有来源、当前再校验、全部写者及原子恢复，[IA011](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-011)消费控制与配置历史。本版不改变既有 Claim/Release/forced reclaim 的历史解释，不开新市场或跨世界结算。
 
-本政策提出独立新增候选 family `agent_disposition_v1`，按[原通用形成机制的版本扩展条件](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#adr-cf-01：先闭合即时形成与履行)取得完整产品规则、领域执行合同、验证及正式启用；原[普通签约 family 集合](gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-families)仍按其既有范围，不因机制可复用就已允许本处分。组织签约附件和本次 mandate 必须明确包含此 family、准确动作/对象/财产权源、期间与累计上限；新增范围须由原有权主体按原修订程序完整批准与接受。旧即时交换/服务签名、空泛 wildcard、组织名册或任意 Passed 不代签本次权利转移，也不新增一般组织管理权。
+本政策提出独立新增候选 family `agent_disposition_v1`，按[原通用形成机制的版本扩展条件](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#adr-cf-01)取得完整产品规则、领域执行合同、验证及正式启用；原[普通签约 family 集合](gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-families)仍按其既有范围，不因机制可复用就已允许本处分。组织签约附件和本次 mandate 必须明确包含此 family、准确动作/对象/财产权源、期间与累计上限；新增范围须由原有权主体按原修订程序完整批准与接受。旧即时交换/服务签名、空泛 wildcard、组织名册或任意 Passed 不代签本次权利转移，也不新增一般组织管理权。
 
 #### 2.5.1 明确对象、双方接受与等待
 

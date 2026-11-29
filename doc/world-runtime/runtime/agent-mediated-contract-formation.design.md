@@ -288,6 +288,8 @@ native Alliance/EconomicContract 继续为 `Compatibility keep`。现有 Open/Ac
 
 ## 12. 决策、长期风险与未决问题
 
+<a id="adr-cf-01"></a>
+
 ### ADR-CF-01：先闭合即时形成与履行
 
 决策 owner 为 runtime/gameplay；适用条件为本 profile 的两个人、两 Agent、Electricity/Data、同位置及完整费用 authority。选择独立的 module-owned 形成合同，并在一次原子提交中立即履行；不扩旧 native Open，也不先开放一个通用 active 状态后留执行器待定。这样能完整核对签署、双腿、费用、拒绝和原件恢复，代价是组织、运输与持续服务仍需各自完整设计。只有新 profile 的产品规则、专业执行合同和验证已齐备时才能扩大；扩展须新版本明确承接，不能借相同字段名自动获得能力。
