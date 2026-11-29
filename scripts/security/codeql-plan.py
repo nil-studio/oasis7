@@ -312,6 +312,11 @@ def plan(args):
             # JSON registration; possible Rust consumers are still added below.
             add('actions-repo', path)
             add('python-repo', path)
+        elif path == 'scripts/provider-remote-https/remote-provider-bridge.env.example':
+            # Exact deployment template for shell launch and Python provider routing.
+            # Neighboring opaque inputs remain fail-closed; Rust consumers are checked below.
+            add('actions-repo', path)
+            add('python-repo', path)
         elif path == 'scripts/ci-formal-process-suites.json':
             # The Formal planner and artifact verifier consume this inventory.
             add('python-repo', path)
