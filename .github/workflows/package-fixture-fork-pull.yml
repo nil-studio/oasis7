@@ -1,0 +1,81 @@
+name: Package fixture readonly fork pull
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+jobs:
+  pull-roles:
+    if: >-
+      github.repository == 'nil-studio/oasis7' &&
+      github.event.pull_request.head.repo.full_name == 'eng-cc/oasis7-ci-validation' &&
+      github.head_ref == 'codex/engineering-package-fixture-fork-pull' &&
+      github.base_ref == 'codex/package-fixture-fork-base-20261129' &&
+      github.event.pull_request.base.sha == 'dd693d14fd8e40aeddaab0e798af3d37d1fb941e' &&
+      github.event.pull_request.draft &&
+      github.event.pull_request.title == 'Package fixture readonly fork pull 20261129-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read both published roles using the actual fork token
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+          package=ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
+          service=ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:0bf26535f9ce653a2e94708d9cdbe29bf56e00c4c005942ffb5bff6c39d4cd90
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          for image in "$package" "$service"; do
+            docker pull "$image"
+            docker image inspect --format '{{json .RepoDigests}}' "$image" |
+              python3 -c 'import json,sys; assert sys.argv[1] in json.load(sys.stdin)' "$image"
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" = dd693d14fd8e40aeddaab0e798af3d37d1fb941e
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "$image")" = https://github.com/nil-studio/oasis7
+          done
+          docker run --rm -i --pull never --network none --user 1001:1001 --env HOME=/tmp \
+            --entrypoint /bin/bash "$package" -euo pipefail <<'PACKAGE'
+          test "$(id -u):$(id -g)" = 1001:1001
+          test "$(/opt/oasis7-worker/bin/worker-build --version)" = 0.7.5
+          /opt/oasis7-node22/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "22")'
+          /opt/oasis7-package-python/bin/python3 -I -B - <<'PYTHON'
+          import importlib.metadata,sys
+          from markdown_it import MarkdownIt
+          assert sys.version_info[:2] == (3,12)
+          assert importlib.metadata.version('markdown-it-py') == '3.0.0'
+          assert importlib.metadata.version('mdurl') == '0.1.2'
+          assert MarkdownIt().render('[fixture](/safe)') == '<p><a href="/safe">fixture</a></p>\n'
+          PYTHON
+          verification=$(dpkg --verify netcat-openbsd 2>&1)
+          test -z "$verification"
+          PACKAGE
+          docker run --rm -i --pull never --network none --read-only --user 0:1001 \
+            --cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,nodev \
+            --tmpfs /run:rw,noexec,nosuid,nodev --entrypoint /usr/bin/python3 "$service" -I -B - <<'SERVICE'
+          import ctypes,importlib.util,json,os,socket
+          assert (os.getuid(),os.getgid()) == (0,1001)
+          ctypes.CDLL('libseccomp.so.2')
+          spec=importlib.util.spec_from_file_location('published_service','/opt/oasis7-support-fixture/service.py')
+          module=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          module.restrict_socket_families()
+          with socket.socket(socket.AF_UNIX):
+              pass
+          try:
+              socket.socket(socket.AF_INET)
+          except PermissionError:
+              pass
+          else:
+              raise AssertionError('published service accepted INET')
+          print(json.dumps({'published_service_initialization':True,'managed_service_passed':False,'production_authority':False}))
+          SERVICE
+          printf 'actual_fork_token_dual_role_pull=passed no_build=true no_publish=true no_oidc=true\n'
