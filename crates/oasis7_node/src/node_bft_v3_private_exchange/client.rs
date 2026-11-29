@@ -153,28 +153,35 @@ fn authorization(
         }
     }
 }
+// Field order drops decoded reply storage before returning the original
+// transport permit. Callers may only borrow the decoded response.
+struct DecodedReply {
+    reply: Response,
+    _raw: oasis7_net::HeldBytes,
+}
+
 fn rpc(
     core: &ClientCore,
     peer: libp2p::PeerId,
     request: &Request,
     cancel: &AtomicBool,
     deadline: Instant,
-) -> Result<Response, String> {
+) -> Result<DecodedReply, String> {
     request.validate()?;
     let bytes = encode_frame(request)?;
     let expected = request.request_digest()?;
     loop {
         live(core, cancel, deadline)?;
-        let timeout = deadline
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_secs(1));
-        match core
-            .network
-            .request_authenticated_to_peer_with_timeout(PROTOCOL, &bytes, peer, timeout)
-        {
+        let rpc_deadline = deadline.min(Instant::now() + Duration::from_secs(1));
+        match core.network.request_authenticated_held_to_peer_before(
+            PROTOCOL,
+            &bytes,
+            peer,
+            rpc_deadline,
+        ) {
             Ok(raw) => {
                 live(core, cancel, deadline)?;
-                let reply: Response = decode_frame(&raw)?;
+                let reply: Response = decode_frame(raw.as_slice())?;
                 if reply.domain != DOMAIN
                     || reply.request_digest != expected
                     || reply.chunk_index != request.chunk_index
@@ -182,7 +189,7 @@ fn rpc(
                     return Err("private reply does not echo original request".into());
                 }
                 reply.manifest.operation().validate()?;
-                return Ok(reply);
+                return Ok(DecodedReply { reply, _raw: raw });
             }
             Err(WorldError::NetworkRequestFailed {
                 retryable: false, ..
@@ -241,10 +248,11 @@ pub(super) fn fetch(
         cancel,
         deadline,
     )?;
-    if reply.chunk_hex.is_some() {
+    if reply.reply.chunk_hex.is_some() {
         return Err("private manifest response included data".into());
     }
-    let manifest = reply.manifest;
+    let manifest = reply.reply.manifest.clone();
+    drop(reply);
     target.operation = manifest.operation();
     let auth = authorization(core, &target, &request.value, &signer, cancel, deadline)?;
     let total = usize::try_from(manifest.total_bytes).map_err(|_| "private package total size")?;
@@ -271,24 +279,30 @@ pub(super) fn fetch(
             cancel,
             deadline,
         )?;
-        if reply.manifest != manifest {
+        if reply.reply.manifest != manifest {
             return Err("private package manifest changed across chunks".into());
         }
-        let chunk = hex::decode(reply.chunk_hex.as_ref().ok_or("private chunk missing")?)
-            .map_err(|_| "private chunk hex")?;
+        let encoded = reply
+            .reply
+            .chunk_hex
+            .as_deref()
+            .ok_or("private chunk missing")?;
+        let chunk = hex::decode(encoded).map_err(|_| "private chunk hex")?;
         let (offset, len) = manifest.operation().chunk_range(index)?;
         if offset
             != stage
                 .stream_position()
                 .map_err(|_| "private staging position")?
             || chunk.len() != len as usize
-            || hex::encode(&chunk) != reply.chunk_hex.unwrap_or_default()
+            || hex::encode(&chunk) != encoded
         {
             return Err("private chunk exact range/encoding".into());
         }
         stage
             .write_all(&chunk)
             .map_err(|_| "private staging write")?;
+        drop(chunk);
+        drop(reply);
     }
     live(core, cancel, deadline)?;
     let package = super::package::decode_staged(stage, &manifest)?;
