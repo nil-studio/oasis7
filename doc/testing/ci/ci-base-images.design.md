@@ -23,7 +23,6 @@ Linux CI 共用一套 Ubuntu 24.04 底座、一份多阶段 Dockerfile 和一条
 | `api-runtime` | 复用 runtime 底座，为只读 GitHub API 证据作业提供固定 GitHub CLI | 核对官方 Linux 发行资产 SHA256、非 root 离线 CLI 版本与 API 命令。调用者保留各自的认证、权限和证据校验 |
 | `rust-ordinary-builder` | 复用 rust-build，为普通产物构建预装固定 Docker CLI 与 Buildx（可信 main 读写与 eligible 候选只读共享摘要） | 候选离线校验普通 UID、客户端路径和版本。可信消费者验证 runner 已有 daemon、原 canonical WASM recipe 与产物身份；候选只读消费者强验 UID 1001 与 Docker socket 拒绝 |
 | `browser` | 复用 runtime 的 Node，在其上提供 npm、按锁文件安装的 Playwright、对应 Chromium 和字体。先用于 site-quality，再按实际需求评估其他 Web job | 核对锁文件、浏览器版本、非 root 启动和真实浏览器测试 |
-| `rust-custody-wasm` | 复用 rust-build，在专用路径提供固定 Node 22 及 npm。容器内部仅向 UID 1001 开放 `/.cache/oasis7`，供现有只读工具归档按原相对路径恢复 | 非 root 离线验证 Node/npm、Rust WASM targets、实际 tar 解包与路径权限。原 Worker 和 bindgen 身份由消费作业核对 |
 | `rust-viewer` | 复用 Rust 层和 Node 24/npm，按现 Viewer 合同固定完整 Chrome、agent-browser、Playwright 模块与字体 | 非 root 离线运行原 Chrome 探针，并用 Playwright 连接同一 Chrome 验证 site quality 入口 |
 
 五个目标从同一 Node 24 官方镜像来源构建，构建时固定来源 digest 并记录在镜像标签。通用层提供 Node 可执行文件，browser 层提供 npm 及其锁文件依赖。镜像 smoke 验证离线工具能力，CodeQL 的 JavaScript/TypeScript 提取由实际分析 job 验证所用的正式摘要。
@@ -140,7 +139,8 @@ V2 SDK。npm lock 来自同源实际 runner hashFiles，对照固定 setup-node
 抽样在整套正式运行之前，后者仍需实际完整可信全量结果。
 
 
-`rust-full-regression` extends `rust-custody-wasm` with clang, LLVM, and
+`rust-full-regression` 直接继承 `rust-build`，通过共享 `web-node-tools` 保留
+现行回归需要的固定 Node22/npm 与 UID 1001 工具归档恢复路径，另安装 clang、LLVM 和
 the pinned Docker and Buildx clients from `rust-ordinary-builder`. The
 image carries no Docker daemon. Publication uses the existing specialized
 group with the same source, artifact, scan, and ten-minute requirements.
@@ -196,7 +196,7 @@ Worker的mold仍由原固定setup.py核对原SHA并执行真实ELF smoke，安�
 ### Release Web 的 Node22 headed leaf
 
 #7342 的 `rust-release-web` 继承 `rust-viewer` 的 Rust、Chrome、字体和固定
-浏览器 npm 闭包，再复制同一固定 `custody-node-tools` Node22/npm 到
+浏览器 npm 闭包，再复制同一固定 `web-node-tools` Node22/npm 到
 `/opt/oasis7-node22`，并预置原门禁所需 netcat-openbsd/Xvfb/xauth。继承的
 Node24 action runtime 保留，生产脚本显式选择 Node22 CLI，不改变其它leaf。
 无daemon、socket或新增capability。构建接收实际Ubuntu/Node24/Node22/Rust
