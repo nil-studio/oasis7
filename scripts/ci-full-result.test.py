@@ -408,6 +408,11 @@ class History:
 
 class Attempts(unittest.TestCase):
     def setUp(self):
+        # The simulated run history and the real 30-day API query share a clock.
+        clock = mock.patch.object(module, "datetime", wraps=datetime)
+        self.clock = clock.start()
+        self.clock.now.return_value = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        self.addCleanup(clock.stop)
         self.receipt, self.green, self.gate = fixture()
         self.green.update(created_at="2026-10-30T10:00:00Z", run_started_at="2026-10-30T10:00:00Z",
                           updated_at="2026-10-30T10:30:00Z")
@@ -421,6 +426,12 @@ class Attempts(unittest.TestCase):
     def test_complete_matching_run_is_discovered(self):
         self.assertEqual(self.verify()["context"]["run_id"], 42)
         self.assertEqual(self.api.downloads, [(4202, "full-result.json")])
+
+    def test_old_run_is_excluded_by_real_history_window(self):
+        self.clock.now.return_value = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
+        with self.assertRaisesRegex(ValueError, "no complete trusted full result"):
+            self.verify()
+        self.assertEqual(self.api.downloads, [])
 
     def test_later_failed_rerun_of_an_older_run_blocks_a_newer_created_green(self):
         for attempt_clock in ("run_started_at", "updated_at"):
