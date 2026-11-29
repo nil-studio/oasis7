@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Never trace credentials or provider request envelopes.
+set +x
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
@@ -18,29 +20,26 @@ LOOPBACK_TARGET="${OASIS7_PROVIDER_LIVE_LOOPBACK_TARGET:-both}"
 LOWQUOTA_TARGET=""
 LOWQUOTA_DECISION_COUNT="${OASIS7_PROVIDER_LIVE_LOWQUOTA_DECISION_COUNT:-20}"
 LOWQUOTA_EXPECT_SUBSTR="${OASIS7_PROVIDER_LIVE_LOWQUOTA_EXPECT_SUBSTR:-quota}"
-RUN_ACCOUNTING="0"
-ACCOUNTING_HOST="$TEST_HOST"
-ACCOUNTING_BIND_PAYLOAD_FILE="${OASIS7_PROVIDER_LIVE_ACCOUNTING_BIND_PAYLOAD_FILE:-}"
-ACCOUNTING_PRICING_VERSION="${OASIS7_PROVIDER_LIVE_ACCOUNTING_PRICING_VERSION:-pv-1}"
-ACCOUNTING_TRANSFER_COMMAND="${OASIS7_PROVIDER_LIVE_ACCOUNTING_TRANSFER_COMMAND:-}"
-ACCOUNTING_ALLOW_MUTATION="${OASIS7_PROVIDER_LIVE_ACCOUNTING_ALLOW_MUTATION:-0}"
+TEST_TOKEN="${OASIS7_PROVIDER_LIVE_TEST_AUTH_TOKEN:-}"
+PROD_TOKEN="${OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN:-}"
+LOWQUOTA_TOKEN="${OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN:-}"
 
 usage() {
   cat <<'USAGE'
 Usage: ./scripts/provider-remote-https/provider-bridge-live-gate.sh [options]
 
 Runs real provider bridge checks against live ECS environments. This script
-does not print raw token_key, raw bridge state, private keys, or passwords.
-Requires sshpass for password-based SSH from the credential file.
+uses explicit authorized bridge bearer tokens; never derives credentials from a ledger.
+Loopback checks require sshpass and the SSH credential file; public-only checks do not.
 
 Default checks:
   - SSH to 39.104.204.172 and 39.104.205.67.
-  - Derive active newapi_user_ref bearer selectors from each host's real
-    /etc/oasis7/newapi-bridge/bridge-state.json.
+  - Use OASIS7_PROVIDER_LIVE_TEST_AUTH_TOKEN and
+    OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN for selected endpoints.
   - POST a Runtime-issued target cognition wrapper to each host's loopback
     provider, then POST its paired Runtime-authoritative feedback wrapper.
   - POST the same target decision/feedback pair through
-    https://t2t.oasis7.tech using the 205 production selector.
+    https://t2t.oasis7.tech using the explicitly configured production token.
   - Bare /v1/world-simulator/decision is never part of the default gate; use
     --legacy-compatibility-only only for an explicit legacy compatibility audit.
 
@@ -62,17 +61,9 @@ Options:
                                   run repeated live decisions until a provider_error
                                   code containing "quota" is observed
   --lowquota-decision-count <n>   default: 20
-  --accounting-host <204|205>     host for live bind/deposit/reconcile accounting
-  --accounting-bind-payload-file <path>
-                                  JSON bind payload for a dedicated live persona
-  --accounting-pricing-version <v> default: pv-1
-  --accounting-transfer-command <cmd>
-                                  command run locally after route creation; receives
-                                  TEST_BRIDGE_USER_ID, TEST_DEPOSIT_ROUTE_ID,
-                                  TEST_DEPOSIT_ACCOUNT_ID, TEST_BRIDGE_BASE_URL,
-                                  TEST_PROVIDER_BASE_URL in env
-  --i-understand-accounting-mutates-live-state
-                                  required for accounting mode
+  Low-quota checks require OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN for a
+  dedicated authorized low-quota account, distinct from normal tokens.
+  Supply bearer tokens through private environment configuration, not arguments.
 
 Environment aliases mirror the option names with OASIS7_PROVIDER_LIVE_*.
 USAGE
@@ -120,32 +111,9 @@ while [[ $# -gt 0 ]]; do
       LOWQUOTA_DECISION_COUNT="${2:-}"
       shift 2
       ;;
-    --accounting-host)
-      case "${2:-}" in
-        204) ACCOUNTING_HOST="$TEST_HOST" ;;
-        205) ACCOUNTING_HOST="$PROD_HOST" ;;
-        *) echo "error: --accounting-host must be 204 or 205" >&2; exit 2 ;;
-      esac
-      RUN_ACCOUNTING="1"
-      shift 2
-      ;;
-    --accounting-bind-payload-file)
-      ACCOUNTING_BIND_PAYLOAD_FILE="${2:-}"
-      RUN_ACCOUNTING="1"
-      shift 2
-      ;;
-    --accounting-pricing-version)
-      ACCOUNTING_PRICING_VERSION="${2:-}"
-      shift 2
-      ;;
-    --accounting-transfer-command)
-      ACCOUNTING_TRANSFER_COMMAND="${2:-}"
-      RUN_ACCOUNTING="1"
-      shift 2
-      ;;
-    --i-understand-accounting-mutates-live-state)
-      ACCOUNTING_ALLOW_MUTATION="1"
-      shift
+    --accounting-*|--i-understand-accounting-mutates-live-state)
+      echo "error: accounting mutation is retired; use the generic Provider contract only" >&2
+      exit 2
       ;;
     -h|--help)
       usage
@@ -159,8 +127,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -n "$CREDENTIALS_FILE" ]] || { echo "error: credentials file required; set --credentials-file or OASIS7_PROVIDER_LIVE_CREDENTIALS_FILE" >&2; exit 2; }
-[[ -f "$CREDENTIALS_FILE" ]] || { echo "error: credentials file not found: $CREDENTIALS_FILE" >&2; exit 2; }
 [[ "$DECISION_COUNT" =~ ^[0-9]+$ && "$DECISION_COUNT" -gt 0 ]] || { echo "error: --decision-count must be positive" >&2; exit 2; }
 [[ "$TIMEOUT_MS" =~ ^[0-9]+$ && "$TIMEOUT_MS" -gt 0 ]] || { echo "error: --timeout-ms must be positive" >&2; exit 2; }
 [[ "$LOWQUOTA_DECISION_COUNT" =~ ^[0-9]+$ && "$LOWQUOTA_DECISION_COUNT" -gt 0 ]] || { echo "error: --lowquota-decision-count must be positive" >&2; exit 2; }
@@ -203,6 +169,54 @@ case "$LOOPBACK_TARGET" in
   *) echo "error: --loopback-target must be 204, 205, or both" >&2; exit 2 ;;
 esac
 
+case "$LOWQUOTA_TARGET" in
+  ""|204|205|public205) ;;
+  *) echo "error: --lowquota-target must be 204, 205, or public205" >&2; exit 2 ;;
+esac
+if [[ "$RUN_PUBLIC" == "0" && "$RUN_LOOPBACK" == "0" && -z "$LOWQUOTA_TARGET" ]]; then
+  echo "error: no live endpoints selected" >&2
+  exit 2
+fi
+
+require_token() {
+  local name="$1"
+  local token="$2"
+  if [[ -z "$token" || "$token" =~ [[:space:][:cntrl:]] ]]; then
+    echo "error: $name must contain an explicit bridge bearer token without whitespace" >&2
+    exit 2
+  fi
+}
+if [[ "$RUN_LOOPBACK" == "1" || "$LOWQUOTA_TARGET" == "204" || "$LOWQUOTA_TARGET" == "205" ]]; then
+  [[ -n "$CREDENTIALS_FILE" && -f "$CREDENTIALS_FILE" ]] || {
+    echo "error: loopback checks require an SSH credentials file" >&2; exit 2;
+  }
+fi
+if [[ "$RUN_LOOPBACK" == "1" && ( "$LOOPBACK_TARGET" == "204" || "$LOOPBACK_TARGET" == "both" ) ]]; then
+  require_token OASIS7_PROVIDER_LIVE_TEST_AUTH_TOKEN "$TEST_TOKEN"
+fi
+if [[ "$RUN_PUBLIC" == "1" || ( "$RUN_LOOPBACK" == "1" && ( "$LOOPBACK_TARGET" == "205" || "$LOOPBACK_TARGET" == "both" ) ) ]]; then
+  require_token OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN "$PROD_TOKEN"
+fi
+if [[ -n "$LOWQUOTA_TARGET" ]]; then
+  require_token OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN "$LOWQUOTA_TOKEN"
+  if [[ "$LOWQUOTA_TOKEN" == "$TEST_TOKEN" || "$LOWQUOTA_TOKEN" == "$PROD_TOKEN" ]]; then
+    echo "error: low-quota bearer must be distinct from normal bearer tokens" >&2
+    exit 2
+  fi
+fi
+
+# Redact all configured bearer tokens from remote and public smoke output,
+# including failures where an upstream error body echoes a credential.
+redact_output() {
+  TEST_TOKEN="$TEST_TOKEN" PROD_TOKEN="$PROD_TOKEN" LOWQUOTA_TOKEN="$LOWQUOTA_TOKEN" python3 -c '
+import os, sys
+text = sys.stdin.read()
+for token in sorted({os.environ[k] for k in ("TEST_TOKEN", "PROD_TOKEN", "LOWQUOTA_TOKEN")} - {""}, key=len, reverse=True):
+    text = text.replace(token, "<redacted>")
+sys.stdout.write(text)
+'
+}
+
 password_for_host() {
   local host="$1"
   awk -F: -v target="root@${host}" '$1 == target { print $2; found=1; exit } END { if (!found) exit 1 }' "$CREDENTIALS_FILE"
@@ -224,34 +238,12 @@ ssh_capture() {
     ssh -o StrictHostKeyChecking=accept-new root@"$host" bash -s \
     <"$command_file" >"$output_file" 2>&1 || ssh_status=$?
   if [[ "$ssh_status" -ne 0 ]]; then
-    sed -E 's/(Authorization: Bearer )[[:graph:]]+/\1<redacted>/g' "$output_file" >&2 || true
+    redact_output <"$output_file" >&2 || true
     rm -f "$output_file" "$command_file"
     return "$ssh_status"
   fi
-  sed -E 's/(Authorization: Bearer )[[:graph:]]+/\1<redacted>/g' "$output_file"
+  redact_output <"$output_file"
   rm -f "$output_file" "$command_file"
-}
-
-selector_for_host() {
-  local host="$1"
-  ssh_capture "$host" "python3 - <<'PY'
-import json
-from pathlib import Path
-state = json.loads(Path('/etc/oasis7/newapi-bridge/bridge-state.json').read_text())
-for binding in state.get('bindings', []):
-    if binding.get('status') != 'active':
-        continue
-    ref = str(binding.get('newapi_user_ref') or '').strip()
-    bridge_user_id = str(binding.get('bridge_user_id') or '').strip()
-    has_token = any(
-        p.get('bridge_user_id') == bridge_user_id and str(p.get('token_key') or '').strip()
-        for p in state.get('project_bindings', [])
-    )
-    if ref and has_token:
-        print('newapi_user_ref:' + ref)
-        raise SystemExit(0)
-raise SystemExit('no active binding with token_key')
-PY" | tr -d '\r' | tail -n 1
 }
 
 run_contract_smoke() {
@@ -272,14 +264,13 @@ run_contract_smoke() {
   else
     lane_args+=(--target-context-payload-file "$TARGET_CONTEXT_PAYLOAD_FILE")
   fi
-  python3 scripts/provider-remote-https/provider_bridge_contract_smoke.py \
+  OASIS7_PROVIDER_SMOKE_AUTH_TOKEN="$token" python3 scripts/provider-remote-https/provider_bridge_contract_smoke.py \
     --base-url "$base_url" \
-    --auth-token "$token" \
     --timeout-ms "$TIMEOUT_MS" \
     --decision-count "$decision_count" \
     --min-successes "$min_successes" \
     "${lane_args[@]}" \
-    "$@"
+    "$@" 2>&1 | redact_output
 }
 
 run_loopback_legacy_smoke() {
@@ -503,95 +494,35 @@ run_loopback_host_smoke() {
   fi
 }
 
-test_selector=""
-prod_selector=""
-if [[ "$RUN_LOOPBACK" == "1" && ( "$LOOPBACK_TARGET" == "204" || "$LOOPBACK_TARGET" == "both" ) || "$LOWQUOTA_TARGET" == "204" ]]; then
-  test_selector="$(selector_for_host "$TEST_HOST")"
-fi
-if [[ "$RUN_PUBLIC" == "1" || "$RUN_LOOPBACK" == "1" && ( "$LOOPBACK_TARGET" == "205" || "$LOOPBACK_TARGET" == "both" ) || "$LOWQUOTA_TARGET" == "205" || "$LOWQUOTA_TARGET" == "public205" ]]; then
-  prod_selector="$(selector_for_host "$PROD_HOST")"
-fi
-
 if [[ "$RUN_LOOPBACK" == "1" ]]; then
   if [[ "$LOOPBACK_TARGET" == "204" || "$LOOPBACK_TARGET" == "both" ]]; then
-    run_loopback_host_smoke "$TEST_HOST" "$test_selector" "204 target cognition decision+feedback" "$DECISION_COUNT" "$DECISION_COUNT"
+    run_loopback_host_smoke "$TEST_HOST" "$TEST_TOKEN" "204 target cognition decision+feedback" "$DECISION_COUNT" "$DECISION_COUNT"
   fi
   if [[ "$LOOPBACK_TARGET" == "205" || "$LOOPBACK_TARGET" == "both" ]]; then
-    run_loopback_host_smoke "$PROD_HOST" "$prod_selector" "205 target cognition decision+feedback" "$DECISION_COUNT" "$DECISION_COUNT"
+    run_loopback_host_smoke "$PROD_HOST" "$PROD_TOKEN" "205 target cognition decision+feedback" "$DECISION_COUNT" "$DECISION_COUNT"
   fi
 fi
 
 if [[ "$RUN_PUBLIC" == "1" ]]; then
-  run_contract_smoke "205 public nginx target cognition decision+feedback" "$PUBLIC_BASE_URL" "$prod_selector" "$DECISION_COUNT" "$DECISION_COUNT"
+  run_contract_smoke "205 public nginx target cognition decision+feedback" "$PUBLIC_BASE_URL" "$PROD_TOKEN" "$DECISION_COUNT" "$DECISION_COUNT"
 fi
 
 case "$LOWQUOTA_TARGET" in
   "")
     ;;
   204)
-    run_loopback_host_smoke "$TEST_HOST" "$test_selector" "204 lowquota target cognition decision+feedback" "$LOWQUOTA_DECISION_COUNT" 1 "$LOWQUOTA_EXPECT_SUBSTR"
+    run_loopback_host_smoke "$TEST_HOST" "$LOWQUOTA_TOKEN" "204 lowquota target cognition decision+feedback" "$LOWQUOTA_DECISION_COUNT" 1 "$LOWQUOTA_EXPECT_SUBSTR"
     ;;
   205)
-    run_loopback_host_smoke "$PROD_HOST" "$prod_selector" "205 lowquota target cognition decision+feedback" "$LOWQUOTA_DECISION_COUNT" 1 "$LOWQUOTA_EXPECT_SUBSTR"
+    run_loopback_host_smoke "$PROD_HOST" "$LOWQUOTA_TOKEN" "205 lowquota target cognition decision+feedback" "$LOWQUOTA_DECISION_COUNT" 1 "$LOWQUOTA_EXPECT_SUBSTR"
     ;;
   public205)
-    run_contract_smoke "205 public lowquota target cognition decision+feedback" "$PUBLIC_BASE_URL" "$prod_selector" "$LOWQUOTA_DECISION_COUNT" 1 --expect-provider-error-code-substr "$LOWQUOTA_EXPECT_SUBSTR"
+    run_contract_smoke "205 public lowquota target cognition decision+feedback" "$PUBLIC_BASE_URL" "$LOWQUOTA_TOKEN" "$LOWQUOTA_DECISION_COUNT" 1 --expect-provider-error-code-substr "$LOWQUOTA_EXPECT_SUBSTR"
     ;;
   *)
     echo "error: --lowquota-target must be 204, 205, or public205" >&2
     exit 2
     ;;
 esac
-
-if [[ "$RUN_ACCOUNTING" == "1" ]]; then
-  [[ "$ACCOUNTING_ALLOW_MUTATION" == "1" ]] || { echo "error: accounting mode mutates live state; pass --i-understand-accounting-mutates-live-state" >&2; exit 2; }
-  [[ -f "$ACCOUNTING_BIND_PAYLOAD_FILE" ]] || { echo "error: --accounting-bind-payload-file is required" >&2; exit 2; }
-  [[ -n "$ACCOUNTING_TRANSFER_COMMAND" ]] || { echo "error: --accounting-transfer-command is required" >&2; exit 2; }
-  bind_payload="$(python3 - "$ACCOUNTING_BIND_PAYLOAD_FILE" <<'PY'
-import json, sys
-payload = json.load(open(sys.argv[1], encoding='utf-8'))
-print(json.dumps(payload, separators=(',', ':')))
-PY
-)"
-  accounting_result="$(ssh_capture "$ACCOUNTING_HOST" "BIND_PAYLOAD=$(printf '%q' "$bind_payload") PRICING_VERSION=$(printf '%q' "$ACCOUNTING_PRICING_VERSION") python3 - <<'PY'
-import json, os, subprocess
-bind_payload = os.environ['BIND_PAYLOAD']
-pricing_version = os.environ['PRICING_VERSION']
-def curl_json(args, body=None):
-    cmd = ['curl', '-sS', '--max-time', '15'] + args
-    if body is not None:
-        cmd += ['-H', 'Content-Type: application/json', '-d', body]
-    result = subprocess.run(cmd, text=True, capture_output=True)
-    if result.returncode != 0:
-        raise SystemExit(result.stderr.strip() or 'curl failed')
-    return json.loads(result.stdout)
-bind = curl_json(['-X', 'POST', 'http://127.0.0.1:5852/v1/bridge/bind'], bind_payload)
-bridge_user_id = bind.get('bridge_user_id')
-if not bridge_user_id:
-    raise SystemExit('bind did not return bridge_user_id')
-route = curl_json(['-X', 'POST', 'http://127.0.0.1:5852/v1/bridge/deposit-route'], json.dumps({
-    'bridge_user_id': bridge_user_id,
-    'pricing_version': pricing_version,
-    'topup_plan_id': None,
-}))
-print(json.dumps({
-    'bridge_user_id': bridge_user_id,
-    'route_id': route.get('route_id'),
-    'deposit_account_id': route.get('deposit_account_id'),
-    'route_status': route.get('route_status'),
-}, sort_keys=True))
-PY")"
-  echo "== accounting bind/deposit-route =="
-  echo "$accounting_result"
-  TEST_BRIDGE_USER_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["bridge_user_id"])' <<<"$accounting_result")"
-  TEST_DEPOSIT_ROUTE_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["route_id"])' <<<"$accounting_result")"
-  TEST_DEPOSIT_ACCOUNT_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["deposit_account_id"])' <<<"$accounting_result")"
-  TEST_BRIDGE_BASE_URL="http://${ACCOUNTING_HOST}:5852"
-  TEST_PROVIDER_BASE_URL="http://${ACCOUNTING_HOST}:5841"
-  export TEST_BRIDGE_USER_ID TEST_DEPOSIT_ROUTE_ID TEST_DEPOSIT_ACCOUNT_ID TEST_BRIDGE_BASE_URL TEST_PROVIDER_BASE_URL
-  bash -lc "$ACCOUNTING_TRANSFER_COMMAND"
-  echo "== accounting reconcile =="
-  ssh_capture "$ACCOUNTING_HOST" "curl -sS --max-time 15 -X POST http://127.0.0.1:5852/v1/bridge/reconcile"
-fi
 
 echo "provider bridge live gate passed"

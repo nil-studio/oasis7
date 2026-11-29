@@ -145,7 +145,16 @@ curl -sS -H "Authorization: Bearer <alice-bridge-token>" \
 
 当前使用下文通用 provider contract smoke 对获准的 loopback 或 HTTPS 入口分别验证，显式提供测试账号 bearer 与真实 Runtime-issued decision/feedback pair；在目标 host 本地执行 loopback 检查，从获准客户端执行 HTTPS 检查，不互相代签。
 
-旧多主机 live-gate wrapper 仍依赖退役账本选择器及充值路由，不作为现行验收；迁移前不要启用其 CI 开关。低额度负例使用独立获准测试账号与真实错误回执，不充值或耗尽生产账号额度。默认 CI 仅执行无副作用合同回归，不代签真实环境。
+多主机 live-gate 使用操作者已获准的显式 bridge bearer，不再读取退役账本或执行充值/对账变更。仅为选中的端点在私有环境中配置 `OASIS7_PROVIDER_LIVE_TEST_AUTH_TOKEN`、`OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN`；loopback 另需 `OASIS7_PROVIDER_LIVE_CREDENTIALS_FILE` 指定 SSH 凭据，public-only 不需要 SSH。低额度负例需独立获准测试账号的 `OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN`，不得复用普通 bearer 或耗尽生产账号额度。
+
+```bash
+# 已通过私有环境设置实际 bearer；不在命令行或日志中填写值。
+./scripts/provider-remote-https/provider-bridge-live-gate.sh \
+  --skip-loopback --target-context-payload-file "$RUNTIME_CONTEXT_PAIRS" \
+  --decision-count 1
+```
+
+同时检查 loopback 时去掉 `--skip-loopback` 并准备所选 host 的 SSH 凭据及对应 bearer。默认 CI 仅执行无副作用合同回归；明确提供上述真实前置后才可使用 `OASIS7_CI_RUN_PROVIDER_LIVE_GATE=true`，不代签真实环境。历史 bare 兼容模式仍须显式标记，不构成 target cognition 证明。
 
 公网入口验证:
 
