@@ -30,7 +30,7 @@ run_provider_in_image() (
   set -euo pipefail
   local source_sha=${1:?expected trusted source}
   local root=/home/runner/work/oasis7/oasis7 temp=/home/runner/work/_temp
-  local socket=/var/run/docker.sock gid scratch entry
+  local socket=/var/run/docker.sock gid scratch entry tree_sha
   test "$(id -u):$(id -g)" = 0:0
   test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
   test -S "$socket"
@@ -45,6 +45,12 @@ run_provider_in_image() (
   test "$(pwd -P)" = "$root"
   test "$(git -c safe.directory="$root" rev-parse HEAD)" = "$source_sha"
   test -z "$(git -c safe.directory="$root" status --porcelain)"
+  tree_sha=$(git -c safe.directory="$root" rev-parse 'HEAD^{tree}')
+  test -d "$root/.git"
+  test "$(realpath -e "$root/.git")" = "$root/.git"
+  # Protect the checkout entrypoints without changing tracked file ownership.
+  chown 0:0 "$root" "$root/.git"
+  chmod go-w "$root" "$root/.git"
 
   scratch=$(mktemp -d "$temp/provider.XXXXXX")
   trap 'rm -rf -- "$scratch"' EXIT
@@ -68,6 +74,8 @@ run_provider_in_image() (
       --bounding-set=-all --no-new-privs bash -euo pipefail -c '
     test "$(stat -c "%d:%i" "$PWD")" = "$WORKSPACE_ID"
     test "$(id -u):$(id -g)" = 1001:1001
+    test ! -w "$PWD"
+    test ! -w "$PWD/.git"
     test "$(id -G | tr " " "\n" | sort -u)" = "$(printf "1001\n%s\n" "$SOCKET_GID" | sort -u)"
     python3 -I - <<PY_CAPS
 from pathlib import Path
@@ -93,6 +101,11 @@ PY_CAPS
       --source "$SOURCE_SHA" --run-id "$ORIGIN_RUN" --attempt "$ORIGIN_ATTEMPT" \
       --archive target/full-provider-transport/provider.tar
     '
+  test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' "$root")"
+  test "$(stat -c '%d:%i' "$RUNNER_TEMP")" = "$(stat -c '%d:%i' "$temp")"
+  test "$(git -c safe.directory="$root" rev-parse HEAD)" = "$source_sha"
+  test "$(git -c safe.directory="$root" rev-parse 'HEAD^{tree}')" = "$tree_sha"
+  test -z "$(git -c safe.directory="$root" status --porcelain)"
   digest=$(sha256sum target/full-provider-transport/provider.tar | cut -d ' ' -f1)
   printf 'digest=%s\nattempt=%s\nsource=%s\n' "$digest" "$GITHUB_RUN_ATTEMPT" "$source_sha" >>"$GITHUB_OUTPUT"
 )
