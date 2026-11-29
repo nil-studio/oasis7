@@ -582,9 +582,9 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // Exercise the actual private-descriptor publication path on rejected
     // exact-original candidates before the real Noise attempt can publish.
     {
-        use std::io::Write;
         use super::super::admission_input_client_v2::publish_verified_original_stage;
         use super::super::staging::PrivateStage;
+        use std::io::Write;
 
         let deadline = Instant::now() + Duration::from_secs(10);
         assert!(archive.load_original_admission_input(&pinned).is_err());
@@ -614,7 +614,9 @@ fn real_original_admission_noise_is_bound_and_charged() {
         assert!(archive.load_original_admission_input(&pinned).is_err());
         let mut expired = PrivateStage::new(original.len(), deadline).unwrap();
         expired.write_all(&original).unwrap();
-        assert!(publish_verified_original_stage(expired, &pinned, &archive, Instant::now()).is_err());
+        assert!(
+            publish_verified_original_stage(expired, &pinned, &archive, Instant::now()).is_err()
+        );
         assert!(archive.load_original_admission_input(&pinned).is_err());
     }
     let verified_cold =

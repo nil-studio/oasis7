@@ -9,8 +9,8 @@ use super::admission_input_request_v2::{
 };
 use super::admission_input_response_v2::OriginalAdmissionBatchResponseV2;
 use oasis7_distfs::protected_bft_v3::{
-    BftAdmissionInputTransferPlanV2, BftAdmissionInputV2StreamStage,
-    BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1, BftPrivateRetentionAdmissionInputRefV1,
+    BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1, BftAdmissionInputTransferPlanV2,
+    BftAdmissionInputV2StreamStage, BftPrivateRetentionAdmissionInputRefV1,
     BftPrivateRetentionAdmissionInputV1, LocalBftSuccessorArchiveStoreV1,
 };
 use oasis7_net::Libp2pNetwork;
@@ -219,15 +219,22 @@ pub(super) fn publish_verified_original_stage(
         return Err("original admission attempt deadline exhausted after validation".into());
     }
 
-    stage.rewind().map_err(|_| "original admission staging rewind")?;
+    stage
+        .rewind()
+        .map_err(|_| "original admission staging rewind")?;
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(length)
         .map_err(|_| "original admission exact allocation")?;
     bytes.resize(length, 0);
-    stage.read_exact(&mut bytes).map_err(|_| "original admission staging read")?;
+    stage
+        .read_exact(&mut bytes)
+        .map_err(|_| "original admission staging read")?;
     let mut extra = [0];
-    if stage.read(&mut extra).map_err(|_| "original admission staging EOF")? != 0
+    if stage
+        .read(&mut extra)
+        .map_err(|_| "original admission staging EOF")?
+        != 0
         || blake3::hash(&bytes).to_hex().as_str() != reference.object.digest
     {
         return Err("original admission staged bytes differ from exact reference".into());
