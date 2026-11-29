@@ -1,0 +1,102 @@
+name: Workspace support cross-UID isolation probe
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-workspace-support-isolation-probe-base]
+    paths: [.github/workflows/workspace-support-isolation-probe.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+env:
+  SOURCE: 66d3702f22275d562488ba5fa89210dec9f6f084
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_NET_RETRY: '10'
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+jobs:
+  fixture:
+    if: >-
+      github.repository == 'nil-studio/oasis7' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.base_ref == 'codex/engineering-workspace-support-isolation-probe-base' &&
+      github.event.pull_request.base.sha == '66d3702f22275d562488ba5fa89210dec9f6f084' &&
+      github.head_ref == 'codex/engineering-workspace-support-isolation-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      options: >-
+        --user 0:0 --init --security-opt=no-new-privileges
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Freeze the exact ELF and fixture inputs
+        env:
+          CONTROLLER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/workspace-support-isolation-probe.yml
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          control=/opt/oasis7-support-isolation-probe
+          mkdir "$control"
+          chmod 755 "$control"
+          git show "$SOURCE:scripts/ci-run-isolated-game-client-fixture.py" > "$control/helper.py"
+          git show "$SOURCE:crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py" > "$control/fixture.py"
+          git show "$SOURCE:.github/actions/setup-linux-mold/setup.py" > "$control/mold.py"
+          install -d -m 0755 -o 1001 -g 1001 "$control/home" target
+          /usr/local/bin/docker info --format '{{.ServerVersion}}'
+          sha256sum "$control/helper.py" "$control/fixture.py"
+      - name: Build the original game-client binary without daemon access
+        run: |
+          set -euo pipefail
+          # The quoted script is expanded only after privileges drop.
+          # shellcheck disable=SC2016
+          setpriv --reuid=1001 --regid=1001 --clear-groups --inh-caps=-all             --ambient-caps=-all --bounding-set=-all --no-new-privs             env -i PATH=/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin             HOME=/opt/oasis7-support-isolation-probe/home             CARGO_HOME=/opt/oasis7-support-isolation-probe/home/cargo RUSTUP_HOME=/opt/oasis7-rust/rustup             RUSTUP_AUTO_INSTALL=0 CARGO_INCREMENTAL="$CARGO_INCREMENTAL"             CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" CARGO_PROFILE_TEST_DEBUG="$CARGO_PROFILE_TEST_DEBUG"             CARGO_NET_RETRY="$CARGO_NET_RETRY" CARGO_REGISTRIES_CRATES_IO_PROTOCOL="$CARGO_REGISTRIES_CRATES_IO_PROTOCOL"             bash -euo pipefail -c '
+              test "$(id -u):$(id -g):$(id -G)" = 1001:1001:1001
+              python3 -I - <<PY
+          import errno, socket
+          for path in ("/run/docker.sock", "/var/run/docker.sock"):
+              with socket.socket(socket.AF_UNIX) as conn:
+                  try:
+                      conn.connect(path)
+                  except OSError as error:
+                      assert error.errno in (errno.ENOENT, errno.EACCES, errno.EPERM)
+                  else:
+                      raise AssertionError("non-root build reached Docker")
+          PY
+              test "$(rustc --version | cut -d" " -f2)" = 1.96.0
+              git config --global --add safe.directory "$PWD"
+              python3 -I /opt/oasis7-support-isolation-probe/mold.py
+              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
+              cargo build -p oasis7_game_client --bin oasis7_game_client --locked
+            '
+      - name: Run the complete original UID1001 and UID1002 witness in the isolated child
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          control = Path('/opt/oasis7-support-isolation-probe')
+          spec = importlib.util.spec_from_file_location('fixture', control / 'helper.py')
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          digest = module.run_fixture(Path.cwd(), (control / 'fixture.py').read_bytes())
+          print('workspace-support isolation verified', 'source=' + os.environ['SOURCE'], 'elf=' + digest)
+          PY
