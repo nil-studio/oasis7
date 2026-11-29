@@ -40,7 +40,6 @@
     "operational_contracts": "workflow-governance"
   },
   "ordinary_case_prefix_contract_version": 1,
-  "ordinary_shared_incremental_contract_version": 1,
   "ordinary_fast_group_contract_version": 1,
   "ordinary_fast_group_contracts": {
     "consensus": [
