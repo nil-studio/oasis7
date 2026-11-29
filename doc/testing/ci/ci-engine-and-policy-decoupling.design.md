@@ -51,6 +51,7 @@
 | Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [显式执行契约](#explicit-execution-contract) | 物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，对齐 `rust.yml` 容器路由、`ci-test-artifacts.py` 与 `ci-tests.sh` 并执行独立基准等价校验 | 产物、容器路由与 support 回归测试：[`scripts/ci-formal-process.test.py`](../../../scripts/ci-formal-process.test.py)、[`scripts/ci-workflow.test.py`](../../../scripts/ci-workflow.test.py) | 产品适用性：N/A；reason=CI 规划产物到工作流、产物执行器及 support 驱动的内部契约治理；scope=`selection.json`、`rust.yml`、`ci-test-artifacts.py`、`ci-tests.sh` |
 | Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [权威隔离与完整性](#authority-and-digest-isolation) | 子树精确解包至 `$authority/ci_engine`、覆盖本地 `check-local.py` / `ci-local-input.py` 与 `ci-local-check-plan.py` 受信提取、通过统一受信启动器与同目录显式加载阻断候选污染并纳入 `DefinitionDigest` | 跨目录启动、artifact 往返与摘要单测：[`scripts/ci-workflow.test.py`](../../../scripts/ci-workflow.test.py)、[`scripts/ci-local-check.test.py`](../../../scripts/ci-local-check.test.py)、[`scripts/ci-full-result.test.py`](../../../scripts/ci-full-result.test.py)、[`scripts/ci-python-control-contracts.test.py`](../../../scripts/ci-python-control-contracts.test.py) | 产品适用性：N/A；reason=CI 控制路径登记、跨入口安全提取与受信同目录导入隔离；scope=`scripts/ci_engine/**`、`scripts/run-ci-authority-python.py`、`check-local.py`、`ci-local-input.py`、`ci-local-check-plan.py`、`ci-full-result.py` |
 | Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [防耦合门禁与演进](#anti-coupling-gate-and-rollout) | 动态解析全仓 `Cargo.toml` 词表执行 L1 AST 禁令，补齐完整计划防回退探针，并按显式版本支持矩阵约束回滚顺序与垫片退出条件 | 静态门禁、路由探针与混合版本矩阵单测：[`scripts/ci-workflow-cache-and-local-check.test.py`](../../../scripts/ci-workflow-cache-and-local-check.test.py) 与 `scripts/check-ci-scope-paths.py` | 产品适用性：N/A；reason=CI 动态防耦合门禁、混合版本支持矩阵与 Hosted 遥测收口；scope=`scripts/check-ci-scope-paths.py` 及 `#7344` 生产验收 |
+| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [暗代码隔离证明与快速收窄](#dark-slice-isolation-proof) | 在受信 `policy_sha` 侧通过零业务标识的 L1 静态隔离证明（`D1`/`D2`/`fallback`）收窄 `[Slice: Dark]` PR 的 `pr-fast` 范围，物化 `dark-inline-v1` 执行契约并维持 `fail-closed` 与候选侧零 `ci_engine` 导入 | L1 边界单测、`EVOLVING_POLICY_TESTS` 回放夹具与门禁一致性单测：[`scripts/ci-engine-unit.test.py`](../../../scripts/ci-engine-unit.test.py)、[`scripts/plan-rust-required-scope.test.py`](../../../scripts/plan-rust-required-scope.test.py)、[`scripts/ci-workflow.test.py`](../../../scripts/ci-workflow.test.py)（由 [#7565](https://github.com/nil-studio/oasis7/issues/7565) 分阶段落地） | 产品适用性：N/A；reason=CI 暗切片静态隔离证明与快速执行收窄，不改变游戏规则或 `main-fast`/`periodic-full` 覆盖；scope=`scripts/ci_engine/rust_source_graph.py`、`scripts/ci-required-scope.json`、`scripts/plan-rust-required-scope.py`、`.github/workflows/rust.yml`、`scripts/ci-tests.sh`、`scripts/ci-required-result.py` |
 
 ---
 
@@ -253,3 +254,74 @@ flowchart TD
 
 - **区分开发指标与 Hosted 生产效率证据**：`< 0.5s` 纯内存单测、L1 引擎 `0` 业务包字面量与 L3 定量 AST 上限棘轮属于代码可维护性与快速本地反馈指标，本身不直接证明云端墙钟耗时。
 - **#7344 结项生产遥测口径**：在全部切片收口时，对照迁移前后可比样本窗口（区分热缓存与冷缓存，绑定具体 `source_sha` / `tested_sha` / `policy_sha` 与 GitHub Actions Run ID），核验同类普通代码 PR 的端到端 P95 耗时、单次运行总计费 Runner 分钟数以及慢路径回退原因计数（`test_policy_changed=true` / `full`）无劣化并消除因包名漏改触发的回退。
+
+---
+
+## 8. 暗代码隔离证明与 `[Slice: Dark]` CI 范围收窄（`#7565`）
+
+<a id="dark-slice-isolation-proof"></a>
+
+在三层解耦架构（L1/L2/L3）落地后，按[暗发布切片规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)提交的 `[Slice: Dark]` PR 仅引入未接线暗模块、内部结构与单测，零现网行为变更；但原有 `pr-fast` 规划对 `Slice: Dark` 无感知：一旦在既有 `mod.rs`/`lib.rs` 声明新暗模块，`ordinary_unit_test_contract_version=1` 即失效，`_select` 沿 `reverse_consumers` 传递扩散到下游全部运行态组与 `oasis7-required` 分片（如仅改单个 crate 5 个文件的 `[Slice: Dark]` PR `#7415` 墙钟耗时 `24m 4s`、累计消耗 `114m 56s` runner 时长）。
+
+本节定义由 [#7565](https://github.com/nil-studio/oasis7/issues/7565) 承接的**零信任暗代码隔离证明与 `dark-inline-v1` 快速收窄设计**（当前文档先于代码切片合入，具体运行态生效以 `PR 1/3`–`PR 3/3` 实际合入为准）。
+
+### 8.1 控制面与执行面数据流及安全红线
+
+```mermaid
+flowchart TD
+    SEL_JOB["rust.yml select (policy_sha=base.sha)\n仅 pull_request + pr-fast 提取 Slice-Type\n枚举白名单 + --help 自举探测"]
+    PLAN["plan-rust-required-scope.py\n(--pr-slice-type Dark)\n读取 base..tested 变更树 + L2 dark_slice_contract"]
+    L1["L1 scripts/ci_engine/rust_source_graph.py\nprove_dark_slice_isolation(...)\n输出 DarkSliceProofResult (D1 | D2 | fallback)"]
+    JSON["L3 selection.json\n• dark_slice_plan (审计遥测与 fallback_reason)\n• groups 收窄为 independent_non_rust | baseline | rust_baseline\n• ordinary_execution_contract (mode=dark-inline-v1)"]
+    SKIP["oasis7-test-build-candidate & oasis7-required\n因 run_oasis7_required=='false' 自动 skipped"]
+    RB["rust-baseline (scripts/ci-tests.sh)\n纯标准库内联解析契约 (0 ci_engine 导入)\nclippy + D2 direct rdeps check + 过滤单测非空断言 + 新增集成测试"]
+    GATE["required-gate (scripts/ci-required-result.py)\n校验 dark_slice_plan 一致性并放行"]
+
+    SEL_JOB --> PLAN
+    PLAN --> L1
+    L1 --> JSON
+    JSON --> SKIP
+    JSON --> RB
+    RB --> GATE
+```
+
+**架构与安全不变量：**
+
+1. **零信任防绕过（Zero-Trust, Fail-Closed）**：隔离证明始终在受信 `policy_sha`（`base.sha`）的 `$authority` 代码中针对 `base_ref..tested_sha` 执行；`--pr-slice-type Dark` 仅作为 `pr-fast` 下的候选触发信号，任何未通过源码树 5 步证明的改动 100% 自动回退至标准 `pr-fast`（并将具体 `fallback_reason` 写入 `selection.json` 遥测）。
+2. **零业务标识与零引擎导入**：L1 `prove_dark_slice_isolation` 严守 `scripts/ci_engine/` 零工作区包/目标/目录字面量红线（`scripts/check-ci-scope-paths.py` 棘轮保持 `0`）；候选执行侧（`scripts/ci-tests.sh`、`scripts/ci-test-artifacts.py`）维持直接与间接 `0` `ci_engine` 导入。
+3. **主干与全量防线不变**：`main-fast`、`periodic-full`、`candidate-full` 以及 `[Slice: Adapter]` / `[Slice: Cutover]` / `[Slice: Bugfix]` PR 不启用该裁剪；`pr-boundary-gate` 与 `required-gate` 外部名称和分支保护规则零改动。
+
+### 8.2 L1 纯机制证明引擎（`scripts/ci_engine/rust_source_graph.py`）
+
+复用现有 `tokenize_rust_source`、`extract_source_inputs`、`eval_cfg_expr` 与 `classify_item_bodies`，新增不可变结果类型 `DarkSliceProofResult`（字段：`tier: "D1" | "D2" | "fallback"`、`owner_packages`、`dark_module_filters`、`added_test_targets`、`expect_nonempty_lib_tests`、`fallback_reason`）与入口 `prove_dark_slice_isolation(changed_files, package_roots, forbidden_paths, max_owner_packages=3, ...)`，按 5 步状态机 fail-closed 判定：
+
+1. **路径与清单门禁（`manifest_or_control_path_changed`）**：触及 `forbidden_paths`、`Cargo.toml`、`Cargo.lock`、`build.rs`、proc-macro 包、非 `.rs` 源码文件、二进制入口或涉及包数不在 `1..=max_owner_packages` 范围内时立即回退；删除既有 `.rs` 文件直接回退 `existing_live_item_modified`。
+2. **模块路径确定性门禁（`uncertain_module_or_include`）**：对变更 `.rs` 执行词法闭合检查与 `extract_source_inputs`；存在 `uncertain_paths == True`、`generated`/`unknown` 类型的 `include*!`、跨出新增暗模块子树的 `include*!` 或 `#[path]` 挂载、或 `tests/` 下嵌套非顶层测试辅助文件时立即回退。
+3. **既有 `.rs` 增量分类（`D1` / `D2` / `existing_live_item_modified`）**：仅剥离在**全部 feature/target 赋值下均蕴含 `test`** 的纯 `#[cfg(test)]` 项（保留 `#[cfg(any(test, not(feature = "...")))]`、`#[cfg(feature = "...")]`、`#[cfg(not(test))]` 等生产条件编译项），对非测试 token 流比对增量；任何删除/替换即回退，仅纯追加时区分：
+   - **`D1`（`dark-isolated`）**：既有非测试区差异仅包含指向本次新增 `.rs` 文件的私有/包内模块声明（`mod <ident>;`、`pub(crate) mod <ident>;`、`pub(super) mod <ident>;`），无 `pub use` 重导出，既有 `fn`（`body`）与 `type_body` 零改动。
+   - **`D2`（`dark-public-additive`）**：在 `allow_d2_public_additive` 开启前提下，既有 `fn`（`body`）、既有公开签名与既有 `type_body` token 零改动，仅允许指向新增 `.rs` 文件的 `pub mod <ident>;` 或新增未引用顶层类型定义（`struct`/`enum`/`type`）。
+   - 其他任何既有活跃项修改（包括在既有 `struct`/`enum` 中追加字段或变体，即便带 `#[serde(default)]`，因派生 `Serialize`/`PartialEq` 等可能改变现网行为）一律回退 `existing_live_item_modified`。
+4. **新增暗模块全局副作用与 Coherence 门禁**：扫描新增 `.rs` 文件的 token 流：
+   - 命中 `#[macro_export]`、`#[no_mangle]`、`#[export_name]`、`#[link_section]`、`#[used]`、`#[global_allocator]`、`#[panic_handler]`（含 Rust 2024 `#[unsafe(...)]` 及 `#[cfg_attr(..., ...)]` 嵌套条件属性）或 `extern "<abi>" fn` 导出时回退 `global_symbol_or_macro_export`；
+   - 对非测试区 `impl` 块校验 Coherence / 防方法劫持：对 `impl ... Trait for TargetType`，要求 `TargetType`（仅限本次新增名义类型 `struct`/`enum`/`union`，不含 `type` 别名）或 `Trait` 至少其一定义于本次新增暗模块内；对固有 `impl TargetType`，要求 `TargetType` 为本次新增名义类型；否则回退 `external_trait_coherence_risk`。
+5. **单测过滤前缀提取与非空断言标记**：沿包根 `src/lib.rs` 模块树推导新增暗模块及既有文件变更 `#[cfg(test)]` 块的过滤前缀写入 `dark_module_filters[pkg]`；记录新增/修改的顶层 `tests/<target>.rs` 到 `added_test_targets[pkg]`；扫描新增/变更测试 token 中是否存在非 `#[ignore]` 的 `*::test` / `test` 属性，设置 `expect_nonempty_lib_tests[pkg]`。
+
+### 8.3 L2 策略配置、L3 物化契约与执行侧闭环
+
+1. **L2 策略配置（`scripts/ci-required-scope.json`）**：新增顶层版本化块 `dark_slice_contract`（`version: 1`、`mode: "shadow" | "enforced"`、`max_owner_packages: 3`、`allow_d2_public_additive: true`、`excluded_capabilities: ["required_wasm_build", "required_host_docker_wasm_fixtures"]`），支持先在 `shadow` 模式采集遥测再平滑切换为 `enforced`。
+2. **L3 规划与物化契约（`scripts/plan-rust-required-scope.py`）**：
+   - CLI 新增 `--pr-slice-type`（闭合枚举 `"" | "Dark" | "Adapter" | "Cutover" | "Bugfix" | "Docs" | "Chore"`），与 `--explain-fallbacks` 对齐诊断输出；
+   - 仅当 `profile == "pr-fast"`、`pr_slice_type == "Dark"`、`not test_policy_changed` 且受影响包未命中 `excluded_capabilities` 时调用 `prove_dark_slice_isolation`，始终在 `selection.json` 写入 `dark_slice_plan`（`version`、`mode`、`tier`、`owner_packages`、`fallback_reason`）；
+   - 当 `mode == "enforced"` 且 `tier in ("D1", "D2")` 时，阻断 `reverse_consumers` 组扩散，将 `plan["groups"]` 收窄为 `(chosen & independent_non_rust_groups) | {"baseline", "rust_baseline"}`，置空 `oasis7_required_packages`（`run_oasis7_required == "false"`），并在 `ordinary_execution_contract` 中物化 `mode: "dark-inline-v1"` 与 `dark_targets`（`tier`、`clippy_packages`、`direct_rdeps_check_packages`、`lib_test_filters`、`integration_test_targets`、`require_nonempty_lib_tests`；其中 `D2` 将一跳反向依赖包填入 `direct_rdeps_check_packages`）。
+3. **工作流、执行器与最终门禁**：
+   - **`.github/workflows/rust.yml`（`select`）**：仅 `pull_request` + `pr-fast` 按 `check-pr-boundaries.sh` 同源优先级从 `PR_TITLE`/`PR_BODY` 提取 `Slice-Type`，经 `$authority/plan-rust-required-scope.py --help` 探测支持 `--pr-slice-type` 后传参；`oasis7-test-build-candidate` 与 `oasis7-required` 复用既有 `run_oasis7_required == 'false'` 条件自动 `skipped`。
+   - **`scripts/ci-tests.sh`（`required --group rust_baseline`）**：纯标准库 Python 读取 `selection.json` 的 `ordinary_execution_contract`（`0` `ci_engine` 导入）；`mode == "dark-inline-v1"` 时依次执行 `clippy_packages` 的 `cargo clippy --package <pkg> --all-targets -- -D warnings`、D2 `direct_rdeps_check_packages` 的 `cargo check --package <rdep> --lib --bins`、按 `lib_test_filters` 过滤的 `cargo test --package <pkg> --lib`（并解析测试汇总行强制校验 `require_nonempty_lib_tests[pkg]`，总运行用例为 `0` 时直接判红防止前缀偏差假绿），以及 `integration_test_targets` 的 `cargo test --package <pkg> --test <target>`。
+   - **`scripts/ci-required-result.py`（`required-gate`）**：当 `dark_slice_plan.mode == "enforced"` 且 `tier in ("D1", "D2")` 时，强制断言 `plan["execution_profile"] == "pr-fast"`、`"rust_baseline" in plan["groups"]` 且 `needs["rust-baseline"]["result"] == "success"`。
+
+### 8.4 分阶段切片落地计划
+
+实施按 `#7565` 三片串行推进（同一时刻控制面至多 1 个活跃开放 PR）：
+
+1. **`PR 1/3 [Slice: Dark]`**：在 `scripts/ci_engine/rust_source_graph.py` 落地 `DarkSliceProofResult` 与 `prove_dark_slice_isolation`，在 `scripts/ci-engine-unit.test.py` 补充 `< 0.5s` 边界单测矩阵并保持 `check-ci-scope-paths.py` 棘轮为 `0`。
+2. **`PR 2/3 [Slice: Adapter]`**：在 `scripts/ci-required-scope.json`（`mode: "shadow"`）与 `scripts/plan-rust-required-scope.py` 接入 `--pr-slice-type`、`dark_slice_plan` 影子遥测与 `dark-inline-v1` 契约物化，在 `EVOLVING_POLICY_TESTS` 补充回放夹具。
+3. **`PR 3/3 [Slice: Cutover]`**：在 `.github/workflows/rust.yml`、`scripts/ci-tests.sh`、`scripts/ci-required-result.py` 接通 `dark-inline-v1` 执行与门禁闭环，并将 `dark_slice_contract.mode` 切换为 `"enforced"`。

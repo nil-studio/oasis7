@@ -14,12 +14,13 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from ci_engine import (  # noqa: E402
-    assign_lpt_shards, classify_item_bodies, compute_artifact_partitions, compute_inline_partitions,
-    compute_support_partitions, derive_ordinary_packages, derive_required_wasm_packages,
-    derive_support_profiles, eval_cfg_expr, extract_source_inputs, index_rust_lexical_scopes,
-    make_bracket_ancestor_lookup, reconcile_cross_version_members,
-    scan_rust_source_inputs, supports_universal_v2, tokenize_rust_source,
-    validate_package_capabilities_against_workspace, validate_package_capabilities_static,
+    DarkSliceProofResult, assign_lpt_shards, classify_item_bodies, compute_artifact_partitions,
+    compute_inline_partitions, compute_support_partitions, derive_ordinary_packages,
+    derive_required_wasm_packages, derive_support_profiles, eval_cfg_expr, extract_source_inputs,
+    index_rust_lexical_scopes, make_bracket_ancestor_lookup, prove_dark_slice_isolation,
+    reconcile_cross_version_members, scan_rust_source_inputs, supports_universal_v2,
+    tokenize_rust_source, validate_package_capabilities_against_workspace,
+    validate_package_capabilities_static,
 )
 
 
@@ -491,6 +492,216 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             self.assertEqual((fc_sup["host_profiles"], fc_sup["image_profiles"]), (["synth_sup"], []))
         finally:
             planner._DEFAULT_CAPS = saved_default
+
+
+class DarkSliceIsolationProofTests(unittest.TestCase):
+    ROOTS = {"alpha_pkg": "crates/alpha_pkg", "beta_pkg": "crates/beta_pkg", "gamma_pkg": "crates/gamma_pkg", "delta_pkg": "crates/delta_pkg"}
+
+    def _prove(self, changed_files, **kwargs):
+        return prove_dark_slice_isolation(
+            changed_files=changed_files,
+            package_roots=kwargs.pop("package_roots", self.ROOTS),
+            forbidden_paths=kwargs.pop("forbidden_paths", frozenset()),
+            **kwargs,
+        )
+
+    def test_d1_private_and_crate_mod_with_tests_and_integration_target(self):
+        base_mod = "pub fn live() -> u32 { 1 }\n"
+        head_mod = (
+            "pub fn live() -> u32 { 1 }\n"
+            "mod dark_clock;\n"
+            "pub(crate) mod dark_shared;\n"
+            "pub(super) mod dark_helper;\n"
+        )
+        res = self._prove({
+            "crates/alpha_pkg/src/sub/mod.rs": (base_mod, head_mod),
+            "crates/alpha_pkg/src/sub/dark_clock.rs": (None, "pub struct Clock;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ticks() {}\n}\n"),
+            "crates/alpha_pkg/src/sub/dark_clock/detail.rs": (None, "pub fn helper() -> u8 { 1 }\n"),
+            "crates/alpha_pkg/src/sub/dark_shared.rs": (None, "pub struct Shared;\n#[tokio::test]\nasync fn async_ok() {}\n"),
+            "crates/alpha_pkg/src/sub/dark_helper/mod.rs": (None, "pub fn id() -> impl Copy { 1 }\n"),
+            "crates/alpha_pkg/tests/new_fault_test.rs": (None, "#[test]\nfn fault_ok() {}\n"),
+        })
+        self.assertIsInstance(res, DarkSliceProofResult)
+        self.assertEqual(res.tier, "D1")
+        self.assertIsNone(res.fallback_reason)
+        self.assertEqual(res.owner_packages, ("alpha_pkg",))
+        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("sub::dark_clock::", "sub::dark_helper::", "sub::dark_shared::")})
+        self.assertEqual(res.added_test_targets, {"alpha_pkg": ("new_fault_test",)})
+        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
+
+    def test_d1_existing_cfg_test_only_and_ignored_test_nonempty_flag(self):
+        base_lib = "pub fn stable() -> usize { 42 }\nmod outer {\n    pub fn f() {}\n}\n"
+        head_lib = (
+            "pub fn stable() -> usize { 42 }\n"
+            "mod outer {\n    pub fn f() {}\n    #[cfg(test)]\n    mod tests {\n        #[test]\n        fn nested_ok() {}\n    }\n}\n"
+            "#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n"
+        )
+        res = self._prove({"crates/alpha_pkg/src/lib.rs": (base_lib, head_lib)})
+        self.assertEqual(res.tier, "D1")
+        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("added_tests::", "outer::tests::")})
+        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
+
+        res_ign = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                "pub fn stable() -> usize { 42 }\n",
+                "pub fn stable() -> usize { 42 }\n#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n",
+            ),
+        })
+        self.assertEqual(res_ign.tier, "D1")
+        self.assertEqual(res_ign.expect_nonempty_lib_tests, {"alpha_pkg": False})
+
+    def test_d2_public_mod_new_type_and_existing_struct_field_fallback(self):
+        # pub mod -> D2
+        r_pub = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\npub mod fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        })
+        self.assertEqual(r_pub.tier, "D2")
+        self.assertEqual(r_pub.dark_module_filters, {"alpha_pkg": ("fresh::",)})
+
+        # Disabling D2 forces fallback
+        r_no_d2 = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\npub mod fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        }, allow_d2_public_additive=False)
+        self.assertEqual((r_no_d2.tier, r_no_d2.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Unreferenced new top-level struct -> D2
+        base_s = "pub struct Cfg {\n    pub a: u32,\n}\n"
+        r_new_type = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (base_s, base_s + "pub struct UnusedHelper { pub x: u8 }\n"),
+        })
+        self.assertEqual(r_new_type.tier, "D2")
+
+        # Appending field to existing struct (even with #[serde(default)]) -> fallback
+        head_s = "pub struct Cfg {\n    pub a: u32,\n    #[serde(default)]\n    pub b: Option<u64>,\n}\n"
+        r_field = self._prove({"crates/alpha_pkg/src/lib.rs": (base_s, head_s)})
+        self.assertEqual((r_field.tier, r_field.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        r_enum = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub enum E { A }\n", "pub enum E { A, #[serde(default)] B }\n"),
+        })
+        self.assertEqual((r_enum.tier, r_enum.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+    def test_pub_use_leak_and_existing_live_fn_or_cfg_feature_modifications_fallback(self):
+        # pub use re-export leak
+        r_reexport = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\nmod fresh;\npub use fresh::Fresh;\n"),
+            "crates/alpha_pkg/src/fresh.rs": (None, "pub struct Fresh;\n"),
+        })
+        self.assertEqual((r_reexport.tier, r_reexport.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Tiny edit inside existing fn body
+        r_fn = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() -> u32 { 1 }\n", "pub fn f() -> u32 { 2 }\n"),
+        })
+        self.assertEqual((r_fn.tier, r_fn.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Mounting pre-existing (non-added) module file
+        r_existing_mod = self._prove({
+            "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\nmod already_there;\n"),
+        })
+        self.assertEqual((r_existing_mod.tier, r_existing_mod.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # Production #[cfg(feature = "extra")] and #[cfg(any(test, not(feature = "extra")))] are NOT stripped
+        r_feat = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                "pub fn f() {}\n",
+                'pub fn f() {}\n#[cfg(feature = "extra")]\nfn live_extra() {}\n',
+            ),
+        })
+        self.assertEqual((r_feat.tier, r_feat.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        r_any_cfg = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 1 }\n',
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 2 }\n',
+            ),
+        })
+        self.assertEqual((r_any_cfg.tier, r_any_cfg.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        # File deletion
+        r_del = self._prove({"crates/alpha_pkg/src/old.rs": ("pub fn old() {}\n", None)})
+        self.assertEqual((r_del.tier, r_del.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+    def test_global_side_effects_and_impl_coherence_gate(self):
+        base = {"crates/alpha_pkg/src/lib.rs": ("", "mod dark;\n")}
+        for snippet in (
+            "#[macro_export]\nmacro_rules! m { () => {}; }\n",
+            "#[no_mangle]\npub fn sym() {}\n",
+            "#[unsafe(no_mangle)]\npub fn sym24() {}\n",
+            '#[cfg_attr(target_os = "linux", unsafe(no_mangle))]\npub fn sym_cfg() {}\n',
+            '#[cfg_attr(unix, link_section = ".init")]\nstatic SCFG: u8 = 1;\n',
+            '#[export_name = "raw_sym"]\npub fn exp() {}\n',
+            '#[link_section = ".init"]\nstatic S: u8 = 1;\n',
+            "#[used]\nstatic U: u8 = 1;\n",
+            "#[global_allocator]\nstatic A: u8 = 1;\n",
+            "#[panic_handler]\nfn p(_: &u8) -> ! { loop {} }\n",
+            'pub extern "C" fn ffi_entry() {}\n',
+        ):
+            r = self._prove({**base, "crates/alpha_pkg/src/dark.rs": (None, snippet)})
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "global_symbol_or_macro_export"), msg=snippet)
+
+        # Coherence: external trait for external type -> fallback
+        r_orphan = self._prove({
+            **base,
+            "crates/alpha_pkg/src/dark.rs": (None, "impl std::fmt::Display for ExistingType { fn fmt(&self) {} }\n"),
+        })
+        self.assertEqual((r_orphan.tier, r_orphan.fallback_reason), ("fallback", "external_trait_coherence_risk"))
+
+        # Inherent impl on external type or via type alias -> fallback
+        for bad_impl in (
+            "impl ExistingType { fn hijack(&self) {} }\n",
+            "type Alias = crate::Existing;\nimpl Alias { pub fn value(&self) -> u8 { 2 } }\n",
+        ):
+            r_inherent = self._prove({**base, "crates/alpha_pkg/src/dark.rs": (None, bad_impl)})
+            self.assertEqual((r_inherent.tier, r_inherent.fallback_reason), ("fallback", "external_trait_coherence_risk"), msg=bad_impl)
+
+        # Allowed: external trait for local type, and local trait for external type
+        r_ok = self._prove({
+            **base,
+            "crates/alpha_pkg/src/dark.rs": (
+                None,
+                "struct LocalT;\ntrait LocalTr {}\n"
+                "impl std::fmt::Debug for LocalT {}\n"
+                "impl LocalTr for ExistingType {}\n"
+                "impl LocalT { fn ok(&self) {} }\n",
+            ),
+        })
+        self.assertEqual(r_ok.tier, "D1")
+
+    def test_manifest_control_and_uncertain_path_gates(self):
+        # Manifest / non-rs / proc-macro / forbidden / > max_owner_packages
+        for bad_files, kw in (
+            ({"crates/alpha_pkg/Cargo.toml": ("[package]\n", "[package]\n# x\n")}, {}),
+            ({"crates/alpha_pkg/build.rs": (None, "fn main() {}\n")}, {}),
+            ({"crates/alpha_pkg/src/data.json": (None, "{}\n")}, {}),
+            ({"crates/alpha_pkg/src/main.rs": (None, "fn main() {}\n")}, {}),
+            ({"crates/alpha_pkg/src/dark.rs": (None, "struct X;\n")}, {"proc_macro_packages": frozenset({"alpha_pkg"})}),
+            ({"crates/alpha_pkg/src/dark.rs": (None, "struct X;\n")}, {"forbidden_paths": frozenset({"crates/alpha_pkg/src/dark.rs"})}),
+            ({
+                "crates/alpha_pkg/src/d.rs": (None, "struct A;\n"),
+                "crates/beta_pkg/src/d.rs": (None, "struct B;\n"),
+                "crates/gamma_pkg/src/d.rs": (None, "struct C;\n"),
+                "crates/delta_pkg/src/d.rs": (None, "struct D;\n"),
+            }, {"max_owner_packages": 3}),
+        ):
+            r = self._prove(bad_files, **kw)
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "manifest_or_control_path_changed"))
+
+        # Uncertain #[path] / generated or out-of-subtree include! / nested tests/
+        for bad_src in (
+            '#[cfg_attr(unix, path = "u.rs")] mod u;\n',
+            'include!(concat!(env!("OUT_DIR"), "/gen.rs"));\n',
+            'include!(dynamic_path!());\n',
+            'const S: &str = include_str!("../outside.txt");\n',
+            '#[path = "../outside.rs"] mod esc;\n',
+        ):
+            r = self._prove({"crates/alpha_pkg/src/dark.rs": (None, bad_src)})
+            self.assertEqual((r.tier, r.fallback_reason), ("fallback", "uncertain_module_or_include"), msg=bad_src)
+
+        r_nested_test = self._prove({"crates/alpha_pkg/tests/common/mod.rs": (None, "pub fn h() {}\n")})
+        self.assertEqual((r_nested_test.tier, r_nested_test.fallback_reason), ("fallback", "uncertain_module_or_include"))
 
 
 if __name__ == "__main__":

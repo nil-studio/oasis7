@@ -26,6 +26,8 @@
 
 *(注：独立小修补与纯文档/维护可分别使用 `[Slice: Bugfix]` `<= 400` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 1200` 行。`Docs` 禁止修改 `crates/*`；`Chore` 适用于不改变产品业务语义的机械或工具维护，如测试/样式文件切分、工具配置和格式化。不得将新业务/宿主实现或跨层入口切换伪装为 `Chore` 规避串行切片。)*
 
+**`[Slice: Dark]` 与零信任 CI 静态隔离证明联动（[#7565](https://github.com/nil-studio/oasis7/issues/7565)）：** 在 `pull_request` 的 `pr-fast` 路径下，受信基线（`policy_sha`）可基于 `[Slice: Dark]` 声明触发源码树 5 步静态隔离证明（`D1` 纯私有暗模块 / `D2` 公开增量暗模块，详见 [CI 控制面解耦设计 §8](../../testing/ci/ci-engine-and-policy-decoupling.design.md#dark-slice-isolation-proof)）：通过证明后通过 `dark-inline-v1` 在 `rust-baseline` 直接执行受影响包 `clippy`、D2 一跳反向依赖 `check` 与带非空断言的暗模块过滤单测，跳过无关下游组与 `oasis7-required`；若改动触及清单、活跃函数/签名、`pub use`、全局符号或 `impl` Coherence 风险，则 100% **fail-closed** 回退至标准 `pr-fast`，伪造 `[Slice: Dark]` 标签无法绕过完整检查。`main-fast`、`periodic-full` 与 `candidate-full` 不受影响。
+
 ## 3. L0–L3 架构环隔离与白名单红线（Architecture Ring & Whitelist Limits）
 
 PR 爆炸半径按 `crates/*` 划分为四个相邻架构环（Cargo 细粒度单向依赖与禁止边仍由 [Rust 工程契约方向矩阵](../rust-governance/rust-engineering-contracts.design.md#boundary-matrix)与 `scripts/cargo-dev-architecture.json` 裁定）：

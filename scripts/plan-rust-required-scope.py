@@ -1916,6 +1916,19 @@ def validate_config(config):
                        for key in targets)
                 or len(targets) != len(set(targets))):
             raise ValueError('invalid private unit-test source contract')
+    if 'dark_slice_contract' in config:
+        dsc = config['dark_slice_contract']
+        allowed_excl = {'required_wasm_build', 'required_host_docker_wasm_fixtures'}
+        if (not isinstance(dsc, dict)
+                or set(dsc) != {'version', 'mode', 'max_owner_packages', 'allow_d2_public_additive', 'excluded_capabilities'}
+                or type(dsc['version']) is not int or dsc['version'] != 1
+                or dsc['mode'] not in ('shadow', 'enforced')
+                or type(dsc['max_owner_packages']) is not int or not 1 <= dsc['max_owner_packages'] <= 3
+                or type(dsc['allow_d2_public_additive']) is not bool
+                or not isinstance(dsc['excluded_capabilities'], list)
+                or len(dsc['excluded_capabilities']) != len(set(dsc['excluded_capabilities']))
+                or any(not isinstance(cap, str) or cap not in allowed_excl for cap in dsc['excluded_capabilities'])):
+            raise ValueError('invalid dark_slice_contract')
     return config
 
 
@@ -4761,6 +4774,12 @@ def materialize_execution_contracts(config, plan):
         'deferred_cases': dict(sorted((plan.get('formal_deferred_ordinary_cases') or {}).items())),
         'delegated_clippy': delegated_clippy,
     }
+    dark_targets = plan.pop('_dark_slice_targets', None)
+    dark_plan = plan.get('dark_slice_plan')
+    if (isinstance(dark_targets, dict) and isinstance(dark_plan, dict)
+            and dark_plan.get('mode') == 'enforced' and dark_plan.get('tier') in ('D1', 'D2')):
+        plan['ordinary_execution_contract']['mode'] = 'dark-inline-v1'
+        plan['ordinary_execution_contract']['dark_targets'] = dark_targets
 
     selected_support = sorted(plan.get('workspace_support_profiles', ()))
     if engine is not None and selected_support and set(selected_support) <= set(support_map):
@@ -4831,7 +4850,8 @@ def full_plan(config, profile, source_head, test_head=None, policy_ref=None, for
 def fast_plan(config, plan, base, source, tested, paths, affected, path_affected,
               path_rules, additions, profile, formal_inventory=None, policy_ref=None,
               comparisons=None, feature_owners=None, feature_manifests=None, test_target_roots=None,
-              source_inputs=None, *, scope_config_policy_changed=False, member_manifest_paths=()):
+              source_inputs=None, *, scope_config_policy_changed=False, member_manifest_paths=(),
+              pr_slice_type=''):
     if config.get('fast_scope_version') != FAST_PLAN_VERSION:
         # The version capability comes from BASE. Candidate metadata cannot opt in.
         raise ValueError('fast profiles require trusted baseline fast_scope_version')
@@ -5311,7 +5331,143 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     plan.update(fleet_health_subcontracts(config, chosen, affected, path_rules,
                                           full=conservative, additions=additions))
     postgres_execution_proof(config, plan)
+    apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
+                              pr_slice_type=pr_slice_type, additions=additions)
     return materialize_execution_contracts(config, plan)
+
+
+PR_SLICE_TYPES = ('', 'Dark', 'Adapter', 'Cutover', 'Bugfix', 'Docs', 'Chore')
+
+
+def apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
+                              pr_slice_type='', additions=()):
+    """Evaluate L1 Dark-slice isolation proof, emit dark_slice_plan telemetry, and narrow when enforced."""
+    contract = config.get('dark_slice_contract')
+    if plan.get('execution_profile') != 'pr-fast' or pr_slice_type != 'Dark' or not isinstance(contract, dict):
+        return
+    mode = contract['mode']
+    max_owners = contract['max_owner_packages']
+    allow_d2 = contract['allow_d2_public_additive']
+    excluded_caps = set(contract['excluded_capabilities'])
+
+    def record(tier, owners=(), fallback_reason=None):
+        plan['dark_slice_plan'] = {
+            'version': 1,
+            'mode': mode,
+            'tier': tier,
+            'owner_packages': list(sorted(owners)),
+            'fallback_reason': fallback_reason,
+        }
+
+    engine = _load_sibling_ci_engine()
+    if engine is None or not hasattr(engine, 'prove_dark_slice_isolation'):
+        record('fallback', fallback_reason='engine_unavailable')
+        return
+    if (plan.get('scope') != 'targeted' or plan.get('test_policy_changed')
+            or plan.get('fast_plan_exceptions') or additions or not paths):
+        record('fallback', fallback_reason='test_policy_or_full_scope')
+        return
+
+    ref_info = ((source_inputs or {}).get(resolve_commit(tested or source))
+                or (source_inputs or {}).get(resolve_commit(source)) or {})
+    package_roots = dict(ref_info.get('directories') or {})
+    manifests = ref_info.get('manifests') or {}
+    proc_macro_pkgs = frozenset(
+        pkg for pkg, manifest in manifests.items()
+        if isinstance(manifest, dict) and isinstance(manifest.get('lib'), dict)
+        and manifest['lib'].get('proc-macro') is True
+    )
+    forbidden_paths = frozenset(
+        p for p in paths if any(fnmatch.fnmatchcase(p, pat) for pat in CONTROL)
+    )
+    pairs = list(comparisons) if comparisons else [(base, tested or source)]
+    final_tier = 'D1'
+    owners = set()
+    merged_filters: dict[str, set[str]] = {}
+    merged_tests: dict[str, set[str]] = {}
+    merged_nonempty: dict[str, bool] = {}
+
+    for cmp_base, cmp_head in pairs:
+        changed_files = {}
+        try:
+            for path in paths:
+                b_raw = _git_regular_blob_bytes(cmp_base, path)
+                h_raw = _git_regular_blob_bytes(cmp_head, path)
+                if b_raw is None and h_raw is None:
+                    continue
+                b_txt = None if b_raw is None else b_raw.decode('utf-8')
+                h_txt = None if h_raw is None else h_raw.decode('utf-8')
+                changed_files[path] = (b_txt, h_txt)
+        except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
+            record('fallback', owners, 'manifest_or_control_path_changed')
+            return
+        if not changed_files:
+            continue
+        res = engine.prove_dark_slice_isolation(
+            changed_files=changed_files,
+            package_roots=package_roots,
+            forbidden_paths=forbidden_paths,
+            max_owner_packages=max_owners,
+            proc_macro_packages=proc_macro_pkgs,
+            allow_d2_public_additive=allow_d2,
+        )
+        owners.update(res.owner_packages)
+        if res.tier == 'fallback':
+            record('fallback', owners, res.fallback_reason or 'proof_failed')
+            return
+        if res.tier == 'D2':
+            final_tier = 'D2'
+        for pkg, prefs in res.dark_module_filters.items():
+            merged_filters.setdefault(pkg, set()).update(prefs)
+        for pkg, tgts in res.added_test_targets.items():
+            merged_tests.setdefault(pkg, set()).update(tgts)
+        for pkg, nonempty in res.expect_nonempty_lib_tests.items():
+            merged_nonempty[pkg] = merged_nonempty.get(pkg, False) or bool(nonempty)
+
+    if not owners or len(owners) > max_owners:
+        record('fallback', owners, 'manifest_or_control_path_changed')
+        return
+    caps = _effective_caps(config) or {}
+    for pkg in sorted(owners):
+        pkg_caps = caps.get(pkg) or {}
+        if (('required_wasm_build' in excluded_caps and pkg_caps.get('required_wasm_build'))
+                or ('required_host_docker_wasm_fixtures' in excluded_caps and pkg_caps.get('host_docker_wasm_fixtures'))):
+            record('fallback', owners, 'excluded_capability')
+            return
+
+    sorted_owners = sorted(owners)
+    record(final_tier, sorted_owners, None)
+    if mode != 'enforced':
+        return
+
+    rust_pkg_groups = {g for gs in config.get('package_groups', {}).values() for g in gs}
+    drop_groups = rust_pkg_groups | {'oasis7_required', 'workspace_support', 'formal_process', 'fleet_health'}
+    narrowed_groups = sorted((set(plan['groups']) - drop_groups) | {'baseline', 'rust_baseline'})
+    plan['groups'] = narrowed_groups
+    plan['resources'] = sorted({resource for group in narrowed_groups for resource in config['resources'][group]})
+    plan['oasis7_required_packages'] = []
+    plan['oasis7_required_wasm_packages'] = []
+    plan['workspace_support_profiles'] = []
+    plan['formal_suites'] = []
+    plan['formal_shards'] = []
+    reverse = ref_info.get('reverse') or {}
+    direct_rdeps = (
+        sorted({dep for pkg in sorted_owners for dep in (reverse.get(pkg) or ()) if dep not in owners})
+        if final_tier == 'D2' else []
+    )
+    plan['_dark_slice_targets'] = {
+        'tier': final_tier,
+        'clippy_packages': sorted_owners,
+        'direct_rdeps_check_packages': direct_rdeps,
+        'lib_test_filters': {pkg: sorted(prefs) for pkg, prefs in sorted(merged_filters.items())},
+        'integration_test_targets': {pkg: sorted(tgts) for pkg, tgts in sorted(merged_tests.items())},
+        'require_nonempty_lib_tests': {pkg: bool(merged_nonempty.get(pkg, False)) for pkg in sorted_owners},
+    }
+    plan['reasons'] = list(dict.fromkeys([
+        *plan.get('reasons', ()),
+        f'dark-slice isolation proof ({final_tier}) narrowed pr-fast to rust_baseline dark-inline-v1 for '
+        + ', '.join(sorted_owners),
+    ]))
 
 
 def validate_local_inputs(base, source_head, test_head, local_inputs):
@@ -5384,10 +5540,10 @@ def validate_local_inputs(base, source_head, test_head, local_inputs):
 
 
 def select(config, base, source_head, test_head=None, additions=(), profile=None,
-           formal_inventory=None, policy_ref=None, local_inputs=None):
+           formal_inventory=None, policy_ref=None, local_inputs=None, *, pr_slice_type=''):
     if local_inputs is None:
         return _select(config, base, source_head, test_head, additions, profile,
-                       formal_inventory, policy_ref)
+                       formal_inventory, policy_ref, pr_slice_type=pr_slice_type)
     snapshot = validate_local_inputs(base, source_head, test_head, local_inputs)
     if policy_ref is not None:
         try:
@@ -5397,7 +5553,7 @@ def select(config, base, source_head, test_head=None, additions=(), profile=None
     token = _LOCAL_INPUT_TREES.set(frozenset((snapshot['index_tree'], snapshot['worktree_tree'])))
     try:
         plan = _select(config, snapshot['comparisons'][0][0], snapshot['worktree_tree'], None, additions, profile,
-                       formal_inventory, policy_ref, snapshot)
+                       formal_inventory, policy_ref, snapshot, pr_slice_type=pr_slice_type)
     finally:
         _LOCAL_INPUT_TREES.reset(token)
     # The driver still executes the current worktree of this real source commit;
@@ -5412,7 +5568,7 @@ def select(config, base, source_head, test_head=None, additions=(), profile=None
 
 
 def _select(config, base, source_head, test_head=None, additions=(), profile=None,
-            formal_inventory=None, policy_ref=None, snapshot=None):
+            formal_inventory=None, policy_ref=None, snapshot=None, *, pr_slice_type=''):
     validate_config(config)
     ord_pkg_set = set(_ordinary_packages(config))
     sup_profiles = _support_profiles(config)
@@ -5842,7 +5998,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
-                         member_manifest_paths=sorted(member_manifests))
+                         member_manifest_paths=sorted(member_manifests),
+                         pr_slice_type=pr_slice_type)
     return plan
 
 
@@ -5852,6 +6009,8 @@ def explain_plan_fallbacks(plan):
         tier = 'explicit-full'
     elif scope == 'full':
         tier = 'scope-full'
+    elif (plan.get('ordinary_execution_contract') or {}).get('mode') == 'dark-inline-v1':
+        tier = 'targeted-dark-inline'
     elif plan.get('ordinary_execution') == 'inline':
         tier = 'targeted-inline'
     elif plan.get('ordinary_artifact_partition_version') == 2:
@@ -5863,7 +6022,7 @@ def explain_plan_fallbacks(plan):
     test_policy_changed = bool(plan.get('test_policy_changed'))
     exceptions = list(plan.get('fast_plan_exceptions', ()))
     risk_targets = plan.get('ordinary_risk_targets')
-    return {
+    result = {
         'execution_tier': tier,
         'is_fallback': (
             tier in ('scope-full', 'targeted-artifact-v1-host')
@@ -5881,6 +6040,9 @@ def explain_plan_fallbacks(plan):
         'architecture_build_policy': plan.get('architecture', {}).get('build_policy', 'matrix'),
         'reasons': list(plan.get('reasons', ())),
     }
+    if 'dark_slice_plan' in plan:
+        result['dark_slice_plan'] = plan['dark_slice_plan']
+    return result
 
 
 def main():
@@ -5894,6 +6056,8 @@ def main():
     parser.add_argument('--formal-config', default=str(Path(__file__).with_name('ci-formal-process-suites.json')))
     parser.add_argument('--config', default=str(Path(__file__).with_name('ci-required-scope.json')))
     parser.add_argument('--add-group', action='append', default=[])
+    parser.add_argument('--pr-slice-type', choices=PR_SLICE_TYPES, default='',
+                        help='candidate PR slice type for pr-fast dark-slice isolation proof')
     parser.add_argument('--github-output')
     parser.add_argument('--output')
     parser.add_argument('--explain-fallbacks', action='store_true',
@@ -5917,7 +6081,8 @@ def main():
             if not args.base_ref:
                 raise ValueError('--base-ref is required for changed-files planning')
             plan = select(config, args.base_ref, args.head_ref, args.test_ref, args.add_group,
-                          args.profile, formal_inventory, args.policy_ref, local_inputs)
+                          args.profile, formal_inventory, args.policy_ref, local_inputs,
+                          pr_slice_type=args.pr_slice_type)
     except (UnknownInputsError, TestPolicyError, ValueError, OSError) as error:
         parser.exit(2, f"CI scope planning failed: {error}\n")
     encoded = json.dumps(plan, ensure_ascii=True, separators=(',', ':'))
