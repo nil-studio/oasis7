@@ -1,0 +1,136 @@
+name: Workspace support fixture receipt proof
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [codex/engineering-workspace-support-fixture-receipt-probe-base]
+    paths: [.github/workflows/workspace-support-fixture-service-probe.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+defaults:
+  run:
+    shell: bash
+jobs:
+  fixture-bridge:
+    if: >-
+      github.repository == 'nil-studio/oasis7' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == true &&
+      github.head_ref == 'codex/engineering-workspace-support-fixture-receipt-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SOURCE: 2ffd436f34fd045ea5c9a0af5bb2fe34d4495faa
+      CONTROLLER: ${{ github.event.pull_request.head.sha }}
+      ACTUAL_BASE: ${{ github.event.pull_request.base.sha }}
+      BASE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source and pull the pinned parent
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/workspace-support-fixture-service-probe.yml
+          test "$ACTUAL_BASE" = "$SOURCE"
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          docker pull "$BASE_IMAGE"
+      - name: Verify the original fixture and inherited restrictions on a real bridge
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          name="oasis-support-service-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image="$name:local"
+          service_dir=docker/ci-base/workspace-support-fixture
+          cleanup() {
+            if docker inspect --format='fixture state={{.State.Status}} exit={{.State.ExitCode}}' "$name"; then
+              docker logs --tail 200 "$name" || true
+            fi
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            docker volume rm "$name" >/dev/null 2>&1 || true
+            docker network rm "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          git archive "$SOURCE" "$service_dir/Dockerfile" "$service_dir/service.py" crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py |
+            docker build -f "$service_dir/Dockerfile" -t "$image" -
+          docker network create "$name" >/dev/null
+          docker volume create "$name" >/dev/null
+          common=(--read-only --init --network "$name" --cap-drop ALL --security-opt no-new-privileges --tmpfs "/tmp:rw,exec,nosuid,nodev" --tmpfs "/run:rw,noexec,nosuid,nodev")
+          fixture=(--user 0:1001 --cap-add KILL --cap-add SETUID --cap-add SETGID)
+          docker run --rm "${common[@]}" "${fixture[@]}" \
+            --mount "type=bind,src=$PWD/$service_dir,dst=/proof,readonly" \
+            --entrypoint /usr/bin/python3 "$image" /proof/service-test.py -v
+          docker run --rm -i "${common[@]}" "${fixture[@]}" \
+            --mount "type=bind,src=$PWD/$service_dir,dst=/proof,readonly" \
+            --entrypoint /usr/bin/python3 "$image" -I - <<'PY_DEVNULL'
+          import importlib.util, os, stat, subprocess
+          info = os.stat('/dev/null', follow_symlinks=False)
+          assert stat.S_ISCHR(info.st_mode) and (os.major(info.st_rdev), os.minor(info.st_rdev)) == (1, 3)
+          spec = importlib.util.spec_from_file_location('service', '/proof/service.py')
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          module.restrict_socket_families()
+          module.restrict_fixture_writes()
+          try:
+              subprocess.run(['/usr/bin/true'], stdout=subprocess.DEVNULL, check=True)
+          except OSError as error:
+              print(f'original subprocess DEVNULL access errno={error.errno} path={error.filename}')
+          else:
+              print('original subprocess DEVNULL access permitted')
+          PY_DEVNULL
+          workspace=/__w/oasis7/oasis7
+          mkdir target
+          docker run --rm "${common[@]}" --user 1001:1001 \
+            --mount "type=bind,src=$PWD,dst=$workspace" --workdir "$workspace" \
+            --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env RUSTUP_AUTO_INSTALL=0 \
+            --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=0 --env CARGO_PROFILE_TEST_DEBUG=0 \
+            "$BASE_IMAGE" /bin/bash -euo pipefail -c '
+              test "$(id -u):$(id -g):$(id -G)" = 1001:1001:1001
+              test ! -S /run/docker.sock
+              test ! -S /var/run/docker.sock
+              test "$(rustc --version | cut -d" " -f2)" = 1.96.0
+              git config --global --add safe.directory "$PWD"
+              python3 -I .github/actions/setup-linux-mold/setup.py --install-dir /tmp/mold
+              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/mold/bin/oasis7-mold-gcc
+              cargo build -p oasis7_game_client --bin oasis7_game_client --locked
+            '
+          docker run -d --name "$name" "${common[@]}" "${fixture[@]}" \
+            --mount "type=volume,src=$name,dst=/oasis7-support-ipc" "$image"
+          client=(--user 1001:1001 --mount "type=bind,src=$PWD,dst=$workspace,readonly" --workdir "$workspace" --env "GITHUB_WORKSPACE=$workspace")
+          for _ in {1..40}; do
+            if docker exec "$name" test -S /oasis7-support-ipc/fixture.sock; then break; fi
+            if test "$(docker inspect --format '{{.State.Running}}' "$name")" != true; then
+              docker logs "$name"
+              exit 1
+            fi
+            sleep .25
+          done
+          run_client() {
+            docker run --rm "${common[@]}" "${client[@]}" \
+              --mount "type=volume,src=$name,dst=/oasis7-support-ipc,readonly" "$BASE_IMAGE" \
+              /usr/bin/python3 -I "$workspace/$service_dir/service.py" "$@"
+          }
+          if missing="$(run_client --verify-receipt 2>&1)"; then
+            echo "Unexpected service completion before the fixture ran" >&2
+            exit 1
+          fi
+          printf '%s\n' "$missing" | grep -F "No such file or directory: '/oasis7-support-ipc/receipt.json'"
+          run_client --client
+          run_client --verify-receipt
+          test "$(docker wait "$name")" = 0
+          docker run --rm "${common[@]}" --user 1001:1001 \
+            --mount "type=volume,src=$name,dst=/oasis7-support-ipc,readonly" "$BASE_IMAGE" \
+            test ! -e /oasis7-support-ipc/fixture.sock
