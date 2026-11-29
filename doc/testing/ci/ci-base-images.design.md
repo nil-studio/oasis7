@@ -344,3 +344,17 @@ ECS `publish-preview` 使用正式 `ghcr.io/nil-studio/oasis7/ci-ecs-oss-publish
 原可信checkout后、下载和获取短期凭据前，预检实际main/workflowSHA/HEAD、venv路径/只读性、Node24/GH2.105、SDK版本及真实C扩展启用状态。原fresh/retained/rollback参数、下载材料和immutable/channel-last发布命令逐字保留。测试以独立原job快照校验完整序列及安全负例，不靠任意前缀裁剪放宽。
 
 正式leaf已通过真实fork PR #7531/run46136758480 的只读拉取：固定OCI revision与digest，network-none UID1001下15SDK版本、显式假STS本地签名、C扩展直接导入/实际启用和CRC向量通过。该证明不调用OSS/OIDC或发布，实际受保护的ECS业务发布仍由原合法运行验收。
+
+## Release/Mainnet runtime-sync 完整 job container
+
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用[共享产物要求声明](ci-tiered-execution.prd.md#ci-formal-process)，实施见 #7554。
+
+两条runtime-sync gate验证当前源码freshness及已批准active WASM字节，而不以当前源码重建冻结历史release identity。原默认release `--check`只适用于匹配历史source/recipe；Storage0.2.0有独立权威，不能把新源码与旧Storage0.1清单比较，也不能改写旧六文件消除拒绝。
+
+可信plan要求实际产品Git对象携带已知candidate descriptor/native检查协议及支持的active版本选择；缺失/未知历史源明确拒绝，不自动fallback冒绿。支持该协议但外层compiler ABI不符时，保host工具准备，并从产品rust-toolchain原Git对象解析有限stable pin，原安装/normalizer/缓存环境都使用该实际channel；未知compiler配置或guest recipe明确拒绝。兼容分支整个job使用固定714，沿既有trusted writer默认root Docker边界；同物理canonical checkout、默认daemon/API/Buildx、双Rust目标与rust-src均实际校验，不新增socket挂载、privileged或环境伪装。执行workflow工具在产品checkout前保存并按Git原blob再验。mold使用同固定setup.py及原SHA/smoke直接准备，镜像不再写其辅助archive；host分支原action不变。
+
+两条job复用原 `ci-m1-wasm-summary.sh --baseline-kind candidate-build`，执行全部M1=10/M4=22/M5=5真实receipt4构建，并逐组调用原native `--candidate-baseline-check`。原descriptor、完整membership、source/recipe、actual WASM/metadata/identity与legacy冻结SHA检查均保留，不能只换shell flag而略过native。报告再独立约束37实际WASM hash符合Runtime当前已批准active release bytes：目前36旧版加Storage0.2专用材料，Storage映射交叉核对共享Runtime常量、模块Cargo版本与现有Runtime selector/专用identity；未知版本、错配或选择变化拒绝。六legacy与两Storage0.2材料均不由本gate生成/更新。
+
+join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `release_identity_generated=false`。原core gate继续完整Runtime current/legacy lookup；候选身份不成为release证明或activation。历史完整重建报告not-run：旧实际image、匹配源码/recipe与历史材料不可用时不能重标新receipt代替。实际发布仍保原source plan/完整CI/其它gate与资格，不由此工程证据单独授权。
+
+原35分钟、全部37模块、pipefail、报告根与artifact身份保持；固定digest只读缓存与host v4隔离，不新增warm/writer/额度。实际日志分别核冷准备、paths/version与真实命中。原mixed sync launcher退役，独立core模式保持。真实完整验收只在本地与独审完成后按同一冻结源码执行，不盲重跑、不抬预算。
