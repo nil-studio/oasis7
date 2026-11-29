@@ -290,9 +290,9 @@ impl RemoteFormalEndpoint {
         Ok((body.result?, body.head))
     }
 
-    // The paid and legacy RPC callers sign the exact same request identity.
-    fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
-        let body = RequestBody {
+    // Both callers construct the exact same signed request identity.
+    fn signed_request_body(&self, command: Command) -> Result<RequestBody, FormalError> {
+        Ok(RequestBody {
             schema_version: 1,
             world: self.authority.definition().world.clone(),
             authority_id: self.authority.authority_id()?,
@@ -304,8 +304,12 @@ impl RemoteFormalEndpoint {
             minimum: self.minimum.clone(),
             command,
             archive_read_grant: self.archive_read_grant.clone(),
-        };
-        let digest = hash("oasis7.formal.endpoint.rpc.request_digest.v1", &body)?;
+        })
+    }
+
+    fn signed_request(&self, command: Command) -> Result<(Request, String), FormalError> {
+        let body = self.signed_request_body(command)?;
+        let digest = hash(request_auth::DIGEST_DOMAIN, &body)?;
         let request = Request {
             signature: hex::encode(self.key.sign(&bytes(REQUEST_DOMAIN, &body)?).to_bytes()),
             body,

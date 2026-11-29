@@ -1,4 +1,4 @@
-//! Paid Request authentication buffers; original predicates confer authority.
+//! Shared paid Request authentication buffers; original predicates confer authority.
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_formal_protocol::controlled_authority::formal::context_wire::encode_paid;
@@ -6,8 +6,8 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue}
 use std::{cell::RefCell, mem::size_of};
 
 const LIMIT: usize = 64 << 20;
-const DIGEST_DOMAIN: &str = "oasis7.formal.endpoint.rpc.request_digest.v1";
-struct Preimage(ReservedValue<Vec<u8>>);
+pub(super) const DIGEST_DOMAIN: &str = "oasis7.formal.endpoint.rpc.request_digest.v1";
+pub(super) struct Preimage(ReservedValue<Vec<u8>>);
 impl AsRef<[u8]> for Preimage {
     fn as_ref(&self) -> &[u8] {
         self.0.as_slice()
@@ -25,7 +25,7 @@ fn encoded<T: Serialize>(
         "formal RPC request encoding",
     )
 }
-fn frame<T: Serialize>(
+pub(super) fn frame<T: Serialize>(
     domain: &str,
     value: &T,
     ctx: &mut FormalBoundedContextV1<'_>,
