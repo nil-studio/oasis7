@@ -205,6 +205,33 @@ def validate_publish_login_order(job):
     assert pushes and all(job.index(login) < push.start() < job.index(logout) for push in pushes)
 
 
+
+def validate_private_image_build_routes(job, package_runtime):
+    token = ("${{ (matrix.target == 'ecs-oss-publisher' || matrix.target == 'rust-package-runtime') && github.token || '' }}"
+             if package_runtime else "${{ matrix.target == 'ecs-oss-publisher' && github.token || '' }}")
+    assert re.findall(r'^          GHCR_TOKEN: (.+)$', job, re.M) == [token]
+    route = '          if [[ "$TARGET" == ecs-oss-publisher ]]; then\n            ./docker/ci-base/ecs-oss/build.sh\n'
+    if package_runtime:
+        route += '          elif [[ "$TARGET" == rust-package-runtime ]]; then\n            ./docker/ci-base/package-runtime/build.sh\n'
+    route += '          else\n            ./docker/ci-base/build.sh "$TARGET"\n          fi'
+    assert job.count(route) == 1
+
+
+def validate_package_runtime_leaf(leaf, build):
+    assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
+            '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427 AS runtime-base\n') in leaf
+    assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
+    assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
+    assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
+    assert 'RUN cargo fetch --locked --manifest-path /tmp/package-worker-source/Cargo.toml' in leaf
+    assert 'RUN --network=none cargo install --locked --offline --path /tmp/package-worker-source --root /opt/oasis7-worker' in leaf
+    assert 'COPY --from=python-tools /opt/oasis7-package-python /opt/oasis7-package-python' in leaf
+    assert '--network none --user 1001:1001' in build
+    assert 'python3 /opt/oasis7-package-proof/smoke.py' in build
+    for forbidden in ('GHCR_TOKEN', 'docker.sock', 'dockerd', '--privileged'):
+        assert forbidden not in leaf
+    assert '--privileged' not in build
+
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
         pin = '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427'
@@ -514,6 +541,7 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('headless: false', smoke)
             self.assertIn('--target wasm32-unknown-unknown --crate-type lib', smoke)
             self.assertNotIn('docker.sock', leaf)
+        package_leaf = ROOT / 'docker/ci-base/package-runtime/Dockerfile'
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
@@ -526,13 +554,24 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('python3 /opt/oasis7-oss-proof/smoke.py', oss_build)
             self.assertNotIn('GHCR_TOKEN', leaf)
             self.assertIn('    permissions:\n      contents: read\n      packages: read\n', ci_base_jobs['build'])
-            self.assertIn("          GHCR_TOKEN: ${{ matrix.target == 'ecs-oss-publisher' && github.token || '' }}\n", ci_base_jobs['build'])
-            self.assertIn('''          if [[ "$TARGET" == ecs-oss-publisher ]]; then
-            ./docker/ci-base/ecs-oss/build.sh
-          else
-            ./docker/ci-base/build.sh "$TARGET"
-          fi''', ci_base_jobs['build'])
+            validate_private_image_build_routes(ci_base_jobs['build'], package_leaf.is_file())
             targets.append('ecs-oss-publisher')
+        if package_leaf.is_file():
+            leaf = package_leaf.read_text()
+            package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
+            validate_package_runtime_leaf(leaf, package_build)
+            for invalid_leaf, invalid_build in (
+                    (leaf.replace('32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427', '0' * 64), package_build),
+                    (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
+                    (leaf.replace('--locked --offline', '--locked'), package_build),
+                    (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
+                    (leaf, package_build + '\n--privileged\n')):
+                with self.assertRaises(AssertionError):
+                    validate_package_runtime_leaf(invalid_leaf, invalid_build)
+            with self.assertRaises(AssertionError):
+                validate_private_image_build_routes(ci_base_jobs['build'].replace(
+                    "(matrix.target == 'ecs-oss-publisher' || matrix.target == 'rust-package-runtime') && ", ''), True)
+            targets.append('rust-package-runtime')
         self.assertIn(f"target: [{', '.join(targets)}]\n", ci_base_jobs['build'])
         publish_job = ci_base_jobs['publish']
         publish_header = publish_job.split('    steps:', 1)[0]
@@ -541,6 +580,8 @@ class WorkflowCorePart9(unittest.TestCase):
             groups += ', release-web'
         if 'ecs-oss-publisher' in targets:
             groups += ', ecs-oss'
+        if 'rust-package-runtime' in targets:
+            groups += ', package-runtime'
         self.assertIn(f'    strategy:\n      matrix:\n        group: [{groups}]\n', publish_header)
         self.assertIn('timeout-minutes: 10\n', publish_header)
         self.assertIn("if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'\n", publish_header)
@@ -555,6 +596,7 @@ class WorkflowCorePart9(unittest.TestCase):
             ('app-wasm' if 'rust-viewer' in targets else 'specialized', {'rust-custody-wasm', 'rust-viewer'}),
             ('release-web', {'rust-release-web'}),
             ('ecs-oss', {'ecs-oss-publisher'}),
+            ('package-runtime', {'rust-package-runtime'}),
         )
         by_target = {target: group for group, members in expected_groups for target in members}
         routes = [(by_target[target], target) for target in targets]

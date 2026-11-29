@@ -331,9 +331,10 @@ def plan(args):
         elif path in ('docker/ci-base/Dockerfile', 'docker/ci-base/build.sh',
                       'docker/ci-base/runtime-packages.txt', 'docker/ci-base/build-packages.txt'):
             add('actions-repo', path)
-        elif path in ('docker/ci-base/ecs-oss/Dockerfile', 'docker/ci-base/ecs-oss/build.sh'):
+        elif path in ('docker/ci-base/ecs-oss/Dockerfile', 'docker/ci-base/ecs-oss/build.sh',
+                      'docker/ci-base/package-runtime/Dockerfile', 'docker/ci-base/package-runtime/build.sh'):
             add('actions-repo', path)
-        elif path == 'docker/ci-base/ecs-oss/artifacts.json':
+        elif path in ('docker/ci-base/ecs-oss/artifacts.json', 'docker/ci-base/package-runtime/artifacts.json'):
             # Exact lock consumed by the leaf build and its Python downloader
             # and capability smoke. Adjacent JSON stays unregistered.
             add('actions-repo', path)
