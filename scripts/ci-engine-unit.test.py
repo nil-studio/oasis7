@@ -16,7 +16,8 @@ if str(HERE) not in sys.path:
 from ci_engine import (  # noqa: E402
     assign_lpt_shards, classify_item_bodies, compute_artifact_partitions, compute_inline_partitions,
     compute_support_partitions, derive_ordinary_packages, derive_required_wasm_packages,
-    derive_support_profiles, eval_cfg_expr, extract_source_inputs, reconcile_cross_version_members,
+    derive_support_profiles, eval_cfg_expr, extract_source_inputs, index_rust_lexical_scopes,
+    make_bracket_ancestor_lookup, reconcile_cross_version_members,
     scan_rust_source_inputs, supports_universal_v2, tokenize_rust_source,
     validate_package_capabilities_against_workspace, validate_package_capabilities_static,
 )
@@ -64,6 +65,19 @@ class RustSourceGraphTests(unittest.TestCase):
         self.assertEqual(data_lits, ("skip.txt", "CARGO_MANIFEST_DIR", "/frag.rs", "raw.txt"))
         with self.assertRaises(ValueError):
             scan_rust_source_inputs('const BAD: &str = "unterminated')
+
+    def test_lexical_scope_indexing_and_cached_ancestors(self):
+        src = 'mod inner { pub struct T; impl T { fn m() {} } pub fn free() { let x = 1; mac!(let y = 2;); } }\n'
+        tokens, closing = scan_rust_source_inputs(src, return_tokens=True)
+        cache = {}
+        anc = make_bracket_ancestor_lookup(tokens, closing, cache)
+        self.assertIs(make_bracket_ancestor_lookup(tokens, closing, cache), anc)
+        lex = index_rust_lexical_scopes(tokens, closing, anc)
+        owners = set(lex["item_owners"].values())
+        self.assertIn(("fn", "inner::free", 0), owners)
+        self.assertIn(("fn", "inner::m", 0), owners)
+        self.assertEqual(len(lex["statement_context"]), 1)
+        self.assertEqual(len(lex["stable_functions"]), 2)
 
 
 class ShardSchedulerTests(unittest.TestCase):
@@ -350,6 +364,133 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             # Deleting the crate shrinks active package names monotonically without tripping the ceiling.
             (sandbox / "crates/oasis7_proto/Cargo.toml").unlink()
             self.assertEqual(gate.check_executor_hardcoded_package_ratchet(sandbox), [])
+
+    def test_live_six_package_golden_contract_projections(self):
+        import json
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text(encoding="utf-8"))
+        caps = cfg["package_capabilities"]
+        planner = self._load_mod("_planner_golden", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_golden", "ci-test-artifacts.py")
+
+        ord_pkgs = set(derive_ordinary_packages(caps))
+        sup_profiles = derive_support_profiles(caps)
+        self.assertTrue({"oasis7_chain_runtime", "oasis7_runtime", "oasis7_world_state",
+                         "oasis7_game_client", "oasis7_browser_game_client"} <= ord_pkgs)
+        self.assertNotIn("oasis7_distfs", ord_pkgs)
+        self.assertNotIn("oasis7_distfs", sup_profiles)
+        self.assertIn("distfs", cfg["package_groups"]["oasis7_distfs"])
+        self.assertTrue(sup_profiles["oasis7_game_client"]["requires_host_runner"])
+        self.assertFalse(sup_profiles["oasis7_browser_game_client"]["requires_host_runner"])
+
+        # 1) oasis7_chain_runtime: universal-v2 odd/even 2-shard anchor vs policy-changed host Docker provider_preview_wasm
+        ch_fast = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
+            "ordinary_artifact_delivery_version": 2, "ordinary_universal_sharding_version": 1,
+            "ordinary_dynamic_partition_version": 1, "ordinary_controls_in_rust_baseline_version": 1,
+            "ordinary_harness_costs": cfg["ordinary_harness_costs"],
+            "oasis7_required_packages": ["oasis7_chain_runtime"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(
+            (ch_fast["mode"], ch_fast["supports_universal_v2"], ch_fast["candidate_container_eligible"],
+             ch_fast["logical_harness_aliases"], ch_fast["required_host_docker_wasm_fixtures"], ch_fast["artifact_partitions"]),
+            ("artifact-v2", True, True, {"oasis7_chain_runtime": "runtime-tests"}, [], ["native-0", "native-1"]),
+        )
+        ch_policy = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": True, "ordinary_artifact_partition_version": 1,
+            "ordinary_artifact_delivery_version": 1, "oasis7_required_packages": ["oasis7_chain_runtime"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })
+        self.assertEqual(
+            (ch_policy["ordinary_execution_contract"]["candidate_container_eligible"],
+             ch_policy["ordinary_execution_contract"]["required_host_docker_wasm_fixtures"]),
+            (False, ["provider_preview_wasm"]),
+        )
+        self.assertTrue(art.preview_provider_required({
+            "selection": {"suite": "ordinary"}, "execution_plan": ch_policy,
+            "binaries": {"ch": {"package": "oasis7_chain_runtime", "test": True, "target_kind": ["lib"], "features": ["test_tier_full"]}},
+        }))
+
+        # 2) oasis7_runtime + 3) oasis7_world_state + 4) oasis7_distfs delegated Clippy: inline parallel vs compact exclusion & host Docker
+        inline_pair = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_execution": "inline",
+            "ordinary_partitions": ["oasis7_runtime", "oasis7_world_state"],
+            "ordinary_fast_targets": [{"package": "oasis7_runtime"}, {"package": "oasis7_world_state"}],
+            "distfs_clippy_group": "rust_baseline",
+            "oasis7_required_packages": ["oasis7_runtime", "oasis7_world_state"],
+            "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(
+            (inline_pair["mode"], inline_pair["candidate_container_eligible"], inline_pair["partitions"], inline_pair["delegated_clippy"]),
+            ("inline", True, ["oasis7_runtime", "oasis7_world_state"], [
+                "oasis7_runtime:lib:oasis7_runtime", "oasis7_runtime:test:pr_fast_incremental",
+                "oasis7_world_state:lib:oasis7_world_state", "oasis7_world_state:test:pr_fast_reducers",
+            ]),
+        )
+        rt_policy = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": True, "ordinary_artifact_partition_version": 1,
+            "oasis7_required_packages": ["oasis7_runtime"], "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })
+        self.assertEqual(
+            (rt_policy["ordinary_execution_contract"]["candidate_container_eligible"],
+             rt_policy["ordinary_execution_contract"]["required_host_docker_wasm_fixtures"]),
+            (False, ["builtin_test_modules"]),
+        )
+        self.assertTrue(art.BuiltinTestArtifact.required({
+            "selection": {"suite": "ordinary"}, "execution_plan": rt_policy,
+            "binaries": {"rt": {"package": "oasis7_runtime", "test": True, "target_kind": ["lib"], "features": ["wasmtime", "test_tier_full"]}},
+        }))
+
+        ws_compact_guarded = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+            "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
+            "ordinary_dynamic_partition_version": 1, "ordinary_controls_in_rust_baseline_version": 1,
+            "ordinary_harness_costs": cfg["ordinary_harness_costs"],
+            "oasis7_required_packages": ["oasis7_world_state"], "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
+        })["ordinary_execution_contract"]
+        self.assertEqual(ws_compact_guarded["artifact_partitions"], ["native-0", "native-1", "native-2", "native-3"])
+
+        # 5) oasis7_game_client (host runner) & 6) oasis7_browser_game_client (container image): dual-domain projections
+        gc_plan = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1, "test_policy_changed": False,
+            "oasis7_required_packages": ["oasis7_game_client"], "oasis7_required_wasm_packages": [],
+            "workspace_support_profiles": ["oasis7_game_client"],
+        })
+        self.assertEqual(gc_plan["ordinary_execution_contract"]["selected_packages"], ["oasis7_game_client"])
+        self.assertEqual(gc_plan["workspace_support_execution_contract"]["host_profiles"], ["oasis7_game_client"])
+        self.assertEqual(gc_plan["workspace_support_execution_contract"]["image_profiles"], [])
+        self.assertTrue(planner.workspace_support_requires_host(gc_plan, cfg))
+
+        bgc_plan = planner.materialize_execution_contracts(cfg, {
+            "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1, "test_policy_changed": False,
+            "oasis7_required_packages": ["oasis7_browser_game_client"], "oasis7_required_wasm_packages": [],
+            "workspace_support_profiles": ["oasis7_browser_game_client"],
+        })
+        self.assertEqual(bgc_plan["ordinary_execution_contract"]["selected_packages"], ["oasis7_browser_game_client"])
+        self.assertEqual(bgc_plan["workspace_support_execution_contract"]["host_profiles"], [])
+        self.assertEqual(bgc_plan["workspace_support_execution_contract"]["image_profiles"], ["oasis7_browser_game_client"])
+        self.assertFalse(planner.workspace_support_requires_host(bgc_plan, cfg))
+
+        # Fail-closed verification when both config and _DEFAULT_CAPS lack package_capabilities
+        saved_default = planner._DEFAULT_CAPS
+        try:
+            planner._DEFAULT_CAPS = None
+            self.assertEqual(planner._effective_caps({"package_capabilities": {}}), {})
+            self.assertTrue(planner._ordinary_runtime_full_requires_host_docker(
+                {"test_policy_changed": True, "oasis7_required_packages": ["synth_pkg"]}, {}))
+            self.assertTrue(planner.workspace_support_requires_host(
+                {"scope": "targeted", "workspace_support_profiles": ["synth_sup"]}, {}))
+            fc_sup = planner.materialize_execution_contracts({}, {
+                "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
+                "test_policy_changed": False, "workspace_support_profiles": ["synth_sup"],
+            })["workspace_support_execution_contract"]
+            self.assertEqual((fc_sup["host_profiles"], fc_sup["image_profiles"]), (["synth_sup"], []))
+        finally:
+            planner._DEFAULT_CAPS = saved_default
 
 
 if __name__ == "__main__":

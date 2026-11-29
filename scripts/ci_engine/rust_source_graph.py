@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import ast
+import hashlib
+import json
 import re
 import unicodedata
 
@@ -382,3 +384,163 @@ def scan_rust_source_inputs(source: str, return_tokens: bool = False, with_modul
         opaque |= (kind == "identifier" and tok.removeprefix("r#") in inc_set and (idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!") and any(s < idx < e for s, e in m_ranges)) or (tok == "$" and idx + 2 < len(tokens) and tokens[idx + 1][0] == "identifier" and tokens[idx + 2][1] == "!") or (kind == "identifier" and (tok == "macro" or (not tok.isascii() and unicodedata.normalize("NFC", tok) != tok)))
     data_lits = [lv for idx, lv in lit_tokens if not (idx >= 4 and idx + 1 < len(tokens) and [v for _, v, _ in tokens[idx - 4 : idx]] == ["#", "[", "path", "="] and tokens[idx + 1][1] == "]") and not (idx >= 3 and idx + 1 < len(tokens) and [v for _, v, _ in tokens[idx - 3 : idx]] == ["include", "!", "("] and tokens[idx + 1][1] in (",", ")"))]
     return literals, calls, uncertain, opaque, tuple(data_lits)
+
+
+def make_bracket_ancestor_lookup(tokens: list[tuple[str, str, int]], closing: dict[int, int], cache: dict | None = None):
+    """Build (and optionally cache by closing-dict identity) an O(depth) enclosing-delimiter lookup."""
+    if cache is not None:
+        cached = cache.get(id(closing))
+        if cached is not None and cached[0] is closing:
+            return cached[1]
+    enclosing: list[int | None] = [None] * len(tokens)
+    parent_map: dict[int, int | None] = {}
+    stack: list[tuple[int, int]] = []
+    for idx in range(len(tokens)):
+        if stack and stack[-1][1] == idx:
+            stack.pop()
+        enclosing[idx] = stack[-1][0] if stack else None
+        if idx in closing:
+            parent_map[idx] = enclosing[idx]
+            stack.append((idx, closing[idx]))
+
+    def ancestors(idx: int) -> list[int]:
+        res: list[int] = []
+        cur = enclosing[idx] if 0 <= idx < len(enclosing) else None
+        while cur is not None:
+            res.append(cur)
+            cur = parent_map[cur]
+        return res
+
+    if cache is not None:
+        cache[id(closing)] = (closing, ancestors)
+    return ancestors
+
+
+def index_rust_lexical_scopes(tokens: list[tuple[str, str, int]], closing: dict[int, int], ancestors_of):
+    """Index inline modules, qualified item/let/function owners, and macro token-tree spans."""
+    modules = [
+        (idx + 2, closing[idx + 2], tokens[idx + 1][1].removeprefix("r#"))
+        for idx, (_, val, _) in enumerate(tokens[:-2])
+        if val == "mod" and tokens[idx + 1][0] == "identifier" and tokens[idx + 2][1] == "{" and idx + 2 in closing
+    ]
+    module_braces = {start for start, _, _ in modules}
+
+    def module_path(idx: int) -> tuple[str, ...]:
+        return tuple(name for start, end, name in modules if start < idx < end)
+
+    item_owners, occurrences, ordinary_context = {}, {}, set()
+    item_kinds = {"fn", "mod", "struct", "enum", "trait", "type", "const", "static", "impl", "use"}
+    for idx, (_, val, _) in enumerate(tokens[:-1]):
+        if val not in item_kinds and not (val == "include" and tokens[idx + 1][1] == "!"):
+            continue
+        key = (val, "::".join((*module_path(idx), tokens[idx + 1][1].removeprefix("r#"))))
+        occ = occurrences.get(key, 0)
+        occurrences[key] = occ + 1
+        item_owners[idx] = (*key, occ)
+        if not any(b not in module_braces for b in ancestors_of(idx)):
+            ordinary_context.add(item_owners[idx])
+
+    function_bodies, function_starts, function_body_by_left = [], {}, {}
+    for start, owner in item_owners.items():
+        if owner[0] != "fn":
+            continue
+        cur = start + 2
+        while cur < len(tokens) and tokens[cur][1] not in ("{", ";"):
+            cur = (closing[cur] + 1) if (cur in closing and tokens[cur][1] in ("(", "[")) else (cur + 1)
+        if cur in closing and tokens[cur][1] == "{":
+            entry = (cur, closing[cur], owner)
+            function_bodies.append(entry)
+            function_body_by_left.setdefault(cur, entry)
+            function_starts[cur] = start
+
+    statement_owners, statement_occurrences, statement_context = {}, {}, {}
+    for start, (_, val, _) in enumerate(tokens):
+        if val != "let":
+            continue
+        ancs = ancestors_of(start)
+        inner_left = next((b for b in ancs if b in function_body_by_left), None)
+        if inner_left is None:
+            continue
+        left, right, fn_owner = function_body_by_left[inner_left]
+        if any(right < closing[op] and tokens[op][1] == "{" and op not in module_braces for op in ancestors_of(left)):
+            continue
+        if any(left < op and closing[op] <= right and tokens[op][1] == "{" for op in ancs):
+            continue
+        end = start + 1
+        while end < right and tokens[end][1] != ";":
+            end = (closing[end] + 1) if end in closing else (end + 1)
+        if end >= right:
+            continue
+        ident = hashlib.sha256(json.dumps([t for _, t, _ in tokens[start : end + 1]], ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+        s_key = (fn_owner, ident)
+        s_occ = statement_occurrences.get(s_key, 0)
+        statement_occurrences[s_key] = s_occ + 1
+        statement_owners[start] = ("statement", f"{fn_owner[1]}#{fn_owner[2]}::let:{ident}", s_occ)
+        if fn_owner in ordinary_context:
+            statement_context[statement_owners[start]] = (fn_owner, function_starts[left], start)
+
+    reverse_closing = {end: start for start, end in closing.items()}
+
+    def declaration_start(start: int) -> int:
+        while start:
+            prev = tokens[start - 1][1]
+            if prev in ("pub", "async", "const", "unsafe", "extern", "default"):
+                start -= 1
+            elif tokens[start - 1][0] == "string" and start > 1 and tokens[start - 2][1] == "extern":
+                start -= 2
+            elif prev in ("]", ")") and start - 1 in reverse_closing:
+                op = reverse_closing[start - 1]
+                if op == 0 or tokens[op - 1][1] != ("#" if prev == "]" else "pub"):
+                    break
+                start = op - 1
+            else:
+                break
+        return start
+
+    def direct_declaration(start: int) -> bool:
+        return start == 0 or tokens[start - 1][1] in ("{", "}", ";")
+
+    plain_impls, impl_occurrences = {}, {}
+    for start, owner in item_owners.items():
+        if owner[0] != "impl":
+            continue
+        end = start + 1
+        while end < len(tokens) and tokens[end][1] not in ("{", ";"):
+            end += 1
+        hdr = tokens[start + 1 : end]
+        if (not direct_declaration(declaration_start(start)) or end not in closing or tokens[end][1] != "{"
+                or len(hdr) % 3 != 1 or any(k != "identifier" if off % 3 == 0 else v != ":" for off, (k, v, _) in enumerate(hdr))):
+            continue
+        ikey = (module_path(start), tuple(v for _, v, _ in tokens[declaration_start(start) : end]))
+        iocc = impl_occurrences.get(ikey, 0)
+        impl_occurrences[ikey] = iocc + 1
+        plain_impls[end] = (ikey, iocc)
+
+    stable_functions, fn_occurrences = {}, {}
+    for left, right, _ in function_bodies:
+        start = function_starts[left]
+        parents = [op for op in ancestors_of(start) if right < closing[op] and op not in module_braces]
+        if len(parents) > 1 or (parents and parents[0] not in plain_impls):
+            continue
+        dstart = declaration_start(start)
+        mods_here = tuple(item_owners[op - 2] for op, stop, _ in modules if op < dstart < stop)
+        ctx = (mods_here, plain_impls.get(parents[0]) if parents else None, tuple(v for _, v, _ in tokens[dstart:left]))
+        focc = fn_occurrences.get(ctx, 0)
+        fn_occurrences[ctx] = focc + 1
+        fhash = hashlib.sha256(json.dumps((ctx, focc, [v for _, v, _ in tokens[left : right + 1]]), ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+        stable_functions[left] = (dstart, right, fhash)
+
+    macro_ranges = [
+        (op, stop) for op, stop in closing.items()
+        if (op and tokens[op - 1][1] == "!") or (op > 1 and tokens[op - 2][1] == "!" and tokens[op - 1][0] == "identifier")
+    ]
+    macro_openings = {op for op, _ in macro_ranges}
+    statement_context = {ow: ctx for ow, ctx in statement_context.items() if not any(b in macro_openings for b in ancestors_of(ctx[2]))}
+    return {
+        "modules": modules, "module_braces": module_braces, "module_path": module_path,
+        "item_owners": item_owners, "ordinary_context": ordinary_context,
+        "function_bodies": function_bodies, "function_starts": function_starts, "function_body_by_left": function_body_by_left,
+        "statement_owners": statement_owners, "statement_context": statement_context,
+        "declaration_start": declaration_start, "direct_declaration": direct_declaration,
+        "stable_functions": stable_functions, "macro_ranges": macro_ranges, "macro_openings": macro_openings,
+    }

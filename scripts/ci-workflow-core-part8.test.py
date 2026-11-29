@@ -605,6 +605,7 @@ class WorkflowCorePart8(unittest.TestCase):
                                 ('workflow_dispatch', 'required'), ('pull_request', '')):
                 values = {
                     'needs.select.result': 'success',
+                    'needs.select.outputs.source_sha': source_sha,
                     'needs.select.outputs.run_oasis7_required': 'true',
                     'needs.select.outputs.run_formal_process': 'true',
                     'needs.select.outputs.trusted_source': result.stdout,
@@ -622,8 +623,19 @@ class WorkflowCorePart8(unittest.TestCase):
                     allowed_event = (event == 'schedule' or (event == 'workflow_dispatch' and mode == 'full')
                                      or (event == 'push' and name != 'full-regression'))
                     with self.subTest(job=name, ref=ref, event=event, workflow=workflow_sha, source=source_sha):
-                        self.assertEqual(effective_job_condition(condition, values, ['success']),
-                                         trusted and allowed_event)
+                        if name == 'full-regression' and 'full-regression-provider' in JOBS:
+                            for upstream in ('success', 'failure', 'cancelled', 'skipped', ''):
+                                dependencies = values | {'needs.full-regression-provider.result': upstream}
+                                self.assertEqual(effective_job_condition(condition, dependencies, ['success', upstream]),
+                                                 trusted and allowed_event and upstream == 'success')
+                        else:
+                            self.assertEqual(effective_job_condition(condition, values, ['success']),
+                                             trusted and allowed_event)
+                if 'full-regression-provider' in JOBS:
+                    producer = JOBS['full-regression-provider'].split('    if:', 1)[1].split('    runs-on:', 1)[0]
+                    self.assertEqual(effective_job_condition(producer, values, ['success']),
+                                     trusted and (event == 'schedule' or
+                                                  (event == 'workflow_dispatch' and mode == 'full')))
 
     def test_governance_preview_is_complete_read_only_and_has_no_gate_authority(self):
         job = JOBS['pr-governance-preview']

@@ -86,6 +86,10 @@ ordinary workspace 保留当前 v1 格式与宿主兼容输入的计算方式，
 
 首个并行候选拆成三个编译分区。分别运行 `formal-required`、`runtime` 加 `endpoint`、`distfs-tests` 加 `storage-libs`。分区内继续使用现有 Cargo 命令、features 及优化测试 profile，保留 opt-level 2、调试断言和溢出检查。不同分区可能重复编译依赖，验收同时记录单分区冷构建、关键路径和总 runner 时间。未取得实测前保留现有构建预算。
 
+Formal 的可信 Linux 组件构建、合并和分片消费使用同一固定 Rust 镜像。两个构建分别保留 35 分钟，合并保留 20 分钟，五个原分片各保留 45 分钟。可信选择仍要求实际主线源码、被测提交与 workflow 提交一致；候选、历史源与优先运行仍使用原环境。组件与分片继续核对真实物理 workspace、原来源及运行、编译身份、配置和二进制摘要。可信分片在原命令上直接使用作业容器的进程监督，候选和历史分支沿用原验证路径。
+
+两条可信依赖缓存使用各自绑定镜像摘要的命名空间，保存仍限调度或正式 full dispatch，并由现行 archive 容量准入决定；普通 push 只读。Workspace 归档把固定镜像变量纳入现有环境指纹，与原宿主指纹隔离。旧宿主缓存保留供仍在原环境的消费者。
+
 复用 Formal 归档汇总的身份和完整性校验。各分区保留相同的源与被测提交、运行 ID、镜像 digest、Rust 工具链、target、配置和编译环境。汇总验证预期变体、二进制、测试清单和文件摘要，拒绝缺失、重复、跨提交或编译环境不一致的产物。合成的完整 Storage 归档沿用现有消费者格式。网络注入和 ENOSPC 继续保留宿主内核准备：前者需要对实际流量所在网络命名空间配置 tc，后者需要真实小容量文件系统挂载；普通目录或进程内模拟不能替代。长期维护及 attempt-release 本身不要求 host PID：其原义务是同 UID 的真实父子进程、SIGKILL/回收与文件锁，以及同一真实文件系统中的硬链接、fsync 和物理计量。容器迁移必须逐消费者验证这些能力，不能把数据改放 overlay 或 tmpfs 来规避原测量。只有完整归档验证通过，才启动验收分片。
 
 第一轮以同一提交和最小正式参数运行，核对全部分区、归档及现有分片的实际测试选择与结果。单分区失败必须使汇总失败；重跑仅复用身份匹配且已完整验证的分区。当前实施和验收证据跟踪于 [#6182](https://github.com/nil-studio/oasis7/issues/6182)。
@@ -113,6 +117,25 @@ dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源
 
 
 ### Trusted full regression
+
+可信完整回归在固定 32f 镜像中以 UID/GID 1001 执行原 210 分钟
+`full-extended`。同工作流内只有独立 Provider producer 有原宿主
+Docker socket 访问，它运行 canonical recipe 并经官方 artifact 输出
+精确 ID、源、原产出 attempt 和 tar 摘要。consumer 在执行前拒失效
+need、跨 run 或未来 attempt，按官方精确 artifact ID 取同 run 文件，
+复用原 checker 和树哈希验证并生成原两个环境值。之前成功 producer
+的同 run artifact 可以供失败 job 重跑。消费材料不包括原 shell 文件。
+显式提交 SHA 或 main 分支名由可信选测解析。解析结果、工作流 SHA、
+事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider 的
+控制步骤仍在宿主运行，canonical 构建在同一固定镜像内。完整回归保留
+现场 cargo-deny 安装和文档治理虚拟环境的 pip 安装。
+
+npm、Trunk、wasm-bindgen 和 sentinel 的适配复用原缓存几何与
+V2 SDK。npm lock 来自同源实际 runner hashFiles，对照固定 setup-node
+原文件摘要。npm/Trunk 的 success post、bindgen/sentinel 的原 early
+保存、20 GB 容量和权限由专用 action 保持。独立数据验证与无 daemon
+抽样在整套正式运行之前，后者仍需实际完整可信全量结果。
+
 
 `rust-full-regression` extends `rust-custody-wasm` with clang, LLVM, and
 the pinned Docker and Buildx clients from `rust-ordinary-builder`. The

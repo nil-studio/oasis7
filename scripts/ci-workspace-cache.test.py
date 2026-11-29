@@ -115,6 +115,13 @@ class Workspace(unittest.TestCase):
 
             with patch.object(cache, 'ROOT', root), patch.object(cache.subprocess, 'check_output', side_effect=output), \
                  patch.dict(os.environ, {'OASIS7_WASM_TOOLCHAIN': 'nightly-2025-12-11'}, clear=True):
+                for scope in ('formal-debug', 'formal-endpoint'):
+                    host = cache.identity(scope)['prefix']
+                    with patch.dict(os.environ, RUST_FORMAL_BUILD_IMAGE='sha256:' + 'a' * 64):
+                        prebuilt = cache.identity(scope)['prefix']
+                    with patch.dict(os.environ, RUST_FORMAL_BUILD_IMAGE='sha256:' + 'b' * 64):
+                        other = cache.identity(scope)['prefix']
+                    self.assertEqual(len({host, prebuilt, other}), 3)
                 original = cache.identity('ordinary')
                 self.assertTrue(cache.current_key('ordinary', original['key']))
                 image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + 'a' * 64

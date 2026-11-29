@@ -224,7 +224,11 @@ class WorkflowCorePart7(unittest.TestCase):
                               (ROOT / 'scripts/ci-trusted-full-regression.py').read_text())
             else:
                 self.assertIn('./scripts/ci-tests.sh full-extended', JOBS[name])
-            self.assertIn('needs: select', JOBS[name])
+            if name == 'full-regression' and 'full-regression-provider' in JOBS:
+                self.assertIn('needs: [select, full-regression-provider]', JOBS[name])
+                self.assertIn("needs.full-regression-provider.result == 'success'", JOBS[name])
+            else:
+                self.assertIn('needs: select', JOBS[name])
             self.assertNotIn('oasis7-test-build', JOBS[name])
         self.assertNotIn('oasis7-test-build', JOBS)
         self.assertIn('compression-level: 0', JOBS['oasis7-test-build-candidate'])
@@ -322,6 +326,8 @@ class WorkflowCorePart7(unittest.TestCase):
                             'needs.oasis7-test-build-candidate.result': result,
                             'needs.oasis7-test-build-trusted.result': 'skipped',
                             'needs.select.result': 'success' if name == 'oasis7-required' else result,
+                            'needs.full-regression-provider.result': result,
+                            'github.workflow_sha': 'source', 'github.sha': 'source',
                             'needs.select.outputs.run_oasis7_required': 'false',
                             'fromJSON(needs.select.outputs.plan).scope': scope,
                             'needs.select.outputs.trusted_source': str(ref == 'refs/heads/main').lower(),

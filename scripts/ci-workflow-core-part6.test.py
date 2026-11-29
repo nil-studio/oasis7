@@ -277,6 +277,47 @@ class WorkflowCorePart6(unittest.TestCase):
             self.assertIn('ci-test-artifacts.py merge-formal ', job)
             self.assertIn('--split-formal', job)
 
+    def test_formal_trusted_image_verifier_executes_directly_and_rejects_unknown_shards(self):
+        verifier = JOBS['formal-process-tests']
+        debug = JOBS['formal-debug-build-trusted']
+        image = re.search(r'^      image: &formal-trusted-image (ghcr[.]io/[^\n]+@sha256:[a-f0-9]{64})$',
+                          debug, re.M)
+        if not image:
+            self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', verifier)
+            return
+        for name in ('formal-endpoint-build-trusted', 'formal-test-build-trusted'):
+            self.assertIn('container: *formal-trusted-container', JOBS[name])
+            self.assertIn('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image', JOBS[name])
+        boundary = "needs.formal-test-build-trusted.result == 'success' && '" + image[1] + "' || ''"
+        self.assertEqual(verifier.count(boundary), 2)
+        self.assertIn('--user 1001:1001 --init', verifier)
+        self.assertIn('test ! -w /var/run/docker.sock', verifier)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$TESTED_SHA"', verifier)
+        step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', verifier, re.M | re.S)
+                    if 'name: Run exact formal process suite without Cargo\n' in step)
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            witness = root / 'witness'
+            for name, body in (('docker', 'exit 19'), ('python3', 'printf "%s\n" "$HOME" "$@" >"$WITNESS"')):
+                binary = root / name
+                binary.write_text('#!/bin/sh\n' + body + '\n')
+                binary.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                       RUNNER_TEMP=str(root), WITNESS=str(witness), RUST_FORMAL_BUILD_IMAGE=image[1],
+                       SHARD='runtime-protocol', USE_PREBUILT='true')
+            result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = witness.read_text().splitlines()
+            self.assertEqual(lines[:3], ['/tmp', 'scripts/ci-test-artifacts.py', 'run'])
+            self.assertIn(str(root / 'ci-authority/ci-formal-process-suites.json'), lines)
+            self.assertIn('runtime-protocol', lines)
+            witness.unlink()
+            result = subprocess.run(['bash', '-c', script], env=env | {'USE_PREBUILT': 'false'},
+                                    text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(witness.exists())
+
     def test_formal_mergers_reject_every_incomplete_producer_combination(self):
         import runpy
         aggregate = runpy.run_path(str(ROOT / 'scripts/ci-formal-plan.py'))['aggregate']
