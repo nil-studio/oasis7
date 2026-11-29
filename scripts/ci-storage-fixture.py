@@ -1,4 +1,4 @@
-"""Real filesystem and process prerequisites for the attempt-release image consumer."""
+"""Real filesystem and process prerequisites for Storage Acceptance consumers."""
 import fcntl
 import json
 import os
@@ -13,6 +13,46 @@ import time
 import uuid
 
 from ci_process_runner import run
+
+
+
+def runner_job_filesystem(workspace, temporary, results, mountinfo, runner_mount=Path('/__w')):
+    """Check physical paths against the job runner's existing workspace mount."""
+    workspace, temporary, results = map(Path, (workspace, temporary, results))
+    if not workspace.is_relative_to(runner_mount) or workspace == runner_mount:
+        raise ValueError('Storage checkout is outside the runner workspace mount')
+    if not temporary.is_relative_to(workspace) or not results.is_relative_to(workspace):
+        raise ValueError('Storage data and results must be beneath the compiled checkout')
+    if results.exists() or results.is_symlink():
+        raise ValueError('Storage results path must not already exist')
+    mounts = {}
+    for line in mountinfo.splitlines():
+        before, after = line.split(' - ', 1)
+        fields = before.split()
+        mounts[Path(fields[4])] = (fields[2], after.split()[0])
+    if runner_mount not in mounts or mounts[runner_mount][1] in ('overlay', 'overlayfs', 'tmpfs', 'ramfs'):
+        raise ValueError('Storage requires a physical runner workspace bind')
+    device, filesystem = mounts[runner_mount]
+    identities = {}
+    descriptor = os.open(runner_mount, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for label, path in [('workspace', workspace), ('temporary', temporary), ('results_parent', results.parent)]:
+            if path.resolve(strict=True) != path or not path.is_dir():
+                raise ValueError('Storage fixture paths must be physical runner directories')
+            mount = max((point for point in mounts if path.is_relative_to(point)),
+                        key=lambda point: len(point.parts))
+            info = path.stat()
+            bound = os.stat(path.relative_to(runner_mount), dir_fd=descriptor, follow_symlinks=False)
+            if (mount != runner_mount or device != f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
+                    or (info.st_dev, info.st_ino) != (bound.st_dev, bound.st_ino)):
+                raise ValueError('Storage paths must retain the runner bind device and inode')
+            identities[label] = dict(device=info.st_dev, inode=info.st_ino)
+    finally:
+        os.close(descriptor)
+    info = temporary.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError('Storage temporary directory must be private and runner-owned')
+    return dict(filesystem=filesystem, paths=identities)
 
 
 def filesystem_probe(root, results, expected_device, expected_inode):
@@ -148,3 +188,14 @@ def preflight(root, results, bundle, manifest, env):
     finally:
         report['elapsed_seconds'] = time.monotonic() - started
         path.write_text(json.dumps(report, indent=2) + '\n')
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        raise SystemExit('usage: ci-storage-fixture.py <temporary> <results>')
+    workspace = Path.cwd()
+    if str(workspace) != os.environ['STORAGE_ARTIFACT_CHECKOUT'] or str(workspace) != os.environ['GITHUB_WORKSPACE']:
+        raise SystemExit('Storage requires its original compiled checkout')
+    if sys.argv[1] != tempfile.gettempdir():
+        raise SystemExit('Storage requires the runner fixture temporary directory')
+    report = runner_job_filesystem(workspace, *sys.argv[1:], Path('/proc/self/mountinfo').read_text())
+    print(json.dumps(report, sort_keys=True))
