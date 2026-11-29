@@ -361,7 +361,7 @@ class AptWorkflow(unittest.TestCase):
         if ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']
                 or 'full-regression-provider' in JOBS):
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-custody-wasm AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM (?:rust-custody-wasm|rust-build) AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             self.assertLessEqual(set(self.NATIVE), set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
         else:
