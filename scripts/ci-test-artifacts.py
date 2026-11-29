@@ -922,6 +922,32 @@ def workspace_package_manifests():
     return manifests
 
 
+def support_declared_features(package, extra, wasm_sets):
+    """Validate declared support feature combinations against the tested manifest."""
+    if not extra and not wasm_sets:
+        return [], []
+    manifest = workspace_package_manifests().get(package)
+    if manifest is None:
+        raise ValueError('support profile has no workspace manifest: ' + package)
+    available = manifest.get('features', {})
+    def qualify(features):
+        result = []
+        for feature in features:
+            if not isinstance(feature, str):
+                raise ValueError('invalid support feature')
+            name = feature.removeprefix(package + '/')
+            if name not in available or not re.fullmatch(r'[\w.+-]+', name):
+                raise ValueError(f'unknown or invalid support feature: {package}/{name}')
+            qualified = package + '/' + name
+            if qualified not in result:
+                result.append(qualified)
+        return result
+    if not isinstance(extra, list) or not isinstance(wasm_sets, list) or any(
+            not isinstance(combination, list) for combination in wasm_sets):
+        raise ValueError('invalid support feature combinations')
+    return qualify(extra), [qualify(combination) for combination in wasm_sets]
+
+
 def package_features(packages, plan=None, *, include_full=False):
     """Activate only features actually owned by a selected Cargo package."""
     manifests = workspace_package_manifests()
