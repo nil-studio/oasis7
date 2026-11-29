@@ -33,7 +33,7 @@ jobs:
       packages: read
     strategy:
       matrix:
-        target: [runtime, build, browser, rust-build, rust-wasm-build, codeql-rust, api-runtime, rust-ordinary-builder, rust-custody-wasm, rust-viewer, rust-full-regression, rust-release-web, ecs-oss-publisher]
+        target: [runtime, build, browser, rust-build, rust-wasm-build, codeql-rust, api-runtime, rust-ordinary-builder, rust-custody-wasm, rust-viewer, rust-full-regression, rust-release-web, ecs-oss-publisher, rust-package-runtime]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,10 +42,12 @@ jobs:
       - name: Build and smoke test
         env:
           TARGET: ${{ matrix.target }}
-          GHCR_TOKEN: ${{ matrix.target == 'ecs-oss-publisher' && github.token || '' }}
+          GHCR_TOKEN: ${{ (matrix.target == 'ecs-oss-publisher' || matrix.target == 'rust-package-runtime') && github.token || '' }}
         run: |
           if [[ "$TARGET" == ecs-oss-publisher ]]; then
             ./docker/ci-base/ecs-oss/build.sh
+          elif [[ "$TARGET" == rust-package-runtime ]]; then
+            ./docker/ci-base/package-runtime/build.sh
           else
             ./docker/ci-base/build.sh "$TARGET"
           fi
@@ -136,7 +138,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        group: [base, specialized, app-wasm, release-web, ecs-oss]
+        group: [base, specialized, app-wasm, release-web, ecs-oss, package-runtime]
     steps:
       - name: Log in to GHCR and prepare image publisher
         env:
@@ -255,6 +257,13 @@ jobs:
       - name: Publish verified ECS OSS SDK image
         if: matrix.group == 'ecs-oss'
         run: bash "$RUNNER_TEMP/publish-ci-image.sh" ecs-oss-publisher
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: matrix.group == 'package-runtime'
+        with:
+          name: ci-image-rust-package-runtime
+      - name: Publish verified package runtime image
+        if: matrix.group == 'package-runtime'
+        run: bash "$RUNNER_TEMP/publish-ci-image.sh" rust-package-runtime
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io

@@ -1,0 +1,26 @@
+[
+  {
+    "package": "markdown-it-py",
+    "version": "3.0.0",
+    "filename": "markdown_it_py-3.0.0-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/42/d7/1ec15b46af6af88f19b8e5ffea08fa375d433c998b8a7639e76935c14f1f/markdown_it_py-3.0.0-py3-none-any.whl",
+    "sha256": "355216845c60bd96232cd8d8c40e8f9765cc86f46880e43a8fd22dc1a1a8cab1",
+    "size": 87528
+  },
+  {
+    "package": "mdurl",
+    "version": "0.1.2",
+    "filename": "mdurl-0.1.2-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+    "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+    "size": 9979
+  },
+  {
+    "package": "worker-build",
+    "version": "0.7.5",
+    "filename": "worker-build-0.7.5.crate",
+    "url": "https://static.crates.io/crates/worker-build/worker-build-0.7.5.crate",
+    "sha256": "95831ee9a995172acf3b75f7a8fa6fe115e88570329e06974e0aac4221b224ff",
+    "size": 51918
+  }
+]
