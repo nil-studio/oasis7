@@ -36,4 +36,4 @@
 
 ## 边界说明
 - 该烟测只证明 `#46` 的无 UI 前置条件和协议信号成立，不证明 Mission HUD / `PostOnboarding` 卡片已经渲染到屏幕。
-- 屏幕语义、截图和人工复核仍以 `scripts/viewer-post-onboarding-qa.sh` 及 `doc/playability_test_result/card_2026_03_19_09_40_56.md` 为准。
+- 屏幕语义、截图和人工复核仍以 `scripts/viewer-post-onboarding-qa.sh` 及 [card_2026_03_19_09_40_56.md（历史原卡）](https://github.com/nil-studio/oasis7/blob/0008a1da11c154a3ea3abe6c58adb748168f79d6/doc/playability_test_result/card_2026_03_19_09_40_56.md) 为准。
