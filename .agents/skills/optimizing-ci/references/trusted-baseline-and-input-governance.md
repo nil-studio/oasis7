@@ -51,20 +51,21 @@
 
 ## 4. `FIXED_TESTS` 红线遴选、`EVOLVING_POLICY_TESTS` 扩充判据与清理“流程惯性”（`#6928`、`#6991`）
 
-### 4.1 `FIXED_TESTS` 入集与禁入标准
-`scripts/ci-python-control-contracts.py` 对 `EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅运行 `FIXED_TESTS[path]`，而在候选侧运行完整套件（`candidate_tasks[path] = None`，零 skip + completion witness）。遴选 `FIXED_TESTS` 时严格区分两类断言：
-- **必须入集（真安全与权威红线）**：未知输入/删除/重命名阻断、跨分支缓存写隔离与可信 `main` writer 身份、`ci-priority` 同仓 PR 路由限制、`required-gate` / `explicit-full-gate` / `full-gate` 回执防伪造与失败不吞没、只读预览无门禁权限、所有可执行 job 声明 `timeout-minutes`、检查定义摘要固定读取 Git revision（非工作树）、以及核心轻量/签名包无传递重依赖。
-- **严禁入集（易随优化演进的拓扑/形态细节）**：具体 job 的精确 `needs:` 数组、预构建镜像目标完整枚举、`contract_job_consolidation_version` 归并形态、`main-fast` 具体冷却参数或迁移期模块路径断言。一旦将此类断言塞入 `FIXED_TESTS`，每次合法优化都会退化回两步式前置 PR。
+### 4.1 `FIXED_TESTS` 入集禁入标准与 `<stem>-*.test.py` 分片自动继承
+`scripts/ci-python-control-contracts.py` 对 `EVOLVING_POLICY_TESTS` 及其纯测试子分片（满足 `<parent_stem>-*.test.py` 且不存在同名独立实现脚本 `<shard_stem>.py`，由 `evolving_policy_owner()` 判定）在 `policy_sha` 侧仅运行所属母套件的 `FIXED_TESTS[parent]`，而在候选侧运行完整更新后的母套件与全部分片（`candidate_tasks[path] = None`，零 skip + completion witness + 禁删文件）：
+- **必须入集（真安全与权威红线，统一驻留母套件）**：未知输入/删除/重命名阻断、跨分支缓存写隔离与可信 `main` writer 身份、`ci-priority` 同仓 PR 路由限制、`required-gate` / `explicit-full-gate` / `full-gate` 回执防伪造与失败不吞没、只读预览无门禁权限、所有可执行 job 声明 `timeout-minutes`、检查定义摘要固定读取 Git revision（非工作树）、以及核心轻量/签名包无传递重依赖。
+- **严禁入集（易随优化演进的拓扑/形态细节）**：具体 job 的精确 `needs:` 数组、Dockerfile 中间层 stage 名与继承边、预构建镜像目标完整枚举、`contract_job_consolidation_version` 归并形态、`main-fast` 具体冷却参数或迁移期模块路径断言。
+- **物理拆片防退化红线**：从演进母套件（或已有演进分片）继续拆出新分片时，保持 `<parent_stem>-<topic>.test.py` 命名且不创建同名 `.py` 脚本，即可自动继承母套件 `FIXED_TESTS` 红线并命中 `ordinary_scope_config_slice_version=2` 定向切片，**严禁再为 `ci-workflow-core-part*.test.py`、`plan-rust-required-scope-*.test.py`、`ci-formal-process-*.test.py` 的拓扑/镜像更新拆出类似 `#7619`/`#7631`/`#7632` 的前置微 PR**。
 
 ### 4.2 何时将新套件纳入 `EVOLVING_POLICY_TESTS`
-- 当某个非 `EVOLVING_POLICY_TESTS` 控制契约套件（例如 `ci-builtin-test-resources.test.py`、`ci-contract-jobs.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
+- 当某个含同名独立 `.py` 脚本的非演进契约套件（如 `ci-apt-install.test.py`、`ci-postgres.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
   1. 盘点该套件，提取非空真安全红线列表写入 `FIXED_TESTS` 与 `ci-python-control-contracts.test.py` 的 `REQUIRED_FIXED_TESTS`；
-  2. 将该套件路径加入 `EVOLVING_POLICY_TESTS`（由于 `scripts/ci-python-control-contracts.py` 自身位于 `migration_paths` 的 `boundaries` 内，该升级 PR 在满足完整 `scope=full` 组覆盖时可单 PR 平滑自迁移）；
+  2. 将该套件路径**同时**加入 `scripts/ci-python-control-contracts.py` 的 `EVOLVING_POLICY_TESTS` 与 `scripts/plan-rust-required-scope.py` 的 `EVOLVING_GOVERNANCE_SPLIT_PARENTS`（由 `test_repository_evolving_shards_and_planner_parents_stay_synchronized` 强制锁定双处一致；由于 `ci-python-control-contracts.py` 位于 `migration_paths` 的 `boundaries` 内，该升级 PR 在满足完整 `scope=full` 组覆盖时可单 PR 平滑自迁移）；
   3. 常规使用边界与本地 `policy_sha` `FIXED_TESTS` 跨版本秒级仿真命令见 [按需选测与快速失败分册 §4](on-demand-scope-and-preflight.md#trusted-control-split-and-simulation)。
 
 ### 4.3 门禁松绑必须同步清理“流程惯性文档”（Process Inertia Guard）
-- **实证教训（`#6928` → `#6976`/`#6980` → `#6991`）**：`#6928` 在技术门禁上已允许 `ci-workflow.test.py` 随工作流单 PR 原子更新，但因先前文档仍保留“凡改 `rust.yml` 必须先拆 PR-A 再提 PR-B”的旧口诀，后续 Agent 仍机械拆出了 `#6976`、`#6980` 两个无必要的过渡微 PR，直至 `#6991` 刷新本 Skill 后才彻底归零。
-- **强制动作**：凡放宽、合并或重构 CI 门禁与信任边界的 PR，推送前必须用 `rg` 检索 `.agents/skills/`、`AGENTS.md`、`testing-manual.md` 及相关脚本头部注释，**在同一批次淘汰已过时的多步绕行指令**。
+- **实证教训（`#6928` → `#6976`/`#6980` → `#6991`；大套件拆片 → `#7619`/`#7631`/`#7632`）**：技术门禁松绑或拆片重构若漏同步演进分片归属与 `.agents/skills/` 文档口诀，会导致后续 Agent 持续惯性拆出无必要的过渡微 PR。
+- **强制动作**：凡放宽、拆片、合并或重构 CI 门禁与信任边界的 PR，推送前必须用 `rg` 检索 `.agents/skills/`、`AGENTS.md`、`testing-manual.md` 及相关脚本头部注释，**在同一批次淘汰已过时的多步绕行指令**。
 
 ---
 
