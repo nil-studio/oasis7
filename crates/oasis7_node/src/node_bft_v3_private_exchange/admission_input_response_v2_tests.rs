@@ -583,10 +583,13 @@ fn real_original_admission_noise_is_bound_and_charged() {
                     Instant::now() + Duration::from_secs(1),
                 )
                 .unwrap_err();
-            assert!(
-                error
-                    .to_string()
-                    .contains("transport memory capacity exhausted")
+            assert_eq!(
+                error,
+                oasis7_net::WorldError::NetworkRequestFailed {
+                    code: oasis7_proto::distributed::DistributedErrorCode::ErrBusy,
+                    message: "transport memory capacity exhausted".into(),
+                    retryable: true,
+                }
             );
             drop(competing);
             self.writes += 1;
