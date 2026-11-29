@@ -14,6 +14,46 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class StartupTests(unittest.TestCase):
+    def test_player_regressions_require_canonical_viewer(self):
+        for name in ("viewer-software-safe-chat-regression.sh", "viewer-pixel-world-wasm-regression.sh"):
+            source = (ROOT / "scripts" / name).read_text()
+            start = source.index('[[ "$render_mode" ==')
+            end = source.index("}", start) + 1
+            # The diagnostics contain no shell parameter expansion with braces.
+            guard = source[start:end]
+            for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1), ("", 1)):
+                with self.subTest(script=name, mode=mode):
+                    result = subprocess.run(
+                        ["bash", "-c", 'render_mode="$1"; ' + guard, "bash", mode],
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_software_renderer_only_allows_canonical_minimal_ab(self):
+        source = (ROOT / "scripts/run-game-test-ab.sh").read_text()
+        start = source.index("fail_if_software_renderer() {")
+        end = source.index("\n}\n", start) + 2
+        function = source[start:end]
+        stubs = """
+browser_env() { printf 'fixture'; }
+json_to_file() { :; }
+json_get() { printf 'fixture'; }
+ab_browser_args() { printf 'fixture'; }
+state_render_mode() { printf '%s' "$MODE"; }
+state_software_safe_reason() { printf 'fixture'; }
+renderer_is_software() { return 0; }
+BROWSER_ENV_JSON=/dev/null
+HEADED=0
+MODE="$1"
+"""
+        for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1)):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    ["bash", "-c", stubs + function + "\nfail_if_software_renderer", "bash", mode],
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
     def test_launcher_exit_interrupts_primary_port_wait(self):
         source = (ROOT / "scripts/viewer-primary-web-entry-regression.sh").read_text()
         functions = source[source.index("wait_for_port() {"):source.index("normalize_eval_token() {")]
