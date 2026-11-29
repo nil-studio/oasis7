@@ -347,6 +347,8 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REF: ${{ inputs.source_ref }}
           EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
         shell: bash
@@ -449,6 +451,18 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
+            if [[ "$EVENT_NAME" == pull_request && "$profile" == pr-fast ]] && run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--pr-slice-type'; then
+              slice_type="$(python3 - <<'PY'
+          import os, re
+          valid = {'dark': 'Dark', 'adapter': 'Adapter', 'cutover': 'Cutover', 'bugfix': 'Bugfix', 'docs': 'Docs', 'chore': 'Chore'}
+          m = re.search(r'\[slice:\s*(dark|adapter|cutover|bugfix|docs|chore)\]', os.environ.get('PR_TITLE', ''), re.I)
+          if not m:
+              m = re.search(r'(?im)^[-\s*]*slice-type[*]*:\s*`?(dark|adapter|cutover|bugfix|docs|chore)\b', os.environ.get('PR_BODY', ''))
+          print(valid[m.group(1).lower()] if m else '')
+          PY
+          )"
+              [[ -z "$slice_type" ]] || args+=(--pr-slice-type "$slice_type")
+            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
