@@ -36,5 +36,12 @@ subprocess.run(['pkg-config', '--exists', 'wayland-client', 'xkbcommon', 'x11', 
 nc = subprocess.run(['/usr/bin/nc.openbsd', '-h'], text=True, capture_output=True, timeout=10)
 assert 'OpenBSD netcat' in nc.stdout + nc.stderr
 assert output('dpkg-query', '-W', '-f=${db:Status-Abbrev}|${Architecture}', 'netcat-openbsd') == 'ii |amd64'
-assert output('dpkg', '--verify', 'netcat-openbsd') == ''
+verification = subprocess.run(['dpkg', '--verify', 'netcat-openbsd'], text=True, capture_output=True, timeout=20)
+print(f'netcat_package_verification rc={verification.returncode} stdout={verification.stdout!r} stderr={verification.stderr!r}', flush=True)
+if verification.returncode or verification.stdout or verification.stderr:
+    print(output('dpkg-query', '-L', 'netcat-openbsd'), flush=True)
+    for config in sorted(Path('/etc/dpkg/dpkg.cfg.d').glob('*')):
+        if config.is_file():
+            print(f'dpkg_config {config}: {config.read_text()}', flush=True)
+assert verification.returncode == 0 and verification.stdout == '' and verification.stderr == ''
 print('package_runtime_tool_closure_passed=true uid=1001 network=none')
