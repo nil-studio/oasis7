@@ -660,3 +660,134 @@ fn stored_two_roundtrips_complete_originals_and_rejects_missing_history_and_down
     *field(&mut state, "schema_version") = Value::Integer(2);
     rejected(state);
 }
+
+
+fn prepare_ready<'a>(
+    f: &'a Fixture,
+    before: &'a Snapshot,
+    operation: &'a BftPrivateRetentionSelectionOperationV1,
+    request: &'a [u8],
+    reply: u64,
+) -> Result<BftFirstReadyPreparationV1<'a>, BftSignerErrorV3> {
+    let signer = &before.current.current.signer;
+    BftFirstReadyPreparationV1::prepare(
+        before,
+        &f.binding,
+        &f.role,
+        BftFirstReadyPreparationInputV1 {
+            operation,
+            local_identity_digest: &f.ready.selection_index.selections[0].local_identity_digest,
+            local_identity_bytes: 128,
+            lease_generation: signer.lease_generation,
+            lease_token_digest: &signer.lease_token_digest,
+            original_request_bytes: request,
+        },
+        |_, sizing| {
+            assert_eq!(sizing.ledger.receipt.signature_hex, "0".repeat(128));
+            Ok(reply)
+        },
+    )
+}
+
+#[test]
+fn ready_presign_prices_complete_metadata_and_commits_only_real_signature() {
+    let (f, before, _) = envelope_fixture();
+    let choice = &f.ready.selection_index.selections[0].operation;
+    let request = b"original-ready-request";
+    let prepared = prepare_ready(&f, &before, choice, request, 4096).unwrap();
+    let body = prepared.receipt_body().clone();
+    let signature = crypto::sign_preimage(&Key(33), fresh_coverage::RECEIPT_DOMAIN, &body).unwrap();
+    let after = prepared.finish(signature).unwrap();
+    let current = after.current_retention.as_ref().unwrap();
+    let old = before.current.reservation.as_ref().unwrap();
+    let mut widest = after.current.current.signer.state.clone();
+    widest.private_retention.as_mut().unwrap().retained_material_bytes = Some(u64::MAX);
+    let expected_material = old.ledger.receipt.body.head.retained_material_bytes.unwrap()
+        + 2 * widest.encoded_len().unwrap() as u64
+        + crypto::encode_bounded(&current.ledger.map, 1024 * 1024).unwrap().len() as u64
+        + current.selection_index.commitment().unwrap().encoded_bytes
+        + fresh_coverage::ORIGINAL_RECEIPT_RESERVE;
+    assert_eq!(body.head.retained_material_bytes, Some(expected_material));
+    assert_eq!(after.current.current.reserved_response_bytes, before.current.current.reserved_response_bytes + 4096);
+    assert_eq!(after.current.reservation, before.current.reservation);
+    assert_eq!(after.current.current.original, before.current.current.original);
+    assert_eq!(after.original_operations.len(), before.original_operations.len() + 1);
+    for (id, old) in &before.original_operations {
+        assert_eq!(after.original_operations.get(id), Some(old));
+    }
+    let record = ready_record(&after);
+    assert_eq!(record.signed_request_bytes, request);
+    assert_eq!(record.signed_receipt_bytes, crypto::encode_bounded(&current.ledger.receipt, 16384).unwrap());
+    assert_eq!(record.original_lease_generation, before.current.current.signer.lease_generation);
+    assert!(prepare_ready(&f, &before, choice, request, 4096).unwrap().finish("0".repeat(128)).is_err());
+    assert!(prepare_ready(&f, &after, choice, request, 4096).is_err());
+}
+
+#[test]
+fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing() {
+    let (f, before, _) = envelope_fixture();
+    let choice = &f.ready.selection_index.selections[0].operation;
+    let request = b"original-ready-request";
+    let mut missing = before.clone();
+    missing.original_operations.clear();
+    assert!(prepare_ready(&f, &missing, choice, request, 4096).is_err());
+    let mut wrong = before.clone();
+    let record = wrong.original_operations.values_mut().next().unwrap();
+    record.signed_receipt_bytes.push(42);
+    record.original_receipt_digest = Original::receipt_digest_from_original_bytes(&record.signed_receipt_bytes);
+    assert!(prepare_ready(&f, &wrong, choice, request, 4096).is_err());
+    let mut wrong_choice = choice.clone();
+    let BftPrivateRetentionSelectionOperationV1::ReadyOriginalLocal { expected_revision, .. } = &mut wrong_choice;
+    *expected_revision += 1;
+    assert!(prepare_ready(&f, &before, &wrong_choice, request, 4096).is_err());
+    let mut full = before.clone();
+    let template = full.original_operations.values().next().unwrap().clone();
+    for i in 0..4095 {
+        let mut record = template.clone();
+        record.operation_id = format!("other-{i}");
+        full.original_operations.insert(record.operation_id.clone(), record);
+    }
+    assert!(prepare_ready(&f, &full, choice, request, 4096).is_err());
+    let mut raw_full = before.clone();
+    for i in 0..31 {
+        let mut record = template.clone();
+        record.operation_id = format!("large-{i}");
+        record.signed_request_bytes = vec![255; 1024 * 1024];
+        record.signed_receipt_bytes = vec![255; 1024 * 1024];
+        record.original_request_digest = Original::request_digest_from_original_bytes(&record.signed_request_bytes);
+        record.original_receipt_digest = Original::receipt_digest_from_original_bytes(&record.signed_receipt_bytes);
+        raw_full.original_operations.insert(record.operation_id.clone(), record);
+    }
+    let remaining = 64 * 1024 * 1024 - raw_full.original_operations.values()
+        .map(|r| r.signed_request_bytes.len() + r.signed_receipt_bytes.len()).sum::<usize>();
+    let mut last = template.clone();
+    last.operation_id = "last-large".into();
+    last.signed_request_bytes = vec![255; 1024 * 1024];
+    last.signed_receipt_bytes = vec![255; remaining - 1024 * 1024];
+    last.original_request_digest = Original::request_digest_from_original_bytes(&last.signed_request_bytes);
+    last.original_receipt_digest = Original::receipt_digest_from_original_bytes(&last.signed_receipt_bytes);
+    raw_full.original_operations.insert(last.operation_id.clone(), last);
+    assert!(raw_full.validate().is_ok());
+    assert!(prepare_ready(&f, &raw_full, choice, request, 4096).is_err());
+    let mut spent = before.clone();
+    spent.current.current.reserved_response_bytes = BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1
+        - before.current.reservation.as_ref().unwrap().ledger.receipt.body.head.retained_material_bytes.unwrap();
+    assert!(prepare_ready(&f, &spent, choice, request, 4096).is_err());
+    for reply in [0, u64::MAX] {
+        assert!(prepare_ready(&f, &before, choice, request, reply).is_err());
+    }
+    assert!(prepare_ready(&f, &before, choice, &[0; 2049], 4096).is_err());
+    let signer = &before.current.current.signer;
+    assert!(BftFirstReadyPreparationV1::prepare(
+        &before, &f.binding, &f.role,
+        BftFirstReadyPreparationInputV1 {
+            operation: choice,
+            local_identity_digest: &hash(90),
+            local_identity_bytes: 128,
+            lease_generation: signer.lease_generation + 1,
+            lease_token_digest: &signer.lease_token_digest,
+            original_request_bytes: request,
+        },
+        |_, _| panic!("wrong lease must fail before reply sizing"),
+    ).is_err());
+}

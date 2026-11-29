@@ -264,3 +264,246 @@ impl BftCurrentRetentionV1 {
         )
     }
 }
+
+
+/// Inputs independently authenticated by the future service. Local identity
+/// verification and authentication of both wire requests remain its duties.
+pub struct BftFirstReadyPreparationInputV1<'a> {
+    pub operation: &'a BftPrivateRetentionSelectionOperationV1,
+    pub local_identity_digest: &'a str,
+    pub local_identity_bytes: u64,
+    pub lease_generation: u64,
+    pub lease_token_digest: &'a str,
+    pub original_request_bytes: &'a [u8],
+}
+
+/// Pure, borrowed preparation tied to the exact observed original envelope.
+/// No signature, permission, persistence or response is produced here.
+pub struct BftFirstReadyPreparationV1<'a> {
+    expected: &'a BftOriginalRetentionTxnSnapshotV1,
+    binding: &'a BftSignerBindingV3,
+    attestor: &'a BftPrivateRetentionAttestorV1,
+    next: BftFirstReserveSnapshotV1,
+    retention: BftCurrentRetentionV1,
+    request: &'a [u8],
+    receipt_bound: usize,
+}
+
+impl<'a> BftFirstReadyPreparationV1<'a> {
+    /// The callback must purely size the complete future reply, including the
+    /// checkpoint, full ledger/index, widest cumulative counter, signatures
+    /// and framing. Its receipt signature placeholder is for sizing ONLY.
+    /// Actual wire authentication and the concrete frame encoder belong to
+    /// the service; this type does not authorize a caller to skip them.
+    pub fn prepare(
+        expected: &'a BftOriginalRetentionTxnSnapshotV1,
+        binding: &'a BftSignerBindingV3,
+        attestor: &'a BftPrivateRetentionAttestorV1,
+        input: BftFirstReadyPreparationInputV1<'a>,
+        reply_bound: impl FnOnce(
+            &BftSignerStateV3,
+            &BftCurrentRetentionV1,
+        ) -> Result<u64, BftSignerErrorV3>,
+    ) -> Result<Self, BftSignerErrorV3> {
+        use fresh_coverage::{ORIGINAL_RECEIPT_RESERVE, check_namespace_budget};
+
+        expected.validate()?;
+        let fresh = &expected.current.current;
+        let signer = &fresh.signer;
+        if expected.current_retention.is_some()
+            || signer.lease_generation == 0
+            || signer.lease_generation != input.lease_generation
+            || signer.lease_token_digest.is_empty()
+            || signer.lease_token_digest != input.lease_token_digest
+            || !(1..=2048).contains(&input.original_request_bytes.len())
+        {
+            return Err(invalid("first Ready current lease or original request differs"));
+        }
+        state::validate_digest(input.lease_token_digest)?;
+        let activation = fresh
+            .original
+            .as_ref()
+            .ok_or_else(|| invalid("first Ready lacks original activation"))?;
+        let reserve = expected
+            .current
+            .reservation
+            .as_ref()
+            .ok_or_else(|| invalid("first Ready lacks original Reserve"))?;
+        let reference = reserve.input.descriptor()?;
+        expected.check_record("first-reserve", &reserve.ledger.receipt, &reference)?;
+        let covered = first_reservation::original_activation_state(
+            binding,
+            attestor,
+            &fresh.marker,
+            activation,
+            signer.lease_generation,
+        )?;
+        first_reservation::verify_first_reservation(
+            &covered,
+            activation,
+            &reference,
+            reserve,
+            (&signer.state, signer.lease_generation),
+            attestor,
+        )?;
+        signer.state.validate(binding, &attestor.provider_public_key)?;
+
+        // Use a legal widest-size candidate to establish the exact map/index
+        // shape. u64::MAX is used ONLY in separate encoded sizing copies,
+        // never as a valid typed head, signed body or prepared transaction.
+        let (mut sizing, mut widest_state) = BftCurrentRetentionV1::prepare_first(
+            reserve,
+            &signer.state,
+            input.local_identity_digest,
+            input.local_identity_bytes,
+            BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1,
+            signer.lease_generation,
+        )?;
+        if &sizing.selection_index.selections[0].operation != input.operation {
+            return Err(invalid("first Ready expected operation or original key differs"));
+        }
+        let widest_head = &mut sizing.ledger.receipt.body.head;
+        widest_head.retained_material_bytes = Some(u64::MAX);
+        widest_state.private_retention = Some(widest_head.clone());
+        sizing.ledger.receipt.signature_hex = "0".repeat(128);
+
+        let raw = encode_bounded(&sizing.ledger.receipt, ORIGINAL_RECEIPT_RESERVE as usize)?;
+        let receipt_bound = raw.len();
+        // Vec<u8> can serialize each byte as an integer. Fill the sizing copy
+        // with the widest byte value, not the placeholder signature's bytes.
+        let record = ready_record(
+            &sizing.ledger.receipt,
+            &reference,
+            input.original_request_bytes,
+            input.lease_token_digest,
+            u64::MAX,
+            vec![u8::MAX; receipt_bound],
+        );
+        expected.check_new_operation_capacity(
+            &record.operation_id,
+            input.original_request_bytes.len(),
+            receipt_bound,
+        )?;
+        // The original 16KiB reserve is immutable. This is a NEW separate
+        // per-operation charge in the SAME cumulative material counter.
+        // Count the receipt, duplicated receipt in record, key and framing.
+        encode_bounded(
+            &(&sizing.ledger.receipt, &record.operation_id, &record),
+            (ORIGINAL_RECEIPT_RESERVE - 256) as usize,
+        )?;
+        drop(record);
+        let map_bytes = encode_bounded(&sizing.ledger.map, 1024 * 1024)?.len() as u64;
+        let index_bytes = sizing.selection_index.commitment()?.encoded_bytes;
+        let state_bytes = widest_state.encoded_len()? as u64;
+        let material = reserve
+            .ledger
+            .receipt
+            .body
+            .head
+            .retained_material_bytes
+            .and_then(|n| n.checked_add(state_bytes.checked_mul(2)?))
+            .and_then(|n| n.checked_add(map_bytes))
+            .and_then(|n| n.checked_add(index_bytes))
+            .and_then(|n| n.checked_add(ORIGINAL_RECEIPT_RESERVE))
+            .ok_or_else(|| invalid("first Ready complete metadata capacity"))?;
+        // Do not re-charge the original Input or already reserved Local
+        // publication/selection material. No previous allocation is refunded.
+        let (retention, after) = BftCurrentRetentionV1::prepare_first(
+            reserve,
+            &signer.state,
+            input.local_identity_digest,
+            input.local_identity_bytes,
+            material,
+            signer.lease_generation,
+        )?;
+        let mut reply_sizing = retention.clone();
+        reply_sizing.ledger.receipt.signature_hex = "0".repeat(128);
+        let amount = reply_bound(&after, &reply_sizing)?;
+        if amount == 0 || amount > crypto::BFT_SIGNER_MAX_FRAME_BYTES_V3 as u64 + 4 {
+            return Err(invalid("first Ready full reply bound differs"));
+        }
+        let mut next = expected.current.clone();
+        next.current.signer.state = after;
+        next.current.reserved_response_bytes = fresh
+            .reserved_response_bytes
+            .checked_add(amount)
+            .ok_or_else(|| invalid("first Ready response spend overflow"))?;
+        check_namespace_budget(&retention.ledger.receipt.body, next.current.reserved_response_bytes)?;
+        Ok(Self {
+            expected,
+            binding,
+            attestor,
+            next,
+            retention,
+            request: input.original_request_bytes,
+            receipt_bound,
+        })
+    }
+
+    /// Only this actual, fully priced body is offered for the inner signature.
+    pub fn receipt_body(&self) -> &BftPrivateRetentionReceiptBodyV1 {
+        &self.retention.ledger.receipt.body
+    }
+
+    /// Consume the preparation with a real provider signature. The existing
+    /// complete transaction verifier independently checks the signed receipt
+    /// and exact history. The result still requires one backend CAS/readback.
+    pub fn finish(
+        mut self,
+        signature_hex: String,
+    ) -> Result<BftOriginalRetentionTxnSnapshotV1, BftSignerErrorV3> {
+        self.retention.ledger.receipt.signature_hex = signature_hex;
+        let receipt = &self.retention.ledger.receipt;
+        let raw = encode_bounded(receipt, self.receipt_bound)?;
+        let reference = &self.retention.selection_index.selections[0].reference;
+        let record = ready_record(
+            receipt,
+            reference,
+            self.request,
+            &self.next.current.signer.lease_token_digest,
+            self.next.current.reserved_response_bytes,
+            raw,
+        );
+        encode_bounded(
+            &(receipt, &record.operation_id, &record),
+            (fresh_coverage::ORIGINAL_RECEIPT_RESERVE - 256) as usize,
+        )?;
+        self.expected.prepare_first_ready_operation(
+            self.binding,
+            self.attestor,
+            self.next,
+            self.retention,
+            record,
+        )
+    }
+}
+
+fn ready_record(
+    receipt: &BftPrivateRetentionReceiptV1,
+    reference: &BftPrivateRetentionAdmissionInputRefV1,
+    request: &[u8],
+    token: &str,
+    spend: u64,
+    raw_receipt: Vec<u8>,
+) -> BftRetainedOriginalOperationV1 {
+    use BftRetainedOriginalOperationV1 as Original;
+    let body = &receipt.body;
+    Original {
+        schema_version: 1,
+        operation_id: format!("first-ready:{}", body.operation_digest),
+        source: body.head.source.clone(),
+        ledger_origin_digest: reference.key.ledger_origin_digest.clone(),
+        signed_request_bytes: request.to_vec(),
+        original_request_digest: Original::request_digest_from_original_bytes(request),
+        before_revision: body.before_revision,
+        before_state_digest: body.before_state_digest.clone(),
+        after_revision: body.after_revision,
+        after_state_digest: body.after_state_digest.clone(),
+        original_lease_generation: body.original_lease_generation,
+        original_lease_token_digest: token.into(),
+        input_refs: vec![reference.clone()],
+        original_receipt_digest: Original::receipt_digest_from_original_bytes(&raw_receipt),
+        signed_receipt_bytes: raw_receipt,
+        cumulative_reserved_response_bytes: spend,
+    }
+}

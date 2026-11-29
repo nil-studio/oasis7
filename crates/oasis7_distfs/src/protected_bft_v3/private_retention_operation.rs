@@ -324,7 +324,7 @@ impl BftOriginalRetentionTxnSnapshotV1 {
         self.prepare_complete(next_current, Some(retention), new_operation)
     }
 
-    fn check_record(
+    pub(super) fn check_record(
         &self,
         prefix: &str,
         receipt: &super::BftPrivateRetentionReceiptV1,
@@ -348,6 +348,30 @@ impl BftOriginalRetentionTxnSnapshotV1 {
             return Err(invalid("retention original receipt/record differs"));
         }
         Ok(())
+    }
+
+    /// Reserve room for one new original before the inner signature exists.
+    /// The prospective raw receipt length is a conservative encoded upper bound.
+    pub(super) fn check_new_operation_capacity(
+        &self,
+        operation_id: &str,
+        request_bytes: usize,
+        receipt_bytes: usize,
+    ) -> Result<(), BftSignerErrorV3> {
+        if self.original_operations.contains_key(operation_id)
+            || self.original_operations.len() >= MAX_ORIGINAL_OPERATIONS
+            || request_bytes == 0
+            || receipt_bytes == 0
+            || request_bytes > MAX_ORIGINAL_BYTES
+            || receipt_bytes > MAX_ORIGINAL_BYTES
+        {
+            return Err(invalid("new original operation identity or capacity invalid"));
+        }
+        let remaining = MAX_ORIGINAL_RETAINED_BYTES
+            .checked_sub(request_bytes)
+            .and_then(|n| n.checked_sub(receipt_bytes))
+            .ok_or_else(|| invalid("new original operation byte capacity"))?;
+        self.validate_with_byte_budget(remaining)
     }
 
     fn prepare_complete(
