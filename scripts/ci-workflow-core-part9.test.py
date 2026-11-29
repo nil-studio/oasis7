@@ -214,6 +214,12 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertNotIn(forbidden, writer)
         self.assertIn("channel.connect('/var/run/docker.sock')", writer)
         self.assertIn("needs.full-regression-provider.result == 'success'", writer)
+        physical_cwd = '          cd -- /home/runner/work/oasis7/oasis7\n'
+        for title in ('Verify fixed trusted full-regression tools and physical aliases', 'Run full test tier'):
+            step = writer.split(f'      - name: {title}\n', 1)[1].split('      - ', 1)[0]
+            self.assertIn(physical_cwd, step)
+            self.assertIn('test "$(pwd -P)" = /home/runner/work/oasis7/oasis7', step)
+            self.assertIn("""test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" """.strip(), step)
         self.assertIn('artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}', writer)
         self.assertIn('run-id: ${{ github.run_id }}', writer)
         self.assertIn('OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}', writer)
