@@ -88,7 +88,7 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 
 ## 日常发包与观察
 
-在 GitHub `ECS Server Package` 入口选择可信 main，明确打开 `publish_preview`。保留原 `native_build_jobs` 入口；`measure_builds` 仅测量，不能推进频道。未显式启用发布时仍只输出 Actions artifact。发布不新增每次 main 合入重构建触发。
+在 GitHub `ECS Server Package` 入口选择可信 main，明确打开 `publish_preview`。保留原 `native_build_jobs` 入口；性能测量使用独立手动入口 `ECS Native Build Metrics`，不能推进频道。未显式启用发布时仍只输出 Actions artifact。发布不新增每次 main 合入重构建触发。
 
 ```bash
 gh workflow run ecs-packages.yml --ref main -f publish_preview=true
