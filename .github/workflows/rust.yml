@@ -2020,8 +2020,7 @@ jobs:
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - &formal-debug-actions-setup-python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - &formal-debug-report-formal-debug-workspace-cache-capacity
@@ -2029,8 +2028,7 @@ jobs:
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py preflight --scope formal-debug --report "$RUNNER_TEMP/formal-debug-cache-preflight.json"
-      - &formal-debug-install-pinned-rust-toolchains
-        name: Install pinned Rust toolchains
+      - name: Install pinned Rust toolchains
         shell: bash
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
@@ -2038,12 +2036,10 @@ jobs:
           rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
           rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
           rustup target add wasm32-unknown-unknown
-      - &formal-debug-stabilize-rust-cache-toolchains
-        name: Stabilize Rust cache toolchains
+      - name: Stabilize Rust cache toolchains
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - &formal-debug-dependency-cache-tools
-        name: Install dependency cache admission
+      - name: Install dependency cache admission
         id: dependency-cache-tools
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
@@ -2051,8 +2047,7 @@ jobs:
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
         continue-on-error: true
         run: python3 scripts/ci-rust-cache-admission.py install
-      - &formal-debug-shared-rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           !(github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
           github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
@@ -2065,8 +2060,7 @@ jobs:
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
-      - &formal-debug-admitted-dependency-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
           github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
@@ -2111,8 +2105,7 @@ jobs:
           python3 scripts/ci-workspace-cache.py restore --scope formal-debug --cache "$RUNNER_TEMP/formal-debug-workspace-cache" \
             --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
             --report "$RUNNER_TEMP/formal-debug-cache-restore.json"
-      - &formal-debug-install-native-libraries
-        name: Install native libraries
+      - name: Install native libraries
         shell: bash
         timeout-minutes: 11
         run: |
@@ -2383,8 +2376,7 @@ jobs:
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - &formal-endpoint-actions-setup-python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - &formal-endpoint-report-formal-endpoint-workspace-cache-capacity
@@ -2392,8 +2384,7 @@ jobs:
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py preflight --scope formal-endpoint --report "$RUNNER_TEMP/formal-endpoint-cache-preflight.json"
-      - &formal-endpoint-install-pinned-rust-toolchains
-        name: Install pinned Rust toolchains
+      - name: Install pinned Rust toolchains
         shell: bash
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
@@ -2401,12 +2392,10 @@ jobs:
           rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
           rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
           rustup target add wasm32-unknown-unknown
-      - &formal-endpoint-stabilize-rust-cache-toolchains
-        name: Stabilize Rust cache toolchains
+      - name: Stabilize Rust cache toolchains
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - &formal-endpoint-dependency-cache-tools
-        name: Install dependency cache admission
+      - name: Install dependency cache admission
         id: dependency-cache-tools
         if: >-
           github.job == 'formal-endpoint-build-trusted' && github.ref == 'refs/heads/main' &&
@@ -2414,8 +2403,7 @@ jobs:
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
         continue-on-error: true
         run: python3 scripts/ci-rust-cache-admission.py install
-      - &formal-endpoint-shared-rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           !(github.job == 'formal-endpoint-build-trusted' && github.ref == 'refs/heads/main' &&
           github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
@@ -2428,8 +2416,7 @@ jobs:
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
-      - &formal-endpoint-admitted-dependency-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           github.job == 'formal-endpoint-build-trusted' && github.ref == 'refs/heads/main' &&
           github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
@@ -2474,8 +2461,7 @@ jobs:
           python3 scripts/ci-workspace-cache.py restore --scope formal-endpoint --cache "$RUNNER_TEMP/formal-endpoint-workspace-cache" \
             --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
             --report "$RUNNER_TEMP/formal-endpoint-cache-restore.json"
-      - &formal-endpoint-install-native-libraries
-        name: Install native libraries
+      - name: Install native libraries
         shell: bash
         timeout-minutes: 11
         run: |
