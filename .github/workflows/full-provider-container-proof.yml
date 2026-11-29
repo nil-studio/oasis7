@@ -1,0 +1,178 @@
+name: Canonical Provider container same-run transport
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+  actions: read
+  packages: read
+cache-mode: none
+env:
+  SOURCE: 3516274fb9cc29f976f7afd71fabd6a9e8e6eea7
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_NET_RETRY: "10"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+jobs:
+  provider:
+    if: &owned >-
+      github.repository == 'nil-studio/oasis7' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == true &&
+      github.head_ref == 'codex/engineering-full-provider-container-proof' &&
+      github.base_ref == 'codex/engineering-full-regression-provider-container' &&
+      github.event.pull_request.base.sha == '3516274fb9cc29f976f7afd71fabd6a9e8e6eea7' &&
+      github.event.pull_request.title == 'Canonical Provider container same-run proof once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.pack.outputs.digest }}
+      attempt: ${{ steps.pack.outputs.attempt }}
+      source: ${{ steps.pack.outputs.source }}
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      options: --user 0:0 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact diagnostic source
+        env:
+          CONTROLLER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$CONTROLLER"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$CONTROLLER $SOURCE"
+          test "$(git diff --name-only "$SOURCE" "$CONTROLLER")" = .github/workflows/full-provider-container-proof.yml
+          git checkout --detach "$SOURCE"
+          test -z "$(git status --porcelain)"
+      - name: Check the production boundary, then run the actual Provider component
+        id: pack
+        run: |
+          source scripts/ci-full-provider-producer.sh
+          if verify_provider_job "$SOURCE"; then
+            exit 1
+          fi
+          printf '%s\n' 'production_authority=false'
+          run_provider_in_image "$SOURCE"
+      - name: Upload only the sealed Provider handoff
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: provider-handoff-proof-${{ github.run_attempt }}
+          path: target/full-provider-transport
+          if-no-files-found: error
+          retention-days: 1
+  consumer:
+    if: *owned
+    needs: [provider]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 1001:1001 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    defaults:
+      run:
+        shell: bash
+        working-directory: /home/runner/work/oasis7/oasis7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Require one immutable Artifact ID from the successful need
+        env:
+          NEED_SOURCE: ${{ needs.provider.outputs.source }}
+          NEED_DIGEST: ${{ needs.provider.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.provider.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.provider.outputs.artifact-id }}
+        run: |
+          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          [[ "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
+          test "$NEED_SOURCE" = "$SOURCE"
+      - name: Download the exact successful producer artifact ID
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.provider.outputs.artifact-id }}
+          path: target/full-provider-transport
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+      - name: Validate exact same-run material without daemon access
+        env:
+          NEED_SOURCE: ${{ needs.provider.outputs.source }}
+          NEED_DIGEST: ${{ needs.provider.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.provider.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.provider.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          test "$(stat -c '%d:%i' "$RUNNER_TEMP")" = "$(stat -c '%d:%i' /home/runner/work/_temp)"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$NEED_SOURCE" = "$SOURCE"
+          test "$(id -u):$(id -g)" = 1001:1001
+          test ! -w /var/run/docker.sock
+          python3 - <<'PY'
+          import errno, importlib, json, os, pathlib, socket, sys
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as client:
+                  try:
+                      client.connect(path)
+                  except OSError as error:
+                      assert error.errno in (errno.ENOENT, errno.EACCES, errno.EPERM), error
+                  else:
+                      raise AssertionError('consumer unexpectedly accessed the Docker daemon')
+          print('consumer_daemon_access=false')
+          sys.path.insert(0, 'scripts')
+          helper=importlib.import_module('ci-trusted-full-provider')
+          root=pathlib.Path.cwd()
+          archive=root/'target/full-provider-transport/provider.tar'
+          assert sorted(item.name for item in archive.parent.iterdir()) == ['provider.tar']
+          source=os.environ['SOURCE']
+          args=(root,archive,root/'target/full-provider-transport/checked',source,os.environ['GITHUB_RUN_ID'],
+                os.environ['GITHUB_RUN_ATTEMPT'],os.environ['NEED_ATTEMPT'],
+                os.environ['NEED_ARTIFACT_ID'],os.environ['NEED_DIGEST'])
+          try:
+              helper.trusted_consumer(os.environ,source)
+          except ValueError as error:
+              assert 'exact trusted full regression job' in str(error)
+          else:
+              raise AssertionError('diagnostic event unexpectedly acquired production authority')
+          values=helper.consume(*args)
+          assert set(values) == set(helper.ProviderArtifact.VARIABLES)
+          record=helper.load_json(args[2]/helper.RECORD)
+          checker=args[2]/record['files']['checker']['path']
+          with checker.open('rb') as payload:
+              assert payload.read(4) == b'\x7fELF'
+          assert not (args[2]/'environment.sh').exists()
+          print(json.dumps({'probe_only':True, 'source':source, 'run_id':args[4], 'origin_attempt':args[6],
+                            'artifact_id':args[7], 'sha256':args[8], 'libraries':record['libraries'],
+                            'material':record['files'], 'production_authority':False},sort_keys=True))
+          PY
+          python3 scripts/ci-trusted-full-provider.test.py
