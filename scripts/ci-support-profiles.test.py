@@ -633,11 +633,11 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                             complete_features_by_profile={'oasis7_proto': ['trusted_feature']},
                             wasm_compile_checks={'oasis7_proto': [[], ['trusted_feature']]}))
             selection = root / 'selection.json'
-            def invoke():
+            def invoke(*args):
                 selection.write_text(json.dumps(plan))
                 return subprocess.run(['bash', str(scripts / 'ci-tests.sh'), 'required',
                     '--group', 'workspace_support', '--repo-root', str(root),
-                    '--support-plan-file', str(selection)], cwd=root, text=True, capture_output=True)
+                    '--support-plan-file', str(selection), *args], cwd=root, text=True, capture_output=True)
             result = invoke()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('cargo test -p oasis7_proto --lib', result.stdout)
@@ -645,6 +645,13 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             self.assertIn('cargo check -p oasis7_proto --target wasm32-unknown-unknown --no-default-features --locked\n', result.stdout)
             self.assertIn('--locked --features oasis7_proto/trusted_feature', result.stdout)
             self.assertIn('support profile completed: oasis7_context', result.stdout)
+            plan.update(workspace_support_partition_version=1, workspace_support_partitions=['other'])
+            for lane, expected, excluded in [('host', 'oasis7_proto', 'oasis7_context'),
+                                             ('image', 'oasis7_context', 'oasis7_proto')]:
+                result = invoke('--support-partition', 'other', '--support-execution', lane)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('support profile completed: ' + expected, result.stdout)
+                self.assertNotIn('support profile completed: ' + excluded, result.stdout)
             plan['test_policy_changed'] = False
             self.assertNotEqual(invoke().returncode, 0)
             # Retain the feature/WASM obligation even without a test-policy edit.
@@ -657,6 +664,15 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             self.assertIn('--locked --features oasis7_proto/trusted_feature', result.stdout)
             plan['workspace_support_execution_contract']['complete_features_by_profile']['oasis7_proto'] = ['unknown']
             self.assertNotEqual(invoke().returncode, 0)
+            plan.update(scope='full', test_policy_changed=True)
+            del cfg['package_capabilities']['oasis7_proto']
+            (scripts / 'ci-required-scope.json').write_text(json.dumps(cfg))
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["context"]\n')
+            shutil.rmtree(root / 'proto')
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn('support profile: oasis7_proto', result.stdout)
+            self.assertIn('support profile completed: oasis7_context', result.stdout)
 
     def test_trusted_base_full_plan_expands_new_candidate_profiles(self):
         plan = dict(groups=['workspace_support'], scope='full',

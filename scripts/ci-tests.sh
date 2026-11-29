@@ -688,12 +688,15 @@ elif local_check:
 else:
     raise SystemExit('missing scripts/ci-required-scope.json for workspace support capabilities')
 
+artifacts_module = None
 def load_artifacts():
-    spec = importlib.util.spec_from_file_location('artifacts', driver_dir / 'ci-test-artifacts.py')
-    artifacts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(artifacts)
-    artifacts.ROOT = Path.cwd()
-    return artifacts
+    global artifacts_module
+    if artifacts_module is None:
+        spec = importlib.util.spec_from_file_location('artifacts', driver_dir / 'ci-test-artifacts.py')
+        artifacts_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts_module)
+        artifacts_module.ROOT = Path.cwd()
+    return artifacts_module
 
 raw = sys.argv[1]
 contract = None
