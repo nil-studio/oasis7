@@ -283,6 +283,11 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     env = declared_env(workflow.split("\njobs:\n", 1)[0], 0)
     env.update(declared_env(body.split("    steps:", 1)[0], 4))
     env.update(declared_env(cache[2], 8))
+    if name == 'release_gate_runtime_sync' and '    container:' in body:
+        assert env['RUST_TOOLCHAIN'] == '${{ needs.plan.outputs.runtimeSyncToolchain }}'
+        # Model the current pinned source here. Different supported source pins
+        # are checked independently below and get their real host environment hash.
+        env['RUST_TOOLCHAIN'] = declared_env(workflow.split("\njobs:\n", 1)[0], 0)['RUST_TOOLCHAIN']
     prefixes = {"CARGO", "CC", "CFLAGS", "CXX", "CMAKE", "RUST"}
     prefixes.update(inputs.get("env-vars", "").split())
     # rust-cache considers all installed Rust versions, not just the default.
@@ -937,6 +942,8 @@ def sync_container_contract(workflow):
             '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n') in header
     assert not any(value in header for value in ('privileged', 'docker.sock', '--user', '--group-add'))
     assert '      runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}\n' in job_body(workflow, 'plan')
+    assert '      runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}\n' in job_body(workflow, 'plan')
+    assert '      RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}\n' in header
     assert 'run: python3 scripts/package-release-runtime-sync-container.py select "$SOURCE_SHA"' in job_body(workflow, 'plan')
     tools = steps.index('      - name: Save executing workflow tools before the planned source checkout\n')
     source = steps.index('          ref: ${{ needs.plan.outputs.checkoutSha }}\n')
@@ -981,6 +988,7 @@ for workflow in (release, mainnet):
         workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
         workflow.replace('          save-if: false', '          save-if: true'),
         workflow.replace('test "$RUNTIME_SYNC_MODULE_COUNT" = 37', 'test "$RUNTIME_SYNC_MODULE_COUNT" = 36'),
+        workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
         workflow.replace('      volumes:\n', '      options: --privileged\n      volumes:\n'),
         workflow.replace('safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'),
     ):
@@ -1040,6 +1048,9 @@ if helper_path.exists():
                             {'GITHUB_EVENT_NAME': 'pull_request'}, {'GITHUB_WORKFLOW_SHA': '0' * 40},
                             {'GITHUB_REF': 'refs/heads/test'}, {'RUNNER_ARCH': 'ARM64'}):
                 assert not helper.selected(good, env | changes)
+            (checkout / 'rust-toolchain.toml').write_text((root / 'rust-toolchain.toml').read_text().replace('1.96.0', '1.97.0'))
+            future = commit()
+            assert helper.compiler_channel(future) == '1.97.0' and not helper.compatible(future)
             (checkout / 'rust-toolchain.toml').write_text('[toolchain]\nchannel="1.92.0"\n')
             old = commit()
             assert not helper.compatible(old) and helper.compatible(good)
@@ -1158,6 +1169,36 @@ if helper_path.exists():
                     pass
                 else:
                     raise AssertionError('unsupported source contract accepted: ' + target)
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            output = directory / 'compiler-output'
+            def other_compiler(sha, path):
+                data = blob(sha, path)
+                return data.replace(b'1.96.0', b'1.97.0') if path == 'rust-toolchain.toml' else data
+            context = dict(GITHUB_REPOSITORY='nil-studio/oasis7', RUNNER_ENVIRONMENT='github-hosted',
+                           RUNNER_OS='Linux', RUNNER_ARCH='X64', GITHUB_SHA=source, GITHUB_WORKFLOW_SHA=source,
+                           GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
+                           GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main',
+                           GITHUB_OUTPUT=str(output))
+            with patch.object(helper, 'regular_blob', other_compiler), \
+                    patch.object(sys, 'argv', ['sync-tools', 'select', source]), \
+                    patch.dict(os.environ, context):
+                helper.main()
+            assert output.read_text() == 'compatible=false\ntoolchain=1.97.0\n'
+            channel = dict(line.split('=', 1) for line in output.read_text().splitlines())['toolchain']
+            bindir = directory / 'bin'; bindir.mkdir()
+            rustup = bindir / 'rustup'
+            rustup.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RECORD"\n')
+            rustup.chmod(0o755)
+            body = job_body(release, 'release_gate_runtime_sync')
+            setup = body.split('      - name: Install pinned Rust toolchain\n', 1)[1].split('      - name:', 1)[0]
+            command = textwrap.dedent(setup.split('        run: |\n', 1)[1])
+            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command], check=True,
+                env=dict(os.environ, PATH=str(bindir)+os.pathsep+os.environ['PATH'], RUST_TOOLCHAIN=channel,
+                         OASIS7_WASM_TOOLCHAIN='nightly-2025-12-11', OASIS7_WASM_TARGET='wasm32-unknown-unknown',
+                         RECORD=str(directory/'record')))
+            assert 'toolchain install 1.97.0 --profile default' in (directory/'record').read_text()
+            assert 'default 1.97.0' in (directory/'record').read_text()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'github-output'
             with patch.object(helper, 'source_contract', side_effect=ValueError('unsupported historical source')), \

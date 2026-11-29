@@ -52,6 +52,7 @@ jobs:
       webImageCompatible: ${{ steps.source.outputs.webImageCompatible }}
       soakImage: ${{ steps.soak-image.outputs.compatible }}
       runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}
+      runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}
       version: ${{ steps.source.outputs.version }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
@@ -344,6 +345,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
+      RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"

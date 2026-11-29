@@ -55,6 +55,7 @@ def source_contract(source):
     """Qualification routing only; the existing native checker verifies freshness."""
     if not SHA.fullmatch(source):
         raise ValueError('invalid planned source')
+    channel = compiler_channel(source)
     raw = regular_blob(source, ARTIFACTS + 'builtin_wasm_candidate_baseline.v1.json')
     baseline = json_object(raw)
     for key, value in {'descriptor_schema_version': 1, 'purpose': 'candidate-build',
@@ -63,6 +64,12 @@ def source_contract(source):
                        'profile': 'release'}.items():
         if type(baseline.get(key)) is not type(value) or baseline[key] != value:
             raise ValueError('unsupported current-source baseline protocol')
+    for key, value in {'wasm_toolchain': 'nightly-2025-12-11',
+                       'wasm_target': 'wasm32-unknown-unknown', 'wasm_build_std': '1',
+                       'wasm_build_std_components': 'std,panic_abort',
+                       'container_platform': 'linux-x86_64'}.items():
+        if baseline.get('build_recipe', {}).get(key) != value:
+            raise ValueError('unsupported canonical compiler recipe')
     driver = regular_blob(source, 'scripts/ci-m1-wasm-summary.sh')
     if b'--candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"' not in driver:
         raise ValueError('source lacks the mandatory native candidate checker')
@@ -165,7 +172,7 @@ def source_contract(source):
     approved.update(version_hash)
     return dict(baseline_sha256=hashlib.sha256(raw).hexdigest(), members=members,
                 approved=approved, frozen=frozen, storage_version=package['version'],
-                entries=entries, build_recipe=baseline['build_recipe'])
+                entries=entries, build_recipe=baseline['build_recipe'], compiler_channel=channel)
 
 
 def git(*args):
@@ -198,13 +205,23 @@ def eligible(env):
             and workflow == 'nil-studio/oasis7/.github/workflows/release-packages.yml@' + ref)
 
 
+def compiler_channel(source):
+    config = tomllib.loads(regular_blob(source, 'rust-toolchain.toml').decode()).get('toolchain', {})
+    if (git('ls-tree', source, '--', 'rust-toolchain').strip()
+            or set(config) != set(TOOLCHAIN)
+            or config.get('components') != TOOLCHAIN['components']
+            or config.get('targets') != TOOLCHAIN['targets']
+            or not isinstance(config.get('channel'), str)
+            or not re.fullmatch(r'1\.[0-9]+\.[0-9]+', config['channel'])):
+        raise ValueError('unsupported planned compiler contract')
+    return config['channel']
+
+
 def compatible(source):
     if not SHA.fullmatch(source):
         return False
     try:
-        if git('ls-tree', source, '--', 'rust-toolchain').strip():
-            return False
-        if tomllib.loads(regular_blob(source, 'rust-toolchain.toml').decode()).get('toolchain') != TOOLCHAIN:
+        if compiler_channel(source) != TOOLCHAIN['channel']:
             return False
         for module in (1, 4, 5):
             regular_blob(source, f'scripts/sync-m{module}-builtin-wasm-artifacts.sh')
@@ -347,7 +364,8 @@ def report(source, output, metadata):
                   module_count=37, module_hashes=modules, metadata_dir=str(metadata),
                   native_candidate_checks=['m1', 'm4', 'm5'],
                   legacy_integrity=True, frozen_release_sha256=contract['frozen'],
-                  storage_version=contract['storage_version'], approved_active_hashes_match=True,
+                  storage_version=contract['storage_version'], compiler_channel=contract['compiler_channel'],
+                  approved_active_hashes_match=True,
                   release_identity_generated=False, historical_rebuild='not-run',
                   runtime_identity_lookup_owner='release_gate_runtime_core')
     destination = output / 'current-source-freshness.json'
@@ -370,10 +388,10 @@ def main():
     parser.add_argument('--metadata', type=Path)
     args = parser.parse_args()
     if args.operation == 'select':
-        source_contract(args.source)  # Unsupported history must not silently pass a host fallback.
+        contract = source_contract(args.source)  # Unsupported history must not pass a host fallback.
         enabled = selected(args.source, os.environ)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-            output.write('compatible=' + str(enabled).lower() + '\n')
+            output.write('compatible=' + str(enabled).lower() + '\ntoolchain=' + contract['compiler_channel'] + '\n')
     elif args.operation == 'preflight':
         preflight(args.source)
     elif args.operation == 'run':

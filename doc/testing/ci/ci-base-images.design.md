@@ -328,7 +328,7 @@ Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；实施见 #7554。
 
 两条runtime-sync gate验证当前源码freshness及已批准active WASM字节，而不以当前源码重建冻结历史release identity。原默认release `--check`只适用于匹配历史source/recipe；Storage0.2.0有独立权威，不能把新源码与旧Storage0.1清单比较，也不能改写旧六文件消除拒绝。
 
-可信plan要求实际产品Git对象携带已知candidate descriptor/native检查协议及支持的active版本选择；缺失/未知历史源明确拒绝，不自动fallback冒绿。支持该协议但compiler ABI不符时，保原host工具准备。兼容分支整个job使用固定714，沿既有trusted writer默认root Docker边界；同物理canonical checkout、默认daemon/API/Buildx、双Rust目标与rust-src均实际校验，不新增socket挂载、privileged或环境伪装。执行workflow工具在产品checkout前保存并按Git原blob再验。mold使用同固定setup.py及原SHA/smoke直接准备，镜像不再写其辅助archive；host分支原action不变。
+可信plan要求实际产品Git对象携带已知candidate descriptor/native检查协议及支持的active版本选择；缺失/未知历史源明确拒绝，不自动fallback冒绿。支持该协议但外层compiler ABI不符时，保host工具准备，并从产品rust-toolchain原Git对象解析有限stable pin，原安装/normalizer/缓存环境都使用该实际channel；未知compiler配置或guest recipe明确拒绝。兼容分支整个job使用固定714，沿既有trusted writer默认root Docker边界；同物理canonical checkout、默认daemon/API/Buildx、双Rust目标与rust-src均实际校验，不新增socket挂载、privileged或环境伪装。执行workflow工具在产品checkout前保存并按Git原blob再验。mold使用同固定setup.py及原SHA/smoke直接准备，镜像不再写其辅助archive；host分支原action不变。
 
 两条job复用原 `ci-m1-wasm-summary.sh --baseline-kind candidate-build`，执行全部M1=10/M4=22/M5=5真实receipt4构建，并逐组调用原native `--candidate-baseline-check`。原descriptor、完整membership、source/recipe、actual WASM/metadata/identity与legacy冻结SHA检查均保留，不能只换shell flag而略过native。报告再独立约束37实际WASM hash符合Runtime当前已批准active release bytes：目前36旧版加Storage0.2专用材料，Storage映射交叉核对共享Runtime常量、模块Cargo版本与现有Runtime selector/专用identity；未知版本、错配或选择变化拒绝。六legacy与两Storage0.2材料均不由本gate生成/更新。
 
