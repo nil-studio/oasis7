@@ -283,6 +283,7 @@ jobs:
         shell: bash
     outputs:
       formal_image_compatible: ${{ steps.formal-image-contract.outputs.compatible }}
+      legacy_support_image_compatible: ${{ steps.legacy-support-image-contract.outputs.compatible }}
       viewer_image_compatible: ${{ steps.viewer-image-contract.outputs.compatible }}
       plan: ${{ steps.workflow-plan.outputs.plan }}
       selection_artifact: ${{ steps.selection-artifacts.outputs.selection_artifact }}
@@ -666,6 +667,33 @@ jobs:
              git cat-file -e "${TESTED_SHA}^{commit}" 2>/dev/null &&
              git merge-base --is-ancestor "$image_source" "$SOURCE_SHA" &&
              git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA"; then
+            if git diff --quiet --no-ext-diff --no-textconv "$image_source" "$TESTED_SHA" -- rust-toolchain rust-toolchain.toml; then
+              compatible=true
+            else
+              test "$?" = 1
+            fi
+          fi
+          printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
+      - name: Select the compatible legacy Workspace Support image environment
+        id: legacy-support-image-contract
+        env:
+          SOURCE_SHA: ${{ steps.select.outputs.source_sha }}
+          TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
+          PRIORITY_HOST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') }}
+        run: |
+          set -euo pipefail
+          image_source=0008a1da11c154a3ea3abe6c58adb748168f79d6
+          fixture=crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py
+          fixture_blob=4bd393428fbefcceb70e9bc3295ee7757f657b3e
+          compatible=false
+          if [[ "$PRIORITY_HOST" != true && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             [[ "$RUST_TOOLCHAIN/$OASIS7_WASM_TOOLCHAIN/$OASIS7_WASM_TARGET" == 1.96.0/nightly-2025-12-11/wasm32-unknown-unknown ]] &&
+             git cat-file -e "${SOURCE_SHA}^{commit}" 2>/dev/null &&
+             git cat-file -e "${TESTED_SHA}^{commit}" 2>/dev/null &&
+             git merge-base --is-ancestor "$image_source" "$SOURCE_SHA" &&
+             git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA" &&
+             [[ "$(git ls-tree "$TESTED_SHA" -- "$fixture")" == "100644 blob $fixture_blob"$'\t'"$fixture" ]] &&
+             git show "$TESTED_SHA:scripts/ci-tests.sh" | grep -Fx '      run "$ci_python" -I "$OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT" --client' >/dev/null; then
             if git diff --quiet --no-ext-diff --no-textconv "$image_source" "$TESTED_SHA" -- rust-toolchain rust-toolchain.toml; then
               compatible=true
             else

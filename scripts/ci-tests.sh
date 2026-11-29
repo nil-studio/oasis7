@@ -573,11 +573,15 @@ run_game_client_cli_contracts() {
     run_cargo build -p oasis7_game_client --bin oasis7_game_client --locked
     # The release orchestrator runs this one part on the original hosted runner.
     [[ "$phase" != before-cross-uid ]] || return 0
-    # Root timeout owns the entire inherited process group, including the
-    # fixture's distinct-UID clients. Failure/cancellation never completes support.
-    run sudo -n timeout --signal=TERM --kill-after=5s 60s "$ci_python" \
-      crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py \
-      target/debug/oasis7_game_client
+    if [[ -n "${OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT:-}" ]]; then
+      run "$ci_python" -I "$OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT" --client
+    else
+      # Root timeout owns the entire inherited process group, including the
+      # fixture's distinct-UID clients. Failure/cancellation never completes support.
+      run sudo -n timeout --signal=TERM --kill-after=5s 60s "$ci_python" \
+        crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py \
+        target/debug/oasis7_game_client
+    fi
   else
     echo "+ cross-UID fixture NOT EXECUTED locally; hosted Linux evidence still required" >&2
   fi
