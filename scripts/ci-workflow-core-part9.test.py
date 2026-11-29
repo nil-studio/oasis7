@@ -271,8 +271,13 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('env -i SOCKET_GID="$gid" PATH=', launcher)
             self.assertIn('GIT_OPTIONAL_LOCKS=0', launcher)
             self.assertIn('local provider_target="$provider_manifest_parent/target"', launcher)
-            self.assertIn('for entry in target .tmp "$provider_target"; do', launcher)
-            self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$provider_target"', launcher)
+            if 'full-regression-builtins' in JOBS:
+                self.assertIn('required_targets=("$provider_target")', launcher)
+                self.assertIn('for entry in "$root/target" "$root/.tmp" "${required_targets[@]}"; do', launcher)
+                self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$entry"', launcher)
+            else:
+                self.assertIn('for entry in target .tmp "$provider_target"; do', launcher)
+                self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$provider_target"', launcher)
             self.assertIn('test ! -w "$PWD"', launcher)
             self.assertIn('test ! -w "$PWD/.git"', launcher)
             self.assertIn('chown 0:0 "$root" "$root/.git"', launcher)
@@ -300,6 +305,36 @@ class WorkflowCorePart9(unittest.TestCase):
                     self.assertNotEqual(denied.returncode, 0)
             self.assertNotEqual(subprocess.run(command + ['b' * 40], env=authority,
                                                check=False).returncode, 0)
+            if 'full-regression-builtins' in JOBS:
+                builtin = JOBS['full-regression-builtins']
+                for token in (
+                        "timeout-minutes: 35", f'ci-rust-full-regression@sha256:{pin}',
+                        "options: --user 0:0 --init", "cache-mode: none",
+                        "needs.select.outputs.trusted_source == 'true'", "github.workflow_sha == github.sha",
+                        "needs.select.outputs.source_sha == github.sha",
+                        'run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" builtins',
+                        'path: target/full-builtins-transport', 'full-regression-builtins-${{ github.run_attempt }}'):
+                    self.assertIn(token, builtin)
+                for token in ('--privileged', '--group-add', 'docker.sock:', 'GHCR_TOKEN:'):
+                    self.assertNotIn(token, builtin)
+                self.assertIn("needs.full-regression-builtins.result == 'success'", writer)
+                self.assertIn('artifact-ids: ${{ needs.full-regression-builtins.outputs.artifact-id }}', writer)
+                self.assertLess(writer.index('Hydrate canonical builtin WASM without a daemon'),
+                                writer.index('Run full test tier'))
+                builtin_command = ['bash', '-c', 'source "$1"; verify_provider_job "$2" builtins',
+                                   'builtin-auth', command[-1]]
+                self.assertNotEqual(subprocess.run(builtin_command + [source], env=authority,
+                                                   check=False).returncode, 0)
+                builtin_authority = authority | {'GITHUB_JOB': 'full-regression-builtins'}
+                self.assertEqual(subprocess.run(builtin_command + [source], env=builtin_authority,
+                                                check=False).returncode, 0)
+                for key, value in [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', 'refs/heads/other'),
+                                   ('GITHUB_WORKFLOW_SHA', 'b' * 40), ('GITHUB_SHA', 'b' * 40)]:
+                    self.assertNotEqual(subprocess.run(builtin_command + [source],
+                                                       env=builtin_authority | {key: value},
+                                                       check=False).returncode, 0)
+                self.assertNotEqual(subprocess.run(builtin_command + ['b' * 40], env=builtin_authority,
+                                                   check=False).returncode, 0)
         else:
             self.assertIn('Pull the fixed image for the canonical Provider', producer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
