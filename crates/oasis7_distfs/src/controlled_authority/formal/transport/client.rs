@@ -48,6 +48,86 @@ fn verify_paid_response_signature(
     ctx.consume_steps(1)
 }
 
+// Keep a single freshness predicate for both authenticated callers. Paid Query
+// comparisons consume the original Common before scanning dynamic input.
+fn verify_response_identity(
+    body: &ResponseBody,
+    request: &RequestBody,
+    digest: &str,
+    minimum: &FormalHeadRefV1,
+    mut paid: Option<&mut FormalBoundedContextV1<'_>>,
+) -> Result<(), FormalError> {
+    fn charge(
+        paid: &mut Option<&mut FormalBoundedContextV1<'_>>,
+        bytes: usize,
+    ) -> Result<(), FormalError> {
+        if let Some(ctx) = paid.as_deref_mut() {
+            ctx.charge(1, bytes as u64)?;
+        }
+        Ok(())
+    }
+
+    fn same(
+        left: &str,
+        right: &str,
+        paid: &mut Option<&mut FormalBoundedContextV1<'_>>,
+    ) -> Result<bool, FormalError> {
+        charge(paid, left.len().max(right.len()))?;
+        Ok(left == right)
+    }
+
+    fn same_world(
+        left: &FormalWorldIdentityV1,
+        right: &FormalWorldIdentityV1,
+        paid: &mut Option<&mut FormalBoundedContextV1<'_>>,
+    ) -> Result<bool, FormalError> {
+        // Exhaustive field patterns keep this bridge tied to the wire type.
+        let FormalWorldIdentityV1 {
+            world_id,
+            chain_id,
+            genesis_digest,
+        } = left;
+        Ok(same(world_id, &right.world_id, paid)?
+            && same(chain_id, &right.chain_id, paid)?
+            && same(genesis_digest, &right.genesis_digest, paid)?)
+    }
+
+    fn same_head(
+        left: &FormalHeadRefV1,
+        right: &FormalHeadRefV1,
+        paid: &mut Option<&mut FormalBoundedContextV1<'_>>,
+    ) -> Result<bool, FormalError> {
+        let FormalHeadRefV1 {
+            position,
+            record_id,
+        } = left;
+        charge(paid, 0)?;
+        Ok(*position == right.position && same(record_id, &right.record_id, paid)?)
+    }
+
+    charge(&mut paid, 0)?;
+    if body.schema_version != 1
+        || !same(&body.request_digest, digest, &mut paid)?
+        || !same(&body.challenge, &request.challenge, &mut paid)?
+        || !same_world(&body.world, &request.world, &mut paid)?
+        || !same(&body.authority_id, &request.authority_id, &mut paid)?
+        || !same(&body.instance_digest, &request.instance_digest, &mut paid)?
+        || !same_head(&body.minimum, &request.minimum, &mut paid)?
+        || {
+            charge(&mut paid, 0)?;
+            body.head.position < minimum.position
+        }
+        || (body.head.position == minimum.position
+            && !same(&body.head.record_id, &minimum.record_id, &mut paid)?)
+    {
+        return Err(FormalError::Rollback(
+            "formal RPC freshness/authority/canonical minimum".into(),
+        ));
+    }
+    charge(&mut paid, body.head.record_id.len())?;
+    hash_hex(&body.head.record_id)
+}
+
 pub struct RemoteFormalEndpoint {
     address: SocketAddr,
     timeout: Duration,
@@ -240,22 +320,13 @@ impl RemoteFormalEndpoint {
             paid_context.as_deref_mut(),
         )?;
         let body = &response.body;
-        if body.schema_version != 1
-            || body.request_digest != digest
-            || body.challenge != request.body.challenge
-            || body.world != request.body.world
-            || body.authority_id != request.body.authority_id
-            || body.instance_digest != request.body.instance_digest
-            || body.minimum != request.body.minimum
-            || body.head.position < self.minimum.position
-            || (body.head.position == self.minimum.position
-                && body.head.record_id != self.minimum.record_id)
-        {
-            return Err(FormalError::Rollback(
-                "formal RPC freshness/authority/canonical minimum".into(),
-            ));
-        }
-        hash_hex(&body.head.record_id)?;
+        verify_response_identity(
+            body,
+            &request.body,
+            digest,
+            &self.minimum,
+            paid_context.as_deref_mut(),
+        )?;
         let pending =
             super::super::endpoint::verify_formal_rpc_checkpoint(body, &self.authority, self.role)?;
         attestation::verify_response_checkpoint(
@@ -649,6 +720,128 @@ mod response_signature_tests {
         assert!(matches!(
             verify_paid_response_signature(&digest, &signature, &public, &mut ctx),
             Err(FormalError::Invalid(reason)) if reason == "bounded archive read steps"
+        ));
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[cfg(test)]
+mod paid_response_identity_tests {
+    use super::*;
+    use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedWorkV1;
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn caller_paid_identity_preserves_freshness_and_original_work() {
+        let hash = "ab".repeat(32);
+        let world = FormalWorldIdentityV1 {
+            world_id: "world".repeat(2048),
+            chain_id: "chain".into(),
+            genesis_digest: hash.clone(),
+        };
+        let minimum = FormalHeadRefV1 {
+            position: 1,
+            record_id: hash.clone(),
+        };
+        let request = RequestBody {
+            schema_version: 1,
+            world: world.clone(),
+            authority_id: hash.clone(),
+            instance_digest: hash.clone(),
+            challenge: hash.clone(),
+            minimum: minimum.clone(),
+            command: Command::Query(hash.clone()),
+            archive_read_grant: None,
+        };
+        let checkpoint = fencing::EndpointCheckpointBindingV1 {
+            revision: 1,
+            commitment: hash.clone(),
+            head: crate::controlled_authority::replicated_protocol::HeadAnchor {
+                position: 1,
+                decision_hash: hash.clone(),
+                qualified: true,
+            },
+        };
+        // This isolates the identity phase; real signed TCP tests exercise the
+        // surrounding signature, custody, minimum and provider verifiers.
+        let body = ResponseBody {
+            schema_version: 1,
+            request_digest: hash.clone(),
+            challenge: request.challenge.clone(),
+            world,
+            authority_id: request.authority_id.clone(),
+            instance_digest: request.instance_digest.clone(),
+            minimum: minimum.clone(),
+            head: minimum.clone(),
+            checkpoint: checkpoint.clone(),
+            checkpoint_bytes: Vec::new(),
+            ancestry: Vec::new(),
+            provider: fencing::MonotonicProviderEvidenceV1 {
+                statement: fencing::MonotonicProviderStatementV1 {
+                    schema_version: 1,
+                    capability: fencing::ProviderCapabilityV1::ControlledLocalTest,
+                    resource_binding: hash.clone(),
+                    instance_digest: hash.clone(),
+                    checkpoint,
+                    epoch_floor: 1,
+                    seal_digest: None,
+                },
+                signature: hash.clone(),
+            },
+            result: Ok(Value::Query(Box::new(FormalQueryOutcomeV1::NotRecorded))),
+        };
+        let memory = MemoryBudget::new(0, 0).unwrap();
+        let work = FormalBoundedWorkV1::new(10_000, 1 << 20).unwrap();
+        let mut stop = || false;
+        let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
+        let before = work.remaining_read_bytes();
+        verify_response_identity(&body, &request, &hash, &minimum, Some(&mut ctx)).unwrap();
+        assert!(before - work.remaining_read_bytes() >= body.world.world_id.len() as u64);
+        for index in 0..11 {
+            let mut bad = body.clone();
+            match index {
+                0 => bad.schema_version = 2,
+                1 => bad.request_digest.push('x'),
+                2 => bad.challenge.push('x'),
+                3 => bad.world.world_id.push('x'),
+                4 => bad.world.chain_id.push('x'),
+                5 => bad.world.genesis_digest.push('x'),
+                6 => bad.authority_id.push('x'),
+                7 => bad.instance_digest.push('x'),
+                8 => bad.minimum.position += 1,
+                9 => bad.head.position -= 1,
+                _ => bad.head.record_id.push('x'),
+            }
+            let expected = verify_response_identity(&bad, &request, &hash, &minimum, None);
+            assert!(matches!(expected, Err(FormalError::Rollback(_))));
+            assert_eq!(
+                verify_response_identity(&bad, &request, &hash, &minimum, Some(&mut ctx)),
+                expected
+            );
+        }
+        let mut bad = body.clone();
+        bad.head.position += 1;
+        bad.head.record_id.push('x');
+        let expected = verify_response_identity(&bad, &request, &hash, &minimum, None);
+        assert!(matches!(expected, Err(FormalError::Invalid(_))));
+        assert_eq!(
+            verify_response_identity(&bad, &request, &hash, &minimum, Some(&mut ctx)),
+            expected
+        );
+        let exhausted = FormalBoundedWorkV1::new(1000, 128).unwrap();
+        let mut ctx = FormalBoundedContextV1::new(&memory, &exhausted, &mut stop);
+        for _ in 0..2 {
+            assert!(matches!(
+                verify_response_identity(&body, &request, &hash, &minimum, Some(&mut ctx)),
+                Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+            ));
+            assert_eq!(exhausted.remaining_read_bytes(), 0);
+        }
+        let mut cancel = || true;
+        let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut cancel);
+        assert!(matches!(
+            verify_response_identity(&body, &request, &hash, &minimum, Some(&mut ctx)),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
         ));
         assert_eq!(memory.used(), 0);
     }
