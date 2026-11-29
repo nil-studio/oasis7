@@ -337,7 +337,9 @@ def plan(args):
                       'docker/ci-base/runtime-packages.txt', 'docker/ci-base/build-packages.txt'):
             add('actions-repo', path)
         elif path in ('docker/ci-base/ecs-oss/Dockerfile', 'docker/ci-base/ecs-oss/build.sh',
-                      'docker/ci-base/package-runtime/Dockerfile', 'docker/ci-base/package-runtime/build.sh'):
+                      'docker/ci-base/package-runtime/Dockerfile', 'docker/ci-base/package-runtime/build.sh',
+                      'docker/ci-base/workspace-support-fixture/Dockerfile',
+                      'docker/ci-base/workspace-support-fixture/build.sh'):
             add('actions-repo', path)
         elif path in ('docker/ci-base/ecs-oss/artifacts.json', 'docker/ci-base/package-runtime/artifacts.json'):
             # Exact lock consumed by the leaf build and its Python downloader

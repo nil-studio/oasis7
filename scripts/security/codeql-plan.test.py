@@ -744,6 +744,33 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unregistered input'):
             self.run_plan()
 
+    def test_fixture_service_leaf_exact_inputs_and_rename_boundaries(self):
+        root = 'docker/ci-base/workspace-support-fixture/'
+        for name in ('Dockerfile', 'build.sh', 'service.py', 'service-test.py'):
+            self.write(root + name, 'fixture\n')
+        self.commit()
+        plan = self.run_plan()
+        self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
+        for name in ('Dockerfile', 'build.sh'):
+            self.assertIn(root + name, plan['reasons']['actions-repo'])
+        for name in ('service.py', 'service-test.py'):
+            self.assertIn(root + name, plan['reasons']['python-repo'])
+        for path in (root + 'other.json', root + 'nested/Dockerfile'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path, 'fixture\n'); self.commit()
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', root + 'Dockerfile', root + 'unknown')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', root + 'unknown', root + 'Dockerfile')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+
     def test_dependabot_configuration_selects_its_python_coverage_consumer(self):
         self.write('.github/dependabot.yml', 'version: 2\nupdates: []\n')
         self.commit()
