@@ -530,14 +530,27 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
         self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
 
     def test_d1_existing_cfg_test_only_and_ignored_test_nonempty_flag(self):
-        base_lib = "pub fn stable() -> usize { 42 }\n"
-        head_lib = base_lib + "#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n"
+        base_lib = "pub fn stable() -> usize { 42 }\nmod outer {\n    pub fn f() {}\n}\n"
+        head_lib = (
+            "pub fn stable() -> usize { 42 }\n"
+            "mod outer {\n    pub fn f() {}\n    #[cfg(test)]\n    mod tests {\n        #[test]\n        fn nested_ok() {}\n    }\n}\n"
+            "#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n"
+        )
         res = self._prove({"crates/alpha_pkg/src/lib.rs": (base_lib, head_lib)})
         self.assertEqual(res.tier, "D1")
-        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("added_tests::",)})
-        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": False})
+        self.assertEqual(res.dark_module_filters, {"alpha_pkg": ("added_tests::", "outer::tests::")})
+        self.assertEqual(res.expect_nonempty_lib_tests, {"alpha_pkg": True})
 
-    def test_d2_public_mod_new_type_and_serde_default_struct_field(self):
+        res_ign = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                "pub fn stable() -> usize { 42 }\n",
+                "pub fn stable() -> usize { 42 }\n#[cfg(test)]\nmod added_tests {\n    #[test]\n    #[ignore]\n    fn skipped() {}\n}\n",
+            ),
+        })
+        self.assertEqual(res_ign.tier, "D1")
+        self.assertEqual(res_ign.expect_nonempty_lib_tests, {"alpha_pkg": False})
+
+    def test_d2_public_mod_new_type_and_existing_struct_field_fallback(self):
         # pub mod -> D2
         r_pub = self._prove({
             "crates/alpha_pkg/src/lib.rs": ("pub fn f() {}\n", "pub fn f() {}\npub mod fresh;\n"),
@@ -553,19 +566,17 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
         }, allow_d2_public_additive=False)
         self.assertEqual((r_no_d2.tier, r_no_d2.fallback_reason), ("fallback", "existing_live_item_modified"))
 
-        # Appending #[serde(default)] field to existing struct + unreferenced new type -> D2
+        # Unreferenced new top-level struct -> D2
         base_s = "pub struct Cfg {\n    pub a: u32,\n}\n"
-        head_s = (
-            "pub struct Cfg {\n    pub a: u32,\n    #[serde(default)]\n    pub b: Option<u64>,\n}\n"
-            "pub struct UnusedHelper { pub x: u8 }\n"
-        )
-        r_field = self._prove({"crates/alpha_pkg/src/lib.rs": (base_s, head_s)})
-        self.assertEqual(r_field.tier, "D2")
+        r_new_type = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (base_s, base_s + "pub struct UnusedHelper { pub x: u8 }\n"),
+        })
+        self.assertEqual(r_new_type.tier, "D2")
 
-        # Appending non-default field or enum variant -> fallback
-        bad_field = "pub struct Cfg {\n    pub a: u32,\n    pub b: u64,\n}\n"
-        r_bad = self._prove({"crates/alpha_pkg/src/lib.rs": (base_s, bad_field)})
-        self.assertEqual((r_bad.tier, r_bad.fallback_reason), ("fallback", "existing_live_item_modified"))
+        # Appending field to existing struct (even with #[serde(default)]) -> fallback
+        head_s = "pub struct Cfg {\n    pub a: u32,\n    #[serde(default)]\n    pub b: Option<u64>,\n}\n"
+        r_field = self._prove({"crates/alpha_pkg/src/lib.rs": (base_s, head_s)})
+        self.assertEqual((r_field.tier, r_field.fallback_reason), ("fallback", "existing_live_item_modified"))
 
         r_enum = self._prove({
             "crates/alpha_pkg/src/lib.rs": ("pub enum E { A }\n", "pub enum E { A, #[serde(default)] B }\n"),
@@ -592,7 +603,7 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
         })
         self.assertEqual((r_existing_mod.tier, r_existing_mod.fallback_reason), ("fallback", "existing_live_item_modified"))
 
-        # Production #[cfg(feature = "extra")] is NOT stripped as cfg(test)
+        # Production #[cfg(feature = "extra")] and #[cfg(any(test, not(feature = "extra")))] are NOT stripped
         r_feat = self._prove({
             "crates/alpha_pkg/src/lib.rs": (
                 "pub fn f() {}\n",
@@ -600,6 +611,14 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
             ),
         })
         self.assertEqual((r_feat.tier, r_feat.fallback_reason), ("fallback", "existing_live_item_modified"))
+
+        r_any_cfg = self._prove({
+            "crates/alpha_pkg/src/lib.rs": (
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 1 }\n',
+                '#[cfg(any(test, not(feature = "extra")))]\npub fn live_unless_extra() -> u8 { 2 }\n',
+            ),
+        })
+        self.assertEqual((r_any_cfg.tier, r_any_cfg.fallback_reason), ("fallback", "existing_live_item_modified"))
 
         # File deletion
         r_del = self._prove({"crates/alpha_pkg/src/old.rs": ("pub fn old() {}\n", None)})
@@ -611,6 +630,8 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
             "#[macro_export]\nmacro_rules! m { () => {}; }\n",
             "#[no_mangle]\npub fn sym() {}\n",
             "#[unsafe(no_mangle)]\npub fn sym24() {}\n",
+            '#[cfg_attr(target_os = "linux", unsafe(no_mangle))]\npub fn sym_cfg() {}\n',
+            '#[cfg_attr(unix, link_section = ".init")]\nstatic SCFG: u8 = 1;\n',
             '#[export_name = "raw_sym"]\npub fn exp() {}\n',
             '#[link_section = ".init"]\nstatic S: u8 = 1;\n',
             "#[used]\nstatic U: u8 = 1;\n",
@@ -628,12 +649,13 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
         })
         self.assertEqual((r_orphan.tier, r_orphan.fallback_reason), ("fallback", "external_trait_coherence_risk"))
 
-        # Inherent impl on external type -> fallback
-        r_inherent = self._prove({
-            **base,
-            "crates/alpha_pkg/src/dark.rs": (None, "impl ExistingType { fn hijack(&self) {} }\n"),
-        })
-        self.assertEqual((r_inherent.tier, r_inherent.fallback_reason), ("fallback", "external_trait_coherence_risk"))
+        # Inherent impl on external type or via type alias -> fallback
+        for bad_impl in (
+            "impl ExistingType { fn hijack(&self) {} }\n",
+            "type Alias = crate::Existing;\nimpl Alias { pub fn value(&self) -> u8 { 2 } }\n",
+        ):
+            r_inherent = self._prove({**base, "crates/alpha_pkg/src/dark.rs": (None, bad_impl)})
+            self.assertEqual((r_inherent.tier, r_inherent.fallback_reason), ("fallback", "external_trait_coherence_risk"), msg=bad_impl)
 
         # Allowed: external trait for local type, and local trait for external type
         r_ok = self._prove({
