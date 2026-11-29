@@ -236,6 +236,8 @@ class WorkflowCorePart9(unittest.TestCase):
             launcher = (ROOT / 'scripts/ci-full-provider-producer.sh').read_text()
             self.assertIn('verify_provider_job "${1:?expected trusted source}"', launcher)
             self.assertIn('env -i SOCKET_GID="$gid" PATH=', launcher)
+            self.assertIn('GIT_OPTIONAL_LOCKS=0', launcher)
+            self.assertIn('git config --global --add safe.directory "$PWD"', launcher)
             self.assertIn('status["NoNewPrivs"].strip()', launcher)
             self.assertIn('setpriv --reuid 1001 --regid 1001 --groups "$gid"', launcher)
             for capability in ('--inh-caps=-all', '--ambient-caps=-all', '--bounding-set=-all', '--no-new-privs'):

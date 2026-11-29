@@ -58,7 +58,7 @@ run_provider_in_image() (
   # shellcheck disable=SC2016
   env -i SOCKET_GID="$gid" PATH=/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_HOME=/opt/oasis7-rust/rustup \
     HOME="$scratch" TMPDIR="$scratch" CARGO_HOME="$scratch/cargo" \
-    GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$root" \
+    GIT_OPTIONAL_LOCKS=0 \
     SOURCE_SHA="$source_sha" ORIGIN_RUN="$GITHUB_RUN_ID" ORIGIN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
     WORKSPACE_ID="$(stat -c '%d:%i' "$root")" \
     CARGO_INCREMENTAL="$CARGO_INCREMENTAL" CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
@@ -67,7 +67,6 @@ run_provider_in_image() (
     setpriv --reuid 1001 --regid 1001 --groups "$gid" --inh-caps=-all --ambient-caps=-all \
       --bounding-set=-all --no-new-privs bash -euo pipefail -c '
     test "$(stat -c "%d:%i" "$PWD")" = "$WORKSPACE_ID"
-    test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
     test "$(id -u):$(id -g)" = 1001:1001
     test "$(id -G | tr " " "\n" | sort -u)" = "$(printf "1001\n%s\n" "$SOCKET_GID" | sort -u)"
     python3 -I - <<PY_CAPS
@@ -81,6 +80,8 @@ if status["NoNewPrivs"].strip() != "1":
 print("provider_privileges=uid1001,gid1001,socket-group,no-caps,no-new-privs")
 PY_CAPS
     docker info --format "{{.ServerVersion}}" >/dev/null
+    git config --global --add safe.directory "$PWD"
+    test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
     test -z "$(git status --porcelain)"
     python3 .github/actions/setup-linux-mold/setup.py --install-dir "$TMPDIR/mold"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TMPDIR/mold/bin/oasis7-mold-gcc"
