@@ -119,18 +119,26 @@ dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源
 ### Trusted full regression
 
 可信完整回归在固定 32f 镜像中以 UID/GID 1001 执行原 210 分钟
-`full-extended`。同工作流内只有独立 Provider producer 有原宿主
+`full-extended`。同工作流内只有独立 Provider 与内置 WASM 生产者有原宿主
 Docker socket 访问，它运行 canonical recipe 并经官方 artifact 输出
 精确 ID、源、原产出 attempt 和 tar 摘要。consumer 在执行前拒失效
 need、跨 run 或未来 attempt，按官方精确 artifact ID 取同 run 文件，
 复用原 checker 和树哈希验证并生成原两个环境值。之前成功 producer
 的同 run artifact 可以供失败 job 重跑。消费材料不包括原 shell 文件。
+独立的 35 分钟可信生成作业与原 25 分钟 Provider 并行，将原生
+baseline checker 通过的 M1/M4/M5 当前 37 项 Runtime 批准 WASM
+单独封存并用同样的产物身份边界交接。导入端按同源批准摘要和
+完整库存校验，在首次测试前以原 DistFS hydrator 写入默认本地库。
+Storage 的活动项使用版本化 v0.2.0 清单，历史清单与 identity 继续独立，
+不把旧 Storage 摘要用于活动槽。该数据只服务测试材料，不发布或改写
+任何发布身份。原本地和候选入口保持其独立构建方式。
+
 显式提交 SHA 或 main 分支名由可信选测解析。解析结果、工作流 SHA、
 事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider
 同样使用固定 32f job container。root 仅用于确认宿主绑定并准备
 本次的 target、临时目录和 artifact 落点。setpriv 以 UID/GID 1001、
 实际 Docker socket 组、空能力集和 no-new-privs 执行原 canonical
-构建及 checker。仅此可信作业可以访问原 socket。完整回归保留现场
+构建及 checker。仅上述可信材料作业可以访问原 socket。完整回归保留现场
 cargo-deny 安装和文档治理虚拟环境的 pip 安装。
 
 npm、Trunk、wasm-bindgen 和 sentinel 的适配复用原缓存几何与

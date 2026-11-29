@@ -41,6 +41,7 @@ PY
 }
 
 check_file "$REPO_ROOT/README.md"
+check_file "$REPO_ROOT/README.en.md"
 check_file "$REPO_ROOT/doc/README.md"
 
 if [[ "$fail_count" -gt 0 ]]; then
@@ -48,4 +49,4 @@ if [[ "$fail_count" -gt 0 ]]; then
   exit 1
 fi
 
-echo "ok: README.md and doc/README.md local markdown references are valid"
+echo "ok: README.md, README.en.md and doc/README.md local markdown references are valid"

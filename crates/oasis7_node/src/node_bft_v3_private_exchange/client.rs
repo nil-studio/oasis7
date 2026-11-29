@@ -65,6 +65,11 @@ impl NodeBftPrivateCandidateFetchV3 for Fetch {
             }
         }
     }
+    fn hold_for_consumption(&self) -> Option<Box<dyn Send>> {
+        self.reservation
+            .as_ref()
+            .map(|reservation| Box::new(Arc::clone(reservation)) as Box<dyn Send>)
+    }
     fn cancel(&mut self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -311,4 +316,67 @@ pub(super) fn fetch(
     }
     live(core, cancel, deadline)?;
     Ok(package)
+}
+
+#[cfg(test)]
+mod consumption_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    fn operation() -> (
+        Fetch,
+        mpsc::Sender<Result<NodeBftPrivateCandidatePackageV3, String>>,
+        Arc<AtomicUsize>,
+    ) {
+        let active = Arc::new(AtomicUsize::new(1));
+        let (sender, receiver) = mpsc::channel();
+        let fetch = Fetch {
+            receiver,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            alive: Arc::new(AtomicBool::new(true)),
+            deadline: Instant::now() + Duration::from_secs(30),
+            reservation: Some(Arc::new(Reservation(active.clone()))),
+            done: false,
+        };
+        (fetch, sender, active)
+    }
+
+    #[test]
+    fn successful_poll_retains_count_through_consumption() {
+        let (mut fetch, sender, active) = operation();
+        assert!(matches!(fetch.poll(), Ok(None)));
+        let hold = fetch.hold_for_consumption().unwrap();
+        assert!(sender.send(Ok(super::super::tests::package())).is_ok());
+        let package = fetch.poll().unwrap().unwrap();
+        assert!(fetch.hold_for_consumption().is_none());
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        fetch.cancel();
+        drop(fetch);
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        drop(package);
+        drop(hold);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn failed_disconnected_and_cancelled_fetch_release_count() {
+        for failure in 0..3 {
+            let (mut fetch, sender, active) = operation();
+            let hold = fetch.hold_for_consumption().unwrap();
+            match failure {
+                0 => assert!(sender.send(Err("failed".into())).is_ok()),
+                1 => {}
+                _ => {
+                    assert!(sender.send(Ok(super::super::tests::package())).is_ok());
+                    fetch.cancel();
+                }
+            }
+            drop(sender);
+            assert!(fetch.poll().is_err());
+            drop(fetch);
+            assert_eq!(active.load(Ordering::Acquire), 1);
+            drop(hold);
+            assert_eq!(active.load(Ordering::Acquire), 0);
+        }
+    }
 }

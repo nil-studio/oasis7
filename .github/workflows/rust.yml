@@ -347,6 +347,8 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REF: ${{ inputs.source_ref }}
           EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
         shell: bash
@@ -449,6 +451,18 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
+            if [[ "$EVENT_NAME" == pull_request && "$profile" == pr-fast ]] && run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--pr-slice-type'; then
+              slice_type="$(python3 - <<'PY'
+          import os, re
+          valid = {'dark': 'Dark', 'adapter': 'Adapter', 'cutover': 'Cutover', 'bugfix': 'Bugfix', 'docs': 'Docs', 'chore': 'Chore'}
+          m = re.search(r'\[slice:\s*(dark|adapter|cutover|bugfix|docs|chore)\]', os.environ.get('PR_TITLE', ''), re.I)
+          if not m:
+              m = re.search(r'(?im)^[-\s*]*slice-type[*]*:\s*`?(dark|adapter|cutover|bugfix|docs|chore)\b', os.environ.get('PR_BODY', ''))
+          print(valid[m.group(1).lower()] if m else '')
+          PY
+          )"
+              [[ -z "$slice_type" ]] || args+=(--pr-slice-type "$slice_type")
+            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
@@ -5285,16 +5299,65 @@ jobs:
           path: target/full-provider-transport
           if-no-files-found: error
 
+  full-regression-builtins:
+    cache-mode: none
+    permissions:
+      contents: read
+      packages: read
+    needs: select
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' &&
+      github.workflow_sha == github.sha && needs.select.outputs.source_sha == github.sha &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      options: --user 0:0 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.pack.outputs.digest }}
+      attempt: ${{ steps.pack.outputs.attempt }}
+      source: ${{ steps.pack.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and seal the canonical builtin WASM
+        id: pack
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+        run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" builtins
+      - name: Upload the canonical builtin WASM
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-regression-builtins-${{ github.run_attempt }}
+          path: target/full-builtins-transport
+          if-no-files-found: error
+
   full-regression:
     cache-mode: write
     permissions:
       contents: read
       actions: read
       packages: read
-    needs: [select, full-regression-provider]
+    needs: [select, full-regression-provider, full-regression-builtins]
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
-      needs.full-regression-provider.result == 'success' && github.workflow_sha == github.sha &&
+      needs.full-regression-provider.result == 'success' &&
+      needs.full-regression-builtins.result == 'success' && github.workflow_sha == github.sha &&
       needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
     runs-on: ubuntu-24.04
     timeout-minutes: 210
@@ -5513,6 +5576,42 @@ jobs:
           role: sentinel
           raw-path: runner-temp:cache-permission-sentinel
           key: oasis7-cache-permission-sentinel-trusted-v2
+      - name: Verify the canonical builtin selection
+        env:
+          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
+          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+        run: |
+          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          [[ "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
+          test "$NEED_SOURCE" = "$GITHUB_SHA"
+      - name: Download only the canonical builtin WASM from the successful job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+          path: target/full-builtins-transport
+      - name: Hydrate canonical builtin WASM without a daemon
+        env:
+          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
+          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+        run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          test "$(find target/full-builtins-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = builtins.tar
+          python3 scripts/ci-trusted-full-builtins.py consume --root "$PWD" \
+            --archive "$PWD/target/full-builtins-transport/builtins.tar" \
+            --target "$PWD/target/full-builtins-import" --source "$NEED_SOURCE" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
       - name: Run full test tier
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}

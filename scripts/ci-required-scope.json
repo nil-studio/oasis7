@@ -105,7 +105,7 @@
   "fleet_health_subcontracts_version": 1,
   "dark_slice_contract": {
     "version": 1,
-    "mode": "shadow",
+    "mode": "enforced",
     "max_owner_packages": 3,
     "allow_d2_public_additive": true,
     "excluded_capabilities": [
@@ -1218,6 +1218,7 @@
     "scripts/ci-portable-cache-archive.test.py": ["workflow_governance"],
     "scripts/ci-cache-sdk.test.py": ["workflow_governance"],
     "scripts/ci-trusted-full-provider.py": ["workflow_governance"],
+    "scripts/ci-trusted-full-builtins.py": ["workflow_governance"],
     "scripts/ci-trusted-full-provider.test.py": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache-roles.mjs": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache-roles.test.mjs": ["workflow_governance"],
@@ -1479,6 +1480,7 @@
   "python_control_contracts": {
     "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
+    "scripts/ci-trusted-full-builtins.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-provider.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-release-web-image.py": {"group": "workflow_governance", "tests": ["scripts/ci-release-web-image.test.py"]},
     "scripts/ci-release-web-image.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-release-web-image.test.py"]},
@@ -2769,6 +2771,7 @@
         "scripts/game-world-state-sync*",
         "scripts/state-sync-closure*",
         "scripts/s10-*",
+        "scripts/release-gate.sh",
         "scripts/release-gate-*",
         "scripts/build-game-launcher-bundle*",
         "scripts/testnet-packages-linux*",
@@ -2880,7 +2883,8 @@
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
         "scripts/testing-manual-active-contract.test.sh",
-        "scripts/readme-link-check.sh"
+        "scripts/readme-link-check.sh",
+        "scripts/prepare-playability-l4-review.sh"
       ],
       "groups": [
         "doc_checker_contracts"

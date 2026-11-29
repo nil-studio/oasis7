@@ -234,7 +234,6 @@ impl RemoteFormalEndpoint {
         // minimum is replaced by a later authenticated RPC or on drop.
         let minimum_bytes = size_of::<FormalHeadRefV1>()
             .checked_add(verified.body.head.record_id.len())
-            .and_then(|n| n.checked_add(4096))
             .ok_or_else(|| invalid("formal paid Query minimum owner layout"))?;
         work.charge(1, minimum_bytes as u64, cancelled)?;
         let minimum_fee = memory
