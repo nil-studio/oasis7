@@ -1442,7 +1442,19 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn(text, writer.split('    steps:', 1)[0])
                 self.assertIn(text, reader.split('    steps:', 1)[0])
             self.assertIn('!(', reader.split('    steps:', 1)[0])
-            self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
+            if scope.startswith('formal-') and 'RUST_FORMAL_BUILD_IMAGE:' in writer:
+                boundary = f'      - name: Identify {scope} workspace cache'
+                self.assertEqual(reader.count(boundary), 1)
+                self.assertEqual(writer.count(boundary), 1)
+                legacy = reader.split(boundary)[1]
+                image = writer.split(boundary)[1]
+                apt = re.search(r'^      - name: Install native libraries\n.*?(?=^      - |\Z)',
+                                legacy, re.M | re.S)[0]
+                self.assertEqual(legacy.replace(apt, '', 1).strip(), image.strip())
+                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
+                self.assertIn('Verify the trusted Formal image and workspace', writer)
+            else:
+                self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
             for job in (reader, writer):
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
@@ -1685,6 +1697,12 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
+                if component and 'RUST_FORMAL_BUILD_IMAGE:' in job:
+                    self.assertTrue(name.endswith('-trusted'))
+                    image = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
+                                      JOBS['formal-debug-build-trusted'])
+                    self.assertIsNotNone(image)
+                    namespace = f'ci-formal-{component[1]}-deps-image-{image[1]}'
                 self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
