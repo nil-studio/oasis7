@@ -115,10 +115,7 @@ pub(super) fn value_digest<T: Serialize>(
     let mut hash = blake3::Hasher::new();
     // Same original domain preimage, streamed without a second full Vec.
     if let Some(domain) = domain {
-        for part in [
-            &(domain.len() as u64).to_be_bytes()[..],
-            domain.as_bytes(),
-        ] {
+        for part in [&(domain.len() as u64).to_be_bytes()[..], domain.as_bytes()] {
             for chunk in part.chunks(8192) {
                 ctx.charge(1, chunk.len() as u64)?;
                 hash.update(chunk);
