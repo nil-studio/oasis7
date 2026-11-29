@@ -14,7 +14,7 @@ inputs:
     description: Original exact cache key
     required: true
   raw-path:
-    description: Original exact cache root
+    description: Exact cache root or fixed runner-temp role marker
     required: true
   lock-digest:
     description: Original pinned setup-node lock digest

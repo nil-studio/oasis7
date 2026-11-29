@@ -1801,7 +1801,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             if name == 'full-regression' and 'full-regression-provider' in JOBS:
                 step = job.split('      - name: Cache pinned Trunk release archive', 1)[1].split('      - ', 1)[0]
                 for token in ('uses: ./.github/actions/full-regression-cache', 'operation: restore', 'role: trunk',
-                              'raw-path: /home/runner/work/_temp/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz'):
+                              'raw-path: runner-temp:ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz'):
                     self.assertIn(token, step)
             else:
                 self.assertIn('uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',job)

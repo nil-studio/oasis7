@@ -15,6 +15,22 @@ function required(pattern, value, description) {
   return value;
 }
 
+const runnerTempCacheLeaves = new Map([
+  ['trunk', 'ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz'],
+  ['sentinel', 'cache-permission-sentinel'],
+]);
+
+export function decodeFullCacheActionPath(role, input) {
+  const leaf = runnerTempCacheLeaves.get(role);
+  if (leaf === undefined) return input;
+  // The Actions runner translates absolute /home/runner/work action inputs
+  // before launching Node. Keep that mapping outside the legacy cache ABI.
+  if (input !== `runner-temp:${leaf}`) {
+    throw new Error('invalid runner-temp cache input for trusted role');
+  }
+  return `${temp}/${leaf}`;
+}
+
 export function fullRegressionCacheLayout(role, metadata) {
   let rawPath, key;
   switch (role) {
