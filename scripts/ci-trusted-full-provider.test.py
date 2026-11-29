@@ -193,5 +193,69 @@ prepare_full_provider_artifact
             handoff.trusted_consumer(dispatch, old)
 
 
+    def test_builtin_transport_rejects_foreign_origin_nonapproved_bytes_and_missing_module(self):
+        builtins = import_module('ci-trusted-full-builtins')
+        metadata = self.checkout / '.tmp/runtime-sync-current.fixture'
+        metadata.mkdir(parents=True)
+        inventory = {}
+        for ident in range(37):
+            module = f'm1.fixture.{ident}'
+            body = f'fixture bytes {ident}'.encode()
+            inventory[module] = hashlib.sha256(body).hexdigest()
+            (metadata / (module + '.wasm')).write_bytes(body)
+        report = metadata.parent / 'release_gate_runtime_sync/current-source-freshness.json'
+        report.parent.mkdir()
+        report.write_text(json.dumps(dict(metadata_dir=str(metadata), module_hashes=inventory,
+                                          source=self.source, purpose='current-source-freshness',
+                                          native_candidate_checks=['m1', 'm4', 'm5'],
+                                          approved_active_hashes_match=True,
+                                          release_identity_generated=False)))
+        archive = self.directory / 'builtins.tar'
+        with mock.patch.object(builtins.baseline, 'source_contract', return_value={'approved': inventory}), \
+                mock.patch.object(builtins, 'subprocess') as command:
+            process = command.run
+            builtins.build(self.checkout, self.source, '711', '1', archive)
+            self.assertEqual(process.call_args.args[0], ['bash', 'scripts/package-runtime-sync-check.sh', self.source])
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            options = dict(root=self.checkout, archive=archive, target=self.directory / 'material',
+                           source=self.source, run='711', current_attempt='2', producer_attempt='1',
+                           artifact_id='55', sha=digest)
+            for index, invalid in enumerate(({'run': '712'}, {'producer_attempt': '3'}, {'sha': '0' * 64})):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    builtins.consume(**(options | {'target': self.directory / f'invalid-{index}'} | invalid))
+            original = self.archive
+            self.archive = archive
+            first_wasm = next(iter(inventory)) + '.wasm'
+            for index, change in enumerate((
+                    lambda rows: [(entry, b'/forged') if entry.name == first_wasm else (entry, data)
+                                  for entry, data in rows],
+                    lambda rows: [(entry, data) for entry, data in rows if entry.name != first_wasm])):
+                altered = self.rewrite(change, name=f'invalid-builtin-{index}.tar')
+                with self.assertRaises(ValueError):
+                    builtins.consume(**(options | dict(target=self.directory / f'rewrite-{index}',
+                                     archive=altered['archive'], sha=altered['expected_digest'])))
+            self.archive = original
+
+            self.assertEqual(process.call_count, 1)
+            builtins.consume(**options)
+            self.assertEqual(process.call_count, 2)
+            self.assertIn('hydrate_builtin_wasm', process.call_args.args[0])
+            self.assertTrue((self.checkout / '.distfs/builtin_wasm').is_dir())
+            material_list = (options['target'] / 'verified.sha256').read_text().splitlines()
+            self.assertEqual(dict(line.split() for line in material_list), inventory)
+
+    def test_real_active_storage_manifest_keeps_historical_identity_separate(self):
+        builtins = import_module('ci-trusted-full-builtins')
+        root = Path(__file__).resolve().parent.parent
+        source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        artifacts = root / 'crates/oasis7_runtime/src/world/artifacts'
+        active = builtins.baseline.hashes((artifacts / 'm1_storage_power_v0_2_0.sha256').read_bytes())
+        legacy = builtins.baseline.hashes((artifacts / 'm1_builtin_modules.sha256').read_bytes())
+        observed = builtins.module_paths(source)
+        self.assertEqual(len(observed), 37)
+        self.assertEqual(observed['m1.power.storage.wasm'], active['m1.power.storage'])
+        self.assertNotEqual(observed['m1.power.storage.wasm'], legacy['m1.power.storage'])
+
+
 if __name__ == '__main__':
     unittest.main()

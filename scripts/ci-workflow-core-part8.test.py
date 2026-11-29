@@ -626,13 +626,21 @@ class WorkflowCorePart8(unittest.TestCase):
                         if name == 'full-regression' and 'full-regression-provider' in JOBS:
                             for upstream in ('success', 'failure', 'cancelled', 'skipped', ''):
                                 dependencies = values | {'needs.full-regression-provider.result': upstream}
-                                self.assertEqual(effective_job_condition(condition, dependencies, ['success', upstream]),
-                                                 trusted and allowed_event and upstream == 'success')
+                                self.assertEqual(effective_job_condition(
+                                    condition, dependencies | {'needs.full-regression-builtins.result': 'success'},
+                                    ['success', upstream]), trusted and allowed_event and upstream == 'success')
+                                if 'full-regression-builtins' in JOBS:
+                                    for builtin in ('failure', 'cancelled', 'skipped', ''):
+                                        self.assertFalse(effective_job_condition(
+                                            condition, dependencies | {'needs.full-regression-builtins.result': builtin},
+                                            ['success', upstream, builtin]))
                         else:
                             self.assertEqual(effective_job_condition(condition, values, ['success']),
                                              trusted and allowed_event)
-                if 'full-regression-provider' in JOBS:
-                    producer = JOBS['full-regression-provider'].split('    if:', 1)[1].split('    runs-on:', 1)[0]
+                for name in ('full-regression-provider', 'full-regression-builtins'):
+                    if name not in JOBS:
+                        continue
+                    producer = JOBS[name].split('    if:', 1)[1].split('    runs-on:', 1)[0]
                     self.assertEqual(effective_job_condition(producer, values, ['success']),
                                      trusted and (event == 'schedule' or
                                                   (event == 'workflow_dispatch' and mode == 'full')))

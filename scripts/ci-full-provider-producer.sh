@@ -3,11 +3,13 @@
 set -euo pipefail
 
 verify_provider_job() {
+  local job=full-regression-provider
+  if [[ "${2:-provider}" == builtins ]]; then job=full-regression-builtins; fi
   [[ "${GITHUB_ACTIONS:-}" == true &&
      "${GITHUB_REPOSITORY:-}" == nil-studio/oasis7 &&
      "${GITHUB_REF:-}" == refs/heads/main &&
      "${GITHUB_WORKFLOW_REF:-}" == nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main &&
-     "${GITHUB_JOB:-}" == full-regression-provider &&
+     "${GITHUB_JOB:-}" == "$job" &&
      "${GITHUB_SHA:-}" == "${GITHUB_WORKFLOW_SHA:-}" &&
      "$1" =~ ^[0-9a-f]{40}$ && "$1" == "${GITHUB_SHA:-}" &&
      "${RUNNER_ENVIRONMENT:-}/${RUNNER_OS:-}/${RUNNER_ARCH:-}" == github-hosted/Linux/X64 ]] || return 1
@@ -28,11 +30,14 @@ PY_DISPATCH
 
 run_provider_in_image() (
   set -euo pipefail
-  local source_sha=${1:?expected trusted source}
+  local source_sha=${1:?expected trusted source} material=${2:-provider}
   local root=/home/runner/work/oasis7/oasis7 temp=/home/runner/work/_temp
   local socket=/var/run/docker.sock gid scratch entry tree_sha
   local provider_manifest_parent="$root/crates/oasis7_builtin_wasm_modules/local_test_provider"
   local provider_target="$provider_manifest_parent/target"
+  local output=target/full-provider-transport/provider.tar module manifest extra
+  local -a owned_targets=() required_targets=("$provider_target")
+  if [[ "$material" == builtins ]]; then output=target/full-builtins-transport/builtins.tar; fi
   test "$(id -u):$(id -g)" = 0:0
   test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
   test -S "$socket"
@@ -56,20 +61,34 @@ run_provider_in_image() (
 
   scratch=$(mktemp -d "$temp/provider.XXXXXX")
   trap 'rm -rf -- "$scratch"' EXIT
-  test "$(realpath -e "$provider_manifest_parent")" = "$provider_manifest_parent"
-  for entry in target .tmp "$provider_target"; do
+  if [[ "$material" == builtins ]]; then
+    required_targets=()
+    while read -r module manifest extra; do
+      [[ "$module" =~ ^m[145]\.[a-z0-9._-]+$ && -z "$extra" &&
+         "$manifest" =~ ^crates/oasis7_builtin_wasm_modules/[a-z0-9_]+/Cargo.toml$ ]] || exit 1
+      test -f "$root/$manifest" && test ! -L "$root/$manifest"
+      required_targets+=("$root/${manifest%/*}/target")
+    done < crates/oasis7_runtime/src/world/artifacts/builtin_module_manifest_map.txt
+    test "${#required_targets[@]}" = 37
+    test "$(printf '%s\n' "${required_targets[@]}" | sort -u | wc -l)" -eq 37
+  fi
+  for entry in "$root/target" "$root/.tmp" "${required_targets[@]}"; do
     test ! -e "$entry"
     test ! -L "$entry"
+    test "$(realpath -e "$(dirname "$entry")")" = "$(dirname "$entry")"
   done
-  install -d -m 0755 -o 1001 -g 1001 "$provider_target"
-  trap 'rm -rf -- "$scratch" "$provider_target"' EXIT
-  install -d -m 0755 -o 1001 -g 1001 target .tmp target/full-provider-transport
+  trap 'rm -rf -- "$scratch" "${owned_targets[@]}"' EXIT
+  for entry in "${required_targets[@]}"; do
+    install -d -m 0755 -o 1001 -g 1001 "$entry"
+    owned_targets+=("$entry")
+  done
+  install -d -m 0755 -o 1001 -g 1001 target .tmp "${output%/*}"
   chown 1001:1001 "$scratch"
   # The quoted program is evaluated only by the reduced-privilege shell.
   # shellcheck disable=SC2016
   env -i SOCKET_GID="$gid" PATH=/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_HOME=/opt/oasis7-rust/rustup \
     HOME="$scratch" TMPDIR="$scratch" CARGO_HOME="$scratch/cargo" \
-    GIT_OPTIONAL_LOCKS=0 \
+    GIT_OPTIONAL_LOCKS=0 MATERIAL_KIND="$material" MATERIAL_OUTPUT="$output" \
     SOURCE_SHA="$source_sha" ORIGIN_RUN="$GITHUB_RUN_ID" ORIGIN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
     WORKSPACE_ID="$(stat -c '%d:%i' "$root")" \
     CARGO_INCREMENTAL="$CARGO_INCREMENTAL" CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
@@ -98,6 +117,11 @@ PY_CAPS
     test -z "$(git status --porcelain)"
     python3 .github/actions/setup-linux-mold/setup.py --install-dir "$TMPDIR/mold"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TMPDIR/mold/bin/oasis7-mold-gcc"
+    if [[ "$MATERIAL_KIND" == builtins ]]; then
+      exec python3 scripts/ci-trusted-full-builtins.py build --root "$PWD" \
+        --source "$SOURCE_SHA" --run-id "$ORIGIN_RUN" --attempt "$ORIGIN_ATTEMPT" \
+        --archive "$MATERIAL_OUTPUT"
+    fi
     bundle=$(mktemp -d "$PWD/target/full-provider-build.XXXXXX")
     cleanup_bundle() { rm -rf -- "$bundle"; }
     trap cleanup_bundle EXIT
@@ -111,11 +135,12 @@ PY_CAPS
   test "$(git -c safe.directory="$root" rev-parse HEAD)" = "$source_sha"
   test "$(git -c safe.directory="$root" rev-parse 'HEAD^{tree}')" = "$tree_sha"
   test -z "$(git -c safe.directory="$root" status --porcelain)"
-  digest=$(sha256sum target/full-provider-transport/provider.tar | cut -d ' ' -f1)
+  digest=$(sha256sum "$output" | cut -d ' ' -f1)
   printf 'digest=%s\nattempt=%s\nsource=%s\n' "$digest" "$GITHUB_RUN_ATTEMPT" "$source_sha" >>"$GITHUB_OUTPUT"
 )
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  verify_provider_job "${1:?expected trusted source}"
-  run_provider_in_image "$1"
+  case "${2:-provider}" in provider|builtins) ;; *) exit 2 ;; esac
+  verify_provider_job "${1:?expected trusted source}" "${2:-provider}"
+  run_provider_in_image "$1" "${2:-provider}"
 fi

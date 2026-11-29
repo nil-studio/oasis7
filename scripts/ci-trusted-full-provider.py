@@ -138,7 +138,7 @@ def pack(root, bundle, source, run, attempt, archive):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def extract(archive, target, expected_digest):
+def extract(archive, target, expected_digest, *, max_members=MAX_MEMBERS):
     with verified_file(archive, MAX_ARCHIVE_BYTES) as file:
         if hashlib.file_digest(file, 'sha256').hexdigest() != digest(expected_digest):
             raise ValueError('Provider artifact SHA-256 mismatch')
@@ -151,7 +151,7 @@ def extract(archive, target, expected_digest):
                 if (not member.isfile() or member.sparse is not None or member.pax_headers
                         or not all(parts) or any(part in ('.', '..') for part in parts)
                         or '\\' in name or name in modes
-                        or len(modes) >= MAX_MEMBERS
+                        or len(modes) >= max_members
                         or not 0 < member.size <= MAX_ARCHIVE_BYTES
                         or not all(32 <= ord(c) < 127 for c in name)
                         or member.mode not in (0o644, 0o755)):
