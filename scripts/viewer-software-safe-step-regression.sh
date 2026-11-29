@@ -28,7 +28,7 @@ usage() {
 Usage: ./scripts/viewer-software-safe-step-regression.sh [options] [run-launcher-stack options...]
 
 Run a Web-first QA regression for the canonical Viewer realtime-only closure.
-The script forces `render_mode=viewer` and still accepts the `software_safe` compatibility alias, then verifies:
+The script requires canonical `render_mode=viewer`, then verifies:
 - page load + `__AW_TEST__` availability
 - runtime connection reaches `connected`
 - target agent selection is reflected in state + DOM
@@ -513,7 +513,7 @@ write_json_file "$initial_state" "$initial_state_json"
 write_json_file "$(browser_env)" "$browser_env_json"
 
 render_mode="$(state_render_mode "$initial_state")"
-[[ "$render_mode" == "viewer" || "$render_mode" == "software_safe" ]] || { echo "error: expected renderMode=viewer-compatible, got $render_mode" >&2; exit 1; }
+[[ "$render_mode" == "viewer" ]] || { echo "error: expected canonical renderMode=viewer, got $render_mode" >&2; exit 1; }
 
 log_note select_agent
 agent_id_json=$(python3 - "$AGENT_ID" <<'PY'

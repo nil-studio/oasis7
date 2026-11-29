@@ -14,7 +14,7 @@ Purpose:
   Run release gate closure for external publish:
   - ci full tier
   - builtin wasm sync checks (m1/m4/m5)
-  - primary-entry + software-safe web strict loop
+  - canonical Viewer primary-entry + realtime Web strict loop
   - S9/S10 longrun gate
 
 Options:
@@ -362,6 +362,7 @@ for step in "${all_steps[@]}"; do
 done
 
 set_step_note candidate_bundle "no candidate bundle provided"
+set_step_claim_boundary web_strict "canonical Viewer technical regression only; L4/L5 player evidence is Viewer-only and separately evaluated; pure API protocol regressions remain in applicable CI"
 set_step_claim_boundary candidate_bundle "no release candidate bundle validation claim"
 if [[ "$skip_ci_full" -eq 1 ]]; then
   set_step_note ci_full "explicit_skip: $skip_ci_full_reason"

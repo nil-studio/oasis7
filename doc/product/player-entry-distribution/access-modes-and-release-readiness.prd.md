@@ -25,10 +25,10 @@
 
 ## 2. 玩家访问模式
 
-- 正式 primary mode 只有 `viewer` 与 `pure_api`。前者提供唯一正式 Web/UI 玩家表面，后者提供无 UI 的正式玩家入口。
+- 技术预览期唯一正式玩家主验收面为 SolidJS Web `viewer`（L4A/L4B/L5）；`pure_api` 保留独立的无 UI 协议接入与实验性扩展身份，仅承担 L1–L3 契约与自动化回归。
 - alias、provider、execution lane、deployment、hosted session 或兼容路径不会形成第三种玩家模式，也不代表更高发布等级；其中 `software_safe` 仅是 `viewer` 的兼容 alias，不是独立玩家模式、发行等级或 claim / evidence lane。
 - 每份可玩性、parity、observer 或 blocked 结论必须绑定一个 primary mode；`viewer` 与 `pure_api` 的证据不得互相代签。
-- `pure_api` 不是协议探针或自动化执行 lane 的别名。它只有在专业域规定的正式玩法前置与独立证据成立时，才能声明为可玩。
+- `pure_api` 的协议能力、权限、原结果与恢复仍按专业域独立验证；技术预览不要求它单独取得玩家 L4/L5，也不据此声明可玩或 parity。
 
 ### 2.1 Launcher 交付表面边界
 
@@ -109,7 +109,7 @@ Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 ## 5. 统一候选门禁与公开口径
 
 - 阶段或公开 claim 的评估必须绑定同一候选版本，而不是拼接不同版本、不同模式或不同专题的局部 green。
-- 候选证据至少覆盖适用的 `viewer`、`pure_api`、权威运行与恢复、发行资产、QA 汇总及 LiveOps/公开说明同步。
+- 候选证据必须覆盖 `viewer` 的适用 L4/L5 玩家证据、权威运行与恢复、发行资产、QA 汇总及 LiveOps/公开说明同步；适用的 `pure_api` L1–L3 协议回归仍须通过，但不另设同候选玩家 L4/L5 放行条件。
 - 候选缺口按发布影响、闭环依赖和证据/owner 就绪度排序；局部或历史 green 不能据此获得更高优先级或代签整体就绪。
 - 任一硬门失败、缺证或只具备历史样本时，保持较低承诺并记录 blocker；不能用 source-tree pass、单专题 pass 或旧 go 记录代签整体验证。
 - release gate 通过只是升阶前提，不自动改变当前阶段或公开 claim。正式变更还需要产品决策、QA 结论、LiveOps 同步，并最终反映到根 `README.md`。
@@ -122,21 +122,21 @@ Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 
 Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 
-- 要求：阶段或公开 claim 的候选门禁必须把 primary mode、适用入口、权威 runtime/P2P 执行、恢复路径、长期经济审计、发行资产、QA 汇总与公开 claim 输入绑定到同一候选版本和证据窗口。任一输入缺失、来自不同候选、只具备局部/历史 green 或无法证明跨域对应关系时，产品结果只能保持 blocked、observer 或更窄的目标性结论；本要求不生成当前 release verdict。
+- 要求：阶段或公开 claim 的候选门禁必须把唯一玩家主验收面 `viewer` 的适用入口和该阶段要求的 L4/L5、适用 `pure_api` L1–L3 协议回归、权威 runtime/P2P 执行、恢复路径、长期经济审计、发行资产、QA 汇总与公开 claim 输入绑定到同一候选版本和证据窗口。任一输入缺失、来自不同候选、只具备局部/历史 green 或无法证明跨域对应关系时，产品结果只能保持 blocked、observer 或更窄的目标性结论；本要求不生成当前 release verdict。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`README.md`](../../../README.md)
 - 验收：[AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001)
 
 
 - 功能点：[REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001)；验收 [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001)。
-- 适用范围：同候选的两种 primary mode、runtime/P2P 恢复、经济、发行资产及公开口径组合门禁；沿用本条原有阶段和前置条件。
+- 适用范围：同候选 `viewer` 玩家验收与适用协议回归、runtime/P2P 恢复、经济、发行资产及公开口径组合门禁；沿用本条原有阶段和前置条件。
 - 系统设计状态：已覆盖
-- 系统设计依据：[QA 候选整包接收](../../testing/design.md#release-candidate-evidence-reception)将两 primary mode/适用入口、Runtime/P2P 执行与恢复、长期经济、实际发行资产/材料、QA 和公开说明逐项绑定原候选/窗口及环境；先核原领域判据，再核对应、缺证/冲突与 QA→产品决定→LiveOps/根 README 的交接。[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)继续拥有网站候选快照的原子更新子范围。
-- 设计验证方法：[RC01–RC10](../../../testing-manual.md#release-candidate-reception-validation)以完整同候选正例及混身份/窗口、单 mode、未知恢复、经济与材料缺证、层级替代和重试/公开交接反例核对；复用原发布模板、各领域 oracle 和 required/full 方法，不以静态样例代实际运行。
+- 系统设计依据：[QA 候选整包接收](../../testing/design.md#release-candidate-evidence-reception)将 `viewer` 主验收面及适用 L1–L3 协议回归、Runtime/P2P 执行与恢复、长期经济、实际发行资产/材料、QA 和公开说明逐项绑定原候选/窗口及环境；先核原领域判据，再核对应、缺证/冲突与 QA→产品决定→LiveOps/根 README 的交接。[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)继续拥有网站候选快照的原子更新子范围。
+- 设计验证方法：[RC01–RC10](../../../testing-manual.md#release-candidate-reception-validation)以完整同候选正例及混身份/窗口、缺 Viewer 证据、API 低层证据替代、未知恢复、经济与材料缺证、层级替代和重试/公开交接反例核对；复用原发布模板、各领域 oracle 和 required/full 方法，不以静态样例代实际运行。
 - 本次设计核对：2026-11-06；输入基线 `b09c1ae38366fafa635fcd8a3752995c713e6518` 与本次接收条款；仅补齐目标及组合方法，原 REQ/AC/Trace、实现依据和历史设计复核保留，未运行候选或发布。
 - 实现状态：部分实现
 - 实现与验证依据：候选 bundle 已固定 git commit、runtime/world/governance/evidence refs 并校验文件/目录 hash；release gate 分步骤保留 skipped/dry-run 的 claim 边界。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle.sh)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle-smoke.sh)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-gate.sh)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
-- 剩余范围：同候选逐输入接收、正常/缺证判定和公开交接已有完整目标设计及方法；实现与验证仍须将两种 primary mode、恢复、长期经济、全部适用发行资产和公开 claim 的真实输入接到同候选/同窗口，并取得各原层级结果。现有 bundle/脚本的固定局部实现不升级，真实素材/权利资料、运行和发布事实未由本次设计产生。
+- 剩余范围：同候选逐输入接收、正常/缺证判定和公开交接已有完整目标设计及方法；实现与验证仍须将 `viewer` 主验收面与适用协议回归、恢复、长期经济、全部适用发行资产和公开 claim 的真实输入接到同候选/同窗口，并取得各原层级结果。现有 bundle/脚本的固定局部实现不升级，真实素材/权利资料、运行和发布事实未由本次设计产生。
 
 - 设计复核日期与基线：2026-10-15；`dffd797f` 文档候选；设计剩余：两 primary mode、跨域 QA/经济/恢复及完整 release gate 不由网站下载片段覆盖。不改变本卡固定源码与已取得实现范围。
 
@@ -146,7 +146,7 @@ Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 - 覆盖要求：REQ-ENTRY-CANDIDATE-001
 - 给定：一个候选版本及其入口、runtime/P2P、恢复、经济审计、发行资产、QA 和公开 claim 证据，另有局部 green、历史证据或跨候选混合的对照样例。
 - 当：产品评估阶段/公开 claim 是否满足候选门禁。
-- 则：只有同一候选且证据窗口、primary mode、适用入口和跨域对应关系完整的样例，才可形成候选门禁输入；任何缺证、候选漂移、局部/历史 green 或对应关系不明的样例保持 blocked、observer 或较窄的目标性结论，不能代签当前 release readiness、公开可用性或阶段自动升级。专业 runtime/P2P/恢复、经济、QA、LiveOps 与根 README 仍各自拥有实现、证据和公开状态 authority。
+- 则：只有同一候选且证据窗口、`viewer` 玩家主验收、适用协议回归及跨域对应关系完整的样例，才可形成候选门禁输入；任何缺证、候选漂移、局部/历史 green 或对应关系不明的样例保持 blocked、observer 或较窄的目标性结论，不能代签当前 release readiness、公开可用性或阶段自动升级。缺少 `pure_api` L4/L5 本身不构成 blocker；缺少适用的协议回归或 `viewer` 必需玩家证据仍阻断。专业 runtime/P2P/恢复、经济、QA、LiveOps 与根 README 仍各自拥有实现、证据和公开状态 authority。
 
 <a id="req-entry-mode-001"></a>
 ### REQ-ENTRY-MODE-001：每个入口必须绑定唯一 primary mode
@@ -224,7 +224,7 @@ Trace ID: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270
 - 最小反馈信息与公开资料保护沿 [REQ-ENTRY-PREVIEW-FEEDBACK-003](#req-entry-preview-feedback-003)。
 
 - AR-1：所有入口和证据都能归一到 `viewer` 或 `pure_api`，不存在由 alias、provider、deployment 或 session context 派生的第三种模式。
-- AR-2：同一候选版本分别证明 `viewer` 与 `pure_api` 的阶段、目标、阻塞、下一步、核心动作、主要因果与重连恢复；两种模式证据不互相代签。
+- AR-2：同一候选以 `viewer` 证明阶段、目标、阻塞、下一步、核心动作、主要因果与重连恢复；`pure_api` 保留适用的 L1–L3 协议和结构化结果回归，不独立要求 L4/L5，不代签 Viewer 体验。
 - AR-3：blocked/observer 样例能说明真实原因和恢复路径，且不会继续保留错误的 playable/parity 结论。
 - AR-4：统一候选门禁把入口、权威运行与恢复、发行资产、QA 和公开 claim 绑定到同一版本；局部或历史 green 无法代签。叶级边界由 [REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001) / [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001) 冻结。
 - AR-5：公开口径变更可追踪到产品决策、专业验证、QA 结论、LiveOps 同步和根 README；gate pass 不自动等于阶段升级。
@@ -404,7 +404,7 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 | 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
 | AR-1 | producer_system_designer / viewer_engineer / qa_engineer | PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/testing/prd.md` | primary mode taxonomy 与 claim/evidence 归一化审计 | test_tier_required |
-| AR-2 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-008 / PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | Viewer S6 与 pure API 独立长玩/parity 对账，覆盖阶段承接与重连恢复 | test_tier_full |
+| AR-2 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-008 / PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | Viewer S6 与适用 pure API 协议/结果回归对账，覆盖阶段承接与重连恢复 | test_tier_full |
 | AR-3 | viewer_engineer / agent_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 前置失败、blocked/observer 分类及可执行恢复路径证据 | test_tier_required |
 | AR-4 | runtime_engineer / viewer_engineer / qa_engineer / liveops_community | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-042 / PRD-WORLD_SIMULATOR-045 / PRD-TESTING-003 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 同候选版本完整 release gate；适用时包含 S6、S9/S10 与真实发行资产 | test_tier_full |
 | AR-5 | producer_system_designer / qa_engineer / liveops_community | PRD-WORLD_SIMULATOR-042 / PRD-WORLD_SIMULATOR-043 / PRD-TESTING-003 | `README.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 产品决策、QA 结论、LiveOps 同步与根 README claim 变更追踪 | test_tier_required |
@@ -430,7 +430,7 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001) / [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`README.md`](../../../README.md) | 同候选 primary mode/入口、runtime/P2P、恢复、长期经济审计、发行资产、QA 与公开 claim 的完整证据窗口；缺证、候选漂移或局部/历史 green 只能保持 blocked/observer/较窄目标性结论，不生成当前 release verdict | `test_tier_full` |
+| [REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001) / [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`README.md`](../../../README.md) | 同候选 Viewer 主验收、适用协议回归、runtime/P2P、恢复、长期经济审计、发行资产、QA 与公开 claim 的完整证据窗口；缺证、候选漂移或局部/历史 green 只能保持 blocked/observer/较窄目标性结论，不生成当前 release verdict | `test_tier_full` |
 | [REQ-ENTRY-MODE-001](#req-entry-mode-001) / [AC-ENTRY-MODE-001](#ac-entry-mode-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按 AC 分别核对 viewer/pure_api 当前入口及证据，加入 alias/另一模式代签负例；待取得逐入口记录；导航关系不等于通过证据 | `test_tier_required` |
 | [REQ-ENTRY-MODE-002](#req-entry-mode-002) / [AC-ENTRY-MODE-002](#ac-entry-mode-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按 AC 注入前置缺失、会话失效及后端不可用，核对 blocked/observer 和恢复下一步；待取得运行/表面记录；导航关系不等于通过证据 | `test_tier_required` |
 | [REQ-ENTRY-PERFORMANCE-001](#req-entry-performance-001) / [AC-ENTRY-PERFORMANCE-001](#ac-entry-performance-001) | `viewer_engineer` / `qa_engineer` | [显示投影与调度](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-render-projection) | 同候选多负载/多屏交互、数据新鲜度和转换次数；目标设计，运行验收待实施 | `test_tier_required`；真实浏览器 S6 |

@@ -65,7 +65,7 @@ oasis7 是一款正在开发的开源 **AI Agent 文明模拟游戏**。你设�
 
 希望让自己的 Agent 尝试游戏任务？从[正式游戏 Skill](./skills/oasis7-play/SKILL.md)与[游戏客户端及 API](./crates/oasis7_game_client/README.md)开始：先核对运行环境、合法身份和任务授权，再使用客户端读取世界、提交受授权的动作、查询结果。
 
-`viewer` 与 `pure_api` 是两种访问模式，能力与可玩性按各自证据判断。接入 API、观察世界与完成完整玩法分别验证。
+技术预览期以 SolidJS Web `viewer` 为唯一玩家主验收面（L4/L5）。`pure_api` 保留为底层协议接入、L1–L3 自动化回归及实验性扩展，不独立阻断 Viewer 玩家验收，也不代签可玩性。接入 API、观察世界与完成完整玩法分别验证；此口径不改变当前公开就绪状态。
 
 ## 项目状态
 
