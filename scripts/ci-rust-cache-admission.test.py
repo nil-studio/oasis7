@@ -42,7 +42,7 @@ class AdmissionTests(unittest.TestCase):
             GITHUB_JOB='shared-native-cache', GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/rust-cache.yml@refs/heads/main',
             GITHUB_WORKSPACE=str(self.workspace), RUNNER_TEMP=str(self.root), GH_TOKEN='fixture-secret',
             OASIS7_DEPENDENCY_CACHE_FAMILY='shared-native', OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES='1000')
-        self.environment['INPUT_SHARED-KEY'] = 'ci-shared-native-trusted-v4'
+        self.environment['INPUT_SHARED-KEY'] = admission.FAMILIES['shared-native'][0]
         self.api = Mock()
         self.api.repository = 'nil-studio/oasis7'
         self.run = dict(id=42, head_sha=self.source_sha, head_branch='main', event='schedule',

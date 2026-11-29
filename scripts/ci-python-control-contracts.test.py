@@ -46,8 +46,10 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "OrdinaryUploadBudgetTests.test_existing_key_remains_immutable"
   ],
   "scripts/ci-contract-jobs.test.py": [
-    "TestContractJobs.test_check_mode_detects_drift_without_modifying_file",
     "TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block",
+    "TestContractJobs.test_rejects_markers_outside_jobs",
+    "TestContractJobs.test_rejects_missing_begin_marker",
+    "TestContractJobs.test_rejects_missing_end_marker",
     "TestContractJobs.test_rejects_symlink_parent_directory",
     "TestContractJobs.test_rejects_symlink_workflow",
     "TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config"
@@ -879,6 +881,28 @@ class SelectionAndMigration(unittest.TestCase):
                 with patch.dict(controls.os.environ, SOURCE_SHA=sibling_changed), \
                      self.assertRaisesRegex(ValueError, 'trusted-baseline Python contract did not completely execute'):
                     controls.run_contracts(root, policy, sibling_plan, governance=True)
+
+                # Candidate deleting an un-scoped sibling .py that existed at policy_sha,
+                # replacing it with a dangling symlink, or pairing a kebab-case .test.py
+                # with a snake_case .py module must all reject pure-shard classification.
+                unscoped_impl = 'scripts/ci-workflow-unscoped.py'
+                unscoped_test = 'scripts/ci-workflow-unscoped.test.py'
+                snake_impl = 'scripts/ci_workflow_snake.py'
+                snake_test = 'scripts/ci-workflow-snake.test.py'
+                TrustedContracts.write(root, unscoped_impl, 'V = 1\n')
+                TrustedContracts.write(root, snake_impl, 'S = 1\n')
+                base_with_unscoped = commit()
+                (root / unscoped_impl).unlink()
+                dangling_impl = root / 'scripts/ci-workflow-dangling.py'
+                dangling_impl.symlink_to('nonexistent-target.py')
+                dangling_test = 'scripts/ci-workflow-dangling.test.py'
+                for probe in (unscoped_test, dangling_test, snake_test):
+                    with self.subTest(probe=probe):
+                        self.assertIsNone(
+                            controls.evolving_policy_owner(
+                                probe, {}, root=root, policy_sha=base_with_unscoped
+                            )
+                        )
 
     def test_targeted_and_ordinary_full_use_actual_paths_explicit_full_uses_all(self):
         for scope in ('targeted', 'full'):

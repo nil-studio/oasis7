@@ -99,8 +99,10 @@ FIXED_TESTS = {
         'OrdinaryUploadBudgetTests.test_existing_key_remains_immutable',
     ],
     'scripts/ci-contract-jobs.test.py': [
-        'TestContractJobs.test_check_mode_detects_drift_without_modifying_file',
         'TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block',
+        'TestContractJobs.test_rejects_markers_outside_jobs',
+        'TestContractJobs.test_rejects_missing_begin_marker',
+        'TestContractJobs.test_rejects_missing_end_marker',
         'TestContractJobs.test_rejects_symlink_parent_directory',
         'TestContractJobs.test_rejects_symlink_workflow',
         'TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config',
@@ -244,7 +246,14 @@ FIXED_TESTS = {
 }
 
 
-def evolving_policy_owner(path, contracts=None, *, root=None):
+def _sibling_python_impl_candidates(path):
+    stem = path.removesuffix('.test.py')
+    parent_dir, _, name = stem.rpartition('/')
+    prefix = (parent_dir + '/') if parent_dir else ''
+    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+
+
+def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, scoped_control_paths=None):
     """Resolve an evolving suite or its pure `<stem>-*.test.py` shard to its fixed-redline parent."""
     if not isinstance(path, str) or not path.endswith('.test.py'):
         return None
@@ -252,11 +261,19 @@ def evolving_policy_owner(path, contracts=None, *, root=None):
         return path
     if path in FIXED_TESTS:
         return None
-    own_impl = path.removesuffix('.test.py') + '.py'
-    if (isinstance(contracts, dict) and own_impl in contracts) or (
-        root is not None and (Path(root) / own_impl).exists()
-    ):
-        return None
+    for own_impl in _sibling_python_impl_candidates(path):
+        if isinstance(contracts, dict) and own_impl in contracts:
+            return None
+        if isinstance(scoped_control_paths, dict) and own_impl in scoped_control_paths:
+            return None
+        if root is not None:
+            candidate_impl = Path(root) / own_impl
+            if candidate_impl.exists() or candidate_impl.is_symlink():
+                return None
+            if policy_sha is not None and checked(
+                ['git', '--literal-pathspecs', 'ls-tree', policy_sha, '--', own_impl], root=root
+            ).strip():
+                return None
     for parent in sorted(EVOLVING_POLICY_TESTS, key=len, reverse=True):
         if FIXED_TESTS.get(parent) and path.startswith(parent.removesuffix('.test.py') + '-'):
             return parent
@@ -884,7 +901,13 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             # shards are guarded by their immutable baseline safety subset in
             # FIXED_TESTS while the complete updated candidate suite runs
             # against the candidate checkout.
-            if evolving_policy_owner(path, config['python_control_contracts'], root=root):
+            if evolving_policy_owner(
+                path,
+                config['python_control_contracts'],
+                root=root,
+                policy_sha=policy_sha,
+                scoped_control_paths=config.get('scoped_control_paths'),
+            ):
                 if not migration and not (root / path).is_file():
                     raise ValueError('candidate removed registered Python tests: ' + path)
                 candidate_tasks[path] = None

@@ -551,16 +551,28 @@ EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
 ))
 
 
-def _is_evolving_governance_split_source(path, old_pcc, new_pcc, before, after, *, repo=None):
+def _sibling_python_impl_candidates(path):
+    stem = path.removesuffix('.test.py')
+    parent_dir, _, name = stem.rpartition('/')
+    prefix = (parent_dir + '/') if parent_dir else ''
+    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+
+
+def _is_evolving_governance_split_source(path, old_cfg, new_cfg, before, after, *, repo=None):
     if path in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
         return True
     if not path.endswith('.test.py'):
         return False
-    own_impl = path.removesuffix('.test.py') + '.py'
-    if (own_impl in old_pcc or own_impl in new_pcc
-            or _git_regular_blob_bytes(before, own_impl, repo=repo) is not None
-            or _git_regular_blob_bytes(after, own_impl, repo=repo) is not None):
-        return False
+    old_pcc = old_cfg.get('python_control_contracts', {})
+    new_pcc = new_cfg.get('python_control_contracts', {})
+    old_scp = old_cfg.get('scoped_control_paths', {})
+    new_scp = new_cfg.get('scoped_control_paths', {})
+    for own_impl in _sibling_python_impl_candidates(path):
+        if (own_impl in old_pcc or own_impl in new_pcc
+                or own_impl in old_scp or own_impl in new_scp
+                or bool(git('ls-tree', '-z', before, '--', own_impl, repo=repo))
+                or bool(git('ls-tree', '-z', after, '--', own_impl, repo=repo))):
+            return False
     return any(
         path.startswith(parent.removesuffix('.test.py') + '-')
         for parent in EVOLVING_GOVERNANCE_SPLIT_PARENTS
@@ -601,7 +613,7 @@ def _controlled_governance_test_split_diff(old_cfg, new_cfg, before, after, path
     added_set = set(added_tests)
     for other_path in set(paths) - {'scripts/ci-required-scope.json'} - added_set:
         if other_path.endswith('.test.py') and not _is_evolving_governance_split_source(
-            other_path, old_pcc, new_pcc, before, after, repo=repo
+            other_path, old_cfg, new_cfg, before, after, repo=repo
         ):
             return None
     for test_path in added_tests:
