@@ -265,7 +265,6 @@ impl BftCurrentRetentionV1 {
     }
 }
 
-
 /// Inputs independently authenticated by the future service. Local identity
 /// verification and authentication of both wire requests remain its duties.
 pub struct BftFirstReadyPreparationInputV1<'a> {
@@ -317,7 +316,9 @@ impl<'a> BftFirstReadyPreparationV1<'a> {
             || signer.lease_token_digest != input.lease_token_digest
             || !(1..=2048).contains(&input.original_request_bytes.len())
         {
-            return Err(invalid("first Ready current lease or original request differs"));
+            return Err(invalid(
+                "first Ready current lease or original request differs",
+            ));
         }
         state::validate_digest(input.lease_token_digest)?;
         let activation = fresh
@@ -346,7 +347,9 @@ impl<'a> BftFirstReadyPreparationV1<'a> {
             (&signer.state, signer.lease_generation),
             attestor,
         )?;
-        signer.state.validate(binding, &attestor.provider_public_key)?;
+        signer
+            .state
+            .validate(binding, &attestor.provider_public_key)?;
 
         // Use a legal widest-size candidate to establish the exact map/index
         // shape. u64::MAX is used ONLY in separate encoded sizing copies,
@@ -360,7 +363,9 @@ impl<'a> BftFirstReadyPreparationV1<'a> {
             signer.lease_generation,
         )?;
         if &sizing.selection_index.selections[0].operation != input.operation {
-            return Err(invalid("first Ready expected operation or original key differs"));
+            return Err(invalid(
+                "first Ready expected operation or original key differs",
+            ));
         }
         let widest_head = &mut sizing.ledger.receipt.body.head;
         widest_head.retained_material_bytes = Some(u64::MAX);
@@ -428,7 +433,10 @@ impl<'a> BftFirstReadyPreparationV1<'a> {
             .reserved_response_bytes
             .checked_add(amount)
             .ok_or_else(|| invalid("first Ready response spend overflow"))?;
-        check_namespace_budget(&retention.ledger.receipt.body, next.current.reserved_response_bytes)?;
+        check_namespace_budget(
+            &retention.ledger.receipt.body,
+            next.current.reserved_response_bytes,
+        )?;
         Ok(Self {
             expected,
             binding,

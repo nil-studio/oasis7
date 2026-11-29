@@ -92,9 +92,9 @@ pub use private_retention_operation::{
 };
 pub use private_retention_ready::{
     BftCurrentRetentionV1, BftFirstReadyPreparationInputV1, BftFirstReadyPreparationV1,
-    BftPrivateRetentionSelectionCommitmentV1,
-    BftPrivateRetentionSelectionIndexV1, BftPrivateRetentionSelectionKindV1,
-    BftPrivateRetentionSelectionOperationV1, BftPrivateRetentionSelectionV1,
+    BftPrivateRetentionSelectionCommitmentV1, BftPrivateRetentionSelectionIndexV1,
+    BftPrivateRetentionSelectionKindV1, BftPrivateRetentionSelectionOperationV1,
+    BftPrivateRetentionSelectionV1,
 };
 
 pub use admission_input_stream::BftAdmissionInputV2StreamStage;

@@ -365,7 +365,9 @@ impl BftOriginalRetentionTxnSnapshotV1 {
             || request_bytes > MAX_ORIGINAL_BYTES
             || receipt_bytes > MAX_ORIGINAL_BYTES
         {
-            return Err(invalid("new original operation identity or capacity invalid"));
+            return Err(invalid(
+                "new original operation identity or capacity invalid",
+            ));
         }
         let remaining = MAX_ORIGINAL_RETAINED_BYTES
             .checked_sub(request_bytes)
