@@ -21,7 +21,7 @@ class StartupTests(unittest.TestCase):
             end = source.index("}", start) + 1
             # The diagnostics contain no shell parameter expansion with braces.
             guard = source[start:end]
-            for mode, expected in (("viewer", 0), ("legacy", 1), ("observer", 1), ("", 1)):
+            for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1), ("", 1)):
                 with self.subTest(script=name, mode=mode):
                     result = subprocess.run(
                         ["bash", "-c", 'render_mode="$1"; ' + guard, "bash", mode],
@@ -46,7 +46,7 @@ BROWSER_ENV_JSON=/dev/null
 HEADED=0
 MODE="$1"
 """
-        for mode, expected in (("viewer", 0), ("legacy", 1), ("observer", 1)):
+        for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1)):
             with self.subTest(mode=mode):
                 result = subprocess.run(
                     ["bash", "-c", stubs + function + "\nfail_if_software_renderer", "bash", mode],
