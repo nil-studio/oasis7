@@ -195,7 +195,7 @@ class SchemaTests(unittest.TestCase):
         settings = policy.FAMILIES['ordinary']
         upload = settings['max_upload_bytes']
         self.assertIn(upload, (768 * 1024 ** 2, 5 * 1024 ** 3 // 4))
-        self.assertEqual(settings['staging_bytes'], 6 * 1024 ** 3)
+        self.assertIn(settings['staging_bytes'], (6 * 1024 ** 3, 8 * 1024 ** 3))
         self.assertEqual(settings['keep_generations'], 2)
         self.assertEqual(settings['max_bytes'], 2 * upload)
         self.assertEqual(settings['rotation_bytes'], 3 * upload)
@@ -691,7 +691,8 @@ class OrdinaryUploadBudgetTests(unittest.TestCase):
         self.assertEqual(settings['max_upload_bytes'], self.UPLOAD)
         self.assertEqual(settings['max_bytes'], 2_684_354_560)
         self.assertEqual(settings['rotation_bytes'], 4_026_531_840)
-        self.assertEqual(settings['staging_bytes'], 6 * 1024 ** 3)
+        self.assertEqual(settings['staging_bytes'], 8 * 1024 ** 3)
+        self.assertLess(6_499_968_401, settings['staging_bytes'])
         self.assertEqual(settings['keep_generations'], 2)
         self.assertEqual(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES, self.RESERVE)
         self.assertNotIn('migration_bytes', settings)

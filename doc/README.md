@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | 想先知道项目当前公开状态与技术预览边界 | `README.md` | `site/index.html` | 先确认“现在能看什么”，再决定是否深入仓库文档 |
 | 想持续掌握目标、进度、近期变化和关键部署/架构决定 | [项目状态](engineering/command-center/README.md) | [架构索引](engineering/command-center/architecture/README.md)与[持续更新流程](engineering/command-center/command-center.manual.md) | 带来源时间的派生阅读入口，目标/规范与交付事实仍回原主责 |
-| 想确认本地 / test / 正式三套环境边界 | `doc/engineering/governance/environment-lanes-and-inventory-2026-05-29.md` | `testing-manual.md` + `doc/p2p/prd.md` | 先看项目三环境总览，再按 hosted-login / network tier / launcher lane 下钻 |
+| 想确认本地 / test / 正式三套环境边界 | [运行治理与环境入口](engineering/governance/README.md) | `testing-manual.md` + `doc/p2p/prd.md` | 先看项目三环境总览，再按 hosted-login / network tier / launcher lane 下钻 |
 | 想参与功能开发或治理任务 | `doc/core/prd.md` | `doc/<module>/prd.md` + PR、实际 CI 与评审记录（Issue 按需） | 先看全局目标，再进入目标模块 |
 | 想编写内容/表现设计或交付素材、配置与制作资料 | [产品领域导航](product/README.md#game-design-coverage-map) | [非代码组织规则](engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)与[模板](engineering/doc-governance/product-documentation-standard.templates.md#content-presentation-design-template) | 先确定原主责，再复用专业设计、制作和实际交付物入口 |
 | 想明确 OpenClaw、Codex 等外部 Runtime 如何持续玩游戏 | [智能体产品目标](product/agents-world-simulation/prd.md#external-runtime-play) | [外部 Runtime 产品分册](product/agents-world-simulation/external-agent-runtime-play.prd.md) + [LLM/provider 专业合同](world-simulator/llm/README.md) | 先读目标、首期流程与验收，再看协议、适配和实际能力证据 |
@@ -47,7 +47,7 @@
 
 ## 工程模块入口矩阵
 
-以下是专业、治理与证据目录的人工导航；职责和维护角色用于找到实际处理出口，不另建机器登记表。
+以下是核心工程域及尚待迁入 testing 的可玩性专业入口的人工导航；职责和维护角色用于找到实际处理出口，不另建机器登记表。
 
 | 目录入口 | PRD 主文档 | 设计主文档 | 维护角色 | 职责 |
 | --- | --- | --- | --- | --- |
@@ -57,12 +57,17 @@
 | [headless-runtime](headless-runtime/README.md) | [prd.md](headless-runtime/prd.md) | [design.md](headless-runtime/design.md) | `runtime_engineer` | 无界面运行链路与生产稳定性 |
 | [p2p](p2p/README.md) | [prd.md](p2p/prd.md) | [design.md](p2p/design.md) | `blockchain_ops_engineer` | 网络、共识、分布式存储 |
 | [playability_test_result](playability_test_result/README.md) | [prd.md](playability_test_result/prd.md) | [design.md](playability_test_result/design.md) | `qa_engineer` | 可玩性结果卡与收口证据 |
-| [readme](readme/README.md) | [prd.md](readme/prd.md) | [design.md](readme/design.md) | `liveops_community` | 对外口径、材料与渠道运行文档 |
-| [scripts](scripts/README.md) | [prd.md](scripts/prd.md) | [design.md](scripts/design.md) | `repository_health_engineer` | 自动化脚本能力与维护规范 |
-| [site](site/README.md) | [prd.md](site/prd.md) | [design.md](site/design.md) | `liveops_community` | 站点体验、内容发布、SEO |
 | [testing](testing/README.md) | [prd.md](testing/prd.md) | [design.md](testing/design.md) | `qa_engineer` | 分层测试体系与发布门禁 |
 | [world-runtime](world-runtime/README.md) | [prd.md](world-runtime/prd.md) | [design.md](world-runtime/design.md) | `runtime_engineer` | 运行时内核、WASM、治理与审计 |
 | [world-simulator](world-simulator/README.md) | [prd.md](world-simulator/prd.md) | [design.md](world-simulator/design.md) | `runtime_engineer` | 世界模拟、Viewer、LLM 与场景系统 |
+
+## 轻量辅助入口
+
+以下目录不属于核心工程域四入口矩阵；保留真实 README 导航及有实际用途的文档，不强制补齐 PRD、Design 或索引。
+
+- [readme](readme/README.md)：对外口径、材料和渠道运行文档。
+- [scripts](scripts/README.md)：自动化脚本能力和维护说明。
+- [site](site/README.md)：站点内容、发布与 SEO。
 
 ## 目录结构说明
 - `doc/<module>/prd.md`：模块设计主文档（唯一 PRD 入口）。
@@ -72,15 +77,13 @@
 - `doc/<module>/**/*.md`：专题设计、实现方案、复盘与历史说明。
 - `doc/<module>/README.md`：模块目录索引（按主题子目录导航）。
 - PR、实际 CI 与评审记录（Issue 按需）：维护执行过程与验证事实。旧 `task_uid` 仅按历史记录追溯，不依赖退役 `.pm` 映射作为当前入口。
-- `doc/devlog/README.md`：历史归档摘要入口；原始 `doc/devlog/2026-*.md` daily 文件已删除，日级细节从 Git history、相关模块 PR、实际 CI 与评审记录（Issue 按需）追溯，不再作为运行态真值。
 - `doc/**/archive/` 不作为默认文档结构；历史专题仅在模块目录内保留并在索引中标注。少量 manifest-backed evidence asset archive（例如退役视觉证据图片）只作追溯证据，不作为当前 release / viewer / gameplay 首读入口。
 
 ## 顶层目录分类与例外
 
 一级目录直接从实际 `doc/` 目录和本页 Markdown 导航读取，每个目录的真实 `README.md` 是入口。职责、维护角色和例外理由保留在这些现有说明中，不再维护独立 registry 或完整路径 allowlist；文件增删不需要同步第二份路径清单。`product` 承载既有四个逻辑产品模块，物理目录数量不决定产品模块数量。
 
-- 历史摘要例外：[devlog 历史入口](devlog/README.md)，由 `repository_health_engineer` 维护旧引用与历史定向，不作为运行态任务或证据真值。
-- 短周期视觉评审例外：[UI 评审样本池](ui_review_result/README.md)，由 `viewer_engineer` 维护，只在需要可评分样本的轮次使用；长期结论回写专业模块或 Git、PR 与实际 CI 记录。
+- 短周期视觉评审由 [testing 专业入口](testing/README.md#visual-review-evidence) 承接，不再保留独立一级空样本池。
 - 新增、删除或重分类一级目录时，维护该目录 README 的职责/例外说明及本页的准确链接；门禁核对真实入口和导航，例外是否仍有必要由相应维护角色按其原说明复核。
 
 ## 共享规则

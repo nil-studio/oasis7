@@ -16,7 +16,8 @@ Usage: ./scripts/doc-governance-check.sh [--full-corpus]
 
 Checks:
   1. Actual top-level documentation directories have a README and an exact
-     Markdown navigation link from doc/README.md; no duplicate registry.
+     Markdown navigation link from doc/README.md; no duplicate registry or
+     mandatory PRD/Design/index files for auxiliary directories.
   2. Selected documentation and reverse references resolve existing paths.
   3. Product identities, declared requirement/design/validation relations and
      positive completion claims retain their integrity checks.

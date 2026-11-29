@@ -178,7 +178,7 @@
 ## 当前结论
 - 云上双节点部署已经落地，旧机器遗留 launcher 已停用，新版 runtime 已由 systemd 托管。
 - 正式 validator set 仍以云上两节点为准，本机只作为观察者附着。
-- 本轮三节点记录已经冻结到本文档与 `doc/devlog/README.md`。
+- 本轮三节点记录已经冻结到本文档与 `doc/engineering/evidence/retired-devlog-summary.md`。
 
 ## 风险与后续
 1. 本机只确认到私网地址 `192.168.124.8`，公网可达性未验证，因此暂不提升为正式 validator。

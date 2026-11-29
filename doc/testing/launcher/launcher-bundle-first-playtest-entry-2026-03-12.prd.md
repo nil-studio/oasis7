@@ -67,7 +67,7 @@
   - `scripts/run-launcher-stack.sh` 增加 bundle 入口并保留源码 fallback。
   - `scripts/run-producer-playtest.sh` 提供制作人一键入口。
   - `scripts/run-game-test-ab.sh`、`testing-manual.md`、启动器人工测试清单同步 bundle-first 试玩入口口径。
-  - `doc/testing/prd.index.md`、`doc/testing/README.md`、`doc/devlog/README.md` 与 PR 与实际验证记录 回写追溯。
+  - `doc/testing/prd.index.md`、`doc/testing/README.md`、`doc/engineering/evidence/retired-devlog-summary.md` 与 PR 与实际验证记录 回写追溯。
 - Out of Scope:
   - 不移除 `run-launcher-stack.sh` 源码模式。
   - 不改造 `oasis7_game_launcher` / `oasis7_web_launcher` 参数协议。

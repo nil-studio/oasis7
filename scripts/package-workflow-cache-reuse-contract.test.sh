@@ -1061,6 +1061,32 @@ if helper_path.exists():
                             {'GITHUB_EVENT_NAME': 'pull_request'}, {'GITHUB_WORKFLOW_SHA': '0' * 40},
                             {'GITHUB_REF': 'refs/heads/test'}, {'RUNNER_ARCH': 'ARM64'}):
                 assert not helper.selected(good, env | changes)
+            # A protected manual workflow may select a different qualified tag.
+            # Its bytes are not authority to run Cargo metadata as outer root.
+            (checkout / 'workflow-revision').write_text('trusted current workflow')
+            workflow_sha = commit()
+            subprocess.run(['git', 'checkout', '-q', good], check=True)
+            assert helper.git('rev-parse', 'HEAD').decode().strip() == good
+            assert helper.compatible(good) and helper.compatible(workflow_sha)
+            for workflow in ('release', 'mainnet'):
+                manual = env | {'GITHUB_SHA': workflow_sha, 'GITHUB_WORKFLOW_SHA': workflow_sha,
+                                'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/.github/workflows/{workflow}-packages.yml@refs/heads/main'}
+                assert helper.selected(workflow_sha, manual)
+                assert not helper.selected(good, manual), 'historical source must not gain trusted-root image authority'
+                with patch.dict(os.environ, manual | {'GITHUB_JOB': 'release_gate_runtime_sync'}, clear=True), \
+                        patch.object(helper, 'environment_preflight') as component:
+                    try:
+                        helper.preflight(good)
+                    except ValueError:
+                        pass
+                    else:
+                        raise AssertionError('historical source entered the root component')
+                    component.assert_not_called()
+                assert not helper.selected(workflow_sha, manual | {'GITHUB_EVENT_NAME': 'pull_request'})
+            tag = env | {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/tags/v1.2.3',
+                         'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/release-packages.yml@refs/tags/v1.2.3'}
+            assert helper.selected(good, tag)
+            assert not helper.selected(workflow_sha, tag)
             (checkout / 'rust-toolchain.toml').write_text((root / 'rust-toolchain.toml').read_text().replace('1.96.0', '1.97.0'))
             future = commit()
             assert helper.compiler_channel(future) == '1.97.0' and not helper.compatible(future)

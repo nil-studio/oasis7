@@ -48,7 +48,7 @@
 ## 覆盖规则（ROUND-005 统一）
 - 纳入规则：纳入 `doc/world-simulator/**` 下所有 `*.prd.md` 与同名 `*.design.md`。
 - 活跃补充：`*.manual.md` 与仍被当前模块 PRD 直接引用的 supporting spec，可在“活跃补充文档”区定向列出，但不并入下方 PRD/design 长表。
-- 排除规则：不纳入 `doc/devlog/**` 与非 PRD 配对文档（如临时草稿/日志快照）。
+- 排除规则：不纳入 非 PRD 配对文档（如临时草稿/日志快照）。
 - 按需进入：复签结论、状态收口、evidence、report、template 等审计留痕保留可检索性；除非它们重新成为当前 operator 或 owner 的直接入口，否则不进入默认首屏。
 - 历史入口：根目录旧规格与本地任务跳转文件已删除；当前入口见上方模块文档与 Git、PR 与实际 CI 记录，旧版本仅从 Git history 追溯。
 - 当前入口：本目录 `prd.md` 是 world-simulator 技术规格主入口；GitHub task issue / Project 是执行状态主入口。
