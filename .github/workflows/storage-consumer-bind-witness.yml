@@ -1,0 +1,94 @@
+name: Storage consumer runner bind witness
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-storage-consumer-bind-witness-base]
+    paths: [.github/workflows/storage-consumer-bind-witness.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+jobs:
+  runner-bind:
+    if: >-
+      github.repository == 'nil-studio/oasis7' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == true &&
+      github.head_ref == 'codex/engineering-storage-consumer-bind-witness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-build@sha256:027eb11ad5c315b7ba3aaf834d3ceff5bd84cf6d4d7dfb196bbe4989fc9aa57c
+      options: --user 1001:1001 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      STORAGE_ARTIFACT_CHECKOUT: /__w/oasis7/oasis7
+      SOURCE_SHA: 0da9eaa8aa4bbd55393b244d7a3be63714c8af4f
+      ACTUAL_BASE: ${{ github.event.pull_request.base.sha }}
+      CONTROLLER: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify and use the frozen consumer source
+        run: |
+          set -euo pipefail
+          test "$ACTUAL_BASE" = "$SOURCE_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CONTROLLER $SOURCE_SHA"
+          test "$(git diff --name-only "$SOURCE_SHA" "$CONTROLLER")" = .github/workflows/storage-consumer-bind-witness.yml
+          git checkout --detach "$SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(pwd -P)" = "$STORAGE_ARTIFACT_CHECKOUT"
+      - name: Exercise the actual consumer kernel and tool prerequisites
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import ctypes, json, os, stat, subprocess, sys, textwrap
+          from pathlib import Path
+          work = Path.cwd()
+          script = (work / '.github/workflows/storage-acceptance.yml').read_text()
+          step = script.split('      - name: Verify container checkout and tool identity\n', 1)[1]
+          body = step.split('        run: |\n', 1)[1].split('      - uses:', 1)[0]
+          subprocess.run(['bash', '-euo', 'pipefail', '-c', textwrap.dedent(body)], check=True)
+          for name in ('libwayland-client.so.0', 'libxkbcommon.so.0', 'libXi.so.6',
+                       'libXcursor.so.1', 'libXrandr.so.2', 'libXinerama.so.1',
+                       'libasound.so.2', 'libudev.so.1'):
+              ctypes.CDLL(name)
+              print('Loaded native library', name, flush=True)
+          sys.path.insert(0, str(work / 'scripts'))
+          import importlib
+          fixture = importlib.import_module('ci-storage-fixture')
+          output = work / 'output'
+          output.mkdir()
+          temporary = work / '.storage-acceptance-tmp'
+          temporary.mkdir(mode=0o700)
+          environment = dict(os.environ, HOME=str(temporary), TMPDIR=str(temporary))
+          command = [sys.executable, 'scripts/ci-storage-fixture.py', str(temporary), str(output / 'storage')]
+          receipt = subprocess.check_output(command, env=environment, text=True)
+          result = json.loads(receipt)
+          assert len({item['device'] for item in result['paths'].values()}) == 1
+          print('Actual ordinary runner bind', receipt.strip(), flush=True)
+          alias = work / 'temporary-alias'
+          alias.symlink_to(temporary, target_is_directory=True)
+          rejected = subprocess.run(command[:2] + [str(alias), command[-1]],
+                                    env=dict(environment, TMPDIR=str(alias)), text=True, capture_output=True)
+          assert rejected.returncode and 'physical runner directories' in rejected.stderr, rejected
+          print('Rejected temporary symlink on the same bind', flush=True)
+          root = output / 'attempt-release-image'
+          root.mkdir(mode=0o700)
+          (root / 'results').mkdir()
+          identity = root.stat()
+          assert stat.S_IMODE(identity.st_mode) == 0o700
+          filesystem = fixture.filesystem_probe(root, root / 'results', identity.st_dev, identity.st_ino)
+          process = fixture.process_probe()
+          assert filesystem['hardlink'] and filesystem['flock'] and filesystem['directory_fsync']
+          assert process['proc_marker_visible'] and process['sigkill_reaped']
+          print(json.dumps({'attempt_filesystem': filesystem, 'process': process}, sort_keys=True))
+          PY
