@@ -167,9 +167,16 @@ module.restrict_socket_families()
 module.restrict_fixture_writes()
 os.execv(sys.executable, [sys.executable, '-I', '-c', sys.argv[3], sys.argv[2]])
 ''', str(SERVICE), shared, '''
-import errno, os, sys, tempfile
+import errno, os, subprocess, sys, tempfile
 from pathlib import Path
 assert os.geteuid() == 0
+subprocess.run(['/usr/bin/true'], stdout=subprocess.DEVNULL, check=True)
+try:
+    os.close(os.open('/dev/zero', os.O_RDWR))
+except PermissionError as error:
+    assert error.errno == errno.EACCES
+else:
+    raise AssertionError('fixture child opened another device for writing')
 root = Path(sys.argv[1])
 receipt = root / 'receipt.json'
 for writable in ('/tmp', '/run'):

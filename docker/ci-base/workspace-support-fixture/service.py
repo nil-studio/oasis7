@@ -105,16 +105,25 @@ def restrict_fixture_writes():
         raise RuntimeError('workspace fixture requires Landlock ABI 3 with truncate rights')
     # WRITE_FILE, REMOVE_*, MAKE_*, REFER, TRUNCATE. Existing read and exec
     # access is sufficient for the original fixture and its installed tools.
-    writes = ctypes.c_uint64((1 << 1) | sum(1 << bit for bit in range(4, 15)))
+    write_file = 1 << 1
+    writes = ctypes.c_uint64(write_file | sum(1 << bit for bit in range(4, 15)))
     ruleset = call(create_ruleset, ctypes.byref(writes), ctypes.sizeof(writes), 0)
     try:
-        for mount in ('/run', '/tmp'):
-            directory = os.open(mount, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        for path, access, flags in (('/run', writes.value, os.O_DIRECTORY),
+                                    ('/tmp', writes.value, os.O_DIRECTORY),
+                                    ('/dev/null', write_file, 0)):
+            target = os.open(path, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC | flags)
             try:
-                rule = LandlockPath(writes.value, directory)
+                if path == '/dev/null':
+                    # The original fixture's subprocess.DEVNULL opens exactly this
+                    # character device with O_RDWR for its service stdout.
+                    info = os.fstat(target)
+                    if not stat.S_ISCHR(info.st_mode) or (os.major(info.st_rdev), os.minor(info.st_rdev)) != (1, 3):
+                        raise RuntimeError('workspace fixture requires the original null character device')
+                rule = LandlockPath(access, target)
                 call(add_rule, ruleset, 1, ctypes.byref(rule), 0)  # PATH_BENEATH
             finally:
-                os.close(directory)
+                os.close(target)
         call(restrict_self, ruleset, 0)
     finally:
         os.close(ruleset)
