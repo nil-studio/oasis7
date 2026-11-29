@@ -5217,6 +5217,9 @@ jobs:
       - name: Verify fixed trusted full-regression tools and physical aliases
         run: |
           set -euo pipefail
+          # The runner rewrites defaults.run.working-directory to its /__w alias.
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory /home/runner/work/oasis7/oasis7
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -5400,11 +5403,14 @@ jobs:
       - name: Run full test tier
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE: /home/runner/work/oasis7/oasis7/target/full-provider-transport/provider.tar
           OASIS7_TRUSTED_FULL_PROVIDER_ARTIFACT_ID: ${{ needs.full-regression-provider.outputs.artifact-id }}
           OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}
           OASIS7_TRUSTED_FULL_PROVIDER_SHA256: ${{ needs.full-regression-provider.outputs.digest }}
         run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          export OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE="$PWD/target/full-provider-transport/provider.tar"
           test "$(find target/full-provider-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = provider.tar
           test "$(cargo-deny --version)" = "cargo-deny 0.19.9"
           venv=$(mktemp -d "$RUNNER_TEMP/full-doc-venv.XXXXXX")
@@ -5414,7 +5420,9 @@ jobs:
 
       - name: Run Rust governance report
         if: always()
-        run: ./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance
+        run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          ./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance
 
       - name: Append Rust governance summary
         if: always()
