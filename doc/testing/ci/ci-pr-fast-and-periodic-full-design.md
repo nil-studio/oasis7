@@ -223,6 +223,15 @@ periodic-full/candidate-full 保留原 26 组、全部包级测试、Formal、�
 
 该机制和本地测试不证明 hosted 十分钟/P95 达标。仍按完整排队、准备、编译、Clippy、测试和汇总的真实时长验收；本 CI 控制 PR 自身接受旧可信规则，候选不能先减测使自己通过。
 
+#### `[Slice: Dark]` 暗代码隔离证明与快速收窄
+
+针对按[暗发布切片规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)提交的 `[Slice: Dark]` PR，仅在 `pull_request` 的 `pr-fast` 路径、未触发 `test_policy_changed` 且受影响包未命中 `dark_slice_contract.excluded_capabilities`（如 `required_wasm_build`、`required_host_docker_wasm_fixtures`）时，由运行在受信 `policy_sha` 的规划器调用纯机制引擎 `scripts/ci_engine/rust_source_graph.py::prove_dark_slice_isolation` 对 `base_ref..tested_sha` 执行 5 步 fail-closed 静态证明（详细架构、L1/L2/L3 契约与状态机见 [CI 控制面解耦设计 §8](ci-engine-and-policy-decoupling.design.md#dark-slice-isolation-proof)）：
+
+- **零信任回退（Fail-Closed）**：`--pr-slice-type Dark` 仅作为候选触发信号；任何清单/控制路径变更、proc-macro 或非 `.rs` 源码变更、不确定 `#[path]` / `include*!`、既有 `fn` 或签名改动、`pub use` 重导出、全局符号/宏导出（`#[macro_export]`、`#[no_mangle]`、`extern "<abi>" fn` 等）或跨模块 `impl` Coherence 风险，一律 100% 回退至标准 `pr-fast` 并将 `fallback_reason` 记入 `selection.json.dark_slice_plan`。
+- **`D1` / `D2` 收窄与 `dark-inline-v1` 执行**：仅在 `dark_slice_contract.mode == "enforced"` 且证明结果为 `D1`（仅新增暗模块与私有/包内 `mod` 声明及测试变更）或 `D2`（允许 `pub mod` 或新增未引用顶层类型定义；既有结构体字段变更一律回退标准 `pr-fast`）时，阻断 `reverse_consumers` 组扩散，将执行组收窄为 `(chosen & independent_non_rust_groups) | {"baseline", "rust_baseline"}`，置空 `oasis7_required_packages`（使 `oasis7-test-build-candidate` 与 `oasis7-required` 自动 `skipped`），并在 `ordinary_execution_contract` 中物化 `mode: "dark-inline-v1"`。
+- **候选侧零引擎导入执行与非空断言**：`scripts/ci-tests.sh` 在 `rust_baseline` 中以纯标准库 Python 读取契约，依次执行直接修改包 `cargo clippy --all-targets -- -D warnings`、D2 一跳反向依赖包 `cargo check --lib --bins`、按模块前缀过滤的 `cargo test --lib`（当 `require_nonempty_lib_tests[pkg] == true` 且实际运行用例数为 `0` 时直接判红，防止前缀偏差导致假绿空跑）及本次新增/修改的顶层 `tests/*.rs` 集成测试。`scripts/ci-required-result.py` 强制校验 `execution_profile == "pr-fast"`、`"rust_baseline" in groups` 与 `needs["rust-baseline"]["result"] == "success"`。
+- **全量与主干防线不变**：`main-fast`、`periodic-full`、`candidate-full` 及非 `Dark` 切片不启用该裁剪；`pr-boundary-gate` 与 `required-gate` 外部接口保持不变。
+
 #### 快速执行链路与专项 baseline
 
 可信计划为已选中的组件快速目标声明 inline 执行能力。`oasis7-required` 保持固定逻辑 job 身份，每个执行分区在同一 checkout/工具链中完成真实测试构建与执行，复用现有 build manifest、最低 case、features 和非空执行核验；不再为这些目标启动 ordinary artifact producer，再上传下载到第二台 runner。旧计划缺少 inline 能力字段、包级回退和完整 profile 继续使用原 producer/consumer 路径。汇总仍核对实际选中的执行模式，不能将 selected job 的 skipped、cancelled、missing 或失败视为成功。
