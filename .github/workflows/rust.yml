@@ -687,6 +687,8 @@ jobs:
           fixture=crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py
           fixture_blob=4bd393428fbefcceb70e9bc3295ee7757f657b3e
           compatible=false
+          # The tested driver contains this literal service-client invocation.
+          # shellcheck disable=SC2016
           if [[ "$PRIORITY_HOST" != true && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              [[ "$RUST_TOOLCHAIN/$OASIS7_WASM_TOOLCHAIN/$OASIS7_WASM_TARGET" == 1.96.0/nightly-2025-12-11/wasm32-unknown-unknown ]] &&
              git cat-file -e "${SOURCE_SHA}^{commit}" 2>/dev/null &&
@@ -728,7 +730,7 @@ jobs:
                       profiles.append(profile['profile_id'])
               if not profiles:
                   raise ValueError('missing full workspace support profile inventory')
-          elif legacy and plan['scope'] == 'targeted' and 'workspace_support' in groups:
+          elif legacy and 'workspace_support' in groups:
               contract = plan['workspace_support_execution_contract']
               if type(contract['version']) is not int or contract['version'] != 1:
                   raise ValueError('unknown workspace support execution contract')
@@ -4105,6 +4107,36 @@ jobs:
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    cache-mode: read
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:PACKAGE_DIGEST_PENDING' || '' }}
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      volumes:
+        - oasis7-support-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}:/oasis7-support-ipc:ro
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    services:
+      cross-uid:
+        image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' && 'ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:SERVICE_DIGEST_PENDING' || '' }}
+        options: >-
+          --init --read-only --cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,exec,nosuid,nodev
+          --tmpfs /run:rw,noexec,nosuid,nodev
+        volumes:
+          - oasis7-support-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}:/oasis7-support-ipc
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -4117,6 +4149,28 @@ jobs:
       OASIS7_SUPPORT_POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
       OASIS7_SUPPORT_RANGE_BASE: ${{ needs.select.outputs.range_base }}
     steps:
+      - name: Verify nonroot workspace support isolation before checkout
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /run/docker.sock
+          test ! -w /var/run/docker.sock
+          /usr/bin/python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/run/docker.sock', '/var/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise RuntimeError('workspace support reached a Docker daemon')
+          PY_SOCKET
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - *linux-mold-tools-checkout
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
@@ -4131,12 +4185,15 @@ jobs:
           name: ${{ needs.select.outputs.selection_artifact }}
           path: ${{ runner.temp }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           python-version: '3.12'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           node-version: '22'
       - name: Install pinned Rust toolchains
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
@@ -4144,7 +4201,44 @@ jobs:
           rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
           rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
           rustup target add wasm32-unknown-unknown
+      - name: Verify the preinstalled workspace support tools
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$OASIS7_SUPPORT_TESTED_SHA"
+          export RUSTUP_AUTO_INSTALL=0
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          [[ "$(node --version)" == v22.* ]]
+          npm --version
+          test "$(worker-build --version)" = 0.7.5
+          rustc +"$RUST_TOOLCHAIN" -vV
+          rustc +"$OASIS7_WASM_TOOLCHAIN" -vV
+          cargo +"$RUST_TOOLCHAIN" clippy --version
+          cargo +"$RUST_TOOLCHAIN" fmt --version
+          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          test -d "$(rustc +"$OASIS7_WASM_TOOLCHAIN" --print sysroot)/lib/rustlib/src/rust"
+          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          dpkg-query -W wayland-protocols
+          printf 'RUSTUP_AUTO_INSTALL=0\n' >> "$GITHUB_ENV"
+      - name: Stage the frozen workspace fixture client
+        id: workspace-fixture-client
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}
+        run: |
+          set -euo pipefail
+          publication=SERVICE_PUBLICATION_SOURCE_PENDING
+          if ! git --no-replace-objects cat-file -e "${publication}^{commit}"; then
+            git fetch --no-tags --no-recurse-submodules https://github.com/nil-studio/oasis7.git "$publication"
+          fi
+          git --no-replace-objects cat-file -e "${publication}^{commit}"
+          git --no-replace-objects merge-base --is-ancestor "$publication" "$OASIS7_SUPPORT_TESTED_SHA"
+          client="$(mktemp "$RUNNER_TEMP/workspace-fixture-client.XXXXXX")"
+          git --no-replace-objects show "$publication:docker/ci-base/workspace-support-fixture/service.py" > "$client"
+          printf '%s  %s\n' 'SERVICE_CLIENT_SHA256_PENDING' "$client" | sha256sum --check
+          chmod 0400 "$client"
+          printf 'path=%s\n' "$client" >> "$GITHUB_OUTPUT"
       - name: Stabilize Rust cache toolchains
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - name: Observe support capacity before cache
@@ -4153,9 +4247,18 @@ jobs:
           source scripts/ci-tests.sh
           support_capacity_snapshot before-cache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           save-if: false
           shared-key: ci-shared-native-trusted-v4
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          cache-on-failure: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        with:
+          save-if: false
+          shared-key: ci-rust-package-runtime-PACKAGE_DIGEST_PENDING-legacy-support
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -4204,6 +4307,7 @@ jobs:
             python3 scripts/ci-worker-build.py ensure
           fi
       - name: Install native libraries
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         timeout-minutes: 11
         run: |
@@ -4215,10 +4319,30 @@ jobs:
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           SUPPORT_PARTITION: ${{ matrix.partition }}
+          OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT: ${{ steps.workspace-fixture-client.outputs.path }}
         run: |
           source scripts/ci-tests.sh
           support_capacity_snapshot after-native-libraries
           bash ./scripts/ci-tests.sh required --group "workspace_support" --repo-root "$GITHUB_WORKSPACE" --support-plan-file "$RUNNER_TEMP/selection.json" --support-partition "$SUPPORT_PARTITION"
+      - name: Require the original fixture completion receipt
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}
+        env:
+          FIXTURE_CLIENT: ${{ steps.workspace-fixture-client.outputs.path }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I - <<'PY_RECEIPT'
+          import hashlib, os, stat, sys
+
+          path = os.environ['FIXTURE_CLIENT']
+          with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+              if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                  raise ValueError('workspace fixture client is not a regular file')
+              client = source.read(65537)
+          if len(client) > 65536 or hashlib.sha256(client).hexdigest() != 'SERVICE_CLIENT_SHA256_PENDING':
+              raise ValueError('workspace fixture client differs from its frozen publication')
+          sys.argv = ['workspace-fixture-client', '--verify-receipt']
+          exec(compile(client, sys.argv[0], 'exec'), {'__name__': '__main__'})
+          PY_RECEIPT
       - name: Observe support capacity on job exit
         if: always()
         shell: bash
