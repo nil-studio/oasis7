@@ -5450,6 +5450,23 @@ def apply_dark_slice_contract(config, plan, base, source, tested, paths, compari
     plan['workspace_support_profiles'] = []
     plan['formal_suites'] = []
     plan['formal_shards'] = []
+    for stale_key in (
+        'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_full_fast_targets',
+        'ordinary_fast_group_contract_version', 'ordinary_fast_retained_groups', 'ordinary_case_prefix_contract_version',
+        'ordinary_unit_test_contract_version', 'ordinary_unit_test_sources', 'ordinary_unit_test_proof_refs',
+        'ordinary_unit_test_excluded_groups', 'ordinary_unit_test_excluded_targets',
+        'ordinary_support_contract_version', 'ordinary_support_handoffs', 'ordinary_support_deferred',
+        'ordinary_partition_version', 'ordinary_artifact_partition_version', 'ordinary_partitions',
+        'ordinary_artifact_partitions', 'ordinary_artifact_delivery_version', 'ordinary_harness_costs',
+        'ordinary_dynamic_partition_version', 'ordinary_universal_sharding_version',
+        'ordinary_controls_in_rust_baseline_version', 'ordinary_clippy_group', 'ordinary_wasm_group',
+        'distfs_clippy_contract_version', 'distfs_clippy_group', 'risk_test_inventory_version',
+        'ordinary_risk_targets', 'formal_deferred_ordinary_cases',
+    ):
+        plan.pop(stale_key, None)
+    if isinstance(plan.get('architecture'), dict):
+        for arch_key in ('build_policy_version', 'build_policy', 'consumer_groups'):
+            plan['architecture'].pop(arch_key, None)
     reverse = ref_info.get('reverse') or {}
     direct_rdeps = (
         sorted({dep for pkg in sorted_owners for dep in (reverse.get(pkg) or ()) if dep not in owners})
