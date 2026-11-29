@@ -181,7 +181,6 @@ Trace ID: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586
   - `doc/devlog/README.md`
   - `doc/world-simulator/viewer/README.md`
   - `scripts/doc-inventory-report.sh`
-  - `scripts/doc-governance-check.sh`
   - `doc/*/README.md`
   - `testing-manual.md`
   - `.codex/config.toml`
