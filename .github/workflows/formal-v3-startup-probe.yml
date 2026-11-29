@@ -1,0 +1,151 @@
+name: Formal V3 startup witness
+on:
+  pull_request:
+    types: [opened]
+    branches: [codex/engineering-formal-v3-startup-probe-base]
+    paths: [.github/workflows/formal-v3-startup-probe.yml]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+env:
+  SOURCE_SHA: 3cee4721e7a56a255ab1e649b7b8064006e069f0
+  FORMAL_CASE: formal_live_runtime::tests::protected_process_tests::provider_read_gate_startup_tests::protected_endpoint_children_v3_required_runtime_start_rejects_missing_gate_before_listener
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_NET_RETRY: '10'
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+  CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: 'true'
+  CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'true'
+  CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+  CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
+  CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
+  RUST_TOOLCHAIN: '1.96.0'
+  OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
+  OASIS7_WASM_TARGET: wasm32-unknown-unknown
+  OASIS7_WASM_BUILD_STD: '1'
+  OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+jobs:
+  startup-witness:
+    if: >-
+      github.repository == 'nil-studio/oasis7' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.base_ref == 'codex/engineering-formal-v3-startup-probe-base' &&
+      github.head_ref == 'codex/engineering-formal-v3-startup-probe' &&
+      github.event.pull_request.base.sha == '3cee4721e7a56a255ab1e649b7b8064006e069f0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      options: --user 1001:1001 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - id: prepare
+        name: Verify the fixed image and actual fixture source
+        env:
+          CONTROLLER_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}"
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$CONTROLLER_HEAD $SOURCE_SHA"
+          test "$(git diff --no-renames --name-only "$SOURCE_SHA" HEAD)" = .github/workflows/formal-v3-startup-probe.yml
+          git checkout --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3,12)'
+          test "$(rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
+          printf 'tmp=%s\n' "$(realpath -- "$RUNNER_TEMP")" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-linux-mold
+        with:
+          install-dir: ${{ steps.prepare.outputs.tmp }}/formal-v3-mold
+      - name: Compile only the actual Chain harness and release durability endpoint
+        run: |
+          set -euo pipefail
+          env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib \
+            --features test_tier_required,ci_formal_required_features --no-run --locked \
+            --message-format=json-render-diagnostics >"$RUNNER_TEMP/formal-v3-build.jsonl"
+          env -u RUSTC_WRAPPER cargo build -p oasis7_distfs --bin oasis7_durability_endpoint --release --locked
+          test -z "$(git status --porcelain)"
+      - name: Run exactly the registered startup witness with the original process runner
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/formal-v3-witness"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, stat, subprocess, sys
+          env = dict(os.environ)
+          root = pathlib.Path.cwd()
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          out = temp / 'formal-v3-witness'
+          case = env['FORMAL_CASE']
+          authority = json.loads((root / 'scripts/ci-formal-process-suites.json').read_text())
+          matches = []
+          def check(value):
+              if isinstance(value, dict):
+                  if value.get('name') == case:
+                      matches.append((value.get('binary'), value.get('ignored')))
+                  for item in value.values():
+                      check(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      check(item)
+          check(authority)
+          assert matches == [('runtime-tests', True)], matches
+          harnesses = []
+          for line in (temp / 'formal-v3-build.jsonl').read_text().splitlines():
+              record = json.loads(line)
+              target = record.get('target', {})
+              if (record.get('reason') == 'compiler-artifact' and record.get('profile', {}).get('test')
+                      and target.get('name') == 'oasis7_chain_runtime' and target.get('kind') == ['lib']
+                      and record.get('executable')):
+                  harnesses.append(pathlib.Path(record['executable']))
+          harness, = harnesses
+          endpoint = root / 'target/release/oasis7_durability_endpoint'
+          evidence = {}
+          for key, binary in (('harness', harness), ('endpoint', endpoint)):
+              assert binary.resolve() == binary and binary.is_relative_to(root / 'target')
+              assert stat.S_IMODE(binary.stat().st_mode) == 0o755
+              with binary.open('rb') as file:
+                  assert file.read(4) == b'\x7fELF'
+                  file.seek(0)
+                  evidence[key] = {'size': binary.stat().st_size, 'sha256': hashlib.file_digest(file, 'sha256').hexdigest()}
+          checked = subprocess.check_output([str(harness), '--list', '--ignored', '--exact', case], text=True)
+          assert checked.splitlines().count(case + ': test') == 1, checked
+          env['HOME'] = '/tmp'
+          env['OASIS7_FORMAL_ENDPOINT_TEST_BIN'] = str(endpoint)
+          cwd = root / 'crates/oasis7_chain_runtime'
+          env['CARGO_MANIFEST_DIR'] = str(cwd)
+          sys.path.insert(0, str(root / 'scripts'))
+          from ci_process_runner import run
+          evidence.update(source=env['SOURCE_SHA'], run=env['GITHUB_RUN_ID'],
+                          attempt=env['GITHUB_RUN_ATTEMPT'], case=case)
+          (out / 'context.json').write_text(json.dumps(evidence, sort_keys=True) + '\n')
+          result = run([str(harness), '--exact', case, '--ignored', '--test-threads=1', '--nocapture'],
+                       cwd, env, 'runtime-protocol', case, out / 'result.jsonl', expected_count=1)
+          if not result['passed']:
+              raise SystemExit('Formal V3 startup witness did not pass')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: formal-v3-startup-witness
+          path: ${{ steps.prepare.outputs.tmp }}/formal-v3-witness
+          retention-days: 2
+          if-no-files-found: warn
