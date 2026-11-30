@@ -1728,6 +1728,41 @@ def distfs_clippy_targets(config):
     return frozenset(identities)
 
 
+
+def validate_distfs_clippy_commands(config):
+    """Validate the exact trusted argv without depending on the checkout shape.
+
+    CI plan selection also runs in minimal synthetic checkouts, which contain
+    the policy but not production crate sources. The endpoint identity is
+    intentionally fixed here; the candidate executor independently checks the
+    real binary source when it consumes the contract.
+    """
+    commands = config.get('distfs_clippy_commands')
+    groups, caps = config.get('package_groups'), config.get('package_capabilities')
+    if (type(config.get('distfs_clippy_contract_version')) is not int
+            or config['distfs_clippy_contract_version'] != DISTFS_CLIPPY_CONTRACT_VERSION
+            or not isinstance(groups, dict) or not isinstance(caps, dict)
+            or not isinstance(commands, list) or len(commands) != 2):
+        raise ValueError('invalid DistFS Clippy command contract')
+    members = [pkg for pkg, owners in groups.items()
+               if isinstance(owners, list) and 'distfs' in owners]
+    if any(not isinstance(caps.get(pkg), dict)
+           or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
+        raise ValueError('invalid DistFS Clippy command owners')
+    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
+    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    if len(libraries) != 2 or len(endpoints) != 1:
+        raise ValueError('incomplete DistFS Clippy command owners')
+    expected = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
+    endpoint = commands[1]
+    if (commands[0] != expected or not isinstance(endpoint, list) or len(endpoint) != 5
+            or endpoint[:4] != ['-p', endpoints[0], '--lib', '--bin']
+            or type(endpoint[4]) is not str
+            or re.fullmatch(r'[a-zA-Z0-9_]+', endpoint[4]) is None
+            or endpoint[4] != 'oasis7_durability_endpoint'):
+        raise ValueError('invalid DistFS Clippy command argv')
+
+
 def validate_config(config):
     postgres_test_contract(config)
     groups = config['groups']
@@ -2006,6 +2041,8 @@ def validate_config(config):
         distfs_clippy_targets(config)
     elif 'distfs_clippy_target_keys' in config:
         raise ValueError('DistFS Clippy target keys require the versioned capability')
+    if 'distfs_clippy_commands' in config:
+        validate_distfs_clippy_commands(config)
     validate_fast_test_inventory(config)
     if 'ordinary_scale_contract' in config:
         contract = config['ordinary_scale_contract']

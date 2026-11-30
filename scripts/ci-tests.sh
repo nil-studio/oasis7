@@ -494,17 +494,28 @@ run_oasis7_distfs_clippy() {
       ;;
     distfs)
       industry_selection=$(oasis7_distfs_industry_selection) || return
-      run_cargo_clippy -p oasis7_cas -p oasis7_formal_protocol --lib
+      local lint_output
+      lint_output=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args \
+        --repo-root "$repo_root" --phase distfs-clippy-commands) || return
+      local -a lint_lines=() lib_argv=() endpoint_argv=()
+      mapfile -t lint_lines <<< "$lint_output"
+      if [[ ${#lint_lines[@]} -ne 2 ]]; then
+        echo 'Invalid DistFS Clippy command inventory' >&2
+        return 2
+      fi
+      read -r -a lib_argv <<< "${lint_lines[0]}"
+      read -r -a endpoint_argv <<< "${lint_lines[1]}"
+      run_cargo_clippy "${lib_argv[@]}"
       case "$industry_selection" in
         run)
-          run_cargo_clippy -p oasis7_distfs --lib --bin oasis7_durability_endpoint --test incremental_industry_jobs
+          run_cargo_clippy "${endpoint_argv[@]}" --test incremental_industry_jobs
           ;;
         skip)
-          run_cargo_clippy -p oasis7_distfs --lib --bin oasis7_durability_endpoint
+          run_cargo_clippy "${endpoint_argv[@]}"
           echo '+ industry integration is not selected by the exact fast inventory'
           ;;
         absent)
-          run_cargo_clippy -p oasis7_distfs --lib --bin oasis7_durability_endpoint
+          run_cargo_clippy "${endpoint_argv[@]}"
           ;;
       esac
       ;;
