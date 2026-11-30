@@ -1,4 +1,5 @@
 use super::*;
+use crate::controlled_authority::formal::endpoint::native_rpc::paid_signature_copy;
 use crate::controlled_authority::formal::transport::Value;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
     FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work,
@@ -129,7 +130,9 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 assert_eq!(owner.response().body.checkpoint_bytes, original);
                 assert!(owner.response().protected_signature.is_some());
                 assert_eq!(signatures.load(Ordering::SeqCst), 1);
-                assert_eq!(memory.used(), retained);
+                let signature_fee = owner.response().signature.len();
+                assert!(signature_fee > 0);
+                assert_eq!(memory.used(), retained + signature_fee);
                 drop(owner);
             }
             assert_eq!(memory.used(), 0);
@@ -268,6 +271,70 @@ fn protected_response_verifies_after_real_provider_and_refuses_without_policy_fe
         let response = owner.response();
         let signed = response.protected_signature.as_ref().unwrap();
         assert_eq!(response.signature, signed.body.endpoint_signature);
+        drop(owner);
+        assert_eq!(memory.used(), 0);
+    });
+}
+
+#[test]
+fn protected_signature_copy_has_original_bytes_and_owner_lifetime() {
+    let memory = MemoryBudget::new(2048, 0).unwrap();
+    let work = Work::new(100, 4096).unwrap();
+    let original = "ab".repeat(256);
+    let mut stop = || false;
+    let mut ctx = Context::new(&memory, &work, &mut stop);
+    let (copy, fee) = paid_signature_copy(&original, &mut ctx).unwrap();
+    assert_eq!(copy, original);
+    assert_eq!(memory.used(), original.len());
+    assert!(work.remaining_steps() < 100);
+    assert!(work.remaining_read_bytes() < 4096);
+    drop(copy);
+    assert_eq!(
+        memory.used(),
+        original.len(),
+        "copy is paid until owner release"
+    );
+    drop(fee);
+    assert_eq!(memory.used(), 0);
+
+    let tight = MemoryBudget::new(original.len() - 1, 0).unwrap();
+    let error = paid_signature_copy(&original, &mut Context::new(&tight, &work, &mut || false))
+        .err()
+        .expect("tight pool must refuse signature copy");
+    assert_eq!(error, invalid("formal RPC signature copy admission"));
+    assert_eq!(tight.used(), 0);
+
+    let stopped = paid_signature_copy(&original, &mut Context::new(&memory, &work, &mut || true))
+        .err()
+        .expect("cancelled work must refuse signature copy");
+    assert_eq!(stopped, invalid("bounded archive read cancelled"));
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn real_protected_response_keeps_signature_copy_fee_until_drop() {
+    with_checkpoint_endpoint(|fixture, endpoint, _, signatures| {
+        let minimum = fixture.authority.definition().world.genesis_head().unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
+        let owner = endpoint
+            .sign_formal_rpc_response(
+                h(31),
+                h(32),
+                minimum,
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut || false)),
+            )
+            .unwrap();
+        assert_eq!(signatures.load(Ordering::SeqCst), 1);
+        let signed = owner.response().protected_signature.as_ref().unwrap();
+        assert_eq!(owner.response().signature, signed.body.endpoint_signature);
+        let copy_fee = owner.response().signature.len();
+        assert!(copy_fee > 0);
+        assert!(
+            memory.used() >= copy_fee,
+            "signed response copy must be charged while owner is live"
+        );
         drop(owner);
         assert_eq!(memory.used(), 0);
     });
