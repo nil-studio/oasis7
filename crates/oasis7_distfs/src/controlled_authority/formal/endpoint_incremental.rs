@@ -244,26 +244,6 @@ impl FileFormalEndpoint {
         let pages = &capability.pages;
         let memory = pages.memory_budget();
         let limits = &capability.budgets;
-        let mut first_work_error = None;
-        let mut debit_original = |bytes: usize| -> Result<(), String> {
-            if let Some(ctx) = bounded.as_deref_mut() {
-                let amount = u64::try_from(bytes)
-                    .map_err(|_| "IWS original Work amount overflow".to_owned())?;
-                ctx.charge(1, amount).map_err(|error| {
-                    if first_work_error.is_none() {
-                        first_work_error = Some(error);
-                    }
-                    "IWS original source Work".to_owned()
-                })
-            } else {
-                Ok(())
-            }
-        };
-        let mut objects = ClosedRecordOriginalReader {
-            record: &candidate.material,
-            memory,
-            debit: &mut debit_original,
-        };
         let state = pages
             .state_session(limits.state_page_io.clone(), MemoryClass::Ordinary)
             .map_err(page_store_formal_error)?;
@@ -279,16 +259,36 @@ impl FileFormalEndpoint {
             parent: self.parent.as_ref(),
             max_pending_node_bytes: limits.max_pending_node_bytes,
         };
-        let core_result = verify_commit_core(
-            &core_request,
-            &mut objects,
-            &state,
-            memory,
-            &mut core_budget,
-            &mut *cancelled,
-        );
-        drop(objects);
-        drop(debit_original);
+        let mut first_work_error = None;
+        let core_result = {
+            let mut debit_original = |bytes: usize| -> Result<(), String> {
+                if let Some(ctx) = bounded.as_deref_mut() {
+                    let amount = u64::try_from(bytes)
+                        .map_err(|_| "IWS original Work amount overflow".to_owned())?;
+                    ctx.charge(1, amount).map_err(|error| {
+                        if first_work_error.is_none() {
+                            first_work_error = Some(error);
+                        }
+                        "IWS original source Work".to_owned()
+                    })
+                } else {
+                    Ok(())
+                }
+            };
+            let mut objects = ClosedRecordOriginalReader {
+                record: &candidate.material,
+                memory,
+                debit: &mut debit_original,
+            };
+            verify_commit_core(
+                &core_request,
+                &mut objects,
+                &state,
+                memory,
+                &mut core_budget,
+                &mut *cancelled,
+            )
+        };
         let core = core_result.map_err(|error| {
             first_work_error.take().unwrap_or_else(|| {
                 state
