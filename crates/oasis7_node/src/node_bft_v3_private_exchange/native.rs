@@ -263,12 +263,11 @@ impl NodeBftPrivateCandidateExchangeV3 for NodeBftLibp2pPrivateCandidateExchange
         request: NodeBftPrivateFetchRequestV3,
         signer: NodeBftSharedSignerV3,
     ) -> Result<Box<dyn NodeBftPrivateCandidateFetchV3>, String> {
-        self.start_fetch_bounded_with_mode(
-            request,
-            signer,
-            self.core.timeout,
-            self.candidate_binary_batch_opt_in,
-        )
+        if self.candidate_binary_batch_opt_in {
+            self.start_fetch_batched(request, signer)
+        } else {
+            self.start_fetch_bounded(request, signer, self.core.timeout)
+        }
     }
 }
 impl NodeBftLibp2pPrivateCandidateExchangeV3 {
