@@ -51,6 +51,7 @@ jobs:
       soakImage: ${{ steps.soak-image.outputs.compatible }}
       runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}
       runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}
+      runtimePackageImage: ${{ steps.package-container.outputs.compatible }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
       ref: ${{ steps.source.outputs.resolvedRef }}
@@ -96,6 +97,11 @@ jobs:
         env:
           SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
         run: python3 scripts/package-release-runtime-sync-container.py select "$SOURCE_SHA"
+      - name: Decide core and support containers for the qualified source
+        id: package-container
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
+        run: python3 scripts/package-release-runtime-container.py select "$SOURCE_SHA"
 
   release_gate_runtime_core:
     name: release-gate-runtime-core
@@ -110,6 +116,17 @@ jobs:
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+    container:
+      image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # Use the executing workflow tools before restoring the complete source checkout.
       - name: Check out workflow linker setup
@@ -119,7 +136,23 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
       - name: Configure mold for Linux host linking
+        if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+      - name: Freeze the qualified package container controls
+        if: job.container.id
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          tools=/opt/oasis7-package-gate
+          test ! -e "$tools" && test ! -L "$tools"
+          mkdir -m 700 "$tools"
+          for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do
+            git show "${GITHUB_WORKFLOW_SHA}:scripts/$name" > "$tools/$name"
+          done
+          python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,6 +164,11 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify the qualified package container
+        if: job.container.id
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
+        run: /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py preflight "$EXPECTED_SHA" --role core
       - name: Resolve planned-source product-document range
         shell: bash
         run: |
@@ -140,6 +178,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Select runtime core image for the verified source
+        if: ${{ !job.container.id }}
         id: core-image
         shell: bash
         env:
@@ -178,13 +217,13 @@ jobs:
             libasound2-dev \
             libudev-dev
       - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.core-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.core-image.outputs.enabled == 'false')
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.core-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.core-image.outputs.enabled == 'false')
         with:
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || 'ci-shared-native-trusted-v4' }}
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
@@ -193,15 +232,20 @@ jobs:
         shell: bash
         env:
           USE_CORE_IMAGE: ${{ steps.core-image.outputs.enabled }}
+          RUNTIME_PACKAGE_CONTAINER: ${{ job.container.id != '' }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
           GHCR_TOKEN: ${{ steps.core-image.outputs.enabled == 'true' && github.token || '' }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_core
-          if [[ "${USE_CORE_IMAGE:-false}" == true ]]; then
-            bash "$RUNNER_TEMP/oasis7-runtime-core-image.sh" --core |
-              tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+          if [[ "${RUNTIME_PACKAGE_CONTAINER:-false}" == true ]]; then
+            /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py run "$EXPECTED_SHA" --role core
           else
-            ./scripts/ci-tests.sh full-core | tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            mkdir -p .tmp/release_gate_runtime_core
+            if [[ "${USE_CORE_IMAGE:-false}" == true ]]; then
+              bash "$RUNNER_TEMP/oasis7-runtime-core-image.sh" --core |
+                tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            else
+              ./scripts/ci-tests.sh full-core | tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            fi
           fi
       - name: Upload runtime core gate summary
         if: always()
@@ -224,6 +268,17 @@ jobs:
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+    container:
+      image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # Use the executing workflow tools before restoring the complete source checkout.
       - name: Check out workflow linker setup
@@ -233,7 +288,23 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
       - name: Configure mold for Linux host linking
+        if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+      - name: Freeze the qualified package container controls
+        if: job.container.id
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          tools=/opt/oasis7-package-gate
+          test ! -e "$tools" && test ! -L "$tools"
+          mkdir -m 700 "$tools"
+          for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do
+            git show "${GITHUB_WORKFLOW_SHA}:scripts/$name" > "$tools/$name"
+          done
+          python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -245,6 +316,11 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify the qualified package container
+        if: job.container.id
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
+        run: /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py preflight "$EXPECTED_SHA" --role support
       - name: Resolve planned-source product-document range
         shell: bash
         run: |
@@ -254,6 +330,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Select runtime support image for the verified source
+        if: ${{ !job.container.id }}
         id: support-image
         shell: bash
         env:
@@ -290,13 +367,13 @@ jobs:
             libasound2-dev \
             libudev-dev
       - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.support-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.support-image.outputs.enabled == 'false')
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.support-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.support-image.outputs.enabled == 'false')
         with:
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || 'ci-shared-native-trusted-v4' }}
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
@@ -305,15 +382,20 @@ jobs:
         shell: bash
         env:
           USE_SUPPORT_IMAGE: ${{ steps.support-image.outputs.enabled }}
+          RUNTIME_PACKAGE_CONTAINER: ${{ job.container.id != '' }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
           GHCR_TOKEN: ${{ steps.support-image.outputs.enabled == 'true' && github.token || '' }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_support
-          if [[ "${USE_SUPPORT_IMAGE:-false}" == true ]]; then
-            /usr/bin/python3 "$RUNNER_TEMP/oasis7-runtime-support-image.py" run "$EXPECTED_SHA" |
-              tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+          if [[ "${RUNTIME_PACKAGE_CONTAINER:-false}" == true ]]; then
+            /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py run "$EXPECTED_SHA" --role support
           else
-            ./scripts/ci-tests.sh full-support | tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            mkdir -p .tmp/release_gate_runtime_support
+            if [[ "${USE_SUPPORT_IMAGE:-false}" == true ]]; then
+              /usr/bin/python3 "$RUNNER_TEMP/oasis7-runtime-support-image.py" run "$EXPECTED_SHA" |
+                tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            else
+              ./scripts/ci-tests.sh full-support | tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            fi
           fi
       - name: Upload runtime support gate summary
         if: always()

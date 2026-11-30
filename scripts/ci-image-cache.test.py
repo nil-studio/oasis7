@@ -4,6 +4,7 @@ from collections import Counter
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -89,12 +90,14 @@ class CompileContexts(unittest.TestCase):
         # This catches changes to target/feature tuples in the actual readers.
         record = ('import json, os, sys; print(json.dumps([sys.argv[1:], '
                   '{k:os.environ[k] for k in ("CC_wasm32_unknown_unknown", '
-                  '"AR_wasm32_unknown_unknown") if k in os.environ}]))')
+                  '"AR_wasm32_unknown_unknown", "RUSTUP_TOOLCHAIN", "RUSTFLAGS") if k in os.environ}]))')
         script = '\n'.join((
             'set -euo pipefail',
             'source ' + shlex.quote(str(ROOT / 'scripts/ci-tests.sh')),
             'repo_root=' + shlex.quote(str(ROOT)),
             'tier=full',
+            'uname() { if [[ "${1:-}" == -s ]]; then echo Linux; else command uname "$@"; fi; }',
+            'export OASIS7_WASM_TOOLCHAIN=nightly-2025-12-11',
             'record() { ' + shlex.quote(sys.executable) + ' -c ' + shlex.quote(record) + ' "$@"; }',
             'run_cargo() { record cargo "$@"; }',
             'run_cargo_clippy() { record cargo clippy "$@"; }',
@@ -102,12 +105,26 @@ class CompileContexts(unittest.TestCase):
             *functions,
         ))
         env = {key: value for key, value in os.environ.items()
-               if key not in ('CC_wasm32_unknown_unknown', 'AR_wasm32_unknown_unknown')}
+               if key not in ('CC_wasm32_unknown_unknown', 'AR_wasm32_unknown_unknown', 'RUSTUP_TOOLCHAIN', 'RUSTFLAGS')}
         result = subprocess.run(['bash', '-c', script], cwd=ROOT,
             env=env | {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'Linux'}, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return Counter(item for line in result.stdout.splitlines()
                        if line.startswith('[') and (item := normalized(*json.loads(line))) is not None)
+
+    def test_snow_target_is_archived_and_restored_with_the_net_cache(self):
+        producer = (ROOT / '.github/workflows/rust-cache.yml').read_text().split('  rust-image-component-cache:', 1)[1].split('\n  web-wasm-cache:', 1)[0]
+        consumer = re.split(r'^  [a-z][a-z0-9_-]*:', (ROOT / '.github/workflows/rust.yml').read_text().split('\n  net:\n', 1)[1], maxsplit=1, flags=re.M)[0]
+        # Both actual jobs compile the standalone workspace into the root
+        # target already archived by the unchanged trusted cache layout.
+        self.assertIn('          CARGO_TARGET_DIR: ${{ github.workspace }}/target\n', producer)
+        self.assertNotIn('CARGO_TARGET_DIR:', consumer.split('    steps:', 1)[0])
+        execute = consumer.split('      - name: Execute selected group\n', 1)[1]
+        self.assertIn('          CARGO_TARGET_DIR: ${{ github.workspace }}/target\n', execute)
+        self.assertNotIn('CARGO_TARGET_DIR:', producer.split('      - name: Warm', 1)[0])
+        for block in (producer, consumer):
+            self.assertNotRegex(block, re.compile(r'^          (?:workspaces|cache-directories):', re.M))
+        self.assertIn('save-if: false', consumer)
 
     def test_native_node_and_net_warm_every_actual_reader_compile_tuple(self):
         readers = {

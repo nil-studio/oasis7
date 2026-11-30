@@ -50,10 +50,10 @@
 ### 模式 D：精准依赖与受控配置切片（收敛 `scope=full`）
 - **条件目标依赖切片**（`workspace_member_cargo_manifest_scope_version` / `scoped_production_cfg_version`）：解析成员 `Cargo.toml` 的 `[target.'cfg(...)'.dependencies]` 及生产源码受控 `#[cfg(...)]`，只唤醒对应目标平台的真实消费方。
 - **受控 `ci-required-scope.json` 规则增删、超集扩充与同 PR 新路径自登记切片**（`ordinary_scope_config_slice_version=1/2`，`#6818`、`#7015`）：当仅修改受控选测/分片字段或顶层 `rules` 时，同时满足以下全部不变量即按 `workflow_governance` + 目标组快速切片，无需拆两步前置 PR（任一不满足立即 fail-closed 回退 `scope=full`）：
-  1. 所有保留旧规则的相对顺序严格不变（不改变 first-match 遮蔽语义）；`v2` 同时支持在不改 `groups`/`exclude`/`full`/`reason` 及既有 `match` 顺序的前提下，向既有规则**保序追加 `match` 超集模式**；
-  2. 被删除旧规则在 `before` 与 `after` 两个受追踪 Git tree 中均匹配 **0** 个文件（仅清理已退役死路径）；
+  1. 所有保留旧规则的相对顺序严格不变（不改变 first-match 遮蔽语义）；`v2` 同时支持在不改 `groups`/`exclude`/`full`/`reason` 的前提下，向既有规则**保序追加 `match` 超集模式**并退役/替换在目标 `after` 树已匹配 **0** 个跟踪文件的旧 `match` 项；
+  2. 被删除旧规则或从既有规则退役的 `match` 模式在目标 `after` 受追踪 Git tree 中均匹配 **0** 个文件（仅清理已退役或同 PR 搬迁退场死路径；被退役规则/模式的原 `groups` 并入本次受控变更输出）；
   3. 新增规则或保序扩充模式满足 `not rule.get('full', False)` 且声明非空合法 `groups`（禁静默新增 `groups: []` 忽略规则；若含 `workspace_support` 则同步传播 `support_rule`）；
-  4. **同 PR 新引入文件直连候选受控规则（`#7015`）**：同次比较区间内全新创建的文件（`before` 不存在、`after` 为 regular Git blob）可直接命中经全部比较对一致校验通过的本 PR 受控新增/扩充规则模式（同批若合改 `scripts/ci-tests.sh` 等共享总控入口仍回退 `scope=full`，但不再误报 `unknown CI inputs`；既有未登记文件的修改仍严禁自授权并继续报 `UnknownInputsError`）；
+  4. **同 PR 新引入文件直连候选受控规则（`#7015`）**：同次比较区间内全新创建的文件（`before` 不存在、`after` 为 regular Git blob）可直接命中经全部比较对一致校验通过的本 PR 受控新增/扩充规则模式（`candidate_added_rules` 提取与 `scope_config_slice` 窄化裁剪解耦：同批若合改 `scripts/ci-tests.sh` 等共享总控入口或其他合法 `ci-required-scope.json` 顶层键仍回退 `scope=full`，但不再误报 `unknown CI inputs`；既有未登记文件的修改仍严禁自授权并继续报 `UnknownInputsError`）；
   5. **同 PR 演进型治理 Python 单测拆分直连 `workflow_governance`**：从 `EVOLVING_POLICY_TESTS` 演进母套件或其无独立同名 `.py` 的 `<stem>-*.test.py` 演进子分片继续拆分（或纯新增独立受控治理单测）并新增命中 `CONTROL` 的 `scripts/{ci-*,build-*,plan-rust-required-scope*}.test.py` 时，若在 `scoped_control_paths`（固定 `["workflow_governance"]`）、`workflow_governance_python_tests`（保序超集）及 `python_control_contracts`（新文件自合同及既有 `workflow_governance` 合同 `tests` 保序超集）做严格纯增量登记且不删改任何既有映射，直接收口至 `baseline` + `workflow_governance`；若同批修改非演进 `.test.py` 或含独立同名 `.py` 的相邻模块测试则保留 `scope=full` 以授权基线用例身份迁移。
 
 ### 模式 E：暂停推进模块与 `workflow_call` 可复用工作流的零算力下线（`#6987`）

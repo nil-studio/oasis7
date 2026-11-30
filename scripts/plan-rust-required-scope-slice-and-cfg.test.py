@@ -637,6 +637,86 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         ctx_v1 = selector.select(v1_config, self.base, ctx_head, profile='pr-fast')
         self.assertEqual(ctx_v1.get('workspace_support_direct_gate_version'), 1)
 
+    def test_ordinary_scope_config_slice_v2_supports_after_zero_hit_rename_retirement_and_decoupled_candidate_rules(self):
+        base_cfg = copy.deepcopy(self.config)
+        base_cfg['rules'] = [
+            *base_cfg['rules'],
+            {'match': ['scripts/foo.test.sh', 'scripts/keep.test.sh'], 'groups': ['rust_baseline'], 'reason': 'foo_keep'},
+            {'match': ['scripts/retire.test.sh'], 'groups': ['packaging_contracts'], 'reason': 'retire_only'},
+        ]
+        self.write('scripts/foo.test.sh', '#!/usr/bin/env bash\necho foo\n')
+        self.write('scripts/keep.test.sh', '#!/usr/bin/env bash\necho keep\n')
+        self.write('scripts/retire.test.sh', '#!/usr/bin/env bash\necho retire\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(base_cfg))
+        start = self.commit()
+
+        # (a) git mv scripts/foo.test.sh -> scripts/tests/foo.test.sh & replace exact pattern in paired rule
+        Path('scripts/tests').mkdir(parents=True, exist_ok=True)
+        self.git('mv', 'scripts/foo.test.sh', 'scripts/tests/foo.test.sh')
+        mv_cfg = copy.deepcopy(base_cfg)
+        mv_cfg['rules'][-2]['match'] = ['scripts/tests/foo.test.sh', 'scripts/keep.test.sh']
+        self.write('scripts/ci-required-scope.json', json.dumps(mv_cfg))
+        mv_head = self.commit()
+        mv_plan = selector.select(base_cfg, start, mv_head, profile='pr-fast')
+        self.assertEqual(mv_plan['scope'], 'targeted', mv_plan['reasons'])
+        self.assertIn('rust_baseline', mv_plan['groups'])
+        self.assertIn('workflow_governance', mv_plan['groups'])
+
+        # (b) Delete registered file and remove its after-tree zero-hit rule & match item
+        self.git('checkout', '-q', start)
+        self.git('rm', '-q', 'scripts/retire.test.sh', 'scripts/foo.test.sh')
+        del_cfg = copy.deepcopy(base_cfg)
+        del_cfg['rules'] = [
+            *base_cfg['rules'][:-2],
+            {'match': ['scripts/keep.test.sh'], 'groups': ['rust_baseline'], 'reason': 'foo_keep'},
+        ]
+        self.write('scripts/ci-required-scope.json', json.dumps(del_cfg))
+        del_head = self.commit()
+        del_plan = selector.select(base_cfg, start, del_head, profile='pr-fast')
+        self.assertEqual(del_plan['scope'], 'targeted', del_plan['reasons'])
+        self.assertTrue({'rust_baseline', 'packaging_contracts', 'workflow_governance'} <= set(del_plan['groups']))
+
+        # (c) Co-edit another top-level key (falls back to scope=full) + add new file & rule -> no UnknownInputsError
+        self.git('checkout', '-q', start)
+        full_cfg = copy.deepcopy(base_cfg)
+        full_cfg['package_groups']['oasis7_observability'] = ['rust_baseline', 'packaging_contracts']
+        full_cfg['rules'] = [
+            *base_cfg['rules'],
+            {'match': ['scripts/brand_new.sh'], 'groups': ['rust_baseline'], 'reason': 'brand_new'},
+        ]
+        self.write('scripts/brand_new.sh', '#!/usr/bin/env bash\necho new\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(full_cfg))
+        full_head = self.commit()
+        full_plan = selector.select(base_cfg, start, full_head, profile='pr-fast')
+        self.assertEqual(full_plan['scope'], 'full')
+        self.assertIn('rust_baseline', full_plan['groups'])
+
+        # Negative 1: Removing a match pattern that still matches a tracked file in after is rejected
+        self.git('checkout', '-q', start)
+        bad_retire_cfg = copy.deepcopy(base_cfg)
+        bad_retire_cfg['rules'][-2]['match'] = ['scripts/keep.test.sh']
+        self.write('scripts/ci-required-scope.json', json.dumps(bad_retire_cfg))
+        bad_retire_head = self.commit()
+        self.assertEqual(
+            selector.select(base_cfg, start, bad_retire_head, profile='pr-fast')['scope'],
+            'full',
+        )
+
+        # Negative 2: Pre-existing unregistered file modified or renamed still raises UnknownInputsError
+        self.git('checkout', '-q', start)
+        self.write('unregistered_before.txt', 'v1\n')
+        unreg_base = self.commit()
+        self.write('unregistered_before.txt', 'v2\n')
+        unreg_cfg = copy.deepcopy(base_cfg)
+        unreg_cfg['rules'] = [
+            *base_cfg['rules'],
+            {'match': ['unregistered_before.txt'], 'groups': ['rust_baseline'], 'reason': 'self_auth'},
+        ]
+        self.write('scripts/ci-required-scope.json', json.dumps(unreg_cfg))
+        unreg_head = self.commit()
+        with self.assertRaises(selector.UnknownInputsError):
+            selector.select(base_cfg, unreg_base, unreg_head, profile='pr-fast')
+
 
 if __name__ == '__main__':
     unittest.main()
