@@ -556,14 +556,19 @@ run_oasis7_net_libp2p_tests() {
     # Compile the repaired AVX-512 backend explicitly. Execute it only on a
     # runner advertising both required CPU flags; compilation is not execution.
     local avx_flags='--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'
+    # An explicit target keeps these flags off build scripts/proc macros, which
+    # Cargo must execute on the runner even when the tests use --no-run.
+    local avx_target
+    avx_target="$(rustc -vV | sed -n 's/^host: //p')"
+    [[ "$avx_target" == x86_64-unknown-linux-gnu ]] || die "AVX-512 checks require the Linux x86_64 target"
     local avx_run=(--no-run)
     if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo; then
       avx_run=()
     fi
-    run env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --locked \
+    run env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --locked --target "$avx_target" \
       -p oasis7_custody_core --test ed25519_compat "${avx_run[@]}"
     run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" RUSTFLAGS="$avx_flags" \
-      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      cargo test --locked --target "$avx_target" --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
       --features vector-tests --lib --tests "${avx_run[@]}"
     run env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
       --target wasm32-unknown-unknown --no-default-features \
