@@ -179,8 +179,15 @@ impl Manifest {
     }
 }
 /// Encode as CBOR binary, not a numeric array or unbounded hex string.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct BatchBytes(Vec<u8>);
+impl std::fmt::Debug for BatchBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrivateCandidateBatch")
+            .field("len", &self.0.len())
+            .finish()
+    }
+}
 impl BatchBytes {
     pub fn new(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.is_empty() || bytes.len() > MAX_BATCH_BYTES {
@@ -188,6 +195,7 @@ impl BatchBytes {
         }
         Ok(Self(bytes))
     }
+    #[cfg(test)]
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }
