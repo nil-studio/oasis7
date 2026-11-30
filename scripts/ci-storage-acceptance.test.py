@@ -171,6 +171,38 @@ sudo() { return 83; }
             self.assertFalse(any(arg.startswith(('--privileged', '--cap-add', '--pid')) for arg in arguments))
             self.assertEqual(identity.st_mode & 0o777, 0o700)
 
+    def test_container_driver_requires_one_physical_runner_mount(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Path(directory).resolve()
+            checkout = runner / 'checkout'
+            temporary, results = checkout / 'temporary', checkout / 'output/results'
+            temporary.mkdir(mode=0o700, parents=True)
+            results.parent.mkdir()
+            info = runner.stat()
+            device = f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
+            mount = f'20 1 {device} / {runner} rw - ext4 /dev/vda rw'
+            report = fixture.runner_job_filesystem(checkout, temporary, results, mount, runner)
+            self.assertEqual(report['paths']['temporary'], dict(device=temporary.stat().st_dev, inode=temporary.stat().st_ino))
+            self.assertEqual(report['paths']['results_parent']['device'], info.st_dev)
+            nested_mount = f'{mount}\n21 20 {device} / {results.parent} rw - ext4 /dev/vda rw'
+            cases = [
+                (checkout, temporary, results, mount.replace(' ext4 ', ' overlay '), 'physical runner workspace'),
+                (checkout, temporary, results, mount.replace(' ext4 ', ' tmpfs '), 'physical runner workspace'),
+                (checkout, temporary, results, mount.replace(device, '0:0', 1), 'bind device and inode'),
+                (checkout, temporary, results, nested_mount, 'bind device and inode'),
+                (checkout, runner, results, mount, 'beneath the compiled checkout'),
+                (checkout, temporary, runner / 'outside', mount, 'beneath the compiled checkout'),
+            ]
+            alias = checkout / 'alias'
+            alias.symlink_to(temporary, target_is_directory=True)
+            cases.append((checkout, alias, results, mount, 'physical runner directories'))
+            for work, temp, output, data, error in cases:
+                with self.subTest(temp=temp, output=output, error=error), self.assertRaisesRegex(ValueError, error):
+                    fixture.runner_job_filesystem(work, temp, output, data, runner)
+            temporary.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, 'private and runner-owned'):
+                fixture.runner_job_filesystem(checkout, temporary, results, mount, runner)
+
     def test_wrong_runner_identity_rejected_before_filesystem_operations(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
