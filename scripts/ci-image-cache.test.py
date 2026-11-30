@@ -115,16 +115,15 @@ class CompileContexts(unittest.TestCase):
     def test_snow_target_is_archived_and_restored_with_the_net_cache(self):
         producer = (ROOT / '.github/workflows/rust-cache.yml').read_text().split('  rust-image-component-cache:', 1)[1].split('\n  web-wasm-cache:', 1)[0]
         consumer = re.split(r'^  [a-z][a-z0-9_-]*:', (ROOT / '.github/workflows/rust.yml').read_text().split('\n  net:\n', 1)[1], maxsplit=1, flags=re.M)[0]
-        # Inspect the actual action inputs, not just the commands that write
-        # artifacts. A standalone workspace has its own target directory.
+        # Both actual jobs compile the standalone workspace into the root
+        # target already archived by the unchanged trusted cache layout.
+        self.assertIn('          CARGO_TARGET_DIR: ${{ github.workspace }}/target\n', producer)
+        self.assertNotIn('CARGO_TARGET_DIR:', consumer.split('    steps:', 1)[0])
+        execute = consumer.split('      - name: Execute selected group\n', 1)[1]
+        self.assertIn('          CARGO_TARGET_DIR: ${{ github.workspace }}/target\n', execute)
+        self.assertNotIn('CARGO_TARGET_DIR:', producer.split('      - name: Warm', 1)[0])
         for block in (producer, consumer):
-            action = re.search(r'uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=^      - |\Z)', block, re.M | re.S)
-            self.assertIsNotNone(action)
-            workspaces = re.search(r'^          workspaces: \|\n((?:^            .*\n)+)', action[1], re.M)
-            self.assertIsNotNone(workspaces)
-            self.assertIn('            . -> target\n', workspaces[1])
-            self.assertIn('vendor/snow-0.10.0 -> target', workspaces[1])
-        self.assertIn("matrix.profile == 'net'", producer)
+            self.assertNotRegex(block, re.compile(r'^          (?:workspaces|cache-directories):', re.M))
         self.assertIn('save-if: false', consumer)
 
     def test_native_node_and_net_warm_every_actual_reader_compile_tuple(self):

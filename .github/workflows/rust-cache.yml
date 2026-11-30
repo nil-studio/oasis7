@@ -506,9 +506,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           shared-key: ${{ matrix.namespace }}
-          workspaces: |
-            . -> target
-            ${{ matrix.profile == 'net' && 'vendor/snow-0.10.0 -> target' || '' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -518,6 +515,7 @@ jobs:
         if: steps.image-cache.outputs.cache-hit != 'true'
         env:
           IMAGE_CACHE_PROFILE: ${{ matrix.profile }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: python3 scripts/ci-image-cache.py --profile "$IMAGE_CACHE_PROFILE"
 
   web-wasm-cache:

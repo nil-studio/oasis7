@@ -3728,9 +3728,6 @@ jobs:
         with:
           save-if: false
           shared-key: ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
-          workspaces: |
-            . -> target
-            vendor/snow-0.10.0 -> target
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3741,6 +3738,7 @@ jobs:
       - name: Execute selected group
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CI_VERBOSE: "1"
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
