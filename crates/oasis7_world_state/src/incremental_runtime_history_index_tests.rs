@@ -21,8 +21,16 @@ fn row(n: u64) -> RuntimeHistoryIndexRowV1 {
     }
 }
 fn install(pages: &Pages, memory: &MemoryBudget, count: u64) -> RuntimeHistoryWindowV1 {
+    install_lane(pages, memory, RuntimeHistoryLaneV1::Journal, count)
+}
+fn install_lane(
+    pages: &Pages,
+    memory: &MemoryBudget,
+    lane: RuntimeHistoryLaneV1,
+    count: u64,
+) -> RuntimeHistoryWindowV1 {
     let root = prepare_runtime_history_index_v1(
-        RuntimeHistoryLaneV1::Journal,
+        lane,
         count,
         (0..count).map(|n| Ok(row(n))),
         &mut MemberRecordWriteContext {
@@ -187,11 +195,26 @@ fn runtime_history_index_finite_work_and_cross_lane_keys_fail_closed() {
 fn runtime_history_capsule_optional_zero_and_window_bounds_preserve_exact_framing() {
     let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
     let pages = Pages::with_limit(&memory, 32768);
-    let window = install(&pages, &memory, 2);
+    let lanes = RuntimeHistoryLaneV1::ALL.map(|lane| install_lane(&pages, &memory, lane, 2));
+    for lane in RuntimeHistoryLaneV1::ALL {
+        let window = &lanes[lane.index()];
+        let mut quota = io();
+        let mut keys = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
+        let mut read = context(&pages, &memory, window, &mut quota, &mut keys);
+        let qualified =
+            qualify_runtime_history_index_v1(lane, window, &mut read, &mut work()).unwrap();
+        assert_eq!(qualified.lane(), lane);
+        assert_eq!(
+            read_runtime_history_index_point_v1(lane, window, 1, &mut read, &mut work()).unwrap(),
+            row(1)
+        );
+    }
     let manifest = RuntimeHistoryManifestV1 {
         roots: [7; 32],
         previous_view: Some([0; 32]),
-        lanes: std::array::from_fn(|_| window.clone()),
+        lanes,
         max_snapshots: 2,
         archived_tick_count: 0,
     };
