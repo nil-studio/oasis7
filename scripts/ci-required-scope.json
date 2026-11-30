@@ -2883,6 +2883,7 @@
         "scripts/resolve-product-doc-ci-range.test.py",
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
+        "scripts/tests/find-python-with-module*.test.sh",
         "scripts/testing-manual-active-contract.test.sh",
         "scripts/readme-link-check.sh",
         "scripts/prepare-playability-l4-review.sh"
@@ -2896,6 +2897,7 @@
       "match": [
         "scripts/cargo-dev*",
         "scripts/check-standalone-tool-lockfiles*",
+        "scripts/tests/check-standalone-tool-lockfiles*.test.sh",
         "scripts/check-launcher-p2p-dependency*"
       ],
       "groups": [
@@ -2938,7 +2940,8 @@
     {
       "match": [
         "scripts/ensure-wasm-bindgen-cli.sh",
-        "scripts/ensure-wasm-bindgen-cli.test.sh"
+        "scripts/ensure-wasm-bindgen-cli.test.sh",
+        "scripts/tests/ensure-wasm-bindgen-cli*.test.sh"
       ],
       "groups": [
         "workflow_governance",
@@ -2984,6 +2987,7 @@
       "match": [
         "scripts/build-viewer-*",
         "scripts/viewer-*",
+        "scripts/tests/viewer-dependency-preflight*.test.sh",
         "scripts/copy-viewer-*",
         "scripts/bundle-freshness*",
         "scripts/agent-browser-*",
