@@ -50,7 +50,7 @@
 
 旧欠费、退款和未覆盖upkeep期使用该精确policy的typed结算公式，签定原claim/rate/source、逐项最大数量/金额和可执行窗口，render同时给出公式、当前预测与最大暴露。Final的canonical c/实际paidThrough是公式输入，必须来自同一当前parent；这不是只签一句“低于cap即可”。只允许原公式和明确范围内的状态演进，不以自由文本执行新计算；slot rate、价款、source、policy或责任范围变化仍需新修订/接受。
 
-这是按原形成[扩展决定](agent-mediated-contract-formation.design.md#adr-cf-01：先闭合即时形成与履行)与本次[处置政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)提出的独立新family候选；原CR001已列六族和旧即时交换排除范围不被静默改写。适用组织签约附件及mandate必须显式包含`agent_disposition_v1`的准确family/action/object/产权source/期间/累计范围；新增范围由原有权方按原附件修订规则完整批准，并取得本次所有必需方接受。旧即时/服务签名、旧family通过、wildcard标签或普通组织资格不代签新产权处分；未完成正式新版本采纳/接线时本family不可用，不借另一个已上线family执行。
+这是按原形成[扩展决定](agent-mediated-contract-formation.design.md#adr-cf-01)与本次[处置政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)提出的独立新family候选；原CR001已列六族和旧即时交换排除范围不被静默改写。适用组织签约附件及mandate必须显式包含`agent_disposition_v1`的准确family/action/object/产权source/期间/累计范围；新增范围由原有权方按原附件修订规则完整批准，并取得本次所有必需方接受。旧即时/服务签名、旧family通过、wildcard标签或普通组织资格不代签新产权处分；未完成正式新版本采纳/接线时本family不可用，不借另一个已上线family执行。
 
 卖方必须同时有真实经济权源和处分权。`claim_owner_id` 是原 claimer Agent ID，不是浏览器 player、组织、登录 session 或最终自然主体；当前 owner binding/稳定主体、当时取得事件和当前控制另行核对。具有可验证经济权的普通、制造及主 Agent 使用同一合同；只有首次控制绑定而无经济权的 Agent 不能凭绑定出售。该主体可依法停止自己的控制和配置，涉及实体资产退休/报废仍须真实财产处分来源；不把无权处置解释为没有历史。
 

@@ -164,6 +164,17 @@ class ScopeCliTests(GitFixture):
         self.write("doc/testing/guide.md", "# Guide\n[Absent repeat](../other/topic.md#repeated-2)\n")
         self.assert_status(self.invoke(), 1)
 
+    def test_explicit_stable_adr_anchor_survives_localized_heading_change(self):
+        self.write("doc/other/topic.md", "# Topic\n\n<a id=\"adr-cf-01\"></a>\n\n"
+                   "## ADR-CF-01：先闭合即时形成与履行\n")
+        self.write("doc/testing/guide.md", "# Guide\n[Decision](../other/topic.md#adr-cf-01)\n")
+        self.base = self.commit("stable decision anchor")
+        self.write("doc/other/topic.md", "# Topic\n\n<a id=\"adr-cf-01\"></a>\n\n"
+                   "## ADR-CF-01：更新标题\n")
+        result = self.invoke(full=True)
+        self.assert_status(result, 0)
+        self.assertNotIn("missing Markdown fragment", result.stderr)
+
     def test_a_heading_inside_a_code_example_is_not_a_real_fragment(self):
         self.write("doc/other/topic.md", "# Topic\n\n```markdown\n## Example only\n```\n")
         self.write("doc/testing/guide.md", "# Guide\n[False anchor](../other/topic.md#example-only)\n")
