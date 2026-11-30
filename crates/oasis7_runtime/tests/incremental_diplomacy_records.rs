@@ -622,59 +622,59 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         max_key_bytes: 1024,
     };
     {
-    let mut step = IwsStepContext::begin(
-        &mut tx,
-        original_time,
-        &guard,
-        &live,
-        &values,
-        &mut mutation,
-        &mut original_work,
-    )
-    .unwrap();
-    assert_eq!(step.time(), original_time + 1);
-    let mut decisions = 100_000;
-    let (ready, expiry) = step
-        .decide_current_crisis(
-            KEY,
-            "contain",
-            true,
-            &family,
-            &parent.roots,
-            &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
-            &mut scan(),
-            &mut decisions,
-            165,
+        let mut step = IwsStepContext::begin(
+            &mut tx,
+            original_time,
+            &guard,
             &live,
+            &values,
+            &mut mutation,
+            &mut original_work,
         )
         .unwrap();
-    assert_eq!(expiry, None);
-    assert_eq!(
-        match ready {
-            CrisisResolutionDataOutcomeV1::Ready(value) => value.impact(),
-            _ => panic!("actual active Current not selected"),
-        },
-        20
-    );
-    let (rejected, _) = step
-        .decide_current_crisis(
-            KEY,
-            "",
-            true,
-            &family,
-            &parent.roots,
-            &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
-            &mut scan(),
-            &mut decisions,
-            165,
-            &live,
-        )
-        .unwrap();
-    assert!(matches!(
-        rejected,
-        CrisisResolutionDataOutcomeV1::Rejected(CrisisResolutionDataRejectionV1::EmptyStrategy)
-    ));
-    assert!(decisions < 100_000);
+        assert_eq!(step.time(), original_time + 1);
+        let mut decisions = 100_000;
+        let (ready, expiry) = step
+            .decide_current_crisis(
+                KEY,
+                "contain",
+                true,
+                &family,
+                &parent.roots,
+                &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
+                &mut scan(),
+                &mut decisions,
+                165,
+                &live,
+            )
+            .unwrap();
+        assert_eq!(expiry, None);
+        assert_eq!(
+            match ready {
+                CrisisResolutionDataOutcomeV1::Ready(value) => value.impact(),
+                _ => panic!("actual active Current not selected"),
+            },
+            20
+        );
+        let (rejected, _) = step
+            .decide_current_crisis(
+                KEY,
+                "",
+                true,
+                &family,
+                &parent.roots,
+                &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
+                &mut scan(),
+                &mut decisions,
+                165,
+                &live,
+            )
+            .unwrap();
+        assert!(matches!(
+            rejected,
+            CrisisResolutionDataOutcomeV1::Rejected(CrisisResolutionDataRejectionV1::EmptyStrategy)
+        ));
+        assert!(decisions < 100_000);
     }
     let guard = tx.guard();
     let prepared = tx.seal(&guard, &live, 0).unwrap();
