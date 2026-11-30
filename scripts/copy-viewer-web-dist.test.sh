@@ -408,5 +408,19 @@ if "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   echo 'isolated build must not fall back to stale canonical WASM' >&2
   exit 1
 fi
+
+scoped_repo="$TMPDIR/scoped-repo"
+mkdir -p "$scoped_repo/crates"
+cp -R "$viewer_root" "$scoped_repo/crates/oasis7_viewer"
+(cd "$TMPDIR" && "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --repo-root "./scoped-repo" --dist-dir "output/scoped-dist")
+expect_cmp "$scoped_repo/crates/oasis7_viewer/viewer_base.css" "$scoped_repo/output/scoped-dist/viewer_base.css"
+expect_cmp "$scoped_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
+  "$scoped_repo/output/scoped-dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
+viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null
+printf '// size drift\n' > "$scoped_repo/output/scoped-dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js"
+if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null 2>&1; then
+  echo 'viewer_web_dist_check_freshness must reject distFiles byte-size drift' >&2
+  exit 1
+fi
 ((failures == 0))
 echo "copy-viewer-web-dist isolated outputs: OK"
