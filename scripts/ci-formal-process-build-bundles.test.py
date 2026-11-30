@@ -337,7 +337,7 @@ class BuildAndBundles(unittest.TestCase):
             config = root / 'suites.json'
             config.write_text(json.dumps(dict(suites={}, legacy_ignored_filters={},
                                              environment_formal_batches={}, shell_tests={})))
-            variants = ('viewer', 'required', 'required-launcher-backend',
+            variants = ('viewer', 'required', 'required-isolated-oasis7_launcher_backend',
                         'snapshot-tests', 'viewer-snapshot-tests', 'required-full-fast-0')
             messages, fingerprints = [], []
             for index, variant in enumerate(variants):
@@ -430,14 +430,25 @@ class BuildAndBundles(unittest.TestCase):
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'
+        configured = artifacts.load_ordinary_artifact_isolated_packages()
+        self.assertEqual(configured, {launcher})
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / 'scope.json'
+            config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
+            self.assertFalse(artifacts.load_ordinary_artifact_isolated_packages(config))
+            for value in ([launcher, launcher], ['not-ordinary'], launcher):
+                config.write_text(json.dumps(dict(oasis7_required_packages=[launcher],
+                                                  ordinary_artifact_isolated_packages=value)))
+                with self.assertRaisesRegex(ValueError, 'invalid ordinary_artifact_isolated_packages'):
+                    artifacts.load_ordinary_artifact_isolated_packages(config)
         legacy = artifacts.build_variants('ordinary')
-        split = list(artifacts.isolate_ordinary_launcher_build(legacy))
+        split = list(artifacts.isolate_ordinary_builds(legacy, configured))
         original = next(args for name, args, _ in legacy if name == 'required')
         root_index = original.index(launcher) - 1
         expected = original[:root_index] + original[root_index + 2:]
         shared = next(args for name, args, _ in split if name == 'required')
         self.assertEqual(shared, expected)
-        isolated = 'required-launcher-backend'
+        isolated = 'required-isolated-oasis7_launcher_backend'
         self.assertIn((isolated, ['test', '-p', launcher, '--tests', '--features',
                                   'test_tier_required', '--no-run'], ['test_tier_required']), split)
         self.assertEqual([v for v in split if v[0] not in ('required', isolated)],
@@ -447,7 +458,7 @@ class BuildAndBundles(unittest.TestCase):
                     chain + '/test_tier_full', launcher + '/test_tier_full']
         mixed = [('required', ['test', '-p', chain, '-p', launcher,
                                '--tests', '--features', ','.join(features), '--no-run'], features)]
-        for (name, args, flags), owner in zip(artifacts.isolate_ordinary_launcher_build(mixed),
+        for (name, args, flags), owner in zip(artifacts.isolate_ordinary_builds(mixed, configured),
                                               (chain, launcher), strict=True):
             selected = [flag for flag in features if flag.startswith(owner + '/')]
             self.assertEqual(name, 'required' if owner == chain else isolated)
@@ -456,7 +467,7 @@ class BuildAndBundles(unittest.TestCase):
                                     ','.join(selected), '--no-run'])
         narrow = [('required-fast-0', ['test', '-p', launcher, '--lib', '--no-run'], []),
                   ('required', ['test', '-p', launcher, '--tests', '--no-run'], [])]
-        self.assertEqual(list(artifacts.isolate_ordinary_launcher_build(narrow)), narrow)
+        self.assertEqual(list(artifacts.isolate_ordinary_builds(narrow, configured)), narrow)
 
     def test_formal_alias_requires_owning_package_and_exact_target_kind(self):
         classify = artifacts.artifact_logical_name
