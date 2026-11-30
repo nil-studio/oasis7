@@ -1,5 +1,5 @@
 use super::*;
-use crate::controlled_authority::formal::endpoint::paid_signature_copy;
+use crate::controlled_authority::formal::endpoint::native_rpc::paid_signature_copy;
 use crate::controlled_authority::formal::transport::Value;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
     FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work,
