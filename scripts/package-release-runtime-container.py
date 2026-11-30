@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+import tempfile
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:'
          'bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf')
@@ -238,7 +239,7 @@ def business_environment(source):
               if not key.startswith(('ACTIONS_', 'INPUT_', 'GITHUB_', 'GH_'))
               and not any(word in key for word in ('TOKEN', 'SECRET', 'PASSWORD'))}
     values.pop('BASH_ENV', None)
-    values.update(HOME=str(HOME), CARGO_HOME=str(CARGO), GITHUB_WORKSPACE=str(ROOT),
+    values.update(HOME=str(HOME), PWD=str(ROOT), CARGO_HOME=str(CARGO), GITHUB_WORKSPACE=str(ROOT),
                   RUSTUP_AUTO_INSTALL='0', EXPECTED_SHA=source, CI_VERBOSE='1')
     for key in ('GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'RUNNER_OS', 'RUNNER_ARCH'):
         if key in os.environ:
@@ -250,6 +251,22 @@ def run(source, role):
     if role not in ROLES or not selected(source, os.environ) or os.environ.get('GITHUB_JOB') != 'release_gate_runtime_' + role:
         raise ValueError('package gate requires its qualified same-source hosted job')
     return _execute_component(source, role)
+
+
+def pull_fixture_image(image):
+    token = os.environ.pop('GHCR_TOKEN', '')
+    actor = os.environ.get('GITHUB_ACTOR', '')
+    if not token or not actor:
+        raise ValueError('isolated fixture pull requires its root-only read token')
+    with tempfile.TemporaryDirectory(prefix='registry-', dir=CONTROL) as config:
+        pull_env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/root',
+                    'DOCKER_CONFIG': config}
+        subprocess.run(['/usr/local/bin/docker', 'login', 'ghcr.io', '--username', actor,
+                        '--password-stdin'], input=token.encode(), env=pull_env,
+                       check=True, timeout=30, stdout=subprocess.DEVNULL)
+        token = ''
+        subprocess.run(['/usr/local/bin/docker', 'pull', image], check=True,
+                       timeout=120, env=pull_env)
 
 
 def _execute_component(source, role):
@@ -269,8 +286,7 @@ def _execute_component(source, role):
     if isolated is not None:
         # Register the original public, immutable runtime image before any business
         # stage. The package parent layers are already shared by the job image.
-        subprocess.run(['/usr/local/bin/docker', 'pull', isolated.IMAGE], check=True, timeout=120,
-                       env={'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/root'})
+        pull_fixture_image(isolated.IMAGE)
     restore_business_ownership(ROOT)
     restore_business_ownership(CARGO)
     values = business_environment(source)
