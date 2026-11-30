@@ -645,8 +645,7 @@ mod deadline_tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let pool = MemoryBudget::new(1 << 20, 0).unwrap();
-        let work =
-            super::super::super::endpoint::FormalArchiveReadWorkV1::new(1000, 4096).unwrap();
+        let work = super::super::super::endpoint::FormalArchiveReadWorkV1::new(1000, 4096).unwrap();
         let mut checks = 0;
         let result = connect_and_write_paid_before_deadline(
             &listener.local_addr().unwrap(),
