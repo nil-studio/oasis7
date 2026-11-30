@@ -95,6 +95,10 @@ class CompileContexts(unittest.TestCase):
             'set -euo pipefail',
             'source ' + shlex.quote(str(ROOT / 'scripts/ci-tests.sh')),
             'repo_root=' + shlex.quote(str(ROOT)),
+            # The Clippy driver now reads its single-source contract through
+            # the actual artifact helper, rather than duplicating static argv.
+            'driver_dir=' + shlex.quote(str(ROOT / 'scripts')),
+            'ci_python=' + shlex.quote(sys.executable),
             'tier=full',
             'uname() { if [[ "${1:-}" == -s ]]; then echo Linux; else command uname "$@"; fi; }',
             'export OASIS7_WASM_TOOLCHAIN=nightly-2025-12-11',

@@ -365,10 +365,6 @@ ORDINARY_PARTITION_PACKAGES = frozenset(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('inline_dedicated_partition') is True
 )
-DISTFS_CLIPPY_COMMANDS = (
-    ('-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'),
-    ('-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint'),
-)
 UNIT_TEST_CONTRACT_FIELDS = frozenset((
     'ordinary_unit_test_contract_version', 'ordinary_unit_test_sources',
     'ordinary_unit_test_proof_refs', 'ordinary_unit_test_excluded_groups',
@@ -559,6 +555,39 @@ def validate_private_unit_test_contract(plan):
                    or any(not isinstance(value, str) or not value for value in target.values())
                    or target['target_kind'] not in ('lib', 'test') for target in omitted)):
         raise ValueError('incomplete private unit-test source evidence')
+
+
+
+def load_distfs_clippy_commands(scope_config=None):
+    """Independently validate the exact, single-source DistFS lint argv."""
+    path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
+    config = json.loads(path.read_text(encoding='utf-8'))
+    groups, caps = config.get('package_groups'), config.get('package_capabilities')
+    commands = config.get('distfs_clippy_commands')
+    if (type(config.get('distfs_clippy_contract_version')) is not int
+            or config['distfs_clippy_contract_version'] != 1
+            or not isinstance(groups, dict) or not isinstance(caps, dict)
+            or not isinstance(commands, list) or len(commands) != 2):
+        raise ValueError('invalid DistFS Clippy command contract')
+    members = [pkg for pkg, owners in groups.items()
+               if isinstance(owners, list) and 'distfs' in owners]
+    if any(not isinstance(pkg, str) or re.fullmatch(r'[a-zA-Z0-9_]+', pkg) is None
+           or not isinstance(caps.get(pkg), dict)
+           or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
+        raise ValueError('invalid DistFS Clippy command owners')
+    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
+    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    if len(libraries) != 2 or len(endpoints) != 1:
+        raise ValueError('incomplete DistFS Clippy command owners')
+    expected_libraries = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
+    endpoint = commands[1]
+    if (commands[0] != expected_libraries or not isinstance(endpoint, list) or len(endpoint) != 5
+            or endpoint[:4] != ['-p', endpoints[0], '--lib', '--bin']
+            or type(endpoint[4]) is not str or re.fullmatch(r'[a-zA-Z0-9_]+', endpoint[4]) is None
+            or not (Path(__file__).resolve().parent.parent / 'crates' / endpoints[0] /
+                    'src' / 'bin' / (endpoint[4] + '.rs')).is_file()):
+        raise ValueError('incomplete or invalid DistFS Clippy commands')
+    return [list(command) for command in commands]
 
 
 def load_distfs_clippy_targets(scope_config=None):
@@ -1198,7 +1227,7 @@ def required_native_commands(plan=None):
         commands = ([target_native_arguments(target) for target in targets if target['package'] not in handoffs]
                     + [['-p', package, '--all-targets'] for package in sorted(support)])
         if plan.get('distfs_clippy_contract_version') == 1:
-            commands.extend(list(command) for command in DISTFS_CLIPPY_COMMANDS)
+            commands.extend(load_distfs_clippy_commands())
         return commands
     return [required_arguments(plan)] + [target_native_arguments(target)
         for target in [*(ordinary_full_fast_targets(plan) or []), *ordinary_risk_supplements(plan)]]
@@ -4350,7 +4379,7 @@ def main():
     parser.add_argument('--forbid-docker', action='store_true', help='verify non-root 1001:1001 isolation and Docker socket denial')
     parser.add_argument('--expected-selection-sha256', help='expected SHA-256 of --plan for candidate image preflight')
     parser.add_argument('--formal-config', type=Path, help='trusted baseline Formal minimum inventory')
-    parser.add_argument('--phase', choices=['native', 'native-commands', 'wasm', 'wasm-group', 'packages', 'baseline-checks', 'clippy-group', 'distfs-clippy-group', 'distfs-industry', 'partition'], default='native')
+    parser.add_argument('--phase', choices=['native', 'native-commands', 'wasm', 'wasm-group', 'packages', 'baseline-checks', 'clippy-group', 'distfs-clippy-group', 'distfs-clippy-commands', 'distfs-industry', 'partition'], default='native')
     args = parser.parse_args()
     ROOT = args.repo_root.resolve()
     CONFIG = ROOT / 'scripts/ci-formal-process-suites.json'
@@ -4402,6 +4431,9 @@ def main():
                 ordinary_partition_targets(plan, args.ordinary_partition)
         elif args.phase == 'native-commands':
             print(json.dumps(required_native_commands(plan)))
+        elif args.phase == 'distfs-clippy-commands':
+            # Closed whitespace-free argv, parsed by shell with read -a, never eval.
+            print('\n'.join(' '.join(cmd) for cmd in load_distfs_clippy_commands()))
         else:
             print('\n'.join(required_arguments(plan, args.phase)))
         return

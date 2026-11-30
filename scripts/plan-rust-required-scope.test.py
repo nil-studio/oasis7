@@ -657,6 +657,34 @@ class Selection(unittest.TestCase):
                 self.assertEqual(plan['formal_suites'], [])
                 self.assertEqual(plan['fast_plan_exceptions'], [])
 
+
+    def test_distfs_strict_command_policy_is_checked_before_plan_selection(self):
+        original = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertEqual(len(original['distfs_clippy_commands']), 2)
+        selector.validate_config(original)
+        for mutation in (
+            [],
+            [original['distfs_clippy_commands'][0]],
+            [original['distfs_clippy_commands'][1], original['distfs_clippy_commands'][0]],
+            [original['distfs_clippy_commands'][0],
+             ['-p', 'oasis7_distfs', '--lib', '--bin', 'missing_bin']],
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                selector.validate_config(dict(original, distfs_clippy_commands=mutation))
+
+    def test_distfs_command_policy_validation_requires_no_binary_checkout(self):
+        # A real trusted planner also runs in minimal workflow authority
+        # fixtures that have the canonical policy but no production crates.
+        original = json.loads((HERE / 'ci-required-scope.json').read_text())
+        with tempfile.TemporaryDirectory() as temp:
+            fake_script = Path(temp) / 'scripts/plan-rust-required-scope.py'
+            with patch.object(selector, '__file__', str(fake_script)):
+                selector.validate_distfs_clippy_commands(original)
+                altered = copy.deepcopy(original)
+                altered['distfs_clippy_commands'][1][-1] = 'nonexistent_endpoint'
+                with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
+                    selector.validate_distfs_clippy_commands(altered)
+
     def test_distfs_clippy_handoff_requires_its_independent_trusted_capability_and_complete_native_parent(self):
         self.assertEqual(selector.distfs_clippy_targets(json.loads((HERE / 'ci-required-scope.json').read_text())), frozenset((
             ('oasis7_runtime', 'lib', 'oasis7_runtime'),

@@ -284,6 +284,10 @@
   ],
   "distfs_clippy_contract_version": 1,
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
+  "distfs_clippy_commands": [
+    ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "--lib"],
+    ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
+  ],
   "architecture_build_policy_version": 1,
   "additive_governance_registration_version": 1,
   "engineering_job_observation": {

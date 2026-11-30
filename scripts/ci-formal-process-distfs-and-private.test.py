@@ -226,6 +226,45 @@ class DistfsClippyHandoff(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid complete native DistFS Clippy handoff'):
                     artifacts.required_native_commands(self.selection())
 
+
+    def test_lint_argv_is_single_source_and_invalid_policy_cannot_erase_work(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        expected = [['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+                    ['-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint']]
+        self.assertEqual(artifacts.load_distfs_clippy_commands(), expected)
+        self.assertEqual(artifacts.required_native_commands(self.selection())[-2:], expected)
+        cli = subprocess.run([sys.executable, str(HERE / 'ci-test-artifacts.py'),
+                              'required-args', '--phase', 'distfs-clippy-commands'],
+                             capture_output=True, text=True)
+        self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
+        self.assertEqual(cli.stdout.splitlines(), [' '.join(cmd) for cmd in expected])
+        variants = [
+            None, [], expected[:1], [expected[0], expected[0]],
+            list(reversed(expected)), [expected[0] + ['--no-default-features'], expected[1]],
+            [expected[0][:-1], expected[1]],
+            [['-p', 'oasis7_cas', '-p', 'oasis7_runtime', '--lib'], expected[1]],
+            [expected[0], ['-p', 'oasis7_distfs', '--lib', '--bin', 'not_a_real_bin']],
+            [expected[0], ['-p', 'oasis7_distfs', '--lib', '--bin', 'invalid;echo']],
+            [expected[0], ['-p', 'oasis7_distfs', '--lib', '--bin', True]],
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'scope.json'
+            for value in variants:
+                with self.subTest(value=value):
+                    edited = copy.deepcopy(config)
+                    if value is None:
+                        edited.pop('distfs_clippy_commands')
+                    else:
+                        edited['distfs_clippy_commands'] = value
+                    path.write_text(json.dumps(edited))
+                    with self.assertRaises(ValueError):
+                        artifacts.load_distfs_clippy_commands(path)
+            edited = copy.deepcopy(config)
+            edited['package_groups']['oasis7_formal_protocol'].remove('distfs')
+            path.write_text(json.dumps(edited))
+            with self.assertRaises(ValueError):
+                artifacts.load_distfs_clippy_commands(path)
+
     def test_partial_untrusted_or_incomplete_handoff_cannot_skip_lint(self):
         selected = self.selection()
         invalid = [('distfs_clippy_contract_version', value) for value in (True, None, '1', 2)]
