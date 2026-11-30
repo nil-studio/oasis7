@@ -1660,6 +1660,34 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     raise ValueError('unknown build scope: ' + scope)
 
 
+_ORDINARY_LAUNCHER_PACKAGE = 'oasis7_launcher_backend'
+_ORDINARY_LAUNCHER_BUILD = 'required-launcher-backend'
+
+
+def isolate_ordinary_launcher_build(variants):
+    """Split only the mixed-package producer; do not change the plan or artifact identities."""
+    for variant, args, features in variants:
+        packages = [args[i + 1] for i, arg in enumerate(args) if arg == '-p']
+        launcher = _ORDINARY_LAUNCHER_PACKAGE
+        if variant != 'required' or len(packages) < 2 or launcher not in packages:
+            yield variant, args, features
+            continue
+        first_package = args.index('-p')
+        end_packages = first_package + 2 * len(packages)
+        suffix = args[end_packages:]
+        for name, roots in (('required', [package for package in packages if package != launcher]),
+                            (_ORDINARY_LAUNCHER_BUILD, [launcher])):
+            # Legacy unqualified tier flags apply to both commands. Qualified
+            # flags (including policy-transition full tier) stay with their owner.
+            selected = [feature for feature in features if '/' not in feature or feature.split('/', 1)[0] in roots]
+            options = list(suffix)
+            if '--features' in options:
+                index = options.index('--features')
+                options[index:index + 2] = ['--features', ','.join(selected)] if selected else []
+            yield name, [*args[:first_package], *(arg for package in roots for arg in ('-p', package)),
+                         *options], selected
+
+
 def artifact_logical_name(variant, package, target, test, plan=None):
     """Formal aliases identify package, target kind and name, never name alone."""
     name, kinds = target['name'], tuple(target['kind'])
@@ -1897,6 +1925,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     binaries, timings = {}, []
     variants = (build_variants(scope, plan, ordinary_partition=ordinary_partition) if ordinary_partition is not None
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
+    if scope == 'ordinary':
+        variants = list(isolate_ordinary_launcher_build(variants))
     target_specs = {}
     if scope in ('ordinary', 'all'):
         for prefix, targets in (('required-fast-', ordinary_fast_targets(plan)),
@@ -1907,6 +1937,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     for variant, args, features in variants:
+        logical_variant = 'required' if variant == _ORDINARY_LAUNCHER_BUILD else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
         if (members and scope == 'ordinary' and plan is not None
                 and plan.get('fast_execution_version') == 1):
@@ -1933,7 +1964,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 if cache_state is not None and not cache_state.get('error'):
                     try:
                         cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and variant in
-                            ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')))
+                            ('viewer', 'required', _ORDINARY_LAUNCHER_BUILD, 'snapshot-tests', 'viewer-snapshot-tests')))
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         cache_state['error'] = str(error)
                 if artifact.get('reason') == 'compiler-artifact':
@@ -1953,7 +1984,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 name = target['name']
                 manifest = Path(artifact['manifest_path'])
                 package = tomllib.loads(manifest.read_text())['package']['name']
-                artifact_variant = variant
+                artifact_variant = logical_variant
                 if members and test:
                     matching = [name for name, spec in members.items()
                                 if (spec['package'], [spec['target_kind']], spec['target_name']) ==
@@ -1975,7 +2006,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     default_features='--no-default-features' not in args,
                     test=test, package=package, target=name, target_kind=target['kind'],
                     original_executable=str(source), cwd=str(manifest.parent.relative_to(ROOT)),
-                    ordinary=(variant == 'required' or artifact_variant in target_specs) and test, variant=artifact_variant,
+                    ordinary=(logical_variant == 'required' or artifact_variant in target_specs) and test, variant=artifact_variant,
                     bytes=destination.stat().st_size, libraries=[])
                 if artifact_variant in target_specs:
                     binaries[logical]['default_features'] = target_specs[artifact_variant]['default_features']
