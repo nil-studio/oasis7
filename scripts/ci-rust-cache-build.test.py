@@ -628,6 +628,9 @@ cd "$repo_root"
         config['ordinary_fast_targets']['runtime-basic']['features'] = ['--all-features']
         invalid.append(('unsafe-feature', json.dumps(config)))
         config = copy.deepcopy(self.config)
+        config['ordinary_fast_targets']['runtime-incremental']['features'] = []
+        invalid.append(('distfs-clippy-feature-policy', json.dumps(config)))
+        config = copy.deepcopy(self.config)
         config['ordinary_fast_targets']['runtime-basic']['target_name'] = '../../escape'
         invalid.append(('escaping-target', json.dumps(config)))
         config = copy.deepcopy(self.config)
@@ -696,6 +699,10 @@ cd "$repo_root"
         config['ordinary_fast_targets']['runtime-basic']['default_features'] = True
         config['ordinary_fast_targets']['runtime-incremental']['features'] = []
         config['ordinary_fast_targets']['world-reducers']['features'] = []
+        # Feature-policy grouping is independent of the strict DistFS Clippy
+        # delegation contract; these mutated targets must not delegate lint.
+        config.pop('distfs_clippy_target_keys')
+        config.pop('distfs_clippy_contract_version')
         self.config_path.write_text(json.dumps(config))
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
