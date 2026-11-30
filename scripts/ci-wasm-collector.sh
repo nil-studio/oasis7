@@ -9,6 +9,7 @@ assert s["NoNewPrivs"].strip() == "1"
 PY
 git config --global --add safe.directory "$PWD"
 python3 .github/actions/setup-linux-mold/setup.py --install-dir "$PWD/.tmp/mold"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/.tmp/mold/bin/oasis7-mold-gcc"
 rustc +"$RUST_TOOLCHAIN" -vV
 rustc +"$OASIS7_WASM_TOOLCHAIN" -vV
 rustup component list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx rust-src
