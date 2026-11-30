@@ -85,6 +85,30 @@ impl IwsPageStoreCapabilityV1 {
     }
 }
 
+/// Settle only physical bytes and reads the real page session consumed in
+/// this phase, on the same optional caller Work as package and original reads.
+/// Existing PageIoBudget enforces the physical cap *during* each read; settling
+/// here preserves the first physical verifier error and does not reset work.
+#[cfg(not(target_arch = "wasm32"))]
+fn charge_iws_physical_reads(
+    initial: &PageIoBudget,
+    after: &PageIoBudget,
+    bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
+) -> Result<(), FormalError> {
+    let reads = initial
+        .reads_remaining
+        .checked_sub(after.reads_remaining)
+        .ok_or_else(|| invalid("IWS physical read counter increased"))?;
+    let bytes = initial
+        .read_bytes_remaining
+        .checked_sub(after.read_bytes_remaining)
+        .ok_or_else(|| invalid("IWS physical read bytes increased"))?;
+    if let Some(context) = bounded {
+        context.charge(reads, bytes)?;
+    }
+    Ok(())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 struct ClosedRecordOriginalReader<'a, 'm> {
     record: &'a ClosedRecord,
@@ -289,6 +313,18 @@ impl FileFormalEndpoint {
                 &mut *cancelled,
             )
         };
+        // Always reconcile actual physical work, even when Core returned an
+        // error; the original Core/Work failure remains the first error.
+        let physical_core_charge = state
+            .remaining_io()
+            .map_err(page_store_formal_error)
+            .and_then(|used| {
+                charge_iws_physical_reads(
+                    &limits.state_page_io,
+                    &used,
+                    bounded.as_deref_mut(),
+                )
+            });
         let core = core_result.map_err(|error| {
             first_work_error.take().unwrap_or_else(|| {
                 state
@@ -297,6 +333,7 @@ impl FileFormalEndpoint {
                     .unwrap_or_else(|| invalid(format!("IWS structural core: {error}")))
             })
         })?;
+        physical_core_charge?;
         if core.body().roots
             != core
                 .roots()
@@ -325,10 +362,24 @@ impl FileFormalEndpoint {
                 logical_bytes_remaining: limits.transition_value_bytes,
                 max_value_bytes: limits.max_transition_value_bytes,
             };
-            verify_written_values(&core, &mut value_context, &mut transition_budget, || {
-                cancelled()
-            })
-            .map_err(|error| invalid(format!("IWS final written values: {error}")))?;
+            let written = verify_written_values(
+                &core,
+                &mut value_context,
+                &mut transition_budget,
+                || cancelled(),
+            );
+            let value_charge = values
+                .remaining_io()
+                .map_err(page_store_formal_error)
+                .and_then(|used| {
+                    charge_iws_physical_reads(
+                        &limits.value_page_io,
+                        &used,
+                        bounded.as_deref_mut(),
+                    )
+                });
+            written.map_err(|error| invalid(format!("IWS final written values: {error}")))?;
+            value_charge?;
             return Err(invalid(
                 "IWS ordinary transition owner delta verifier unavailable",
             ));
@@ -344,23 +395,49 @@ impl FileFormalEndpoint {
             logical_bytes_remaining: limits.full_value_bytes,
             max_value_bytes: limits.max_full_value_bytes,
         };
-        let checked = verify_state_values(
+        let state_before_values = state.remaining_io().map_err(page_store_formal_error)?;
+        let value_before_values = values.remaining_io().map_err(page_store_formal_error)?;
+        let verified_values = verify_state_values(
             &core,
             &state,
             &mut value_context,
             &mut scan,
             &mut full_values,
             &mut *cancelled,
-        )
-        .map_err(|error| {
+        );
+        let physical_state_charge = state
+            .remaining_io()
+            .map_err(page_store_formal_error)
+            .and_then(|used| {
+                charge_iws_physical_reads(
+                    &state_before_values,
+                    &used,
+                    bounded.as_deref_mut(),
+                )
+            });
+        let physical_value_charge = values
+            .remaining_io()
+            .map_err(page_store_formal_error)
+            .and_then(|used| {
+                charge_iws_physical_reads(
+                    &value_before_values,
+                    &used,
+                    bounded.as_deref_mut(),
+                )
+            });
+        let checked = verified_values.map_err(|error| {
             state
                 .take_read_error()
                 .map(page_store_formal_error)
                 .unwrap_or_else(|| invalid(format!("IWS state/value closure: {error}")))
         })?;
+        physical_state_charge?;
+        physical_value_charge?;
         // The owner pass consumes the remainder of the same scan allowance;
         // it cannot silently double the per-candidate state traversal budget.
-        let coverage =
+        let state_before_owner = state.remaining_io().map_err(page_store_formal_error)?;
+        let value_before_owner = values.remaining_io().map_err(page_store_formal_error)?;
+        let owner_result =
             oasis7_world_state::incremental_owner_closure::verify_world_state_owner_closure_v1(
                 core.roots(),
                 &state,
@@ -368,13 +445,35 @@ impl FileFormalEndpoint {
                 &mut scan,
                 limits.max_full_value_bytes,
                 cancelled,
-            )
-            .map_err(|error| {
-                state
-                    .take_read_error()
-                    .map(page_store_formal_error)
-                    .unwrap_or_else(|| invalid(format!("IWS typed owner coverage: {error}")))
-            })?;
+            );
+        let state_owner_charge = state
+            .remaining_io()
+            .map_err(page_store_formal_error)
+            .and_then(|used| {
+                charge_iws_physical_reads(
+                    &state_before_owner,
+                    &used,
+                    bounded.as_deref_mut(),
+                )
+            });
+        let value_owner_charge = values
+            .remaining_io()
+            .map_err(page_store_formal_error)
+            .and_then(|used| {
+                charge_iws_physical_reads(
+                    &value_before_owner,
+                    &used,
+                    bounded.as_deref_mut(),
+                )
+            });
+        let coverage = owner_result.map_err(|error| {
+            state
+                .take_read_error()
+                .map(page_store_formal_error)
+                .unwrap_or_else(|| invalid(format!("IWS typed owner coverage: {error}")))
+        })?;
+        state_owner_charge?;
+        value_owner_charge?;
         let report = coverage.report();
         if checked.body_id()
             != core
