@@ -65,6 +65,37 @@ pub(super) fn paid_request_identities(
     Ok((authority, instance, [authority_fee, instance_fee]))
 }
 
+/// Copy the real original signed Query request only after its precise Work
+/// debit and ordinary allocation admission. This fee is held through the
+/// physical signed request lifetime, independently of conservative admission.
+fn paid_original_query_copy(
+    source: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(String, MemoryReservation), FormalError> {
+    let len = source.len();
+    let charged = len
+        .checked_add(size_of::<String>() + 64)
+        .ok_or_else(|| invalid("formal paid Query original copy overflow"))?;
+    ctx.charge(
+        1,
+        u64::try_from(len).map_err(|_| invalid("formal paid Query original copy work"))?,
+    )?;
+    let fee = ctx
+        .memory()
+        .reserve(charged, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal paid Query original copy admission"))?;
+    let mut owned = String::new();
+    owned
+        .try_reserve_exact(len)
+        .map_err(|_| invalid("formal paid Query original copy allocation"))?;
+    if owned.capacity() > charged - size_of::<String>() {
+        return Err(invalid("formal paid Query original copy capacity"));
+    }
+    owned.push_str(source);
+    ctx.consume_steps(0)?;
+    Ok((owned, fee))
+}
+
 // The original source reservation stays live in the caller. The digest and
 // signature have distinct fees, retained with the signed request.
 struct PaidSignedQueryRequest {
@@ -189,11 +220,16 @@ impl RemoteFormalEndpoint {
             self.prepay_signed_query_request(request, memory, work, cancelled)?;
         // Declare the identity fees first so the signed Request (and its
         // identity strings) drops before them.
-        let (_identity_fees, signed) = {
+        let (_identity_fees, _original_request_fee, signed) = {
             let mut ctx = work.bounded_context(memory, cancelled);
-            let (body, fees) =
-                self.signed_request_body(Command::Query(request.to_owned()), Some(&mut ctx))?;
-            (fees, sign_paid_query_request(body, &self.key, &mut ctx)?)
+            let (original, fee) = paid_original_query_copy(request, &mut ctx)?;
+            let (body, identity_fees) =
+                self.signed_request_body(Command::Query(original), Some(&mut ctx))?;
+            (
+                identity_fees,
+                fee,
+                sign_paid_query_request(body, &self.key, &mut ctx)?,
+            )
         };
         work.consume_steps(0, cancelled)?;
         let mut stream = wire::connect_and_write_paid_before_deadline(
@@ -460,6 +496,57 @@ mod tests {
             Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
         ));
         assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn original_query_copy_keeps_exact_bytes_and_budget_until_request_drops() {
+        let value = "source\u{0000}é".repeat(2048);
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let original_bytes = work.remaining_read_bytes();
+        let (copied, fee) =
+            paid_original_query_copy(&value, &mut work.bounded_context(&memory, &mut || false))
+                .unwrap();
+        assert_eq!(copied.as_bytes(), value.as_bytes());
+        assert_eq!(
+            original_bytes - work.remaining_read_bytes(),
+            value.len() as u64
+        );
+        assert_eq!(memory.used(), fee.bytes());
+        drop(copied);
+        assert_eq!(memory.used(), fee.bytes(), "request owner retains copy fee");
+        drop(fee);
+        assert_eq!(memory.used(), 0);
+
+        let low = FormalArchiveReadWorkV1::new(1_000, 8).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert_eq!(low.remaining_read_bytes(), 0);
+        assert_eq!(memory.used(), 0);
+
+        let cancelled = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut cancelled.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+        let small = MemoryBudget::new(1024, 0).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut work.bounded_context(&small, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal paid Query original copy admission"
+        ));
+        assert_eq!(small.used(), 0);
     }
 
     #[test]
