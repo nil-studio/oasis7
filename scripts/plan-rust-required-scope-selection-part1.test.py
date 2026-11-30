@@ -232,7 +232,7 @@ class SelectionPart1(unittest.TestCase):
     def test_wasm_bindgen_tool_consumers_require_exact_trusted_registration(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = ('scripts/ensure-wasm-bindgen-cli.sh',
-                 'scripts/ensure-wasm-bindgen-cli.test.sh')
+                 'scripts/tests/ensure-wasm-bindgen-cli.test.sh')
         expected = {'workflow_governance', 'viewer_js_required',
                     'viewer_performance_report', 'operational_contracts'}
         old = dict(config, rules=[rule for rule in config['rules']
@@ -282,10 +282,10 @@ class SelectionPart1(unittest.TestCase):
         old = dict(config, rules=[
             dict(rule, match=[pattern for pattern in rule['match']
                               if pattern not in {
-                                  'scripts/tests/find-python-with-module*.test.sh',
-                                  'scripts/tests/check-standalone-tool-lockfiles*.test.sh',
-                                  'scripts/tests/ensure-wasm-bindgen-cli*.test.sh',
-                                  'scripts/tests/viewer-dependency-preflight*.test.sh',
+                                  'scripts/tests/find-python-with-module.test.sh',
+                                  'scripts/tests/check-standalone-tool-lockfiles.test.sh',
+                                  'scripts/tests/ensure-wasm-bindgen-cli.test.sh',
+                                  'scripts/tests/viewer-dependency-preflight.test.sh',
                               }])
             for rule in config['rules']
         ])
@@ -306,7 +306,8 @@ class SelectionPart1(unittest.TestCase):
                         selector.select(config, self.base, head)['groups']))
                     self.base = head
             for path in ('scripts/tests/unregistered-tool.test.sh',
-                         'scripts/tests/ensure-wasm-bindgen-cli-extra.sh'):
+                         'scripts/tests/ensure-wasm-bindgen-cli-extra.sh',
+                         'scripts/tests/ensure-wasm-bindgen-cli-extra.test.sh'):
                 with self.subTest(path=path):
                     self.write(path, '# unregistered neighbor')
                     with self.assertRaises(selector.UnknownInputsError):

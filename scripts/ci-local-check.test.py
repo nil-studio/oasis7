@@ -1070,7 +1070,7 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
             path = self.bins / name
             path.write_text(fixture_tool)
             path.chmod(0o755)
-        for name in ('viewer-dependency-preflight.test.sh', 'ensure-wasm-bindgen-cli.test.sh',
+        for name in ('tests/viewer-dependency-preflight.test.sh', 'tests/ensure-wasm-bindgen-cli.test.sh',
                      'copy-viewer-web-dist.test.sh', 'agent-browser-viewer-dist-freshness-test.sh',
                      'agent-browser-lifecycle-contract.test.sh', 'viewer-prompt-control-regression.test.sh',
                      'viewer-prompt-control-race.test.sh', 'viewer-prompt-control-race-identity.test.sh',
