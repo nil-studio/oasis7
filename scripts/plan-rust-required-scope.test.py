@@ -168,7 +168,37 @@ class Selection(unittest.TestCase):
                 with self.assertRaises(selector.TestPolicyError):
                     selector.patched_vendor_bootstrap_sources(base, bad_head, [f'{v_dir}/tests/vectors.rs'])
 
-        # 5. Unbound vendor directory returns empty set without claiming bootstrap authority.
+        # 5. Compile-only (--no-run), echoed, or omitted --manifest-path drivers withhold bootstrap exemption.
+        for label, bad_driver in (
+            ('compile_only_no_run', '#!/usr/bin/env bash\nrun_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml --no-run\n'),
+            ('echoed_not_executed', '#!/usr/bin/env bash\necho "cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml"\n'),
+            ('omitted_manifest_driver', '#!/usr/bin/env bash\nrun_cargo test -p core --lib\n'),
+        ):
+            with self.subTest(case=label):
+                self.git('reset', '--hard', base)
+                write_valid_bootstrap()
+                self.write('scripts/ci-tests.sh', bad_driver)
+                Path('scripts/ci-tests.sh').chmod(0o755)
+                no_driver_head = self.commit()
+                self.assertEqual(
+                    selector.patched_vendor_bootstrap_sources(base, no_driver_head, [f'{v_dir}/tests/vectors.rs']),
+                    set(),
+                )
+                with self.assertRaisesRegex(selector.TestPolicyError, 'no expanded-feature driver'):
+                    selector.select(base_cfg, base, no_driver_head, profile='pr-fast')
+
+        # 6. Normalized `./vendor/.../` in [workspace].exclude is accepted; unbound vendor returns empty set.
+        self.git('reset', '--hard', base)
+        write_valid_bootstrap()
+        self.write(
+            'Cargo.toml',
+            root_cargo.replace('exclude=["vendor/demo-crypto-0.2.0"]', 'exclude=["./vendor/demo-crypto-0.2.0/"]'),
+        )
+        norm_head = self.commit()
+        self.assertEqual(
+            selector.patched_vendor_bootstrap_sources(base, norm_head, [f'{v_dir}/tests/vectors.rs']),
+            {f'{v_dir}/tests/vectors.rs'},
+        )
         self.assertEqual(
             selector.patched_vendor_bootstrap_sources(base, good_head, ['vendor/demo-crypto-0.3.0/tests/vectors.rs']),
             set(),

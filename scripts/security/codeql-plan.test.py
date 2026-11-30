@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -1340,12 +1341,20 @@ class PlannerTests(unittest.TestCase):
             self.assertIn(prov, added['reasons']['python-repo'])
             self.assertIn(prov, added['reasons']['rust-repo'])
 
-        # Unembedded nested .txt, extra .json inside bound vendor, and unbound vendor dir stay fail-closed.
+        # Unembedded .txt (root or nested), LICENSE-* smuggling, extra .json, and unbound vendor/vendor-* stay fail-closed.
         bound_base = self.git('rev-parse', 'HEAD')
         for bad_path in (
+            'vendor/demo-crypto-0.2.0/unreferenced.txt',
             'vendor/demo-crypto-0.2.0/tests/vectors/unreferenced.txt',
+            'vendor/demo-crypto-0.2.0/LICENSE-evil.json',
             'vendor/demo-crypto-0.2.0/unknown.json',
             'vendor/demo-crypto-0.3.0/LICENSE',
+            'vendor/demo-crypto-0.3.0/unreferenced.txt',
+            'vendor/demo-crypto-0.3.0/README.md',
+            'vendor-unbound-0.1.0/tests/vectors/unreferenced.txt',
+            'LICENSE-evil.yaml',
+            'scripts/LICENSE-evil.json',
+            'crates/foo/LICENSE-blob.wasm',
             'evidence/unowned/LICENSE',
         ):
             with self.subTest(bad_path=bad_path):
@@ -1353,7 +1362,7 @@ class PlannerTests(unittest.TestCase):
                 self.base = bound_base
                 self.write(bad_path, 'bad\n')
                 self.commit()
-                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + bad_path):
+                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(bad_path)):
                     self.run_plan()
 
         # Retiring a bound [patch] vendor crate from base preserves python-repo + rust-repo via base Cargo.toml.
@@ -1365,17 +1374,20 @@ class PlannerTests(unittest.TestCase):
         retired = self.run_plan()
         self.assertEqual(retired['selected_units'], ['python-repo', 'rust-repo'])
 
-        # Managed first-party .gitignore / LICENSE-* and scripts/tests/fixtures/** route without prerequisite PRs.
+        # Managed first-party .gitignore / LICENSE-* and scripts/tests/fixtures/** route without prerequisite PRs,
+        # and LICENSE-*.json inside structured fixture dirs never bypasses consumer routing.
         self.base = self.git('rev-parse', 'HEAD')
         self.write('crates/oasis7_new_mod/.gitignore', '/dist\n')
         self.write('crates/oasis7_new_mod/LICENSE-MIT', 'MIT\n')
+        self.write('crates/oasis7_new_mod/LICENSE-Apache-2.0.txt', 'Apache-2.0\n')
         self.commit()
         self.assertEqual(self.run_plan()['selected_units'], [])
 
-        self.base = self.git('rev-parse', 'HEAD')
-        self.write('scripts/tests/fixtures/relocated/sample.json', '{"ok": true}\n')
+        self.write('scripts/js_probe.cjs', 'const f = "LICENSE-case.json";\n')
+        self.base = self.commit()
+        self.write('scripts/tests/fixtures/relocated/LICENSE-case.json', '{"ok": true}\n')
         self.commit()
-        self.assertEqual(self.run_plan()['selected_units'], ['actions-repo', 'python-repo'])
+        self.assertEqual(self.run_plan()['selected_units'], ['actions-repo', 'python-repo', 'javascript-repo'])
 
     def test_head_full_tree_has_zero_unregistered_inputs(self):
         repo_root = HERE.parent.parent

@@ -84,7 +84,8 @@ python3 scripts/ci-python-control-contracts.test.py SelectionAndMigration Govern
 # 2. 验证 Scope / CodeQL 输入路由正反例（含未知路径、混合包与跨语言引用 fail-closed）
 TMPDIR=/dev/shm python3 scripts/plan-rust-required-scope.test.py
 python3 scripts/security/codeql-plan.test.py
-python3 scripts/security/codeql-rust-capacity-layout.test.py
+python3 scripts/check-ci-scope-paths.py
+python3 scripts/check-governance-hygiene.test.py
 
 # 3. 同步设计文档与 Skill 校验
 ./scripts/lint-skills.sh

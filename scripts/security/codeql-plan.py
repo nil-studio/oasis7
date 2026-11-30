@@ -126,12 +126,15 @@ MANAGED_IGNORE_OR_LICENSE_PATHS = frozenset({
 })
 
 
+_PLAIN_LICENSE_RE = re.compile(r'^LICENSE-[A-Za-z0-9_+-]+(?:\.[0-9]+)*(?:\.(?:txt|md))?$')
+
+
 def _is_managed_ignore_or_license(path, name):
     if path in MANAGED_IGNORE_OR_LICENSE_PATHS:
         return True
     if not (path == name or path.startswith(MANAGED_FIRST_PARTY_META_PREFIXES)):
         return False
-    return name in MANAGED_IGNORE_OR_LICENSE_NAMES or name.startswith('LICENSE-')
+    return name in MANAGED_IGNORE_OR_LICENSE_NAMES or _PLAIN_LICENSE_RE.fullmatch(name) is not None
 
 
 def _patched_rust_vendor_dirs(root, trees, cache=None):
@@ -140,7 +143,7 @@ def _patched_rust_vendor_dirs(root, trees, cache=None):
     manifest_oids = [blobs['Cargo.toml'] for _, _, blobs in trees if 'Cargo.toml' in blobs]
     fetched = read_blobs(root, manifest_oids)
     patched_dirs = set()
-    for _, files, blobs in trees:
+    for _, _, blobs in trees:
         oid = blobs.get('Cargo.toml')
         if oid is None or oid not in fetched:
             continue
@@ -151,18 +154,17 @@ def _patched_rust_vendor_dirs(root, trees, cache=None):
         patch_tables = parsed.get('patch')
         if not isinstance(patch_tables, dict):
             continue
-        file_set = set(files)
         for reg_table in patch_tables.values():
             if not isinstance(reg_table, dict):
                 continue
             for spec in reg_table.values():
                 if not isinstance(spec, dict) or not isinstance(spec.get('path'), str):
                     continue
-                norm = posixpath.normpath(spec['path'])
+                norm = posixpath.normpath(spec['path'].rstrip('/'))
                 parts = norm.split('/')
                 if (len(parts) == 2 and parts[0] == 'vendor'
                         and parts[1] not in ('', '.', '..')
-                        and f'{norm}/Cargo.toml' in file_set):
+                        and f'{norm}/Cargo.toml' in blobs):
                     patched_dirs.add(norm)
     frozen = frozenset(patched_dirs)
     if cache is not None:
@@ -178,18 +180,23 @@ def _patched_vendor_units(root, path, trees, embedded, cache=None):
         return None
     vendor_dir = f'vendor/{parts[1]}'
     rel_parts = parts[2:]
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
     patched_dirs = _patched_rust_vendor_dirs(root, trees, cache)
     if vendor_dir in patched_dirs:
         if len(rel_parts) == 1:
             fname = rel_parts[0]
-            if fname in ('Cargo.toml.orig', '.gitignore', 'LICENSE', 'COPYING', 'UNLICENSE') or fname.startswith('LICENSE-'):
+            if (fname in ('Cargo.toml.orig', '.gitignore', 'LICENSE', 'COPYING', 'UNLICENSE')
+                    or _PLAIN_LICENSE_RE.fullmatch(fname) is not None):
                 return ('rust-repo',)
             if fname in ('upstream-source-sha256.json', 'local-patch-sha256.json'):
                 return ('python-repo', 'rust-repo')
-        elif pathlib.PurePosixPath(path).suffix.lower() == '.txt':
+        if suffix == '.txt':
             if path in embedded:
                 return ('rust-repo',)
             raise ValueError('unregistered input: ' + path)
+        if suffix in ('.md', '.rst', '.adoc'):
+            return ()
+        raise ValueError('unregistered input: ' + path)
     return None
 
 MANAGED_ROOT_OR_CONFIG_INPUTS = {
@@ -499,8 +506,6 @@ def _classify_path(
         # Other TOML remains unregistered; this does not enable any batch.
         add('javascript-repo', path)
         add('rust-repo', path)
-    elif _is_managed_ignore_or_license(path, name):
-        pass
     elif path in MANAGED_ROOT_OR_CONFIG_INPUTS:
         for unit in MANAGED_ROOT_OR_CONFIG_INPUTS[path]:
             add(unit, path)
@@ -510,6 +515,8 @@ def _classify_path(
     elif path.startswith('scripts/tests/fixtures/') and suffix in ('.json', '.ndjson', '.yaml', '.yml', '.toml'):
         add('actions-repo', path)
         add('python-repo', path)
+        for unit in _cross_language_units(root, name, trees, exclusions, cross_lang_cache):
+            add(unit, path)
     elif path.startswith(STATIC_ASSET_PREFIXES) and suffix in STATIC_MEDIA_SUFFIXES:
         pass
     elif (
@@ -550,10 +557,14 @@ def _classify_path(
         root, path, all_files, hybrid_crates, trees, exclusions, cross_lang_cache=cross_lang_cache
     ):
         add('rust-repo', path)
+    elif _is_managed_ignore_or_license(path, name):
+        pass
+    elif path == 'vendor/actions-cache-explicit-context/licenses.txt':
+        pass
     elif (vendor_units := _patched_vendor_units(root, path, trees, embedded, cross_lang_cache)) is not None:
         for unit in vendor_units:
             add(unit, path)
-    elif path.startswith('vendor/') and len(pathlib.PurePosixPath(path).parts) >= 4 and suffix == '.txt':
+    elif path.startswith(('vendor/', 'vendor-')):
         raise ValueError('unregistered input: ' + path)
     elif suffix not in ('.md', '.rst', '.txt', '.adoc', '.sh'):
         raise ValueError('unregistered input: ' + path)

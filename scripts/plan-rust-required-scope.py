@@ -2831,6 +2831,35 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
+_DRIVER_CARGO_TEST_CMD_RE = re.compile(
+    r'^(?:(?:if|then|elif|else|do|while|until)\s+)*'
+    r'(?:run\s+)*'
+    r'(?:env\s+(?:(?:-u\s+\S+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\S+))\s+)*)*'
+    r'(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\S+)\s+)*'
+    r'(?:run_cargo|cargo)\s+test\b(.*)$'
+)
+
+
+def _driver_executes_vendor_manifest_tests(driver_folded, vendor_prefix):
+    manifest_re = re.compile(
+        r'(?:^|\s)--manifest-path(?:=|\s+)(?:\./)?'
+        + re.escape(f'{vendor_prefix}/Cargo.toml')
+        + r'(?![A-Za-z0-9_./-])'
+    )
+    for raw_line in driver_folded.splitlines():
+        uncommented = re.sub(r'(?:^|(?<=\s))#.*$', '', raw_line).strip()
+        if not uncommented:
+            continue
+        for seg in re.split(r'(?:&&|\|\||[;|])', uncommented):
+            match = _DRIVER_CARGO_TEST_CMD_RE.match(seg.strip())
+            if match is None:
+                continue
+            args_tail = match.group(1)
+            if (manifest_re.search(args_tail) is not None
+                    and re.search(r'(?:^|\s)--no-run(?:\s|$)', args_tail) is None
+                    and '$' not in args_tail):
+                return True
+    return False
 
 
 def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
@@ -2839,9 +2868,10 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
     Requires explicit root `Cargo.toml` `[patch.*]` + `[workspace].exclude` binding,
     regular `100644`-only vendor tree entries, matching `upstream-source-sha256.json`
     (and optional disjoint `local-patch-sha256.json`) covering every `.rs` file, and
-    an executable `100755` `scripts/ci-tests.sh` wiring `--manifest-path` `cargo test`.
-    Locally patched `.rs` files and subsequent edits to existing vendor directories
-    continue through full `changed_test_policy` analysis.
+    an executable `100755` `scripts/ci-tests.sh` wiring a real (non-`--no-run`)
+    `--manifest-path` `cargo test` command. Locally patched `.rs` files and
+    subsequent edits to existing vendor directories continue through full
+    `changed_test_policy` analysis.
     """
     by_dir = {}
     for path in paths:
@@ -2852,11 +2882,14 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             by_dir.setdefault(parts[1], []).append(path)
     if not by_dir:
         return set()
-    new_dirs = {
-        dir_name: dir_paths
-        for dir_name, dir_paths in sorted(by_dir.items())
-        if not git('ls-tree', '-z', base, '--', f'vendor/{dir_name}', repo=repo)
-    }
+    try:
+        new_dirs = {
+            dir_name: dir_paths
+            for dir_name, dir_paths in sorted(by_dir.items())
+            if not git('ls-tree', '-z', base, '--', f'vendor/{dir_name}', repo=repo)
+        }
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise TestPolicyError('unable to inspect base Git tree during vendor bootstrap check') from error
     if not new_dirs:
         return set()
     try:
@@ -2869,7 +2902,14 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
         root_toml = tomllib.loads(root_raw.decode('utf-8'))
     except (UnicodeDecodeError, ValueError) as error:
         raise TestPolicyError('unparseable root Cargo.toml during vendor bootstrap check') from error
-    ws_exclude = set((root_toml.get('workspace') or {}).get('exclude') or ())
+    workspace_table = root_toml.get('workspace')
+    raw_exclude = workspace_table.get('exclude') if isinstance(workspace_table, dict) else None
+    if raw_exclude is not None and (
+        not isinstance(raw_exclude, list)
+        or any(not isinstance(item, str) or not item.strip() for item in raw_exclude)
+    ):
+        raise TestPolicyError('invalid root Cargo.toml [workspace].exclude during vendor bootstrap check')
+    ws_exclude = {posixpath.normpath(item.rstrip('/')) for item in (raw_exclude or ())}
     patched_by_dir = {}
     patch_tables = root_toml.get('patch')
     if isinstance(patch_tables, dict):
@@ -2879,16 +2919,21 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             for dep_key, spec in reg_table.items():
                 if not isinstance(spec, dict) or not isinstance(spec.get('path'), str):
                     continue
-                norm = posixpath.normpath(spec['path'])
+                norm = posixpath.normpath(spec['path'].rstrip('/'))
                 sp = norm.split('/')
                 if len(sp) == 2 and sp[0] == 'vendor' and sp[1] not in ('', '.', '..'):
                     pkg_name = spec.get('package') if isinstance(spec.get('package'), str) else dep_key
+                    if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
+                        raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
                     patched_by_dir[sp[1]] = pkg_name
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
         return set()
 
-    driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
+    try:
+        driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise TestPolicyError('unable to inspect scripts/ci-tests.sh during vendor bootstrap check') from error
     if not driver_ls.startswith(b'100755 blob '):
         raise TestPolicyError('patched vendor bootstrap requires executable 100755 scripts/ci-tests.sh')
     try:
@@ -2896,16 +2941,16 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
         driver_folded = re.sub(r'\\\r?\n', ' ', (driver_raw or b'').decode('utf-8'))
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
         raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
-    active_driver_lines = [
-        line for line in driver_folded.splitlines() if line.strip() and not line.lstrip().startswith('#')
-    ]
 
     admitted = set()
     for dir_name, dir_paths in sorted(bound_dirs.items()):
         vendor_prefix = f'vendor/{dir_name}'
         if vendor_prefix not in ws_exclude:
             raise TestPolicyError(f'patched vendor crate {vendor_prefix} must be listed in root Cargo.toml [workspace].exclude')
-        ls_raw = git('ls-tree', '-rz', source, '--', vendor_prefix, repo=repo)
+        try:
+            ls_raw = git('ls-tree', '-rz', source, '--', vendor_prefix, repo=repo)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise TestPolicyError(f'unable to read Git tree for {vendor_prefix}') from error
         if not ls_raw:
             raise TestPolicyError(f'missing patched vendor tree: {vendor_prefix}')
         tree_entries = set()
@@ -2970,7 +3015,12 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
                     or not isinstance(expected_digest, str)
                     or _HEX64_RE.fullmatch(expected_digest) is None):
                 raise TestPolicyError(f'invalid provenance entry {rel!r} in {vendor_prefix}')
-            blob = _git_regular_blob_bytes(source, f'{vendor_prefix}/{rel}', max_bytes=16 * 1024 * 1024, repo=repo)
+            try:
+                blob = _git_regular_blob_bytes(
+                    source, f'{vendor_prefix}/{rel}', max_bytes=16 * 1024 * 1024, repo=repo
+                )
+            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                raise TestPolicyError(f'unreadable provenance file {vendor_prefix}/{rel}') from error
             if blob is None or hashlib.sha256(blob).hexdigest() != expected_digest:
                 raise TestPolicyError(f'SHA-256 mismatch for {vendor_prefix}/{rel}')
 
@@ -2979,12 +3029,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             missing_rs = sorted(rs_in_tree - set(combined))
             raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
 
-        driver_re = re.compile(
-            r'\b(?:run_cargo|cargo)\s+test\b[^\n#]*--manifest-path(?:=|\s+)(?:\./)?'
-            + re.escape(f'{vendor_prefix}/Cargo.toml')
-            + r'(?![A-Za-z0-9_./-])'
-        )
-        if any(driver_re.search(line) for line in active_driver_lines):
+        if _driver_executes_vendor_manifest_tests(driver_folded, vendor_prefix):
             dir_path_set = set(dir_paths)
             admitted.update(
                 f'{vendor_prefix}/{rel}'
