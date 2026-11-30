@@ -399,3 +399,5 @@ pub mod incremental_cognition_lifecycle_qualification_v2;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_owner_closure;
+pub mod incremental_runtime_history_index;
+pub mod incremental_runtime_history_manifest;
