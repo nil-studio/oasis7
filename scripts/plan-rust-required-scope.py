@@ -238,7 +238,19 @@ NATIVE_DEFAULT_TEST_PACKAGES = frozenset((
 CONTROL = ('Cargo.toml', 'Cargo.lock', '**/Cargo.toml', '**/Cargo.lock', '**/build.rs',
            '.cargo/**', 'rust-toolchain*', '.github/**', 'scripts/ci-*', 'scripts/build-*', '**/world/artifacts/**',
            'scripts/check-local.py', 'scripts/ci_engine/**', 'scripts/run-ci-authority-python.py',
-           'scripts/plan-rust-required-scope*', 'scripts/ci_process_runner.py')
+           'scripts/plan-rust-required-scope*', 'scripts/ci_process_runner.py',
+           'scripts/tests/ci-cache-sdk.test.py',
+           'scripts/tests/ci-rust-cache-toolchains.test.py',
+           'scripts/tests/ci-storage-network.test.py',
+           'scripts/tests/ci-browser-offline-apt.test.py',
+           'scripts/tests/ci-governance-preview.test.py',
+           'scripts/tests/ci-linux-mold.test.py',
+           'scripts/tests/ci-local-signer-tests.test.py',
+           'scripts/tests/ci-portable-cache-archive.test.py',
+           'scripts/tests/ci-portable-cache-job.test.py',
+           'scripts/tests/ci-postgres.test.py',
+           'scripts/tests/ci-hosted-login-package.test.py'
+           )
 
 
 class UnknownInputsError(ValueError):

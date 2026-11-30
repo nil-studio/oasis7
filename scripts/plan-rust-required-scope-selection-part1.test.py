@@ -411,6 +411,46 @@ class SelectionPart1(unittest.TestCase):
                     self.git('rm', path)
                     self.base = self.commit()
 
+
+    def test_relocated_python_control_test_names_need_exact_trusted_patterns(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        admitted = (
+            'scripts/tests/ci-cache-sdk.test.py',
+            'scripts/tests/ci-rust-cache-toolchains.test.py',
+            'scripts/tests/ci-storage-network.test.py',
+            'scripts/tests/ci-browser-offline-apt.test.py',
+            'scripts/tests/ci-governance-preview.test.py',
+            'scripts/tests/ci-linux-mold.test.py',
+            'scripts/tests/ci-local-signer-tests.test.py',
+            'scripts/tests/ci-portable-cache-archive.test.py',
+            'scripts/tests/ci-portable-cache-job.test.py',
+            'scripts/tests/ci-postgres.test.py',
+            'scripts/tests/ci-hosted-login-package.test.py',
+        )
+        self.assertTrue(all(path in selector.CONTROL for path in admitted))
+        for path in admitted:
+            with self.subTest(path=path):
+                old = 'scripts/' + path.split('/')[-1]
+                amended = copy.deepcopy(config)
+                original_groups = list(config['scoped_control_paths'][old])
+                amended['scoped_control_paths'][path] = original_groups
+                amended['python_control_contracts'][path] = {
+                    'group': config['python_control_contracts'][old]['group'],
+                    'tests': [path],
+                }
+                selector.validate_config(amended)
+        for path in ('scripts/tests/ci-cache-sdk-extra.test.py',
+                     'scripts/tests/ci-postgres-other.test.py',
+                     'scripts/tests/unlisted.test.py'):
+            with self.subTest(unknown=path):
+                amended = copy.deepcopy(config)
+                amended['scoped_control_paths'][path] = ['workflow_governance']
+                amended['python_control_contracts'][path] = {
+                    'group': 'workflow_governance', 'tests': [path],
+                }
+                with self.assertRaisesRegex(ValueError, 'invalid scoped control path'):
+                    selector.validate_config(amended)
+
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = (
