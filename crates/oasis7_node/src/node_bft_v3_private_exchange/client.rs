@@ -275,7 +275,8 @@ fn verified_batch_bytes<'a>(
     manifest: &Manifest,
     index: u32,
 ) -> Result<&'a [u8], String> {
-    if index % BATCH_CHUNKS != 0
+    if manifest.chunk_size != CHUNK
+        || index % BATCH_CHUNKS != 0
         || response.chunk_index != Some(index)
         || response.chunk_hex.is_some()
     {
@@ -536,4 +537,51 @@ mod consumption_tests {
         assert_eq!(network.transport_memory_usage(), [0, 0]);
         assert!(reserve_material(&network).is_ok());
     }
+    #[test]
+    fn explicit_batch_consumer_checks_original_ranges_and_rejects_mixed_responses() {
+        let manifest = Manifest {
+            package_digest: "a2".repeat(32),
+            total_bytes: u64::from(CHUNK * BATCH_CHUNKS) + 7,
+            chunk_size: CHUNK,
+            total_chunks: BATCH_CHUNKS + 1,
+        };
+        let original = vec![0x5a; (CHUNK * BATCH_CHUNKS) as usize];
+        let mut reply = Response {
+            domain: DOMAIN.into(),
+            request_digest: "b3".repeat(32),
+            manifest: manifest.clone(),
+            chunk_index: Some(0),
+            chunk_hex: None,
+            batch_bytes: Some(BatchBytes::new(original.clone()).unwrap()),
+        };
+        assert_eq!(verified_batch_bytes(&reply, &manifest, 0).unwrap(), original);
+        // A signed batch must never accept a legacy hex chunk or a different
+        // original chunk start from a dishonest/older peer.
+        reply.chunk_hex = Some("00".into());
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        reply.chunk_hex = None;
+        reply.chunk_index = Some(1);
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        reply.chunk_index = Some(0);
+        assert!(verified_batch_bytes(&reply, &manifest, 1).is_err());
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x7a; original.len() - 1]).unwrap());
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+
+        // The exact final batch is permitted and cannot smuggle an oversized
+        // tail, wrong original layout or an absent body into a successful poll.
+        reply.chunk_index = Some(BATCH_CHUNKS);
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 7]).unwrap());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).unwrap(),
+            &[0x6b; 7]
+        );
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 8]).unwrap());
+        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        reply.batch_bytes = None;
+        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        let mut altered = manifest;
+        altered.chunk_size = CHUNK / 2;
+        assert!(verified_batch_bytes(&reply, &altered, BATCH_CHUNKS).is_err());
+    }
+
 }
