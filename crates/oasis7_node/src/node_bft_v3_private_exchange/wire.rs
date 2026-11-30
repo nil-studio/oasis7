@@ -359,7 +359,7 @@ pub(super) fn scan_reader<R: Read>(reader: R, length: usize, package: bool) -> R
                         // The schema-3 response's raw binary triple chunk is
                         // still bounded by the old 64KiB frame. Typed BatchBytes
                         // checks its own size before any owned allocation.
-                        MAX_BATCH_BYTES
+                        u64::from(CHUNK * BATCH_CHUNKS)
                     }
                 } else {
                     // Do not widen text fields, identities or hex payloads.
