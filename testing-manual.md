@@ -1,388 +1,95 @@
-# Workflow Reference (Single Source)
-- 本手册仅定义测试分层、套件入口和操作细节。
-- 流程阶段、责任边界、必需/可选 gate、失败回退路径统一以 `doc/engineering/workflow/source-of-truth.md` 为准。
-- 如测试流程规则与 source-of-truth 冲突，以 source-of-truth 为准，并先更新 source-of-truth。
-
+<a id="workflow-reference-single-source"></a>
 # oasis7: 系统性应用测试手册（Human/AI 通用）
 
-## 目标
-- 基于仓库当前实现，提供可直接执行的分层测试手册，让人类开发者与 AI Agent 都能对“整应用”做充分测试。
-- 解决“只跑一条命令看总绿灯”但无法定位风险层的问题，把测试明确拆成基础门禁、核心逻辑、协议集成、分布式子系统、UI 闭环、压力回归。
-- 把 `test_tier_required` 与 `test_tier_full` 放回整体测试体系中：它们是核心层基线，不等于“整应用全覆盖”。
-- 统一证据标准（命令、日志、截图、结论），保证测试可复盘、可审计。
-
-## 对标入口
-- 本手册负责 oasis7 自己的执行分层与命令入口；当前 `public_testnet` readiness 以本手册的 Network Tiers 入口和 formal `public_testnet` runbook 为准。
-- 主流公链成熟度 benchmark 与 legacy network-rehearsal / release-train 专题只作对标和历史 evidence 追溯，不作为当前 `public_testnet`、`mainnet` 或统一持久大世界上线结论。
-
-## 范围
-
-### In Scope
-- 结合当前仓库真实实现给出分层模型与命令清单。
-- 给出“改动路径 -> 应跑测试层级”的触发矩阵。
-- 给出 Human/AI 共用执行剧本、通过标准、失败分诊与证据规范。
-- 明确现有 CI 覆盖能力与手册补充覆盖能力的边界。
-
-### Out of Scope
-- 不在本任务修改 CI workflow 或测试脚本行为。
-- 不引入新的测试框架或新的业务代码。
-- 不做覆盖率百分比硬门槛治理（如行覆盖率 >= N%）。
-
-## TCP conformance 完成条件
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-1)。
-
-<a id="local-check-entry"></a>
-## 显式本地检查：统一入口与验收范围
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-check-entry)。
-
-<a id="local-check-entry-validation"></a>
-### 本地入口核验（实施阶段）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-check-entry-validation)。
-
-## 本地 Cargo 开发约定
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-2)。
-
-<a id="local-rust-feedback"></a>
-### 本地 Rust 反馈与构建复用
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-rust-feedback)。
-
-### 旧工作区的 target 链接迁移
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-3)。
-
-### ECS 缓存与完整 native 构建测量
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-4)。
-
-## 当前实现分布（2026-02-18 基线）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-1)。
-
-### 应用主链（world + runtime + simulator + viewer 协议）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-2)。
-
-### Pixel World Bridge（Bevy + wasm）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-3)。
-
-### Viewer Web 前端（JS/HTML + wasm bundle）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-4)。
-
-### 分布式与共识子系统
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-5)。
-
-### 场景系统
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-6)。
-
-## CI 现状与缺口（事实口径）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-7)。
-
-<a id="ci-fast-pr-periodic-full-validation"></a>
-### 快速 PR 与周期完整回归的实施验收
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-fast-pr-periodic-full-validation)。
-
-### 当前计划与执行命令
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-8)。
-
-### 当前 CI/脚本已覆盖
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-9)。
-
-### CI 工具缓存与 local-signer 验证
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-10)。
-
-<a id="ci-formal-process-validation"></a>
-### 真实进程分片与产物复用验证
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-formal-process-validation)。
-
-### Workspace 缓存容量和滚动验收
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-11)。
-
-<a id="ci-dependency-installation-validation"></a>
-### CI 依赖安装与 Release 工具缓存核验
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-dependency-installation-validation)。
-
-<a id="engineering-telemetry-validation"></a>
-### 工程遥测报告核验
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#engineering-telemetry-validation)。
-
-### 当前 CI 未直接覆盖（需手册补齐）
-详见[CI 实施与验证分册](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-12)。
-
-<a id="testing-default-selection-tree"></a>
-## 默认测试选择树（影响面覆盖 + 最小充分测试）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#testing-default-selection-tree)。
-
-<a id="pr-slice-verification-mapping"></a>
-### PR 切片分级验证映射（Slice-Type 对齐）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#pr-slice-verification-mapping)。
-
-<a id="regression-oracle"></a>
-### 回归用例：公共行为与独立预期值
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#regression-oracle)。
-
-<a id="shared-interface-conformance"></a>
-### 接口共用契约验证：ModelProvider 首个试点
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#shared-interface-conformance)。
-
-<a id="request-recovery-regression"></a>
-### 原请求与恢复路径的定向回归
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#request-recovery-regression)。
-
-### Rust required 范围预览
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-5)。
-
-<a id="testing-layer-model"></a>
-## 分层模型（针对当前仓库）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#testing-layer-model)。
-
-### L0 静态与工件一致性层
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-6)。
-
-### L1 核心逻辑确定性层（oasis7 主体）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-7)。
-
-### L2 协议与联机集成层
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-8)。
-
-### L3 分布式子系统层（node/net/consensus/distfs）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-9)。
-
-### L4A synthetic 内部闭环层（Web 为默认）
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-10)。
-
-### L4B 具身 agent 试玩层
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-11)。
-
-<a id="l4-toolchain-validation"></a>
-### L4 工具链合同验收
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#l4-toolchain-validation)。
-
-<a id="playability-l5"></a>
-### L5 真实人类 / 受控线上验证层
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#playability-l5)。
-
-<a id="playability-review-persona-and-claim"></a>
-### Playability review、persona 与 claim 收口
-详见[本地验证与测试选择分册](doc/testing/manual/testing-manual-local-and-selection.manual.md#playability-review-persona-and-claim)。
-
-## 测试套件目录（S0~S10）
-
-### S0：基础门禁套件（L0）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-1)。
-
-### S0.5：本地提交 commit baseline（L0 + 轻量 support/viewer）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-2)。
-
-### S1：核心 required 套件（L1）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-3)。
-
-### S2：核心 full 套件（L1 + L2）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-4)。
-
-### S3：应用主链定向套件（L1 + L2）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-5)。
-
-<a id="s4b：governance-registry-drill（l4-前置-l4）"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#s4b：governance-registry-drill（l4-前置-l4）)。
-
-<a id="governed-validator-admission-authentication-controlled-profile-v2"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#governed-validator-admission-authentication-controlled-profile-v2)。
-
-<a id="动态集合-noderuntime-bft-v2-工程路径"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#动态集合-noderuntime-bft-v2-工程路径)。
-
-<a id="本地-cas-retention-与-gc-协调"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#本地-cas-retention-与-gc-协调)。
-
-### S4：分布式子系统套件（L3）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-6)。
-
-### S4B：Governance Registry Drill（分册入口）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-7)。
-
-### S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-8)。
-
-<a id="testing-s6-qa-receiver"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-s6-qa-receiver)。
-
-<a id="testing-web-ui-closed-loop-smoke"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-web-ui-closed-loop-smoke)。
-
-### S6：Web UI 闭环 smoke 套件（L4A）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-9)。
-
-<a id="testing-software-renderer-scope"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-software-renderer-scope)。
-
-<a id="browser-functional-regression-validation"></a>
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#browser-functional-regression-validation)。
-
-#### 受控浏览器功能回归核验（实施阶段）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-10)。
-
-### S7：场景矩阵回归套件（L1 + L4）
-详见[核心与 Viewer 测试套件分册](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-11)。
-
-### S6.5：Chain Runtime Storage Profile / Gate 技术核验
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-1)。
-
-<a id="storage-profile-retention-density-validation"></a>
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#storage-profile-retention-density-validation)。
-
-#### S6.5.1：release_default 保留密度配置断言
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-2)。
-
-### S8：长稳与压力技术套件
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-3)。
-
-<a id="testing-p2p-storage-consensus-long-running"></a>
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#testing-p2p-storage-consensus-long-running)。
-
-### S9：P2P/存储/共识在线长跑技术套件
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-4)。
-
-<a id="s9a-gwsc-qa-receiver"></a>
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#s9a-gwsc-qa-receiver)。
-
-### S9A：链上大世界状态底座自闭环
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-5)。
-
-<a id="testing-p2p-mixed-topology-matrix"></a>
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#testing-p2p-mixed-topology-matrix)。
-
-### S9B：P2P Mixed-Topology Matrix（P2PARCH-6）
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-6)。
-
-### S9C：P2P 用户模式自动选择验证（P2PARCH-8/P2PARCH-9）
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-7)。
-
-### S10：五节点真实游戏数据在线长跑技术套件
-详见[长稳与分布式技术验证分册](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-8)。
-
-### 发布门禁一键收口（S0 + S1 + S6 + S9 + S10）
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-1)。
-
-<a id="release-candidate-reception-validation"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-candidate-reception-validation)。
-
-#### 同候选整包接收核验（RC01–RC10）
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-2)。
-
-<a id="network-tiers-validation-evidence"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#network-tiers-validation-evidence)。
-
-### Network Tiers / Shared-Network Evidence
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-3)。
-
-<a id="testing-decentralized-module-release-runtime-alerts"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#testing-decentralized-module-release-runtime-alerts)。
-
-### S11：去中心化模块发布运行与告警（world-runtime）
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-4)。
-
-<a id="test-issue-acceptance"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-issue-acceptance)。
-
-## 测试 Issue 接收与验收
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-5)。
-
-### 1. 读取任务并确认接收
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-6)。
-
-### 2. 对账证据与准备缺项
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-7)。
-
-### 3. 执行并记录实际结果
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-8)。
-
-### 4. 反馈问题并接收修复
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-9)。
-
-### 5. 交付结论与结束
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-10)。
-
-<a id="test-execution-playbook"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-execution-playbook)。
-
-## Human/AI 共用执行剧本
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-11)。
-
-### 阶段 A：确定测试范围
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-12)。
-
-### 阶段 B：先跑低层，后跑高层
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-13)。
-
-### 阶段 C：记录结论
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-14)。
-
-## 证据规范
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-15)。
-
-### 必备证据
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-16)。
-
-### 推荐证据目录
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-17)。
-
-<a id="test-result-record"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-result-record)。
-
-### 结果记录模板
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-18)。
-
-<a id="test-failure-triage"></a>
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-failure-triage)。
-
-## 失败分诊（按层）
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-19)。
-
-## 风险
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-20)。
-
-## 里程碑
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-21)。
-
-## 本地 CI 工具环境
-详见[发布与测试证据分册](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-22)。
-
-<a id="planned-node-economic-contract-qa"></a>
-<a id="qa-economic-points-eligibility"></a>
-<a id="qa-economic-points-allocation"></a>
-<a id="qa-economic-points-recovery"></a>
-<a id="qa-economic-points-asset-gates"></a>
-<a id="qa-economic-power-ledger"></a>
-<a id="qa-economic-power-redemption"></a>
-<a id="qa-economic-power-signature"></a>
-<a id="qa-economic-power-audit"></a>
-<a id="qa-economic-genesis-allocation"></a>
-<a id="qa-economic-genesis-control"></a>
-<a id="qa-economic-genesis-freeze"></a>
-<a id="qa-economic-genesis-reward"></a>
-<a id="unified-world-resource-verification"></a>
-<a id="uws-v-local-spawn"></a>
-<a id="uws-v-artifact"></a>
-<a id="uws-v-status"></a>
-<a id="uws-v-consumers"></a>
-<a id="uws-v-seed-reference"></a>
-<a id="uws-v-resource-budget"></a>
-<a id="uws-v-observation-parity"></a>
-<a id="discovery-observation-local-trust-boundary"></a>
-<a id="discovery-rendezvous-trigger-provenance"></a>
-<a id="discovery-record-v1-time-policy"></a>
-<a id="discovery-record-refresh"></a>
-<a id="traffic-durable-attempt"></a>
-<a id="snapshot-durable-attempt"></a>
-<a id="host-durable-attempt"></a>
-<a id="host-failure-report"></a>
-<a id="observability-consumer-routing"></a>
-<a id="durable-observability-attempt"></a>
-<a id="traffic-freshness-v2"></a>
-<a id="full-sync-v2-issuer-management"></a>
-<a id="full-sync-v3-provider-lease-log"></a>
-<a id="full-sync-v3-provider-read-gate"></a>
-<a id="discovery-tombstone-v2"></a>
-<a id="discovery-receiver-floor-v2"></a>
-<a id="discovery-record-admission-budget"></a>
-<a id="discovery-durable-publication-v2"></a>
-<a id="discovery-work-budget"></a>
-## 节点既有经济合同 QA 场景与 Discovery 观测（分册）
-
-原末尾“节点既有经济合同 QA 场景（planned，未执行）”、“统一 seed/resource 已采用子范围与正式目标验证计划”及“Discovery observations and local bootstrap trust”正文已按 #6507 拆分至分册 [`doc/testing/manual/testing-manual-planned-and-discovery.manual.md`](doc/testing/manual/testing-manual-planned-and-discovery.manual.md)，此处保留既有稳定锚点以维持上下游引用。
+<a id="目标"></a><a id="范围"></a><a id="in-scope"></a><a id="out-of-scope"></a>
+## P0 最小验证速查
+本页仅为测试分层、选择与操作入口；流程、责任、门禁及失败回退以[开发流程规范](doc/engineering/workflow/source-of-truth.md)为准，专业验收以对应 PRD/design 和分册为准。`required/full` 不等于整应用全覆盖，不新增覆盖率硬门槛。
+
+- 普通提交不自动验证。文档改动先运行 `./scripts/doc-governance-check.sh`；日常快速本地反馈可用 `python3 scripts/check-local.py --profile quick`，它不运行 Rust 编译、业务测试或浏览器。
+- 按影响面选测：`python3 scripts/check-local.py --profile affected --dry-run --format json` 查看可信计划；`python3 scripts/check-local.py --profile affected` 执行已支持的组。真实本地执行需要 Python 3.11+ 和 Linux `/proc`，缺前置保留 blocked。
+- Rust 定向反馈可用 `./scripts/cargo-dev.sh check -p oasis7_proto` 或相应包的目标测试；验证实际非零用例。正式 required 以当前 HEAD 的 `required-gate` 为准；`full` 仅在 release、高风险、历史缺陷升级、信号或 schedule 触发。
+- 任何 player-visible 改动需实际 S6 JS-browser 证据；只有真实 bridge Rust/wasm 影响才追加 S5。L4A/L4B/L5 不互代；L5 限真实人类或受控外部玩家。软件渲染最小 DOM 证据不代签 GPU 或完整发布。
+- 记录实际命令、候选/源码身份、层级、证据路径、结论、未执行/阻塞范围与下一步。缺证、skip、零执行及失败不得写成通过。
+
+<a id="对标入口"></a>
+网络层以 [formal public_testnet runbook](doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.runbook.md) 为准；历史 rehearsal 与公链 benchmark 不代签当前 public_testnet、mainnet 或公开上线。
+
+## 详细验证分册
+- [本地检查、测试选择与 L0–L5](doc/testing/manual/testing-manual-local-and-selection.manual.md)；[CI 实施与验证](doc/testing/ci/ci-execution-validation.manual.md)。
+- [S0–S7 核心与 Viewer](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md)；[S6.5、S8–S10 长稳与分布式](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md)。
+- [发布、S11、执行与证据](doc/testing/manual/testing-manual-release-and-evidence.manual.md)；[节点经济 planned QA、统一 seed/resource 与 Discovery](doc/testing/manual/testing-manual-planned-and-discovery.manual.md)。
+- [Testing 模块权威索引](doc/testing/README.md)；[专业手册入口](doc/testing/manual/README.md)。
+
+## 历史章节定位
+保留旧根手册的显式及标题锚点，链接直达对应分册。正文与实际验证标准在分册中；下列为导航，不重复定义验收。
+
+- <a id="tcp-conformance-完成条件"></a>[TCP conformance 完成条件](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-1) · <a id="local-check-entry"></a><a id="显式本地检查统一入口与验收范围"></a>[显式本地检查：统一入口与验收范围](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-check-entry)
+- <a id="local-check-entry-validation"></a><a id="本地入口核验实施阶段"></a>[本地入口核验（实施阶段）](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-check-entry-validation) · <a id="本地-cargo-开发约定"></a>[本地 Cargo 开发约定](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-2)
+- <a id="local-rust-feedback"></a><a id="本地-rust-反馈与构建复用"></a>[本地 Rust 反馈与构建复用](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-rust-feedback) · <a id="旧工作区的-target-链接迁移"></a>[旧工作区的 target 链接迁移](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-3)
+- <a id="ecs-缓存与完整-native-构建测量"></a>[ECS 缓存与完整 native 构建测量](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-4) · <a id="当前实现分布2026-02-18-基线"></a>[当前实现分布（2026-02-18 基线）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-1)
+- <a id="应用主链world--runtime--simulator--viewer-协议"></a>[应用主链（world + runtime + simulator + viewer 协议）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-2) · <a id="pixel-world-bridgebevy--wasm"></a>[Pixel World Bridge（Bevy + wasm）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-3)
+- <a id="viewer-web-前端jshtml--wasm-bundle"></a>[Viewer Web 前端（JS/HTML + wasm bundle）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-4) · <a id="分布式与共识子系统"></a>[分布式与共识子系统](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-5)
+- <a id="场景系统"></a>[场景系统](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-6) · <a id="ci-现状与缺口事实口径"></a>[CI 现状与缺口（事实口径）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-7)
+- <a id="ci-fast-pr-periodic-full-validation"></a><a id="快速-pr-与周期完整回归的实施验收"></a>[快速 PR 与周期完整回归的实施验收](doc/testing/ci/ci-execution-validation.manual.md#ci-fast-pr-periodic-full-validation) · <a id="当前计划与执行命令"></a>[当前计划与执行命令](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-8)
+- <a id="当前-ci脚本已覆盖"></a>[当前 CI/脚本已覆盖](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-9) · <a id="ci-工具缓存与-local-signer-验证"></a>[CI 工具缓存与 local-signer 验证](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-10)
+- <a id="ci-formal-process-validation"></a><a id="真实进程分片与产物复用验证"></a>[真实进程分片与产物复用验证](doc/testing/ci/ci-execution-validation.manual.md#ci-formal-process-validation) · <a id="workspace-缓存容量和滚动验收"></a>[Workspace 缓存容量和滚动验收](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-11)
+- <a id="ci-dependency-installation-validation"></a><a id="ci-依赖安装与-release-工具缓存核验"></a>[CI 依赖安装与 Release 工具缓存核验](doc/testing/ci/ci-execution-validation.manual.md#ci-dependency-installation-validation) · <a id="engineering-telemetry-validation"></a><a id="工程遥测报告核验"></a>[工程遥测报告核验](doc/testing/ci/ci-execution-validation.manual.md#engineering-telemetry-validation)
+- <a id="当前-ci-未直接覆盖需手册补齐"></a>[当前 CI 未直接覆盖（需手册补齐）](doc/testing/ci/ci-execution-validation.manual.md#ci-manual-section-12) · <a id="testing-default-selection-tree"></a><a id="默认测试选择树影响面覆盖--最小充分测试"></a>[默认测试选择树（影响面覆盖 + 最小充分测试）](doc/testing/manual/testing-manual-local-and-selection.manual.md#testing-default-selection-tree)
+- <a id="pr-slice-verification-mapping"></a><a id="pr-切片分级验证映射slice-type-对齐"></a>[PR 切片分级验证映射（Slice-Type 对齐）](doc/testing/manual/testing-manual-local-and-selection.manual.md#pr-slice-verification-mapping) · <a id="regression-oracle"></a><a id="回归用例公共行为与独立预期值"></a>[回归用例：公共行为与独立预期值](doc/testing/manual/testing-manual-local-and-selection.manual.md#regression-oracle)
+- <a id="shared-interface-conformance"></a><a id="接口共用契约验证modelprovider-首个试点"></a>[接口共用契约验证：ModelProvider 首个试点](doc/testing/manual/testing-manual-local-and-selection.manual.md#shared-interface-conformance) · <a id="request-recovery-regression"></a><a id="原请求与恢复路径的定向回归"></a>[原请求与恢复路径的定向回归](doc/testing/manual/testing-manual-local-and-selection.manual.md#request-recovery-regression)
+- <a id="rust-required-范围预览"></a>[Rust required 范围预览](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-5) · <a id="testing-layer-model"></a><a id="分层模型针对当前仓库"></a>[分层模型（针对当前仓库）](doc/testing/manual/testing-manual-local-and-selection.manual.md#testing-layer-model)
+- <a id="l0-静态与工件一致性层"></a>[L0 静态与工件一致性层](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-6) · <a id="l1-核心逻辑确定性层oasis7-主体"></a>[L1 核心逻辑确定性层（oasis7 主体）](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-7)
+- <a id="l2-协议与联机集成层"></a>[L2 协议与联机集成层](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-8) · <a id="l3-分布式子系统层nodenetconsensusdistfs"></a>[L3 分布式子系统层（node/net/consensus/distfs）](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-9)
+- <a id="l4a-synthetic-内部闭环层web-为默认"></a>[L4A synthetic 内部闭环层（Web 为默认）](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-10) · <a id="l4b-具身-agent-试玩层"></a>[L4B 具身 agent 试玩层](doc/testing/manual/testing-manual-local-and-selection.manual.md#local-selection-section-11)
+- <a id="l4-toolchain-validation"></a><a id="l4-工具链合同验收"></a>[L4 工具链合同验收](doc/testing/manual/testing-manual-local-and-selection.manual.md#l4-toolchain-validation) · <a id="playability-l5"></a><a id="l5-真实人类--受控线上验证层"></a>[L5 真实人类 / 受控线上验证层](doc/testing/manual/testing-manual-local-and-selection.manual.md#playability-l5)
+- <a id="playability-review-persona-and-claim"></a><a id="playability-reviewpersona-与-claim-收口"></a>[Playability review、persona 与 claim 收口](doc/testing/manual/testing-manual-local-and-selection.manual.md#playability-review-persona-and-claim) · <a id="测试套件目录s0s10"></a><a id="s0基础门禁套件l0"></a>[S0：基础门禁套件（L0）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-1)
+- <a id="s05本地提交-commit-baselinel0--轻量-supportviewer"></a>[S0.5：本地提交 commit baseline（L0 + 轻量 support/viewer）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-2) · <a id="s1核心-required-套件l1"></a>[S1：核心 required 套件（L1）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-3)
+- <a id="s2核心-full-套件l1--l2"></a>[S2：核心 full 套件（L1 + L2）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-4) · <a id="s3应用主链定向套件l1--l2"></a>[S3：应用主链定向套件（L1 + L2）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-5)
+- <a id="s4b：governance-registry-drill（l4-前置-l4）"></a>[s4b：governance-registry-drill（l4-前置-l4）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#s4b：governance-registry-drill（l4-前置-l4）) · <a id="governed-validator-admission-authentication-controlled-profile-v2"></a>[governed-validator-admission-authentication-controlled-profile-v2](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#governed-validator-admission-authentication-controlled-profile-v2)
+- <a id="动态集合-noderuntime-bft-v2-工程路径"></a>[动态集合-noderuntime-bft-v2-工程路径](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#动态集合-noderuntime-bft-v2-工程路径) · <a id="本地-cas-retention-与-gc-协调"></a>[本地-cas-retention-与-gc-协调](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#本地-cas-retention-与-gc-协调)
+- <a id="s4分布式子系统套件l3"></a>[S4：分布式子系统套件（L3）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-6) · <a id="s4bgovernance-registry-drill分册入口"></a>[S4B：Governance Registry Drill（分册入口）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-7)
+- <a id="s5pixel-world-bridgebevy单测与-wasm-编译套件l4a-前置"></a>[S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-8) · <a id="testing-s6-qa-receiver"></a>[testing-s6-qa-receiver](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-s6-qa-receiver)
+- <a id="testing-web-ui-closed-loop-smoke"></a>[testing-web-ui-closed-loop-smoke](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-web-ui-closed-loop-smoke) · <a id="s6web-ui-闭环-smoke-套件l4a"></a>[S6：Web UI 闭环 smoke 套件（L4A）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-9)
+- <a id="testing-software-renderer-scope"></a>[testing-software-renderer-scope](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#testing-software-renderer-scope) · <a id="browser-functional-regression-validation"></a>[browser-functional-regression-validation](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#browser-functional-regression-validation)
+- <a id="受控浏览器功能回归核验实施阶段"></a>[受控浏览器功能回归核验（实施阶段）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-10) · <a id="s7场景矩阵回归套件l1--l4"></a>[S7：场景矩阵回归套件（L1 + L4）](doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#core-viewer-suite-11)
+- <a id="s65chain-runtime-storage-profile--gate-技术核验"></a>[S6.5：Chain Runtime Storage Profile / Gate 技术核验](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-1) · <a id="storage-profile-retention-density-validation"></a>[storage-profile-retention-density-validation](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#storage-profile-retention-density-validation)
+- <a id="s651release_default-保留密度配置断言"></a>[S6.5.1：release_default 保留密度配置断言](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-2) · <a id="s8长稳与压力技术套件"></a>[S8：长稳与压力技术套件](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-3)
+- <a id="testing-p2p-storage-consensus-long-running"></a>[testing-p2p-storage-consensus-long-running](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#testing-p2p-storage-consensus-long-running) · <a id="s9p2p存储共识在线长跑技术套件"></a>[S9：P2P/存储/共识在线长跑技术套件](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-4)
+- <a id="s9a-gwsc-qa-receiver"></a>[s9a-gwsc-qa-receiver](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#s9a-gwsc-qa-receiver) · <a id="s9a链上大世界状态底座自闭环"></a>[S9A：链上大世界状态底座自闭环](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-5)
+- <a id="testing-p2p-mixed-topology-matrix"></a>[testing-p2p-mixed-topology-matrix](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#testing-p2p-mixed-topology-matrix) · <a id="s9bp2p-mixed-topology-matrixp2parch-6"></a>[S9B：P2P Mixed-Topology Matrix（P2PARCH-6）](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-6)
+- <a id="s9cp2p-用户模式自动选择验证p2parch-8p2parch-9"></a>[S9C：P2P 用户模式自动选择验证（P2PARCH-8/P2PARCH-9）](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-7) · <a id="s10五节点真实游戏数据在线长跑技术套件"></a>[S10：五节点真实游戏数据在线长跑技术套件](doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#longrun-distributed-suite-8)
+- <a id="发布门禁一键收口s0--s1--s6--s9--s10"></a>[发布门禁一键收口（S0 + S1 + S6 + S9 + S10）](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-1) · <a id="release-candidate-reception-validation"></a>[release-candidate-reception-validation](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-candidate-reception-validation)
+- <a id="同候选整包接收核验rc01rc10"></a>[同候选整包接收核验（RC01–RC10）](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-2) · <a id="network-tiers-validation-evidence"></a>[network-tiers-validation-evidence](doc/testing/manual/testing-manual-release-and-evidence.manual.md#network-tiers-validation-evidence)
+- <a id="network-tiers--shared-network-evidence"></a>[Network Tiers / 历史网络证据](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-3) · <a id="testing-decentralized-module-release-runtime-alerts"></a>[testing-decentralized-module-release-runtime-alerts](doc/testing/manual/testing-manual-release-and-evidence.manual.md#testing-decentralized-module-release-runtime-alerts)
+- <a id="s11去中心化模块发布运行与告警world-runtime"></a>[S11：去中心化模块发布运行与告警（world-runtime）](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-4) · <a id="test-issue-acceptance"></a>[test-issue-acceptance](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-issue-acceptance)
+- <a id="测试-issue-接收与验收"></a>[测试 Issue 接收与验收](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-5) · <a id="1-读取任务并确认接收"></a>[1. 读取任务并确认接收](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-6)
+- <a id="2-对账证据与准备缺项"></a>[2. 对账证据与准备缺项](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-7) · <a id="3-执行并记录实际结果"></a>[3. 执行并记录实际结果](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-8)
+- <a id="4-反馈问题并接收修复"></a>[4. 反馈问题并接收修复](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-9) · <a id="5-交付结论与结束"></a>[5. 交付结论与结束](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-10)
+- <a id="test-execution-playbook"></a>[test-execution-playbook](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-execution-playbook) · <a id="humanai-共用执行剧本"></a>[Human/AI 共用执行剧本](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-11)
+- <a id="阶段-a确定测试范围"></a>[阶段 A：确定测试范围](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-12) · <a id="阶段-b先跑低层后跑高层"></a>[阶段 B：先跑低层，后跑高层](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-13)
+- <a id="阶段-c记录结论"></a>[阶段 C：记录结论](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-14) · <a id="证据规范"></a>[证据规范](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-15)
+- <a id="必备证据"></a>[必备证据](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-16) · <a id="推荐证据目录"></a>[推荐证据目录](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-17)
+- <a id="test-result-record"></a>[test-result-record](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-result-record) · <a id="结果记录模板"></a>[结果记录模板](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-18)
+- <a id="test-failure-triage"></a>[test-failure-triage](doc/testing/manual/testing-manual-release-and-evidence.manual.md#test-failure-triage) · <a id="失败分诊按层"></a>[失败分诊（按层）](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-19)
+- <a id="风险"></a>[风险](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-20) · <a id="里程碑"></a>[里程碑](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-21)
+- <a id="本地-ci-工具环境"></a>[本地 CI 工具环境](doc/testing/manual/testing-manual-release-and-evidence.manual.md#release-evidence-section-22) · <a id="planned-node-economic-contract-qa"></a>[planned-node-economic-contract-qa](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#planned-node-economic-contract-qa)
+- <a id="qa-economic-points-eligibility"></a>[qa-economic-points-eligibility](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-points-eligibility) · <a id="qa-economic-points-allocation"></a>[qa-economic-points-allocation](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-points-allocation)
+- <a id="qa-economic-points-recovery"></a>[qa-economic-points-recovery](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-points-recovery) · <a id="qa-economic-points-asset-gates"></a>[qa-economic-points-asset-gates](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-points-asset-gates)
+- <a id="qa-economic-power-ledger"></a>[qa-economic-power-ledger](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-power-ledger) · <a id="qa-economic-power-redemption"></a>[qa-economic-power-redemption](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-power-redemption)
+- <a id="qa-economic-power-signature"></a>[qa-economic-power-signature](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-power-signature) · <a id="qa-economic-power-audit"></a>[qa-economic-power-audit](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-power-audit)
+- <a id="qa-economic-genesis-allocation"></a>[qa-economic-genesis-allocation](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-genesis-allocation) · <a id="qa-economic-genesis-control"></a>[qa-economic-genesis-control](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-genesis-control)
+- <a id="qa-economic-genesis-freeze"></a>[qa-economic-genesis-freeze](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-genesis-freeze) · <a id="qa-economic-genesis-reward"></a>[qa-economic-genesis-reward](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#qa-economic-genesis-reward)
+- <a id="unified-world-resource-verification"></a>[unified-world-resource-verification](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#unified-world-resource-verification) · <a id="uws-v-local-spawn"></a>[uws-v-local-spawn](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-local-spawn)
+- <a id="uws-v-artifact"></a>[uws-v-artifact](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-artifact) · <a id="uws-v-status"></a>[uws-v-status](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-status)
+- <a id="uws-v-consumers"></a>[uws-v-consumers](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-consumers) · <a id="uws-v-seed-reference"></a>[uws-v-seed-reference](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-seed-reference)
+- <a id="uws-v-resource-budget"></a>[uws-v-resource-budget](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-resource-budget) · <a id="uws-v-observation-parity"></a>[uws-v-observation-parity](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#uws-v-observation-parity)
+- <a id="discovery-observation-local-trust-boundary"></a>[discovery-observation-local-trust-boundary](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-observation-local-trust-boundary) · <a id="discovery-rendezvous-trigger-provenance"></a>[discovery-rendezvous-trigger-provenance](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-rendezvous-trigger-provenance)
+- <a id="discovery-record-v1-time-policy"></a>[discovery-record-v1-time-policy](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-record-v1-time-policy) · <a id="discovery-record-refresh"></a>[discovery-record-refresh](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-record-refresh)
+- <a id="traffic-durable-attempt"></a>[traffic-durable-attempt](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#traffic-durable-attempt) · <a id="snapshot-durable-attempt"></a>[snapshot-durable-attempt](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#snapshot-durable-attempt)
+- <a id="host-durable-attempt"></a>[host-durable-attempt](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#host-durable-attempt) · <a id="host-failure-report"></a>[host-failure-report](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#host-failure-report)
+- <a id="observability-consumer-routing"></a>[observability-consumer-routing](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#observability-consumer-routing) · <a id="durable-observability-attempt"></a>[durable-observability-attempt](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#durable-observability-attempt)
+- <a id="traffic-freshness-v2"></a>[traffic-freshness-v2](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#traffic-freshness-v2) · <a id="full-sync-v2-issuer-management"></a>[full-sync-v2-issuer-management](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#full-sync-v2-issuer-management)
+- <a id="full-sync-v3-provider-lease-log"></a>[full-sync-v3-provider-lease-log](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#full-sync-v3-provider-lease-log) · <a id="full-sync-v3-provider-read-gate"></a>[full-sync-v3-provider-read-gate](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#full-sync-v3-provider-read-gate)
+- <a id="discovery-tombstone-v2"></a>[discovery-tombstone-v2](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-tombstone-v2) · <a id="discovery-receiver-floor-v2"></a>[discovery-receiver-floor-v2](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-receiver-floor-v2)
+- <a id="discovery-record-admission-budget"></a>[discovery-record-admission-budget](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-record-admission-budget) · <a id="discovery-durable-publication-v2"></a>[discovery-durable-publication-v2](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-durable-publication-v2)
+- <a id="discovery-work-budget"></a>[discovery-work-budget](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-work-budget) · <a id="节点既有经济合同-qa-场景与-discovery-观测分册"></a>[节点经济 QA、统一 seed/resource 与 Discovery](doc/testing/manual/testing-manual-planned-and-discovery.manual.md#planned-node-economic-contract-qa)
