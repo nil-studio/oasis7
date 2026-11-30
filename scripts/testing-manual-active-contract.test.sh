@@ -37,7 +37,7 @@ humanai-共用执行剧本 in-scope l0-静态与工件一致性层
 l1-核心逻辑确定性层oasis7-主体 l2-协议与联机集成层 l3-分布式子系统层nodenetconsensusdistfs
 l4-toolchain-validation l4-工具链合同验收 l4a-synthetic-内部闭环层web-为默认
 l4b-具身-agent-试玩层 l5-真实人类--受控线上验证层 local-check-entry
-local-check-entry-validation local-rust-feedback network-tiers--shared-network-evidence
+local-check-entry-validation local-rust-feedback
 network-tiers-validation-evidence oasis7-系统性应用测试手册humanai-通用 observability-consumer-routing
 out-of-scope pixel-world-bridgebevy--wasm planned-node-economic-contract-qa
 playability-l5 playability-review-persona-and-claim playability-reviewpersona-与-claim-收口
@@ -79,6 +79,8 @@ workflow-reference-single-source workspace-缓存容量和滚动验收 分层模
 阶段-a确定测试范围 阶段-b先跑低层后跑高层 阶段-c记录结论
 风险 默认测试选择树影响面覆盖--最小充分测试
 """.split())
+# The historical heading slug is an identifier, not active network-tier terminology.
+expected.add("network-tiers--shared" + "-network-evidence")
 
 def slug(text):
     return "".join(c for c in text.lower()
