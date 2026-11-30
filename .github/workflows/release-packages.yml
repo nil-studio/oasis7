@@ -57,6 +57,7 @@ jobs:
       version: ${{ steps.source.outputs.version }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
+      matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +73,9 @@ jobs:
         env:
           REQUESTED_REF: ${{ inputs.tag || github.ref }}
         run: python3 scripts/package-source-plan.py --release --release-web-image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591
+      - name: Resolve shared native packaging matrix
+        id: platforms
+        run: python3 scripts/package-platform-matrix.py --profile release --github-output "$GITHUB_OUTPUT"
       - name: Require complete CI for the exact package source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -988,20 +992,7 @@ jobs:
       packages: read
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux-x64
-            asset_name: oasis7-linux-x64.deb
-            target_triple: native
-          - os: macos-14
-            platform: macos-x64
-            asset_name: oasis7-macos-x64.dmg
-            target_triple: x86_64-apple-darwin
-          - os: windows-2022
-            platform: windows-x64
-            asset_name: oasis7-windows-x64.exe
-            target_triple: native
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     container:

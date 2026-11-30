@@ -442,3 +442,40 @@ if '    container:' in publisher_text.split('  publish-release:\n',1)[1]:
         except AssertionError: pass
         else: raise AssertionError('publisher source/image/permission/asset drift accepted')
 print('ok: publisher fixed API tools preserve original source, checksum and final release boundary')
+
+
+# Release and Mainnet read one trusted platform inventory, not two drifting
+# YAML matrices. Verify the exact historic OS/target/asset tuples and both
+# workflow consumers as well as failure on unsupported profile values.
+platform_matrix_script = repo / "scripts/package-platform-matrix.py"
+expected_matrix = {"include": [
+    {"os": "ubuntu-24.04", "platform": "linux-x64",
+     "asset_name": "oasis7-linux-x64.deb", "target_triple": "native"},
+    {"os": "macos-14", "platform": "macos-x64",
+     "asset_name": "oasis7-macos-x64.dmg", "target_triple": "x86_64-apple-darwin"},
+    {"os": "windows-2022", "platform": "windows-x64",
+     "asset_name": "oasis7-windows-x64.exe", "target_triple": "native"},
+]}
+for profile in ("release", "mainnet"):
+    proc = subprocess.run([sys.executable, str(platform_matrix_script), "--profile", profile],
+                          capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == expected_matrix, (profile, proc.stdout)
+    with tempfile.TemporaryDirectory() as output_dir:
+        output = Path(output_dir) / "github-output"
+        subprocess.run([sys.executable, str(platform_matrix_script), "--profile", profile,
+                        "--github-output", str(output)], check=True)
+        lines = output.read_text().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("matrix="), lines
+        assert json.loads(lines[0].split("=", 1)[1]) == expected_matrix
+for invalid in ("", "testnet", "mainnet;touch bad", "publish"):
+    assert subprocess.run([sys.executable, str(platform_matrix_script), "--profile", invalid],
+                          capture_output=True).returncode != 0
+mainnet_workflow = (repo / ".github/workflows/mainnet-packages.yml").read_text()
+release_workflow = (repo / ".github/workflows/release-packages.yml").read_text()
+assert "python3 scripts/package-platform-matrix.py --profile mainnet --github-output" in mainnet_workflow
+assert "python3 scripts/package-platform-matrix.py --profile release --github-output" in release_workflow
+assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in mainnet_workflow
+assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in release_workflow
+assert "matrix: ${{ steps.platforms.outputs.matrix }}" in release_workflow
+assert "matrix: ${{ steps.plan.outputs.matrix }}" in mainnet_workflow
+print("ok: shared Release/Mainnet platform matrix preserves exact native artifacts")
