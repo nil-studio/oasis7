@@ -1005,8 +1005,6 @@ write_session_meta() {
       printf 'GAME_URL=%s\n' "$GAME_URL"
       printf 'VIEWER_URL_ZH=%s\n' "$VIEWER_URL_ZH"
       printf 'VIEWER_URL_EN=%s\n' "$VIEWER_URL_EN"
-      printf 'SOFTWARE_SAFE_VIEWER_URL_ZH=%s\n' "$SOFTWARE_SAFE_VIEWER_URL_ZH"
-      printf 'SOFTWARE_SAFE_VIEWER_URL_EN=%s\n' "$SOFTWARE_SAFE_VIEWER_URL_EN"
     fi
   })"
   # Command substitution strips trailing newlines; keep session.meta a
@@ -1230,13 +1228,11 @@ fi
 GAME_URL="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
 VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
 VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
-SOFTWARE_SAFE_VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=software_safe&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
-SOFTWARE_SAFE_VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=software_safe&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
 
 write_session_meta 1
 
 if [[ "$JSON_READY" == "1" ]]; then
-  python3 - "$RUN_ID" "$OUTPUT_DIR" "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LIVE_BIND_ADDR" "$WEB_BRIDGE_ADDR" "$VIEWER_HOST" "$VIEWER_PORT" "$CHAIN_ENABLED" "$CHAIN_NODE_ID" "$CHAIN_STATUS_BIND_ADDR" "$LAUNCH_MODE" "$LAUNCH_CMD" "$BUNDLE_DIR" "$GAME_URL" "$VIEWER_URL_ZH" "$VIEWER_URL_EN" "$SOFTWARE_SAFE_VIEWER_URL_ZH" "$SOFTWARE_SAFE_VIEWER_URL_EN" "$META_FILE" <<'PY'
+  python3 - "$RUN_ID" "$OUTPUT_DIR" "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LIVE_BIND_ADDR" "$WEB_BRIDGE_ADDR" "$VIEWER_HOST" "$VIEWER_PORT" "$CHAIN_ENABLED" "$CHAIN_NODE_ID" "$CHAIN_STATUS_BIND_ADDR" "$LAUNCH_MODE" "$LAUNCH_CMD" "$BUNDLE_DIR" "$GAME_URL" "$VIEWER_URL_ZH" "$VIEWER_URL_EN" "$META_FILE" <<'PY'
 from __future__ import annotations
 
 import json
@@ -1260,9 +1256,7 @@ payload = {
     "game_url": sys.argv[15],
     "viewer_url_zh": sys.argv[16],
     "viewer_url_en": sys.argv[17],
-    "software_safe_compat_viewer_url_zh": sys.argv[18],
-    "software_safe_compat_viewer_url_en": sys.argv[19],
-    "meta_file": sys.argv[20],
+    "meta_file": sys.argv[18],
 }
 print(json.dumps(payload, ensure_ascii=False))
 PY
@@ -1276,8 +1270,6 @@ Game test stack is ready.
 - URL: $GAME_URL
 - Viewer URL (zh): $VIEWER_URL_ZH
 - Viewer URL (en): $VIEWER_URL_EN
-- Software-safe compat URL (zh): $SOFTWARE_SAFE_VIEWER_URL_ZH
-- Software-safe compat URL (en): $SOFTWARE_SAFE_VIEWER_URL_EN
 - Logs: $OUTPUT_DIR
 - Chain enabled: $CHAIN_ENABLED
 - Chain node id: ${CHAIN_NODE_ID:-disabled}
