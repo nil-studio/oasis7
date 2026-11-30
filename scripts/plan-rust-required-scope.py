@@ -5187,14 +5187,14 @@ def _scale_path_unrelated_in_ref(path, targets, inputs):
 
 
 def scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs):
-    if not path.endswith('.rs'):
+    if not path.endswith('.rs') or not source_inputs:
         return False
     try:
         refs = [source_inputs.get(resolve_commit(ref), {}) for ref in {r for pair in comparisons for r in pair}]
         if not refs or not any(path in ref.get('sources', {}) for ref in refs):
             return False
         return all(_scale_path_unrelated_in_ref(path, targets, ref) for ref in refs)
-    except (ValueError, UnicodeError, KeyError, TypeError):
+    except (ValueError, UnicodeError, KeyError, TypeError, OSError, subprocess.SubprocessError):
         return False
 
 
