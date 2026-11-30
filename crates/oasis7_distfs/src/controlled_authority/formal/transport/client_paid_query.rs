@@ -1,5 +1,6 @@
 //! Genuine remote signed-Query DATA owner with caller-owned prepaid inbound
 //! frame and closed CBOR decoding. Never an accepted GEN/Root execution permit.
+use super::super::paid_source_len;
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     BoundedCborDataErrorV1, CborDataLayoutV1, PaidCborDataV1,
@@ -116,18 +117,18 @@ impl RemoteFormalEndpoint {
         let mut ctx = work.bounded_context(memory, cancelled);
         ctx.consume_steps(1)?;
         let grant_bytes = match &self.archive_read_grant {
-            Some(grant) => super::super::paid_source_len(grant, LIMIT, &mut ctx)?,
+            Some(grant) => paid_source_len(grant, LIMIT, &mut ctx)?,
             None => 0,
         };
         // signed_request also validates and hashes the complete authority
         // definition and selected instance. Their transient encodings do not
         // appear in RequestBody (only the digests do), so admit these source
         // graphs separately from the actual Request frame bound.
-        let authority_bytes = super::super::paid_source_len(self.authority.definition(), LIMIT, &mut ctx)?;
-        let instance_bytes = super::super::paid_source_len(self.instance(), LIMIT, &mut ctx)?;
+        let authority_bytes = paid_source_len(self.authority.definition(), LIMIT, &mut ctx)?;
+        let instance_bytes = paid_source_len(self.instance(), LIMIT, &mut ctx)?;
         let sources = [
-            super::super::paid_source_len(&self.authority.definition().world, LIMIT, &mut ctx)?,
-            super::super::paid_source_len(&self.minimum, LIMIT, &mut ctx)?,
+            paid_source_len(&self.authority.definition().world, LIMIT, &mut ctx)?,
+            paid_source_len(&self.minimum, LIMIT, &mut ctx)?,
             grant_bytes,
             request.len(),
             // Wire tags, authority/instance/challenge, digest, signature, and
@@ -468,7 +469,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = FormalArchiveReadWorkV1::new(1000, 1 << 20).unwrap();
         let before = work.remaining_read_bytes();
-        let count = super::super::paid_source_len(
+        let count = paid_source_len(
             &value,
             wire.len(),
             &mut work.bounded_context(&memory, &mut || false),
@@ -480,7 +481,7 @@ mod tests {
 
         let low = FormalArchiveReadWorkV1::new(1000, 8192).unwrap();
         assert!(matches!(
-            super::super::paid_source_len(
+            paid_source_len(
                 &value,
                 wire.len(),
                 &mut low.bounded_context(&memory, &mut || false),
@@ -496,7 +497,7 @@ mod tests {
             calls >= 4
         };
         assert!(matches!(
-            super::super::paid_source_len(
+            paid_source_len(
                 &value,
                 wire.len(),
                 &mut work.bounded_context(&memory, &mut stop),
@@ -506,7 +507,7 @@ mod tests {
         assert!(work.remaining_read_bytes() < before);
         assert_eq!(memory.used(), 0);
         assert!(matches!(
-            super::super::paid_source_len(
+            paid_source_len(
                 &value,
                 wire.len() - 1,
                 &mut work.bounded_context(&memory, &mut || false),

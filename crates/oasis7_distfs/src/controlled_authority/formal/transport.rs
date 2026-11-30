@@ -8,7 +8,6 @@ use oasis7_formal_protocol::controlled_authority::formal::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 mod archive_delegation;
 mod client;
 mod durable_set;
@@ -78,7 +77,7 @@ fn paid_source_len<T: serde::Serialize>(
         ctx: &'a mut FormalBoundedContextV1<'b>,
         first_error: Option<FormalError>,
     }
-    impl Write for Count<'_, '_> {
+    impl std::io::Write for Count<'_, '_> {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             if self.first_error.is_some() {
                 return Err(std::io::Error::other("signed Query source admission"));
