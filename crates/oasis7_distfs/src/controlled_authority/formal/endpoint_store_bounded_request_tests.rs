@@ -76,6 +76,80 @@ fn actual_signed_all_five_states_load_as_borrowed_paid_data_without_verification
         ["Frozen", "Prepared", "Decided", "Ready", "Qualified"]
     );
 }
+#[test]
+fn authenticated_paid_query_result_binds_all_five_original_states() {
+    use crate::controlled_authority::formal::transport::{
+        Command, Value, verify_paid_query_result,
+    };
+    let mut count = 0;
+    with_signed_request_states_fixture(|_, _, request, state| {
+        let memory = memory();
+        let meter = work();
+        let result = Ok(Value::Query(Box::new(FormalQueryOutcomeV1::Recorded(
+            Box::new(state.clone()),
+        ))));
+        let command = Command::Query(request.to_owned());
+        let before = meter.remaining_read_bytes();
+        verify_paid_query_result(
+            &command,
+            &result,
+            &mut meter.bounded_context(&memory, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(before - meter.remaining_read_bytes(), request.len() as u64);
+        let mut wrong = "ab".repeat(32);
+        if wrong == request {
+            wrong = "cd".repeat(32);
+        }
+        assert!(matches!(
+            verify_paid_query_result(
+                &Command::Query(wrong),
+                &result,
+                &mut meter.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal paid Query recorded request binding"
+        ));
+        let low = FormalArchiveReadWorkV1::new(100, 1).unwrap();
+        assert!(matches!(
+            verify_paid_query_result(
+                &command,
+                &result,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert!(matches!(
+            verify_paid_query_result(
+                &command,
+                &result,
+                &mut meter.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        let absent = Ok(Value::Query(Box::new(FormalQueryOutcomeV1::NotRecorded)));
+        let error = Err(FormalError::Invalid("original remote error".into()));
+        for value in [&absent, &error] {
+            verify_paid_query_result(
+                &command,
+                value,
+                &mut meter.bounded_context(&memory, &mut || false),
+            )
+            .unwrap();
+        }
+        assert!(matches!(
+            verify_paid_query_result(
+                &command,
+                &Ok(Value::Complete),
+                &mut meter.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal paid Query response type"
+        ));
+        assert_eq!(memory.used(), 0);
+        count += 1;
+    });
+    assert_eq!(count, 5);
+}
+
 fn frozen_value(state: &FormalRequestStateV1) -> V {
     assert!(matches!(state, FormalRequestStateV1::Frozen { .. }));
     serde_cbor::value::to_value(state).unwrap()
