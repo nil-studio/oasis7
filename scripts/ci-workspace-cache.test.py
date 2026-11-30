@@ -504,13 +504,34 @@ class BoundedWorkspace(unittest.TestCase):
             self.assertIn(baseline, chosen['directories'])
             self.assertEqual(len(chosen['files']), 3)
             self.assertEqual(state, original)
-            self.assertEqual(report['selection_policy'], 'whole-units-ordinary-baseline-v2')
+            self.assertEqual(report['selection_policy'], 'whole-units-ordinary-baseline-only-v3')
             self.assertEqual(report['ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 0)
             self.assertEqual(report['omitted_ordinary_baseline_unit_samples'], [])
             self.assertFalse(report['omitted_ordinary_baseline_unit_samples_truncated'])
             self.assertLessEqual(report['selection_retained_bytes'], 1000)
+
+    def test_measured_ordinary_selection_drops_unpinned_nonbaseline_even_under_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory).resolve()
+            root, state = self.make_state(directory, (100, 100, 100, 100))
+            target = root / 'target/debug/deps'
+            second = target / 'libunit1-0000000000000002.rlib'
+            second.unlink()
+            os.link(target / 'libunit0-0000000000000001.rlib', second)
+            state['ordinary_baseline_units'] = [state['directories'][2]]
+            state_path = directory / 'state.json'
+            state_path.write_text(json.dumps(state))
+            args = SimpleNamespace(scope='ordinary', state=state_path, cache=directory / 'cache')
+            report = {}
+            with patch.object(cache, 'ROOT', root):
+                chosen = cache.measure_cache(args, report)
+            self.assertEqual(set(chosen['directories']), set(state['directories'][:3]))
+            self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
+            self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 0)
+            self.assertLess(report['raw_bytes'], report['full_selection_raw_bytes'])
+            self.assertEqual(state['files'], json.loads(state_path.read_text())['files'])
 
     def test_oversized_baseline_retains_oldest_foundation_units_and_reports_omitted_samples(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -543,7 +564,7 @@ class BoundedWorkspace(unittest.TestCase):
             report = {}
             chosen = cache.bounded_library_state(state, 300, report)
             self.assertEqual(chosen['ordinary_baseline_units'], [small])
-            self.assertEqual(len(chosen['directories']), 2)
+            self.assertEqual(chosen['directories'], [small])
             self.assertEqual(report['ordinary_baseline_unit_groups'], 2)
             self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 1)
@@ -684,8 +705,8 @@ class BoundedWorkspace(unittest.TestCase):
         for inventory_growth in (False, True):
             with self.subTest(inventory_growth=inventory_growth), tempfile.TemporaryDirectory() as directory:
                 directory = Path(directory).resolve()
-                root, state = self.make_state(directory)
-                state['ordinary_baseline_units'] = ['debug/.fingerprint/unit0-0000000000000001']
+                root, state = self.make_state(directory, (100, 300, 100))
+                state['ordinary_baseline_units'] = state['directories'][:2]
                 state_path = directory / 'state.json'
                 state_path.write_text(json.dumps(state))
                 args = SimpleNamespace(scope='ordinary', state=state_path, cache=directory / 'cache')
@@ -711,6 +732,8 @@ class BoundedWorkspace(unittest.TestCase):
                 self.assertTrue(packed[1] < packed[0])
                 self.assertTrue(any('unit0-' in name for name in packed[1]))
                 self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
+                self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 1)
+                self.assertFalse(any('unit2-' in name for name in packed[0]))
                 self.assertEqual(report['save'], not inventory_growth, report)
                 self.assertEqual((args.cache / cache.ARCHIVE_NAME).exists(), not inventory_growth)
                 first.list_caches.assert_called_once_with()
