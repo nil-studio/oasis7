@@ -49,7 +49,7 @@
 
 OC 作为外部链上资产保持可自由转让；持有、转入或转出本身不自动取得、出售或保留游戏内普通治理、高影响资格、区域权利、世界资产或行动结果。游戏内治理权只来自特定事项的可审计锁定、snapshot 与明确退出/解除绑定过程；进入有效窗口后，外部转让、反向转移或解除绑定不得追溯改票、重复投票或让同一权利同时属于两个控制关系。
 
-既有 operator-managed 单向 `OC -> 外部服务 quota` 服务额度桥继续保持为非治理、非赎回路径；额度、`token_key` 或服务消费不得影响任何治理资格、权重、投票、委托或世界权利。本文只规定两侧不可互推的产品边界，不宣称链上交易、智能合约、桥接或游戏权利绑定已实现。
+旧 OC 兑换服务额度路径已退役，不再提供新充值、兑换、赎回或接入义务。独立外部模型服务按[自带模型连接合同](../agents-world-simulation/self-supplied-model-connection.prd.md)及实际授权使用；服务余额、凭据或消费不得影响任何治理资格、权重、投票、委托或世界权利。存量历史订单与原责任按原事实和读取权限保留，不恢复旧桥，不宣称当前服务或治理权利绑定已实现。
 
 ## 3. 不可由普通治理改写的保护
 
@@ -225,27 +225,27 @@ Trace ID: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与单向 quota 的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权。锁定是本事项权利分配，不冻结外部 OC；真实链来源、事项权限与服务订单仍各有原 authority。设计覆盖不提升实现状态。
+- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与外部服务结果的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权。锁定是本事项权利分配，不冻结外部 OC；真实链来源、事项权限与服务订单仍各有原 authority。设计覆盖不提升实现状态。
 - 实现与验证依据：已实现的直接子范围仅限当前chain transfer入口OC→本World既有票局的隔离：生产main-token符号为OC，HTTP只接main_token并构造鉴权TransferMainToken到MainTokenTransferred；货币写点只改余额与nonce，治理依提案冻结的Agent snapshot计票，单Agent改票替换旧票；默认builtin治理程序也只消费票局事件。 [真实chain transfer HTTP入口只支持main_token asset](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api.rs#L838-L884)；[外部转账请求明确构造TransferMainToken并附MainTokenAction auth envelope。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api_support.rs#L152-L180)；[TransferMainToken处理构造MainTokenTransferred并以monetary prepare预验。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L16-L96)；[原生MainTokenTransferred重验账号/余额/nonce](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/main_token_monetary_publication.rs#L310-L387)；[snapshot取Agent reputation与profile/stake/status；missing profile给默认cap](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)；[production main-token配置明确symbol=OC。](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/main_token.rs#L3-L29)；[完整治理程序消费三种票局事件](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)；[active Gameplay Tick emit仅反序列化五类具型directive](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)。闭合范围同时核对typed dispatcher、当前M5 bootstrap、builtin council及具型emit consumer；不涵盖任意未提供的外部部署/WASM。测试源码不是运行记录；本轮未取得本条完整组合验收通过证据。
 - 核对日期与基线：2026-10-17；需求卡为PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`；源码固定当前main `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`，所引源已逐Git blob复算匹配完整tree；仅静态审读，本轮未运行业务测试、模型、世界或正式端到端验收。
-- 剩余范围：外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；operator-managed quota bridge、token_key及服务消费的全部正式消费者和三种状态并列读面仍未核清，不把局部隔离扩成整条已验证。本轮已给出同切点分配与退出 tombstone、完整 snapshot 和三侧独立恢复设计；原 proof adapter、全部正式入口及其并发/恢复证据仍须实现或逐候选核验。
+- 剩余范围：外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；外部模型服务结果与治理权的隔离、历史服务记录的只读边界及各正式读面仍须按候选核验，不把局部隔离扩成整条已验证。本轮已给出同切点分配与退出 tombstone、完整 snapshot 和三侧独立恢复设计；原 proof adapter、全部正式入口及其并发/恢复证据仍须实现或逐候选核验。
 
-- 设计验证方法：[GOV-M06 同切点、转让与退出](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-06-snapshot-transfer-exit)、[GOV-M07 三侧隔离](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-07-quota-isolation)、[GOV-M09 原件恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)与[GOV-M10 当前读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)分别记录外部转账、原事项权利与服务结果；正常新事项与旧事项重复来源使用独立前态，真实桥仅在原获准环境验证。
+- 设计验证方法：[GOV-M06 同切点、转让与退出](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-06-snapshot-transfer-exit)、[GOV-M07 三侧隔离](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-07-quota-isolation)、[GOV-M09 原件恢复](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)与[GOV-M10 当前读面](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-10-bounds-surfaces)分别记录外部转账、原事项权利与服务结果；正常新事项与旧事项重复来源使用独立前态，真实外部服务仅在获准环境验证，旧订单仅作历史原件核对，不发起旧桥新交易。
 - 设计补核日期与基线：2026-11-05；已合入 main `2731f781536018a857e5daf2cfa7ede504e9cd69` 及本次专业接收。原历史源码/实现核对字段保留，本次仅静态设计与方法核验，未执行业务或真人验收。
 
-- 要求：外部 OC 可转让，但持有、转入或转出不自动取得或保留游戏内普通治理权、高影响资格、区域权利、世界资产或行动结果；游戏内治理权只来自事项范围内可审计的锁定、snapshot 与退出/解除绑定。有效窗口后的转让或解除绑定不得追溯改票、双投或同时行使同一权利；既有 operator-managed 单向 `OC -> 外部服务 quota` 桥保持非治理、非赎回，额度、`token_key` 与服务消费不得影响治理资格。
+- 要求：外部 OC 可转让，但持有、转入或转出不自动取得或保留游戏内普通治理权、高影响资格、区域权利、世界资产或行动结果；游戏内治理权只来自事项范围内可审计的锁定、snapshot 与退出/解除绑定。有效窗口后的转让或解除绑定不得追溯改票、双投或同时行使同一权利；不提供 OC 与外部模型额度兑换；独立服务凭据、额度与消费不得影响治理资格，旧服务订单仅保留合法历史与原责任。
 - 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 - 验收：[AC-WR-GCB-005](#ac-wr-gcb-005)
 
 <a id="ac-wr-gcb-005"></a>
-### AC-WR-GCB-005：OC 转让、治理快照与额度桥保持隔离
+### AC-WR-GCB-005：OC 转让、治理快照与外部服务保持隔离
 
 Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5；声明：[REQ-WR-GCB-005](#req-wr-gcb-005)；适用范围沿用本 AC 原覆盖条件。
 
 - 覆盖要求：REQ-WR-GCB-005
-- 给定：一次 OC 外部转让、一个已进入有效窗口的事项，以及一条额度桥绑定或服务消费记录。
-- 当：发生转让、反向转移、退出/解除绑定、重复投票或额度消费尝试。
-- 则：玩家能区分外部 OC receipt、事项范围内锁定/snapshot/退出状态和服务额度状态；转让或解除绑定不追溯改票、不产生双投或双重控制，不自动给予世界权利；额度桥仍只能单向提供服务额度，不能兑换 OC、影响治理资格/权重或产生游戏内治理效果。缺少专业 authority 时，结果保持待决、拒绝或 `incomplete/unknown/blocked`，不得以默认值补齐。
+- 给定：一次 OC 外部转让、一个已进入有效窗口的事项，以及一条独立外部模型服务结果或存量历史服务记录。
+- 当：发生转让、反向转移、退出/解除绑定、重复投票或独立模型服务消费及非法兑换尝试。
+- 则：玩家能区分外部 OC receipt、事项范围内锁定/snapshot/退出状态和服务额度状态；转让或解除绑定不追溯改票、不产生双投或双重控制，不自动给予世界权利；独立服务不能与 OC 兑换、影响治理资格/权重或产生游戏内治理效果；存量历史结果不被重写。缺少专业 authority 时，结果保持待决、拒绝或 `incomplete/unknown/blocked`，不得以默认值补齐。
 
 <a id="req-wr-gcb-006"></a>
 ### REQ-WR-GCB-006：高影响保护动作必须有界、可审计且可复核
@@ -299,7 +299,7 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 - GCB-5：受理、拒绝、路由、宪制待决与最终结果均保留授权、理由、范围、下一步和 receipt 因果；玩家不会把提案、投票、队列或界面状态误认为已生效世界事实。
 - GCB-6：一个已通过的代表性普通政策、财库或 charter 日常事项，在执行前遇到授权撤销/收缩、范围或前置条件变化、并发提交及重连/Agent 重试时，只有在执行时仍有效的事项可产生一次 receipt 支持的世界效果；其余请求不会部分执行、继承旧条件或产生第二次资源/权限/优先级。玩家能区分已通过、执行受阻/失效与已确认结果，并获得重新提交、等待、申诉或常态替代中的适用下一步。
 - GCB-7：代表性多绑定账户、拆分账户/组织、可撤销委托与重复主体 challenge 只能形成一个可审计治理主体；控制人聚合后的影响上限不因拆分或循环转移扩大，纠错保留原 receipt 与最终有效结果，公开审计不泄露非必要个人数据。
-- GCB-8：代表性 OC 外部转让、治理事项 snapshot/退出/解除绑定和额度桥消费保持分离；转让或解除绑定不能追溯改票或双投，单向额度桥不能兑换 OC、影响治理资格/权重或产生世界治理效果。
+- GCB-8：代表性 OC 外部转让、治理事项 snapshot/退出/解除绑定和独立外部服务结果保持分离；转让或解除绑定不能追溯改票或双投，外部服务不能与 OC 兑换、影响治理资格/权重或产生世界治理效果；旧订单仅按历史核对。
 - GCB-9：代表性冻结、否决、降权、惩罚或其他高影响保护动作只在已声明授权、理由、证据、范围和期限内产生一次可审计结果；证据不足、越权、重复请求和复核/申诉样例不产生部分或第二次效果，紧急路径不扩大白名单、不改写历史且保留恢复/复核/申诉。
 
 ## 8. 验收追踪
@@ -311,13 +311,13 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 | GCB-5 | producer_system_designer / gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 事项分类、受理/拒绝/路由/待决/结果的 receipt 因果及正式玩家 surface 可读性证据 | test_tier_full |
 | GCB-6 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | `test_tier_required` 覆盖执行前再校验、授权/范围失效、玩家状态区分与恢复下一步；`test_tier_full` 覆盖并发执行、Agent/重连重试、去重、replay 与恢复后的唯一 receipt/无第二次世界效果 | test_tier_full |
 | GCB-7 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 治理主体绑定聚合、实际控制人影响上限、最小数据公开审计、重复主体纠错/申诉与历史 receipt 证据 | test_tier_full |
-| GCB-8 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | OC 转让与治理快照/解除绑定的非追溯/非双投负例，以及单向非治理 quota bridge 隔离证据 | test_tier_full |
+| GCB-8 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | OC 转让与治理快照/解除绑定的非追溯/非双投负例，以及非治理外部服务 隔离证据 | test_tier_full |
 | GCB-9 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 高影响保护动作的授权/理由/证据/范围/期限、原子拒绝、唯一 receipt、恢复/复核/申诉与紧急防绕过负例；具体阈值、状态机和测试由专业 authority 拥有 | test_tier_full |
 
 ## 9. Non-Goals
 
 - 不定义治理资格的参数或实现机制，不定义资产锁定比例/期限、委托与控制人计算、身份聚合技术、隐私机制、权重、阈值、时钟或经济参数；本页仍冻结治理资格的产品边界、控制权公平、审计/纠错/申诉要求与验收，GCB-004/006 不宣称资格计算、惩罚状态机或相关专业实现已经存在。
-- 不定义 OC 外部转让、游戏内权利绑定或既有 `OC -> 外部服务 quota` 桥的链上/服务实现；GCB-005 只冻结两侧不可互推的产品边界与负例。
+- 不定义 OC 外部转让、游戏内权利绑定或独立外部模型服务的实现；GCB-005 只冻结两侧不可互推的产品边界与负例。
 - 不实现投票、提案、宪制修订、申诉、runtime/P2P 状态机、validator/finality、signer 或 custody 操作。
 - 不把本文、历史证据或局部实现写成当前功能、preview readiness、主网、发行或公开 claim。
 
@@ -329,7 +329,7 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 | [REQ-WR-GCB-002](#req-wr-gcb-002) / [AC-WR-GCB-002](#ac-wr-gcb-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
 | [REQ-WR-GCB-003](#req-wr-gcb-003) / [AC-WR-GCB-003](#ac-wr-gcb-003) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
 | [REQ-WR-GCB-004](#req-wr-gcb-004) / [AC-WR-GCB-004](#ac-wr-gcb-004) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 治理主体聚合、锁定/委托/控制人影响上限、最小数据公开审计、重复主体 review/merge/revocation/correction/appeal 与历史 receipt 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与单向非治理 quota bridge 负例的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与非治理外部服务 负例的可导航追踪证据 | `test_tier_required` |
 | [REQ-WR-GCB-006](#req-wr-gcb-006) / [AC-WR-GCB-006](#ac-wr-gcb-006) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 高影响保护动作的授权、理由、证据、范围、期限、唯一 receipt、恢复/复核/申诉与紧急防绕过产品边界；参数、状态机和执行证据仍由专业 authority 拥有 | `test_tier_full` |
 
 ## 未决问题与证据边界
