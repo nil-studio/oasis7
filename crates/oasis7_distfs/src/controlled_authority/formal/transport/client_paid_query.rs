@@ -1,12 +1,12 @@
 //! Genuine remote signed-Query DATA owner with caller-owned prepaid inbound
 //! frame and closed CBOR decoding. Never an accepted GEN/Root execution permit.
+use super::super::paid_source_len;
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     BoundedCborDataErrorV1, CborDataLayoutV1, PaidCborDataV1,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use std::borrow::Borrow;
-use std::io::Write;
 use std::mem::size_of;
 
 pub struct PaidRemoteFormalQueryV1 {
@@ -46,61 +46,6 @@ impl PaidRemoteFormalQueryV1 {
         Ok(())
     }
 }
-// The original serializer must not traverse a caller's source graph before
-// charging its Work. Count its actual writes without allocating a wire copy.
-fn paid_source_len<T: serde::Serialize>(
-    value: &T,
-    limit: usize,
-    ctx: &mut FormalBoundedContextV1<'_>,
-) -> Result<usize, FormalError> {
-    struct Count<'a, 'b> {
-        length: usize,
-        limit: usize,
-        ctx: &'a mut FormalBoundedContextV1<'b>,
-        first_error: Option<FormalError>,
-    }
-    impl Write for Count<'_, '_> {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if self.first_error.is_some() {
-                return Err(std::io::Error::other("signed Query source admission"));
-            }
-            let Some(next) = self
-                .length
-                .checked_add(bytes.len())
-                .filter(|n| *n <= self.limit)
-            else {
-                self.first_error = Some(invalid("formal paid signed Query source frame bound"));
-                return Err(std::io::Error::other("signed Query source admission"));
-            };
-            for chunk in bytes.chunks(8192) {
-                if let Err(error) = self.ctx.charge(1, chunk.len() as u64) {
-                    self.first_error = Some(error);
-                    return Err(std::io::Error::other("signed Query source admission"));
-                }
-            }
-            self.length = next;
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    ctx.consume_steps(1)?;
-    let mut count = Count {
-        length: 0,
-        limit,
-        ctx,
-        first_error: None,
-    };
-    let result = serde_cbor::to_writer(&mut count, value);
-    if let Some(error) = count.first_error {
-        return Err(error);
-    }
-    result.map_err(|error| invalid(error.to_string()))?;
-    count.ctx.consume_steps(0)?;
-    Ok(count.length)
-}
-
 // Keep the original validators. The existing source admission still covers
 // their scratch; the actual encodings and hash outputs now have their own fees.
 pub(super) fn paid_request_identities(
