@@ -15,12 +15,32 @@ pub(crate) struct RpcResponseOwner {
     response: Response,
     _checkpoint: Option<CheckpointRetention>,
     _ancestry: Option<minimum_paid::AncestryRetention>,
+    // The protected endpoint signature copy stays paid until response drop.
+    _signature_copy_fee: Option<MemoryReservation>,
 }
 impl RpcResponseOwner {
     pub(crate) fn response(&self) -> &Response {
         &self.response
     }
 }
+fn paid_signature_copy(
+    source: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(String, MemoryReservation), FormalError> {
+    let len = source.len();
+    ctx.charge(1, len as u64)?;
+    let fee = ctx
+        .memory()
+        .reserve(len, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC signature copy admission"))?;
+    let mut signature = String::with_capacity(len);
+    if signature.capacity() > len {
+        return Err(invalid("formal RPC signature copy capacity"));
+    }
+    signature.push_str(source);
+    Ok((signature, fee))
+}
+
 struct CheckpointRetention {
     _original: ReservedValue<Vec<u8>>,
     _copy_fee: MemoryReservation,
@@ -218,13 +238,14 @@ impl FileFormalEndpoint {
         // The digest owner spans the original preimage/signing operations.
         // Response DTO/source reads and signer workspace are separate phases.
         let preimage = bytes(RESPONSE_DOMAIN, response_digest)?;
-        let (signature, protected_signature) = if self.key.is_some() {
+        let (signature, protected_signature, signature_copy_fee) = if self.key.is_some() {
             (
                 self.sign_at_checkpoint(
                     guard,
                     fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
                     preimage,
                 )?,
+                None,
                 None,
             )
         } else {
@@ -239,24 +260,30 @@ impl FileFormalEndpoint {
             let signed = guard
                 .sign_endpoint(request.clone())
                 .map_err(fencing_error)?;
-            let signature = match context.as_mut() {
-                Some(ctx) => verify_paid_server_custody(
-                    &signed,
-                    &request,
-                    self.instance(),
-                    &self.authority,
-                    ctx,
-                )?
-                .to_owned(),
-                None => fencing::verify_protected_endpoint_signature(
-                    &signed,
-                    &request,
-                    self.instance(),
-                    &self.signing_policy(),
-                )
-                .map_err(fencing_error)?,
+            let (signature, fee) = match context.as_mut() {
+                Some(ctx) => {
+                    let verified = verify_paid_server_custody(
+                        &signed,
+                        &request,
+                        self.instance(),
+                        &self.authority,
+                        ctx,
+                    )?;
+                    let (copy, fee) = paid_signature_copy(verified, ctx)?;
+                    (copy, Some(fee))
+                }
+                None => (
+                    fencing::verify_protected_endpoint_signature(
+                        &signed,
+                        &request,
+                        self.instance(),
+                        &self.signing_policy(),
+                    )
+                    .map_err(fencing_error)?,
+                    None,
+                ),
             };
-            (signature, Some(signed))
+            (signature, Some(signed), fee)
         };
         Ok(RpcResponseOwner {
             response: Response {
@@ -266,6 +293,7 @@ impl FileFormalEndpoint {
             },
             _checkpoint: checkpoint_retention,
             _ancestry: ancestry_retention,
+            _signature_copy_fee: signature_copy_fee,
         })
     }
 
