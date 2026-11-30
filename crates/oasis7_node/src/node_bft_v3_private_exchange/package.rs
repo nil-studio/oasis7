@@ -1,4 +1,6 @@
 use super::wire::MAX_PACKAGE;
+#[cfg(test)]
+use super::wire::encode;
 use super::*;
 use serde::de::{self, SeqAccess, Visitor};
 use std::io::{self, Write};
