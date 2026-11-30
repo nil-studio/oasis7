@@ -1,4 +1,5 @@
 //! Real signed IWS originals reach the page-backed owner gate, never a receipt.
+use super::super::incremental::charge_iws_physical_reads;
 use super::*;
 use crate::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
 use oasis7_formal_protocol::controlled_authority::formal::{

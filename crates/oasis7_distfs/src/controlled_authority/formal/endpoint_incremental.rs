@@ -90,7 +90,7 @@ impl IwsPageStoreCapabilityV1 {
 /// Existing PageIoBudget enforces the physical cap *during* each read; settling
 /// here preserves the first physical verifier error and does not reset work.
 #[cfg(not(target_arch = "wasm32"))]
-fn charge_iws_physical_reads(
+pub(super) fn charge_iws_physical_reads(
     initial: &PageIoBudget,
     after: &PageIoBudget,
     bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
