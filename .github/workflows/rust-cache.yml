@@ -506,6 +506,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           shared-key: ${{ matrix.namespace }}
+          workspaces: |
+            . -> target
+            ${{ matrix.profile == 'net' && 'vendor/snow-0.10.0 -> target' || '' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github

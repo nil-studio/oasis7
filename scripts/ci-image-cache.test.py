@@ -4,6 +4,7 @@ from collections import Counter
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -110,6 +111,21 @@ class CompileContexts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return Counter(item for line in result.stdout.splitlines()
                        if line.startswith('[') and (item := normalized(*json.loads(line))) is not None)
+
+    def test_snow_target_is_archived_and_restored_with_the_net_cache(self):
+        producer = (ROOT / '.github/workflows/rust-cache.yml').read_text().split('  rust-image-component-cache:', 1)[1].split('\n  web-wasm-cache:', 1)[0]
+        consumer = re.split(r'^  [a-z][a-z0-9_-]*:', (ROOT / '.github/workflows/rust.yml').read_text().split('\n  net:\n', 1)[1], maxsplit=1, flags=re.M)[0]
+        # Inspect the actual action inputs, not just the commands that write
+        # artifacts. A standalone workspace has its own target directory.
+        for block in (producer, consumer):
+            action = re.search(r'uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=^      - |\Z)', block, re.M | re.S)
+            self.assertIsNotNone(action)
+            workspaces = re.search(r'^          workspaces: \|\n((?:^            .*\n)+)', action[1], re.M)
+            self.assertIsNotNone(workspaces)
+            self.assertIn('            . -> target\n', workspaces[1])
+            self.assertIn('vendor/snow-0.10.0 -> target', workspaces[1])
+        self.assertIn("matrix.profile == 'net'", producer)
+        self.assertIn('save-if: false', consumer)
 
     def test_native_node_and_net_warm_every_actual_reader_compile_tuple(self):
         readers = {
