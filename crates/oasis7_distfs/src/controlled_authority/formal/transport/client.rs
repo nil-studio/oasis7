@@ -402,6 +402,9 @@ impl RemoteFormalEndpoint {
             paid_context.as_deref_mut(),
         )?;
         verify_provider_head(&body.head, &body.checkpoint, paid_context.as_deref_mut())?;
+        if let Some(ctx) = paid_context.as_deref_mut() {
+            verify_paid_query_result(&request.body.command, &body.result, ctx)?;
+        }
         // The old RPC legitimately caches a native restore promotion context.
         // A paid Query is data-only: caching these full response-derived copies
         // would leave uncharged heap after its original paid owner is dropped.
