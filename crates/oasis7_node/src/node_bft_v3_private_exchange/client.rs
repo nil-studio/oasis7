@@ -1,8 +1,6 @@
 use super::wire::*;
 use super::*;
-use oasis7_net::{
-    TRANSPORT_MEMORY_DIRECTION_BYTES, TransportMemoryDirection, TransportMemoryHold,
-};
+use oasis7_net::{TRANSPORT_MEMORY_DIRECTION_BYTES, TransportMemoryDirection, TransportMemoryHold};
 use std::{
     io::{Seek, Write},
     sync::mpsc,
@@ -370,7 +368,9 @@ mod consumption_tests {
         })
     }
 
-    fn operation(network: &Libp2pNetwork) -> (
+    fn operation(
+        network: &Libp2pNetwork,
+    ) -> (
         Fetch,
         mpsc::Sender<Result<NodeBftPrivateCandidatePackageV3, String>>,
         Arc<AtomicUsize>,
