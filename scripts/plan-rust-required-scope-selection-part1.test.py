@@ -358,6 +358,59 @@ class SelectionPart1(unittest.TestCase):
                     self.git('rm', path)
                     self.base = self.commit()
 
+
+    def test_relocated_b1c_python_control_families_keep_trusted_scope(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = {
+            'scripts/tests/ci-browser-offline-apt.test.py': {'workflow_governance'},
+            'scripts/tests/ci-governance-preview.test.py': {'workflow_governance'},
+            'scripts/tests/ci-linux-mold.test.py': {'workflow_governance'},
+            'scripts/tests/ci-local-signer-tests.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-archive.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-job.test.py': {'workflow_governance'},
+            'scripts/tests/ci-postgres.test.py': {'workflow_governance'},
+            'scripts/tests/ci-hosted-login-package.test.py': {'workflow_governance', 'packaging_contracts'},
+        }
+        added = {
+            'scripts/tests/ci-browser-offline-apt*.test.py',
+            'scripts/tests/ci-governance-preview*.test.py',
+            'scripts/tests/ci-linux-mold*.test.py',
+            'scripts/tests/ci-local-signer-tests*.test.py',
+            'scripts/tests/ci-portable-cache-archive*.test.py',
+            'scripts/tests/ci-portable-cache-job*.test.py',
+            'scripts/tests/ci-postgres*.test.py',
+            'scripts/tests/ci-hosted-login-package*.test.py',
+        }
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in added])
+            for rule in config['rules'] if rule['reason'] != 'b1c_hosted_login_test_destination'
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path, required in cases.items():
+                with self.subTest(path=path):
+                    self.write(path, '# registered candidate test only')
+                    after = self.commit()
+                    plan = selector.select(config, self.base, after)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertTrue(required.issubset(plan['groups']))
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, after)
+                    self.base = after
+                    self.git('rm', path)
+                    after = self.commit()
+                    self.assertTrue(required.issubset(selector.select(
+                        config, self.base, after)['groups']))
+                    self.base = after
+            for path in ('scripts/tests/ci-postgres-other.py',
+                         'scripts/tests/ci-hosted-login-package-other.py',
+                         'scripts/tests/ci-browser-offline-apt-extra.py'):
+                with self.subTest(path=path):
+                    self.write(path, '# neighbor not in registered test family')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = (

@@ -3277,12 +3277,29 @@
         "scripts/plan-rust-required-scope-*.test.py",
         "scripts/tests/ci-cache-sdk*.test.py",
         "scripts/tests/ci-rust-cache-toolchains*.test.py",
-        "scripts/tests/ci-storage-network*.test.py"
+        "scripts/tests/ci-storage-network*.test.py",
+        "scripts/tests/ci-browser-offline-apt*.test.py",
+        "scripts/tests/ci-governance-preview*.test.py",
+        "scripts/tests/ci-linux-mold*.test.py",
+        "scripts/tests/ci-local-signer-tests*.test.py",
+        "scripts/tests/ci-portable-cache-archive*.test.py",
+        "scripts/tests/ci-portable-cache-job*.test.py",
+        "scripts/tests/ci-postgres*.test.py"
       ],
       "groups": [
         "workflow_governance"
       ],
       "reason": "split_python_control_test_suites"
+    },
+    {
+      "match": [
+        "scripts/tests/ci-hosted-login-package*.test.py"
+      ],
+      "groups": [
+        "workflow_governance",
+        "packaging_contracts"
+      ],
+      "reason": "b1c_hosted_login_test_destination"
     },
     {
       "match": [
