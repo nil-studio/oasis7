@@ -582,8 +582,14 @@ class Contracts(unittest.TestCase):
             rows = json.loads(planner.split("<<'JSON'\n", 1)[1].split('          JSON\n', 1)[0])
         else:
             json_blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", rust_cache, re.DOTALL)
-            self.assertGreaterEqual(len(json_blocks), 1)
-            rows = json.loads(' '.join(json_blocks[-1].split()))
+            if json_blocks:
+                rows = json.loads(' '.join(json_blocks[-1].split()))
+            else:
+                writer = rust_cache.split('\n  rust-image-component-cache:\n', 1)[1].split(
+                    '\n    runs-on:', 1)[0]
+                records = re.findall(r'^          - profile: ([a-z]+)\n((?:^            .+\n)+)', writer, re.M)
+                rows = [dict(profile=profile, **dict(re.findall(
+                    r'^            ([a-z-]+): (.*)$', fields, re.M))) for profile, fields in records]
         native = [row for row in rows if row['profile'] == 'native']
         self.assertEqual(len(native), 1)
         self.assertEqual(native[0]['namespace'], namespace)
