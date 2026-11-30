@@ -171,6 +171,7 @@ class PackageRuntime(unittest.TestCase):
                     for option in ('--reuid=1001', '--regid=1001', '--bounding-set=-all', '--inh-caps=-all', '--ambient-caps=-all', '--no-new-privs'):
                         self.assertIn(option, command)
                     self.assertIn('--groups=456' if role == 'core' else '--clear-groups', command)
+                    self.assertEqual(kwargs['env']['TMPDIR'], str(root / '.tmp' / ('release_gate_runtime_' + role) / 'native-temp'))
                     self.assertNotIn('text', kwargs)
                     self.assertNotIn('stderr', kwargs)
 
@@ -197,6 +198,16 @@ class PackageRuntime(unittest.TestCase):
                     self.assertNotIn('GHCR_TOKEN',os.environ)
                 self.assertEqual(len(calls),2)
                 self.assertFalse(calls[0][2].exists())
+
+    def test_native_temporary_hardlinks_preserve_inode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); (root/'native-temp').mkdir()
+            source=root/'source'; source.write_bytes(b'original')
+            with tempfile.TemporaryDirectory(dir=root/'native-temp') as nested:
+                target=Path(nested)/'link'
+                os.link(source,target)
+                self.assertTrue(source.samefile(target))
+                self.assertEqual(source.stat().st_nlink,2)
 
     def test_business_pwd_overrides_runner_alias(self):
         with mock.patch.dict(os.environ, {'PWD':'/__w/oasis7/oasis7'}, clear=True):
