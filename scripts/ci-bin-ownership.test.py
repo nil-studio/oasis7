@@ -576,10 +576,30 @@ class Ownership(unittest.TestCase):
             source = (client / relative).read_text()
             self.assertNotIn('oasis7::runtime::', source, relative)
             self.assertIn('oasis7_runtime::', source, relative)
+        cli = manifest('oasis7_client_cli')
         self.assertEqual(
-            manifest('oasis7_client_cli')['dependencies']['oasis7_runtime'],
-            {'path': '../oasis7_runtime', 'default-features': False},
+            cli['dev-dependencies']['oasis7_runtime'],
+            {'path': '../oasis7_runtime', 'default-features': False,
+             'features': ['test_tier_required', 'wasmtime']},
         )
+        for spec in (cli, *cli.get('target', {}).values()):
+            for kind in ('dependencies', 'build-dependencies'):
+                resolved = {
+                    dep.get('package', name) if isinstance(dep, dict) else name
+                    for name, dep in spec.get(kind, {}).items()
+                }
+                self.assertNotIn('oasis7_runtime', resolved, kind)
+        features = cli['features']
+        host = manifest('oasis7_runtime_host')['features']
+        for cli_feature, host_feature, runtime_feature in (
+            ('wasmtime', 'runtime_wasmtime', 'wasmtime'),
+            ('test_tier_required', 'runtime_test_tier_required', 'test_tier_required'),
+            ('test_tier_full', 'runtime_test_tier_full', 'test_tier_full'),
+        ):
+            self.assertIn(f'oasis7_runtime_host/{host_feature}', features[cli_feature])
+            self.assertIn(f'oasis7_runtime/{runtime_feature}', host[host_feature])
+            self.assertNotIn(f'oasis7_runtime/{runtime_feature}', features[cli_feature])
+        self.assertIn('runtime_test_tier_required', host['runtime_test_tier_full'])
 
     def test_native_composite_archive_original_wasm_and_replay_witnesses(self):
         """The real extracted L4 owner must retain original wasm and replay witnesses."""
@@ -666,9 +686,10 @@ class Ownership(unittest.TestCase):
         if 'oasis7' in data['dependencies']:
             self.assertIs(data['dependencies']['oasis7']['default-features'], False)
             self.assertFalse(data['dependencies']['oasis7'].get('features', []))
-        if 'oasis7_runtime' in data['dependencies']:
-            self.assertIs(data['dependencies']['oasis7_runtime']['default-features'], False)
-            self.assertNotIn('wasmtime', data['dependencies']['oasis7_runtime'].get('features', []))
+        self.assertNotIn('oasis7_runtime', data['dependencies'])
+        host = data['dependencies']['oasis7_runtime_host']
+        self.assertFalse(host.get('features', []))
+        self.assertEqual(manifest('oasis7_runtime_host')['features']['default'], [])
 
     def test_storage_and_protocol_consumers_have_direct_owners(self):
         for package in ('oasis7_consensus', 'oasis7_wasm_materializer'):
