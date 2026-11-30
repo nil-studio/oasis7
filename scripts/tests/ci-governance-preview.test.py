@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('governance_preview', ROOT / 'scripts/ci-governance-preview.py')
 PREVIEW = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PREVIEW)
@@ -23,9 +23,13 @@ class GovernancePreview(unittest.TestCase):
         self.assertEqual(plan['python_control_paths'], ['scripts/ci-workflow.test.py'])
         selected = plan['python_control_tests']['workflow_governance']
         for path in ('scripts/ci-workflow.test.py', 'scripts/ci-formal-process.test.py',
-                     'scripts/ci-full-result.test.py', 'scripts/ci-rust-cache-build.test.py',
-                     'scripts/ci-governance-preview.test.py'):
+                     'scripts/ci-full-result.test.py', 'scripts/ci-rust-cache-build.test.py'):
             self.assertIn(path, selected)
+        # While the real CI registry moves from scripts/ to scripts/tests/,
+        # exactly one of the old/new canonical test identities must execute.
+        owner_paths = {'scripts/ci-governance-preview.test.py',
+                       'scripts/tests/ci-governance-preview.test.py'}
+        self.assertEqual(len(set(selected) & owner_paths), 1)
         self.assertEqual(selected, sorted(set(selected)))
 
     def test_complete_command_sequence_keeps_original_extra_contracts(self):

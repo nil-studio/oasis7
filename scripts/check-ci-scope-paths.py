@@ -92,7 +92,18 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
                 or not contract['case'].startswith(prefix)
                 or '::' in contract['case'][len(prefix):]):
             return set()
-        runner_test = 'scripts/ci-postgres.test.py'
+        # Only one pre-registered test owner may satisfy the same immutable
+        # PostgreSQL prerequisite while scripts/ tests move into scripts/tests/.
+        test_candidates = ('scripts/ci-postgres.test.py',
+                           'scripts/tests/ci-postgres.test.py')
+        installed = [path for path in test_candidates
+                     if (repo_root / path).exists() or (repo_root / path).is_symlink()]
+        if len(installed) != 1:
+            return set()
+        runner_test = installed[0]
+        owner_file = repo_root / runner_test
+        if not owner_file.is_file() or owner_file.is_symlink():
+            return set()
         resources = (contract['runner'], runner_test, 'scripts/ci_process_runner.py')
         for path in resources:
             registration = data.get('python_control_contracts', {}).get(path, {})
@@ -607,7 +618,7 @@ def check_ci_fast_path_health(
                 "distfs_clippy_group": "rust_baseline",
                 "oasis7_required_packages": ["oasis7_runtime", "oasis7_world_state"],
                 "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
-            }, lambda c: len(c["delegated_clippy"]) == len(selector.DISTFS_CLIPPY_TARGETS) and bool(c["delegated_clippy"])),
+            }, lambda c: len(c["delegated_clippy"]) == len(selector.distfs_clippy_targets(data)) and bool(c["delegated_clippy"])),
         ]
         for label, sample_plan, predicate in probes:
             try:
@@ -742,8 +753,8 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
-    "scripts/plan-rust-required-scope.py": 40,
-    "scripts/ci-test-artifacts.py": 43,
+    "scripts/plan-rust-required-scope.py": 34,
+    "scripts/ci-test-artifacts.py": 37,
 }
 
 

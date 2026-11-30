@@ -6,12 +6,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('browser_offline_deps', ROOT / 'scripts/ci-browser-deps.py')
 browser = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browser)

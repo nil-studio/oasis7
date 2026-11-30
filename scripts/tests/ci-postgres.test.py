@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 SPEC = importlib.util.spec_from_file_location('postgres', HERE / 'ci-postgres.py')
 pg = importlib.util.module_from_spec(SPEC)

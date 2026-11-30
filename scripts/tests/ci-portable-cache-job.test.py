@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('portable_job', Path(__file__).with_name('ci-portable-cache-job.py'))
+spec = importlib.util.spec_from_file_location('portable_job', Path(__file__).resolve().parents[1] / 'ci-portable-cache-job.py')
 job = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(job)
 SHA = 'a' * 40

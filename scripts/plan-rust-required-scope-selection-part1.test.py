@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import importlib.util
 import json
 import os
@@ -316,6 +317,38 @@ class SelectionPart1(unittest.TestCase):
                     self.base = self.commit()
 
 
+    @staticmethod
+    def policy_without_relocated_python_families(config, destinations, patterns, *, excluded_reason=None):
+        """Model an actual pre-migration trusted policy, not just removed rules.
+
+        After relocation the candidate's scoped owner and Python contract
+        registry include the new paths; a historical policy cannot inherit
+        those entries while pretending the paths remain unregistered.
+        """
+        previous = copy.deepcopy(config)
+        previous['rules'] = [
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in patterns])
+            for rule in previous['rules'] if rule['reason'] != excluded_reason
+        ]
+        for target in destinations:
+            original = 'scripts/' + target.rsplit('/', 1)[-1]
+            if target in previous['scoped_control_paths']:
+                if original in previous['scoped_control_paths']:
+                    raise ValueError('duplicate Python scoped test owner')
+                previous['scoped_control_paths'][original] = previous['scoped_control_paths'].pop(target)
+            if target in previous['python_control_contracts']:
+                if original in previous['python_control_contracts']:
+                    raise ValueError('duplicate Python contract test owner')
+                previous['python_control_contracts'][original] = previous['python_control_contracts'].pop(target)
+            for contract in previous['python_control_contracts'].values():
+                contract['tests'] = [original if test == target else test
+                                     for test in contract['tests']]
+            previous['workflow_governance_python_tests'] = [
+                original if test == target else test
+                for test in previous['workflow_governance_python_tests']
+            ]
+        return previous
+
     def test_relocated_python_control_test_families_require_trusted_registration(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         cases = (
@@ -328,10 +361,7 @@ class SelectionPart1(unittest.TestCase):
             'scripts/tests/ci-rust-cache-toolchains*.test.py',
             'scripts/tests/ci-storage-network*.test.py',
         }
-        old = dict(config, rules=[
-            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in admitted])
-            for rule in config['rules']
-        ])
+        old = self.policy_without_relocated_python_families(config, cases, admitted)
         with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
             for path in cases:
                 with self.subTest(path=path):
@@ -357,6 +387,105 @@ class SelectionPart1(unittest.TestCase):
                         selector.select(config, self.base, self.commit())
                     self.git('rm', path)
                     self.base = self.commit()
+
+
+    def test_relocated_b1c_python_control_families_keep_trusted_scope(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = {
+            'scripts/tests/ci-browser-offline-apt.test.py': {'workflow_governance'},
+            'scripts/tests/ci-governance-preview.test.py': {'workflow_governance'},
+            'scripts/tests/ci-linux-mold.test.py': {'workflow_governance'},
+            'scripts/tests/ci-local-signer-tests.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-archive.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-job.test.py': {'workflow_governance'},
+            'scripts/tests/ci-postgres.test.py': {'workflow_governance'},
+            'scripts/tests/ci-hosted-login-package.test.py': {'workflow_governance', 'packaging_contracts'},
+        }
+        added = {
+            'scripts/tests/ci-browser-offline-apt*.test.py',
+            'scripts/tests/ci-governance-preview*.test.py',
+            'scripts/tests/ci-linux-mold*.test.py',
+            'scripts/tests/ci-local-signer-tests*.test.py',
+            'scripts/tests/ci-portable-cache-archive*.test.py',
+            'scripts/tests/ci-portable-cache-job*.test.py',
+            'scripts/tests/ci-postgres*.test.py',
+            'scripts/tests/ci-hosted-login-package*.test.py',
+        }
+        old = self.policy_without_relocated_python_families(
+            config, cases, added, excluded_reason='b1c_hosted_login_test_destination')
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path, required in cases.items():
+                with self.subTest(path=path):
+                    self.write(path, '# registered candidate test only')
+                    after = self.commit()
+                    plan = selector.select(config, self.base, after)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertTrue(required.issubset(plan['groups']))
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, after)
+                    self.base = after
+                    self.git('rm', path)
+                    after = self.commit()
+                    self.assertTrue(required.issubset(selector.select(
+                        config, self.base, after)['groups']))
+                    self.base = after
+            for path in ('scripts/tests/ci-postgres-other.py',
+                         'scripts/tests/ci-hosted-login-package-other.py',
+                         'scripts/tests/ci-browser-offline-apt-extra.py'):
+                with self.subTest(path=path):
+                    self.write(path, '# neighbor not in registered test family')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
+
+    def test_relocated_python_control_test_names_need_exact_trusted_patterns(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        admitted = (
+            'scripts/tests/ci-cache-sdk.test.py',
+            'scripts/tests/ci-rust-cache-toolchains.test.py',
+            'scripts/tests/ci-storage-network.test.py',
+            'scripts/tests/ci-browser-offline-apt.test.py',
+            'scripts/tests/ci-governance-preview.test.py',
+            'scripts/tests/ci-linux-mold.test.py',
+            'scripts/tests/ci-local-signer-tests.test.py',
+            'scripts/tests/ci-portable-cache-archive.test.py',
+            'scripts/tests/ci-portable-cache-job.test.py',
+            'scripts/tests/ci-postgres.test.py',
+            'scripts/tests/ci-hosted-login-package.test.py',
+        )
+        self.assertTrue(all(path in selector.SCOPED_PYTHON_TEST_DESTINATIONS for path in admitted))
+        self.assertTrue(all(not any(selector.fnmatch.fnmatchcase(path, pattern)
+                                    for pattern in selector.CONTROL) for path in admitted))
+        for path in admitted:
+            with self.subTest(path=path):
+                old = 'scripts/' + path.split('/')[-1]
+                amended = copy.deepcopy(config)
+                registered = old if old in config['scoped_control_paths'] else path
+                original_groups = list(config['scoped_control_paths'][registered])
+                if path not in amended['scoped_control_paths']:
+                    amended['scoped_control_paths'][path] = original_groups
+                    amended['python_control_contracts'][path] = {
+                        'group': config['python_control_contracts'][registered]['group'],
+                        'tests': [path],
+                    }
+                else:
+                    self.assertEqual(amended['scoped_control_paths'][path], original_groups)
+                    self.assertEqual(amended['python_control_contracts'][path]['group'],
+                                     config['python_control_contracts'][registered]['group'])
+                selector.validate_config(amended)
+        for path in ('scripts/tests/ci-cache-sdk-extra.test.py',
+                     'scripts/tests/ci-postgres-other.test.py',
+                     'scripts/tests/unlisted.test.py'):
+            with self.subTest(unknown=path):
+                amended = copy.deepcopy(config)
+                amended['scoped_control_paths'][path] = ['workflow_governance']
+                amended['python_control_contracts'][path] = {
+                    'group': 'workflow_governance', 'tests': [path],
+                }
+                with self.assertRaisesRegex(ValueError, 'invalid scoped control path'):
+                    selector.validate_config(amended)
 
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())

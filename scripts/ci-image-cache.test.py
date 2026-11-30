@@ -98,6 +98,7 @@ class CompileContexts(unittest.TestCase):
             'tier=full',
             'uname() { if [[ "${1:-}" == -s ]]; then echo Linux; else command uname "$@"; fi; }',
             'export OASIS7_WASM_TOOLCHAIN=nightly-2025-12-11',
+            'rustc() { printf \"host: x86_64-unknown-linux-gnu\\n\"; }',
             'record() { ' + shlex.quote(sys.executable) + ' -c ' + shlex.quote(record) + ' "$@"; }',
             'run_cargo() { record cargo "$@"; }',
             'run_cargo_clippy() { record cargo clippy "$@"; }',

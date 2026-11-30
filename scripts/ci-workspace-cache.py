@@ -130,12 +130,10 @@ def read_state(args):
 def bounded_library_state(state, maximum, report):
     """Retain whole recorded units, never an arbitrary prefix of their files.
 
-    Ordinary full runs can collect many feature variants. Prefer units used by
-    the ordinary baseline before later full-fast variants, then oldest units
-    (foundation dependencies compiled first or reused fresh from prior cache),
-    smaller units, and stable paths so budget trims drop top-level crates
-    instead of invalidating the dependency graph. Old captures without baseline
-    metadata also retain oldest-first. This is a packing heuristic, not an
+    When recorded, the ordinary baseline is the only optional unit set:
+    full-fast variants do not consume spare budget. Order eligible units by
+    oldest first (foundation dependencies), then size and stable paths. Legacy
+    captures without baseline metadata retain oldest-first across all units. This is a packing heuristic, not an
     assertion about compilation savings. Generators, unhashed outputs and
     cross-unit hard links stay together.
     """
@@ -250,9 +248,10 @@ def bounded_library_state(state, maximum, report):
     used = sum(groups[name]['bytes'] for name in retained)
     if used > maximum:
         raise ValueError('mandatory Cargo support units exceed bounded staging budget')
+    has_baseline = 'ordinary_baseline_units' in state
     ordered = sorted(
-        set(groups) - pinned,
-        key=lambda name: (name not in baseline, groups[name]['stamp'], groups[name]['bytes'], name),
+        (baseline if has_baseline else set(groups)) - pinned,
+        key=lambda name: (groups[name]['stamp'], groups[name]['bytes'], name),
     )
     for name in ordered:
         if used + groups[name]['bytes'] <= maximum:
@@ -264,7 +263,7 @@ def bounded_library_state(state, maximum, report):
         raise ValueError('no complete Cargo library unit fits bounded staging budget')
     omitted = sorted(set(groups) - retained)
     omitted_baseline = sorted(baseline - retained)
-    selection_policy = ('whole-units-ordinary-baseline-v2' if 'ordinary_baseline_units' in state
+    selection_policy = ('whole-units-ordinary-baseline-only-v3' if has_baseline
                         else 'whole-units-oldest-v2')
     report.update(selection_policy=selection_policy, selection_budget_bytes=maximum,
                   selection_candidate_bytes=sum(group['bytes'] for group in groups.values()),
@@ -287,13 +286,15 @@ def bounded_library_state(state, maximum, report):
     return chosen
 
 
-def measure_cache(args, report):
-    state = read_state(args)
+def measure_cache(args, report, *, state=None):
+    if state is None:
+        state = read_state(args)
     report.update(units.cache_stage(state, temporary(args.cache),
                   policy.FAMILIES[args.scope]['staging_bytes'], measure_only=True), save=False)
     report['full_selection_raw_bytes'] = report.get('raw_bytes')
-    if (args.scope == 'ordinary' and not report.get('eligible')
-            and report.get('raw_bytes', 0) > policy.FAMILIES['ordinary']['staging_bytes']):
+    if (args.scope == 'ordinary'
+            and ((report.get('eligible') and 'ordinary_baseline_units' in state)
+                 or report.get('raw_bytes', 0) > policy.FAMILIES['ordinary']['staging_bytes'])):
         state = bounded_library_state(state, policy.FAMILIES['ordinary']['staging_bytes'], report)
         report.update(units.cache_stage(state, temporary(args.cache),
                       policy.FAMILIES['ordinary']['staging_bytes'], measure_only=True), save=False)
@@ -311,7 +312,8 @@ def stage_cache(args, budget, report):
     report['reserved_repository_bytes'] = reserved
     maximum = policy.FAMILIES[args.scope]['staging_bytes']
     cache = temporary(args.cache)
-    state = measure_cache(args, report)
+    captured = read_state(args)
+    state = measure_cache(args, report, state=captured)
     if not report.get('eligible'):
         report.setdefault('reason', 'workspace selection exceeds staging budget or is empty')
         return
@@ -345,7 +347,7 @@ def stage_cache(args, budget, report):
             break
         selection_maximum = min(selection_maximum - 1, report['raw_bytes'] * limit * 9 // (bound * 10))
         payload.unlink(missing_ok=True)
-        state = bounded_library_state(state, selection_maximum, report)
+        state = bounded_library_state(captured, selection_maximum, report)
     # The preflight observation is not a reservation; staging can take minutes.
     entries = policy.capacity_context(maintenance, api_client(), budget, report)
     report.update(policy.save_policy(entries, key, report['upload_bound_bytes'],

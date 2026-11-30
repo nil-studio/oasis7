@@ -141,6 +141,36 @@ class ScopePathsTests(unittest.TestCase):
                     changed['python_control_contracts'][path]['tests'] = tests
                     self.assertTrue(expected <= {p for _, p in self.missing_postgres_paths(root, changed)})
 
+    def test_postgres_test_owner_relocation_keeps_one_real_trusted_resource(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data, _ = self.postgres_fixture(root)
+            old = 'scripts/ci-postgres.test.py'
+            new = 'scripts/tests/ci-postgres.test.py'
+            old_file, new_file = root / old, root / new
+            new_file.parent.mkdir(parents=True, exist_ok=True)
+            old_file.rename(new_file)
+            data['scoped_control_paths'][new] = data['scoped_control_paths'].pop(old)
+            data['python_control_contracts'][new] = data['python_control_contracts'].pop(old)
+            for contract in data['python_control_contracts'].values():
+                contract['tests'] = [new if path == old else path
+                                     for path in contract['tests']]
+            pair = {data['postgres_test_contract'][key] for key in ('module', 'source')}
+            self.assertEqual(self.missing_postgres_paths(root, data), [])
+            old_file.write_text('# duplicate old owner\n')
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            old_file.unlink()
+            new_file.unlink()
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            new_file.symlink_to(root / 'scripts/ci-postgres.py')
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            new_file.unlink()
+            new_file.write_text('# legitimate new owner\n')
+            for field in ('scoped_control_paths', 'python_control_contracts'):
+                damaged = json.loads(json.dumps(data))
+                damaged[field].pop(new)
+                self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, damaged)})
+
     def test_postgres_prerequisite_rejects_wrong_contract_or_cargo_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
