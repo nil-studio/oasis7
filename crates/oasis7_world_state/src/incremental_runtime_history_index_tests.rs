@@ -239,3 +239,157 @@ fn runtime_history_capsule_optional_zero_and_window_bounds_preserve_exact_framin
     assert!(invalid.canonical_bytes().is_err());
     assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1]).is_err());
 }
+
+#[test]
+fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    for lane in RuntimeHistoryLaneV1::ALL {
+        let before = install_lane(&pages, &memory, lane, 2);
+        let mut quota = io();
+        let mut keys = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
+        let mut read = context(&pages, &memory, &before, &mut quota, &mut keys);
+        let parent =
+            qualify_runtime_history_index_v1(lane, &before, &mut read, &mut work()).unwrap();
+        let appended = prepare_runtime_history_index_append_v1(
+            &parent,
+            row(2),
+            &mut read,
+            &mut MemberRecordWriteContext {
+                sink: &mut Writer(&pages),
+                memory: &memory,
+                io: &mut io(),
+                key_work: &mut SemanticKeyBudget {
+                    bytes_remaining: 1 << 20,
+                },
+                limits: MemberRecordLimitsV1 {
+                    semantic_bytes: 4096,
+                    payload_bytes: 8192,
+                    record_bytes: 8192,
+                },
+                cancelled: || false,
+            },
+            &mut work(),
+        )
+        .unwrap();
+        let after = appended.window().clone();
+        assert_eq!(after.total, 3);
+        assert_eq!(after.count, 3);
+        assert_ne!(after.root, before.root);
+        assert_eq!(
+            read_runtime_history_index_point_v1(lane, &before, 1, &mut read, &mut work()).unwrap(),
+            row(1)
+        );
+        drop(read);
+        let mut quota = io();
+        let mut keys = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
+        let mut after_read = context(&pages, &memory, &after, &mut quota, &mut keys);
+        assert_eq!(
+            read_runtime_history_index_point_v1(lane, &after, 2, &mut after_read, &mut work())
+                .unwrap(),
+            row(2)
+        );
+        assert!(
+            qualify_runtime_history_index_v1(lane, &after, &mut after_read, &mut work()).is_ok()
+        );
+    }
+}
+
+#[test]
+fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let other = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    let before = install(&pages, &memory, 2);
+    let mut quota = io();
+    let mut keys = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut read = context(&pages, &memory, &before, &mut quota, &mut keys);
+    let parent = qualify_runtime_history_index_v1(
+        RuntimeHistoryLaneV1::Journal,
+        &before,
+        &mut read,
+        &mut work(),
+    )
+    .unwrap();
+    let bad = prepare_runtime_history_index_append_v1(
+        &parent,
+        row(2),
+        &mut read,
+        &mut MemberRecordWriteContext {
+            sink: &mut Writer(&pages),
+            memory: &other,
+            io: &mut io(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 8192,
+                record_bytes: 8192,
+            },
+            cancelled: || false,
+        },
+        &mut work(),
+    );
+    assert!(bad.is_err());
+    let truncated = select_runtime_history_window_v1(&parent, 0, 1, &memory, || false).unwrap();
+    let bad = prepare_runtime_history_index_append_v1(
+        &truncated,
+        row(2),
+        &mut read,
+        &mut MemberRecordWriteContext {
+            sink: &mut Writer(&pages),
+            memory: &memory,
+            io: &mut io(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 8192,
+                record_bytes: 8192,
+            },
+            cancelled: || false,
+        },
+        &mut work(),
+    );
+    assert!(bad.is_err());
+    let cancelled = prepare_runtime_history_index_append_v1(
+        &parent,
+        row(2),
+        &mut read,
+        &mut MemberRecordWriteContext {
+            sink: &mut Writer(&pages),
+            memory: &memory,
+            io: &mut io(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 8192,
+                record_bytes: 8192,
+            },
+            cancelled: || true,
+        },
+        &mut work(),
+    );
+    assert!(cancelled.is_err());
+    assert_eq!(
+        read_runtime_history_index_point_v1(
+            RuntimeHistoryLaneV1::Journal,
+            &before,
+            1,
+            &mut read,
+            &mut work()
+        )
+        .unwrap(),
+        row(1)
+    );
+}
