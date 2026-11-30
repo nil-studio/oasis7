@@ -496,3 +496,194 @@ mod incremental_governance_records;
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/incremental_runtime_capability_records.rs"]
 mod incremental_runtime_capability_records;
+
+#[test]
+fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
+    use oasis7_formal_protocol::incremental_execution::{
+        AuthorityBinding, ExecutionParent, ExecutionTransaction, TransactionLimits,
+    };
+    use oasis7_runtime::{BodyMutationContext, IwsStepContext, World};
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let directory = Directory::new();
+    let store = IncrementalPageStore::create(
+        &directory.0.join("step-current"),
+        memory.clone(),
+        PageCompression::Raw,
+    )
+    .unwrap();
+    let mut source_state = source();
+    let crisis = source_state.crises.get_mut(KEY).unwrap();
+    crisis.status = CrisisStatus::Active;
+    crisis.expires_at = 20;
+    crisis.severity = 2;
+    let before = build(&store, &memory, &produce(&store, &memory, &source_state));
+    let mut parent = ExecutionParent {
+        roots: roots(&before),
+        commit: [4; 32],
+        authority: AuthorityBinding {
+            token: [5; 32],
+            epoch: 7,
+        },
+    };
+
+    // Supply the actual registered clock original on the same authenticated
+    // parent; no caller may override the private IwsStepContext tick later.
+    let world = World::new();
+    let original_time = world.state().time;
+    let mut clock_rows = Vec::new();
+    world
+        .write_iws_clock_genesis(
+            &mut BodyMutationContext {
+                sink: &mut store.value_session(physical()),
+                memory: &memory,
+                io: &mut logical(),
+                cancelled: || false,
+            },
+            |key, id| {
+                clock_rows.push(StateWriteV1 {
+                    key: key.to_vec(),
+                    before: None,
+                    after: Some(id),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+    drop(world);
+    let state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let pos = parent
+        .roots
+        .state
+        .iter()
+        .position(|root| root.namespace == Ns::Allocator)
+        .unwrap();
+    let delta = memory
+        .reserve(2 << 20, MemoryClass::Ordinary)
+        .unwrap()
+        .retain(
+            StateDeltaV1::build(parent.roots.state[pos].clone(), clock_rows, &state, 4 << 20)
+                .unwrap(),
+        );
+    store
+        .value_session(physical())
+        .put_state_pages(&delta, &memory)
+        .unwrap();
+    parent.roots.state[pos] = delta.after.clone();
+
+    let values = store.value_session(physical());
+    let mut io = logical();
+    let mut keys = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let family = {
+        let mut read = fixed!(&before, &state, &values, &memory, &mut io, &mut keys);
+        qualify_diplomacy_family_v1(
+            &parent.roots,
+            &mut read,
+            &mut scan(),
+            &mut scan(),
+            &mut 8192,
+            165,
+        )
+        .unwrap()
+    };
+    let live = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent.clone(),
+        [6; 32],
+        &state,
+        &memory,
+        TransactionLimits {
+            max_reads: 256,
+            max_writes: 64,
+            max_facts: 4,
+            max_pending_node_bytes: 4 << 20,
+        },
+    )
+    .unwrap();
+    let guard = tx.guard();
+    let mut value_writer = store.value_session(physical());
+    let mut mutation_io = logical();
+    let mut mutation = BodyMutationContext {
+        sink: &mut value_writer,
+        memory: &memory,
+        io: &mut mutation_io,
+        cancelled: || false,
+    };
+    let mut original_work = CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 16 << 20,
+        max_depth: 32,
+        max_map_keys: 64,
+        max_key_bytes: 1024,
+    };
+    {
+        let mut step = IwsStepContext::begin(
+            &mut tx,
+            original_time,
+            &guard,
+            &live,
+            &values,
+            &mut mutation,
+            &mut original_work,
+        )
+        .unwrap();
+        assert_eq!(step.time(), original_time + 1);
+        let mut decisions = 100_000;
+        let (ready, expiry) = step
+            .decide_current_crisis(
+                KEY,
+                "contain",
+                true,
+                &family,
+                &parent.roots,
+                &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
+                &mut scan(),
+                &mut decisions,
+                165,
+                &live,
+            )
+            .unwrap();
+        assert_eq!(expiry, None);
+        assert_eq!(
+            match ready {
+                CrisisResolutionDataOutcomeV1::Ready(value) => value.impact(),
+                _ => panic!("actual active Current not selected"),
+            },
+            20
+        );
+        let (rejected, _) = step
+            .decide_current_crisis(
+                KEY,
+                "",
+                true,
+                &family,
+                &parent.roots,
+                &mut fixed!(&before, &state, &values, &memory, &mut io, &mut keys),
+                &mut scan(),
+                &mut decisions,
+                165,
+                &live,
+            )
+            .unwrap();
+        assert!(matches!(
+            rejected,
+            CrisisResolutionDataOutcomeV1::Rejected(CrisisResolutionDataRejectionV1::EmptyStrategy)
+        ));
+        assert!(decisions < 100_000);
+    }
+    let guard = tx.guard();
+    let prepared = tx.seal(&guard, &live, 0).unwrap();
+    assert!(
+        !prepared.record.writes.is_empty(),
+        "real clock transition staged"
+    );
+    assert!(
+        prepared.record.facts.is_empty(),
+        "Current data cannot mint Accepted or Event"
+    );
+}
