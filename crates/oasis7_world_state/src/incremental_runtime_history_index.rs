@@ -376,6 +376,126 @@ pub fn prepare_runtime_history_index_v1<
     Ok(root)
 }
 
+/// Append one original locator to the authenticated dense index without
+/// reading or copying older rows. The returned qualification is structural:
+/// it does not assert accepted-source provenance or durable promotion.
+/// Callers must stage this producer in their existing transaction/commit scope.
+pub fn prepare_runtime_history_index_append_v1<M, R, E, C, W, CW>(
+    parent: &ReservedValue<RuntimeHistoryIndexQualificationV1>,
+    row: RuntimeHistoryIndexRowV1,
+    read: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+    work: &mut RuntimeHistoryIndexWorkV1,
+) -> Result<ReservedValue<RuntimeHistoryIndexQualificationV1>, MemberRecordError>
+where
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: StatePageWriter,
+    CW: FnMut() -> bool,
+{
+    poll(read)?;
+    if read.values.class != MemoryClass::Ordinary
+        || parent.class != MemoryClass::Ordinary
+        || !write.memory.same_pool(read.values.memory)
+        || !parent.uses_budget(read.values.memory)
+        || parent.reserved_bytes() < CARRIER
+        || read.root != &parent.window.root
+        || parent.window.end()? != parent.window.total
+        || row.encoded_bytes == 0
+    {
+        return Err(invalid().into());
+    }
+    parent.window.validate()?;
+    let next = parent
+        .window
+        .total
+        .checked_add(1)
+        .and_then(|count| count.checked_add(2).map(|_| count))
+        .ok_or_else(invalid)?;
+    let retained = write
+        .memory
+        .reserve(CARRIER, MemoryClass::Ordinary)
+        .map_err(ValueTreeError::Memory)?;
+    if (read.cancelled)() || (write.cancelled)() {
+        return Err(ValueTreeError::Cancelled.into());
+    }
+    let (count_key, old_count) = {
+        let mut records = read.records();
+        work.step()?;
+        let (key, semantic) =
+            records.key(descriptor(parent.lane), WorldFieldRecordKindV1::Entry, &())?;
+        let id = tree::lookup(&parent.window.root, &key, &mut records, LABELS)?
+            .ok_or_else(invalid)?;
+        if records.unsigned(&id, &key, semantic)? != parent.window.total {
+            return Err(invalid().into());
+        }
+        work.step()?;
+        let (tail, _) = records.key(
+            descriptor(parent.lane),
+            WorldFieldRecordKindV1::Bytes,
+            &parent.window.total,
+        )?;
+        if tree::lookup(&parent.window.root, &tail, &mut records, LABELS)?.is_some() {
+            return Err(invalid().into());
+        }
+        (key, id)
+    };
+    work.step()?;
+    let bytes = row.bytes();
+    let tail = write_member_record_v1(
+        descriptor(parent.lane),
+        WorldFieldRecordKindV1::Bytes,
+        &parent.window.total,
+        MemberPayloadRefV1::Bytes(&bytes),
+        write,
+    )?;
+    let root = tree::edit(
+        parent.window.root.clone(),
+        &tail.field_key,
+        (None, Some(tail.value_root)),
+        &mut read.values,
+        write,
+        &mut read.cancelled,
+        work.policy(),
+    )?;
+    work.step()?;
+    let count = write_member_record_v1(
+        descriptor(parent.lane),
+        WorldFieldRecordKindV1::Entry,
+        &(),
+        MemberPayloadRefV1::U64(next),
+        write,
+    )?;
+    let root = tree::edit(
+        root,
+        &count_key,
+        (Some(old_count), Some(count.value_root)),
+        &mut read.values,
+        write,
+        &mut read.cancelled,
+        work.policy(),
+    )?;
+    if root.leaf_count != next + 2 {
+        return Err(invalid().into());
+    }
+    if (read.cancelled)() || (write.cancelled)() {
+        return Err(ValueTreeError::Cancelled.into());
+    }
+    let mut window = parent.window.clone();
+    window.root = root;
+    window.total = next;
+    window.count = window.count.checked_add(1).ok_or_else(invalid)?;
+    window.validate()?;
+    Ok(retained.retain(RuntimeHistoryIndexQualificationV1 {
+        lane: parent.lane,
+        window,
+        class: MemoryClass::Ordinary,
+        lineage: parent.lineage.clone(),
+    }))
+}
+
 #[cfg(test)]
 #[path = "incremental_runtime_history_index_tests.rs"]
 mod tests;
