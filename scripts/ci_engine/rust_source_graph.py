@@ -1253,7 +1253,11 @@ def _tree_local_impls(tokens):
     items = _split_top_level_items(tokens, close)
     defined = {name for item in items
                for keyword, name, _ in [_item_header_and_brace(item)]
-               if keyword in ("struct", "enum", "union")}
+               if keyword in ("struct", "enum", "union")
+               # A disabled declaration can coexist with a live imported
+               # type of the same name. Never use it to discharge an impl.
+               and not any(k == "identifier" and v.removeprefix("r#") in ("cfg", "cfg_attr")
+                           for k, v, _ in item)}
     for item in items:
         inner = _rebuild_closing(item)
         seen = set()
@@ -1357,12 +1361,21 @@ def dark_integration_test_targets(
     Uncertain dynamic inputs use every conventional test root; None asks the
     caller to keep the ordinary route when roots or changed paths are unknown.
     """
-    roots = sorted(p for p in sources if p.startswith("tests/") and p.count("/") == 1 and p.endswith(".rs"))
-    if not roots or not changed_helpers or not changed_helpers <= sources.keys():
+    roots = []
+    for path in sorted(sources):
+        parts = path.split("/")
+        if parts[0] != "tests":
+            continue
+        if len(parts) == 2 and parts[1].endswith(".rs"):
+            roots.append((path, parts[1].removesuffix(".rs")))
+        elif len(parts) == 3 and parts[2] == "main.rs":
+            roots.append((path, parts[1]))
+    all_targets = tuple(sorted(target for _, target in roots))
+    if (not all_targets or len(all_targets) != len(set(all_targets))
+            or not changed_helpers or not changed_helpers <= sources.keys()):
         return None
-    all_targets = tuple(p.removeprefix("tests/").removesuffix(".rs") for p in roots)
     selected, covered = [], set()
-    for entry, target in zip(roots, all_targets):
+    for entry, target in roots:
         try:
             graph = CrateModuleGraph.from_sources(sources, entry=entry)
         except ValueError:
@@ -1374,4 +1387,4 @@ def dark_integration_test_targets(
         if reached:
             selected.append(target)
             covered.update(reached)
-    return tuple(selected) if covered == changed_helpers else all_targets
+    return tuple(sorted(selected)) if covered == changed_helpers else all_targets

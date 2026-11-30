@@ -883,6 +883,26 @@ class ExistingDarkSubtreeTests(unittest.TestCase):
         b["src/dark/mod.rs"] = h["src/dark/mod.rs"] = ""
         self.assertIsNone(prove_existing_dark_subtrees(b, h))
 
+    def test_cfg_disabled_type_cannot_mask_an_impl_on_a_live_import(self):
+        lib = "mod dark; pub struct Live; pub fn active() -> u32 { Live.value() }"
+        old = {"src/lib.rs": lib,
+               "src/dark.rs": "#[cfg(any())] struct Live; use crate::Live; "
+                              "impl Live { pub fn value(&self) -> u32 { 1 } }"}
+        new = dict(old, **{"src/dark.rs": old["src/dark.rs"].replace("{ 1 }", "{ 2 }")})
+        self.assertIsNone(prove_existing_dark_subtrees(old, new))
+
+    def test_directory_integration_root_cannot_disappear_from_the_plan(self):
+        sources = {
+            "tests/a.rs": '#[path = "group/helper.rs"] mod helper; #[test] fn a() {}',
+            "tests/irrelevant.rs": "#[test] fn b() {}",
+            "tests/group/main.rs": "mod helper; #[test] fn c() {}",
+            "tests/group/helper.rs": "fn probe() {}",
+        }
+        changed = {"tests/group/helper.rs"}
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "group"))
+        sources["tests/group.rs"] = "#[test] fn conflicting_root() {}"
+        self.assertIsNone(dark_integration_test_targets(sources, changed))
+
     def test_integration_helpers_route_shared_paths_and_unknown_falls_back(self):
         sources = {
             "tests/a.rs": "mod common; #[test] fn one() { common::run(); }",
