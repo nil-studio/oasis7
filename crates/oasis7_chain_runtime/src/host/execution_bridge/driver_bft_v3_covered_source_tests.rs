@@ -941,6 +941,39 @@ fn activation_case(received: bool) {
         }
     }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    assert!(
+        run("--ready-first-private-source-input")
+            .unwrap_err()
+            .contains("pinned completed Local identity")
+    );
+    let mut ready_options = reserve_options.clone();
+    ready_options["ready_local"] = serde_json::json!({
+        "digest": identity.0, "bytes": identity.1
+    });
+    write(
+        "source.json",
+        &serde_json::to_vec(&ready_options).unwrap(),
+    );
+    if received {
+        assert!(
+            run("--ready-first-private-source-input")
+                .unwrap_err()
+                .contains("Local schema9")
+        );
+    } else {
+        // This original test provider deliberately has no first-Ready
+        // production verifier; an operator CLI cannot create that authority.
+        assert!(
+            session("--ready-first-private-source-input", &mut node_value)
+                .unwrap_err()
+                .contains("first Ready unsupported")
+        );
+    }
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    write(
+        "source.json",
+        &serde_json::to_vec(&reserve_options).unwrap(),
+    );
     if received {
         assert!(
             independent
