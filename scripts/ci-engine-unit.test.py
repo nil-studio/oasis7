@@ -24,6 +24,11 @@ from ci_engine import (  # noqa: E402
 )
 
 
+from ci_engine.rust_source_graph import (
+    CrateModuleGraph, dark_integration_test_targets, prove_existing_dark_subtrees,
+)
+
+
 class RustSourceGraphTests(unittest.TestCase):
     def test_lexer_and_source_inputs(self):
         src = (
@@ -838,6 +843,143 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
 
         r_nested_test = self._prove({"crates/alpha_pkg/tests/common/mod.rs": (None, "pub fn h() {}\n")})
         self.assertEqual((r_nested_test.tier, r_nested_test.fallback_reason), ("fallback", "uncertain_module_or_include"))
+
+
+class ExistingDarkSubtreeTests(unittest.TestCase):
+    @staticmethod
+    def _snapshots(entry="pub(crate) mod dark;"):
+        before = {
+            "src/lib.rs": entry + "\nfn active() -> u32 { 1 }",
+            "src/dark.rs": "mod part; pub(super) struct Cell { v: u32 } impl Cell { fn value(&self) -> u32 { self.v } }",
+            "src/dark/part.rs": "pub(super) fn local_helper() -> u32 { 7 }",
+        }
+        after = dict(before, **{
+            "src/dark.rs": "mod part; struct Cell { v: u64 } impl Cell { fn value(&self) -> u64 { self.v } }",
+            "src/dark/part.rs": "fn changed_helper() -> u64 { 23 }",
+        })
+        return before, after
+
+    def test_consecutive_dark_change_visibility_implementation_and_removal(self):
+        before, after = self._snapshots()
+        self.assertEqual(prove_existing_dark_subtrees(before, after), ("dark::",))
+        newer = dict(after, **{"src/dark.rs": "struct Cell; impl Cell { fn new() -> Self { Self } }"})
+        del newer["src/dark/part.rs"]
+        self.assertEqual(prove_existing_dark_subtrees(after, newer), ("dark::",))
+
+    def test_private_literal_path_and_inline_descendant_keep_logical_names(self):
+        b = {"src/lib.rs": '#![allow(dead_code)]\nmod layer { #[path = "alt.rs"] mod secret; }',
+             "src/layer/alt.rs": "mod inner { fn a() {} }"}
+        h = dict(b, **{"src/layer/alt.rs": "mod inner { fn b() {} }"})
+        g = CrateModuleGraph.from_sources(b)
+        self.assertEqual(g.files["src/layer/alt.rs"], ("layer", "secret"))
+        self.assertIn(("layer", "secret", "inner"), g.modules)
+        self.assertEqual(prove_existing_dark_subtrees(b, h), ("layer::secret::",))
+
+    def test_live_references_public_api_and_unknown_targets_fall_back(self):
+        for scope in (
+            "pub mod dark;",
+            "mod dark; pub use dark::Cell;",
+            "mod dark; fn live() { let _ = dark::Cell { v: 0 }; }",
+            "mod dark; fn live() { let _ = r#dark::Cell { v: 0 }; }",
+            "mod dark; #[cfg(test)] mod test { use super::dark; }",
+            "mod dark; #[cfg(feature = \"live\")] use crate::dark as aliased;",
+            "mod dark; use crate::*;",
+            "mod dark; include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));",
+            "mod dark; #[a::unknown] fn live() {}",
+            "mod dark; #[derive(Custom)] struct UsesProc;",
+            "mod dark; custom!();",
+        ):
+            with self.subTest(scope=scope):
+                before, after = self._snapshots(scope)
+                self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots()
+        for extra in ("src/main.rs", "src/bin/other.rs", "tests/probe.rs", "custom-target.rs"):
+            with self.subTest(extra=extra):
+                before[extra] = after[extra] = '#[path = "dark.rs"] mod alternate; fn main() {}'
+                self.assertIsNone(prove_existing_dark_subtrees(before, after))
+                del before[extra], after[extra]
+
+    def test_removing_old_public_entry_or_changing_live_scope_not_dark(self):
+        before, after = self._snapshots("pub mod dark;")
+        after["src/lib.rs"] = "mod dark;"
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots("mod dark; mod live;")
+        before["src/live.rs"] = after["src/live.rs"] = "mod dark;"
+        before["src/live/dark.rs"] = after["src/live/dark.rs"] = "fn other() {}"
+        # Even a same-name declaration in a different module is not proof
+        # that an apparent reference to the candidate is unreachable.
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots()
+        after["src/lib.rs"] += "\nfn entry() { dark::run(); }"
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+
+    def test_both_versions_reject_unmodeled_effects_or_coherence(self):
+        for snippet in (
+            '#[unsafe(no_mangle)] pub fn imp() {}',
+            '#[cfg_attr(unix, used)] static X: u8 = 1;',
+            'unsafe extern "C" { fn foreign(); }',
+            'macro_rules! generate { () => { struct Hidden; } }',
+            'use other::derive_macro as Clone; #[derive(Clone)] struct Shadow;',
+            'struct Local; impl Existing { fn h(&self) {} }',
+            'struct Local; impl ext::Trait for crate::Local {}',
+            'struct Local; impl<Local> Trait for Local {}',
+            'type Alias = crate::External; impl Alias {}',
+        ):
+            b, h = self._snapshots()
+            b["src/dark.rs"] += "\n" + snippet
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), snippet)
+            b, h = self._snapshots()
+            h["src/dark.rs"] += "\n" + snippet
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), snippet)
+
+    def test_ambiguity_duplicate_mount_and_dynamic_paths(self):
+        for entry in (
+            '#[cfg_attr(unix, path = "dark.rs")] mod candidate;',
+            '#[path = "../outside.rs"] mod candidate;',
+            '#[path = "dark.rs"] mod alternate; mod dark;',
+            'mod dark; #[cfg(target_os = "linux")] mod dark;',
+            '#[path = "dark.rs"] mod dark {}',
+            'mod missing;',
+        ):
+            b, h = self._snapshots(entry)
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), entry)
+        b, h = self._snapshots()
+        b["src/dark/mod.rs"] = h["src/dark/mod.rs"] = ""
+        self.assertIsNone(prove_existing_dark_subtrees(b, h))
+
+    def test_cfg_disabled_type_cannot_mask_an_impl_on_a_live_import(self):
+        lib = "mod dark; pub struct Live; pub fn active() -> u32 { Live.value() }"
+        old = {"src/lib.rs": lib,
+               "src/dark.rs": "#[cfg(any())] struct Live; use crate::Live; "
+                              "impl Live { pub fn value(&self) -> u32 { 1 } }"}
+        new = dict(old, **{"src/dark.rs": old["src/dark.rs"].replace("{ 1 }", "{ 2 }")})
+        self.assertIsNone(prove_existing_dark_subtrees(old, new))
+
+    def test_directory_integration_root_cannot_disappear_from_the_plan(self):
+        sources = {
+            "tests/a.rs": '#[path = "group/helper.rs"] mod helper; #[test] fn a() {}',
+            "tests/irrelevant.rs": "#[test] fn b() {}",
+            "tests/group/main.rs": "mod helper; #[test] fn c() {}",
+            "tests/group/helper.rs": "fn probe() {}",
+        }
+        changed = {"tests/group/helper.rs"}
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "group"))
+        sources["tests/group.rs"] = "#[test] fn conflicting_root() {}"
+        self.assertIsNone(dark_integration_test_targets(sources, changed))
+
+    def test_integration_helpers_route_shared_paths_and_unknown_falls_back(self):
+        sources = {
+            "tests/a.rs": "mod common; #[test] fn one() { common::run(); }",
+            "tests/b.rs": "#[test] fn two() {}",
+            "tests/c.rs": "mod common; #[test] fn three() { common::run(); }",
+            "tests/common/mod.rs": "mod nested; pub fn run() { nested::run(); }",
+            "tests/common/nested.rs": "pub fn run() {}",
+        }
+        changed = {"tests/common/nested.rs"}
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "c"))
+        sources["tests/b.rs"] += '\ninclude!(concat!(env!("OUT_DIR"), "/generated.rs"));'
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "b", "c"))
+        self.assertIsNone(dark_integration_test_targets(sources, {"tests/absent.rs"}))
 
 
 if __name__ == "__main__":
