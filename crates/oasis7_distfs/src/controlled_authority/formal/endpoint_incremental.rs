@@ -185,8 +185,8 @@ impl FileFormalEndpoint {
                     .material
                     .validate_iws_bounded(context)
                     .map_err(|error| match error {
-                        oasis7_formal_protocol::controlled_authority::replicated_protocol::BoundedIwsValidationErrorV1::Resource(error) => error,
-                        oasis7_formal_protocol::controlled_authority::replicated_protocol::BoundedIwsValidationErrorV1::Protocol(note) => invalid(note.to_string()),
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Resource(error) => error,
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Protocol(note) => invalid(note.to_string()),
                     })?;
             }
             None => candidate
