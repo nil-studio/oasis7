@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
 
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/viewer-web-dist-contract.sh"
+_ab_lib_resolve_script_dir() {
+  local src="${BASH_SOURCE[0]}"
+  local dir
+  while [[ -L "$src" ]]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    [[ "$src" == /* ]] || src="$dir/$src"
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+
+AGENT_BROWSER_LIB_DIR="$(_ab_lib_resolve_script_dir)"
+if [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/viewer-web-dist-contract.sh" ]]; then
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/viewer-web-dist-contract.sh"
+else
+  source "$AGENT_BROWSER_LIB_DIR/viewer-web-dist-contract.sh"
+fi
 
 require_cmd() {
   local cmd=$1
@@ -379,7 +395,6 @@ resolve_viewer_static_dir_for_web_closure() {
   local dist_dir="$repo_root/crates/oasis7_viewer/dist"
   local dist_index="$dist_dir/index.html"
   local rebuilt_dir
-  local source_metadata_json
 
   if [[ "$out_dir" = /* ]]; then
     rebuilt_dir="$out_dir/web-dist"
@@ -387,44 +402,7 @@ resolve_viewer_static_dir_for_web_closure() {
     rebuilt_dir="$repo_root/$out_dir/web-dist"
   fi
 
-  source_metadata_json=$(viewer_web_dist_source_metadata_json "$repo_root")
-
-  if [[ -f "$dist_index" ]] && python3 - "$source_metadata_json" "$dist_dir" "$(viewer_web_dist_manifest_name)" "$(viewer_web_dist_required_files)" <<'PY'
-from __future__ import annotations
-
-import json
-import sys
-from pathlib import Path
-
-current = json.loads(sys.argv[1])
-dist_dir = Path(sys.argv[2]).resolve()
-manifest_name = sys.argv[3]
-required_raw = sys.argv[4]
-manifest_path = dist_dir / manifest_name
-
-if not manifest_path.is_file():
-    raise SystemExit(1)
-
-manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-if manifest.get("sourceFingerprint") != current.get("sourceFingerprint"):
-    raise SystemExit(1)
-
-dist_files = manifest.get("distFiles")
-if not isinstance(dist_files, dict) or not dist_files:
-    raise SystemExit(1)
-
-for rel, metadata in dist_files.items():
-    candidate = dist_dir / rel
-    if not candidate.is_file():
-        raise SystemExit(1)
-    if candidate.stat().st_size != metadata.get("size"):
-        raise SystemExit(1)
-
-for rel in [line.strip() for line in required_raw.splitlines() if line.strip()]:
-    if not (dist_dir / rel).is_file():
-        raise SystemExit(1)
-PY
-  then
+  if [[ -f "$dist_index" ]] && viewer_web_dist_check_freshness "$repo_root" "$dist_dir" >/dev/null 2>&1; then
     printf '%s
 ' "$dist_dir"
     return 0
@@ -441,7 +419,6 @@ PY
     return 1
   fi
 
-  mkdir -p "$rebuilt_dir"
   if [[ -x "$repo_root/scripts/build-viewer-software-safe.sh" ]]; then
     echo "+ $repo_root/scripts/build-viewer-software-safe.sh" >&2
     if ! (
@@ -461,28 +438,27 @@ PY
       return 1
     fi
   fi
-  if [[ -x "$repo_root/scripts/copy-viewer-web-dist.sh" ]]; then
-    if ! "$repo_root/scripts/copy-viewer-web-dist.sh" --dist-dir "$rebuilt_dir" >&2; then
-      echo "error: viewer web dist copy failed" >&2
-      return 1
-    fi
-  else
-    cp "$repo_root/crates/oasis7_viewer/viewer.html" "$rebuilt_dir/index.html"
-    cp "$repo_root/crates/oasis7_viewer/viewer.html" "$rebuilt_dir/viewer.html"
-    cp "$repo_root/crates/oasis7_viewer/dist/software_safe.html" "$rebuilt_dir/software_safe.html"
-    cp "$repo_root/crates/oasis7_viewer/dist/viewer.js" "$rebuilt_dir/viewer.js"
-    cp "$repo_root/crates/oasis7_viewer/dist/software_safe.js" "$rebuilt_dir/software_safe.js"
-    cp "$repo_root/crates/oasis7_viewer/viewer_first_agent_claim_evidence.html" \
-      "$rebuilt_dir/viewer_first_agent_claim_evidence.html"
-    cp "$repo_root/crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html" \
-      "$rebuilt_dir/software_safe_first_agent_claim_evidence.html"
-    cp "$repo_root/crates/oasis7_viewer/favicon.ico" "$rebuilt_dir/favicon.ico"
-    if [[ -d "$repo_root/crates/oasis7_viewer/dist/pixel-world-bridge" ]]; then
-      rm -rf "$rebuilt_dir/pixel-world-bridge"
-      cp -R "$repo_root/crates/oasis7_viewer/dist/pixel-world-bridge" "$rebuilt_dir/pixel-world-bridge"
-    fi
+
+  local copy_script="$repo_root/scripts/copy-viewer-web-dist.sh"
+  if [[ ! -f "$copy_script" ]]; then
+    copy_script="$AGENT_BROWSER_LIB_DIR/copy-viewer-web-dist.sh"
   fi
-  viewer_web_dist_write_manifest "$repo_root" "$rebuilt_dir"
+  if [[ ! -f "$copy_script" ]]; then
+    echo "error: missing viewer web dist copy helper: $copy_script" >&2
+    return 1
+  fi
+
+  rm -rf "$rebuilt_dir"
+  mkdir -p "$rebuilt_dir"
+  local copy_cmd=("$copy_script")
+  if [[ ! -x "$copy_script" ]]; then
+    copy_cmd=(bash "$copy_script")
+  fi
+  if ! "${copy_cmd[@]}" --repo-root "$repo_root" --dist-dir "$rebuilt_dir" >&2; then
+    echo "error: viewer web dist copy failed" >&2
+    return 1
+  fi
+
   printf '%s
 ' "$rebuilt_dir"
 }

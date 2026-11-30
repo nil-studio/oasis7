@@ -14,7 +14,8 @@ mkdir -p \
   "$tmp_repo/bin" \
   "$tmp_repo/crates/oasis7_viewer/dist" \
   "$tmp_repo/crates/oasis7_proto/src" \
-  "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
+  "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2" \
+  "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client"
 
 printf '<!doctype html>old dist\n' > "$tmp_repo/crates/oasis7_viewer/dist/index.html"
 printf '<!doctype html>old dist\n' > "$tmp_repo/crates/oasis7_viewer/dist/viewer.html"
@@ -23,7 +24,13 @@ printf 'console.log("dist viewer old");\n' > "$tmp_repo/crates/oasis7_viewer/dis
 printf 'import "./viewer.js";\n' > "$tmp_repo/crates/oasis7_viewer/dist/software_safe.js"
 printf '<!doctype html>canonical claim evidence old\n' > "$tmp_repo/crates/oasis7_viewer/dist/viewer_first_agent_claim_evidence.html"
 printf '<!doctype html>claim evidence old\n' > "$tmp_repo/crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html"
-printf '<!doctype html>viewer\n' > "$tmp_repo/crates/oasis7_viewer/viewer.html"
+printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' > "$tmp_repo/crates/oasis7_viewer/viewer.html"
+for css_file in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* canonical %s */\n' "$css_file" > "$tmp_repo/crates/oasis7_viewer/$css_file"
+  printf '/* old %s */\n' "$css_file" > "$tmp_repo/crates/oasis7_viewer/dist/$css_file"
+done
+printf 'export const client = true;\n' > "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client.js"
+printf '\0asm\n' > "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
 cat > "$tmp_repo/crates/oasis7_viewer/viewer_first_agent_claim_evidence.html" <<'HTML'
 <!doctype html>
 <html><head><title>viewer first agent claim evidence</title></head><body>
@@ -151,7 +158,54 @@ if ! grep -Fq 'npm --prefix' "$tmp_repo/stderr.log"; then
   exit 1
 fi
 
-viewer_web_dist_write_manifest "$tmp_repo" "$tmp_repo/crates/oasis7_viewer/dist"
+assert_full_dist_contract() {
+  local dist_out=$1 viewer_dir="$tmp_repo/crates/oasis7_viewer"
+  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" >/dev/null
+  while read -r source_rel dist_rel; do
+    cmp -s "$viewer_dir/$source_rel" "$dist_out/$dist_rel" || {
+      echo "expected copied contract file '$dist_rel' in $dist_out to match '$source_rel'" >&2
+      exit 1
+    }
+  done < <(viewer_web_dist_contract_pairs)
+  for runtime_rel in \
+    browser-game-client/oasis7_browser_game_client.js \
+    browser-game-client/oasis7_browser_game_client_bg.wasm \
+    pixel-world-bridge/pixel_world_bridge.js \
+    pixel-world-bridge/webgl2/pixel_world_bridge.js \
+    pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js \
+    pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm; do
+    cmp -s "$viewer_dir/dist/$runtime_rel" "$dist_out/$runtime_rel" || {
+      echo "expected runtime artifact '$runtime_rel' in $dist_out to match generated dist" >&2
+      exit 1
+    }
+  done
+}
+assert_full_dist_contract "$expected_dir"
+
+# Non-executable copy helper in $tmp_repo/scripts still runs canonical copy contract.
+mkdir -p "$tmp_repo/scripts"
+cp "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" "$ROOT_DIR/scripts/viewer-web-dist-contract.sh" "$tmp_repo/scripts/"
+chmod 0644 "$tmp_repo/scripts/copy-viewer-web-dist.sh" "$tmp_repo/scripts/viewer-web-dist-contract.sh"
+nonexec_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/nonexec"; } 2>"$tmp_repo/nonexec-stderr.log")"
+assert_full_dist_contract "$nonexec_dir"
+rm -rf "$tmp_repo/scripts"
+
+# Symlinked agent-browser-lib.sh in an external sandbox resolves sibling contract helpers.
+mkdir -p "$tmp_repo/symlink-sandbox"
+ln -s "$ROOT_DIR/scripts/agent-browser-lib.sh" "$tmp_repo/symlink-sandbox/agent-browser-lib.sh"
+symlink_dir="$(PATH="$tmp_repo/bin:$PATH" bash -c 'set -euo pipefail; source "$1"; resolve_viewer_static_dir_for_web_closure "$2" web "$2/output/symlink"' _ "$tmp_repo/symlink-sandbox/agent-browser-lib.sh" "$tmp_repo" 2>"$tmp_repo/symlink-stderr.log")"
+assert_full_dist_contract "$symlink_dir"
+
+refresh_canonical_dist() {
+  rm -rf "$tmp_repo/crates/oasis7_viewer/dist"
+  cp -R "$expected_dir" "$tmp_repo/crates/oasis7_viewer/dist"
+  viewer_web_dist_write_manifest "$tmp_repo" "$tmp_repo/crates/oasis7_viewer/dist"
+}
+refresh_canonical_dist
+fresh_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/fresh-hit"; } 2>"$tmp_repo/fresh-hit-stderr.log")"
+[[ "$fresh_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || { echo "expected fresh dist cache hit, got '$fresh_hit_dir'" >&2; exit 1; }
+! grep -Fq 'npm --prefix' "$tmp_repo/fresh-hit-stderr.log" || { echo "unexpected rebuild on fresh dist" >&2; exit 1; }
+
 rm -rf "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge"
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash
@@ -160,16 +214,19 @@ if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:software-safe" ]]; t
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
-mkdir -p crates/oasis7_viewer/dist/pixel-world-bridge
+mkdir -p crates/oasis7_viewer/dist/pixel-world-bridge/webgl2 crates/oasis7_viewer/dist/browser-game-client
 printf 'export function createPixelWorldBridge() { return "rebuilt"; }\n' \
   > crates/oasis7_viewer/dist/pixel-world-bridge/pixel_world_bridge.js
-mkdir -p crates/oasis7_viewer/dist/pixel-world-bridge/webgl2
 printf 'export function createPixelWorldBridge() { return "rebuilt-webgl2"; }\n' \
   > crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge.js
 printf 'export function initSync() {}\n' \
   > crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js
 printf 'wasm\n' \
   > crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm
+printf 'export const client = true;\n' \
+  > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client.js
+printf '\0asm\n' \
+  > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm
 printf 'software safe rebuild missing bridge\n'
 NPM
 chmod +x "$tmp_repo/bin/npm"
@@ -181,23 +238,37 @@ if [[ "$resolved_missing_bridge_dir" != "$expected_missing_bridge_dir" ]]; then
   echo "expected missing pixel bridge to trigger rebuilt dir '$expected_missing_bridge_dir', got '$resolved_missing_bridge_dir'" >&2
   exit 1
 fi
-if [[ ! -f "$expected_missing_bridge_dir/pixel-world-bridge/pixel_world_bridge.js" ]]; then
-  echo "expected rebuilt missing-bridge dist pixel world runtime" >&2
-  exit 1
-fi
-if [[ ! -f "$expected_missing_bridge_dir/pixel-world-bridge/webgl2/pixel_world_bridge.js" ]]; then
-  echo "expected rebuilt missing-bridge dist webgl2 pixel world wrapper" >&2
-  exit 1
-fi
-if [[ ! -f "$expected_missing_bridge_dir/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm" ]]; then
-  echo "expected rebuilt missing-bridge dist webgl2 pixel world wasm" >&2
-  exit 1
-fi
+assert_full_dist_contract "$expected_missing_bridge_dir"
 if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   echo "expected missing pixel bridge to trigger viewer rebuild" >&2
   cat "$tmp_repo/missing-bridge-stderr.log" >&2
   exit 1
 fi
+
+refresh_canonical_dist
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/viewer_base.css"
+assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-css"; } 2>/dev/null)"
+
+refresh_canonical_dist
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
+assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-client"; } 2>/dev/null)"
+
+refresh_canonical_dist
+printf '// truncated\n' > "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js"
+assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/drifted-size"; } 2>/dev/null)"
+
+cat > "$tmp_repo/bin/npm" <<'NPM'
+#!/usr/bin/env bash
+set -euo pipefail
+rm -f crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm
+NPM
+chmod +x "$tmp_repo/bin/npm"
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/.oasis7-viewer-dist-manifest.json"
+if PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/incomplete" > /dev/null 2>"$tmp_repo/incomplete-stderr.log"; then
+  echo "expected missing browser-game-client WASM to fail dist copy" >&2
+  exit 1
+fi
+grep -Fq "viewer web dist copy failed" "$tmp_repo/incomplete-stderr.log" || { cat "$tmp_repo/incomplete-stderr.log" >&2; exit 1; }
 
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash

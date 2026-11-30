@@ -196,7 +196,7 @@ viewer_web_dist_check_freshness() {
     fi
   done < <(viewer_web_dist_required_files)
   current_json=$(viewer_web_dist_source_metadata_json "$repo_root")
-  python3 - "$manifest_path" "$current_json" <<'PY'
+  python3 - "$manifest_path" "$current_json" "$dist_dir" <<'PY'
 from __future__ import annotations
 
 import json
@@ -206,6 +206,7 @@ from pathlib import Path
 manifest_path = Path(sys.argv[1])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 current = json.loads(sys.argv[2])
+dist_dir = Path(sys.argv[3]).resolve()
 if manifest.get("sourceFingerprint") != current.get("sourceFingerprint"):
     print(
         "viewer dist is stale relative to current workspace: "
@@ -214,6 +215,21 @@ if manifest.get("sourceFingerprint") != current.get("sourceFingerprint"):
         file=sys.stderr,
     )
     sys.exit(1)
+
+dist_files = manifest.get("distFiles")
+if not isinstance(dist_files, dict) or not dist_files:
+    print("viewer dist manifest distFiles inventory missing or empty", file=sys.stderr)
+    sys.exit(1)
+
+for rel, metadata in dist_files.items():
+    candidate = dist_dir / rel
+    if not candidate.is_file():
+        print(f"viewer dist manifest file missing: {candidate}", file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(metadata, dict) or candidate.stat().st_size != metadata.get("size"):
+        print(f"viewer dist manifest file size mismatch: {candidate}", file=sys.stderr)
+        sys.exit(1)
+
 print("viewer dist freshness ok")
 PY
 }

@@ -3,7 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 source "$ROOT_DIR/scripts/viewer-web-dist-contract.sh"
-VIEWER_ROOT="$ROOT_DIR/crates/oasis7_viewer"
+REPO_ROOT="$ROOT_DIR"
+VIEWER_ROOT=""
 GENERATED_DIST_DIR=""
 DIST_DIR=""
 OPTIONAL_PAYLOAD_DIR=""
@@ -12,11 +13,13 @@ OPTIONAL_PAYLOAD_NAME="pixel_world_bridge_bindgen_bg.wasm"
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/copy-viewer-web-dist.sh --dist-dir <path> [--viewer-root <path>] \
-  [--generated-dist-dir <path>] \
+Usage: ./scripts/copy-viewer-web-dist.sh --dist-dir <path> [--repo-root <path>] \
+  [--viewer-root <path>] [--generated-dist-dir <path>] \
   [--optional-payload-dir <path>] [--optional-payload-public-path <path>]
 
 Copy the canonical viewer web dist into a prepared output directory.
+--repo-root selects the workspace root for default --viewer-root resolution and
+freshness manifest fingerprinting (defaults to this repository root).
 --generated-dist-dir reads generated bundles and WASM from an isolated build;
 static sources still come from --viewer-root.
 
@@ -33,10 +36,11 @@ USAGE
 
 resolve_abs_path() {
   local raw="$1"
+  local base_dir="${2:-$REPO_ROOT}"
   if [[ "$raw" == /* ]]; then
     printf '%s\n' "$raw"
   else
-    printf '%s\n' "$ROOT_DIR/$raw"
+    printf '%s\n' "$base_dir/$raw"
   fi
 }
 
@@ -46,8 +50,14 @@ while [[ $# -gt 0 ]]; do
       DIST_DIR="${2:-}"
       shift 2
       ;;
+    --repo-root)
+      REPO_ROOT="${2:-}"
+      [[ -n "$REPO_ROOT" ]] || { echo "error: --repo-root cannot be empty" >&2; exit 2; }
+      shift 2
+      ;;
     --viewer-root)
       VIEWER_ROOT="${2:-}"
+      [[ -n "$VIEWER_ROOT" ]] || { echo "error: --viewer-root cannot be empty" >&2; exit 2; }
       shift 2
       ;;
     --generated-dist-dir)
@@ -76,6 +86,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$DIST_DIR" ]] || { echo "error: --dist-dir is required" >&2; exit 2; }
+REPO_ROOT="$(resolve_abs_path "$REPO_ROOT" "$ROOT_DIR")"
+if [[ -z "$VIEWER_ROOT" ]]; then
+  VIEWER_ROOT="$REPO_ROOT/crates/oasis7_viewer"
+fi
 VIEWER_ROOT="$(resolve_abs_path "$VIEWER_ROOT")"
 DIST_DIR="$(resolve_abs_path "$DIST_DIR")"
 if [[ -n "$GENERATED_DIST_DIR" ]]; then
@@ -260,4 +274,4 @@ else
   rm -f "$DIST_DIR/optional-payloads.json"
 fi
 
-viewer_web_dist_write_manifest "$ROOT_DIR" "$DIST_DIR"
+viewer_web_dist_write_manifest "$REPO_ROOT" "$DIST_DIR"
