@@ -3,6 +3,7 @@
 ## 从这里开始
 
 - 想先判断测试分层、门禁与通用执行顺序：读仓库级 [`testing-manual.md`](../../../testing-manual.md)。
+- 想核对发布、RC01–RC10、Network Tiers、S11 或 QA 执行与证据：读 [发布与测试证据分册](testing-manual-release-and-evidence.manual.md)。
 - 想执行 S6.5、S8–S10 存储、长稳及分布式技术验证：读 [长稳与分布式技术验证分册](testing-manual-longrun-and-distributed-suites.manual.md)。
 - 想执行 S0–S7 基础、核心、Web Viewer 和场景套件：读 [核心与 Viewer 测试套件分册](testing-manual-core-and-viewer-suites.manual.md)。
 - 想核对 TCP conformance、本地检查、选择树与 L0–L5：读 [本地验证与测试选择分册](testing-manual-local-and-selection.manual.md)。

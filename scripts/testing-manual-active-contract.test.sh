@@ -8,7 +8,8 @@ CI_MANUAL="$ROOT_DIR/doc/testing/ci/ci-execution-validation.manual.md"
 LOCAL_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-local-and-selection.manual.md"
 CORE_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md"
 LONGRUN_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md"
-MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL" "$CORE_MANUAL" "$LONGRUN_MANUAL")
+RELEASE_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-release-and-evidence.manual.md"
+MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL" "$CORE_MANUAL" "$LONGRUN_MANUAL" "$RELEASE_MANUAL")
 CI_TIER_PRD="$ROOT_DIR/doc/testing/ci/ci-tiered-execution.prd.md"
 
 failed=0
@@ -84,6 +85,16 @@ for anchor in storage-profile-retention-density-validation testing-p2p-storage-c
     || ! grep -Fq "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#$anchor)" "$MANUAL" \
     || ! grep -Fxq "<a id=\"$anchor\"></a>" "$LONGRUN_MANUAL"; then
     echo "testing-manual long-run volume handoff missing anchor: $anchor" >&2
+    failed=1
+  fi
+done
+
+# Release and evidence contracts must be checked in their actual volume.
+for anchor in release-candidate-reception-validation network-tiers-validation-evidence testing-decentralized-module-release-runtime-alerts test-issue-acceptance test-execution-playbook test-result-record test-failure-triage; do
+  if ! grep -Fxq "<a id=\"$anchor\"></a>" "$MANUAL" \
+    || ! grep -Fq "doc/testing/manual/testing-manual-release-and-evidence.manual.md#$anchor)" "$MANUAL" \
+    || ! grep -Fxq "<a id=\"$anchor\"></a>" "$RELEASE_MANUAL"; then
+    echo "testing-manual release volume handoff missing anchor: $anchor" >&2
     failed=1
   fi
 done
@@ -201,7 +212,7 @@ if grep -Fq 'public_testnet_rehearsal` history may explain benchmark L5 evidence
   failed=1
 fi
 
-l5_triage="$(awk '/^## 失败分诊（按层）/ { active = 1 } active && /^6\. L5 / { print; exit }' "$MANUAL")"
+l5_triage="$(awk '/^## 失败分诊（按层）/ { active = 1 } active && /^6\. L5 / { print; exit }' "$RELEASE_MANUAL")"
 if [[ "$l5_triage" != *'真实人类或受控外部玩家样本'* ]] || [[ "$l5_triage" != *'S8/S9/S10'* ]]; then
   echo "testing-manual L5 triage must route technical failures back to S8/S9/S10:" >&2
   printf '%s\n' "$l5_triage" >&2
