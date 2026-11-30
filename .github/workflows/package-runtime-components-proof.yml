@@ -1,0 +1,111 @@
+name: Package runtime component proof
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+  packages: read
+cache-mode: none
+jobs:
+  component:
+    if: github.repository == 'nil-studio/oasis7' && github.event.pull_request.draft && github.event.pull_request.base.ref == 'codex/package-runtime-component-fixes' && github.event.pull_request.base.sha == '09d569ce92a17eba11a287f0379ac3cae4b98b9a' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/package-runtime-fixed-components-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: core
+            minutes: 40
+          - role: support
+            minutes: 25
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+    env:
+      RUST_TOOLCHAIN: 1.96.0
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
+      OASIS7_WASM_TARGET: wasm32-unknown-unknown
+      OASIS7_WASM_BUILD_STD: '1'
+      OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+      ROLE: ${{ matrix.role }}
+      SOURCE: 09d569ce92a17eba11a287f0379ac3cae4b98b9a
+    steps:
+      - name: Verify exact controller and immutable base
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import json,os,urllib.request
+          event=json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          pr=event['pull_request']; source=os.environ['SOURCE']
+          assert pr['draft'] and pr['base']['ref']=='codex/package-runtime-component-fixes'
+          assert pr['base']['sha']==source and pr['head']['repo']['full_name']=='nil-studio/oasis7'
+          url='https://api.github.com/repos/nil-studio/oasis7/commits/'+pr['head']['sha']
+          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+          with urllib.request.urlopen(req,timeout=30) as response:
+              commit=json.load(response)
+          assert [p['sha'] for p in commit['parents']]==[source]
+          assert [(f['filename'],f['status']) for f in commit['files']]==[('.github/workflows/package-runtime-components-proof.yml','added')]
+          PYTHON
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 09d569ce92a17eba11a287f0379ac3cae4b98b9a
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Freeze original component controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          mkdir -m 700 /opt/oasis7-package-gate
+          for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do
+            git show "$SOURCE:scripts/$name" > "/opt/oasis7-package-gate/$name"
+          done
+          python3 .github/actions/setup-linux-mold/setup.py
+      - name: Reject PR authority and execute only the original component
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ matrix.role == 'support' && github.token || '' }}
+        run: |
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import importlib.util,json,os
+          from pathlib import Path
+          source=os.environ['SOURCE']; role=os.environ['ROLE']
+          spec=importlib.util.spec_from_file_location('component','/opt/oasis7-package-gate/package-release-runtime-container.py')
+          module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+          assert os.environ['GITHUB_EVENT_NAME']=='pull_request'
+          assert not module.selected(source,os.environ)
+          for function in (module.preflight,module.run):
+              try:
+                  function(source,role)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError('PR acquired package authority')
+          for path in (module.HOME,module.CARGO):
+              path.mkdir(exist_ok=True)
+              module.exact_directory(path)
+              os.chown(path,1001,1001,follow_symlinks=False)
+          os.chdir(module.ROOT)
+          os.environ['CARGO_HOME']=str(module.CARGO)
+          head=module.git('rev-parse','HEAD').decode().strip()
+          base=module.git('rev-parse','HEAD^').decode().strip()
+          os.environ.update(OASIS7_PRODUCT_DOC_BASE=base,OASIS7_PRODUCT_DOC_HEAD=head)
+          print(json.dumps(dict(source=source,role=role,production_authority=False,cache_enabled=False)),flush=True)
+          module._execute_component(source,role)
+          print(json.dumps(dict(source=source,role=role,component_passed=True,package_qualified=False,release_published=False)),flush=True)
+          PYTHON
