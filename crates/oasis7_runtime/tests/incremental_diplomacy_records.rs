@@ -530,8 +530,8 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
 
     // Supply the actual registered clock original on the same authenticated
     // parent; no caller may override the private IwsStepContext tick later.
-    let mut world = World::new();
-    world.state.time = 11;
+    let world = World::new();
+    let original_time = world.state().time;
     let mut clock_rows = Vec::new();
     world
         .write_iws_clock_genesis(
@@ -561,8 +561,13 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         .iter()
         .position(|root| root.namespace == Ns::Allocator)
         .unwrap();
-    let delta =
-        StateDeltaV1::build(parent.roots.state[pos].clone(), clock_rows, &state, 4 << 20).unwrap();
+    let delta = memory
+        .reserve(2 << 20, MemoryClass::Ordinary)
+        .unwrap()
+        .retain(
+            StateDeltaV1::build(parent.roots.state[pos].clone(), clock_rows, &state, 4 << 20)
+                .unwrap(),
+        );
     store
         .value_session(physical())
         .put_state_pages(&delta, &memory)
@@ -617,7 +622,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
     };
     let mut step = IwsStepContext::begin(
         &mut tx,
-        11,
+        original_time,
         &guard,
         &live,
         &values,
@@ -625,7 +630,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         &mut original_work,
     )
     .unwrap();
-    assert_eq!(step.time(), 12);
+    assert_eq!(step.time(), original_time + 1);
     let mut decisions = 100_000;
     let (ready, expiry) = step
         .decide_current_crisis(
