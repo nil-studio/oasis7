@@ -5535,6 +5535,13 @@ def _dark_v2_crate_inputs(info, owner, needed_paths):
             or any(path in needed_paths and any(not reader.startswith(prefix) for reader in readers)
                    for path, readers in info.get('data_readers', {}).items())):
         return None
+    # A cross-package #[path] import can mount an unchanged mod.rs and
+    # read changed descendants through implicit declarations. Use the full
+    # library-reader directory closure already computed by cargo_graph.
+    for mounted, readers in info.get('library_readers', {}).items():
+        if ((not mounted or directory == mounted or directory.startswith(mounted + '/')
+             or mounted.startswith(prefix)) and set(readers) - {owner}):
+            return None
     # Other packages' declared roots cannot silently mount a file in the
     # proved package, or vice versa. All configured and inferred targets are
     # kept here, irrespective of cfg/default feature/harness eligibility.
@@ -6045,6 +6052,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                                              if package in ord_pkg_set
                                              or package in NATIVE_DEFAULT_TEST_PACKAGES
                                              or package == 'pixel_world_bridge'},
+                        'library_readers': graph[2].get('__library_readers__', {}),
                         'includes': graph[2].get('__rust_include_targets__', ()),
                         'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),
                         'uncertain_modules': graph[2].get('__uncertain_module_sources__', ()),
