@@ -297,4 +297,3 @@ rg -n "conflicting attestation already exists|attestation threshold not met|atte
 ## 本地 CI 工具环境
 
 普通 `required` 本地入口使用 Python 3.11 或更高版本（标准库 `tomllib` 解析 TOML）。确认 `python3 --version` 指向该版本；Rust、Node 与平台依赖按对应测试组准备。
-
