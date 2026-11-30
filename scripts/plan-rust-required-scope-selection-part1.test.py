@@ -487,6 +487,45 @@ class SelectionPart1(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid scoped control path'):
                     selector.validate_config(amended)
 
+
+    def test_relocated_b1d_shell_contract_paths_preserve_trusted_groups(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = {
+            'scripts/tests/cargo-dev-windows-toolchain.test.sh': {'cargo_tooling_contracts'},
+            'scripts/tests/state-sync-closure-evidence-template.test.sh': {'operational_contracts'},
+            'scripts/tests/oasis7-node-observability-report.test.sh': {'operational_contracts'},
+        }
+        admitted = {path.replace('.test.sh', '*.test.sh') for path in cases}
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in admitted])
+            for rule in config['rules']
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path, required in cases.items():
+                with self.subTest(path=path):
+                    self.write(path, '# registered shell contract')
+                    head = self.commit()
+                    plan = selector.select(config, self.base, head)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertTrue(required.issubset(plan['groups']))
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, head)
+                    self.base = head
+                    self.git('rm', path)
+                    head = self.commit()
+                    self.assertTrue(required.issubset(
+                        selector.select(config, self.base, head)['groups']))
+                    self.base = head
+            for path in ('scripts/tests/cargo-dev-windows-toolchain-extra.sh',
+                         'scripts/tests/state-sync-closure-other.test.sh',
+                         'scripts/tests/oasis7-node-observability-other.test.sh'):
+                with self.subTest(path=path):
+                    self.write(path, '# unknown shell neighbor')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = (
