@@ -1349,7 +1349,6 @@
     "scripts/ci-workflow-core-part6.test.py": ["workflow_governance"],
     "scripts/ci-workflow-core-part7.test.py": ["workflow_governance"],
     "scripts/ci-workflow-core-part8.test.py": ["workflow_governance"],
-    "scripts/package-release-runtime-container.py": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-workflow-package-runtime-container.test.py": ["workflow_governance"],
     "scripts/ci-workflow-core-part9.test.py": ["workflow_governance"],
     "scripts/ci-workflow-core-part10.test.py": ["workflow_governance"],
@@ -1480,7 +1479,6 @@
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {
-    "scripts/package-release-runtime-container.py": {"group": "workflow_governance", "tests": ["scripts/ci-workflow-package-runtime-container.test.py"]},
     "scripts/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-workflow-package-runtime-container.test.py"]},
     "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
