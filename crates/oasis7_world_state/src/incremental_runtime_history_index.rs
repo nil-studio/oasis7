@@ -426,8 +426,8 @@ where
         work.step()?;
         let (key, semantic) =
             records.key(descriptor(parent.lane), WorldFieldRecordKindV1::Entry, &())?;
-        let id = tree::lookup(&parent.window.root, &key, &mut records, LABELS)?
-            .ok_or_else(invalid)?;
+        let id =
+            tree::lookup(&parent.window.root, &key, &mut records, LABELS)?.ok_or_else(invalid)?;
         if records.unsigned(&id, &key, semantic)? != parent.window.total {
             return Err(invalid().into());
         }
