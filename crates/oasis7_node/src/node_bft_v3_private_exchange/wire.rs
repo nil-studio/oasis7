@@ -1,11 +1,16 @@
 use super::*;
 use ed25519_dalek::{Signature, VerifyingKey};
+use serde::de::{self, Visitor};
 use oasis7_consensus::tendermint_v3::BftPeerContextV3;
 use std::io::{self, Read};
 pub(super) const PROTOCOL: &str = "/oasis7/bft/private-candidate/2.0.0";
 pub(super) const DOMAIN: &str = "oasis7.bft.private-candidate.exchange.v2";
 pub(super) const MAX_FRAME: usize = 64 * 1024;
 pub(super) const CHUNK: u32 = 16 * 1024;
+// An explicit schema-3 package request returns three consecutive original
+// chunks as a bounded CBOR byte string within the unchanged 64KiB frame.
+pub(super) const BATCH_CHUNKS: u32 = 3;
+const MAX_BATCH_BYTES: usize = (CHUNK * BATCH_CHUNKS) as usize;
 pub(super) const MAX_PACKAGE: usize = 66 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,20 +112,52 @@ pub(super) struct Request {
 }
 impl Request {
     pub fn validate(&self) -> Result<(), String> {
-        if self.domain != DOMAIN || self.schema_version != 2 {
+        if self.domain != DOMAIN {
             return Err("private request domain/schema".into());
         }
         self.target.validate()?;
-        match (&self.target.operation, self.chunk_index) {
-            (BftCandidateReadOperationV3::Manifest, None) => Ok(()),
-            (op @ BftCandidateReadOperationV3::Package { .. }, Some(index)) => {
+        match (self.schema_version, &self.target.operation, self.chunk_index) {
+            (2, BftCandidateReadOperationV3::Manifest, None) => Ok(()),
+            (2, op @ BftCandidateReadOperationV3::Package { .. }, Some(index)) => {
                 op.chunk_range(index).map(|_| ())
             }
-            _ => Err("private manifest/package operation mismatch".into()),
+            (3, BftCandidateReadOperationV3::Package { .. }, Some(_)) => {
+                self.batch_range().map(|_| ())
+            }
+            _ => Err("private manifest/package operation/schema mismatch".into()),
         }
     }
+
+    /// Exact half-open range for schema-3 batches. Chunk index continues to
+    /// mean the *first original 16KiB chunk*. Nonaligned indexes cannot
+    /// overlap or replay an adjacent batch.
+    pub fn batch_range(&self) -> Result<(usize, usize), String> {
+        let (BftCandidateReadOperationV3::Package { total_bytes, .. }, Some(index)) =
+            (&self.target.operation, self.chunk_index)
+        else {
+            return Err("private batch requires package and first chunk".into());
+        };
+        if self.schema_version != 3 || index % BATCH_CHUNKS != 0 {
+            return Err("private batch schema/start chunk alignment".into());
+        }
+        let (start, _) = self.target.operation.chunk_range(index)?;
+        let span = total_bytes
+            .checked_sub(start)
+            .ok_or("private batch start overflow")?
+            .min(u64::from(CHUNK * BATCH_CHUNKS));
+        let end = start.checked_add(span).ok_or("private batch end overflow")?;
+        Ok((
+            usize::try_from(start).map_err(|_| "private batch byte offset")?,
+            usize::try_from(end).map_err(|_| "private batch byte end")?,
+        ))
+    }
     pub fn request_digest(&self) -> Result<String, String> {
-        Ok(digest(b"oasis7.bft.private-request.v2", &encode(self)?))
+        let domain = if self.schema_version == 3 {
+            b"oasis7.bft.private-request.v3".as_slice()
+        } else {
+            b"oasis7.bft.private-request.v2".as_slice()
+        };
+        Ok(digest(domain, &encode(self)?))
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +178,47 @@ impl Manifest {
         }
     }
 }
+/// Encode as CBOR binary, not a numeric array or unbounded hex string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct BatchBytes(Vec<u8>);
+impl BatchBytes {
+    pub fn new(bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.is_empty() || bytes.len() > MAX_BATCH_BYTES {
+            return Err("private binary batch byte capacity".into());
+        }
+        Ok(Self(bytes))
+    }
+    pub fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl Serialize for BatchBytes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0)
+    }
+}
+impl<'de> Deserialize<'de> for BatchBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Bounded;
+        impl<'de> Visitor<'de> for Bounded {
+            type Value = BatchBytes;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a nonempty bounded private binary batch")
+            }
+            fn visit_bytes<E: de::Error>(self, raw: &[u8]) -> Result<Self::Value, E> {
+                if raw.is_empty() || raw.len() > MAX_BATCH_BYTES {
+                    return Err(E::custom("private binary batch byte capacity"));
+                }
+                Ok(BatchBytes(raw.to_vec()))
+            }
+            fn visit_byte_buf<E: de::Error>(self, raw: Vec<u8>) -> Result<Self::Value, E> {
+                BatchBytes::new(raw).map_err(E::custom)
+            }
+        }
+        deserializer.deserialize_bytes(Bounded)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Response {
@@ -149,6 +227,10 @@ pub(super) struct Response {
     pub manifest: Manifest,
     pub chunk_index: Option<u32>,
     pub chunk_hex: Option<String>,
+    // Missing on every original v2 response, preserving original canonical
+    // signed wire bytes exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_bytes: Option<BatchBytes>,
 }
 pub(super) fn encode<T: Serialize>(v: &T) -> Result<Vec<u8>, String> {
     serde_cbor::to_vec(v).map_err(|_| "private typed encode".into())
