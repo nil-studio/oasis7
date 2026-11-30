@@ -120,6 +120,35 @@ fn paid_source_len<T: serde::Serialize>(
     Ok(count.length)
 }
 
+// A signed response authenticates the envelope, not the correspondence of a
+// Recorded state to this Query's original request. Check that relation before
+// advancing the caller's protected minimum, using the same continuing Work.
+pub(in crate::controlled_authority::formal) fn verify_paid_query_result(
+    command: &Command,
+    result: &Result<Value, FormalError>,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(), FormalError> {
+    ctx.consume_steps(1)?;
+    let Command::Query(request) = command else {
+        return Err(invalid("formal paid Query request type"));
+    };
+    match result {
+        Ok(Value::Query(outcome)) => {
+            if let FormalQueryOutcomeV1::Recorded(state) = outcome.as_ref() {
+                let recorded = state.request_digest();
+                ctx.charge(1, request.len().max(recorded.len()) as u64)?;
+                if request != recorded {
+                    return Err(invalid("formal paid Query recorded request binding"));
+                }
+            }
+            Ok(())
+        }
+        // The authenticated original remote error remains borrowed in its owner.
+        Err(_) => Ok(()),
+        _ => Err(invalid("formal paid Query response type")),
+    }
+}
+
 // Keep the original query and its conservative response memory admission.
 // Prepay the actual closed state's serializer traversal and a separate clone
 // debit before constructing any response DTO. This is conservative Work
