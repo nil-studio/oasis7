@@ -35,6 +35,20 @@ pub(in super::super) fn hold_completed_local_publication(
     if !storage::Ledger::exists(records)? {
         return Err("first Ready original ledger is absent".into());
     }
+    // Refuse a missing or partial namespace before the ordinary ledger
+    // opener can take its initialization path. The existing format and
+    // writer carriers are checked again against the original Origin below.
+    crate::controlled_live_config::require_private_owned(&records.join(storage::MARKER), false)?;
+    for path in [
+        records.join("bft-format.lock"),
+        records.join(storage::DIRECTORY).join("writer.lock"),
+    ] {
+        crate::controlled_live_config::require_private_owned(&path, false)?;
+        let metadata = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if !metadata.is_file() || metadata.len() != 32 {
+            return Err("first Ready original lock carrier missing or incomplete".into());
+        }
+    }
     // The existing complete ledger supplies both nonblocking format/writer
     // locks. Open in verification-only mode; never initialize an absent one.
     let ledger = storage::Ledger::open(records, false, 0)?;

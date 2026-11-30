@@ -375,7 +375,10 @@ impl ArchivedOriginalSourceReaderV1 {
 
     /// Explicitly configured original owner records and CAS, never a path
     /// supplied by the Ready request. The CLI wiring is a separate cutover.
-    #[cfg_attr(not(test), expect(dead_code, reason = "first Ready CLI wiring follows #5516"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "first Ready CLI wiring follows #5516")
+    )]
     pub(crate) fn with_local_publication(
         mut self,
         records: PathBuf,
@@ -496,17 +499,22 @@ impl BftFirstReadyLocalVerifierV1 for ArchivedOriginalSourceReaderV1 {
     ) -> Result<Box<dyn Send>, BftSignerErrorV3> {
         check_deadline(deadline)?;
         if binding.digest()? != self.binding.digest()? {
-            return Err(BftSignerErrorV3("first Ready original binding differs".into()));
+            return Err(BftSignerErrorV3(
+                "first Ready original binding differs".into(),
+            ));
         }
         let (records, store) = self
             .local_publication
             .as_ref()
             .ok_or_else(|| BftSignerErrorV3("first Ready Local publication not configured".into()))?;
-        self.check_local_paths(records, store).map_err(BftSignerErrorV3)?;
+        self.check_local_paths(records, store)
+            .map_err(BftSignerErrorV3)?;
         let reference = original.input.descriptor()?;
         let held = self.read_authorized_original(&reference, deadline)?;
         if held.input.as_ref() != original.input.as_ref() {
-            return Err(BftSignerErrorV3("first Ready original Reserve input differs".into()));
+            return Err(BftSignerErrorV3(
+                "first Ready original Reserve input differs".into(),
+            ));
         }
         // The service authenticates the original signed Reserve transaction.
         // Independently requalify its original H and replay its exact material.
@@ -514,7 +522,9 @@ impl BftFirstReadyLocalVerifierV1 for ArchivedOriginalSourceReaderV1 {
             .verify_parent(&held.input, None)
             .map_err(BftSignerErrorV3)?;
         if replayed.data_schema != 9 {
-            return Err(BftSignerErrorV3("first Ready requires original Local schema9 Data".into()));
+            return Err(BftSignerErrorV3(
+                "first Ready requires original Local schema9 Data".into(),
+            ));
         }
         check_deadline(deadline)?;
         let claim = super::super::super::node_execution::hold_completed_local_publication(

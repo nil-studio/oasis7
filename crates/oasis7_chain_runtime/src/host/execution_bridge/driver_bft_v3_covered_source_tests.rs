@@ -850,12 +850,21 @@ fn activation_case(received: bool) {
     let independent = cold_reader()
         .with_local_publication(records.clone(), store.clone())
         .unwrap();
-    assert!(cold_reader()
-        .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-        .is_err());
-    assert!(independent
-        .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-        .is_err());
+    assert!(
+        cold_reader()
+            .with_local_publication(records.clone(), archive_store.clone())
+            .is_err()
+    );
+    assert!(
+        cold_reader()
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .is_err()
+    );
+    assert!(
+        independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .is_err()
+    );
     {
         let ledger = reopen();
         assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
@@ -923,40 +932,57 @@ fn activation_case(received: bool) {
     }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
     if received {
-        assert!(independent
-            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-            .err()
-            .unwrap()
-            .0
-            .contains("requires original Local"));
+        assert!(
+            independent
+                .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+                .err()
+                .unwrap()
+                .0
+                .contains("requires original Local")
+        );
     } else {
         let ledger = reopen();
-        assert!(independent
-            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-            .err()
-            .unwrap()
-            .0
-            .contains("already open"));
+        assert!(
+            independent
+                .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+                .err()
+                .unwrap()
+                .0
+                .contains("already open")
+        );
         drop(ledger);
         let hold = independent
             .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
             .unwrap();
-        assert!(independent
-            .read_authorized_original(&pin.reference, proof_deadline())
-            .is_err());
-        assert!(FormalBftHeaderLedgerExecutionV3::open_from_handoff(
-            &records,
-            store.clone(),
-            h.anchor.clone(),
-            h.target.clone(),
-            h.material.clone(),
-            h.reader.clone(),
-            false,
-        ).is_err());
+        assert!(
+            independent
+                .read_authorized_original(&pin.reference, proof_deadline())
+                .is_err()
+        );
+        assert!(
+            FormalBftHeaderLedgerExecutionV3::open_from_handoff(
+                &records,
+                store.clone(),
+                h.anchor.clone(),
+                h.target.clone(),
+                h.material.clone(),
+                h.reader.clone(),
+                false,
+            )
+            .is_err()
+        );
         drop(hold);
-        assert!(independent
-            .verify_local(&binding, &pending, identity.0, identity.1 + 1, proof_deadline())
-            .is_err());
+        assert!(
+            independent
+                .verify_local(
+                    &binding,
+                    &pending,
+                    identity.0,
+                    identity.1 + 1,
+                    proof_deadline(),
+                )
+                .is_err()
+        );
         let hold = independent
             .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
             .unwrap();
