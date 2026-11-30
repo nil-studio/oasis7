@@ -579,17 +579,18 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
     let mut keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
     };
-    let mut read = fixed!(&before, &state, &values, &memory, &mut io, &mut keys);
-    let family = qualify_diplomacy_family_v1(
-        &parent.roots,
-        &mut read,
-        &mut scan(),
-        &mut scan(),
-        &mut 8192,
-        165,
-    )
-    .unwrap();
-    drop(read);
+    let family = {
+        let mut read = fixed!(&before, &state, &values, &memory, &mut io, &mut keys);
+        qualify_diplomacy_family_v1(
+            &parent.roots,
+            &mut read,
+            &mut scan(),
+            &mut scan(),
+            &mut 8192,
+            165,
+        )
+        .unwrap()
+    };
     let live = parent.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
@@ -620,6 +621,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         max_map_keys: 64,
         max_key_bytes: 1024,
     };
+    {
     let mut step = IwsStepContext::begin(
         &mut tx,
         original_time,
@@ -673,7 +675,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         CrisisResolutionDataOutcomeV1::Rejected(CrisisResolutionDataRejectionV1::EmptyStrategy)
     ));
     assert!(decisions < 100_000);
-    drop(step);
+    }
     let guard = tx.guard();
     let prepared = tx.seal(&guard, &live, 0).unwrap();
     assert!(
