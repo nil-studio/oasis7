@@ -349,7 +349,7 @@ class SelectionPart1(unittest.TestCase):
                                   selector.select(config, self.base, head)['groups'])
                     self.base = head
             for path in ('scripts/tests/ci-cache-sdk-extra.py',
-                         'scripts/tests/ci-storage-network-other.test.py',
+                         'scripts/tests/ci-storage-network-other.py',
                          'scripts/tests/not-registered.test.py'):
                 with self.subTest(path=path):
                     self.write(path, '# unknown python contract test')
