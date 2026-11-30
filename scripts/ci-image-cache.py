@@ -7,6 +7,7 @@ final compressed-archive capacity admission remain in the cache workflow.
 """
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -52,6 +53,24 @@ def build_variants(root, profile):
         cargo('if-watch', 'test', ['--manifest-path', './vendor/if-watch-3.2.2/Cargo.toml',
                                   '--target-dir', './target', '--all-features', '--lib'])
         native('net-libp2p', ['-p', 'oasis7_net', '--features', 'libp2p', '--lib'])
+        snow = ['--manifest-path', './vendor/snow-0.10.0/Cargo.toml']
+        crypto = 'default-resolver,use-curve25519,use-blake2,use-chacha20poly1305'
+        cargo('snow-resolvers', 'test', [*snow, '--features', 'ring-resolver,vector-tests', '--lib', '--tests'])
+        cargo('snow-minimal', 'test', [*snow, '--no-default-features', '--lib', '--tests'])
+        cargo('snow-crypto', 'test', [*snow, '--no-default-features', '--features', crypto, '--lib', '--tests'])
+        # Reuse the actual CI pin; compiler flags and toolchain select distinct
+        # dependency artifacts, including when AVX execution is unavailable.
+        workflow = (root / '.github/workflows/rust.yml').read_text()
+        nightly = re.search(r'^  OASIS7_WASM_TOOLCHAIN: (\S+)$', workflow, re.M)
+        if nightly is None:
+            raise ValueError('missing pinned WASM toolchain')
+        nightly_env = {'RUSTUP_TOOLCHAIN': nightly.group(1)}
+        avx = {'RUSTFLAGS': '--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'}
+        cargo('snow-nightly', 'test', [*snow, '--features', 'vector-tests', '--lib', '--tests'], nightly_env)
+        cargo('custody-avx512', 'test', ['-p', 'oasis7_custody_core', '--test', 'ed25519_compat'], avx)
+        cargo('snow-nightly-avx512', 'test', [*snow, '--features', 'vector-tests', '--lib', '--tests'], nightly_env | avx)
+        cargo('snow-wasm', 'check', [*snow, '--target', 'wasm32-unknown-unknown',
+                                    '--no-default-features', '--features', crypto])
         wasm = {'CC_wasm32_unknown_unknown': 'clang', 'AR_wasm32_unknown_unknown': 'llvm-ar'}
         cargo('net-wasm', 'check', ['-p', 'oasis7_net', '--no-default-features',
                                    '--target', 'wasm32-unknown-unknown'], wasm)
