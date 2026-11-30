@@ -561,13 +561,8 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         .iter()
         .position(|root| root.namespace == Ns::Allocator)
         .unwrap();
-    let delta = StateDeltaV1::build(
-        parent.roots.state[pos].clone(),
-        clock_rows,
-        &state,
-        4 << 20,
-    )
-    .unwrap();
+    let delta =
+        StateDeltaV1::build(parent.roots.state[pos].clone(), clock_rows, &state, 4 << 20).unwrap();
     store
         .value_session(physical())
         .put_state_pages(&delta, &memory)
@@ -676,6 +671,12 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
     drop(step);
     let guard = tx.guard();
     let prepared = tx.seal(&guard, &live, 0).unwrap();
-    assert!(!prepared.record.writes.is_empty(), "real clock transition staged");
-    assert!(prepared.record.facts.is_empty(), "Current data cannot mint Accepted or Event");
+    assert!(
+        !prepared.record.writes.is_empty(),
+        "real clock transition staged"
+    );
+    assert!(
+        prepared.record.facts.is_empty(),
+        "Current data cannot mint Accepted or Event"
+    );
 }
