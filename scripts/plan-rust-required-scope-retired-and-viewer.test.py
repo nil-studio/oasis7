@@ -377,6 +377,7 @@ class MainFastHistoricalRetiredPathsTests(_ScopeFixtureBase):
             ('scripts/traffic-monitor-summary.sh', {'operational_contracts'}),
             ('scripts/provider-remote-https/smoke.sh', {'operational_contracts'}),
             ('scripts/run-launcher-stack.sh', {'operational_contracts'}),
+            ('scripts/run-playability-l4b-agent.sh', {'operational_contracts'}),
             ('scripts/release-gate.sh', {'operational_contracts'}),
             ('scripts/release-gate-web-strict.sh', {'operational_contracts'}),
             ('doc/p2p/blockchain/local-file-signing-backend.runbook.md',

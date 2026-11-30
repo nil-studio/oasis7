@@ -9,7 +9,7 @@ COMPACT_TARGETED_ARTIFACT_PARTITIONS = ("controls", "native-0", "native-1")
 
 def compute_inline_partitions(selected_packages: Sequence[str], dedicated_partition_packages: Set[str]) -> tuple[str, ...]:
     unique = tuple(sorted(set(selected_packages)))
-    return unique if len(unique) >= 2 and set(unique) == set(dedicated_partition_packages) else ("all",)
+    return unique if len(unique) >= 2 and set(unique) <= set(dedicated_partition_packages) else ("all",)
 
 
 def supports_universal_v2(selected: Set[str], *, anchor_packages: Set[str], harnesses: Sequence[Mapping[str, object]] = (), min_harnesses: int = 4) -> bool:

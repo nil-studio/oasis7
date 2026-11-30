@@ -1080,3 +1080,317 @@ def prove_dark_slice_isolation(
             added_test_targets[pkg] = tuple(sorted(added_tests_by_pkg[pkg]))
 
     return DarkSliceProofResult(overall_tier, owner_packages, dark_module_filters, added_test_targets, expect_nonempty_lib_tests, None)
+
+# This parser is deliberately a lower bound on provable Rust topology. It does
+# not expand macros or choose a cfg universe. A token outside a candidate is
+# evidence against isolation, not a name-resolution query.
+_GRAPH_ATTRS = frozenset({
+    "allow", "warn", "deny", "forbid", "expect", "cfg", "doc", "inline",
+    "cold", "must_use", "deprecated", "repr", "test", "ignore", "should_panic",
+    "non_exhaustive", "track_caller", "automatically_derived",
+})
+_GRAPH_DERIVES = frozenset({
+    "Clone", "Copy", "Debug", "Default", "Eq", "Hash", "Ord",
+    "PartialEq", "PartialOrd",
+})
+_GRAPH_BUILTIN_MACROS = frozenset({
+    "assert", "assert_eq", "assert_ne", "cfg", "column", "compile_error",
+    "concat", "debug_assert", "debug_assert_eq", "debug_assert_ne", "dbg",
+    "env", "file", "format", "format_args", "line", "matches", "module_path",
+    "option_env", "panic", "print", "println", "eprint", "eprintln",
+    "stringify", "todo", "unimplemented", "unreachable", "vec", "write", "writeln",
+})
+
+
+@dataclass(frozen=True)
+class _ModuleTreeNode:
+    file: str
+    declaration: tuple[str, int] | None
+    restricted: bool
+    tokens: tuple[tuple[str, str, int], ...]
+
+
+@dataclass(frozen=True)
+class CrateModuleGraph:
+    """Deterministic module tree for one Cargo target in a fixed source snapshot.
+
+    Paths are canonical and relative to the crate. A physical Rust file may
+    only be mounted once in the target; every apparent 'mod' must be accounted
+    for. The caller must supply the complete snapshot and validate the Cargo
+    targets and any non-Rust build inputs before relying on a proof.
+    """
+
+    modules: Mapping[tuple[str, ...], _ModuleTreeNode]
+    files: Mapping[str, tuple[str, ...]]
+
+    @classmethod
+    def from_sources(cls, sources: Mapping[str, str], entry: str = "src/lib.rs") -> "CrateModuleGraph":
+        modules: dict[tuple[str, ...], _ModuleTreeNode] = {}
+        files: dict[str, tuple[str, ...]] = {}
+        if any(p != _normalize_rel_path(p) or not p.endswith(".rs") for p in sources):
+            raise ValueError("noncanonical Rust source path")
+
+        def visit_file(file, mod, directory, declaration, restricted):
+            if file in files or file not in sources:
+                raise ValueError("missing, cyclic, or aliased module file")
+            files[file] = mod
+            tokens, _ = scan_rust_source_inputs(sources[file], return_tokens=True)
+            # Exact comparison of Rust identifiers is not enough for NFC
+            # aliases. Reject such lexemes instead of carrying hidden aliasing.
+            if any(k == "identifier" and unicodedata.normalize("NFC", v) != v for k, v, _ in tokens):
+                raise ValueError("nonnormalized Rust identifier")
+            visit_items(file, mod, tokens, directory, posixpath.dirname(file), declaration, restricted)
+
+        def visit_items(file, mod, tokens, directory, path_directory, declaration, restricted):
+            if mod in modules:
+                raise ValueError("duplicate module under cfg or ambiguous attachment")
+            closing, retained, cursor = _rebuild_closing(tokens), [], 0
+            while cursor + 2 < len(tokens) and [v for _, v, _ in tokens[cursor:cursor + 3]] == ["#", "!", "["]:
+                end = closing[cursor + 2] + 1
+                retained.extend(tokens[cursor:end])
+                cursor = end
+            body = tokens[cursor:]
+            for item in _split_top_level_items(body, _rebuild_closing(body)):
+                inner, i, path = _rebuild_closing(item), 0, None
+                while i + 1 < len(item) and item[i][1] == "#" and item[i + 1][1] == "[":
+                    end = inner[i + 1]
+                    attr = item[i + 2:end]
+                    names = _attr_head_names(attr, recurse_cfg_attr=True)
+                    if "path" in names:
+                        if path is not None or len(attr) != 3 or [a[1] for a in attr[:2]] != ["path", "="]:
+                            raise ValueError("dynamic module path")
+                        path = rust_literal_path(attr[2][1])
+                        if not path or path != _normalize_rel_path(path) or not path.endswith(".rs"):
+                            raise ValueError("invalid literal module path")
+                    i = end + 1
+                vis, i = _consume_visibility(item, inner, i)
+                if i >= len(item) or item[i][1] != "mod":
+                    if path is not None or any(k == "identifier" and v == "mod" for k, v, _ in item):
+                        raise ValueError("unaccounted module declaration")
+                    retained.extend(item)
+                    continue
+                if i + 2 >= len(item) or item[i + 1][0] != "identifier":
+                    raise ValueError("invalid module declaration")
+                name = item[i + 1][1].removeprefix("r#")
+                child = (*mod, name)
+                source_decl = (file, item[i + 1][2])
+                child_restricted = vis != "public"
+                tail = item[i + 2][1]
+                if tail == "{" and inner.get(i + 2) == len(item) - 1 and path is None:
+                    subdir = posixpath.join(directory, name)
+                    visit_items(file, child, item[i + 3:-1], subdir, subdir, source_decl, child_restricted)
+                    retained.extend(item[:i + 3])
+                    retained.append(item[-1])
+                elif tail == ";" and i + 3 == len(item):
+                    if path is not None:
+                        actual = posixpath.join(path_directory, path)
+                        subdir = posixpath.dirname(actual)
+                    else:
+                        possible = (posixpath.join(directory, name + ".rs"),
+                                    posixpath.join(directory, name, "mod.rs"))
+                        hits = [p for p in possible if p in sources]
+                        if len(hits) != 1:
+                            raise ValueError("missing or ambiguous conventional module file")
+                        actual = hits[0]
+                        subdir = posixpath.join(directory, name)
+                    visit_file(actual, child, subdir, source_decl, child_restricted)
+                    retained.extend(item)
+                else:
+                    raise ValueError("unsupported module declaration")
+            modules[mod] = _ModuleTreeNode(file, declaration, restricted, tuple(retained))
+
+        try:
+            visit_file(entry, (), posixpath.dirname(entry), None, False)
+        except RecursionError as e:
+            raise ValueError("Rust module tree is too deep") from e
+        return cls(modules, files)
+
+
+def _tree_tokens_are_transparent(tokens, *, macros_allowed):
+    """Reject unmodeled code generation, hidden paths and emitted symbols."""
+    for item in _split_top_level_items(tokens, _rebuild_closing(tokens)):
+        closing = _rebuild_closing(item)
+        for i, (kind, value, _) in enumerate(item):
+            if kind == "identifier" and value in ("macro", "macro_rules", "extern"):
+                return False
+            if kind == "identifier" and i + 1 < len(item) and item[i + 1][1] == "!":
+                # Only unqualified builtin names; local macro definitions and
+                # imports capable of shadowing them are rejected below.
+                if (not macros_allowed or value not in _GRAPH_BUILTIN_MACROS
+                        or (i and item[i - 1][1] in (":", "$", "."))):
+                    return False
+            if value != "#":
+                continue
+            bracket = i + (2 if i + 1 < len(item) and item[i + 1][1] == "!" else 1)
+            if bracket not in closing or item[bracket][1] != "[":
+                return False
+            attr = [v for _, v, _ in item[bracket + 1:closing[bracket]]]
+            if not attr:
+                return False
+            head = attr[0]
+            if head == "derive":
+                if (len(attr) < 4 or attr[1] != "(" or attr[-1] != ")"
+                        or not set(attr[2:-1]) <= (_GRAPH_DERIVES | {","})):
+                    return False
+            elif head not in _GRAPH_ATTRS and head != "path":
+                return False
+            elif len(attr) > 1 and attr[1] == ":":
+                return False
+        # Unknown imports/globs can shadow builtin macros through the macro
+        # namespace. References are still scanned for names in normal crates.
+        if macros_allowed and any(v == "use" for _, v, _ in item):
+            if any(v.removeprefix("r#") in (_GRAPH_BUILTIN_MACROS | _GRAPH_DERIVES)
+                   or v == "*" for _, v, _ in item):
+                return False
+    return True
+
+
+def dark_module_graph_is_transparent(graph: CrateModuleGraph) -> bool:
+    """Check the no-opaque-expansion precondition for negative graph edges."""
+    return all(_tree_tokens_are_transparent(n.tokens, macros_allowed=True)
+               for n in graph.modules.values())
+
+
+def _tree_local_impls(tokens):
+    # Resolve only direct, unqualified nominal types declared in this precise
+    # module. Do not accept a same-name type from a different scope, a type
+    # parameter, type alias, blanket impl, tuple or qualified target.
+    close = _rebuild_closing(tokens)
+    items = _split_top_level_items(tokens, close)
+    defined = {name for item in items
+               for keyword, name, _ in [_item_header_and_brace(item)]
+               if keyword in ("struct", "enum", "union")
+               # A disabled declaration can coexist with a live imported
+               # type of the same name. Never use it to discharge an impl.
+               and not any(k == "identifier" and v.removeprefix("r#") in ("cfg", "cfg_attr")
+                           for k, v, _ in item)}
+    for item in items:
+        inner = _rebuild_closing(item)
+        seen = set()
+        for i, (k, v, _) in enumerate(item):
+            if k == "identifier" and v == "impl" and (i == 0 or item[i - 1][1] in ("]", "unsafe", "}", "{", ";")):
+                seen.add(i)
+                j = i + 1
+                while j < len(item) and item[j][1] not in ("{", ";"):
+                    j = inner[j] + 1 if j in inner else j + 1
+                header = [v.removeprefix("r#") for _, v, _ in item[i + 1:j]]
+                if j == len(item) or inner.get(j) != len(item) - 1:
+                    return False
+                if len(header) == 3 and header[1] == "for" and header[0].isidentifier():
+                    header = header[2:]
+                if len(header) != 1 or header[0] not in defined:
+                    return False
+        if len(seen) > 1:
+            return False
+    return True
+
+
+def prove_existing_dark_subtrees(
+    base_sources: Mapping[str, str],
+    tested_sources: Mapping[str, str],
+) -> tuple[str, ...] | None:
+    """Return proven private library module prefixes, or fail closed.
+
+    This is intentionally separate from additive D2 and from plan activation.
+    Unknown targets, linked files, includes, macros and external API changes
+    need their own affirmative proof, not absence of an identifier in a diff.
+    """
+    changed = {p for p in base_sources.keys() | tested_sources.keys()
+               if base_sources.get(p) != tested_sources.get(p)}
+    if not changed or "src/lib.rs" in changed:
+        return None
+    try:
+        old, new = (CrateModuleGraph.from_sources(s) for s in (base_sources, tested_sources))
+    except ValueError:
+        return None
+
+    # Unmapped files may be another Cargo target or an implicit #[path] alias.
+    if any(set(sources) != graph.files.keys()
+           or any(not _tree_tokens_are_transparent(n.tokens, macros_allowed=True)
+                  for n in graph.modules.values())
+           for graph, sources in ((old, base_sources), (new, tested_sources))):
+        return None
+
+    def under(node, root):
+        return node[:len(root)] == root
+
+    def eligible(graph, name):
+        target = graph.modules[name]
+        if not target.restricted or target.declaration is None:
+            return False
+        for mod, node in graph.modules.items():
+            inside = under(mod, name)
+            tokens = node.tokens
+            if inside:
+                if not _tree_local_impls(tokens):
+                    return False
+                continue
+            for k, value, pos in tokens:
+                if (k == "identifier" and value.removeprefix("r#") == name[-1]
+                        and (node.file, pos) != target.declaration):
+                    return False
+        return True
+
+    candidates = set()
+    for file in changed:
+        if file in old.files and file in new.files and old.files[file] != new.files[file]:
+            return None
+        owner = old.files.get(file) or new.files.get(file)
+        if not owner:
+            return None
+        candidates.update(owner[:n] for n in range(1, len(owner) + 1))
+    covered, proven = set(), []
+    for name in sorted(candidates, key=lambda key: (len(key), key)):
+        if name not in old.modules or name not in new.modules:
+            continue
+        affected = {p for p in changed if any(p in g.files and under(g.files[p], name) for g in (old, new))}
+        if affected <= covered:
+            continue
+        # An inline root shares a physical file. It is reached through
+        # its containing out-of-line root; never waive edits to the container.
+        if not all(name == old.files.get(g.modules[name].file) == new.files.get(g.modules[name].file)
+                   for g in (old, new)):
+            continue
+        if not eligible(old, name) or not eligible(new, name):
+            continue
+        covered.update(affected)
+        proven.append("::".join(name) + "::")
+    return tuple(sorted(proven)) if covered == changed else None
+
+
+def dark_integration_test_targets(
+    sources: Mapping[str, str],
+    changed_helpers: AbstractSet[str],
+) -> tuple[str, ...] | None:
+    """Conservatively map existing helper paths to their Cargo test roots.
+
+    Uncertain dynamic inputs use every conventional test root; None asks the
+    caller to keep the ordinary route when roots or changed paths are unknown.
+    """
+    roots = []
+    for path in sorted(sources):
+        parts = path.split("/")
+        if parts[0] != "tests":
+            continue
+        if len(parts) == 2 and parts[1].endswith(".rs"):
+            roots.append((path, parts[1].removesuffix(".rs")))
+        elif len(parts) == 3 and parts[2] == "main.rs":
+            roots.append((path, parts[1]))
+    all_targets = tuple(sorted(target for _, target in roots))
+    if (not all_targets or len(all_targets) != len(set(all_targets))
+            or not changed_helpers or not changed_helpers <= sources.keys()):
+        return None
+    selected, covered = [], set()
+    for entry, target in roots:
+        try:
+            graph = CrateModuleGraph.from_sources(sources, entry=entry)
+        except ValueError:
+            return all_targets
+        if any(not _tree_tokens_are_transparent(n.tokens, macros_allowed=True)
+               for n in graph.modules.values()):
+            return all_targets
+        reached = changed_helpers & graph.files.keys()
+        if reached:
+            selected.append(target)
+            covered.update(reached)
+    return tuple(sorted(selected)) if covered == changed_helpers else all_targets

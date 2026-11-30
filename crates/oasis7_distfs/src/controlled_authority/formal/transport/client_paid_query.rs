@@ -1,12 +1,12 @@
 //! Genuine remote signed-Query DATA owner with caller-owned prepaid inbound
 //! frame and closed CBOR decoding. Never an accepted GEN/Root execution permit.
+use super::super::paid_source_len;
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     BoundedCborDataErrorV1, CborDataLayoutV1, PaidCborDataV1,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use std::borrow::Borrow;
-use std::io::Write;
 use std::mem::size_of;
 
 pub struct PaidRemoteFormalQueryV1 {
@@ -46,61 +46,6 @@ impl PaidRemoteFormalQueryV1 {
         Ok(())
     }
 }
-// The original serializer must not traverse a caller's source graph before
-// charging its Work. Count its actual writes without allocating a wire copy.
-fn paid_source_len<T: serde::Serialize>(
-    value: &T,
-    limit: usize,
-    ctx: &mut FormalBoundedContextV1<'_>,
-) -> Result<usize, FormalError> {
-    struct Count<'a, 'b> {
-        length: usize,
-        limit: usize,
-        ctx: &'a mut FormalBoundedContextV1<'b>,
-        first_error: Option<FormalError>,
-    }
-    impl Write for Count<'_, '_> {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if self.first_error.is_some() {
-                return Err(std::io::Error::other("signed Query source admission"));
-            }
-            let Some(next) = self
-                .length
-                .checked_add(bytes.len())
-                .filter(|n| *n <= self.limit)
-            else {
-                self.first_error = Some(invalid("formal paid signed Query source frame bound"));
-                return Err(std::io::Error::other("signed Query source admission"));
-            };
-            for chunk in bytes.chunks(8192) {
-                if let Err(error) = self.ctx.charge(1, chunk.len() as u64) {
-                    self.first_error = Some(error);
-                    return Err(std::io::Error::other("signed Query source admission"));
-                }
-            }
-            self.length = next;
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    ctx.consume_steps(1)?;
-    let mut count = Count {
-        length: 0,
-        limit,
-        ctx,
-        first_error: None,
-    };
-    let result = serde_cbor::to_writer(&mut count, value);
-    if let Some(error) = count.first_error {
-        return Err(error);
-    }
-    result.map_err(|error| invalid(error.to_string()))?;
-    count.ctx.consume_steps(0)?;
-    Ok(count.length)
-}
-
 // Keep the original validators. The existing source admission still covers
 // their scratch; the actual encodings and hash outputs now have their own fees.
 pub(super) fn paid_request_identities(
@@ -232,6 +177,14 @@ impl RemoteFormalEndpoint {
         let deadline = self
             .operation_deadline
             .unwrap_or_else(|| Instant::now() + self.timeout);
+        // The caller's deadline also covers source traversal, signing and
+        // both closed CBOR passes, not just physical socket IO. Preserve the
+        // original caller cancellation check above and the existing deadline
+        // error at entry; during metered work use the same cooperative
+        // cancellation path already used by response authentication.
+        self.remaining_timeout(deadline)?;
+        let mut operation_cancelled = || cancelled() || Instant::now() >= deadline;
+        let cancelled = &mut operation_cancelled;
         let _signed_request_owner =
             self.prepay_signed_query_request(request, memory, work, cancelled)?;
         // Declare the identity fees first so the signed Request (and its
@@ -300,16 +253,12 @@ impl RemoteFormalEndpoint {
         let minimum_fee = memory
             .reserve(minimum_bytes, MemoryClass::Ordinary)
             .map_err(|_| invalid("formal paid Query minimum owner admission"))?;
-        let mut auth_cancelled = || cancelled() || Instant::now() >= deadline;
         self.verify_authenticated_response(
             verified,
             &signed.request,
             &signed.digest,
             deadline,
-            Some((
-                minimum_fee,
-                &mut work.bounded_context(memory, &mut auth_cancelled),
-            )),
+            Some((minimum_fee, &mut work.bounded_context(memory, cancelled))),
         )?;
         if !matches!(&verified.body.result, Ok(Value::Query(_)) | Err(_)) {
             return Err(invalid("formal paid Query response type"));
@@ -325,6 +274,51 @@ impl RemoteFormalEndpoint {
 mod tests {
     use super::*;
     use crate::controlled_authority::formal::endpoint::FormalArchiveReadWorkV1;
+
+    #[test]
+    fn paid_query_stops_before_connection_on_expiry_or_source_cancellation() {
+        let (_, authority, _, _) =
+            oasis7_formal_protocol::controlled_authority::formal::test_fixtures::initial();
+        let minimum = authority.definition().world.genesis_head().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut remote = RemoteFormalEndpoint::new(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(10),
+            authority,
+            EndpointRole::Primary,
+            SigningKey::from_bytes(&[4; 32]),
+            minimum.clone(),
+        )
+        .unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let before = work.remaining_read_bytes();
+        remote.set_operation_deadline(Instant::now() - Duration::from_millis(1));
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || false),
+            Err(FormalError::Io(reason)) if reason == "formal RPC operation deadline expired"
+        ));
+        assert_eq!(before, work.remaining_read_bytes());
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || true),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        remote.set_operation_deadline(Instant::now() + Duration::from_secs(10));
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || {
+                work.remaining_read_bytes() < before
+            }),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert!(work.remaining_read_bytes() < before);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(remote.minimum, minimum);
+        assert!(matches!(
+            listener.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+    }
 
     #[test]
     fn paid_request_identities_preserve_validated_original_digests() {

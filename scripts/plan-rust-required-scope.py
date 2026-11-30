@@ -128,12 +128,6 @@ ORDINARY_PARTITION_VERSION = 1
 ORDINARY_PARTITION_PACKAGES = (_BOOT_ENGINE.derive_inline_dedicated_packages(_DEFAULT_CAPS)
                                if _BOOT_ENGINE is not None else frozenset())
 DISTFS_CLIPPY_CONTRACT_VERSION = 1
-DISTFS_CLIPPY_TARGETS = frozenset((
-    ('oasis7_runtime', 'lib', 'oasis7_runtime'),
-    ('oasis7_runtime', 'test', 'pr_fast_incremental'),
-    ('oasis7_world_state', 'lib', 'oasis7_world_state'),
-    ('oasis7_world_state', 'test', 'pr_fast_reducers'),
-))
 ARCHITECTURE_BUILD_POLICY_VERSION = 1
 ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION = 1
 CHECK_INVENTORY_VERSION = 1
@@ -432,20 +426,23 @@ def _rule_non_match_signature(rule):
 
 
 def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, repo=None):
-    """Validate order-preserving rule additions, match-superset extensions, and 0-hit retirements.
+    """Validate order-preserving rule additions, match extensions, and after-tree 0-hit retirements.
 
     Returns `(added_groups, candidate_added_rules)` or `None` when the rules edit
-    reorders, narrows, or alters existing active rules.
+    reorders retained rules/patterns, alters non-match fields, or retires any
+    rule/pattern that still matches a tracked path in `after`.
     """
     old_exact = [json.dumps(rule, sort_keys=True) for rule in old_rules]
     new_exact = [json.dumps(rule, sort_keys=True) for rule in new_rules]
     if len(old_exact) != len(set(old_exact)) or len(new_exact) != len(set(new_exact)):
         return None
     m, n = len(old_rules), len(new_rules)
-    # Longest order-preserving alignment where an old rule either stays identical
-    # or strictly appends/inserts new `match` patterns while keeping all old
-    # patterns, `groups`, `exclude`, `full`, and `reason` intact.
     dp = [[0] * (n + 1) for _ in range(m + 1)]
+
+    def after_tracked():
+        if after not in tree_cache:
+            tree_cache[after] = _tracked_tree_paths(after, repo=repo)
+        return tree_cache[after]
 
     def can_pair(old_rule, new_rule):
         if old_rule == new_rule:
@@ -458,8 +455,18 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         new_match = new_rule.get('match', ())
         if len(old_match) != len(set(old_match)) or len(new_match) != len(set(new_match)):
             return False
+        new_set = set(new_match)
+        retained_old = [pat for pat in old_match if pat in new_set]
         it = iter(new_match)
-        return all(any(item == pat for item in it) for pat in old_match)
+        if not all(any(item == pat for item in it) for pat in retained_old):
+            return False
+        retired_patterns = tuple(pat for pat in old_match if pat not in new_set)
+        if retired_patterns:
+            exclude = old_rule.get('exclude', ())
+            retired_rule = {'match': retired_patterns, 'exclude': exclude}
+            if any(_rule_matches_path(retired_rule, tracked) for tracked in after_tracked()):
+                return False
+        return True
 
     for i in range(m - 1, -1, -1):
         for j in range(n - 1, -1, -1):
@@ -484,17 +491,16 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             j += 1
 
+    added_groups = set()
     removed = [old_rules[idx] for idx in range(m) if idx not in paired_old]
     if removed:
-        for ref in (before, after):
-            if ref not in tree_cache:
-                tree_cache[ref] = _tracked_tree_paths(ref, repo=repo)
+        tracked_after = after_tracked()
         for rule in removed:
-            if any(_rule_matches_path(rule, tracked)
-                   for ref in (before, after) for tracked in tree_cache[ref]):
+            if rule.get('full', False):
+                return None
+            if any(_rule_matches_path(rule, tracked) for tracked in tracked_after):
                 return None
 
-    added_groups = set()
     candidate_rules = []
     for j_idx, new_rule in enumerate(new_rules):
         if j_idx not in paired_new:
@@ -510,16 +516,20 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             old_rule = old_rules[paired_new[j_idx]]
             if old_rule != new_rule:
-                extra_patterns = tuple(p for p in new_rule['match'] if p not in set(old_rule['match']))
-                if not extra_patterns:
+                old_set = set(old_rule['match'])
+                new_set = set(new_rule['match'])
+                extra_patterns = tuple(p for p in new_rule['match'] if p not in old_set)
+                retired_patterns = tuple(p for p in old_rule['match'] if p not in new_set)
+                if not extra_patterns and not retired_patterns:
                     return None
-                added_groups.update(new_rule['groups'])
-                candidate_rules.append({
-                    'match': extra_patterns,
-                    'exclude': tuple(new_rule.get('exclude', ())),
-                    'groups': tuple(new_rule['groups']),
-                    'reason': new_rule['reason'],
-                })
+                if extra_patterns:
+                    added_groups.update(new_rule['groups'])
+                    candidate_rules.append({
+                        'match': extra_patterns,
+                        'exclude': tuple(new_rule.get('exclude', ())),
+                        'groups': tuple(new_rule['groups']),
+                        'reason': new_rule['reason'],
+                    })
     return added_groups, candidate_rules
 
 
@@ -733,6 +743,44 @@ def scoped_scope_config_groups(config, comparisons, paths, *, repo=None, allow_d
         return selected, widens_policy, verified_candidate_rules, verified_candidate_gov_tests
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
         return None
+
+
+def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
+    """Extract verified candidate rules from controlled `rules` edits even when scope falls back to full."""
+    target = 'scripts/ci-required-scope.json'
+    version = config.get('ordinary_scope_config_slice_version')
+    if target not in paths or not comparisons or version != 2:
+        return ()
+    try:
+        per_comparison_rules = []
+        tree_cache = {}
+        for before, after in comparisons:
+            old_raw = _git_regular_blob_bytes(before, target, repo=repo)
+            new_raw = _git_regular_blob_bytes(after, target, repo=repo)
+            if old_raw is None or new_raw is None:
+                return ()
+            old_cfg = validate_config(_strict_json_object(old_raw))
+            new_cfg = validate_config(_strict_json_object(new_raw))
+            if old_cfg.get('rules') != new_cfg.get('rules'):
+                diff_res = _controlled_rules_diff(
+                    old_cfg['rules'], new_cfg['rules'], before, after, tree_cache, repo=repo)
+                if diff_res is None:
+                    return ()
+                per_comparison_rules.append(diff_res[1])
+            else:
+                per_comparison_rules.append([])
+        common_rule_keys = None
+        rule_by_key = {}
+        for pair_rules in per_comparison_rules:
+            keys = set()
+            for r in pair_rules:
+                k = json.dumps(r, sort_keys=True)
+                keys.add(k)
+                rule_by_key[k] = r
+            common_rule_keys = keys if common_rule_keys is None else (common_rule_keys & keys)
+        return tuple(rule_by_key[k] for k in sorted(common_rule_keys or ()))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return ()
 
 
 def _classify_standalone_cargo_path(path):
@@ -1640,6 +1688,30 @@ def postgres_execution_proof(config, plan):
                                          proof_refs=refs)
 
 
+def distfs_clippy_targets(config):
+    """Resolve the trusted handoff proof from the canonical fast target inventory."""
+    keys = config.get('distfs_clippy_target_keys')
+    inventory = config.get('ordinary_fast_targets')
+    if (not isinstance(keys, list) or not keys
+            or any(not isinstance(key, str) or not key for key in keys)
+            or keys != sorted(set(keys)) or not isinstance(inventory, dict)):
+        raise ValueError('invalid DistFS Clippy target keys')
+    identities = set()
+    for key in keys:
+        target = inventory.get(key)
+        if (not isinstance(target, dict)
+                or any(not isinstance(target.get(field), str) or not target[field]
+                       for field in ('package', 'target_kind', 'target_name'))
+                or target['target_kind'] not in ('lib', 'test')
+                or target.get('default_features') is not False
+                or target.get('features') != ['test_tier_required']):
+            raise ValueError('invalid DistFS Clippy target: ' + key)
+        identities.add((target['package'], target['target_kind'], target['target_name']))
+    if len(identities) != len(keys):
+        raise ValueError('duplicate DistFS Clippy target identity')
+    return frozenset(identities)
+
+
 def validate_config(config):
     postgres_test_contract(config)
     groups = config['groups']
@@ -1914,6 +1986,9 @@ def validate_config(config):
                 or config.get('ordinary_partition_version') != ORDINARY_PARTITION_VERSION
                 or config.get('architecture_build_policy_version') != ARCHITECTURE_BUILD_POLICY_VERSION):
             raise ValueError('invalid DistFS Clippy capability')
+        distfs_clippy_targets(config)
+    elif 'distfs_clippy_target_keys' in config:
+        raise ValueError('DistFS Clippy target keys require the versioned capability')
     validate_fast_test_inventory(config)
     if 'ordinary_scale_contract' in config:
         contract = config['ordinary_scale_contract']
@@ -1961,7 +2036,8 @@ def validate_config(config):
         allowed_excl = {'required_wasm_build', 'required_host_docker_wasm_fixtures'}
         if (not isinstance(dsc, dict)
                 or set(dsc) != {'version', 'mode', 'max_owner_packages', 'allow_d2_public_additive', 'excluded_capabilities'}
-                or type(dsc['version']) is not int or dsc['version'] != 1
+                or type(dsc['version']) is not int or dsc['version'] not in (1, 2)
+                or (dsc['version'] == 2 and dsc['mode'] != 'shadow')
                 or dsc['mode'] not in ('shadow', 'enforced')
                 or type(dsc['max_owner_packages']) is not int or not 1 <= dsc['max_owner_packages'] <= 3
                 or type(dsc['allow_d2_public_additive']) is not bool
@@ -2774,6 +2850,415 @@ def worker_exact_signer_guard(source, attribute, owner):
     # at that position; a legitimate guard elsewhere is never evidence here.
     start = occurrences[0] - 2
     return start >= 0 and values[start:start + len(expected)] == expected
+
+
+_HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
+
+
+def _is_shell_ident(name):
+    return bool(name) and (name[0].isalpha() or name[0] == '_') and all(ch.isalnum() or ch == '_' for ch in name)
+
+
+def _is_env_assignment(token):
+    name, sep, _ = token.partition('=')
+    return sep == '=' and _is_shell_ident(name)
+
+
+def _ends_with_shell_continuation(line):
+    in_sq = False
+    in_dq = False
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if in_dq:
+            if ch == '\\':
+                if i + 1 == n:
+                    return True
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if ch == '#' and (i == 0 or line[i - 1] in (' ', '\t')):
+            return False
+        if ch == '\\':
+            if i + 1 == n:
+                return True
+            i += 2
+            continue
+        if ch == "'":
+            in_sq = True
+        elif ch == '"':
+            in_dq = True
+        i += 1
+    return False
+
+
+def _find_heredocs(line):
+    specs = []
+    in_sq = False
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == '\\':
+            i += 2
+            continue
+        if ch == "'":
+            in_sq = True
+            i += 1
+            continue
+        if ch == '#' and (i == 0 or line[i - 1] in (' ', '\t')):
+            break
+        if ch == '<' and i + 1 < n and line[i + 1] == '<':
+            if (i > 0 and line[i - 1] == '<') or (i + 2 < n and line[i + 2] == '<'):
+                i += 1
+                continue
+            j = i + 2
+            strip_tabs = j < n and line[j] == '-'
+            if strip_tabs:
+                j += 1
+            while j < n and line[j] in (' ', '\t'):
+                j += 1
+            delim = []
+            while j < n and line[j] not in (' ', '\t', ';', '&', '|', '<', '>', ')'):
+                if line[j] in ("'", '"'):
+                    quote = line[j]
+                    end = line.find(quote, j + 1)
+                    if end == -1:
+                        return specs
+                    delim.append(line[j + 1:end])
+                    j = end + 1
+                elif line[j] == '\\' and j + 1 < n:
+                    delim.append(line[j + 1])
+                    j += 2
+                else:
+                    delim.append(line[j])
+                    j += 1
+            if delim:
+                specs.append((''.join(delim), strip_tabs))
+            i = j
+            continue
+        i += 1
+    return specs
+
+
+def _tokenize_simple_shell_command(line):
+    tokens = []
+    i, n = 0, len(line)
+    while i < n:
+        while i < n and line[i] in (' ', '\t'):
+            i += 1
+        if i >= n or line[i] == '#':
+            break
+        buf = []
+        while i < n and line[i] not in (' ', '\t'):
+            ch = line[i]
+            if ch in (';', '&', '|', '<', '>', '(', ')', '`'):
+                return None
+            if ch == '$' and i + 1 < n and line[i + 1] == '(':
+                return None
+            if ch == "'":
+                end = line.find("'", i + 1)
+                if end == -1:
+                    return None
+                buf.append(line[i + 1:end])
+                i = end + 1
+            elif ch == '"':
+                i += 1
+                while i < n and line[i] != '"':
+                    if line[i] == '`' or (line[i] == '$' and i + 1 < n and line[i + 1] == '('):
+                        return None
+                    if line[i] == '\\' and i + 1 < n and line[i + 1] in ('"', '\\', '$', '`'):
+                        buf.append(line[i + 1])
+                        i += 2
+                    else:
+                        buf.append(line[i])
+                        i += 1
+                if i >= n:
+                    return None
+                i += 1
+            elif ch == '\\':
+                if i + 1 >= n:
+                    return None
+                buf.append(line[i + 1])
+                i += 2
+            else:
+                buf.append(ch)
+                i += 1
+        tokens.append(''.join(buf))
+    return tokens
+
+
+def _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
+    expected_manifest = f'{vendor_prefix}/Cargo.toml'
+    allowed_manifests = {expected_manifest, f'./{expected_manifest}'}
+    raw_lines = driver_text.splitlines()
+    pending_heredocs = []
+    line_idx = 0
+    while line_idx < len(raw_lines):
+        line = raw_lines[line_idx].rstrip('\r')
+        line_idx += 1
+        if pending_heredocs:
+            delim, strip_tabs = pending_heredocs[0]
+            if (line.lstrip('\t') if strip_tabs else line) == delim:
+                pending_heredocs.pop(0)
+            continue
+        while _ends_with_shell_continuation(line) and line_idx < len(raw_lines):
+            nxt = raw_lines[line_idx].rstrip('\r')
+            line_idx += 1
+            line = line[:-1] + ' ' + nxt
+        pending_heredocs.extend(_find_heredocs(line))
+        if pending_heredocs or expected_manifest not in line:
+            continue
+        tokens = _tokenize_simple_shell_command(line)
+        if not tokens:
+            continue
+        idx, count = 0, len(tokens)
+        valid_prefix = True
+        while idx < count:
+            tok = tokens[idx]
+            if tok == 'run' or _is_env_assignment(tok):
+                idx += 1
+            elif tok == 'env':
+                idx += 1
+                while idx < count:
+                    cur = tokens[idx]
+                    if cur == '-u':
+                        if idx + 1 >= count or not _is_shell_ident(tokens[idx + 1]):
+                            valid_prefix = False
+                            break
+                        idx += 2
+                    elif cur.startswith('-u') and _is_shell_ident(cur[2:]):
+                        idx += 1
+                    elif _is_env_assignment(cur):
+                        idx += 1
+                    else:
+                        break
+                if not valid_prefix:
+                    break
+            else:
+                break
+        if not valid_prefix or idx + 1 >= count:
+            continue
+        if tokens[idx] not in ('cargo', 'run_cargo') or tokens[idx + 1] != 'test':
+            continue
+        args = tokens[idx + 2:]
+        if (any('$' in arg or '`' in arg for arg in args)
+                or '--no-run' in args
+                or '--list' in args
+                or any(arg.startswith('--no-run=') for arg in args)):
+            continue
+        cargo_args = args[:args.index('--')] if '--' in args else args
+        has_manifest = False
+        arg_idx = 0
+        while arg_idx < len(cargo_args):
+            arg = cargo_args[arg_idx]
+            if arg == '--manifest-path':
+                if arg_idx + 1 >= len(cargo_args) or cargo_args[arg_idx + 1] not in allowed_manifests:
+                    has_manifest = False
+                    break
+                has_manifest = True
+                arg_idx += 2
+            elif arg.startswith('--manifest-path='):
+                if arg.split('=', 1)[1] not in allowed_manifests:
+                    has_manifest = False
+                    break
+                has_manifest = True
+                arg_idx += 1
+            else:
+                arg_idx += 1
+        if has_manifest:
+            return True
+    return False
+
+
+def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
+    """Admit unchanged upstream `.rs` files for newly introduced `[patch]` vendor crates.
+
+    Requires explicit root `Cargo.toml` `[patch.*]` + `[workspace].exclude` binding,
+    regular `100644`-only vendor tree entries, matching `upstream-source-sha256.json`
+    (and optional disjoint `local-patch-sha256.json`) covering every `.rs` file, and
+    an executable `100755` `scripts/ci-tests.sh` wiring a real (non-`--no-run`)
+    `--manifest-path` `cargo test` command. Locally patched `.rs` files and
+    subsequent edits to existing vendor directories continue through full
+    `changed_test_policy` analysis.
+    """
+    by_dir = {}
+    for path in paths:
+        if not isinstance(path, str) or posixpath.normpath(path) != path or not path.endswith('.rs'):
+            continue
+        parts = path.split('/')
+        if len(parts) >= 3 and parts[0] == 'vendor' and parts[1] not in ('', '.', '..'):
+            by_dir.setdefault(parts[1], []).append(path)
+    if not by_dir:
+        return set()
+    try:
+        new_dirs = {
+            dir_name: dir_paths
+            for dir_name, dir_paths in sorted(by_dir.items())
+            if not git('ls-tree', '-z', base, '--', f'vendor/{dir_name}', repo=repo)
+        }
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise TestPolicyError('unable to inspect base Git tree during vendor bootstrap check') from error
+    if not new_dirs:
+        return set()
+    try:
+        root_raw = _git_regular_blob_bytes(source, 'Cargo.toml', repo=repo)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return set()
+    if root_raw is None:
+        return set()
+    try:
+        root_toml = tomllib.loads(root_raw.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise TestPolicyError('unparseable root Cargo.toml during vendor bootstrap check') from error
+    workspace_table = root_toml.get('workspace')
+    raw_exclude = workspace_table.get('exclude') if isinstance(workspace_table, dict) else None
+    if raw_exclude is not None and (
+        not isinstance(raw_exclude, list)
+        or any(not isinstance(item, str) or not item.strip() for item in raw_exclude)
+    ):
+        raise TestPolicyError('invalid root Cargo.toml [workspace].exclude during vendor bootstrap check')
+    ws_exclude = {posixpath.normpath(item.rstrip('/')) for item in (raw_exclude or ())}
+    patched_by_dir = {}
+    patch_tables = root_toml.get('patch')
+    if isinstance(patch_tables, dict):
+        for reg_table in patch_tables.values():
+            if not isinstance(reg_table, dict):
+                continue
+            for dep_key, spec in reg_table.items():
+                if not isinstance(spec, dict) or not isinstance(spec.get('path'), str):
+                    continue
+                norm = posixpath.normpath(spec['path'].rstrip('/'))
+                sp = norm.split('/')
+                if len(sp) == 2 and sp[0] == 'vendor' and sp[1] not in ('', '.', '..'):
+                    pkg_name = spec.get('package') if isinstance(spec.get('package'), str) else dep_key
+                    if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
+                        raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
+                    patched_by_dir[sp[1]] = pkg_name
+    bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
+    if not bound_dirs:
+        return set()
+
+    try:
+        driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise TestPolicyError('unable to inspect scripts/ci-tests.sh during vendor bootstrap check') from error
+    if not driver_ls.startswith(b'100755 blob '):
+        raise TestPolicyError('patched vendor bootstrap requires executable 100755 scripts/ci-tests.sh')
+    try:
+        driver_raw = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh', repo=repo)
+        driver_text = (driver_raw or b'').decode('utf-8')
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
+        raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
+
+    admitted = set()
+    for dir_name, dir_paths in sorted(bound_dirs.items()):
+        vendor_prefix = f'vendor/{dir_name}'
+        if vendor_prefix not in ws_exclude:
+            raise TestPolicyError(f'patched vendor crate {vendor_prefix} must be listed in root Cargo.toml [workspace].exclude')
+        try:
+            ls_raw = git('ls-tree', '-rz', source, '--', vendor_prefix, repo=repo)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise TestPolicyError(f'unable to read Git tree for {vendor_prefix}') from error
+        if not ls_raw:
+            raise TestPolicyError(f'missing patched vendor tree: {vendor_prefix}')
+        tree_entries = set()
+        for record in ls_raw.split(b'\0'):
+            if not record:
+                continue
+            if b'\t' not in record:
+                raise TestPolicyError(f'malformed Git tree entry under {vendor_prefix}')
+            meta, raw_name = record.split(b'\t', 1)
+            fields = meta.decode('ascii', 'replace').split()
+            entry_path = raw_name.decode('utf-8', 'surrogateescape')
+            if len(fields) != 3 or fields[0] != '100644' or fields[1] != 'blob' or not entry_path.startswith(vendor_prefix + '/'):
+                raise TestPolicyError(f'patched vendor tree requires regular 100644 blobs only: {entry_path}')
+            tree_entries.add(entry_path.removeprefix(vendor_prefix + '/'))
+        try:
+            manifest_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/Cargo.toml', repo=repo)
+            manifest = tomllib.loads((manifest_raw or b'').decode('utf-8')) if manifest_raw is not None else None
+        except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
+            raise TestPolicyError(f'invalid manifest in patched vendor crate {vendor_prefix}') from error
+        pkg_meta = (manifest or {}).get('package') if isinstance(manifest, dict) else None
+        expected_pkg = patched_by_dir[dir_name]
+        if (not isinstance(pkg_meta, dict)
+                or pkg_meta.get('name') != expected_pkg
+                or not isinstance(pkg_meta.get('version'), str)
+                or not pkg_meta['version']):
+            raise TestPolicyError(f'patched vendor manifest package identity mismatch in {vendor_prefix}/Cargo.toml')
+        try:
+            prov_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/upstream-source-sha256.json', repo=repo)
+            if prov_raw is None:
+                raise TestPolicyError(f'missing {vendor_prefix}/upstream-source-sha256.json')
+            prov = _strict_json_object(prov_raw)
+            local_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/local-patch-sha256.json', repo=repo)
+            patched_map = _strict_json_object(local_raw) if local_raw is not None else {}
+        except TestPolicyError:
+            raise
+        except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+            raise TestPolicyError(f'invalid SHA-256 provenance JSON in {vendor_prefix}') from error
+
+        unchanged_map = (
+            prov.get('unchanged_files_sha256')
+            if 'unchanged_files_sha256' in prov
+            else prov.get('unchanged_source_sha256')
+        )
+        if (prov.get('crate') != expected_pkg
+                or prov.get('version') != pkg_meta['version']
+                or not isinstance(prov.get('crate_archive_sha256'), str)
+                or _HEX64_RE.fullmatch(prov['crate_archive_sha256']) is None
+                or not isinstance(unchanged_map, dict)
+                or not unchanged_map
+                or not isinstance(patched_map, dict)
+                or not set(unchanged_map).isdisjoint(patched_map)):
+            raise TestPolicyError(f'incomplete or conflicting provenance metadata in {vendor_prefix}')
+
+        combined = {**unchanged_map, **patched_map}
+        for rel, expected_digest in sorted(combined.items()):
+            if (not isinstance(rel, str)
+                    or not rel
+                    or rel.startswith('/')
+                    or posixpath.normpath(rel) != rel
+                    or '..' in rel.split('/')
+                    or rel not in tree_entries
+                    or not isinstance(expected_digest, str)
+                    or _HEX64_RE.fullmatch(expected_digest) is None):
+                raise TestPolicyError(f'invalid provenance entry {rel!r} in {vendor_prefix}')
+            try:
+                blob = _git_regular_blob_bytes(
+                    source, f'{vendor_prefix}/{rel}', max_bytes=16 * 1024 * 1024, repo=repo
+                )
+            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                raise TestPolicyError(f'unreadable provenance file {vendor_prefix}/{rel}') from error
+            if blob is None or hashlib.sha256(blob).hexdigest() != expected_digest:
+                raise TestPolicyError(f'SHA-256 mismatch for {vendor_prefix}/{rel}')
+
+        rs_in_tree = {rel for rel in tree_entries if rel.endswith('.rs')}
+        if not rs_in_tree.issubset(combined):
+            missing_rs = sorted(rs_in_tree - set(combined))
+            raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
+
+        if _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
+            dir_path_set = set(dir_paths)
+            admitted.update(
+                f'{vendor_prefix}/{rel}'
+                for rel in unchanged_map
+                if rel.endswith('.rs') and f'{vendor_prefix}/{rel}' in dir_path_set
+            )
+    return admitted
+
 
 
 def changed_test_policy(base, source, paths, feature_owners, feature_packages, available_features,
@@ -4103,8 +4588,12 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
+    bootstrap = patched_vendor_bootstrap_sources(base, source, rust_paths)
     analyses = []
     for path in rust_paths:
+        if path in bootstrap:
+            production_cfg_paths.append(path)
+            continue
         before, after = source_at(base, path), source_at(source, path)
         if before != after:
             native = native_context(path)
@@ -4785,7 +5274,10 @@ def materialize_execution_contracts(config, plan):
                 raise ValueError('ordinary inline partitions mismatch between engine and legacy reference')
     else:
         partitions = ['all']
-    if 'ordinary_artifact_partitions' in plan:
+    if 'ordinary_artifact_partition_version' in plan and 'ordinary_partitions' in plan:
+        # Reuse the trusted scheduler decision, not a second budget calculation.
+        art_partitions = list(partitions)
+    elif 'ordinary_artifact_partitions' in plan:
         art_partitions = list(plan['ordinary_artifact_partitions'])
     elif selected_ord and mode in ('artifact-v1', 'artifact-v2'):
         eff_plan = (plan | {'ordinary_harness_costs': config['ordinary_harness_costs']}
@@ -4800,7 +5292,7 @@ def materialize_execution_contracts(config, plan):
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
     }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full') or plan.get('test_policy_changed')) else []
     delegated_clippy = (
-        sorted(f'{p}:{k}:{n}' for p, k, n in DISTFS_CLIPPY_TARGETS)
+        sorted(f'{p}:{k}:{n}' for p, k, n in distfs_clippy_targets(config))
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []
     )
     plan['ordinary_execution_contract'] = {
@@ -5266,14 +5758,16 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['oasis7_required_wasm_packages']):
         packages = sorted({target['package'] for target in plan['ordinary_fast_targets']})
         plan.update(ordinary_partition_version=ORDINARY_PARTITION_VERSION,
-                    ordinary_partitions=packages if set(packages) == inline_pkgs else ['all'])
-    if (config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION
-            and plan.get('ordinary_partitions') == sorted(inline_pkgs)
+                    ordinary_partitions=packages if len(packages) >= 2 and set(packages) <= inline_pkgs else ['all'])
+    distfs_targets = (distfs_clippy_targets(config)
+                      if config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION else frozenset())
+    if (distfs_targets
+            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in distfs_targets})
             and architecture.get('build_policy') == 'ordinary-targets'
             and {'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups'])
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
             and {(target['package'], target['target_kind'], target['target_name'])
-                 for target in plan['ordinary_fast_targets']} == DISTFS_CLIPPY_TARGETS
+                 for target in plan['ordinary_fast_targets']} == distfs_targets
             and all(target['default_features'] is False and target['features'] == ['test_tier_required']
                     for target in plan['ordinary_fast_targets'])):
         plan.update(distfs_clippy_contract_version=DISTFS_CLIPPY_CONTRACT_VERSION,
@@ -5379,6 +5873,238 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
 PR_SLICE_TYPES = ('', 'Dark', 'Adapter', 'Cutover', 'Bugfix', 'Docs', 'Chore')
 
 
+# Dark v2 is staged separately from the ordinary plan. This positive list is
+# the only state allowed to cross the activation boundary; unknown ordinary
+# execution switches, partitions and payloads never reach the dark consumer.
+DARK_V2_PLAN_FIELDS = frozenset({
+    'scope', 'execution_profile', 'fast_plan_version', 'source_sha', 'tested_sha', 'policy_sha',
+    'reasons', 'paths', 'changed_paths', 'affected_packages', 'test_policy_changed',
+    'test_policy_paths', 'fast_plan_exceptions', 'architecture',
+})
+DARK_V2_ARCH_FIELDS = frozenset({'source', 'tested', 'base'})
+DARK_V2_OUTPUT_GROUPS = frozenset({'baseline', 'rust_baseline', 'doc_checker_contracts'})
+DARK_V2_SAFE_PRIOR_GROUPS = DARK_V2_OUTPUT_GROUPS | {'oasis7_required'}
+
+
+def project_dark_v2(config, prior, candidate):
+    """Stage a fresh execution plan instead of deleting stale ordinary keys."""
+    if (prior.get('scope') != 'targeted' or prior.get('execution_profile') != 'pr-fast'
+            or set(prior['groups']) - DARK_V2_SAFE_PRIOR_GROUPS
+            or not {'baseline', 'rust_baseline'} <= set(prior['groups'])):
+        return None
+    view = {key: prior[key] for key in DARK_V2_PLAN_FIELDS if key in prior}
+    groups = sorted(set(prior['groups']) & DARK_V2_OUTPUT_GROUPS)
+    view.update(
+        groups=groups,
+        resources=sorted({resource for group in groups for resource in config['resources'][group]}),
+        architecture={key: value for key, value in prior.get('architecture', {}).items()
+                      if key in DARK_V2_ARCH_FIELDS},
+        oasis7_required_packages=[], oasis7_required_wasm_packages=[],
+        workspace_support_profiles=[], formal_suites=[], formal_shards=[],
+        command_center_package=False,
+        dark_slice_plan=dict(version=2, mode='enforced', tier='D1',
+                             owner_packages=candidate['clippy_packages'], fallback_reason=None),
+        _dark_slice_targets=candidate,
+    )
+    return view
+
+
+def _dark_v2_docs_only(config, path):
+    if (not path.endswith('.md') or not path.startswith(('doc/', 'crates/'))
+            or path in FORBIDDEN_SCOPED_CONTROL_PATHS
+            or any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL)):
+        return False
+    matches = [r for r in config['rules'] if _rule_matches_path(r, path)]
+    return bool(matches) and set().union(*(set(r['groups']) for r in matches)) == {'doc_checker_contracts'}
+
+
+def _dark_v2_crate_inputs(info, owner, needed_paths):
+    directory = info['directories'][owner]
+    prefix = directory + '/' if directory else ''
+    manifest = info['manifests'][owner]
+    # Rust-only facts cannot certify a changed manifest, uninspected local
+    # target, dynamic include, generated source, or symlink.
+    sources = info['sources']
+    if not directory or not isinstance(sources, dict):
+        return None
+    crate_sources = {p: text for p, text in sources.items() if p.startswith(prefix)}
+    if (len(crate_sources) > 256 or not crate_sources
+            or sum(len(text) for text in crate_sources.values()) > 4 * 1024 * 1024
+            or any(p.startswith(prefix) for key in ('symlink_sources', 'uncertain_modules',
+                                                    'unresolved_includes', 'opaque_test_modules')
+                   for p in info.get(key, ()))):
+        return None
+    library = manifest.get('lib', {})
+    if (owner in info.get('host_execution_inputs', ()) or owner in info.get('unresolved_includes', ())
+            or library.get('proc-macro') or library.get('proc_macro')
+            or 'proc-macro' in library.get('crate-type', library.get('crate_type', ()))
+            or library.get('path', 'src/lib.rs') != 'src/lib.rs'
+            or manifest.get('package', {}).get('build') not in (None, False)
+            or any(p.startswith(prefix) for p in build_script_roots(sources, {owner: directory}, {owner: manifest}))):
+        return None
+    if (any(p.startswith(prefix) for p in info.get('includes', ()))
+            or any(path in needed_paths and any(not reader.startswith(prefix) for reader in readers)
+                   for path, readers in info.get('data_readers', {}).items())):
+        return None
+    # A cross-package #[path] import can mount an unchanged mod.rs and
+    # read changed descendants through implicit declarations. Use the full
+    # library-reader directory closure already computed by cargo_graph.
+    for mounted, readers in info.get('library_readers', {}).items():
+        if ((not mounted or directory == mounted or directory.startswith(mounted + '/')
+             or mounted.startswith(prefix)) and set(readers) - {owner}):
+            return None
+    # Other packages' declared roots cannot silently mount a file in the
+    # proved package, or vice versa. All configured and inferred targets are
+    # kept here, irrespective of cfg/default feature/harness eligibility.
+    own_roots = all_cargo_target_roots(sources, {owner: directory}, {owner: manifest})
+    for package, other in info['manifests'].items():
+        if package == owner:
+            continue
+        otherdir = info['directories'][package]
+        for key in ('lib', 'bin', 'test', 'example', 'bench'):
+            declarations = [other.get('lib', {})] if key == 'lib' else other.get(key, [])
+            if any(isinstance(d.get('path'), str) and
+                   posixpath.normpath(posixpath.join(otherdir, d['path'])).startswith(prefix)
+                   for d in declarations):
+                return None
+    if any(p not in crate_sources for p in own_roots):
+        return None
+    for path in needed_paths:
+        if path in sources and path not in crate_sources:
+            return None
+    decoded = {path: text.decode('utf-8') if isinstance(text, bytes) else text
+               for path, text in crate_sources.items()}
+    if any(not isinstance(text, str) for text in decoded.values()):
+        return None
+    return directory, manifest, decoded, own_roots
+
+
+def _dark_v2_test_helpers(engine, directory, manifest, sources, roots, changed):
+    """Map helper paths to actual Cargo test identities, not file stems."""
+    targets = integration_test_targets(sources, directory, manifest)
+    prefix = directory + '/'
+    target_paths = {root for root, decl in targets.values()}
+    # Unknown configured targets are present in roots even if they could not
+    # witness execution; do not treat successful partial resolution as proof.
+    if (not targets or changed & set(roots)
+            or any(kind == 'test' and root not in target_paths
+                   for root, owners in roots.items() for _, kind, _ in owners)):
+        return None
+    all_sources = {p.removeprefix(prefix): text for p, text in sources.items()}
+    routes, covered = set(), set()
+    for root, owners in roots.items():
+        graph = engine.CrateModuleGraph.from_sources(all_sources, entry=root.removeprefix(prefix))
+        reached = {p for p in changed if p.removeprefix(prefix) in graph.files}
+        # An include, proc macro or opaque token generator could introduce
+        # another edge; the graph's negative evidence must be transparent.
+        if not engine.dark_module_graph_is_transparent(graph):
+            return None
+        if reached:
+            matches = [(name, decl) for name, (target, decl) in targets.items() if target == root]
+            if (not matches or any(kind != 'test' for _, kind, _ in owners)
+                    or any(not decl.get('test', True) or not decl.get('harness', True)
+                           or decl.get('required-features') for _, decl in matches)):
+                return None
+            routes.update(name for name, _ in matches)
+            covered.update(reached)
+    return routes if covered == changed and routes else None
+
+
+def prepare_dark_v2(config, plan, paths, pairs, source_inputs, engine):
+    """Prepare bounded Dark inputs from every exact comparison; None keeps ordinary CI."""
+    if (not source_inputs or not pairs or len(pairs) > 2 or _LOCAL_INPUT_TREES.get()
+            or plan.get('formal_suites') or plan.get('workspace_support_profiles')
+            or set(plan.get('groups', ())) - DARK_V2_SAFE_PRIOR_GROUPS):
+        return None
+    contract = config['dark_slice_contract']
+    caps = _effective_caps(config) or {}
+    owners, filters, tests, wasm = set(), {}, {}, set()
+    seen = set()
+    try:
+        for before, after in pairs:
+            old, new = (source_inputs[resolve_commit(ref)] for ref in (before, after))
+            edits = set(changed_paths(before, after))
+            if not edits <= set(paths):
+                return None
+            seen.update(edits)
+            changed = {p for p in edits if not _dark_v2_docs_only(config, p)}
+            if any(not p.endswith('.rs') or p in FORBIDDEN_SCOPED_CONTROL_PATHS
+                   or any(fnmatch.fnmatchcase(p, pat) for pat in CONTROL) for p in changed):
+                return None
+            by_owner = {}
+            for path in sorted(changed):
+                matches = [pkg for pkg, root in new['directories'].items()
+                           if root and path.startswith(root + '/')]
+                if not matches:
+                    return None
+                owner = max(matches, key=lambda p: len(new['directories'][p]))
+                if old['directories'].get(owner) != new['directories'][owner]:
+                    return None
+                by_owner.setdefault(owner, set()).add(path)
+            for owner, affected in sorted(by_owner.items()):
+                c = caps.get(owner)
+                if not isinstance(c, dict) or c.get('host_docker_wasm_fixtures'):
+                    return None
+                snapshots = [_dark_v2_crate_inputs(info, owner, affected) for info in (old, new)]
+                if any(item is None for item in snapshots):
+                    return None
+                (directory, manifest, base_src, base_roots), (_, other_manifest, head_src, head_roots) = snapshots
+                if manifest != other_manifest or base_roots != head_roots:
+                    return None
+                prefix = directory + '/'
+                if any(path not in base_src and path not in head_src for path in affected):
+                    return None
+                # In this version the focused executor only runs default lib
+                # features. Do not replace other locked feature obligations.
+                if manifest.get('lib', {}).get('required-features'):
+                    return None
+                if all(p.startswith(prefix + 'tests/') for p in affected):
+                    if not all(p in base_src and p in head_src for p in affected):
+                        return None
+                    routes = [_dark_v2_test_helpers(engine, directory, manifest, contents, roots, affected)
+                              for contents, roots in ((base_src, base_roots), (head_src, head_roots))]
+                    if any(r is None for r in routes):
+                        return None
+                    tests.setdefault(owner, set()).update(set.union(*routes))
+                else:
+                    if (set(base_roots) != {prefix + 'src/lib.rs'}
+                            or not all(p.startswith(prefix + 'src/') for p in affected)
+                            or not manifest.get('lib', {}).get('test', True)
+                            or not manifest.get('lib', {}).get('harness', True)):
+                        return None
+                    local = [{k.removeprefix(prefix): v for k, v in s.items()}
+                             for s in (base_src, head_src)]
+                    actual_paths = {prefix + k for k in local[0].keys() | local[1].keys()
+                                    if local[0].get(k) != local[1].get(k)}
+                    if affected != actual_paths:
+                        return None
+                    proven = engine.prove_existing_dark_subtrees(*local)
+                    if not proven:
+                        return None
+                    filters.setdefault(owner, set()).update(proven)
+                if c.get('required_wasm_build'):
+                    if 'required_wasm_build' in contract['excluded_capabilities']:
+                        return None
+                    wasm.add(owner)
+                owners.add(owner)
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
+        return None
+    if seen != set(paths) or not owners or len(owners) > contract['max_owner_packages']:
+        return None
+    # The planner has not established parity for unrelated WASM targets.
+    if set(plan.get('oasis7_required_wasm_packages', ())) - wasm:
+        return None
+    return {
+        'tier': 'D1',
+        'clippy_packages': sorted(owners),
+        'lib_test_filters': {p: sorted(targets) for p, targets in sorted(filters.items())},
+        'integration_test_targets': {p: sorted(targets) for p, targets in sorted(tests.items())},
+        'require_nonempty_lib_tests': {p: True for p in sorted(filters)},
+        'direct_rdeps_check_packages': [],
+        'wasm_check_packages': sorted(wasm),
+    }
+
+
 def apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
                               pr_slice_type='', additions=()):
     """Evaluate L1 Dark-slice isolation proof, emit dark_slice_plan telemetry, and narrow when enforced."""
@@ -5406,6 +6132,14 @@ def apply_dark_slice_contract(config, plan, base, source, tested, paths, compari
     if (plan.get('scope') != 'targeted' or plan.get('test_policy_changed')
             or plan.get('fast_plan_exceptions') or additions or not paths):
         record('fallback', fallback_reason='test_policy_or_full_scope')
+        return
+
+    if contract['version'] == 2:
+        candidate = prepare_dark_v2(config, plan, paths, comparisons or [(base, tested or source)],
+                                    source_inputs, engine)
+        record('D1' if candidate else 'fallback', candidate['clippy_packages'] if candidate else (),
+               None if candidate else 'v2_inputs_not_proven')
+        plan['dark_slice_plan']['version'] = 2
         return
 
     ref_info = ((source_inputs or {}).get(resolve_commit(tested or source))
@@ -5729,6 +6463,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                                              if package in ord_pkg_set
                                              or package in NATIVE_DEFAULT_TEST_PACKAGES
                                              or package == 'pixel_world_bridge'},
+                        'library_readers': graph[2].get('__library_readers__', {}),
                         'includes': graph[2].get('__rust_include_targets__', ()),
                         'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),
                         'uncertain_modules': graph[2].get('__uncertain_module_sources__', ()),
@@ -5749,25 +6484,24 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('uncertain Git/dependency inputs: ' + str(error))
         reported_embeds = False
         governance_registrations = additive_governance_registration(config, policy_comparisons, paths)
-        candidate_rule_slice = (
-            scoped_scope_config_groups(config, policy_comparisons, paths, allow_driver_cochange=True)
-            if profile in ('pr-fast', 'main-fast') else None
-        )
-        candidate_added_rules = candidate_rule_slice[2] if candidate_rule_slice is not None else ()
-        candidate_added_gov_tests = (
-            candidate_rule_slice[3] if candidate_rule_slice is not None else frozenset()
-        )
         if profile in ('pr-fast', 'main-fast') and not full:
-            scope_config_slice = (
-                candidate_rule_slice if 'scripts/ci-tests.sh' not in paths else None
-            )
+            scope_config_slice = scoped_scope_config_groups(config, policy_comparisons, paths)
             standalone_manifests = standalone_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths)
             member_manifests = workspace_member_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths, standalone_manifests)
         else:
+            scope_config_slice = None
             standalone_manifests = {}
             member_manifests = {}
+        candidate_added_rules = (
+            scope_config_slice[2] if scope_config_slice is not None
+            else (extract_candidate_added_rules(config, policy_comparisons, paths)
+                  if profile in ('pr-fast', 'main-fast') else ())
+        )
+        candidate_added_gov_tests = (
+            scope_config_slice[3] if scope_config_slice is not None else frozenset()
+        )
         for path in paths:
             path_affected[path] = set()
             path_rules[path] = set()
@@ -6152,6 +6886,10 @@ def main():
             output.write('plan=' + encoded + '\n')
             for group in config['groups']:
                 output.write(f'run_{group}=' + str(group in plan['groups']).lower() + '\n')
+            # This job is independently routed; all legacy workload obligations
+            # stay selected until a replacement proves profile coverage.
+            architecture = plan['scope'] in ('full', 'explicit-full') or 'rust_baseline' in plan['groups']
+            output.write('run_rust_architecture=' + str(architecture).lower() + '\n')
             if args.profile:
                 output.write('ordinary_partitions=' + json.dumps(plan.get('ordinary_partitions', ['all']), separators=(',', ':')) + '\n')
                 output.write('workspace_support_partitions=' + json.dumps(plan.get('workspace_support_partitions', ['all']), separators=(',', ':')) + '\n')

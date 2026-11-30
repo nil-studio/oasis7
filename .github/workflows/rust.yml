@@ -306,6 +306,7 @@ jobs:
       run_baseline: ${{ steps.select.outputs.run_baseline }}
       run_command_center: ${{ steps.select.outputs.run_command_center }}
       run_rust_baseline: ${{ steps.select.outputs.run_rust_baseline }}
+      run_rust_architecture: ${{ steps.select.outputs.run_rust_architecture }}
       run_formal_process: ${{ steps.formal-select.outputs.run_formal_process }}
       run_oasis7_required: ${{ steps.select.outputs.run_oasis7_required }}
       run_consensus: ${{ steps.select.outputs.run_consensus }}
@@ -1524,8 +1525,10 @@ jobs:
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
       (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
-      (needs.select.outputs.run_rust_baseline == 'true' ||
-       fromJSON(needs.select.outputs.plan).scope == 'full')
+      (needs.select.outputs.run_rust_architecture == 'true' ||
+       (needs.select.outputs.run_rust_architecture == '' &&
+        (needs.select.outputs.run_rust_baseline == 'true' ||
+         fromJSON(needs.select.outputs.plan).scope == 'full')))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     outputs:
@@ -3738,6 +3741,7 @@ jobs:
       - name: Execute selected group
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CI_VERBOSE: "1"
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
@@ -5392,6 +5396,9 @@ jobs:
           architecture = needs.pop('rust-architecture')
           baseline = needs['rust-baseline']
           selected = plan['scope'] in ('full', 'explicit-full') or 'rust_baseline' in plan['groups']
+          routed = needs['select']['outputs'].get('run_rust_architecture', '')
+          if routed not in ('', 'true' if selected else 'false'):
+              raise ValueError('Rust architecture route disagrees with the trusted plan')
           expected_result = 'success' if selected else 'skipped'
           if architecture['result'] != expected_result or baseline['result'] != expected_result:
               raise ValueError('Rust architecture and baseline jobs did not both return the selected result')

@@ -168,22 +168,22 @@ impl FormalEndpointServer {
             }
         };
         let body = &request.body;
-        hash_hex(&body.challenge)?;
-        hash_hex(&body.minimum.record_id)?;
         let authority = self.endpoint.authority();
         let instance = match self.endpoint.role() {
             EndpointRole::Primary => &authority.definition().primary.instance,
             EndpointRole::Replica => &authority.definition().replica.instance,
         };
-        if body.schema_version != 1
-            || body.world != authority.definition().world
-            || body.authority_id != authority.authority_id()?
-            || body.instance_digest
-                != instance
-                    .digest()
-                    .map_err(super::super::endpoint::fencing_error)?
         {
-            return Err(invalid("formal RPC exact pinned authority/instance"));
+            let mut context = self
+                .frame_admission
+                .as_ref()
+                .map(|(memory, work)| work.bounded_context(memory, &mut cancelled));
+            request_auth::verify_pinned_request(
+                body,
+                authority.definition(),
+                instance,
+                context.as_mut(),
+            )?;
         }
         let request_key = if let Some(grant) = &body.archive_read_grant {
             if !matches!(
@@ -269,21 +269,13 @@ impl FormalEndpointServer {
                         self.endpoint
                             .query_data_bounded(key, memory, work, &mut cancelled)
                             .and_then(|paid| {
-                                use oasis7_proto::memory_budget::MemoryClass;
-                                let workspace = paid.response_copy_workspace()?;
-                                let fee = memory
-                                    .reserve(workspace, MemoryClass::Ordinary)
-                                    .map_err(|_| invalid("formal paid Query response admission"))?;
-                                work.consume_steps(1, &mut cancelled)?;
-                                let outcome = match paid.state() {
-                                    Some(state) => {
-                                        FormalQueryOutcomeV1::Recorded(Box::new(state.clone()))
-                                    }
-                                    None => FormalQueryOutcomeV1::NotRecorded,
-                                };
+                                let (value, fee) = copy_paid_query_response(
+                                    &paid,
+                                    &mut work.bounded_context(memory, &mut cancelled),
+                                )?;
                                 _paid_query_copy_lease = Some(fee);
                                 _paid_query_owner = Some(paid);
-                                Ok(Value::Query(Box::new(outcome)))
+                                Ok(value)
                             })
                     }
                     // No paid-mode fallback to the old unbounded query.

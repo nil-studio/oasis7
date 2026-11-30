@@ -76,6 +76,30 @@ rm -f "$sandbox_root/$retired_wrapper"
 printf '%s\n' "$legacy_content" > "$sandbox_root/doc/p2p/prd.md"
 assert_fails_with "doc/p2p/prd.md" "$sandbox_root/scripts/unified-world-code-terminology-scan.sh"
 
+# The moved manual remains in the active scan with only the original field exception.
+make_sandbox
+manual_volume="doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md"
+mkdir -p "$sandbox_root/doc/testing/manual"
+allowed_field="evidence_contract.claim_readiness.shared""_network_pass_blockers"
+printf '%s\n' "$allowed_field" > "$sandbox_root/$manual_volume"
+"$sandbox_root/scripts/unified-world-code-terminology-scan.sh" >/dev/null
+printf '%s\n' "$legacy_content" >> "$sandbox_root/$manual_volume"
+assert_fails_with "$manual_volume" "$sandbox_root/scripts/unified-world-code-terminology-scan.sh"
+rm -f "$sandbox_root/$manual_volume"
+printf '%s\n' "$allowed_field" > "$sandbox_root/testing-manual.md"
+assert_fails_with "testing-manual.md" "$sandbox_root/scripts/unified-world-code-terminology-scan.sh"
+
+# A fixed historical heading URL is allowed, not other terminology on its line.
+make_sandbox
+legacy_anchor='<a id="network-tiers--shared'"-network-evidence"'"></a>'
+printf '%s\n' "$legacy_anchor" > "$sandbox_root/testing-manual.md"
+"$sandbox_root/scripts/unified-world-code-terminology-scan.sh" >/dev/null
+printf '%s %s\n' "$legacy_anchor" "$legacy_content" > "$sandbox_root/testing-manual.md"
+assert_fails_with "testing-manual.md" "$sandbox_root/scripts/unified-world-code-terminology-scan.sh"
+rm -f "$sandbox_root/testing-manual.md"
+printf '%s\n' "$legacy_anchor" > "$sandbox_root/scripts/unrelated.sh"
+assert_fails_with "scripts/unrelated.sh" "$sandbox_root/scripts/unified-world-code-terminology-scan.sh"
+
 # Former snapshot and policy paths no longer have content exemptions.
 make_sandbox
 mkdir -p "$sandbox_root/scripts/fixtures/document-corpus-v3/legacy"

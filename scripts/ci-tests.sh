@@ -531,6 +531,14 @@ run_oasis7_net_clippy() {
 
 run_oasis7_net_libp2p_tests() {
   run python3 ./scripts/libp2p-security-source.test.py
+  # Preserve upstream Noise vectors and resolver feature combinations after
+  # the Dalek migration; heavy compilation stays in the normal CI net group.
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --features ring-resolver,vector-tests --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305 --lib --tests
   if [[ "$(uname -s)" == Linux ]]; then
     # Unit tests avoid the upstream cdylib's un-hashed libif_watch.rlib
     # overwriting the workspace dependency build in the shared target directory.
@@ -543,6 +551,28 @@ run_oasis7_net_libp2p_tests() {
     run_cargo test -p oasis7_net --features libp2p --lib
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]; then
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" \
+      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml --features vector-tests --lib --tests
+    # Compile the repaired AVX-512 backend explicitly. Execute it only on a
+    # runner advertising both required CPU flags; compilation is not execution.
+    local avx_flags='--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'
+    # An explicit target keeps these flags off build scripts/proc macros, which
+    # Cargo must execute on the runner even when the tests use --no-run.
+    local avx_target
+    avx_target="$(rustc -vV | sed -n 's/^host: //p')"
+    [[ "$avx_target" == x86_64-unknown-linux-gnu ]] || die "AVX-512 checks require the Linux x86_64 target"
+    local avx_run=(--no-run)
+    if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo; then
+      avx_run=()
+    fi
+    run env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --locked --target "$avx_target" \
+      -p oasis7_custody_core --test ed25519_compat "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" RUSTFLAGS="$avx_flags" \
+      cargo test --locked --target "$avx_target" --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --features vector-tests --lib --tests "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --target wasm32-unknown-unknown --no-default-features \
+      --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305
     CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar run_cargo check -p oasis7_net --no-default-features --target wasm32-unknown-unknown --locked
     run env -u RUSTC_WRAPPER CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar \
       cargo check -p oasis7_node --features libp2p --target wasm32-unknown-unknown --locked
@@ -1011,6 +1041,7 @@ run_doc_checker_contract_tests() {
     return $?
   fi
   run bash ./scripts/doc-governance-check.test.sh
+  run bash ./scripts/testing-manual-active-contract.test.sh
   run_procedural_doc_contract scripts/product-doc-content-check.test.py
   run_procedural_doc_contract scripts/product-doc-governance-check.test.py
   run python3 ./scripts/doc-governance-scope.test.py
@@ -1019,7 +1050,7 @@ run_doc_checker_contract_tests() {
   run python3 ./scripts/doc-content-warnings.test.py
   run python3 ./scripts/doc-core-content-check.test.py
   run python3 ./scripts/resolve-product-doc-ci-range.test.py
-  run bash ./scripts/find-python-with-module.test.sh
+  run bash ./scripts/tests/find-python-with-module.test.sh
   run python3 ./scripts/document-corpus-inventory-check.test.py
 }
 
@@ -1044,7 +1075,7 @@ run_cargo_tooling_contract_tests() {
   run_cargo_tooling_baseline_contract_tests
   run python3 ./scripts/runtime-module-routing-perf-harness.test.py
   run bash ./scripts/cargo-dev-lib.test.sh
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 
@@ -1114,7 +1145,7 @@ PY_TELEMETRY
 run_workflow_governance_baseline_contract_tests() {
   run node ./scripts/cache-permission-probe.test.cjs
   run bash ./scripts/plan-wasm-determinism-scope.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   run bash ./scripts/rust-full-tier-trunk-prerequisite-contract.test.sh
   run bash ./scripts/worktree-gc-report.test.sh
   run python3 ./scripts/resource-cleanup-executor.test.py
@@ -1350,8 +1381,8 @@ run_provider_bridge_live_gate() {
 }
 
 run_oasis7_viewer_software_safe_feedback_contract_tests() {
-  run ./scripts/viewer-dependency-preflight.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run ./scripts/tests/viewer-dependency-preflight.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   viewer_dependency_preflight "$repo_root" test
   run npm --prefix crates/oasis7_viewer run test:frontend-structure
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
@@ -1566,7 +1597,7 @@ run_product_doc_governance_check() {
 }
 
 run_standalone_tool_lockfiles_checks() {
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 
@@ -1811,6 +1842,14 @@ for pkg in targets.get('clippy_packages') or ():
     run_cmd(['cargo', 'clippy', '--locked', '--package', pkg, '--all-targets', '--', '-D', 'warnings'])
 for rdep in targets.get('direct_rdeps_check_packages') or ():
     run_cmd(['cargo', 'check', '--locked', '--package', rdep])
+wasm = targets.get('wasm_check_packages', [])
+if (not isinstance(wasm, list) or any(not isinstance(pkg, str)
+        or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in wasm)
+        or wasm != sorted(set(wasm))
+        or not set(wasm) <= set(targets.get('clippy_packages', ()))):
+    sys.exit('invalid Dark WASM package projection')
+for pkg in wasm:
+    run_cmd(['cargo', 'check', '--locked', '--package', pkg, '--lib', '--target', 'wasm32-unknown-unknown'])
 require_nonempty = targets.get('require_nonempty_lib_tests') or {}
 for pkg, filters in sorted((targets.get('lib_test_filters') or {}).items()):
     if not filters:

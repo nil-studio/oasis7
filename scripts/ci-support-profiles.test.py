@@ -939,7 +939,7 @@ driver_dir="$1"; ci_python="$2"; repo_root="$3"
 viewer_dependency_preflight() { :; }
 run() {
   case "$1" in
-    ./scripts/viewer-dependency-preflight.test.sh)
+    ./scripts/tests/viewer-dependency-preflight.test.sh)
       [[ "$VIEWER_SOURCE_FAIL" != 1 ]] || return 23 ;;
     npm)
       if [[ "$*" == *test:ui* || "$*" == *build:viewer:bundle* ]]; then "$@"; fi ;;
