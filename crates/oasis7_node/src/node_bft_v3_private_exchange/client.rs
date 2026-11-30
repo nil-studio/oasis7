@@ -41,7 +41,7 @@ impl Drop for Reservation {
     }
 }
 
-fn reserve_candidate(
+pub(super) fn reserve_candidate(
     network: &Libp2pNetwork,
     active: &Arc<std::sync::atomic::AtomicUsize>,
 ) -> Result<Arc<Reservation>, String> {
@@ -393,7 +393,10 @@ mod consumption_tests {
     fn successful_poll_retains_count_through_consumption() {
         let network = network();
         let (mut fetch, sender, active) = operation(&network);
-        assert_eq!(network.transport_memory_usage(), [MATERIAL_ADMISSION_BYTES, 0]);
+        assert_eq!(
+            network.transport_memory_usage(),
+            [MATERIAL_ADMISSION_BYTES, 0]
+        );
         assert!(reserve_material(&network).is_err());
         assert!(matches!(fetch.poll(), Ok(None)));
         let hold = fetch.hold_for_consumption().unwrap();

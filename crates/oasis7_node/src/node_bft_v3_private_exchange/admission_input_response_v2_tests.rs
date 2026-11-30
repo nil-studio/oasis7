@@ -271,6 +271,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
     use super::super::admission_input_request_v2::{
         AdmissionInputBoundContextV2, PROTOCOL_V2, VerifiedAdmissionBatchSubjectV2,
     };
+    use super::super::client::{MATERIAL_ADMISSION_BYTES, reserve_candidate};
     use oasis7_distfs::protected_bft_v3::{
         BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionAdmissionReadGrantV1,
         BftPrivateRetentionInputObjectKindV1, BftPrivateRetentionInputObjectV1,
@@ -680,10 +681,11 @@ fn real_original_admission_noise_is_bound_and_charged() {
     }
     // Candidate admission and the actual Original CAS receiver contend for
     // exactly the same Network pool; denial happens before any peer reads.
-    use super::super::client::{MATERIAL_ADMISSION_BYTES, reserve_material};
-    let competing = reserve_material(&client).unwrap();
+    let candidate_count = Arc::new(AtomicUsize::new(0));
+    let competing = reserve_candidate(&client, &candidate_count).unwrap();
+    assert_eq!(candidate_count.load(Ordering::Acquire), 1);
     let reads_before = authority.reads.load(Ordering::SeqCst);
-    assert!(
+    assert_eq!(
         super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
             &client,
             server.peer_id(),
@@ -692,11 +694,14 @@ fn real_original_admission_noise_is_bound_and_charged() {
             |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
             &archive,
         )
-        .is_err()
+        .err()
+        .as_deref(),
+        Some("private receiver shared material admission exhausted")
     );
     assert_eq!(authority.reads.load(Ordering::SeqCst), reads_before);
     assert!(archive.load_original_admission_input(&pinned).is_err());
     drop(competing);
+    assert_eq!(candidate_count.load(Ordering::Acquire), 0);
     let verified_cold =
         super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
             &client,
@@ -709,7 +714,8 @@ fn real_original_admission_noise_is_bound_and_charged() {
         .unwrap();
     assert_eq!(verified_cold.input(), &original_input);
     wait_connected(|| client.transport_memory_usage() == [MATERIAL_ADMISSION_BYTES, 0]);
-    assert!(reserve_material(&client).is_err());
+    assert!(reserve_candidate(&client, &candidate_count).is_err());
+    assert_eq!(candidate_count.load(Ordering::Acquire), 0);
     drop(verified_cold);
     wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(
@@ -733,6 +739,18 @@ fn real_original_admission_noise_is_bound_and_charged() {
         )
         .is_err()
     );
+    assert!(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
+            &client,
+            server.peer_id(),
+            &wrong_peer,
+            &authority.bound,
+            |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
+            &archive,
+        )
+        .is_err()
+    );
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(authority.reads.load(Ordering::SeqCst), reads_after_success);
     check_one_protected_original_response_cas_and_uncertain_commit(&request, &authority.bound);
 }
