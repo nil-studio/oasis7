@@ -430,25 +430,26 @@ class BuildAndBundles(unittest.TestCase):
     def test_ordinary_reuses_only_the_required_viewer_library_with_snapshot_cases(self):
         package = 'oasis7_viewer_runtime'
         owner = artifacts.artifact_logical_name('required', package, dict(name=package, kind=['lib']), True)
-        snapshot = 'viewer::runtime_live::tests::snapshot_progress::keeps_contract'
+        snapshots = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+        self.assertGreaterEqual(len(snapshots), 2)
         expected = dict(package=package, target=package, target_kind=['lib'], variant='required',
                         ordinary=True, test=True, default_features=True, features=['test_tier_required'],
-                        tests=['viewer::another_case', snapshot], ignored_tests=[])
+                        tests=['viewer::another_case', *snapshots], ignored_tests=[])
         manifest = dict(scope='ordinary', binaries={owner: expected})
         self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {owner})
         self.assertEqual(artifacts.ordinary_entries(manifest), [dict(binary=owner, batch=True)])
         for change in (dict(package='other'), dict(target_kind=['bin']), dict(variant='required-risk-0'),
                        dict(test=False), dict(ordinary=False), dict(default_features=False), dict(features=[]),
                        dict(features=['test_tier_required', 'test_tier_full']),
-                       dict(ignored_tests=[snapshot]), dict(tests=['viewer::another_case'])):
+                       dict(ignored_tests=[snapshots[0]]), dict(tests=snapshots[1:])):
             with self.subTest(change=change):
                 invalid = dict(manifest, binaries={owner: dict(expected, **change)})
                 with self.assertRaisesRegex(ValueError, 'missing matching required Viewer snapshot coverage'):
                     artifacts.dependency_closure(invalid, {}, suite='ordinary')
         legacy_name = 'viewer-snapshot-tests'
-        legacy = dict(manifest, binaries={legacy_name: dict(ordinary=False, tests=[snapshot], ignored_tests=[])})
+        legacy = dict(manifest, binaries={legacy_name: dict(ordinary=False, tests=snapshots, ignored_tests=[])})
         self.assertEqual(artifacts.ordinary_entries(legacy),
-                         [dict(binary=legacy_name, filter='snapshot_progress::', count=1)])
+                         [dict(binary=legacy_name, filter='snapshot_progress::', count=len(snapshots))])
         with self.assertRaisesRegex(ValueError, 'missing default-feature snapshot harness'):
             artifacts.dependency_closure(dict(manifest, scope='all'), {}, suite='ordinary')
 

@@ -1353,18 +1353,29 @@ def reuse_ordinary_viewer_snapshot(plan):
             in package_features(['oasis7_viewer_runtime'], plan))
 
 
+def load_ordinary_viewer_snapshot_minimum_cases():
+    config = Path(__file__).with_name('ci-required-scope.json')
+    names = json.loads(config.read_text(encoding='utf-8')).get('ordinary_viewer_snapshot_minimum_cases')
+    if (not isinstance(names, list) or not names
+            or any(not isinstance(name, str) or not re.fullmatch(r'[a-zA-Z0-9_]+(?:::[a-zA-Z0-9_]+)*', name) for name in names)
+            or names != sorted(set(names))):
+        raise ValueError('invalid ordinary Viewer snapshot minimum inventory')
+    prefix = 'viewer::runtime_live::tests::snapshot_progress::'
+    return {prefix + name for name in names}
+
+
 def validate_reused_viewer_snapshot(manifest):
     package = 'oasis7_viewer_runtime'
     owner = artifact_logical_name('required', package, {'name': package, 'kind': ['lib']},
                                   True, manifest.get('execution_plan'))
     binary = manifest['binaries'].get(owner, {})
+    executed = set(binary.get('tests', ())) - set(binary.get('ignored_tests', ()))
     if ((binary.get('package'), binary.get('target'), binary.get('target_kind'), binary.get('variant'))
             != (package, package, ['lib'], 'required') or not binary.get('ordinary') or not binary.get('test')
             or binary.get('default_features') is not True
             or 'test_tier_required' not in binary.get('features', ())
             or 'test_tier_full' in binary.get('features', ())
-            or not any('snapshot_progress::' in name
-                       for name in set(binary.get('tests', ())) - set(binary.get('ignored_tests', ())))):
+            or not load_ordinary_viewer_snapshot_minimum_cases() <= executed):
         raise ValueError('missing matching required Viewer snapshot coverage')
 
 
