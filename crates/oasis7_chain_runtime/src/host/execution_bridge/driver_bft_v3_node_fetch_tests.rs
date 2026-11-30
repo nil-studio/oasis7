@@ -403,6 +403,13 @@ pub(super) fn exercise(
             assert_eq!(chunk.probe.manifest, chunks[0].probe.manifest);
         }
     }
+    // A timed-out fetch releases its caller guard immediately, but the actual
+    // Noise worker must retain the shared 128MiB material permit until its
+    // in-flight read has unwound. Wait for that physical ownership release,
+    // rather than racing a second fetch or weakening the pool admission limit.
+    network_wait("expired original worker returned shared material", || {
+        networks[0].transport_memory_usage()[0] <= 4 * 1024 * 1024
+    });
     barriers[1].arm(&receipt.block_hash);
     let mut revoked = exchanges[0].start_fetch(request, signer()).unwrap();
     barriers[1].wait();
