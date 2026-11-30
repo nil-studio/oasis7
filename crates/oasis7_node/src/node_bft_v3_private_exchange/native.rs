@@ -334,7 +334,7 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
             .map_err(|_| "private fetch worker spawn failed")?;
         workers.push(worker);
         Ok(Box::new(client::Fetch {
-            receiver: rx,
+            receiver: Some(rx),
             cancelled,
             alive: self.core.alive.clone(),
             deadline,
