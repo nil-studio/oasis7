@@ -651,12 +651,12 @@ class Entry(GitFixture):
         before = self.state()
         report = self.assert_result(self.invoke('--profile', 'affected'), 'passed', 0)
         self.assertEqual((report['checks_expected'], report['checks_executed'], report['tests_executed'],
-                          report['business_tests_executed']), (11, 11, 8, 0))
+                          report['business_tests_executed']), (12, 12, 8, 0))
         self.assertEqual(report['configuration']['document_python'], str(Path(document_python).resolve()))
         self.assertEqual(self.state(), before)
         # One missing stage cannot turn a partial driver into a successful group.
         driver = self.root / 'scripts/ci-tests.sh'
-        driver.write_text(driver.read_text().replace('  run python3 ./scripts/doc-core-content-check.test.py\n', ''))
+        driver.write_text(driver.read_text().replace('  run bash ./scripts/testing-manual-active-contract.test.sh\n', ''))
         self.commit()
         report = self.assert_result(self.invoke('--profile', 'affected'), 'incomplete', 1)
         self.assertIn('inventory', report['reason'])

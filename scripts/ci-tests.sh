@@ -1036,6 +1036,7 @@ run_doc_checker_contract_tests() {
     return $?
   fi
   run bash ./scripts/doc-governance-check.test.sh
+  run bash ./scripts/testing-manual-active-contract.test.sh
   run_procedural_doc_contract scripts/product-doc-content-check.test.py
   run_procedural_doc_contract scripts/product-doc-governance-check.test.py
   run python3 ./scripts/doc-governance-scope.test.py
