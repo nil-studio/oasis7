@@ -3019,6 +3019,7 @@
         "scripts/worktree-harness*",
         "scripts/launcher-help*",
         "scripts/run-producer-playtest.sh",
+        "scripts/run-playability-l4b-agent.sh",
         "scripts/run-game-test-ab.sh"
       ],
       "groups": [
