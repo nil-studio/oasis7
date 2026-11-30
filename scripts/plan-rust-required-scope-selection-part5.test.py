@@ -275,6 +275,14 @@ class SelectionPart5(unittest.TestCase):
                     self.assertIn(path.split('/')[1], plan['architecture']['packages'])
                     base = head
 
+    def test_current_policy_rejects_retired_worker_scheduling(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        selector.validate_config(config)
+        for key, version in (('custody_execution_version', 1), ('custody_compile_proof_version', 1),
+                             ('custody_policy_tests_version', 1), ('custody_node_shards_version', 2)):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'retired custody Worker'):
+                selector.validate_config(config | {key: version})
+
     def test_domain_types_selects_its_own_support_profile(self):
         package = 'oasis7_domain_types'
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
