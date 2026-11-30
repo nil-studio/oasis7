@@ -636,7 +636,7 @@ mod deadline_tests {
                 &mut reference_work.bounded_context(&reference_pool, &mut count),
             )
             .unwrap()
-            .unwrap();
+            .unwrap_or_else(|_| panic!("reference encoding must succeed"));
             drop(owner);
         }
         assert!(encode_checks > 0);
