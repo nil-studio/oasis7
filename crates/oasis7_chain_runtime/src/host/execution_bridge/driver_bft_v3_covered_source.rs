@@ -12,6 +12,49 @@ use oasis7_distfs::protected_bft_v3::{
 };
 use std::time::Instant;
 
+/// The independently configured provider may take the original, existing
+/// owner claim only after its owner releases it. No publication or repair is
+/// allowed here. The returned claim excludes other owners through readback.
+pub(in super::super) fn hold_completed_local_publication(
+    records: &Path,
+    store: &LocalCasStore,
+    authority: (
+        &BftSignerBindingV3,
+        &BftPrivateRetentionAttestorV1,
+        &BftPrivateRetentionCreationMarkerV1,
+    ),
+    input: &BftPrivateRetentionAdmissionInputV1,
+    expected_identity: (&str, u64),
+    deadline: Instant,
+) -> Result<Box<dyn Send>, String> {
+    let (binding, attestor, marker) = authority;
+    if Instant::now() >= deadline {
+        return Err("first Ready Local verification deadline expired".into());
+    }
+    validate_storage_paths(records, store.root())?;
+    if !storage::Ledger::exists(records)? {
+        return Err("first Ready original ledger is absent".into());
+    }
+    // The existing complete ledger supplies both nonblocking format/writer
+    // locks. Open in verification-only mode; never initialize an absent one.
+    let ledger = storage::Ledger::open(records, false, 0)?;
+    if !ledger.empty() || ledger.origin_digest()? != marker.ledger_origin_digest {
+        return Err("first Ready original ledger differs from original H".into());
+    }
+    let basename = super::private_store::source_activation::pending_original_basename(input)?;
+    let original = read_authenticated_original(
+        &ledger,
+        store,
+        binding,
+        attestor,
+        marker,
+        Some(&basename),
+    )?;
+    original.verify_completed_local_publication(input, store, expected_identity, deadline)?;
+    ledger.verify_carriers()?;
+    Ok(Box::new(ledger))
+}
+
 impl FormalBftHeaderLedgerExecutionV3 {
     pub(in super::super) fn original_source_archive_material(
         &self,

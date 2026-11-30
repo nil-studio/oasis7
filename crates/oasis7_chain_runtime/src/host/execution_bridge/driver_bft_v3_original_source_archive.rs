@@ -2,8 +2,9 @@
 //! The activation attestor is supplied by deployment, never by the archive.
 use super::*;
 use oasis7_distfs::protected_bft_v3::{
-    BftAuthorizedOriginalReserveInputV1, BftFirstReserveSourceV1, BftPrivateRetentionAttestorV1,
-    BftSignerBindingV3, BftSignerErrorV3, BftSignerStateV3,
+    BftAuthorizedOriginalReserveInputV1, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
+    BftFirstReservedOriginalV1, BftPrivateRetentionAttestorV1, BftSignerBindingV3,
+    BftSignerErrorV3, BftSignerStateV3,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -339,6 +340,7 @@ pub(crate) struct ArchivedOriginalSourceReaderV1 {
     attestor: BftPrivateRetentionAttestorV1,
     candidate: OriginalCandidateArchivePinV1,
     occupied: Arc<AtomicBool>,
+    local_publication: Option<(PathBuf, LocalCasStore)>,
 }
 
 struct OriginalTransportHold(Arc<AtomicBool>);
@@ -367,7 +369,33 @@ impl ArchivedOriginalSourceReaderV1 {
             attestor,
             candidate,
             occupied: Arc::new(AtomicBool::new(false)),
+            local_publication: None,
         }
+    }
+
+    /// Explicitly configured original owner records and CAS, never a path
+    /// supplied by the Ready request. The CLI wiring is a separate cutover.
+    #[cfg_attr(not(test), expect(dead_code, reason = "first Ready CLI wiring follows #5516"))]
+    pub(crate) fn with_local_publication(
+        mut self,
+        records: PathBuf,
+        store: LocalCasStore,
+    ) -> Result<Self, String> {
+        self.check_local_paths(&records, &store)?;
+        self.local_publication = Some((records, store));
+        Ok(self)
+    }
+
+    fn check_local_paths(&self, records: &Path, store: &LocalCasStore) -> Result<(), String> {
+        validate_storage_paths(records, store.root())?;
+        let archive = canonical_storage_path(self.archive.root())?;
+        for path in [records, store.root()] {
+            let local = canonical_storage_path(path)?;
+            if local.starts_with(&archive) || archive.starts_with(&local) {
+                return Err("first Ready archive and original paths must be disjoint".into());
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn verify(
@@ -375,13 +403,21 @@ impl ArchivedOriginalSourceReaderV1 {
         input: &BftPrivateRetentionAdmissionInputV1,
     ) -> Result<(ReplayedOriginalCandidateV1, BftFirstReservationPriceV1), String> {
         self.verify_parent(input, None)
+            .map(|(replayed, price, _)| (replayed, price))
     }
 
     fn verify_parent(
         &self,
         input: &BftPrivateRetentionAdmissionInputV1,
         covered: Option<&BftSignerStateV3>,
-    ) -> Result<(ReplayedOriginalCandidateV1, BftFirstReservationPriceV1), String> {
+    ) -> Result<
+        (
+            ReplayedOriginalCandidateV1,
+            BftFirstReservationPriceV1,
+            BftPrivateRetentionCreationMarkerV1,
+        ),
+        String,
+    > {
         if !self.occupied.load(Ordering::Acquire) {
             return Err("original archive transport hold was released before verification".into());
         }
@@ -445,7 +481,55 @@ impl ArchivedOriginalSourceReaderV1 {
         }
         let price = first_price_bounds(input, replayed.publication_bytes, retained)?;
         price.verify_input(input).map_err(error)?;
-        Ok((replayed, price))
+        Ok((replayed, price, marker.clone()))
+    }
+}
+
+impl BftFirstReadyLocalVerifierV1 for ArchivedOriginalSourceReaderV1 {
+    fn verify_local(
+        &self,
+        binding: &BftSignerBindingV3,
+        original: &BftFirstReservedOriginalV1,
+        digest: &str,
+        bytes: u64,
+        deadline: Instant,
+    ) -> Result<Box<dyn Send>, BftSignerErrorV3> {
+        check_deadline(deadline)?;
+        if binding.digest()? != self.binding.digest()? {
+            return Err(BftSignerErrorV3("first Ready original binding differs".into()));
+        }
+        let (records, store) = self
+            .local_publication
+            .as_ref()
+            .ok_or_else(|| BftSignerErrorV3("first Ready Local publication not configured".into()))?;
+        self.check_local_paths(records, store).map_err(BftSignerErrorV3)?;
+        let reference = original.input.descriptor()?;
+        let held = self.read_authorized_original(&reference, deadline)?;
+        if held.input.as_ref() != original.input.as_ref() {
+            return Err(BftSignerErrorV3("first Ready original Reserve input differs".into()));
+        }
+        // The service authenticates the original signed Reserve transaction.
+        // Independently requalify its original H and replay its exact material.
+        let (replayed, _, marker) = self
+            .verify_parent(&held.input, None)
+            .map_err(BftSignerErrorV3)?;
+        if replayed.data_schema != 9 {
+            return Err(BftSignerErrorV3("first Ready requires original Local schema9 Data".into()));
+        }
+        check_deadline(deadline)?;
+        let claim = super::super::super::node_execution::hold_completed_local_publication(
+            records,
+            store,
+            (binding, &self.attestor, &marker),
+            &held.input,
+            (digest, bytes),
+            deadline,
+        )
+        .map_err(BftSignerErrorV3)?;
+        check_deadline(deadline)?;
+        // Drop input before its transport hold, and keep the original owner
+        // claim through the provider's complete CAS and readback.
+        Ok(Box::new((held, claim)))
     }
 }
 
@@ -504,7 +588,7 @@ impl BftFirstReserveSourceV1 for ArchivedOriginalSourceReaderV1 {
                 "original archive verifier authority differs".into(),
             ));
         }
-        let (_, price) = self
+        let (_, price, _) = self
             .verify_parent(input, Some(covered))
             .map_err(BftSignerErrorV3)?;
         check_deadline(deadline)?;

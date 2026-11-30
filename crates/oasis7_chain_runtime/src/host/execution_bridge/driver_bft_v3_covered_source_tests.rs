@@ -4,6 +4,7 @@
 //! and native loopback TCP service are not separate shipping binary processes.
 use super::super::super::super::formal_header::ArchivedOriginalSourceReaderV1;
 use super::*;
+use oasis7_distfs::protected_bft_v3::BftFirstReadyLocalVerifierV1;
 use std::os::unix::fs::PermissionsExt;
 
 struct PinnedSource(BftPrivateRetentionCreationMarkerV1);
@@ -26,6 +27,7 @@ struct FreshBackend {
     original: Option<BftPrivateRetentionActivationV1>,
     spend: u64,
     pending: Option<BftFirstReservedOriginalV1>,
+    observed_pending: Arc<Mutex<Option<BftFirstReservedOriginalV1>>>,
 }
 impl BftSignerBackendV3 for FreshBackend {
     fn load_provisioned(
@@ -133,6 +135,7 @@ impl BftSignerBackendV3 for FreshBackend {
         }
         self.compare_and_commit_fresh_coverage(&expected.current, &next.current)?;
         self.pending = next.reservation.clone();
+        *self.observed_pending.lock().unwrap() = self.pending.clone();
         Ok(())
     }
 }
@@ -308,6 +311,7 @@ fn activation_case(received: bool) {
         protected_time_floor_ms: 1_000,
     }));
     let verified_reader = Arc::new(Mutex::new(None));
+    let observed_pending = Arc::new(Mutex::new(None));
     let service = Arc::new(
         BftSignerServiceV3::open_with_fresh_coverage(
             binding.clone(),
@@ -323,6 +327,7 @@ fn activation_case(received: bool) {
                 original: None,
                 spend: 0,
                 pending: None,
+                observed_pending: observed_pending.clone(),
             }),
             BftFreshCoverageSupportV1 {
                 attestor: attestor.clone(),
@@ -841,6 +846,16 @@ fn activation_case(received: bool) {
     assert!(pending_path.with_extension("reservation.cbor").is_file());
     assert!(!pending_path.exists());
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    let pending = observed_pending.lock().unwrap().clone().unwrap();
+    let independent = cold_reader()
+        .with_local_publication(records.clone(), store.clone())
+        .unwrap();
+    assert!(cold_reader()
+        .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+        .is_err());
+    assert!(independent
+        .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+        .is_err());
     {
         let ledger = reopen();
         assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
@@ -905,6 +920,48 @@ fn activation_case(received: bool) {
                 expected
             );
         }
+    }
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    if received {
+        assert!(independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .err()
+            .unwrap()
+            .0
+            .contains("requires original Local"));
+    } else {
+        let ledger = reopen();
+        assert!(independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .err()
+            .unwrap()
+            .0
+            .contains("already open"));
+        drop(ledger);
+        let hold = independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .unwrap();
+        assert!(independent
+            .read_authorized_original(&pin.reference, proof_deadline())
+            .is_err());
+        assert!(FormalBftHeaderLedgerExecutionV3::open_from_handoff(
+            &records,
+            store.clone(),
+            h.anchor.clone(),
+            h.target.clone(),
+            h.material.clone(),
+            h.reader.clone(),
+            false,
+        ).is_err());
+        drop(hold);
+        assert!(independent
+            .verify_local(&binding, &pending, identity.0, identity.1 + 1, proof_deadline())
+            .is_err());
+        let hold = independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .unwrap();
+        drop(hold);
+        drop(reopen());
     }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
 
