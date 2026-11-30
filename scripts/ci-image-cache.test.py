@@ -89,12 +89,14 @@ class CompileContexts(unittest.TestCase):
         # This catches changes to target/feature tuples in the actual readers.
         record = ('import json, os, sys; print(json.dumps([sys.argv[1:], '
                   '{k:os.environ[k] for k in ("CC_wasm32_unknown_unknown", '
-                  '"AR_wasm32_unknown_unknown") if k in os.environ}]))')
+                  '"AR_wasm32_unknown_unknown", "RUSTUP_TOOLCHAIN", "RUSTFLAGS") if k in os.environ}]))')
         script = '\n'.join((
             'set -euo pipefail',
             'source ' + shlex.quote(str(ROOT / 'scripts/ci-tests.sh')),
             'repo_root=' + shlex.quote(str(ROOT)),
             'tier=full',
+            'uname() { if [[ "${1:-}" == -s ]]; then echo Linux; else command uname "$@"; fi; }',
+            'export OASIS7_WASM_TOOLCHAIN=nightly-2025-12-11',
             'record() { ' + shlex.quote(sys.executable) + ' -c ' + shlex.quote(record) + ' "$@"; }',
             'run_cargo() { record cargo "$@"; }',
             'run_cargo_clippy() { record cargo clippy "$@"; }',
@@ -102,7 +104,7 @@ class CompileContexts(unittest.TestCase):
             *functions,
         ))
         env = {key: value for key, value in os.environ.items()
-               if key not in ('CC_wasm32_unknown_unknown', 'AR_wasm32_unknown_unknown')}
+               if key not in ('CC_wasm32_unknown_unknown', 'AR_wasm32_unknown_unknown', 'RUSTUP_TOOLCHAIN', 'RUSTFLAGS')}
         result = subprocess.run(['bash', '-c', script], cwd=ROOT,
             env=env | {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'Linux'}, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
