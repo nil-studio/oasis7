@@ -338,25 +338,53 @@ PY
 }
 
 extract_ready_url() {
-  python3 - "$WRAPPER_LOG" <<'PY'
+  python3 - "$WRAPPER_LOG" "$PRIMARY_SESSION" <<'PY'
 from __future__ import annotations
 
 import pathlib
-import re
 import sys
+from urllib.parse import parse_qs, urlsplit
 
 path = pathlib.Path(sys.argv[1])
 if not path.exists():
     raise SystemExit(0)
-text = path.read_text(encoding="utf-8")
-matches = re.findall(r"(http://[^\s]+software_safe\.html[^\s]*)", text)
-if matches:
-    print(matches[-1])
+prefix = f"info: opening headed browser session '{sys.argv[2]}' -> "
+urls = {
+    line[len(prefix):]
+    for line in path.read_text(encoding="utf-8").splitlines()
+    if line.startswith(prefix)
+}
+if not urls:
     raise SystemExit(0)
-matches = re.findall(r"opening headed browser session '.*?' -> (http://[^\s]+)", text)
-if matches:
-    print(matches[-1])
+if len(urls) != 1:
+    raise SystemExit("error: conflicting producer URLs for the owned L4B session")
+url = urls.pop()
+try:
+    parsed = urlsplit(url)
+    modes = parse_qs(parsed.query, keep_blank_values=True).get("render_mode", [])
+    canonical = (
+        not any(char.isspace() for char in url)
+        and parsed.scheme in ("http", "https")
+        and parsed.hostname is not None
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.port is not None
+        and parsed.path in ("/", "/viewer.html")
+        and modes in ([], ["viewer"], ["auto"])
+    )
+except ValueError:
+    canonical = False
+if not canonical:
+    raise SystemExit("error: producer URL is not a canonical Viewer entry for L4B")
+print(url)
 PY
+}
+
+require_l4b_viewer_mode() {
+  if [[ "$1" != "viewer" ]]; then
+    echo "error: expected canonical renderMode=viewer for L4B, got ${1:-<none>}" >&2
+    return 1
+  fi
 }
 
 PLAYTEST_COMMAND=(./scripts/run-producer-playtest.sh --open-headed --session "$SESSION_NAME" --startup-timeout "$STARTUP_TIMEOUT_SECS" --startup-log "$STARTUP_LOG")
@@ -389,7 +417,10 @@ for ((i = 0; i < STARTUP_TIMEOUT_SECS; i++)); do
   CURRENT_URL="$(extract_ready_url)"
   if [[ -n "$CURRENT_URL" ]]; then
     if [[ "$AUTOMATION_OPENED" != "1" ]]; then
-      ab_open "$AUTOMATION_SESSION" 0 "$CURRENT_URL" >>"$WRAPPER_LOG" 2>&1 || true
+      ab_open "$AUTOMATION_SESSION" 0 "$CURRENT_URL" >>"$WRAPPER_LOG" 2>&1 || {
+        echo "error: failed to open the owned L4B browser session" >&2
+        exit 1
+      }
       ab_read_retry "$AUTOMATION_SESSION" wait --load networkidle >/dev/null 2>&1 || true
       AUTOMATION_OPENED=1
     fi
@@ -399,6 +430,7 @@ for ((i = 0; i < STARTUP_TIMEOUT_SECS; i++)); do
       CONNECTION_STATUS="$(json_get "$STATE_RAW" connectionStatus)"
       AUTH_READY="$(json_get "$STATE_RAW" authReady)"
       if [[ "$CONNECTION_STATUS" == "connected" && "$AUTH_READY" == "true" ]]; then
+        require_l4b_viewer_mode "$(json_get "$STATE_RAW" renderMode)" || exit 1
         READY=1
         break
       fi
@@ -646,7 +678,7 @@ replacements = {
     r"^- 测试场景：.*$": f"- 测试场景：`{summary['suggested_card_fields']['test_scenario']}`",
     r"^- 测试者：.*$": f"- 测试者：`{summary['suggested_card_fields']['tester']}`",
     r"^- 会话时长：.*$": f"- 会话时长：`{summary['duration_ms']} ms`",
-    r"^- 关键操作链路：.*$": f"- 关键操作链路：`open software_safe -> click step -> submit {summary['submit_action_id']}`",
+    r"^- 关键操作链路：.*$": f"- 关键操作链路：`open canonical Viewer -> click step -> submit {summary['submit_action_id']}`",
     r"^- 结论标签：.*$": f"- 结论标签：`{summary['suggested_card_fields']['conclusion_tag']}`",
     r"^- 问题摘要：.*$": f"- 问题摘要：{summary['suggested_card_fields']['problem_summary']}",
     r"^- 玩家杠杆摘要：.*$": f"- 玩家杠杆摘要：{summary['suggested_card_fields']['player_leverage_summary']}",
