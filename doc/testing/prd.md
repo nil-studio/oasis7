@@ -33,7 +33,7 @@
   - [SC-1：测试层级映射](#testing-sc-1)。完整声明见对应精确条款。
   - [SC-2：required/full 门禁](#testing-sc-2)。完整声明见对应精确条款。
   - SC-3: Web UI 闭环与分布式长跑在发布流程中有可追溯证据，且明确区分 `Viewer(agent-browser)` 与 `launcher(GUI Agent first)` 两条驱动链路。
-    - SC-3A: `release-gate-web` 在 `renderMode=viewer` 的主 Web 入口上，必须接受 `play/pause` 先返回 `queued` 的 live-control 契约，并以后续 `step` 收到 `completed_advanced` 且产出正向 world delta 作为 formal progress 判据，不再要求 `play` 立刻推进 tick 或强制选中 Agent；`renderMode=software_safe` 仅作为兼容 alias 覆盖。
+    - SC-3A: `release-gate-web` 在 `renderMode=viewer` 的主 Web 入口上，必须接受 `play/pause` 先返回 `queued` 的 live-control 契约，并以后续 `step` 收到 `completed_advanced` 且产出正向 world delta 作为 formal progress 判据，不再要求 `play` 立刻推进 tick 或强制选中 Agent；正式验收仅接受实际 `renderMode=viewer`，其他运行态模式不得代签。
     - SC-3B: 正式 gameplay evidence packet 必须显式区分 `player leverage` 与 `ambient world activity`，并回答“玩家做了什么、世界因此变了什么、这是否打开下一步决策”。
     - SC-3C: `viewer` 玩家主验收面与 `pure_api` L1–L3 协议消费者必须能用同一份 `snapshot.player_gameplay` 事实源回答同一组核心问题：当前阶段、当前目标、进度、阻塞、下一步建议，以及最近一次关键世界变化；技术预览的 L4/L5 只在 Viewer 取证，API 协议证据不得代签。no-LLM 只能记为 blocked/observer-debug。
   - SC-4: 测试范围可追溯到实际适用需求与专业验收；PRD-TESTING-ID 保留作本模块定位，不要求每次变更新建任务身份。

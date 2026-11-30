@@ -113,7 +113,7 @@
 
 ## 5. Acceptance Criteria
 - AC-1: `run-viewer-web.sh` 构建并服务 `viewer` canonical dist，同时保留 `software_safe` 兼容副本。
-- AC-2: `viewer-primary-web-entry-regression.sh` 只验证默认入口与 `viewer` 契约，不再验证 `render_mode=standard`；对 `software_safe` 仅做兼容通过处理。
+- AC-2: `viewer-primary-web-entry-regression.sh` 只验证默认入口与 `viewer` 契约；正式回归仅接受实际 `renderMode=viewer`，不接受其他运行态模式代签。兼容静态产物的验证归独立构建/复制合同，不作为正式主入口回归通过条件。
 - AC-3: 运行态 `renderMode`、launcher URL、手册和发布产物都不再把 `software_safe` 当作 canonical UI 名称。
 - AC-4: Viewer 手册与站点镜像不再引用已删除的退役视觉专项脚本。
 - AC-5: 对同候选的 canonical/compat × release/test 四格分别检查：release 始终不安装测试 API；显式测试产物在 opt-in 开启时暴露同一接口集合与调用合同，关闭时不安装。
