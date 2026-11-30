@@ -128,12 +128,6 @@ ORDINARY_PARTITION_VERSION = 1
 ORDINARY_PARTITION_PACKAGES = (_BOOT_ENGINE.derive_inline_dedicated_packages(_DEFAULT_CAPS)
                                if _BOOT_ENGINE is not None else frozenset())
 DISTFS_CLIPPY_CONTRACT_VERSION = 1
-DISTFS_CLIPPY_TARGETS = frozenset((
-    ('oasis7_runtime', 'lib', 'oasis7_runtime'),
-    ('oasis7_runtime', 'test', 'pr_fast_incremental'),
-    ('oasis7_world_state', 'lib', 'oasis7_world_state'),
-    ('oasis7_world_state', 'test', 'pr_fast_reducers'),
-))
 ARCHITECTURE_BUILD_POLICY_VERSION = 1
 ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION = 1
 CHECK_INVENTORY_VERSION = 1
@@ -1694,6 +1688,30 @@ def postgres_execution_proof(config, plan):
                                          proof_refs=refs)
 
 
+def distfs_clippy_targets(config):
+    """Resolve the trusted handoff proof from the canonical fast target inventory."""
+    keys = config.get('distfs_clippy_target_keys')
+    inventory = config.get('ordinary_fast_targets')
+    if (not isinstance(keys, list) or not keys
+            or any(not isinstance(key, str) or not key for key in keys)
+            or keys != sorted(set(keys)) or not isinstance(inventory, dict)):
+        raise ValueError('invalid DistFS Clippy target keys')
+    identities = set()
+    for key in keys:
+        target = inventory.get(key)
+        if (not isinstance(target, dict)
+                or any(not isinstance(target.get(field), str) or not target[field]
+                       for field in ('package', 'target_kind', 'target_name'))
+                or target['target_kind'] not in ('lib', 'test')
+                or target.get('default_features') is not False
+                or target.get('features') != ['test_tier_required']):
+            raise ValueError('invalid DistFS Clippy target: ' + key)
+        identities.add((target['package'], target['target_kind'], target['target_name']))
+    if len(identities) != len(keys):
+        raise ValueError('duplicate DistFS Clippy target identity')
+    return frozenset(identities)
+
+
 def validate_config(config):
     postgres_test_contract(config)
     groups = config['groups']
@@ -1968,6 +1986,9 @@ def validate_config(config):
                 or config.get('ordinary_partition_version') != ORDINARY_PARTITION_VERSION
                 or config.get('architecture_build_policy_version') != ARCHITECTURE_BUILD_POLICY_VERSION):
             raise ValueError('invalid DistFS Clippy capability')
+        distfs_clippy_targets(config)
+    elif 'distfs_clippy_target_keys' in config:
+        raise ValueError('DistFS Clippy target keys require the versioned capability')
     validate_fast_test_inventory(config)
     if 'ordinary_scale_contract' in config:
         contract = config['ordinary_scale_contract']
@@ -4883,7 +4904,7 @@ def materialize_execution_contracts(config, plan):
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
     }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full') or plan.get('test_policy_changed')) else []
     delegated_clippy = (
-        sorted(f'{p}:{k}:{n}' for p, k, n in DISTFS_CLIPPY_TARGETS)
+        sorted(f'{p}:{k}:{n}' for p, k, n in distfs_clippy_targets(config))
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []
     )
     plan['ordinary_execution_contract'] = {
@@ -5350,13 +5371,15 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         packages = sorted({target['package'] for target in plan['ordinary_fast_targets']})
         plan.update(ordinary_partition_version=ORDINARY_PARTITION_VERSION,
                     ordinary_partitions=packages if len(packages) >= 2 and set(packages) <= inline_pkgs else ['all'])
-    if (config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION
-            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
+    distfs_targets = (distfs_clippy_targets(config)
+                      if config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION else frozenset())
+    if (distfs_targets
+            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in distfs_targets})
             and architecture.get('build_policy') == 'ordinary-targets'
             and {'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups'])
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
             and {(target['package'], target['target_kind'], target['target_name'])
-                 for target in plan['ordinary_fast_targets']} == DISTFS_CLIPPY_TARGETS
+                 for target in plan['ordinary_fast_targets']} == distfs_targets
             and all(target['default_features'] is False and target['features'] == ['test_tier_required']
                     for target in plan['ordinary_fast_targets'])):
         plan.update(distfs_clippy_contract_version=DISTFS_CLIPPY_CONTRACT_VERSION,
