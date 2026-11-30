@@ -233,8 +233,7 @@ class AdmissionTests(unittest.TestCase):
                     for profile in ('support', 'native', 'node', ''):
                         selected = manual | {'OASIS7_DEPENDENCY_CACHE_PROFILE': profile}
                         self.assertEqual(admission.check_archive(self.archive, selected, self.api)['allowed'],
-                            mode in ('full', 'image-native') or
-                            (mode == 'image-support' and family == 'rust-image-support' and profile == 'support'))
+                            mode in ('full', 'image-native'))
                         if mode == 'image-support':
                             for change in ({'GITHUB_JOB': 'rust-image-native-cache'},
                                            {'GITHUB_REPOSITORY': 'fork/oasis7'},

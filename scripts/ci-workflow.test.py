@@ -2462,18 +2462,20 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
         self.assertIsNotNone(viewer_match)
         viewer_image = viewer_match.group(1)
         viewer_ns = viewer_image.rsplit('/', 1)[1].replace('@sha256:', '-')
-        viewer_row_json = json.dumps({
-            'profile': 'viewer',
-            'family': 'rust-image-viewer',
-            'image': viewer_image,
-            'namespace': viewer_ns,
-            'options': '--user 1001:1001 --init',
-            'mold-dir': 'oasis7-viewer-mold',
-        }, separators=(',', ':'))
-        # Replace the final fromJSON block (all profiles), not the first (image-support).
+        viewer_row = dict(profile='viewer', family='rust-image-viewer', image=viewer_image,
+                          namespace=viewer_ns, options='--user 1001:1001 --init',
+                          **{'mold-dir': 'oasis7-viewer-mold'})
         blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", base_job, re.DOTALL)
-        migrated_all = blocks[-1].rstrip()[:-1].rstrip() + ',\n              ' + viewer_row_json + '\n            ]'
-        migrated_job = base_job.replace(blocks[-1], migrated_all, 1).replace(
+        if blocks:
+            # Update the final complete matrix, not a legacy mode's subset.
+            migrated_all = blocks[-1].rstrip()[:-1].rstrip() + ',\n              ' + json.dumps(viewer_row) + '\n            ]'
+            migrated_job = base_job.replace(blocks[-1], migrated_all, 1)
+        else:
+            viewer_yaml = '          - profile: viewer\n' + ''.join(
+                f'            {key}: {value}\n' for key, value in viewer_row.items() if key != 'profile')
+            self.assertIn('        include:\n', base_job)
+            migrated_job = base_job.replace('    runs-on:', viewer_yaml + '    runs-on:', 1)
+        migrated_job = migrated_job.replace(
             'env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM',
             "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}",
         )

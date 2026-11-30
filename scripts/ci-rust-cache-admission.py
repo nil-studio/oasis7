@@ -171,10 +171,7 @@ def trusted_writer(environment, api):
         try:
             payload = json.loads(Path(environment.get('GITHUB_EVENT_PATH', '')).read_text())
             mode = payload.get('inputs', {}).get('run_mode')
-            selected = mode in modes or (
-                mode == 'image-support' and api.repository == 'nil-studio/oasis7'
-                and family == 'rust-image-support'
-                and environment.get('OASIS7_DEPENDENCY_CACHE_PROFILE') == 'support')
+            selected = mode in modes
         except (OSError, ValueError, AttributeError):
             selected = False
         if not selected:
