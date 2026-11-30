@@ -557,6 +557,16 @@ fn activation_case(received: bool) {
             .unwrap()
             .contains("hold was released")
     );
+    if received {
+        assert!(reader.verified_first_ready_original(deadline).is_err());
+    } else {
+        let (ready_held, activation, ready_marker) =
+            reader.verified_first_ready_original(deadline).unwrap();
+        assert_eq!(ready_held.input.as_ref(), &original);
+        assert_eq!(ready_marker, marker);
+        assert!(!activation.receipt.signature_hex.is_empty());
+        drop(ready_held);
+    }
     let held = reader
         .read_authorized_original(&pin.reference, deadline)
         .unwrap();

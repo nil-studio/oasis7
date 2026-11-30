@@ -13,6 +13,7 @@ struct SourceConfig {
     attestor: Option<BftPrivateRetentionAttestorV1>,
     archive_directory: Option<PathBuf>,
     reserve_input: Option<FirstReserveInputPin>,
+    ready_local: Option<BftSuccessorWindowArchiveRefV1>,
     verify_inputs: Option<Vec<FirstReserveInputPin>>,
     original_source: Option<OriginalSourceArchivePinV1>,
 }
@@ -41,6 +42,7 @@ pub(super) enum Mode<'a> {
     ArchiveFirst(&'a Path),
     ArchiveReceived(&'a Path),
     ReserveFirst,
+    ReadyFirst,
     VerifyArchive,
 }
 
@@ -159,6 +161,90 @@ pub(super) fn run(config_path: &Path, source_path: &Path, mode: Mode<'_>) -> Res
         });
         let encoded =
             serde_json::to_string(&report).map_err(|_| "encode first Pending Local report")?;
+        return output::write_line(&mut std::io::stdout().lock(), &encoded);
+    }
+
+    if matches!(mode, Mode::ReadyFirst) {
+        use oasis7_distfs::protected_bft_v3::{
+            BftFirstReservedOriginalV1, BftSignerLeaseV3,
+        };
+        let (attestor, trust) = protection.ok_or("first Ready requires source authority")?;
+        let pin = source_config
+            .reserve_input
+            .ok_or("first Ready requires the exact original Local descriptor")?;
+        let original_source = source_config
+            .original_source
+            .ok_or("first Ready requires independently archived original H")?;
+        let ready_local = source_config
+            .ready_local
+            .ok_or("first Ready requires a pinned completed Local identity")?;
+        ready_local.validate().map_err(|error| error.to_string())?;
+        oasis7_distfs::protected_bft_v3::validate_successor_source_for_binding_v3(
+            &pin.source,
+            &binding,
+        )
+        .map_err(|error| error.to_string())?;
+        let directory = source_config
+            .archive_directory
+            .ok_or("first Ready requires the separate original archive")?;
+        let archive = Arc::new(open_archive(&config, &directory, ArchiveUse::LiveSource)?);
+        let anchor = load_handoff_trust_config(&config.trust_config_path)?.verified_anchor()?;
+        let reader = ArchivedOriginalSourceReaderV1::new(
+            archive,
+            original_source,
+            anchor,
+            config.target.clone(),
+            binding.clone(),
+            attestor.clone(),
+            pin.candidate,
+        );
+        let timeout = Duration::from_millis(config.provider_timeout_ms);
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or("first Ready deadline overflow")?;
+        let (held, activation, marker) = reader.verified_first_ready_original(deadline)?;
+        // Release the original Node owner before the protected provider checks
+        // completed WAL/CAS/pins. No second publication or Ready writer.
+        drop(ledger);
+        let provider = RemoteBftSignerProviderV3::new(
+            config.provider_address,
+            timeout,
+            binding.clone(),
+            requester,
+            trust,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut lease = provider.acquire(&binding).map_err(|error| error.to_string())?;
+        let reserved = lease
+            .reserve_first_private_retention(&attestor, &marker, &activation, &held.input)
+            .map_err(|error| error.to_string())?;
+        let original = BftFirstReservedOriginalV1 {
+            ledger: reserved,
+            input: Arc::clone(&held.input),
+        };
+        let ready = lease
+            .ready_first_private_retention(
+                &attestor,
+                &marker,
+                &activation,
+                &original,
+                &ready_local.digest,
+                ready_local.bytes,
+            )
+            .map_err(|error| error.to_string())?;
+        let checkpoint = lease.checkpoint().map_err(|error| error.to_string())?;
+        if checkpoint.state.revision != 3 {
+            return Err("first Ready protected checkpoint has wrong revision".into());
+        }
+        let report = serde_json::json!({
+            "schema_version": "oasis7.formal_bft_original_first_ready_local.v1",
+            "original_local_identity": ready_local,
+            "first_ready_head_digest": ready.ledger.receipt.body.head.digest().map_err(|error| error.to_string())?,
+            "current_state_digest": checkpoint.state.state_digest,
+            "lease_generation": checkpoint.lease_generation,
+        });
+        let encoded = serde_json::to_string(&report)
+            .map_err(|_| "encode first Ready original Local report")?;
         return output::write_line(&mut std::io::stdout().lock(), &encoded);
     }
     let marker = ledger.covered_source_marker(&binding, &source_config.creation_identity)?;

@@ -109,6 +109,7 @@ pub(super) fn run<'a>(
                 | "--archive-first-received-private-source-input"
                 | "--verify-first-private-source-archive"
                 | "--reserve-first-private-source-input"
+                | "--ready-first-private-source-input"
         ) {
             if source_action.replace(option).is_some() {
                 return Err("duplicate private source operation".into());
@@ -160,6 +161,9 @@ pub(super) fn run<'a>(
             ("--activate-private-source", None, None) => private_source::Mode::Activate,
             ("--reserve-first-private-source-input", None, None) => {
                 private_source::Mode::ReserveFirst
+            }
+            ("--ready-first-private-source-input", None, None) => {
+                private_source::Mode::ReadyFirst
             }
             ("--verify-first-private-source-archive", None, None) => {
                 private_source::Mode::VerifyArchive
