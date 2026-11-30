@@ -8,6 +8,10 @@ use oasis7_node::{
     NodeBftPrivateExchangeConfigV3, NodeBftSharedExecutionHookV3,
 };
 const PRIVATE_OPERATION_TIMEOUT: Duration = Duration::from_secs(60);
+// `fetch_cases::exercise` holds an in-flight fetch across `network_wait` (180s)
+// for a committed head advance; align the operation budget so full-tier CPU
+// contention does not expire the fetch before the barrier releases.
+const FETCH_OPERATION_TIMEOUT: Duration = Duration::from_secs(180);
 struct Credentials {
     grant: oasis7_client_api::world_service_full_sync::FormalNodeReadGrantV1,
     key: SigningKey,
@@ -288,7 +292,11 @@ fn network_case_membership(
                     candidate_policy_digest: gates.policy_digest.clone(),
                     candidate_grant_generation: 1,
                     peers: routes,
-                    operation_timeout: PRIVATE_OPERATION_TIMEOUT,
+                    operation_timeout: if check_fetch {
+                        FETCH_OPERATION_TIMEOUT
+                    } else {
+                        PRIVATE_OPERATION_TIMEOUT
+                    },
                 },
                 execution.clone(),
                 hook.clone(),
