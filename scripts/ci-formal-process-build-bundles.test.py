@@ -394,7 +394,7 @@ class BuildAndBundles(unittest.TestCase):
         formal = artifacts.build_variants('formal')
         ordinary = artifacts.build_variants('ordinary')
         self.assertEqual({v[0] for v in formal}, {'formal-required', 'runtime', 'endpoint', 'distfs-tests'})
-        expected_ordinary = {'viewer', 'required', 'viewer-snapshot-tests'}
+        expected_ordinary = {'viewer', 'required'}
         if sys.platform == 'linux' and hasattr(artifacts, 'RUNTIME_WORKER_VARIANT'):
             expected_ordinary.add(artifacts.RUNTIME_WORKER_VARIANT)
         self.assertEqual({v[0] for v in ordinary}, expected_ordinary)
@@ -409,9 +409,8 @@ class BuildAndBundles(unittest.TestCase):
             self.assertNotIn('ci_formal_required_features', features, variant)
             self.assertFalse(any('ci_formal_required_features' in arg for arg in command), variant)
         for owner, package in [('viewer-snapshot-tests', 'oasis7_viewer_runtime')]:
-            snapshot = next(args for name, args, _ in ordinary if name == owner)
-            self.assertEqual(snapshot, ['test', '-p', package, '--lib', '--no-run'])
-            self.assertEqual(next(features for name, _, features in ordinary if name == owner), [])
+            snapshot = next((args, features) for name, args, features in artifacts.build_variants('all') if name == owner)
+            self.assertEqual(snapshot, (['test', '-p', package, '--lib', '--no-run'], []))
         required = next(args for name, args, _ in ordinary if name == 'required')
         required_packages = [required[index + 1] for index, value in enumerate(required) if value == '-p']
         scope_required_packages = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))['oasis7_required_packages']
@@ -427,6 +426,31 @@ class BuildAndBundles(unittest.TestCase):
         shell = (HERE / 'ci-tests.sh').read_text()
         self.assertIn('run_cargo test -p oasis7_viewer_runtime --lib snapshot_progress::', shell)
         self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
+
+    def test_ordinary_reuses_only_the_required_viewer_library_with_snapshot_cases(self):
+        package = 'oasis7_viewer_runtime'
+        owner = artifacts.artifact_logical_name('required', package, dict(name=package, kind=['lib']), True)
+        snapshot = 'viewer::runtime_live::tests::snapshot_progress::keeps_contract'
+        expected = dict(package=package, target=package, target_kind=['lib'], variant='required',
+                        ordinary=True, test=True, default_features=True, features=['test_tier_required'],
+                        tests=['viewer::another_case', snapshot], ignored_tests=[])
+        manifest = dict(scope='ordinary', binaries={owner: expected})
+        self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {owner})
+        self.assertEqual(artifacts.ordinary_entries(manifest), [dict(binary=owner, batch=True)])
+        for change in (dict(package='other'), dict(target_kind=['bin']), dict(variant='required-risk-0'),
+                       dict(test=False), dict(ordinary=False), dict(default_features=False), dict(features=[]),
+                       dict(features=['test_tier_required', 'test_tier_full']),
+                       dict(ignored_tests=[snapshot]), dict(tests=['viewer::another_case'])):
+            with self.subTest(change=change):
+                invalid = dict(manifest, binaries={owner: dict(expected, **change)})
+                with self.assertRaisesRegex(ValueError, 'missing matching required Viewer snapshot coverage'):
+                    artifacts.dependency_closure(invalid, {}, suite='ordinary')
+        legacy_name = 'viewer-snapshot-tests'
+        legacy = dict(manifest, binaries={legacy_name: dict(ordinary=False, tests=[snapshot], ignored_tests=[])})
+        self.assertEqual(artifacts.ordinary_entries(legacy),
+                         [dict(binary=legacy_name, filter='snapshot_progress::', count=1)])
+        with self.assertRaisesRegex(ValueError, 'missing default-feature snapshot harness'):
+            artifacts.dependency_closure(dict(manifest, scope='all'), {}, suite='ordinary')
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'

@@ -497,10 +497,13 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual(artifacts.required_arguments(self.selection(), 'wasm'),
                          ['-p', 'oasis7_viewer_codec', '--lib', '--target', 'wasm32-unknown-unknown', '--locked'])
 
-    def test_process_consumers_keep_viewer_and_only_applicable_default_regressions(self):
+    def test_process_consumers_keep_viewer_and_required_snapshot_coverage(self):
         plan = self.selection(('oasis7_chain_runtime', 'oasis7_viewer_runtime'))
         variants = artifacts.build_variants('ordinary', plan)
-        self.assertEqual({name for name, _, _ in variants}, {'required', 'viewer', 'viewer-snapshot-tests'})
+        self.assertEqual({name for name, _, _ in variants}, {'required', 'viewer'})
+        full = dict(plan, execution_profile='periodic-full', scope='explicit-full')
+        for preserved in (full, dict(plan, test_policy_changed=True)):
+            self.assertIn('viewer-snapshot-tests', {name for name, _, _ in artifacts.build_variants('ordinary', preserved)})
         manifest = dict(execution_plan=plan)
         self.assertEqual(artifacts.snapshot_regressions(manifest), (artifacts.DEFAULT_SNAPSHOT_REGRESSIONS[0],))
         non_viewer = self.selection(('oasis7_chain_runtime',))
