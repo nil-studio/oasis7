@@ -3,7 +3,8 @@ use super::*;
 use crate::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
-    initial_activation_input_bytes, test_fixtures::incremental as iws,
+    initial_activation_input_bytes,
+    test_fixtures::incremental as iws,
 };
 use oasis7_formal_protocol::native_environment::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
@@ -325,7 +326,10 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             || false,
         )
         .unwrap_err();
-    assert!(error.to_string().contains("bounded archive read steps"), "{error}");
+    assert!(
+        error.to_string().contains("bounded archive read steps"),
+        "{error}"
+    );
     assert_eq!(paid_pool.used(), baseline_used);
 
     let foreign = MemoryBudget::new(64 << 20, 0).unwrap();
@@ -337,7 +341,12 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             || false,
         )
         .unwrap_err();
-    assert!(error.to_string().contains("IWS original package foreign pool"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("IWS original package foreign pool"),
+        "{error}"
+    );
     assert_eq!(foreign.used(), 0);
     assert_eq!(paid_pool.used(), baseline_used);
 
@@ -349,7 +358,10 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             || false,
         )
         .unwrap_err();
-    assert!(error.to_string().contains("bounded archive read cancelled"), "{error}");
+    assert!(
+        error.to_string().contains("bounded archive read cancelled"),
+        "{error}"
+    );
     assert_eq!(paid_pool.used(), baseline_used);
 
     let rejected = endpoint.prepare(candidate).unwrap_err();
