@@ -1055,6 +1055,13 @@ fn activation_case(received: bool, positive_ready: bool) {
                 .contains("Local schema9")
         );
     } else if positive_ready {
+        // Reserve recovery above deliberately removed the source reader. Restore
+        // the independently configured Local verifier only after WAL recovery.
+        *verified_reader.lock().unwrap() = Some(
+            cold_reader()
+                .with_local_publication(records.clone(), store.clone())
+                .unwrap(),
+        );
         // Real native TCP CLI -> recorded Reserve -> signed first Ready and
         // Selection over the same in-memory test envelope; not HSM/PG proof.
         session("--ready-first-private-source-input", &mut node_value).unwrap();
