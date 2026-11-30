@@ -324,3 +324,91 @@ fn staged_candidate_rejects_wrong_original_and_noncanonical_fields() {
         assert!(package::decode_staged(stage, &manifest).is_err());
     }
 }
+
+#[test]
+fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_authority() {
+    let value = large_transition_value();
+    let manifest = Manifest {
+        package_digest: hash(29),
+        total_bytes: u64::from(CHUNK * BATCH_CHUNKS) + 7,
+        chunk_size: CHUNK,
+        total_chunks: BATCH_CHUNKS + 1,
+    };
+    manifest.operation().validate().unwrap();
+    let mut request = pending(&value);
+    let original_request = encode_frame(&request).unwrap();
+    request.target.operation = manifest.operation();
+    request.chunk_index = Some(0);
+    request.schema_version = 3;
+    let key = SigningKey::from_bytes(&[21; 32]);
+    let key_hex = hex::encode(key.verifying_key().to_bytes());
+    let body = request
+        .target
+        .pending_body(&value, "validator".into(), key_hex.clone(), hash(20), 1)
+        .unwrap();
+    let proof = BftCandidateReadProofV3::sign(body.clone(), &key).unwrap();
+    proof.verify_for(&body, &key_hex).unwrap();
+    request.authorization = NodeBftPrivateReadAuthorizationV3::Pending(Box::new(proof));
+    request.validate().unwrap();
+    assert_eq!(request.batch_range().unwrap(), (0, (CHUNK * BATCH_CHUNKS) as usize));
+
+    let raw_request = encode_frame(&request).unwrap();
+    let decoded_request: Request = decode_frame(&raw_request).unwrap();
+    decoded_request.validate().unwrap();
+    assert_eq!(decoded_request.request_digest().unwrap(), request.request_digest().unwrap());
+
+    let binary_bytes = vec![0xa7; (CHUNK * BATCH_CHUNKS) as usize];
+    let response = Response {
+        domain: DOMAIN.into(),
+        request_digest: request.request_digest().unwrap(),
+        manifest: manifest.clone(),
+        chunk_index: Some(0),
+        chunk_hex: None,
+        batch_bytes: Some(BatchBytes::new(binary_bytes.clone()).unwrap()),
+    };
+    let encoded = encode_frame(&response).unwrap();
+    assert!(encoded.len() < MAX_FRAME);
+    let decoded: Response = decode_frame(&encoded).unwrap();
+    assert_eq!(decoded.batch_bytes.unwrap().as_slice(), binary_bytes);
+    assert!(decoded.chunk_hex.is_none());
+
+    request.chunk_index = Some(BATCH_CHUNKS);
+    request.validate().unwrap();
+    assert_eq!(
+        request.batch_range().unwrap(),
+        ((CHUNK * BATCH_CHUNKS) as usize, (CHUNK * BATCH_CHUNKS) as usize + 7)
+    );
+    let last = Response {
+        domain: DOMAIN.into(),
+        request_digest: request.request_digest().unwrap(),
+        manifest,
+        chunk_index: Some(BATCH_CHUNKS),
+        chunk_hex: None,
+        batch_bytes: Some(BatchBytes::new(vec![0xc9; 7]).unwrap()),
+    };
+    let decoded: Response = decode_frame(&encode_frame(&last).unwrap()).unwrap();
+    assert_eq!(decoded.batch_bytes.unwrap().as_slice(), &[0xc9; 7]);
+
+    request.chunk_index = Some(1);
+    assert!(request.validate().is_err());
+    request.chunk_index = Some(6);
+    assert!(request.validate().is_err());
+    request.chunk_index = None;
+    assert!(request.validate().is_err());
+    request.chunk_index = Some(0);
+    request.schema_version = 4;
+    assert!(request.validate().is_err());
+
+    // Schema-2 manifest and its request digest remain byte-for-byte canonical.
+    let old: Request = decode_frame(&original_request).unwrap();
+    old.validate().unwrap();
+    assert_eq!(encode_frame(&old).unwrap(), original_request);
+    assert!(BatchBytes::new(Vec::new()).is_err());
+    assert!(BatchBytes::new(vec![0; (CHUNK * BATCH_CHUNKS) as usize + 1]).is_err());
+
+    // A correctly framed but oversized CBOR bstr must fail at the bounded
+    // visitor, before a caller could treat it as valid binary material.
+    let mut malicious = vec![0x59, 0xc0, 0x01];
+    malicious.resize(3 + (CHUNK * BATCH_CHUNKS) as usize + 1, 1);
+    assert!(decode_frame::<BatchBytes>(&malicious).is_err());
+}
