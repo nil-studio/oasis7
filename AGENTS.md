@@ -7,6 +7,7 @@
 - 在独立分支修改；不在 main 或主 worktree 编辑。保留用户和其他执行者的工作。
 - 工作区先检查 `git worktree list --porcelain` 并优先复用干净、未占用的固定路径；确需新增使用 `./scripts/new-task-worktree.sh <module> <task> --base <ref>`，遵循 `oasis7.task-worktrees-root` 配置。除用户明确指定外，不用 App `create_worktree`、worktree fork 或 handoff 绕过仓库入口。
 - 含子模块的 worktree 清理按开发规范 §5.1，通过 `resource-cleanup-executor.py --allow-submodules` 显式启用有条件例外；不直接用强制删除绕过检查。
+- 普通代码开发不要求本地重型 Rust 构建，由当前 PR 的 CI 验证；本地轻量检查及按需构建见[验证分工](doc/engineering/workflow/source-of-truth.md#local-rust-validation)。
 - Cargo 默认使用各 worktree 的本地 `target/`，无需预先准备。日常反馈用开发 wrapper，正式验收保留 canonical 命令和参数。
 - `third_party/` 只读；Rust 工作参考 `third_party/rust-skills/AGENTS.md`。
 - 按完整可验收结果组织[小而完整的 PR](doc/engineering/workflow/source-of-truth.md#small-complete-pr)：符合适用切片的 Crate、相邻环、行数与活跃路径边界时，建议规模内的独立任务默认单 PR 收口，内部步骤用本地 commit 连续完成并成批推送；按真实交付收益及既有硬边界决定拆分，不为无外部等待的同域迁移、边界修复或同类配置拆微 PR。必要原子修改在适用硬边界内保留完整性；未拆分的简单修改可直接用 PR，Project 按需使用。

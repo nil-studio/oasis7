@@ -2776,6 +2776,27 @@ def worker_exact_signer_guard(source, attribute, owner):
     return start >= 0 and values[start:start + len(expected)] == expected
 
 
+# Bootstrap only: these Git identities bind the independently checked Snow
+# 0.10.0 archive (SHA-256 599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82),
+# dependency-only manifests, unchanged upstream tests/vectors, and their real
+# stable/nightly/AVX-512/WASM driver. Candidate provenance is not authority.
+SNOW_BOOTSTRAP_ROOT = 'vendor/snow-0.10.0'
+SNOW_BOOTSTRAP_TREE = 'd24692419c2486a46a3424f9ea9be193836f893a'
+SNOW_BOOTSTRAP_DRIVER = 'b0f2c535f3d7136b5c798c8120fd13b3c889be54'
+
+
+def snow_bootstrap_sources(base, source, paths):
+    relevant = [p for p in paths if p.startswith(SNOW_BOOTSTRAP_ROOT + '/')]
+    if not relevant or git('ls-tree', '-z', base, '--', SNOW_BOOTSTRAP_ROOT):
+        return set()  # Subsequent edits use ordinary test-policy analysis.
+    expected = f'040000 tree {SNOW_BOOTSTRAP_TREE}\t{SNOW_BOOTSTRAP_ROOT}\0'.encode()
+    driver = f'100755 blob {SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
+    if (git('ls-tree', '-z', source, '--', SNOW_BOOTSTRAP_ROOT) != expected
+            or git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh') != driver):
+        raise TestPolicyError('Snow bootstrap differs from reviewed source or executable test driver')
+    return set(relevant)
+
+
 def changed_test_policy(base, source, paths, feature_owners, feature_packages, available_features,
                         ordinary_roots=(), source_inputs=None, narrow_features_by_path=None,
                         narrow_unavailable=None, selected_targets=None, required_source_paths=(),
@@ -4103,8 +4124,12 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
+    bootstrap = snow_bootstrap_sources(base, source, rust_paths)
     analyses = []
     for path in rust_paths:
+        if path in bootstrap:
+            production_cfg_paths.append(path)
+            continue
         before, after = source_at(base, path), source_at(source, path)
         if before != after:
             native = native_context(path)
@@ -4785,7 +4810,10 @@ def materialize_execution_contracts(config, plan):
                 raise ValueError('ordinary inline partitions mismatch between engine and legacy reference')
     else:
         partitions = ['all']
-    if 'ordinary_artifact_partitions' in plan:
+    if 'ordinary_artifact_partition_version' in plan and 'ordinary_partitions' in plan:
+        # Reuse the trusted scheduler decision, not a second budget calculation.
+        art_partitions = list(partitions)
+    elif 'ordinary_artifact_partitions' in plan:
         art_partitions = list(plan['ordinary_artifact_partitions'])
     elif selected_ord and mode in ('artifact-v1', 'artifact-v2'):
         eff_plan = (plan | {'ordinary_harness_costs': config['ordinary_harness_costs']}
@@ -5266,9 +5294,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['oasis7_required_wasm_packages']):
         packages = sorted({target['package'] for target in plan['ordinary_fast_targets']})
         plan.update(ordinary_partition_version=ORDINARY_PARTITION_VERSION,
-                    ordinary_partitions=packages if set(packages) == inline_pkgs else ['all'])
+                    ordinary_partitions=packages if len(packages) >= 2 and set(packages) <= inline_pkgs else ['all'])
     if (config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION
-            and plan.get('ordinary_partitions') == sorted(inline_pkgs)
+            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
             and architecture.get('build_policy') == 'ordinary-targets'
             and {'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups'])
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']

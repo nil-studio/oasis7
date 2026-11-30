@@ -57,6 +57,13 @@ ISSUE_METADATA_INPUTS = {
 # Exact non-Rust/non-Markdown files in fixed vendor patches. Neighboring or
 # version-bumped paths remain unregistered and fail closed until reviewed.
 VENDOR_RUST_METADATA_INPUTS = {
+    'vendor/snow-0.10.0/Cargo.toml.orig',
+    'vendor/snow-0.10.0/LICENSE-APACHE',
+    'vendor/snow-0.10.0/LICENSE-MIT',
+    # Noise vectors are include_str! inputs to the Rust vector test binary.
+    'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
+    'vendor/snow-0.10.0/tests/vectors/snow.txt',
+    'vendor/snow-0.10.0/tests/vectors/snow-extended.txt',
     'vendor/if-watch-3.2.2/Cargo.toml.orig',
     'vendor/libp2p-quic-0.15.0/.gitignore',
     'vendor/libp2p-quic-0.15.0/LICENSE',
@@ -64,6 +71,7 @@ VENDOR_RUST_METADATA_INPUTS = {
 }
 
 VENDOR_PROVENANCE_INPUTS = {
+    'vendor/snow-0.10.0/upstream-source-sha256.json',
     'vendor/if-watch-3.2.2/upstream-source-sha256.json',
     'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
     'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
@@ -371,6 +379,8 @@ def plan(args):
             add('rust-repo', path)
         elif is_pure_rust_crate_test_fixture(root, path, all_files, hybrid_crates, trees, exclusions):
             add('rust-repo', path)
+        elif path.startswith('vendor/snow-0.10.0/tests/vectors/'):
+            raise ValueError('unregistered input: ' + path)
         elif suffix not in ('.md', '.rst', '.txt', '.adoc', '.sh'):
             raise ValueError('unregistered input: ' + path)
         # build.rs can read arbitrary repository data or invoke generators. No

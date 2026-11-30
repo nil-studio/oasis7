@@ -191,8 +191,23 @@ class OrdinaryCasePrefixes(unittest.TestCase):
         binary['tests'] = ['header::required', 'header::four_node', 'header::four_node_neighbor', 'outside::unrelated']
         manifest = dict(scope='ordinary', execution_plan=selected, binaries={'generated': binary})
         artifacts.validate_ordinary_selection(manifest)
-        self.assertEqual(artifacts.ordinary_entries(manifest), [dict(binary='generated', batch=True,
-                         skip=['header::four_node'], skip_exact=['outside::unrelated'])])
+        expected = [dict(binary='generated', batch=True,
+                         skip=['header::four_node'], skip_exact=['outside::unrelated'])]
+        self.assertEqual(artifacts.ordinary_entries(manifest), expected)
+        materialized = copy.deepcopy(manifest)
+        contract = dict(version=1, mode='artifact-v1', supports_universal_v2=False,
+                        candidate_container_eligible=True, artifact_partitions=[], partitions=['all'],
+                        logical_harness_aliases={}, selected_packages=selected['oasis7_required_packages'],
+                        required_wasm_packages=selected['oasis7_required_wasm_packages'],
+                        required_host_docker_wasm_fixtures=[], delegated_clippy=[],
+                        deferred_cases={'runtime-tests': ['header::four_node']})
+        materialized['execution_plan']['ordinary_execution_contract'] = contract
+        self.assertEqual(artifacts.ordinary_entries(materialized), expected)
+        del materialized['execution_plan']['formal_deferred_ordinary_cases']
+        self.assertEqual(artifacts.ordinary_entries(materialized), expected)
+        materialized['execution_plan']['formal_deferred_ordinary_cases'] = {}
+        with self.assertRaisesRegex(ValueError, 'deferred_cases conflicts'):
+            artifacts.ordinary_entries(materialized)
         for changes in ({'package': 'oasis7'}, {'target_kind': ['test']}, {'target': 'different'}):
             wrong = copy.deepcopy(manifest)
             wrong['binaries']['generated'].update(changes)

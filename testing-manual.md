@@ -117,6 +117,8 @@ Trace refs: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3；对应 [LOCAL-AC-1–5
 
 ## 本地 Cargo 开发约定
 
+普通开发任务默认将重型 Rust 编译和测试交给当前 PR 的 CI，本地优先轻量检查；以下 Cargo 命令用于按需反馈或专项验收，不是每项任务的本地必跑清单。触发条件与责任见[开发流程规范](doc/engineering/workflow/source-of-truth.md#local-rust-validation)。
+
 - 本地开发态 `cargo check/test/run/build` 优先使用 `./scripts/cargo-dev.sh <cargo-args...>`。wrapper 只调整开发 profile 与可用的 sccache，target 沿用 Cargo 原生解析，默认在当前 worktree 的 `target/`；不建立外部缓存 namespace 或符号链接，也不需要预先准备 target。直接 Cargo 与 wrapper 使用相同的 target 解析规则。
 - 本地 smoke / playtest / prewarm / regression / drill / longrun 脚本若只是为了开发反馈，应 source `scripts/cargo-dev-lib.sh` 并调用 `oasis7_cargo_dev ...` / `oasis7_cargo_dev_debug_bin_dir`。`CI=1`、`CI=true` 或 `OASIS7_FORCE_RAW_CARGO=1` 跳过开发 profile，使用原始 Cargo。
 - 该入口只服务开发态 profile 与编译加速，不替代本手册中的正式验收命令；手册里的 canonical 验收命令仍显式写原始 `env -u RUSTC_WRAPPER cargo ...`。
@@ -133,7 +135,7 @@ Trace refs: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3；对应 [LOCAL-AC-1–5
 <a id="local-rust-feedback"></a>
 ### 本地 Rust 反馈与构建复用
 
-按当前问题选择反馈，不要求每次修改顺序跑完所有层次。沿用[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)的局部自测和正式交付责任。
+下表用于已经按[本地 Rust 验证分工](doc/engineering/workflow/source-of-truth.md#local-rust-validation)决定执行本地检查的场景；普通任务的重型编译和测试由 PR CI 承接，不要求每次修改顺序跑完所有层次。沿用[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)的局部自测和正式交付责任。
 
 | 当前目的 | 选择的检查 | 证明范围 |
 | --- | --- | --- |

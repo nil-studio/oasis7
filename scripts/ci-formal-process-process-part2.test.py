@@ -31,6 +31,24 @@ artifacts = module('ci-test-artifacts')
 from ci_process_runner import owned_processes, run
 
 
+def with_ordinary_contract(plan):
+    """Project the synthetic CLI fixture into the S5 wire format."""
+    version = plan.get('ordinary_artifact_partition_version')
+    partitions = plan.get('ordinary_partitions', ['all'])
+    return dict(plan, ordinary_execution_contract=dict(
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
+        'artifact-v2' if version == 2 else 'artifact-v1',
+        supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
+        candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
+        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        partitions=list(partitions), logical_harness_aliases={},
+        required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
+        required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.DISTFS_CLIPPY_TARGETS)
+        if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
+
+
+
 def compile_rust_fixture(source, executable, *, test=False, env=None):
     environment = os.environ if env is None else env
     command = ['rustc', *(['--test'] if test else []), str(source), '-o', str(executable)]
@@ -469,7 +487,7 @@ class ProcessPart2(unittest.TestCase):
         bodies = dict(re.findall(r'^(\w+)\(\) \{\n(.*?)^\}', driver, re.M | re.S))
         sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=artifacts.ROOT, text=True).strip()
         plan_file = self.root / 'baseline-controls-plan.json'
-        plan_file.write_text(json.dumps(v2_plan | {'source_sha': sha, 'tested_sha': sha}))
+        plan_file.write_text(json.dumps(with_ordinary_contract(v2_plan | {'source_sha': sha, 'tested_sha': sha})))
         bundle_dir = self.root / 'dummy-bundle'
         bundle_dir.mkdir(exist_ok=True)
         script = (
