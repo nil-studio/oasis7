@@ -240,7 +240,6 @@ fn runtime_history_capsule_optional_zero_and_window_bounds_preserve_exact_framin
     assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1]).is_err());
 }
 
-
 #[test]
 fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
     let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
@@ -280,8 +279,7 @@ fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
         assert_eq!(after.count, 3);
         assert_ne!(after.root, before.root);
         assert_eq!(
-            read_runtime_history_index_point_v1(lane, &before, 1, &mut read, &mut work())
-                .unwrap(),
+            read_runtime_history_index_point_v1(lane, &before, 1, &mut read, &mut work()).unwrap(),
             row(1)
         );
         drop(read);
@@ -295,8 +293,9 @@ fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
                 .unwrap(),
             row(2)
         );
-        assert!(qualify_runtime_history_index_v1(lane, &after, &mut after_read, &mut work())
-            .is_ok());
+        assert!(
+            qualify_runtime_history_index_v1(lane, &after, &mut after_read, &mut work()).is_ok()
+        );
     }
 }
 
@@ -326,7 +325,9 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
             sink: &mut Writer(&pages),
             memory: &other,
             io: &mut io(),
-            key_work: &mut SemanticKeyBudget { bytes_remaining: 1 << 20 },
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 8192,
@@ -346,7 +347,9 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
             sink: &mut Writer(&pages),
             memory: &memory,
             io: &mut io(),
-            key_work: &mut SemanticKeyBudget { bytes_remaining: 1 << 20 },
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 8192,
@@ -365,7 +368,9 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
             sink: &mut Writer(&pages),
             memory: &memory,
             io: &mut io(),
-            key_work: &mut SemanticKeyBudget { bytes_remaining: 1 << 20 },
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: 8192,
