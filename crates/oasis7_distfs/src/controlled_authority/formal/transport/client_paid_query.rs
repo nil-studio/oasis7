@@ -65,6 +65,37 @@ pub(super) fn paid_request_identities(
     Ok((authority, instance, [authority_fee, instance_fee]))
 }
 
+/// Copy the real original signed Query request only after its precise Work
+/// debit and ordinary allocation admission. This fee is held through the
+/// physical signed request lifetime, independently of conservative admission.
+fn paid_original_query_copy(
+    source: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(String, MemoryReservation), FormalError> {
+    let len = source.len();
+    let charged = len
+        .checked_add(size_of::<String>() + 64)
+        .ok_or_else(|| invalid("formal paid Query original copy overflow"))?;
+    ctx.charge(
+        1,
+        u64::try_from(len).map_err(|_| invalid("formal paid Query original copy work"))?,
+    )?;
+    let fee = ctx
+        .memory()
+        .reserve(charged, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal paid Query original copy admission"))?;
+    let mut owned = String::new();
+    owned
+        .try_reserve_exact(len)
+        .map_err(|_| invalid("formal paid Query original copy allocation"))?;
+    if owned.capacity() > charged - size_of::<String>() {
+        return Err(invalid("formal paid Query original copy capacity"));
+    }
+    owned.push_str(source);
+    ctx.consume_steps(0)?;
+    Ok((owned, fee))
+}
+
 // The original source reservation stays live in the caller. The digest and
 // signature have distinct fees, retained with the signed request.
 struct PaidSignedQueryRequest {
@@ -189,11 +220,16 @@ impl RemoteFormalEndpoint {
             self.prepay_signed_query_request(request, memory, work, cancelled)?;
         // Declare the identity fees first so the signed Request (and its
         // identity strings) drops before them.
-        let (_identity_fees, signed) = {
+        let (_identity_fees, _original_request_fee, signed) = {
             let mut ctx = work.bounded_context(memory, cancelled);
-            let (body, fees) =
-                self.signed_request_body(Command::Query(request.to_owned()), Some(&mut ctx))?;
-            (fees, sign_paid_query_request(body, &self.key, &mut ctx)?)
+            let (original, fee) = paid_original_query_copy(request, &mut ctx)?;
+            let (body, identity_fees) =
+                self.signed_request_body(Command::Query(original), Some(&mut ctx))?;
+            (
+                identity_fees,
+                fee,
+                sign_paid_query_request(body, &self.key, &mut ctx)?,
+            )
         };
         work.consume_steps(0, cancelled)?;
         let mut stream = wire::connect_and_write_paid_before_deadline(
