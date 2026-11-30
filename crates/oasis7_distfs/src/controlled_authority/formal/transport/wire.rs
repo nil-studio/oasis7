@@ -609,6 +609,74 @@ mod deadline_tests {
     }
 
     #[test]
+    fn formal_rpc_paid_outbound_cancellation_after_encoding_does_not_connect() {
+        use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
+            CborDataLimitsV1, encode_closed_cbor_data_v1,
+        };
+        use oasis7_proto::memory_budget::MemoryBudget;
+
+        let value = vec![42u64, 77];
+        let limits = CborDataLimitsV1 {
+            max_wire_bytes: LIMIT,
+            max_graph_bytes: LIMIT,
+            max_depth: 128,
+        };
+        let reference_pool = MemoryBudget::new(1 << 20, 0).unwrap();
+        let reference_work =
+            super::super::super::endpoint::FormalArchiveReadWorkV1::new(1000, 4096).unwrap();
+        let mut encode_checks = 0;
+        {
+            let mut count = || {
+                encode_checks += 1;
+                false
+            };
+            let owner = encode_closed_cbor_data_v1(
+                &value,
+                &limits,
+                &mut reference_work.bounded_context(&reference_pool, &mut count),
+            )
+            .unwrap()
+            .unwrap();
+            drop(owner);
+        }
+        assert!(encode_checks > 0);
+        assert_eq!(reference_pool.used(), 0);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work =
+            super::super::super::endpoint::FormalArchiveReadWorkV1::new(1000, 4096).unwrap();
+        let mut checks = 0;
+        let result = connect_and_write_paid_before_deadline(
+            &listener.local_addr().unwrap(),
+            &value,
+            Instant::now() + Duration::from_secs(10),
+            &pool,
+            &work,
+            &mut || {
+                checks += 1;
+                checks > encode_checks
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(checks, encode_checks + 1);
+        assert_eq!(work.remaining_steps(), reference_work.remaining_steps());
+        assert_eq!(
+            work.remaining_read_bytes(),
+            reference_work.remaining_read_bytes()
+        );
+        assert_eq!(pool.used(), 0);
+        assert!(matches!(
+            listener.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+    }
+
+    #[test]
     fn formal_rpc_prepaid_server_deadline_rejects_before_read_and_allocation() {
         use oasis7_proto::memory_budget::MemoryBudget;
 
