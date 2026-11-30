@@ -1049,7 +1049,7 @@ class PlannerTests(unittest.TestCase):
             root + 'm2_builtin_modules.source-rule2-candidate.identity.json',
             root + 'm1_builtin_modules.source-rule2-candidate.identity.json.extra',
             root + 'm4_builtin_modules.source-rule2-candidate.sha256.tmp',
-            root + 'm1_builtin_modules.identity.json',
+            root + 'm2_builtin_modules.identity.json',
             root + 'nested/builtin_wasm_candidate_baseline.v1.json',
             'web/builtin_wasm_candidate_baseline.v1.json',
         ):
@@ -1259,6 +1259,79 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result['reasons']['rust-repo'], ['embedded or possible build input: data/b.md'])
         maintenance = self.run_plan(event='schedule', full=True)
         self.assertEqual(len(maintenance['selected_units']), 4)
+
+    def test_hybrid_crate_root_fixtures_and_managed_assets_preserve_cross_language_and_fail_closed_boundaries(self):
+        self.write('crates/oasis7_agent_api/Cargo.toml', '[package]\nname="oasis7_agent_api"\nversion="0.1.0"\n')
+        self.write('crates/oasis7_agent_api/protocol_codegen/package.json', '{"name":"codegen"}\n')
+        self.write('scripts/py_reader.py', 'CASE = "crates/oasis7_agent_api/src/world_action/test_data/case.cbor"\n')
+        self.write('site/js_reader.ts', 'const snap = "fixtures/llm_baseline/state_01/snapshot.json";\n')
+        self.base = self.commit()
+
+        # 1) Hybrid crate fixture referenced by Python selects rust-repo + python-repo
+        cbor = 'crates/oasis7_agent_api/src/world_action/test_data/case.cbor'
+        self.write(cbor, 'cbor')
+        self.commit()
+        res_cbor = self.run_plan()
+        self.assertEqual(res_cbor['selected_units'], ['python-repo', 'rust-repo'])
+
+        # 2) Root fixtures/** referenced by TypeScript selects actions-repo + javascript-repo + rust-repo
+        self.base = self.git('rev-parse', 'HEAD')
+        snap = 'fixtures/llm_baseline/state_01/snapshot.json'
+        self.write(snap, '{}')
+        self.commit()
+        res_snap = self.run_plan()
+        self.assertEqual(res_snap['selected_units'], ['actions-repo', 'javascript-repo', 'rust-repo'])
+
+        # 3) Managed static media, CSS, and .codex TOML
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('site/assets/images/og.png', 'png')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], [])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('site/assets/styles.css', 'body {}\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['javascript-repo'])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('.codex/agents/demo.toml', 'name = "demo"\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['python-repo'])
+
+        # 4) Unknown high-risk executable/suffix still fails closed
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('scripts/unknown.exe', 'mz')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input: scripts/unknown.exe'):
+            self.run_plan()
+
+    def test_head_full_tree_has_zero_unregistered_inputs(self):
+        repo_root = HERE.parent.parent
+        policy = json.loads((HERE / 'codeql-policy.json').read_text())
+        exclusions = tuple(policy['excluded_prefixes'])
+        files, symlinks, blobs = planner.inventory(repo_root, 'HEAD', with_blobs=True)
+        all_files = set(files)
+        hybrid_crates = {
+            pathlib.PurePosixPath(p).parts[1]
+            for p in all_files
+            if p.startswith('crates/') and len(pathlib.PurePosixPath(p).parts) >= 3
+            and pathlib.PurePosixPath(p).name in ('package.json', 'wrangler.toml')
+        }
+        trees = [('HEAD', files, blobs)]
+        cache = {}
+        unregistered = []
+        for path in files:
+            if path in symlinks or path.startswith(exclusions):
+                continue
+            try:
+                planner._classify_path(
+                    repo_root, path, all_files, hybrid_crates, trees, exclusions,
+                    set(), False, False, True, lambda u, r: None, lambda r: None,
+                    cross_lang_cache=cache,
+                )
+            except ValueError as exc:
+                unregistered.append(str(exc))
+        self.assertEqual(unregistered, [])
 
 
 if __name__ == '__main__': unittest.main()
