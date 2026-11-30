@@ -54,6 +54,53 @@ MODE="$1"
                 )
                 self.assertEqual(result.returncode, expected, result.stderr)
 
+    def test_l4b_ready_url_uses_only_owned_canonical_producer_handoff(self):
+        source = (ROOT / "scripts/run-playability-l4b-agent.sh").read_text()
+        start = source.index("extract_ready_url() {")
+        end = source.index("\n}\n", start) + 2
+        function = source[start:end]
+        prefix = "info: opening headed browser session 'owned' -> "
+        canonical = "http://127.0.0.1:4173/?ws=ws://127.0.0.1:5011&test_api=1"
+        other = "http://127.0.0.1:4273/viewer.html?render_mode=viewer"
+        old = "http://127.0.0.1:4173/software_safe.html"
+        cases = (
+            ("URL without producer handoff", f"legacy URL: {old}\n", 0, ""),
+            ("different session", f"info: opening headed browser session 'other' -> {canonical}\n", 0, ""),
+            ("owned root", f"legacy URL: {old}\n{prefix}{canonical}\n", 0, canonical),
+            ("explicit canonical", f"{prefix}{other}\n", 0, other),
+            ("duplicate identical handoff", f"{prefix}{canonical}\n{prefix}{canonical}\n", 0, canonical),
+            ("legacy route", f"{prefix}{old}\n", 1, ""),
+            ("legacy mode", f"{prefix}{canonical}&render_mode=software_safe\n", 1, ""),
+            ("duplicate mode", f"{prefix}{canonical}&render_mode=viewer&render_mode=auto\n", 1, ""),
+            ("non-Viewer path", f"{prefix}http://127.0.0.1:4173/api\n", 1, ""),
+            ("conflicting owned URLs", f"{prefix}{canonical}\n{prefix}{other}\n", 1, ""),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / "producer.log"
+            for name, content, code, expected in cases:
+                with self.subTest(name=name):
+                    log.write_text(content)
+                    result = subprocess.run(
+                        ["bash", "-c", 'WRAPPER_LOG="$1"; PRIMARY_SESSION="$2";\n'
+                         + function + "\nextract_ready_url", "bash", str(log), "owned"],
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+
+    def test_l4b_actual_render_mode_must_be_canonical(self):
+        source = (ROOT / "scripts/run-playability-l4b-agent.sh").read_text()
+        start = source.index("require_l4b_viewer_mode() {")
+        end = source.index("\n}\n", start) + 2
+        function = source[start:end]
+        for mode, code in (("viewer", 0), ("software_safe", 1), ("observer", 1), ("", 1)):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    ["bash", "-c", function + '\nrequire_l4b_viewer_mode "$1"', "bash", mode],
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+
     def test_launcher_exit_interrupts_primary_port_wait(self):
         source = (ROOT / "scripts/viewer-primary-web-entry-regression.sh").read_text()
         functions = source[source.index("wait_for_port() {"):source.index("normalize_eval_token() {")]
