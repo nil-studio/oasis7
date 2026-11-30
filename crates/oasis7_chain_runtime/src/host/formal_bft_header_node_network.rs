@@ -35,10 +35,6 @@ pub(super) struct Config {
     evidence_endpoint: String,
     candidate_grant_generation: u64,
     private_operation_timeout_ms: u64,
-    // Explicit deployment switch only after the configured peer fleet has
-    // schema-3 support. Old configurations remain schema-2 by default.
-    #[serde(default)]
-    candidate_binary_batch_opt_in: bool,
     committed_reader: Option<ReaderConfig>,
 }
 #[derive(Deserialize)]
@@ -170,8 +166,7 @@ pub(super) fn configure(
         hook.clone(),
         gate,
         reader,
-    )?
-    .with_candidate_binary_batch_opt_in(config.candidate_binary_batch_opt_in));
+    )?);
     runtime
         .try_with_shared_execution_hook(hook)
         .and_then(|r| {

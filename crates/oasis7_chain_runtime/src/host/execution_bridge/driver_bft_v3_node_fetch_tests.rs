@@ -370,14 +370,6 @@ pub(super) fn exercise(
         let mut fetch = exchanges[0].start_fetch(request.clone(), signer()).unwrap();
         assert_eq!(finish(fetch.as_mut()).unwrap(), expected);
     }
-    // The separately opted-in original Candidate binary path uses the same
-    // authenticated peer, immutable original package, signer-free committed
-    // read and deadline. This is full-tier real Noise evidence only, not a
-    // near-66MiB/120-second/132MiB production capacity qualification.
-    let mut binary = exchanges[0]
-        .start_fetch_batched(request.clone(), signer())
-        .unwrap();
-    assert_eq!(finish(binary.as_mut()).unwrap(), expected);
     // Narrow every chunk-zero release for this original operation until its
     // dedicated five-second deadline expires. Only one callback waits, so
     // retries do not occupy every worker needed for normal peer progress.
