@@ -1,4 +1,5 @@
-use super::wire::{MAX_PACKAGE, encode};
+use super::wire::MAX_PACKAGE;
+use std::io::{self, Write};
 use super::*;
 use serde::de::{self, SeqAccess, Visitor};
 #[path = "package_reader.rs"]
@@ -120,6 +121,24 @@ pub(super) fn validate(p: &NodeBftPrivateCandidatePackageV3) -> Result<(), Strin
     }
     Ok(())
 }
+/// Count canonical serialized bytes before any full encoded Vec allocation.
+/// This avoids the geometric `Vec` growth of `serde_cbor::to_vec` coexisting
+/// with the original near-66MiB source and the shared server reservation.
+struct BoundedEncodedSize(usize);
+impl Write for BoundedEncodedSize {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .filter(|n| *n <= MAX_PACKAGE)
+            .ok_or_else(|| io::Error::other("private package encoded capacity"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub(super) fn encode_package(p: &NodeBftPrivateCandidatePackageV3) -> Result<Vec<u8>, String> {
     validate(p)?;
     let out = Out {
@@ -133,9 +152,15 @@ pub(super) fn encode_package(p: &NodeBftPrivateCandidatePackageV3) -> Result<Vec
             .map(|(digest, bytes)| OutNode { digest, bytes })
             .collect(),
     };
-    let b = encode(&out)?;
-    if b.len() > MAX_PACKAGE {
-        return Err("private package encoded capacity".into());
+    let mut size = BoundedEncodedSize(0);
+    serde_cbor::to_writer(&mut size, &out)
+        .map_err(|_| "private package encoded capacity")?;
+    let mut b = Vec::new();
+    b.try_reserve_exact(size.0)
+        .map_err(|_| "private package encoded allocation")?;
+    serde_cbor::to_writer(&mut b, &out).map_err(|_| "private typed encode")?;
+    if b.len() != size.0 || b.capacity() > MAX_PACKAGE {
+        return Err("private package canonical size or owned capacity differs".into());
     }
     Ok(b)
 }

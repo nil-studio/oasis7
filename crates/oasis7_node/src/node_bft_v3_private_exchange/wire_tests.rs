@@ -271,6 +271,10 @@ fn staged_candidate_accepts_maximum_public_value_and_near_capacity_closure() {
     let expected = p.candidate.public_value.clone();
     let bytes = package::encode_package(&p).unwrap();
     assert!(bytes.len() > 65 * 1024 * 1024 && bytes.len() < MAX_PACKAGE);
+    // A near-capacity canonical package is encoded into one exact-reserved
+    // Vec; the sender cannot hide geometric spare bytes from its cache cap.
+    assert!(bytes.capacity() <= MAX_PACKAGE);
+    assert!(bytes.capacity() >= bytes.len());
     let (stage, manifest) = stage(&bytes);
     drop(bytes);
     drop(p);
@@ -288,6 +292,7 @@ fn staged_candidate_accepts_maximum_public_value_and_near_capacity_closure() {
 #[test]
 fn staged_candidate_rejects_wrong_original_and_noncanonical_fields() {
     let bytes = package::encode_package(&candidate_fixture(&[])).unwrap();
+    assert!(bytes.capacity() <= MAX_PACKAGE);
     for field in 0..3 {
         let (stage, mut manifest) = stage(&bytes);
         match field {
