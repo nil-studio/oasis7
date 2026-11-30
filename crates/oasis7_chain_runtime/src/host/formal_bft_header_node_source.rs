@@ -166,7 +166,7 @@ pub(super) fn run(config_path: &Path, source_path: &Path, mode: Mode<'_>) -> Res
 
     if matches!(mode, Mode::ReadyFirst) {
         use oasis7_distfs::protected_bft_v3::{
-            BftFirstReservedOriginalV1, BftSignerLeaseV3, BftSignerProviderV3,
+            BftFirstReservedOriginalV1, BftSignerProviderV3,
         };
         let (attestor, trust) = protection.ok_or("first Ready requires source authority")?;
         let pin = source_config
