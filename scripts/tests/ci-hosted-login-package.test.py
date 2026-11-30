@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-hosted-login-package.py"
 SOURCE = "a" * 40
 NAMES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_viewer_live")
