@@ -6,7 +6,7 @@
 
 Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 
-本手册验证 OC 转让和原世界权利各自成立的条件、费用、结果及恢复，不定义新资产、兑换、资格或统一提交接口。八组方法适用于已采用的全部消费者；原业务合法的显式付款、同根原子交换、事项锁定及单向服务额度桥分别按其原合同验证。方法存在不表示正式 producer、入口或运行已经通过。
+本手册验证 OC 转让和原世界权利各自成立的条件、费用、结果及恢复，不定义新资产、兑换、资格或统一提交接口。八组方法适用于已采用的全部消费者；原业务合法的显式付款、同根原子交换、事项锁定按其原合同验证，独立模型服务与世界权利隔离；旧服务订单仅作历史原件核对。方法存在不表示正式 producer、入口或运行已经通过。
 
 `test_tier_required` 使用实际候选的原解析器、签名校验、evaluator、原子写点及确定性 replay；`test_tier_full` 再验证正式入口、真实持久恢复、适用独立节点和玩家理解，按[测试规范](../prd.md)选环境。直接 setter、注入资格或仅返回成功的 helper 只可作为明确的组件反例，不证明合法来源或正式正向路径。
 
@@ -82,15 +82,15 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 同根正例与受限来源反例必须成对：自由 liquid 可用于原合法腿；同量 restricted starter、未解锁 vesting、quota、外部桥到账或世界 credential 不能冒充该腿。原有合法主币付款可能使世界业务同时取得资源或履行合同，那是显式条款与原 authority 的结果，不能误判为禁止的自动兑换。
 
 <a id="oc-isolation-05-fees-bridge"></a>
-## OI-05：费用、服务信用与单向额度桥
+## OI-05：费用、服务信用与独立外部服务
 
-依据：[费用与 bridge 边界](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge)。
+依据：[费用与外部服务边界](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge)。
 
 1. **Phase 1 quote。** 复用[签名 metadata 与校验](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata)、[实际展示边界](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-surface)。有效 `max_fee/fee_asset_id` 随签名/显示保留，但不从字段存在推定真实 debit、payer/sponsor 或 priority。缺/错必需字段按原解析器拒绝；[Phase 2 原 gate](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-phase2-gate)未采用时不编造收费正例，也不放宽其他业务的真实费用。
 2. **原领域费用。** C03/C06/C07/C08/C12/C14 分别从原 policy、真实输入/输出及 payer 算本金、费用、hold、结算/退回；使用旧报价、错资产、受限来源、聚合不足和接收溢出反例。收费 attempt、确定未提交、已提交但回复丢失各按原合同核账，不能统一写“失败零费”，也不能为查询原结果重新调用收费业务。复用 [IL-02](industrial-license-and-royalty-settlement.manual.md#il02-use)、[IL-07](industrial-license-and-royalty-settlement.manual.md#il07-recovery)和 [CSF-05](continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)的独立费用闭包。
 3. **无独立 credit 资产。** 分别输入原服务履行事实、情境声誉投影、运行 quota 和未识别的 `credit` 标签；只采用原 producer 的准确单位/用途。标签、付款额、聊天声明或未识别 schema 不被转换成可转账/可兑回资产；缺 producer 不由测试补造 ledger。
-4. **bridge 正常与异常。** 若存在独立外部服务额度桥，核对获准测试用户/route、正确金额与 deposit token、确认入账、reconcile、远端核对和原订单结果。重复/过期 route、金额/token 不匹配、缺绑定、query mismatch、timeout 分别保留 `manual_review` 或原真实状态；原链上入账事实不因服务失败消失，未确认服务不能填为已充值。
-5. **bridge 重启与反向拒绝。** 保留原 `external_order_id`、deposit/route/ledger 身份和状态文件，在远端已处理但本地回包丢失后核原订单；不得换订单重发 credit、删 state 重建、口头标成功或将 `close` 当退款。服务 quota/token_key 不提供 `OC <- quota` 兑回、世界库存、治理/工业资格或 Runtime receipt。实际充值、provider 额度消耗和世界执行分别判定；一侧成功不补另外两侧结果。
+4. **独立服务正常与异常。** 用获准的 Provider/BYOK 连接验证真实成功或明确失败，按原请求及实际 authority 核对结果；世界权利、库存与治理资格不因模型服务变化而自动改变。无实际服务前置时 blocked，不能用 fixture 代签。
+5. **历史原件与兑换拒绝。** 旧 OC 兑换服务额度路径已退役；如有历史订单，核对原 order/receipt 及原责任，不重发充值、不删除重建、不把未知写为成功。服务额度及凭据不能与 OC 兑换或产生世界资格；各自结果单独判定。
 
 使用已授权隔离材料；证据只保安全关联和必要摘要，不保存私钥、raw token_key 或完整敏感 bridge state。
 
