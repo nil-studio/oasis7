@@ -100,8 +100,19 @@ pub struct NodeBftLibp2pPrivateCandidateExchangeV3 {
     peers: BTreeSet<libp2p::PeerId>,
     workers: Mutex<Vec<JoinHandle<()>>>,
     registration: Option<AuthenticatedHandlerRegistration>,
+    // Set only by explicit deployment configuration before this exchange is
+    // shared with a Runtime. Default stays byte-for-byte legacy schema-2.
+    candidate_binary_batch_opt_in: bool,
 }
 impl NodeBftLibp2pPrivateCandidateExchangeV3 {
+    /// Explicit opt-in after independently upgrading every eligible peer.
+    /// A peer lacking schema-3 binary support fails this operation; no
+    /// fallback/replayed request to schema-2 after a rejected/unknown result.
+    pub fn with_candidate_binary_batch_opt_in(mut self, enabled: bool) -> Self {
+        self.candidate_binary_batch_opt_in = enabled;
+        self
+    }
+
     /// Narrows only resource admission for real-wire tests. It supplies no
     /// identity, permission, driver state or authenticated transport context.
     #[cfg(any(test, feature = "test-hooks"))]
@@ -172,6 +183,7 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
             peers: peers.clone(),
             workers: Mutex::new(Vec::new()),
             registration: None,
+            candidate_binary_batch_opt_in: false,
         };
         owner.registration = Some(
             network
@@ -251,7 +263,12 @@ impl NodeBftPrivateCandidateExchangeV3 for NodeBftLibp2pPrivateCandidateExchange
         request: NodeBftPrivateFetchRequestV3,
         signer: NodeBftSharedSignerV3,
     ) -> Result<Box<dyn NodeBftPrivateCandidateFetchV3>, String> {
-        self.start_fetch_bounded(request, signer, self.core.timeout)
+        self.start_fetch_bounded_with_mode(
+            request,
+            signer,
+            self.core.timeout,
+            self.candidate_binary_batch_opt_in,
+        )
     }
 }
 impl NodeBftLibp2pPrivateCandidateExchangeV3 {
