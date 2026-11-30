@@ -104,7 +104,15 @@ fn charge_iws_physical_reads(
         .checked_sub(after.read_bytes_remaining)
         .ok_or_else(|| invalid("IWS physical read bytes increased"))?;
     if let Some(context) = bounded {
-        context.charge(reads, bytes)?;
+        // The physical operation has ALREADY consumed these bytes. Charge the
+        // original meter without consulting cancellation first, using the
+        // existing exclusive child reconciliation contract. Then poll for
+        // cancellation so the caller sees Cancelled with spent Work retained.
+        let child = context.work().begin_child()?;
+        let paid = child.consume(reads, bytes);
+        child.finish();
+        paid?;
+        context.consume_steps(0)?;
     }
     Ok(())
 }
