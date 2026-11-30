@@ -5,7 +5,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANUAL="$ROOT_DIR/testing-manual.md"
 CI_MANUAL="$ROOT_DIR/doc/testing/ci/ci-execution-validation.manual.md"
-MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL")
+LOCAL_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-local-and-selection.manual.md"
+MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL")
 CI_TIER_PRD="$ROOT_DIR/doc/testing/ci/ci-tiered-execution.prd.md"
 
 failed=0
@@ -40,7 +41,7 @@ if ! grep -Fq 'S0 是适用于任何改动的快速静态基线' <<<"$s0_section
   failed=1
 fi
 
-if ! grep -Fq 'docs-only 同时执行命中的 contract / planner 样例' "$MANUAL"; then
+if ! grep -Fq 'docs-only 同时执行命中的 contract / planner 样例' "$LOCAL_MANUAL"; then
   echo "testing-manual docs-only selection must include relevant contract/planner evidence:" >&2
   failed=1
 fi
@@ -51,6 +52,16 @@ for anchor in ci-fast-pr-periodic-full-validation ci-formal-process-validation c
     || ! grep -Fq "doc/testing/ci/ci-execution-validation.manual.md#$anchor)" "$MANUAL" \
     || ! grep -Fxq "<a id=\"$anchor\"></a>" "$CI_MANUAL"; then
     echo "testing-manual CI volume handoff missing anchor: $anchor" >&2
+    failed=1
+  fi
+done
+
+# The local/selection volume owns the relocated contracts, not the root stubs.
+for anchor in local-check-entry local-check-entry-validation local-rust-feedback testing-default-selection-tree pr-slice-verification-mapping regression-oracle shared-interface-conformance request-recovery-regression testing-layer-model l4-toolchain-validation playability-l5 playability-review-persona-and-claim; do
+  if ! grep -Fxq "<a id=\"$anchor\"></a>" "$MANUAL" \
+    || ! grep -Fq "doc/testing/manual/testing-manual-local-and-selection.manual.md#$anchor)" "$MANUAL" \
+    || ! grep -Fxq "<a id=\"$anchor\"></a>" "$LOCAL_MANUAL"; then
+    echo "testing-manual local volume handoff missing anchor: $anchor" >&2
     failed=1
   fi
 done
@@ -78,7 +89,7 @@ for required_manual_policy in \
 done
 
 # Inspect the active selection rule, not the retired duplicated table rows.
-viewer_selection="$(grep -F '3. Viewer / Web / 可见 UI：' "$MANUAL" || true)"
+viewer_selection="$(grep -F '3. Viewer / Web / 可见 UI：' "$LOCAL_MANUAL" || true)"
 case "$viewer_selection" in
   *"crates/oasis7_viewer/**"*"JS-required"*"S6 JS-browser"*"只有触达"*"crates/pixel_world_bridge/**"*"S5"*) ;;
   *)
@@ -137,7 +148,7 @@ l5_section="$(
     /^### L5 / { active = 1 }
     active { print }
     active && /^### / && !/^### L5 / { exit }
-  ' "$MANUAL"
+  ' "$LOCAL_MANUAL"
 )"
 if ! grep -Fq '真实人类或受控外部玩家' <<<"$l5_section"; then
   echo "testing-manual L5 must remain limited to real-human or controlled external-player evidence:" >&2
@@ -163,7 +174,7 @@ for required_heading in \
   fi
 done
 
-if grep -Fq 'public_testnet_rehearsal` history may explain benchmark L5 evidence' "$MANUAL"; then
+if grep -Fq 'public_testnet_rehearsal` history may explain benchmark L5 evidence' "${MANUAL_SOURCES[@]}"; then
   echo "testing-manual must not treat public_testnet rehearsal history as L5 evidence:" >&2
   failed=1
 fi
