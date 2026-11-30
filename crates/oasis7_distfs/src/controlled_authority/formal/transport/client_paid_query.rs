@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn original_query_copy_keeps_exact_bytes_and_budget_until_request_drops() {
-        let value = "source\\u{0000}é".repeat(2048);
+        let value = "source\u{0000}é".repeat(2048);
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
         let original_bytes = work.remaining_read_bytes();
