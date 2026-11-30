@@ -23,9 +23,13 @@ class GovernancePreview(unittest.TestCase):
         self.assertEqual(plan['python_control_paths'], ['scripts/ci-workflow.test.py'])
         selected = plan['python_control_tests']['workflow_governance']
         for path in ('scripts/ci-workflow.test.py', 'scripts/ci-formal-process.test.py',
-                     'scripts/ci-full-result.test.py', 'scripts/ci-rust-cache-build.test.py',
-                     'scripts/ci-governance-preview.test.py'):
+                     'scripts/ci-full-result.test.py', 'scripts/ci-rust-cache-build.test.py'):
             self.assertIn(path, selected)
+        # While the real CI registry moves from scripts/ to scripts/tests/,
+        # exactly one of the old/new canonical test identities must execute.
+        owner_paths = {'scripts/ci-governance-preview.test.py',
+                       'scripts/tests/ci-governance-preview.test.py'}
+        self.assertEqual(len(set(selected) & owner_paths), 1)
         self.assertEqual(selected, sorted(set(selected)))
 
     def test_complete_command_sequence_keeps_original_extra_contracts(self):
