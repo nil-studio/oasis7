@@ -19,33 +19,22 @@ mod native_context;
 #[path = "client_native_history.rs"]
 mod native_history;
 pub(crate) use native_context::VerifiedNativeRpcContextV1;
-// The digest is already the canonical 64-byte hex value produced by the
-// shared paid encoder. Admit the bounded domain preimage and original
-// Ed25519 hex/key/signature workspace while that digest is still retained.
+// The original verifier consumes the same paid domain frame as Request auth.
+// Keep the canonical digest owner live in the caller through this phase.
 fn verify_paid_response_signature(
     digest: &str,
     signature: &str,
     key: &str,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(), FormalError> {
-    ctx.consume_steps(1)?;
-    let _phase = ctx
-        .memory()
-        .reserve(
-            4096 + 96
-                + 2 * std::mem::size_of::<Vec<u8>>()
-                + std::mem::size_of::<ed25519_dalek::VerifyingKey>()
-                + std::mem::size_of::<ed25519_dalek::Signature>(),
-            MemoryClass::Ordinary,
-        )
-        .map_err(|_| invalid("formal RPC response signature admission"))?;
-    verify_with_preimage(
+    request_auth::verify_paid_signature(
+        RESPONSE_DOMAIN,
+        &digest,
         signature,
         key,
-        || bytes(RESPONSE_DOMAIN, &digest),
-        |n| ctx.charge(1, n as u64),
-    )?;
-    ctx.consume_steps(1)
+        ctx,
+        "formal RPC response signature admission",
+    )
 }
 
 // Keep a single freshness predicate for both authenticated callers. Paid Query
@@ -742,6 +731,56 @@ mod response_signature_tests {
     use super::*;
     use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedWorkV1;
     use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn paid_response_signature_meters_preimage_before_original_verification() {
+        let digest = "ab".repeat(32);
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let public = hex::encode(key.verifying_key().to_bytes());
+        let preimage = bytes(RESPONSE_DOMAIN, &digest).unwrap();
+        let signature = hex::encode(key.sign(&preimage).to_bytes());
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalBoundedWorkV1::new(1000, 1 << 20).unwrap();
+        let before = work.remaining_read_bytes();
+        verify_paid_response_signature(
+            &digest,
+            &signature,
+            &public,
+            &mut FormalBoundedContextV1::new(&memory, &work, &mut || false),
+        )
+        .unwrap();
+        let legacy_bytes = (public.len() + signature.len() + preimage.len()) as u64;
+        // The original verifier's scan debit is not the preimage construction
+        // debit. The shared encoder and frame copy must both spend work.
+        assert!(before - work.remaining_read_bytes() >= legacy_bytes + preimage.len() as u64);
+        assert_eq!(memory.used(), 0);
+
+        let low = FormalBoundedWorkV1::new(1000, legacy_bytes).unwrap();
+        assert!(matches!(
+            verify_paid_response_signature(
+                &digest,
+                &signature,
+                &public,
+                &mut FormalBoundedContextV1::new(&memory, &low, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert_eq!(memory.used(), 0);
+        assert!(!low.is_child_active());
+
+        for (bad_signature, bad_key) in [("BAD", public.as_str()), ("BAD", "BAD")] {
+            let original = verify(RESPONSE_DOMAIN, &digest, bad_signature, bad_key).unwrap_err();
+            let paid = verify_paid_response_signature(
+                &digest,
+                bad_signature,
+                bad_key,
+                &mut FormalBoundedContextV1::new(&memory, &work, &mut || false),
+            )
+            .unwrap_err();
+            assert_eq!(paid, original);
+            assert_eq!(memory.used(), 0);
+        }
+    }
 
     #[test]
     fn paid_response_signature_preserves_original_verdict_and_budget() {

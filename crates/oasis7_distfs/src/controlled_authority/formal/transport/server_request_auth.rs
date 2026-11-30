@@ -69,6 +69,24 @@ pub(super) fn verify_request(
     key: &str,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(), FormalError> {
+    verify_paid_signature(
+        REQUEST_DOMAIN,
+        body,
+        signature,
+        key,
+        ctx,
+        "formal RPC request crypto admission",
+    )
+}
+
+pub(super) fn verify_paid_signature<T: Serialize>(
+    domain: &str,
+    value: &T,
+    signature: &str,
+    key: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+    admission_error: &str,
+) -> Result<(), FormalError> {
     ctx.consume_steps(1)?;
     // Original hex decoding and verifier phase, separate from payload/frame.
     let _phase = ctx
@@ -80,13 +98,13 @@ pub(super) fn verify_request(
                 + size_of::<ed25519_dalek::Signature>(),
             MemoryClass::Ordinary,
         )
-        .map_err(|_| invalid("formal RPC request crypto admission"))?;
+        .map_err(|_| invalid(admission_error))?;
     {
         let shared = RefCell::new(&mut *ctx);
         verify_with_preimage(
             signature,
             key,
-            || frame(REQUEST_DOMAIN, body, &mut shared.borrow_mut()),
+            || frame(domain, value, &mut shared.borrow_mut()),
             |n| shared.borrow_mut().charge(1, n as u64),
         )?;
     }
