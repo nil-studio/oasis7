@@ -446,7 +446,7 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(&value_before_owner, &used, bounded.as_deref_mut())
+                charge_iws_physical_reads(&value_before_owner, &used, bounded)
             });
         let coverage = owner_result.map_err(|error| {
             state
