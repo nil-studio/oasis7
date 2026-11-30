@@ -96,6 +96,7 @@ fn private_manifest_reply_is_not_package_data_or_unbounded_frame() {
         manifest,
         chunk_index: None,
         chunk_hex: None,
+        batch_bytes: None,
     };
     let b = wire::encode_frame(&reply).unwrap();
     let decoded: wire::Response = wire::decode_frame(&b).unwrap();
