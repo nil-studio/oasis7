@@ -1245,6 +1245,12 @@ def _tree_tokens_are_transparent(tokens, *, macros_allowed):
     return True
 
 
+def dark_module_graph_is_transparent(graph: CrateModuleGraph) -> bool:
+    """Check the no-opaque-expansion precondition for negative graph edges."""
+    return all(_tree_tokens_are_transparent(n.tokens, macros_allowed=True)
+               for n in graph.modules.values())
+
+
 def _tree_local_impls(tokens):
     # Resolve only direct, unqualified nominal types declared in this precise
     # module. Do not accept a same-name type from a different scope, a type
