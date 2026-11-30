@@ -2613,11 +2613,6 @@
       "reason": "if_watch_patch_consumers"
     },
     {
-      "match": ["vendor/snow-0.10.0/**"],
-      "groups": ["rust_baseline", "net", "node"],
-      "reason": "snow_crypto_patch_consumers"
-    },
-    {
       "match": ["scripts/libp2p-security-source.test.py"],
       "groups": ["net"],
       "reason": "libp2p_source_contract"
