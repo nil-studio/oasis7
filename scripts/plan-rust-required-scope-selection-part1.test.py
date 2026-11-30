@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import importlib.util
 import json
 import os
@@ -427,7 +428,9 @@ class SelectionPart1(unittest.TestCase):
             'scripts/tests/ci-postgres.test.py',
             'scripts/tests/ci-hosted-login-package.test.py',
         )
-        self.assertTrue(all(path in selector.CONTROL for path in admitted))
+        self.assertTrue(all(path in selector.SCOPED_PYTHON_TEST_DESTINATIONS for path in admitted))
+        self.assertTrue(all(not any(selector.fnmatch.fnmatchcase(path, pattern)
+                                    for pattern in selector.CONTROL) for path in admitted))
         for path in admitted:
             with self.subTest(path=path):
                 old = 'scripts/' + path.split('/')[-1]

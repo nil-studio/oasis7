@@ -238,7 +238,11 @@ NATIVE_DEFAULT_TEST_PACKAGES = frozenset((
 CONTROL = ('Cargo.toml', 'Cargo.lock', '**/Cargo.toml', '**/Cargo.lock', '**/build.rs',
            '.cargo/**', 'rust-toolchain*', '.github/**', 'scripts/ci-*', 'scripts/build-*', '**/world/artifacts/**',
            'scripts/check-local.py', 'scripts/ci_engine/**', 'scripts/run-ci-authority-python.py',
-           'scripts/plan-rust-required-scope*', 'scripts/ci_process_runner.py',
+           'scripts/plan-rust-required-scope*', 'scripts/ci_process_runner.py')
+
+# Valid scoped Python test controls, not blanket/full-scope CONTROL triggers.
+# Every destination is already registered in trusted policy (#7704/#7711).
+SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-cache-sdk.test.py',
            'scripts/tests/ci-rust-cache-toolchains.test.py',
            'scripts/tests/ci-storage-network.test.py',
@@ -249,8 +253,8 @@ CONTROL = ('Cargo.toml', 'Cargo.lock', '**/Cargo.toml', '**/Cargo.lock', '**/bui
            'scripts/tests/ci-portable-cache-archive.test.py',
            'scripts/tests/ci-portable-cache-job.test.py',
            'scripts/tests/ci-postgres.test.py',
-           'scripts/tests/ci-hosted-login-package.test.py'
-           )
+           'scripts/tests/ci-hosted-login-package.test.py',
+))
 
 
 class UnknownInputsError(ValueError):
@@ -1737,7 +1741,8 @@ def validate_config(config):
         raise ValueError('invalid scoped control inventory')
     for path, selected in scoped.items():
         scripts_control = (isinstance(path, str) and path.startswith('scripts/')
-                           and any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL))
+                           and (path in SCOPED_PYTHON_TEST_DESTINATIONS
+                                or any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL)))
         if (not isinstance(path, str) or not (path.startswith('.github/') or scripts_control)
                 or path in FORBIDDEN_SCOPED_CONTROL_PATHS
                 or path.startswith(FORBIDDEN_SCOPED_CONTROL_PREFIXES)
