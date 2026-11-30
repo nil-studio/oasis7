@@ -2830,25 +2830,169 @@ def worker_exact_signer_guard(source, attribute, owner):
     return start >= 0 and values[start:start + len(expected)] == expected
 
 
-# Bootstrap only: these Git identities bind the independently checked Snow
-# 0.10.0 archive (SHA-256 599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82),
-# dependency-only manifests, unchanged upstream tests/vectors, and their real
-# stable/nightly/AVX-512/WASM driver. Candidate provenance is not authority.
-SNOW_BOOTSTRAP_ROOT = 'vendor/snow-0.10.0'
-SNOW_BOOTSTRAP_TREE = 'd24692419c2486a46a3424f9ea9be193836f893a'
-SNOW_BOOTSTRAP_DRIVER = 'b0f2c535f3d7136b5c798c8120fd13b3c889be54'
+_HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
 
-def snow_bootstrap_sources(base, source, paths):
-    relevant = [p for p in paths if p.startswith(SNOW_BOOTSTRAP_ROOT + '/')]
-    if not relevant or git('ls-tree', '-z', base, '--', SNOW_BOOTSTRAP_ROOT):
-        return set()  # Subsequent edits use ordinary test-policy analysis.
-    expected = f'040000 tree {SNOW_BOOTSTRAP_TREE}\t{SNOW_BOOTSTRAP_ROOT}\0'.encode()
-    driver = f'100755 blob {SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
-    if (git('ls-tree', '-z', source, '--', SNOW_BOOTSTRAP_ROOT) != expected
-            or git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh') != driver):
-        raise TestPolicyError('Snow bootstrap differs from reviewed source or executable test driver')
-    return set(relevant)
+def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
+    """Admit unchanged upstream `.rs` files for newly introduced `[patch]` vendor crates.
+
+    Requires explicit root `Cargo.toml` `[patch.*]` + `[workspace].exclude` binding,
+    regular `100644`-only vendor tree entries, matching `upstream-source-sha256.json`
+    (and optional disjoint `local-patch-sha256.json`) covering every `.rs` file, and
+    an executable `100755` `scripts/ci-tests.sh` wiring `--manifest-path` `cargo test`.
+    Locally patched `.rs` files and subsequent edits to existing vendor directories
+    continue through full `changed_test_policy` analysis.
+    """
+    by_dir = {}
+    for path in paths:
+        if not isinstance(path, str) or posixpath.normpath(path) != path or not path.endswith('.rs'):
+            continue
+        parts = path.split('/')
+        if len(parts) >= 3 and parts[0] == 'vendor' and parts[1] not in ('', '.', '..'):
+            by_dir.setdefault(parts[1], []).append(path)
+    if not by_dir:
+        return set()
+    new_dirs = {
+        dir_name: dir_paths
+        for dir_name, dir_paths in sorted(by_dir.items())
+        if not git('ls-tree', '-z', base, '--', f'vendor/{dir_name}', repo=repo)
+    }
+    if not new_dirs:
+        return set()
+    try:
+        root_raw = _git_regular_blob_bytes(source, 'Cargo.toml', repo=repo)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return set()
+    if root_raw is None:
+        return set()
+    try:
+        root_toml = tomllib.loads(root_raw.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise TestPolicyError('unparseable root Cargo.toml during vendor bootstrap check') from error
+    ws_exclude = set((root_toml.get('workspace') or {}).get('exclude') or ())
+    patched_by_dir = {}
+    patch_tables = root_toml.get('patch')
+    if isinstance(patch_tables, dict):
+        for reg_table in patch_tables.values():
+            if not isinstance(reg_table, dict):
+                continue
+            for dep_key, spec in reg_table.items():
+                if not isinstance(spec, dict) or not isinstance(spec.get('path'), str):
+                    continue
+                norm = posixpath.normpath(spec['path'])
+                sp = norm.split('/')
+                if len(sp) == 2 and sp[0] == 'vendor' and sp[1] not in ('', '.', '..'):
+                    pkg_name = spec.get('package') if isinstance(spec.get('package'), str) else dep_key
+                    patched_by_dir[sp[1]] = pkg_name
+    bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
+    if not bound_dirs:
+        return set()
+
+    driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
+    if not driver_ls.startswith(b'100755 blob '):
+        raise TestPolicyError('patched vendor bootstrap requires executable 100755 scripts/ci-tests.sh')
+    try:
+        driver_raw = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh', repo=repo)
+        driver_folded = re.sub(r'\\\r?\n', ' ', (driver_raw or b'').decode('utf-8'))
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
+        raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
+    active_driver_lines = [
+        line for line in driver_folded.splitlines() if line.strip() and not line.lstrip().startswith('#')
+    ]
+
+    admitted = set()
+    for dir_name, dir_paths in sorted(bound_dirs.items()):
+        vendor_prefix = f'vendor/{dir_name}'
+        if vendor_prefix not in ws_exclude:
+            raise TestPolicyError(f'patched vendor crate {vendor_prefix} must be listed in root Cargo.toml [workspace].exclude')
+        ls_raw = git('ls-tree', '-rz', source, '--', vendor_prefix, repo=repo)
+        if not ls_raw:
+            raise TestPolicyError(f'missing patched vendor tree: {vendor_prefix}')
+        tree_entries = set()
+        for record in ls_raw.split(b'\0'):
+            if not record:
+                continue
+            if b'\t' not in record:
+                raise TestPolicyError(f'malformed Git tree entry under {vendor_prefix}')
+            meta, raw_name = record.split(b'\t', 1)
+            fields = meta.decode('ascii', 'replace').split()
+            entry_path = raw_name.decode('utf-8', 'surrogateescape')
+            if len(fields) != 3 or fields[0] != '100644' or fields[1] != 'blob' or not entry_path.startswith(vendor_prefix + '/'):
+                raise TestPolicyError(f'patched vendor tree requires regular 100644 blobs only: {entry_path}')
+            tree_entries.add(entry_path.removeprefix(vendor_prefix + '/'))
+        try:
+            manifest_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/Cargo.toml', repo=repo)
+            manifest = tomllib.loads((manifest_raw or b'').decode('utf-8')) if manifest_raw is not None else None
+        except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
+            raise TestPolicyError(f'invalid manifest in patched vendor crate {vendor_prefix}') from error
+        pkg_meta = (manifest or {}).get('package') if isinstance(manifest, dict) else None
+        expected_pkg = patched_by_dir[dir_name]
+        if (not isinstance(pkg_meta, dict)
+                or pkg_meta.get('name') != expected_pkg
+                or not isinstance(pkg_meta.get('version'), str)
+                or not pkg_meta['version']):
+            raise TestPolicyError(f'patched vendor manifest package identity mismatch in {vendor_prefix}/Cargo.toml')
+        try:
+            prov_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/upstream-source-sha256.json', repo=repo)
+            if prov_raw is None:
+                raise TestPolicyError(f'missing {vendor_prefix}/upstream-source-sha256.json')
+            prov = _strict_json_object(prov_raw)
+            local_raw = _git_regular_blob_bytes(source, f'{vendor_prefix}/local-patch-sha256.json', repo=repo)
+            patched_map = _strict_json_object(local_raw) if local_raw is not None else {}
+        except TestPolicyError:
+            raise
+        except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+            raise TestPolicyError(f'invalid SHA-256 provenance JSON in {vendor_prefix}') from error
+
+        unchanged_map = (
+            prov.get('unchanged_files_sha256')
+            if 'unchanged_files_sha256' in prov
+            else prov.get('unchanged_source_sha256')
+        )
+        if (prov.get('crate') != expected_pkg
+                or prov.get('version') != pkg_meta['version']
+                or not isinstance(prov.get('crate_archive_sha256'), str)
+                or _HEX64_RE.fullmatch(prov['crate_archive_sha256']) is None
+                or not isinstance(unchanged_map, dict)
+                or not unchanged_map
+                or not isinstance(patched_map, dict)
+                or not set(unchanged_map).isdisjoint(patched_map)):
+            raise TestPolicyError(f'incomplete or conflicting provenance metadata in {vendor_prefix}')
+
+        combined = {**unchanged_map, **patched_map}
+        for rel, expected_digest in sorted(combined.items()):
+            if (not isinstance(rel, str)
+                    or not rel
+                    or rel.startswith('/')
+                    or posixpath.normpath(rel) != rel
+                    or '..' in rel.split('/')
+                    or rel not in tree_entries
+                    or not isinstance(expected_digest, str)
+                    or _HEX64_RE.fullmatch(expected_digest) is None):
+                raise TestPolicyError(f'invalid provenance entry {rel!r} in {vendor_prefix}')
+            blob = _git_regular_blob_bytes(source, f'{vendor_prefix}/{rel}', max_bytes=16 * 1024 * 1024, repo=repo)
+            if blob is None or hashlib.sha256(blob).hexdigest() != expected_digest:
+                raise TestPolicyError(f'SHA-256 mismatch for {vendor_prefix}/{rel}')
+
+        rs_in_tree = {rel for rel in tree_entries if rel.endswith('.rs')}
+        if not rs_in_tree.issubset(combined):
+            missing_rs = sorted(rs_in_tree - set(combined))
+            raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
+
+        driver_re = re.compile(
+            r'\b(?:run_cargo|cargo)\s+test\b[^\n#]*--manifest-path(?:=|\s+)(?:\./)?'
+            + re.escape(f'{vendor_prefix}/Cargo.toml')
+            + r'(?![A-Za-z0-9_./-])'
+        )
+        if any(driver_re.search(line) for line in active_driver_lines):
+            dir_path_set = set(dir_paths)
+            admitted.update(
+                f'{vendor_prefix}/{rel}'
+                for rel in unchanged_map
+                if rel.endswith('.rs') and f'{vendor_prefix}/{rel}' in dir_path_set
+            )
+    return admitted
+
 
 
 def changed_test_policy(base, source, paths, feature_owners, feature_packages, available_features,
@@ -4178,7 +4322,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
-    bootstrap = snow_bootstrap_sources(base, source, rust_paths)
+    bootstrap = patched_vendor_bootstrap_sources(base, source, rust_paths)
     analyses = []
     for path in rust_paths:
         if path in bootstrap:

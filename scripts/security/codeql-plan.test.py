@@ -1305,6 +1305,78 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unregistered input: scripts/unknown.exe'):
             self.run_plan()
 
+    def test_manifest_bound_patched_vendor_metadata_vectors_and_managed_fixtures(self):
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write(
+            'Cargo.toml',
+            '[workspace]\nmembers=[]\nexclude=["vendor/demo-crypto-0.2.0"]\n'
+            '[patch.crates-io]\ndemo-crypto={path="vendor/demo-crypto-0.2.0"}\n',
+        )
+        self.write('vendor/demo-crypto-0.2.0/Cargo.toml', '[package]\nname="demo-crypto"\nversion="0.2.0"\n')
+        self.write('vendor/demo-crypto-0.2.0/Cargo.toml.orig', '[package]\nname="demo-crypto"\n')
+        self.write('vendor/demo-crypto-0.2.0/LICENSE-APACHE', 'Apache-2.0\n')
+        self.write('vendor/demo-crypto-0.2.0/.gitignore', '/target\n')
+        self.write('vendor/demo-crypto-0.2.0/upstream-source-sha256.json', '{}\n')
+        self.write('vendor/demo-crypto-0.2.0/local-patch-sha256.json', '{}\n')
+        self.write(
+            'vendor/demo-crypto-0.2.0/tests/vectors.rs',
+            'const VEC: &str = include_str!("vectors/known.txt");\n',
+        )
+        self.write('vendor/demo-crypto-0.2.0/tests/vectors/known.txt', 'vector-data\n')
+        self.commit()
+        added = self.run_plan()
+        self.assertEqual(added['selected_units'], ['python-repo', 'rust-repo'])
+        for meta in (
+            'vendor/demo-crypto-0.2.0/Cargo.toml.orig',
+            'vendor/demo-crypto-0.2.0/LICENSE-APACHE',
+            'vendor/demo-crypto-0.2.0/.gitignore',
+            'vendor/demo-crypto-0.2.0/tests/vectors/known.txt',
+        ):
+            self.assertIn(meta, added['reasons']['rust-repo'])
+        for prov in (
+            'vendor/demo-crypto-0.2.0/upstream-source-sha256.json',
+            'vendor/demo-crypto-0.2.0/local-patch-sha256.json',
+        ):
+            self.assertIn(prov, added['reasons']['python-repo'])
+            self.assertIn(prov, added['reasons']['rust-repo'])
+
+        # Unembedded nested .txt, extra .json inside bound vendor, and unbound vendor dir stay fail-closed.
+        bound_base = self.git('rev-parse', 'HEAD')
+        for bad_path in (
+            'vendor/demo-crypto-0.2.0/tests/vectors/unreferenced.txt',
+            'vendor/demo-crypto-0.2.0/unknown.json',
+            'vendor/demo-crypto-0.3.0/LICENSE',
+            'evidence/unowned/LICENSE',
+        ):
+            with self.subTest(bad_path=bad_path):
+                self.git('reset', '--hard', bound_base)
+                self.base = bound_base
+                self.write(bad_path, 'bad\n')
+                self.commit()
+                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + bad_path):
+                    self.run_plan()
+
+        # Retiring a bound [patch] vendor crate from base preserves python-repo + rust-repo via base Cargo.toml.
+        self.git('reset', '--hard', bound_base)
+        self.base = bound_base
+        self.write('Cargo.toml', '[workspace]\nmembers=[]\n')
+        self.git('rm', '-rf', '-q', 'vendor/demo-crypto-0.2.0')
+        self.commit()
+        retired = self.run_plan()
+        self.assertEqual(retired['selected_units'], ['python-repo', 'rust-repo'])
+
+        # Managed first-party .gitignore / LICENSE-* and scripts/tests/fixtures/** route without prerequisite PRs.
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('crates/oasis7_new_mod/.gitignore', '/dist\n')
+        self.write('crates/oasis7_new_mod/LICENSE-MIT', 'MIT\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], [])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('scripts/tests/fixtures/relocated/sample.json', '{"ok": true}\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['actions-repo', 'python-repo'])
+
     def test_head_full_tree_has_zero_unregistered_inputs(self):
         repo_root = HERE.parent.parent
         policy = json.loads((HERE / 'codeql-policy.json').read_text())

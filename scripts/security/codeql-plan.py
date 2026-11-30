@@ -8,6 +8,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tomllib
 
 UNITS = [('actions-repo', 'actions'), ('python-repo', 'python'),
          ('javascript-repo', 'javascript-typescript'), ('rust-repo', 'rust')]
@@ -97,6 +98,21 @@ STATIC_ASSET_PREFIXES = (
 )
 STATIC_MEDIA_SUFFIXES = ('.svg', '.png', '.webp', '.ico', '.otf')
 
+MANAGED_FIRST_PARTY_META_PREFIXES = (
+    'crates/',
+    'tools/',
+    'scripts/',
+    'doc/',
+    'site/',
+    'skills/',
+    '.agents/',
+)
+MANAGED_IGNORE_OR_LICENSE_NAMES = frozenset({
+    '.gitignore',
+    'LICENSE',
+    'COPYING',
+    'UNLICENSE',
+})
 MANAGED_IGNORE_OR_LICENSE_PATHS = frozenset({
     '.gitignore',
     'LICENSE',
@@ -108,6 +124,73 @@ MANAGED_IGNORE_OR_LICENSE_PATHS = frozenset({
     'crates/oasis7_dev_test_worker/.gitignore',
     'crates/oasis7_viewer/.gitignore',
 })
+
+
+def _is_managed_ignore_or_license(path, name):
+    if path in MANAGED_IGNORE_OR_LICENSE_PATHS:
+        return True
+    if not (path == name or path.startswith(MANAGED_FIRST_PARTY_META_PREFIXES)):
+        return False
+    return name in MANAGED_IGNORE_OR_LICENSE_NAMES or name.startswith('LICENSE-')
+
+
+def _patched_rust_vendor_dirs(root, trees, cache=None):
+    if cache is not None and 'patched_vendor_dirs' in cache:
+        return cache['patched_vendor_dirs']
+    manifest_oids = [blobs['Cargo.toml'] for _, _, blobs in trees if 'Cargo.toml' in blobs]
+    fetched = read_blobs(root, manifest_oids)
+    patched_dirs = set()
+    for _, files, blobs in trees:
+        oid = blobs.get('Cargo.toml')
+        if oid is None or oid not in fetched:
+            continue
+        try:
+            parsed = tomllib.loads(fetched[oid].decode('utf-8', 'strict'))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError('root Cargo.toml unreadable for vendor patch routing') from exc
+        patch_tables = parsed.get('patch')
+        if not isinstance(patch_tables, dict):
+            continue
+        file_set = set(files)
+        for reg_table in patch_tables.values():
+            if not isinstance(reg_table, dict):
+                continue
+            for spec in reg_table.values():
+                if not isinstance(spec, dict) or not isinstance(spec.get('path'), str):
+                    continue
+                norm = posixpath.normpath(spec['path'])
+                parts = norm.split('/')
+                if (len(parts) == 2 and parts[0] == 'vendor'
+                        and parts[1] not in ('', '.', '..')
+                        and f'{norm}/Cargo.toml' in file_set):
+                    patched_dirs.add(norm)
+    frozen = frozenset(patched_dirs)
+    if cache is not None:
+        cache['patched_vendor_dirs'] = frozen
+    return frozen
+
+
+def _patched_vendor_units(root, path, trees, embedded, cache=None):
+    if not path.startswith('vendor/'):
+        return None
+    parts = pathlib.PurePosixPath(path).parts
+    if len(parts) < 3:
+        return None
+    vendor_dir = f'vendor/{parts[1]}'
+    rel_parts = parts[2:]
+    patched_dirs = _patched_rust_vendor_dirs(root, trees, cache)
+    if vendor_dir in patched_dirs:
+        if len(rel_parts) == 1:
+            fname = rel_parts[0]
+            if fname in ('Cargo.toml.orig', '.gitignore', 'LICENSE', 'COPYING', 'UNLICENSE') or fname.startswith('LICENSE-'):
+                return ('rust-repo',)
+            if fname in ('upstream-source-sha256.json', 'local-patch-sha256.json'):
+                return ('python-repo', 'rust-repo')
+        elif pathlib.PurePosixPath(path).suffix.lower() == '.txt':
+            if path in embedded:
+                return ('rust-repo',)
+            raise ValueError('unregistered input: ' + path)
+    return None
 
 MANAGED_ROOT_OR_CONFIG_INPUTS = {
     'config/chain-pos-defaults.env': ('rust-repo', 'actions-repo'),
@@ -416,7 +499,7 @@ def _classify_path(
         # Other TOML remains unregistered; this does not enable any batch.
         add('javascript-repo', path)
         add('rust-repo', path)
-    elif path in MANAGED_IGNORE_OR_LICENSE_PATHS:
+    elif _is_managed_ignore_or_license(path, name):
         pass
     elif path in MANAGED_ROOT_OR_CONFIG_INPUTS:
         for unit in MANAGED_ROOT_OR_CONFIG_INPUTS[path]:
@@ -424,6 +507,9 @@ def _classify_path(
     elif path in MANAGED_SCRIPTS_STRUCTURED_INPUTS:
         for unit in MANAGED_SCRIPTS_STRUCTURED_INPUTS[path]:
             add(unit, path)
+    elif path.startswith('scripts/tests/fixtures/') and suffix in ('.json', '.ndjson', '.yaml', '.yml', '.toml'):
+        add('actions-repo', path)
+        add('python-repo', path)
     elif path.startswith(STATIC_ASSET_PREFIXES) and suffix in STATIC_MEDIA_SUFFIXES:
         pass
     elif (
@@ -464,7 +550,10 @@ def _classify_path(
         root, path, all_files, hybrid_crates, trees, exclusions, cross_lang_cache=cross_lang_cache
     ):
         add('rust-repo', path)
-    elif path.startswith('vendor/snow-0.10.0/tests/vectors/'):
+    elif (vendor_units := _patched_vendor_units(root, path, trees, embedded, cross_lang_cache)) is not None:
+        for unit in vendor_units:
+            add(unit, path)
+    elif path.startswith('vendor/') and len(pathlib.PurePosixPath(path).parts) >= 4 and suffix == '.txt':
         raise ValueError('unregistered input: ' + path)
     elif suffix not in ('.md', '.rst', '.txt', '.adoc', '.sh'):
         raise ValueError('unregistered input: ' + path)

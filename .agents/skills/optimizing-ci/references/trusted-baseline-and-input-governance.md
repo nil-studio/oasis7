@@ -34,7 +34,10 @@
 
 ## 3. 输入准入与包清单治理：同 PR 受控登记、受管目录与结构化排他守卫（`#6839`、`#6922`、`#7015`）
 
-- **偶发新增受控路径默认单 PR 收口（`#7015`）**：`ordinary_scope_config_slice_version=2` 已支持在同一 PR 内同时新增 regular 文件并向 `scripts/ci-required-scope.json` 新增受控规则（或向既有规则保序追加 `match` 超集模式，声明非 `full` 且非空有效 `groups`），**切勿再为常规新脚本惯性拆出前置路径登记微 PR**（详见 [减少 Job 数量分册 §3 模式 D](job-count-reduction.md)）。
+- **新增、搬迁重命名与受控 `[patch]` 依赖默认单 PR 收口（`#7015`、`#7678`、`#7683`）**：
+  - `ordinary_scope_config_slice_version=2` 支持在同一 PR 内新增 regular 文件并向 `scripts/ci-required-scope.json` 新增受控规则、或退役/替换在候选 `after` 树已零命中的旧 `match` 模式（且 `extract_candidate_added_rules` 已与窄化键白名单解耦，合改 `scripts/ci-tests.sh` 或其他顶层配置键回退 `scope=full` 时仍保留全新路径准入）；
+  - 根 `Cargo.toml` `[patch.*]` 与 `[workspace].exclude` 显式绑定的新 `vendor/<dir>/` 补丁包，只要保持纯 `100644` 文件树、提供匹配的 `upstream-source-sha256.json`（及可选不交叠 `local-patch-sha256.json`）并在 `100755` `scripts/ci-tests.sh` 接线 `--manifest-path` `cargo test` 驱动，Required CI 与 CodeQL 均可在同一 PR 内自动完成上游源码自举与固定元数据/嵌入向量路由；
+  - `scripts/check-ci-scope-paths.py` 与 `scripts/security/codeql-plan.test.py` 已在门禁中强制校验 `git ls-tree -rz HEAD` 全树零未登记输入，**切勿再为新脚本、测试搬迁或 `[patch]` 补丁升版惯性拆出前置路径登记微 PR**（详见 [减少 Job 数量分册 §3 模式 D](job-count-reduction.md)）。
 - **结构化根治触发阈值**：当同一类新增输入连续 **≥ 2 次**需要手工编辑路径/包枚举或触及 `plan-rust-required-scope.py` / `codeql-plan.py` 硬编码分支时，停止逐文件叠加 `match` 或 `elif path == ...`，按以下三步一次性收敛根因：
 
 1. **多处重复配置收敛至单一数据源（Single Source of Truth）**：
@@ -42,10 +45,10 @@
 2. **按职责建立受管子目录，保留根目录未知路径 fail-closed**：
    - 如 `ci-required-scope.json` 为 `scripts/{governance,ops,packaging,viewer}/**` 预登记职责组映射，新脚本归入对应受管子目录即可自动命中路由；同时保持 `scripts/` 根目录未登记文件与顶层未知目录继续抛 `UnknownInputsError`，不覆盖任何 `CONTROL` 路径。
 3. **跨语言敏感规划器使用“结构化排他守卫”（以 `scripts/security/codeql-plan.py` 为例）**：
-   - 静态测试夹具不能无条件按 `**/fixtures/**` 全仓放行（避免漏扫 JS/TS `workerd` 或 Python 共享夹具），但可通过可静态证明的三重排他条件自动归入 `rust-repo`：
-     1. **路径与后缀受限**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且区分大小写后缀精确属于 `('.json', '.cbor', '.zst')`；
-     2. **纯 Rust 包身份校验**：`base` 或 `head` 树中存在 `crates/<crate>/Cargo.toml`，且该 crate 子树下不含任何 `package.json` 或 `wrangler.toml`（自动排除 `oasis7_dev_test_worker`、`oasis7_custody_worker`、`oasis7_viewer`、`oasis7_agent_api` 等多语言包）；
-     3. **零跨语言引用校验**：仅当命中上述规则时，对 `merge_base` 与 `source_head` 执行 `git grep -I -l -z -F <basename> <oid> -- '*.js' '*.ts' '*.mjs' '*.py' ...`，确认无 JS/TS/Python 源码引用该文件名（同时天然覆盖跨 crate 搬迁夹具时的旧路径删除端与新路径新增端）；任一条件不满足立即回退 `unregistered input` **fail-closed**，符号链接审查与批次门禁原样保留。
+   - 静态测试夹具不能无条件按 `**/fixtures/**` 全仓放行（避免漏扫 JS/TS `workerd` 或 Python 共享夹具），但可通过可静态证明的排他/消费者并集条件自动归类：
+     1. **纯 Rust 夹具排他准入**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且后缀属于 `('.json', '.cbor', '.zst', '.signing')`、存在 `crates/<crate>/Cargo.toml`、crate 子树不含 `package.json`/`wrangler.toml` 且无 JS/TS/Python 源码引用文件名时直接归入 `rust-repo`；
+     2. **混合包、根 `fixtures/` 与 `scripts/tests/fixtures/` 保守并集**：`oasis7_agent_api` 等混合包及根 `fixtures/**` 按跨语言引用并入对应 `python-repo` / `javascript-repo`；`scripts/tests/fixtures/**` 结构化夹具并入 `python-repo` + `actions-repo`；
+     3. **清单绑定 `[patch]` 补丁包固定元数据**：仅对 `base`/`head` 根 `Cargo.toml` `[patch.*]` 绑定的 `vendor/<dir>/` 开放根级 `Cargo.toml.orig`/`.gitignore`/`LICENSE*`、`upstream-source-sha256.json`/`local-patch-sha256.json` 及 `include_str!`/`include_bytes!` 嵌入 `.txt` 向量路由，孤立 `vendor/` 目录、未知邻近文件与符号链接继续 **fail-closed**。
 
 ---
 

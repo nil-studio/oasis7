@@ -66,28 +66,114 @@ class Selection(unittest.TestCase):
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
 
-    def test_snow_bootstrap_requires_exact_tree_and_executable_driver(self):
-        root = selector.SNOW_BOOTSTRAP_ROOT
-        tree = f'040000 tree {selector.SNOW_BOOTSTRAP_TREE}\t{root}\0'.encode()
-        driver = f'100755 blob {selector.SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
-        path = root + '/src/builder.rs'
-        for records, accepted in (([b'', tree, driver], True),
-                                  ([b'', tree.replace(b'040000', b'120000'), driver], False),
-                                  ([b'', tree.replace(b'd2469241', b'00000000'), driver], False),
-                                  ([b'', tree, driver.replace(b'100755', b'100644')], False),
-                                  ([b'', tree, b''], False)):
-            with self.subTest(records=records), patch.object(selector, 'git', side_effect=records):
-                if accepted:
-                    self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), {path})
-                else:
-                    with self.assertRaises(selector.TestPolicyError):
-                        selector.snow_bootstrap_sources('base', 'head', [path])
-        with patch.object(selector, 'git', return_value=tree):
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), set())
-        with patch.object(selector, 'git') as read:
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head',
-                             ['vendor/snow-0.11.0/src/builder.rs']), set())
-            read.assert_not_called()
+    def test_patched_vendor_bootstrap_requires_manifest_provenance_and_executable_driver(self):
+        v_dir = 'vendor/demo-crypto-0.2.0'
+        upstream_rs = '#![cfg(feature = "vector-tests")]\n#[test]\nfn upstream_vec() {}\n'
+        patched_rs = 'pub fn adapter() -> u8 { 1 }\n'
+        root_cargo = (
+            '[workspace]\nmembers=["crates/*"]\nexclude=["vendor/demo-crypto-0.2.0"]\n'
+            '[workspace.dependencies]\ncore={path="crates/core"}\n'
+            '[patch.crates-io]\ndemo-crypto={path="vendor/demo-crypto-0.2.0"}\n'
+        )
+        vendor_cargo = '[package]\nname="demo-crypto"\nversion="0.2.0"\n[features]\nvector-tests=[]\n'
+        driver_sh = (
+            '#!/usr/bin/env bash\n'
+            'run_cargo test --locked --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml \\\n'
+            '  --features vector-tests --lib --tests\n'
+        )
+
+        def write_valid_bootstrap():
+            self.write('Cargo.toml', root_cargo)
+            self.write(f'{v_dir}/Cargo.toml', vendor_cargo)
+            self.write(f'{v_dir}/src/lib.rs', patched_rs)
+            self.write(f'{v_dir}/tests/vectors.rs', upstream_rs)
+            self.write(
+                f'{v_dir}/upstream-source-sha256.json',
+                json.dumps({
+                    'crate': 'demo-crypto',
+                    'version': '0.2.0',
+                    'crate_archive_sha256': '5' * 64,
+                    'unchanged_files_sha256': {
+                        'tests/vectors.rs': hashlib.sha256(upstream_rs.encode()).hexdigest(),
+                    },
+                }),
+            )
+            self.write(
+                f'{v_dir}/local-patch-sha256.json',
+                json.dumps({
+                    'src/lib.rs': hashlib.sha256(patched_rs.encode()).hexdigest(),
+                }),
+            )
+            self.write('scripts/ci-tests.sh', driver_sh)
+            Path('scripts/ci-tests.sh').chmod(0o755)
+            scope_cfg = json.loads((HERE / 'ci-required-scope.json').read_text())
+            scope_cfg['rules'].insert(
+                0,
+                {'match': [f'{v_dir}/**'], 'groups': ['rust_baseline', 'oasis7_required'], 'reason': 'demo_crypto_patch'},
+            )
+            self.write('scripts/ci-required-scope.json', json.dumps(scope_cfg))
+            return scope_cfg
+
+        # 1. Valid same-PR [patch] vendor bootstrap passes pr-fast without a prerequisite PR.
+        base = self.base
+        base_cfg = json.loads((HERE / 'ci-required-scope.json').read_text())
+        for pkg in ('core', 'consumer', 'other'):
+            base_cfg['package_groups'][pkg] = ['oasis7_required']
+        merged_cfg = write_valid_bootstrap()
+        for pkg in ('core', 'consumer', 'other'):
+            merged_cfg['package_groups'][pkg] = ['oasis7_required']
+        good_head = self.commit()
+        self.assertEqual(
+            selector.patched_vendor_bootstrap_sources(base, good_head, [f'{v_dir}/src/lib.rs', f'{v_dir}/tests/vectors.rs']),
+            {f'{v_dir}/tests/vectors.rs'},
+        )
+        plan = selector.select(base_cfg, base, good_head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'full')
+
+        # 2. Subsequent edits once vendor_dir exists in base use ordinary test-policy analysis.
+        self.write(f'{v_dir}/tests/vectors.rs', upstream_rs + '#[cfg(feature = "vector-tests")]\n#[test]\nfn extra() {}\n')
+        followup_head = self.commit()
+        self.assertEqual(
+            selector.patched_vendor_bootstrap_sources(good_head, followup_head, [f'{v_dir}/tests/vectors.rs']),
+            set(),
+        )
+        with self.assertRaisesRegex(selector.TestPolicyError, 'no expanded-feature driver'):
+            selector.select(merged_cfg, good_head, followup_head, profile='pr-fast')
+
+        # 3. Candidate local-patch files are never exempted from test-policy checks.
+        self.git('reset', '--hard', base)
+        write_valid_bootstrap()
+        bad_patch = '#[cfg(feature = "vector-tests")]\n#[test]\nfn unmapped_local_patch_test() {}\n'
+        self.write(f'{v_dir}/src/lib.rs', bad_patch)
+        self.write(
+            f'{v_dir}/local-patch-sha256.json',
+            json.dumps({'src/lib.rs': hashlib.sha256(bad_patch.encode()).hexdigest()}),
+        )
+        bad_patch_head = self.commit()
+        with self.assertRaisesRegex(selector.TestPolicyError, 'no expanded-feature driver'):
+            selector.select(base_cfg, base, bad_patch_head, profile='pr-fast')
+
+        # 4. Tampered digest, non-executable driver, missing workspace.exclude, or symlink fail closed.
+        for label, mutate in (
+            ('digest_mismatch', lambda: self.write(f'{v_dir}/tests/vectors.rs', upstream_rs + '// drift\n')),
+            ('non_exec_driver', lambda: Path('scripts/ci-tests.sh').chmod(0o644)),
+            ('missing_ws_exclude', lambda: self.write('Cargo.toml', root_cargo.replace('exclude=["vendor/demo-crypto-0.2.0"]\n', ''))),
+            ('symlink_in_vendor', lambda: Path(f'{v_dir}/link.rs').symlink_to('src/lib.rs')),
+        ):
+            with self.subTest(case=label):
+                self.git('reset', '--hard', base)
+                write_valid_bootstrap()
+                mutate()
+                bad_head = self.commit()
+                with self.assertRaises(selector.TestPolicyError):
+                    selector.patched_vendor_bootstrap_sources(base, bad_head, [f'{v_dir}/tests/vectors.rs'])
+
+        # 5. Unbound vendor directory returns empty set without claiming bootstrap authority.
+        self.assertEqual(
+            selector.patched_vendor_bootstrap_sources(base, good_head, ['vendor/demo-crypto-0.3.0/tests/vectors.rs']),
+            set(),
+        )
+
 
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
