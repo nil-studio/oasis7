@@ -703,6 +703,7 @@ cd "$repo_root"
         # delegation contract; these mutated targets must not delegate lint.
         config.pop('distfs_clippy_target_keys')
         config.pop('distfs_clippy_contract_version')
+        config.pop('distfs_clippy_commands')
         self.config_path.write_text(json.dumps(config))
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
