@@ -7,7 +7,8 @@ MANUAL="$ROOT_DIR/testing-manual.md"
 CI_MANUAL="$ROOT_DIR/doc/testing/ci/ci-execution-validation.manual.md"
 LOCAL_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-local-and-selection.manual.md"
 CORE_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md"
-MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL" "$CORE_MANUAL")
+LONGRUN_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md"
+MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL" "$CORE_MANUAL" "$LONGRUN_MANUAL")
 CI_TIER_PRD="$ROOT_DIR/doc/testing/ci/ci-tiered-execution.prd.md"
 
 failed=0
@@ -77,6 +78,16 @@ for anchor in s4b：governance-registry-drill（l4-前置-l4） governed-validat
   fi
 done
 
+# Long-run contracts must be checked in their actual volume.
+for anchor in storage-profile-retention-density-validation testing-p2p-storage-consensus-long-running s9a-gwsc-qa-receiver testing-p2p-mixed-topology-matrix; do
+  if ! grep -Fxq "<a id=\"$anchor\"></a>" "$MANUAL" \
+    || ! grep -Fq "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md#$anchor)" "$MANUAL" \
+    || ! grep -Fxq "<a id=\"$anchor\"></a>" "$LONGRUN_MANUAL"; then
+    echo "testing-manual long-run volume handoff missing anchor: $anchor" >&2
+    failed=1
+  fi
+done
+
 # The PRD owns these policies. Check the manual's live pointers instead of
 # requiring the PRD to retain a second copy of the manual's wording.
 for anchor in ci-fast-pr-periodic-full ci-pr-fast-selection; do
@@ -137,7 +148,7 @@ s9b_references="$(
     /^### S9B：/ { active = 1; next }
     active && /^### / { exit }
     active { print }
-  ' "$MANUAL" | grep -Eo 'doc/[A-Za-z0-9_./-]+\.md' | sort -u
+  ' "$LONGRUN_MANUAL" | grep -Eo 'doc/[A-Za-z0-9_./-]+\.md' | sort -u
 )"
 
 missing_s9b_references=()
@@ -167,7 +178,7 @@ if ! grep -Fq '真实人类或受控外部玩家' <<<"$l5_section"; then
   failed=1
 fi
 
-technical_l5_titles="$(grep -En '^### S(6\.5|8|9|10)：.*L5' "$MANUAL" || true)"
+technical_l5_titles="$(grep -En '^### S(6\.5|8|9|10)：.*L5' "$LONGRUN_MANUAL" || true)"
 if [[ -n "$technical_l5_titles" ]]; then
   echo "testing-manual technical suites must not carry L5 labels:" >&2
   printf '%s\n' "$technical_l5_titles" >&2
@@ -179,7 +190,7 @@ for required_heading in \
   '### S8：长稳与压力技术套件' \
   '### S9：P2P/存储/共识在线长跑技术套件' \
   '### S10：五节点真实游戏数据在线长跑技术套件'; do
-  if ! grep -Fqx "$required_heading" "$MANUAL"; then
+  if ! grep -Fqx "$required_heading" "$LONGRUN_MANUAL"; then
     echo "testing-manual missing technical-suite boundary heading: $required_heading" >&2
     failed=1
   fi
