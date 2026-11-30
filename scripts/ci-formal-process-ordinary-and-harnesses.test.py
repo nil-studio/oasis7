@@ -195,9 +195,10 @@ class OrdinaryCasePrefixes(unittest.TestCase):
                          skip=['header::four_node'], skip_exact=['outside::unrelated'])]
         self.assertEqual(artifacts.ordinary_entries(manifest), expected)
         materialized = copy.deepcopy(manifest)
-        contract = dict(version=1, mode='inline', supports_universal_v2=False,
+        contract = dict(version=1, mode='artifact-v1', supports_universal_v2=False,
                         candidate_container_eligible=True, artifact_partitions=[], partitions=['all'],
-                        logical_harness_aliases={}, required_wasm_packages=[],
+                        logical_harness_aliases={}, selected_packages=selected['oasis7_required_packages'],
+                        required_wasm_packages=selected['oasis7_required_wasm_packages'],
                         required_host_docker_wasm_fixtures=[], delegated_clippy=[],
                         deferred_cases={'runtime-tests': ['header::four_node']})
         materialized['execution_plan']['ordinary_execution_contract'] = contract
