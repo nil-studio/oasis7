@@ -10,7 +10,7 @@ on:
         required: true
         default: full
         type: choice
-        options: [full, image-native, image-support]
+        options: [full, image-native]
 
 concurrency:
   group: ci-shared-native-cache-main
@@ -430,28 +430,44 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
-       (inputs.run_mode == 'full' || inputs.run_mode == 'image-native' ||
-        (inputs.run_mode == 'image-support' && github.repository == 'nil-studio/oasis7'))))
+       (inputs.run_mode == 'full' || inputs.run_mode == 'image-native')))
     strategy:
       fail-fast: false
       # Observe the repository budget after each image archive, without adding
       # simultaneous matrix uploads. Other writers retain their own admission.
       max-parallel: 1
       matrix:
-        include: >-
-          ${{
-            inputs.run_mode == 'image-support' &&
-            fromJSON('[
-              {"profile":"support","family":"rust-image-support","image":"ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2","namespace":"ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2","options":"","mold-dir":""}
-            ]') ||
-            fromJSON('[
-              {"profile":"native","family":"rust-image-components","image":"ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f","namespace":"ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f","options":"","mold-dir":""},
-              {"profile":"node","family":"rust-image-components","image":"ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f","namespace":"ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f","options":"--user 1001:1001","mold-dir":"oasis7-node-mold"},
-              {"profile":"net","family":"rust-image-net","image":"ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6","namespace":"ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6","options":"--user 1001:1001","mold-dir":"oasis7-net-mold"},
-              {"profile":"tooling","family":"rust-image-tooling","image":"ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc","namespace":"ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc","options":"","mold-dir":""},
-              {"profile":"support","family":"rust-image-support","image":"ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2","namespace":"ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2","options":"","mold-dir":""}
-            ]')
-          }}
+        include:
+          - profile: native
+            family: rust-image-components
+            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+            namespace: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+            options: ''
+            mold-dir: ''
+          - profile: node
+            family: rust-image-components
+            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+            namespace: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+            options: --user 1001:1001
+            mold-dir: oasis7-node-mold
+          - profile: net
+            family: rust-image-net
+            image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
+            namespace: ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
+            options: --user 1001:1001
+            mold-dir: oasis7-net-mold
+          - profile: tooling
+            family: rust-image-tooling
+            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc
+            namespace: ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc
+            options: ''
+            mold-dir: ''
+          - profile: support
+            family: rust-image-support
+            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2
+            namespace: ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2
+            options: ''
+            mold-dir: ''
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
