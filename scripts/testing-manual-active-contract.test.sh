@@ -6,7 +6,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANUAL="$ROOT_DIR/testing-manual.md"
 CI_MANUAL="$ROOT_DIR/doc/testing/ci/ci-execution-validation.manual.md"
 LOCAL_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-local-and-selection.manual.md"
-MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL")
+CORE_MANUAL="$ROOT_DIR/doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md"
+MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL" "$LOCAL_MANUAL" "$CORE_MANUAL")
 CI_TIER_PRD="$ROOT_DIR/doc/testing/ci/ci-tiered-execution.prd.md"
 
 failed=0
@@ -28,7 +29,7 @@ s0_section="$(
     /^### S0：/ { active = 1 }
     active { print }
     active && /^### S0\.5：/ { exit }
-  ' "$MANUAL"
+  ' "$CORE_MANUAL"
 )"
 if grep -Eq 'cargo (check|test|build).*--target|cargo (check|test|build) -p (oasis7_viewer|pixel_world_bridge)' <<<"$s0_section"; then
   echo "testing-manual S0 must not contain Viewer/Bevy or other target-specific compilation:" >&2
@@ -62,6 +63,16 @@ for anchor in local-check-entry local-check-entry-validation local-rust-feedback
     || ! grep -Fq "doc/testing/manual/testing-manual-local-and-selection.manual.md#$anchor)" "$MANUAL" \
     || ! grep -Fxq "<a id=\"$anchor\"></a>" "$LOCAL_MANUAL"; then
     echo "testing-manual local volume handoff missing anchor: $anchor" >&2
+    failed=1
+  fi
+done
+
+# S0–S7 checks must read their real suite volume and preserve root anchor handoffs.
+for anchor in s4b：governance-registry-drill（l4-前置-l4） governed-validator-admission-authentication-controlled-profile-v2 动态集合-noderuntime-bft-v2-工程路径 本地-cas-retention-与-gc-协调 testing-s6-qa-receiver testing-web-ui-closed-loop-smoke testing-software-renderer-scope browser-functional-regression-validation; do
+  if ! grep -Fxq "<a id=\"$anchor\"></a>" "$MANUAL" \
+    || ! grep -Fq "doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md#$anchor)" "$MANUAL" \
+    || ! grep -Fxq "<a id=\"$anchor\"></a>" "$CORE_MANUAL"; then
+    echo "testing-manual core suite volume handoff missing anchor: $anchor" >&2
     failed=1
   fi
 done
@@ -108,7 +119,7 @@ for required_viewer_contract in \
   '任何 player-visible 改动必须通过此层' \
   'JS-full（release/risk-triggered）' \
   '跨模式、恢复路径、长运行与性能验证'; do
-  if ! grep -Fq "$required_viewer_contract" "$MANUAL"; then
+  if ! grep -Fq "$required_viewer_contract" "$CORE_MANUAL"; then
     echo "testing-manual missing active Viewer/Bevy tier contract: $required_viewer_contract" >&2
     failed=1
   fi
