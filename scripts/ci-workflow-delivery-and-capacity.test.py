@@ -361,12 +361,13 @@ class AptWorkflow(unittest.TestCase):
         if ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']
                 or 'full-regression-provider' in JOBS):
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-custody-wasm AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM (?:rust-custody-wasm|rust-build) AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             self.assertLessEqual(set(self.NATIVE), set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
         else:
             expected['rust', 'full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
-        expected['rust', 'fleet-health', 'Ensure Linux process inspection dependency'] = ['lsof']
+        if '    container:' not in JOBS['fleet-health']:
+            expected['rust', 'fleet-health', 'Ensure Linux process inspection dependency'] = ['lsof']
         expected['cache', 'shared-native-cache', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         actual = self.apt_steps()
         self.assertEqual(set(actual), set(expected))
@@ -414,6 +415,23 @@ class AptWorkflow(unittest.TestCase):
         self.assertNotIn('continue-on-error', step)
 
     def test_existing_lsof_does_not_invoke_package_manager(self):
+        if '    container:' in JOBS['fleet-health']:
+            fleet = JOBS['fleet-health']
+            self.assertIn("matrix.os == 'ubuntu-24.04'", fleet)
+            self.assertIn('ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c', fleet)
+            self.assertIn('options: --user 1001:1001 --init', fleet)
+            self.assertNotIn('ci-apt-install.py', fleet)
+            step = next(value for value in re.findall(r'^      - .*?(?=^      - |\Z)', fleet, re.M | re.S)
+                        if 'name: Ensure Linux process inspection dependency' in value)
+            self.assertRegex(step, r"if:\s*(?:>-\s*)?runner\.os == 'Linux'")
+            script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+            for code in (0, 42):
+                result = subprocess.run(['bash', '-euo', 'pipefail', '-c',
+                    'command() { return ' + str(code) + '; }; sudo() { exit 99; };\n' + script + '\nprintf reached-tests'],
+                    text=True, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual('reached-tests' in result.stdout, code == 0)
+            return
         step = self.apt_steps()['rust', 'fleet-health', 'Ensure Linux process inspection dependency']
         self.assertRegex(step, r"if:\s*(?:>-\s*)?runner\.os == 'Linux'")
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])

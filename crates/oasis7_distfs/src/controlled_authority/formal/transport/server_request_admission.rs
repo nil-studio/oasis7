@@ -8,7 +8,7 @@ use crate::controlled_authority::replicated_protocol::{ArtifactObject, ArtifactR
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::CborDataLayoutV1;
 use std::mem::size_of;
 
-pub(super) fn layout() -> CborDataLayoutV1 {
+pub(in crate::controlled_authority::formal::transport) fn layout() -> CborDataLayoutV1 {
     // Every Box in the closed Request graph is an immediate Command field.
     // Their pointees contain inline structs/Options, Strings and the repeated
     // containers below, with no nested Box. Count the largest simultaneous

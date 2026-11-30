@@ -9,7 +9,9 @@ import fnmatch
 import hashlib
 import importlib.util
 import json
+import posixpath
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -136,6 +138,80 @@ def find_missing_scope_paths(repo_root: Path, scope_file: Path | None = None) ->
 
     walk(data, "")
     return missing
+
+
+def find_unregistered_tracked_paths(
+    repo_root: Path,
+    scope_file: Path | None = None,
+    planner_file: Path | None = None,
+) -> list[str]:
+    """Verify every tracked HEAD entry (blobs, executables, symlinks, gitlinks) has CI scope ownership."""
+    head_check = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", "HEAD"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if head_check.returncode != 0:
+        return []
+
+    raw_tree = subprocess.check_output(
+        ["git", "-C", str(repo_root), "ls-tree", "-rz", "HEAD"]
+    )
+    scope_path = scope_file or (repo_root / "scripts/ci-required-scope.json")
+    data = json.loads(scope_path.read_text(encoding="utf-8"))
+    planner_path = planner_file or (
+        repo_root / "scripts/plan-rust-required-scope.py"
+        if (repo_root / "scripts/plan-rust-required-scope.py").is_file()
+        else Path(__file__).with_name("plan-rust-required-scope.py")
+    )
+    selector = _load_planner_module(planner_path)
+    control_patterns = selector.CONTROL
+    python_inputs = selector.python_control_inputs(data)
+    scoped_control = data.get("scoped_control_paths", {})
+    rules = data.get("rules", ())
+
+    members: list[str] = []
+    excludes: list[str] = []
+    root_manifest = repo_root / "Cargo.toml"
+    if root_manifest.is_file():
+        root_toml = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
+        ws = root_toml.get("workspace") or {}
+        members = [m.rstrip("/") for m in ws.get("members", ())]
+        excludes = [e.rstrip("/") for e in ws.get("exclude", ())]
+
+    tracked_paths: list[str] = []
+    pkg_dirs: set[str] = set()
+    for entry in raw_tree.split(b"\0"):
+        if not entry:
+            continue
+        meta_b, path_b = entry.split(b"\t", 1)
+        path = path_b.decode("utf-8", "surrogateescape")
+        _, obj_type, _ = meta_b.decode("ascii").split()
+        tracked_paths.append(path)
+        if obj_type == "blob" and path.endswith("/Cargo.toml") and members:
+            directory = posixpath.dirname(path)
+            if any(fnmatch.fnmatchcase(directory, pat) for pat in members) and not any(
+                fnmatch.fnmatchcase(directory, pat) for pat in excludes
+            ):
+                pkg_dirs.add(directory)
+
+    unregistered: list[str] = []
+    for path in tracked_paths:
+        if (
+            any(fnmatch.fnmatchcase(path, pat) for pat in control_patterns)
+            or path in scoped_control
+            or path in python_inputs
+            or any(path.startswith(d + "/") for d in pkg_dirs)
+            or any(
+                any(fnmatch.fnmatchcase(path, pat) for pat in rule["match"])
+                and not any(fnmatch.fnmatchcase(path, pat) for pat in rule.get("exclude", ()))
+                for rule in rules
+            )
+        ):
+            continue
+        unregistered.append(path)
+    return sorted(unregistered)
 
 
 def _load_planner_module(planner_path: Path):
@@ -667,7 +743,7 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
     "scripts/plan-rust-required-scope.py": 40,
-    "scripts/ci-test-artifacts.py": 47,
+    "scripts/ci-test-artifacts.py": 43,
 }
 
 
@@ -764,6 +840,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         for loc, rel_path in missing:
             print(f"  - {rel_path} (at {loc})", file=sys.stderr)
+        return 1
+
+    unregistered = find_unregistered_tracked_paths(repo_root, scope_file)
+    if unregistered:
+        print(
+            "check-ci-scope-paths: FAIL: tracked path(s) in HEAD have no CI scope registration:",
+            file=sys.stderr,
+        )
+        for rel_path in unregistered:
+            print(f"  - {rel_path}", file=sys.stderr)
         return 1
 
     engine_errors = check_ci_engine_zero_business_identifiers(repo_root)

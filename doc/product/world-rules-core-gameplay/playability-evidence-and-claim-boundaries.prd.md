@@ -122,7 +122,7 @@ Trace ID: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[L4独立判断](../../testing/design.md#l4-judgment-boundary)与[跨证据消费者接收](../../testing/design.md#playability-evidence-consumer-reception)组合[总纲评审分层](../../game/gameplay/gameplay-top-level-design.design.md#evidence-layer-boundary)及[评分证据边界](../../playability_test_result/design.md#feedback-score-evidence-boundary)，明确原L4结果/评分、玩法评审、真人观察、汇总和发布材料各自能支持的结论；低层不能代签L5或广泛市场成功，缺失/冲突和独立阻断保持。
+- 系统设计依据：[L4独立判断](../../testing/design.md#l4-judgment-boundary)与[跨证据消费者接收](../../testing/design.md#playability-evidence-consumer-reception)组合[总纲评审分层](../../game/gameplay/gameplay-top-level-design.design.md#evidence-layer-boundary)及[评分证据边界](../../testing/playability/playability-evidence.design.md#feedback-score-evidence-boundary)，明确原L4结果/评分、玩法评审、真人观察、汇总和发布材料各自能支持的结论；低层不能代签L5或广泛市场成功，缺失/冲突和独立阻断保持。
 - 设计验证方法：[L4-C03/C04](../../../testing-manual.md#l4-toolchain-validation)、[SourceScene核对](../../testing/manual/agent-runtime-self-playtest.manual.md#source-scene-check)及[真人独立评估](../../testing/manual/first-session-human-playtest.manual.md#human-study-assessment)核原来源、独立判定和消费者声明；评分、运行、人工结论不互相代签。
 - 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业接收；原要求、实际支持、实现状态和历史证据不升格。
 - 实现与验证依据：L4B runner确有watch/hold与human-equivalence文字、scaffold内部人类佐证说明；但未认定为本条防层级代签的直接交付：它仍以step/progress/ACK自动推导Agent继续与玩家杠杆。 [现行合同禁止step/progress/ACK自动生成Agent继续或杠杆分；旧runner产物默认为unreviewed且不覆盖已评审verdict。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/testing/prd.md#L183-L190) [真实runner summary writer把单次正向结果限定watch、负向hold并输出human_equivalence_note，不把本次Agent动作当作真人意愿。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/run-playability-l4b-agent.sh#L522-L590) [既有summary更新直接替换combined_stage_recommendation并写入human_equivalence_note；未读取比较单位或已有独立blocker，已由现行合同保留的实现缺口，非新finding。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/run-playability-l4b-agent.sh#L697-L739) 本轮只读静态审读，未执行验收；实际实现交付PR映射未逐条核清，固定生产源码为交付子范围依据，不以未取得运行证据抹去已证交付。
@@ -133,7 +133,7 @@ Trace ID: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1
 - 专业权威：[`doc/testing/prd.md`](../../testing/prd.md)、[`testing-manual.md`](../../../testing-manual.md)
 - 验收：[AC-WR-PE-002](#ac-wr-pe-002)
 
-- 局部专业设计导航：[评分子链](../../playability_test_result/design.md#feedback-score-evidence-boundary)仅说明评分来源、尝试与评审归属保留及数值不可越级代签。此链仍只承担本段局部职责；完整设计接收见本卡上述专业组合，原实施与证据边界保持。
+- 局部专业设计导航：[评分子链](../../testing/playability/playability-evidence.design.md#feedback-score-evidence-boundary)仅说明评分来源、尝试与评审归属保留及数值不可越级代签。此链仍只承担本段局部职责；完整设计接收见本卡上述专业组合，原实施与证据边界保持。
 
 - 局部专业设计导航：[玩法总纲的总纲评审证据分层](../../game/gameplay/gameplay-top-level-design.design.md#evidence-layer-boundary)仅接收本专题评审将结构回归、live/provider、L4A/L4B 和 L5 的证明范围分开；低层不能代签真人继续意愿。 此仍为总纲局部职责与待执行方法；完整设计接收见本卡上述专业组合，不单独代签全部设计或实际实现。
 
@@ -154,7 +154,7 @@ Trace ID: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[L4结果记录](../../testing/design.md#l4-result-record)与[完整比较单位的消费](../../testing/design.md#playability-evidence-consumer-reception)组合[总纲比较单位](../../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary)及[评分与产品比较的区别](../../playability_test_result/design.md#feedback-score-comparison-boundary)，绑定体验目标、formal入口、候选或明确变更范围、窗口及影响解释的环境；错配只作相邻观察，未知watch/更强claim时hold，其他单位阻断不被均值抵消。
+- 系统设计依据：[L4结果记录](../../testing/design.md#l4-result-record)与[完整比较单位的消费](../../testing/design.md#playability-evidence-consumer-reception)组合[总纲比较单位](../../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary)及[评分与产品比较的区别](../../testing/playability/playability-evidence.design.md#feedback-score-comparison-boundary)，绑定体验目标、formal入口、候选或明确变更范围、窗口及影响解释的环境；错配只作相邻观察，未知watch/更强claim时hold，其他单位阻断不被均值抵消。
 - 设计验证方法：[L4-C03/C04](../../../testing-manual.md#l4-toolchain-validation)、[候选/来源反例](../../testing/manual/agent-runtime-self-playtest.manual.md#source-scene-check)及[真人准备与复测](../../testing/manual/first-session-human-playtest.manual.md#human-study-retest)逐个改变入口、目标、候选/范围、窗口和适用环境，保留旧阻断和新尝试的各自结果。
 - 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业接收；原要求、实际支持、实现状态和历史证据不升格。
 - 实现与验证依据：L4 scaffold实际记录git_head、formal_surfaces、run_id、known_blockers和证据路径；runner实际记录起止时间、target_claim/change_scope及原始状态路径，构成比较单位的部分归属资料。 [现行合同明确PR4641仅文档承接、#4438按决定关闭而实现未修；current_attempt和事实/体验判断须分离。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/testing/prd.md#L147-L195) [真实scaffold writer写git_head、formal_surfaces、run_id、known_blockers与artifact路径；这些是已交付证据归属记录，不是完整comparison-unit判定。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/prepare-playability-l4-review.sh#L429-L482) [manifest读入只提取output_dir/card_path/summary_path，未校验git_head/formal_surfaces与当前run。](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/run-playability-l4b-agent.sh#L124-L152) 本轮只读静态审读，未执行验收；实际实现交付PR映射未逐条核清，固定生产源码为交付子范围依据，不以未取得运行证据抹去已证交付。
@@ -165,7 +165,7 @@ Trace ID: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07
 - 专业权威：[`doc/testing/prd.md`](../../testing/prd.md)、[`testing-manual.md`](../../../testing-manual.md)
 - 验收：[AC-WR-PE-003](#ac-wr-pe-003)
 
-- 局部专业设计导航：[评分子链](../../playability_test_result/design.md#feedback-score-comparison-boundary)仅说明描述性评分组与产品比较单位的区别及独立阻断保留。此链仍只承担本段局部职责；完整设计接收见本卡上述专业组合，原实施与证据边界保持。
+- 局部专业设计导航：[评分子链](../../testing/playability/playability-evidence.design.md#feedback-score-comparison-boundary)仅说明描述性评分组与产品比较单位的区别及独立阻断保留。此链仍只承担本段局部职责；完整设计接收见本卡上述专业组合，原实施与证据边界保持。
 
 - 局部专业设计导航：[玩法总纲的总纲评审比较单位](../../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary)仅接收本专题建议固定体验目标、formal 入口、候选或明确变更范围、证据窗口；环境影响解释时纳入范围。 此仍为总纲局部职责与待执行方法；完整设计接收见本卡上述专业组合，不单独代签全部设计或实际实现。
 

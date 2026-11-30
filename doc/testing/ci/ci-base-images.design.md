@@ -104,33 +104,47 @@ artifact 名字及快照绑定 source、run、attempt、component 和递增序�
 
 手动输入 `diagnostics_probe` 默认 false，正式默认分片与汇总继续完整运行。显式启用时先由无 checkout 的 2 分钟准入 job 拒绝非可信来源，避免全 skipped 被误读为验证通过；仅可信 main 的 `diagnostics-probe` job 在 5 分钟内使用固定官方 Node action 调用相同 uploader 主函数，以短 Python 进程和原资源观察器代替 Cargo；不构建或合并 native component，不运行正式验收汇总。快照额外带 `probe_only: true`，正常 producer 为 false；两者始终 `diagnostic_only: true`。probe 必须取得含已完成 fixture 与真实 Linux 资源观测的快照官方 ACK，否则失败；生产 action 保持 best-effort。该短实测还须独立下载已确认 artifact，核 ZIP/成员摘要、source/run/attempt、白名单和真实观察器指标，不能凭控制台 ACK 或 workflow 绿色代签。短实测通过后，完整长构建仍需单独授权与同 source 的全新组件。
 
+### Storage 正常验收的镜像消费边界
+
+默认 verify 的九个无需准备宿主故障的分片与两个 long 消费者使用同一正式固定 digest。保持 130/360 分钟 job 预算、既有规模、同次 run/attempt 完整 bundle、编译时绝对 checkout 和原结果目录。Docker init 与 runner UID/GID 1001 保持同 PID namespace 内的原 driver 和子进程回收；预检拒绝 daemon 连接，tc 网络故障、真实 ENOSPC 和独立宿主 reference 使用原宿主准备与清理。
+
+普通消费者在 runner 已有的 workspace bind 使用私有 TMPDIR。通过实际 mountinfo 与从 workspace mount 打开的目录 FD 分别核对物理 checkout、临时目录和结果父目录的 device/inode，拒绝 overlay、tmpfs、路径别名和额外挂载。数据与结果同一设备，容量观察仍针对实际写入的 runner 文件系统。普通 TMPDIR 位于上传树之外。
+
 ### attempt-release 的镜像消费边界
 
-仅该分片在预制镜像内运行完整 Python driver 与真实子进程，使用 Docker init、runner 的同 UID/GID 和默认 PID namespace，不增加 capabilities、privileged 或 host PID。一个 mode 0700 的 runner 文件系统目录单独 bind，TMPDIR 与采样 results 都在该目录内；预检核对宿主传入的 device/inode、容器目录身份和同 device，拒绝 overlay/tmpfs，避免资源采样只观察另一个盘。case 私有根仍由原 fixture 创建，P/R、attempt 和原字节之间的文件系统关系不变。上传只保留结果与诊断，显式排除该目录下 tmp/**（同时承载 HOME）的全部文件，避免失败时残留语料、native 原字节或进程私有文件进入结果归档。
+该分片使用相同 consumer job 容器，仍在原私有目录中保存 TMPDIR 和 results。预检继续核对私有目录的 runner UID/device/inode 及原进程、native 字节和文件系统合同。case 私有根由原 fixture 创建，P/R、attempt 和原字节之间的关系保持。上传仍排除该目录下 tmp/**（含 HOME），避免上传失败残留或进程私有文件。
 
 启动原四阶段故障前，真实检查硬链接 inode/nlink、文件与目录 fsync、跨进程 flock、同 UID 的 proc marker/父子 PID namespace 和 SIGKILL/wait；再执行同一完整归档中既有 native original-loaded-bytes 测试，验证实际加载闭包及原字节。任何预检失败均拒绝进入验收，保存预检与失败 summary；不放宽 map_files/原路径的 device/inode 匹配，不通过增加 ptrace 权限绕过。原四阶段、P/R 与 pin 释放、writer kill 清理和默认 12 分片及汇总合同保持不变。
 
 proc 预检必须先等待子进程完成 exec 后发出的显式 ready 字节（最多 10 秒），再读取同 UID、原 marker、PID namespace、PPid 和 RSS；Popen 返回本身不代替 exec 后就绪。ready 缺失、EOF、超时或任何身份检查失败仍拒绝验收，并真实 kill/wait 清理子进程。
 
 
-dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源、同 run、同完整 bundle 的宿主参考分片，汇总必须额外验证该结果与其 job 成功，未启用时必须 skipped，默认 12 组不变。只增加一次宿主 case，复用原三分区 producer，不另起生产或改写归档身份。镜像冷拉取、预检、原 case 和总耗时分别记录。同源 host/image 对照必须消费各自身份校验通过的完整归档；新 workflow 提交不得冒用旧 source/run 的 bundle。capacity、full-node 与内核故障消费者的迁移仍需各自真实验收，不由本分片通过代签。
+dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源、同 run、同完整 bundle 的宿主参考分片，汇总必须额外验证该结果与其 job 成功，未启用时必须 skipped，默认 12 组不变。只增加一次宿主 case，复用原三分区 producer，不另起生产或改写归档身份。镜像冷拉取、预检、原 case 和总耗时分别记录。同源 host/image 对照必须消费各自身份校验通过的完整归档；新 workflow 提交不得冒用旧 source/run 的 bundle。capacity 和 full-node 的 1000/10000 规模与内核故障路径各自保留实际验收，不由规模 10 的结果代签。
 
 
 ### Trusted full regression
 
 可信完整回归在固定 32f 镜像中以 UID/GID 1001 执行原 210 分钟
-`full-extended`。同工作流内只有独立 Provider producer 有原宿主
+`full-extended`。同工作流内只有独立 Provider 与内置 WASM 生产者有原宿主
 Docker socket 访问，它运行 canonical recipe 并经官方 artifact 输出
 精确 ID、源、原产出 attempt 和 tar 摘要。consumer 在执行前拒失效
 need、跨 run 或未来 attempt，按官方精确 artifact ID 取同 run 文件，
 复用原 checker 和树哈希验证并生成原两个环境值。之前成功 producer
 的同 run artifact 可以供失败 job 重跑。消费材料不包括原 shell 文件。
+独立的 35 分钟可信生成作业与原 25 分钟 Provider 并行，将原生
+baseline checker 通过的 M1/M4/M5 当前 37 项 Runtime 批准 WASM
+单独封存并用同样的产物身份边界交接。导入端按同源批准摘要和
+完整库存校验，在首次测试前以原 DistFS hydrator 写入默认本地库。
+Storage 的活动项使用版本化 v0.2.0 清单，历史清单与 identity 继续独立，
+不把旧 Storage 摘要用于活动槽。该数据只服务测试材料，不发布或改写
+任何发布身份。原本地和候选入口保持其独立构建方式。
+
 显式提交 SHA 或 main 分支名由可信选测解析。解析结果、工作流 SHA、
 事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider
 同样使用固定 32f job container。root 仅用于确认宿主绑定并准备
 本次的 target、临时目录和 artifact 落点。setpriv 以 UID/GID 1001、
 实际 Docker socket 组、空能力集和 no-new-privs 执行原 canonical
-构建及 checker。仅此可信作业可以访问原 socket。完整回归保留现场
+构建及 checker。仅上述可信材料作业可以访问原 socket。完整回归保留现场
 cargo-deny 安装和文档治理虚拟环境的 pip 安装。
 
 npm、Trunk、wasm-bindgen 和 sentinel 的适配复用原缓存几何与

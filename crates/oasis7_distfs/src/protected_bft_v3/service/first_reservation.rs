@@ -117,14 +117,25 @@ impl BftSignerServiceV3 {
         let mut original_read = None;
         let (original, after) = match &observed.reservation {
             Some(original) => {
-                verify_first_reservation(
-                    &before,
-                    activation,
-                    reference,
-                    original,
-                    (&snapshot.state, snapshot.lease_generation),
-                    &fresh.attestor,
-                )?;
+                if let Some(ready) = envelope
+                    .as_ref()
+                    .and_then(|whole| whole.current_retention.as_ref())
+                {
+                    // Authenticate the whole current Ready and the original
+                    // Reserve separately. Never reconstruct current from a
+                    // historical reply or change its original selection.
+                    reference.validate_input(&original.input)?;
+                    ready.verify(&self.binding, &fresh.attestor, &observed)?;
+                } else {
+                    verify_first_reservation(
+                        &before,
+                        activation,
+                        reference,
+                        original,
+                        (&snapshot.state, snapshot.lease_generation),
+                        &fresh.attestor,
+                    )?;
+                }
                 if self.first_reserve_records_original {
                     verify_recorded_original(
                         envelope
@@ -222,10 +233,13 @@ impl BftSignerServiceV3 {
                 )?
             })
             .ok_or_else(|| invalid("first Reserve transfer reservation overflow"))?;
-        check_namespace_budget(
-            &original.ledger.receipt.body,
-            next.current.reserved_response_bytes,
-        )?;
+        let current_receipt = envelope
+            .as_ref()
+            .and_then(|whole| whole.current_retention.as_ref())
+            .map_or(&original.ledger.receipt.body, |ready| {
+                &ready.ledger.receipt.body
+            });
+        check_namespace_budget(current_receipt, next.current.reserved_response_bytes)?;
         next.reservation = Some(original.clone());
 
         let verified = validate_state(

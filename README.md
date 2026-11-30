@@ -65,7 +65,7 @@ oasis7 是一款正在开发的开源 **AI Agent 文明模拟游戏**。你设�
 
 希望让自己的 Agent 尝试游戏任务？从[正式游戏 Skill](./skills/oasis7-play/SKILL.md)与[游戏客户端及 API](./crates/oasis7_game_client/README.md)开始：先核对运行环境、合法身份和任务授权，再使用客户端读取世界、提交受授权的动作、查询结果。
 
-`viewer` 与 `pure_api` 是两种访问模式，能力与可玩性按各自证据判断。接入 API、观察世界与完成完整玩法分别验证。
+技术预览期以 SolidJS Web `viewer` 为唯一玩家主验收面（L4/L5）。`pure_api` 保留为底层协议接入、L1–L3 自动化回归及实验性扩展，不独立阻断 Viewer 玩家验收，也不代签可玩性。接入 API、观察世界与完成完整玩法分别验证；此口径不改变当前公开就绪状态。
 
 ## 项目状态
 
@@ -77,33 +77,22 @@ oasis7 是一款正在开发的开源 **AI Agent 文明模拟游戏**。你设�
 
 ## 本地预览
 
-LetAI 专属功能后续开发目前 **hold，不作为主要开发路径**；下列命令保留为既有本地示例，不表示继续扩展或作为新功能默认前置。范围、恢复条件及既有安全/订单义务见[LetAI 开发状态](./doc/p2p/token/mainchain-token-newapi-quota-bridge.prd.md#letai-development-hold)。通用 Provider/BYOK 和其他供应商路径不受此暂停影响。
-
-先准备[仓库指定的 Rust 工具链](./rust-toolchain.toml)、Node.js/npm、Python 3 和 curl。当前手册的本地真实 LLM 路径使用 LetAI，需要自己的有效配置；配置方式见[首次运行准备](./doc/world-simulator/viewer/viewer-manual.manual.md#首次运行准备)。
+先准备[仓库指定的 Rust 工具链](./rust-toolchain.toml)、Node.js/npm、Python 3 和 curl。真实模型需要自己配置并运行通用 Provider 桥；浏览器自带模型的产品边界见[自带模型连接（BYOK）](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md)，本地操作见 [Viewer 手册](./doc/world-simulator/viewer/viewer-manual.manual.md)。
 
 ```bash
 git clone https://github.com/nil-studio/oasis7.git
 cd oasis7
 
-# 将路径替换为自己的 LetAI 配置文件；这一步只检查本地启动条件。
-./scripts/run-local-letai-game-test.sh \
-  --config /absolute/path/to/letai.env \
-  --no-default-proxy \
-  --preflight-only \
-  -- \
-  --viewer-port 48420 \
-  --web-bind 127.0.0.1:48421 \
+# 检查启动参数；不会启动世界或请求模型。
+./scripts/run-launcher-stack.sh --help
+
+# 已按手册配置并启动真实 Provider 桥后，启动本地栈。
+./scripts/run-launcher-stack.sh --agent-provider-lane local \
+  --viewer-port 48420 --web-bind 127.0.0.1:48421 \
   --live-bind 127.0.0.1:48422
 ```
 
-预检不验证模型凭据、额度或玩法结果。`--no-default-proxy` 取消脚本补入的本机默认代理，仍保留已有代理环境。
-
-接着按手册的[首次前台启动](./doc/world-simulator/viewer/viewer-manual.manual.md#首次前台启动)先构建 provider bridge，再启动完整本地栈。首次不要使用 `--local-world-playtest`：这个日常 preset 会复用已有构建，并默认后台运行、跳过 provider smoke。
-
-- **打开页面：**等待本次输出目录的 `launcher/session.meta` 出现 `STACK_READY=1`，打开其中的 `GAME_URL`。
-- **理解就绪：**页面和端口就绪不等于真实模型决策或首产物完成；本地世界和玩法结果按手册分别核对。
-- **停止首次前台运行：**在启动终端按 `Ctrl+C`。后台 preset 的生命周期不同，详见手册。
-- **模型请求：**首次启动的 provider smoke 会请求真实模型；`--no-auto-play` 仅控制自动播放，不取消这些启动请求。
+等待本次输出的 `STACK_READY=1` 和 `GAME_URL`，打开页面；前台运行用 Ctrl+C 停止。页面就绪不等于模型决策或玩法验收完成。真实模型请求可能产生费用；以上不是零配置启动或已验证的发布承诺。
 
 ## 设计原则
 
@@ -140,7 +129,7 @@ cd oasis7
 <summary>查看资源、历史与扩展能力的实现依据</summary>
 
 - 资源约束：[交易规则实现](./crates/oasis7_simulator/src/kernel/actions_resolution.rs)。
-- 世界历史：[记忆实现](./crates/oasis7/src/simulator/memory.rs) · [持久化测试源码](./crates/oasis7/src/simulator/tests/persist.rs)。记忆恢复不等于长期学习已验证。
+- 世界历史：[记忆实现](./crates/oasis7_simulator/src/agent_memory.rs) · [持久化测试源码](./crates/oasis7_runtime_host/src/tests/persist.rs)。记忆恢复不等于长期学习已验证。
 - 可编程能力：[模块生命周期测试源码](./crates/oasis7_runtime/src/world/governed_module_lifecycle_transaction_regressions.rs)。部署与升级仍受资源、权限和治理约束。
 
 这些是实现与测试入口，具体能力仍须按版本验证。

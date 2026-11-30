@@ -10,7 +10,7 @@ Usage: ./scripts/release-gate-web-strict.sh [options]
 
 Run the release web strict gate in two phases:
 1. Verify the public/default Web entry contract (`/` and `render_mode=auto`)
-2. Verify the `software_safe` realtime interaction contract
+2. Verify the canonical `viewer` realtime interaction contract
 
 Options:
   --out-dir <path>   Artifact root (default: .tmp/release_gate_web_strict)

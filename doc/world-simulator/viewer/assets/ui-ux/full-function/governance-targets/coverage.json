@@ -632,12 +632,12 @@
           "region": "field-4"
         },
         {
-          "label": "OC → LetAI Run quota 单向服务",
+          "label": "独立外部模型服务状态",
           "frame": "B05-GCB-005",
           "region": "field-5"
         },
         {
-          "label": "token_key 与服务消费（非治理）",
+          "label": "服务消费与历史记录（非治理）",
           "frame": "B05-GCB-005",
           "region": "field-6"
         }
@@ -666,7 +666,7 @@
         "#ac-wr-gcb-005"
       ],
       "coverage_status": "target_read_view_partial_not_current_implementation",
-      "remaining_gap": "外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；operator-managed quota bridge、token_key及服务消费的全部正式消费者和三种状态并列读面仍未核清，不把局部隔离扩成整条已验证。",
+      "remaining_gap": "外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；外部模型服务结果与治理权的隔离、历史服务记录的只读边界及各正式读面仍须按候选核验，不把局部隔离扩成整条已验证。",
       "state_fragments": [],
       "availability_axes": {
         "current_viewer_full_surface": "not_confirmed; preserve listed narrow consumers",
@@ -4354,12 +4354,12 @@
           "region": "field-4"
         },
         {
-          "label": "OC → LetAI Run quota 单向服务",
+          "label": "独立外部模型服务状态",
           "frame": "B05-GCB-005",
           "region": "field-5"
         },
         {
-          "label": "token_key 与服务消费（非治理）",
+          "label": "服务消费与历史记录（非治理）",
           "frame": "B05-GCB-005",
           "region": "field-6"
         }
@@ -4388,7 +4388,7 @@
         "#ac-wr-gcb-005"
       ],
       "coverage_status": "target_read_view_partial_not_current_implementation",
-      "remaining_gap": "外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；operator-managed quota bridge、token_key及服务消费的全部正式消费者和三种状态并列读面仍未核清，不把局部隔离扩成整条已验证。",
+      "remaining_gap": "外部OC锁定/退出/解绑→具体治理主体及事项snapshot绑定、跨账户/实际控制人并发转移隔离仍未实现于上述入口；外部模型服务结果与治理权的隔离、历史服务记录的只读边界及各正式读面仍须按候选核验，不把局部隔离扩成整条已验证。",
       "state_fragments": [],
       "availability_axes": {
         "current_viewer_full_surface": "not_confirmed; preserve listed narrow consumers",

@@ -83,7 +83,8 @@ emit('identity', utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
          'RUNNER_OS', 'RUNNER_ARCH', 'OASIS7_SUPPORT_SOURCE_SHA',
          'OASIS7_SUPPORT_TESTED_SHA', 'OASIS7_SUPPORT_POLICY_SHA',
          'OASIS7_SUPPORT_RANGE_BASE', 'OASIS7_SUPPORT_JOB_STATUS')},
-     cache_family='ci-shared-native-trusted-v4',
+     cache_family=(os.environ.get('OASIS7_SUPPORT_CAPACITY_CACHE_FAMILY')
+                   or 'ci-shared-native-trusted-v4'),
      directory_semantics='independent overlapping observations; do not sum; hardlinks counted once per directory')
 for label, path in [('workspace', root), ('runner-temp', temporary), ('tmp', Path('/tmp'))]:
     try:
@@ -530,6 +531,14 @@ run_oasis7_net_clippy() {
 
 run_oasis7_net_libp2p_tests() {
   run python3 ./scripts/libp2p-security-source.test.py
+  # Preserve upstream Noise vectors and resolver feature combinations after
+  # the Dalek migration; heavy compilation stays in the normal CI net group.
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --features ring-resolver,vector-tests --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305 --lib --tests
   if [[ "$(uname -s)" == Linux ]]; then
     # Unit tests avoid the upstream cdylib's un-hashed libif_watch.rlib
     # overwriting the workspace dependency build in the shared target directory.
@@ -542,6 +551,23 @@ run_oasis7_net_libp2p_tests() {
     run_cargo test -p oasis7_net --features libp2p --lib
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]; then
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" \
+      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml --features vector-tests --lib --tests
+    # Compile the repaired AVX-512 backend explicitly. Execute it only on a
+    # runner advertising both required CPU flags; compilation is not execution.
+    local avx_flags='--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'
+    local avx_run=(--no-run)
+    if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo; then
+      avx_run=()
+    fi
+    run env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --locked \
+      -p oasis7_custody_core --test ed25519_compat "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" RUSTFLAGS="$avx_flags" \
+      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --features vector-tests --lib --tests "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --target wasm32-unknown-unknown --no-default-features \
+      --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305
     CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar run_cargo check -p oasis7_net --no-default-features --target wasm32-unknown-unknown --locked
     run env -u RUSTC_WRAPPER CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar \
       cargo check -p oasis7_node --features libp2p --target wasm32-unknown-unknown --locked
@@ -573,11 +599,15 @@ run_game_client_cli_contracts() {
     run_cargo build -p oasis7_game_client --bin oasis7_game_client --locked
     # The release orchestrator runs this one part on the original hosted runner.
     [[ "$phase" != before-cross-uid ]] || return 0
-    # Root timeout owns the entire inherited process group, including the
-    # fixture's distinct-UID clients. Failure/cancellation never completes support.
-    run sudo -n timeout --signal=TERM --kill-after=5s 60s "$ci_python" \
-      crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py \
-      target/debug/oasis7_game_client
+    if [[ -n "${OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT:-}" ]]; then
+      run "$ci_python" -I "$OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT" --client
+    else
+      # Root timeout owns the entire inherited process group, including the
+      # fixture's distinct-UID clients. Failure/cancellation never completes support.
+      run sudo -n timeout --signal=TERM --kill-after=5s 60s "$ci_python" \
+        crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py \
+        target/debug/oasis7_game_client
+    fi
   else
     echo "+ cross-UID fixture NOT EXECUTED locally; hosted Linux evidence still required" >&2
   fi
@@ -646,12 +676,24 @@ run_oasis7_workspace_support_crate_tests() {
   OASIS7_WASM_BUILD_STD=0 run_cargo test -p wasm_build_suite -p wasm_module_observe
 }
 
+run_support_wasm_checks() {
+  local profile=$1 encoded=$2 combination
+  local -a combinations feature_args
+  [[ -n "$encoded" ]] || return 0
+  IFS=';' read -r -a combinations <<< "$encoded"
+  for combination in "${combinations[@]}"; do
+    feature_args=()
+    if [[ "$combination" != - ]]; then feature_args=(--features "$combination"); fi
+    CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar run_cargo check -p "$profile" --target wasm32-unknown-unknown --no-default-features --locked "${feature_args[@]}"
+  done
+}
+
 run_selected_workspace_support() {
   if [[ -z "$support_profiles" ]]; then
     run_oasis7_workspace_support_crate_tests
     return
   fi
-  local selected profile expand_targets expanded_features complete_targets
+  local selected profile expand_targets expanded_features wasm_checks complete_targets
   local -a expanded_args
   selected=$("$ci_python" - "$support_profiles" "$driver_dir" "${support_partition:-all}" "${support_execution:-all}" <<'PY'
 import importlib.util, json, os, sys
@@ -661,17 +703,33 @@ local_check = os.environ.get('OASIS7_LOCAL_CHECK') == '1'
 scope_json = driver_dir / 'ci-required-scope.json'
 if scope_json.is_file():
     _caps = json.loads(scope_json.read_text(encoding='utf-8')).get('package_capabilities', {})
-    cand_profiles = sorted(sp['profile_id'] for e in _caps.values() if isinstance(sp := e.get('support_profile'), dict))
-    cand_host = frozenset(sp['profile_id'] for e in _caps.values() if isinstance(sp := e.get('support_profile'), dict) and sp.get('requires_host_runner'))
+    candidate = {p: sp for p, e in _caps.items() if isinstance(sp := e.get('support_profile'), dict)}
+    if any(sp.get('profile_id') != p or sp.get('partition') != 'other'
+           or type(sp.get('requires_host_runner')) is not bool for p, sp in candidate.items()):
+        raise SystemExit('invalid or unsupported candidate support profile')
+    cand_profiles = sorted(candidate)
+    cand_host = frozenset(p for p, sp in candidate.items() if sp['requires_host_runner'])
     if not cand_profiles:
         raise SystemExit('ci-required-scope.json has no support_profile entries in package_capabilities')
 elif local_check:
+    candidate = {}
     cand_profiles = None
     cand_host = frozenset()
 else:
     raise SystemExit('missing scripts/ci-required-scope.json for workspace support capabilities')
 
+artifacts_module = None
+def load_artifacts():
+    global artifacts_module
+    if artifacts_module is None:
+        spec = importlib.util.spec_from_file_location('artifacts', driver_dir / 'ci-test-artifacts.py')
+        artifacts_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts_module)
+        artifacts_module.ROOT = Path.cwd()
+    return artifacts_module
+
 raw = sys.argv[1]
+contract = None
 plan_input = raw.startswith(('plan:', 'plan-file:'))
 host_profiles = cand_host
 if plan_input:
@@ -700,7 +758,19 @@ if plan_input:
         if 'workspace_support_profiles' in plan and sorted(plan['workspace_support_profiles']) != sorted(contract['selected_profiles']):
             raise SystemExit('workspace_support_execution_contract conflicts with workspace_support_profiles')
         profiles = list(contract['selected_profiles'])
-        host_profiles = frozenset(contract['host_profiles']) | cand_host
+        hosts, images = contract['host_profiles'], contract.get('image_profiles')
+        if (not isinstance(images, list) or any(not isinstance(p, str) for p in hosts + images)
+                or len(set(hosts + images)) != len(hosts + images)
+                or set(hosts + images) != set(profiles)
+                or set(parts_map) != {'custody', 'other'}
+                or not set(feats_map) <= set(profiles)):
+            raise SystemExit('invalid support host/image or partition coverage')
+        wasm_map = contract.get('wasm_compile_checks', {})
+        if (not isinstance(wasm_map, dict) or not set(wasm_map) <= set(profiles)
+                or any(not isinstance(v, list) or any(not isinstance(fs, list) for fs in v)
+                       for v in wasm_map.values())):
+            raise SystemExit('invalid support WASM checks')
+        host_profiles = frozenset(hosts) | cand_host
     elif raw.startswith('plan-file:') and not local_check:
         raise SystemExit('missing required workspace_support_execution_contract v1 (S2 plans are unsupported in S5)')
     elif 'workspace_support_profile_version' not in plan:
@@ -721,15 +791,24 @@ if (not isinstance(profiles, list) or not profiles or
         len(set(profiles)) != len(profiles) or
         (not full_policy_transition and cand_profiles is not None and not set(profiles).issubset(cand_profiles))):
     raise SystemExit('invalid or missing workspace support profiles')
-# A trusted base planner cannot name newly extracted packages or drop retired
-# ones during a policy transition. Full scope always expands to the candidate
-# inventory after validating its shape, so an additive or retiring profile
-# never narrows or breaks the full support job.
+# Candidate configuration can add coverage, never erase trusted obligations.
+# A missing profile is retired only when the tested workspace no longer owns it.
 if plan_input and plan.get('scope') == 'full':
     if cand_profiles is None:
         raise SystemExit('missing scripts/ci-required-scope.json for full workspace support scope')
-    profiles = list(cand_profiles)
-    host_profiles = cand_host
+    if contract is not None and contract['partitions']['custody']:
+        raise SystemExit('full support transition cannot remap a trusted custody partition')
+    missing = set(profiles) - set(cand_profiles)
+    if missing:
+        manifests = load_artifacts().workspace_package_manifests()
+        retired = missing - set(manifests)
+        if retired.intersection(_caps):
+            raise SystemExit('retired support profile still present in candidate registry')
+        profiles = [p for p in profiles if p not in retired]
+    profiles = sorted(set(profiles) | set(cand_profiles))
+    # In a full transition both host and image lanes are provisioned. The
+    # trusted host classification survives candidate downgrades.
+    host_profiles |= cand_host
 partition = sys.argv[3]
 if plan_input and ('workspace_support_partition_version' in plan or 'workspace_support_partitions' in plan):
     if contract is not None and plan.get('scope') != 'full':
@@ -753,29 +832,33 @@ if plan_input and ('workspace_support_partition_version' in plan or 'workspace_s
 elif partition != 'all':
     raise SystemExit('support partition requires a trusted capability')
 execution = sys.argv[4]
+if (contract is not None and plan.get('scope') != 'full' and execution != 'all'
+        and set(profiles).intersection(cand_host) - set(contract['host_profiles'])):
+    raise SystemExit('candidate host promotion requires full support scheduling')
 if execution != 'all':
     if partition != 'other' or execution not in ('host', 'image'):
         raise SystemExit('support execution requires a trusted other partition')
     profiles = [profile for profile in profiles if (profile in host_profiles) == (execution == 'host')]
 expanded = plan_input and plan.get('fast_plan_version') == 1 and plan.get('test_policy_changed') is True
-if expanded:
-    spec = importlib.util.spec_from_file_location('artifacts', driver_dir / 'ci-test-artifacts.py')
-    artifacts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(artifacts)
-    artifacts.ROOT = Path.cwd()
-contract_features = contract['complete_features_by_profile'] if (plan_input and contract is not None and plan.get('scope') != 'full') else {}
+contract_features = contract['complete_features_by_profile'] if contract is not None else {}
+contract_wasm = contract.get('wasm_compile_checks', {}) if contract is not None else {}
 for profile in sorted(profiles):
-    features = list(artifacts.package_features([profile], plan)) if expanded else []
-    if expanded:
-        for feat in contract_features.get(profile, ()):
-            qualified = f'{profile}/{feat}' if '/' not in feat else feat
-            if qualified not in features:
-                features.append(qualified)
-    print(profile + '|' + ('true' if expanded else 'false') + '|' + ','.join(features))
+    declared = candidate.get(profile, {})
+    extra = contract_features.get(profile, []) + declared.get('extra_features', [])
+    wasm = contract_wasm.get(profile, []) + declared.get('wasm_compile_feature_sets', [])
+    features, checks = [], []
+    if expanded or extra or wasm:
+        artifacts = load_artifacts()
+        if expanded:
+            features = artifacts.package_features([profile], plan)
+        extra, checks = artifacts.support_declared_features(profile, extra, wasm)
+        features = list(dict.fromkeys(features + extra))
+    encoded = ';'.join(dict.fromkeys(','.join(fs) or '-' for fs in checks))
+    print(profile + '|' + ('true' if expanded or extra else 'false') + '|' + ','.join(features) + '|' + encoded)
 PY
   ) || return 2
   [[ -n "$selected" ]] || return 0
-  while IFS='|' read -r profile expand_targets expanded_features; do
+  while IFS='|' read -r profile expand_targets expanded_features wasm_checks; do
     [[ "${OASIS7_SUPPORT_CAPACITY:-0}" != 1 ]] || support_capacity_snapshot "profile-before:$profile"
     echo "+ support profile: $profile"
     complete_targets=false
@@ -794,7 +877,7 @@ PY
         run_cargo test -p "$profile" --features wasmtime --lib
         run_cargo test -p "$profile" --features wasmtime --all-targets --locked
         complete_targets=true
-        expand_targets=false
+        if [[ "$expanded_features" == "$profile/wasmtime" ]]; then expand_targets=false; fi
         ;;
       oasis7_client_storage|oasis7_signer_protocol) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --lib ;;
       oasis7_secure_envelope|oasis7_context) run_cargo test -p "$profile" --all-targets --locked; complete_targets=true ;;
@@ -812,6 +895,7 @@ PY
         *) run_cargo test -p "$profile" --all-targets "${expanded_args[@]}" ;;
       esac
     fi
+    run_support_wasm_checks "$profile" "$wasm_checks"
     [[ "${OASIS7_SUPPORT_CAPACITY:-0}" != 1 ]] || support_capacity_snapshot "profile-after:$profile"
     echo "+ support profile completed: $profile"
   done <<< "$selected"
@@ -952,6 +1036,7 @@ run_doc_checker_contract_tests() {
     return $?
   fi
   run bash ./scripts/doc-governance-check.test.sh
+  run bash ./scripts/testing-manual-active-contract.test.sh
   run_procedural_doc_contract scripts/product-doc-content-check.test.py
   run_procedural_doc_contract scripts/product-doc-governance-check.test.py
   run python3 ./scripts/doc-governance-scope.test.py
@@ -960,7 +1045,7 @@ run_doc_checker_contract_tests() {
   run python3 ./scripts/doc-content-warnings.test.py
   run python3 ./scripts/doc-core-content-check.test.py
   run python3 ./scripts/resolve-product-doc-ci-range.test.py
-  run bash ./scripts/find-python-with-module.test.sh
+  run bash ./scripts/tests/find-python-with-module.test.sh
   run python3 ./scripts/document-corpus-inventory-check.test.py
 }
 
@@ -985,7 +1070,7 @@ run_cargo_tooling_contract_tests() {
   run_cargo_tooling_baseline_contract_tests
   run python3 ./scripts/runtime-module-routing-perf-harness.test.py
   run bash ./scripts/cargo-dev-lib.test.sh
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 
@@ -1055,7 +1140,7 @@ PY_TELEMETRY
 run_workflow_governance_baseline_contract_tests() {
   run node ./scripts/cache-permission-probe.test.cjs
   run bash ./scripts/plan-wasm-determinism-scope.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   run bash ./scripts/rust-full-tier-trunk-prerequisite-contract.test.sh
   run bash ./scripts/worktree-gc-report.test.sh
   run python3 ./scripts/resource-cleanup-executor.test.py
@@ -1291,8 +1376,8 @@ run_provider_bridge_live_gate() {
 }
 
 run_oasis7_viewer_software_safe_feedback_contract_tests() {
-  run ./scripts/viewer-dependency-preflight.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run ./scripts/tests/viewer-dependency-preflight.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   viewer_dependency_preflight "$repo_root" test
   run npm --prefix crates/oasis7_viewer run test:frontend-structure
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
@@ -1507,7 +1592,7 @@ run_product_doc_governance_check() {
 }
 
 run_standalone_tool_lockfiles_checks() {
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 
@@ -1628,7 +1713,7 @@ run_full_required_superset() {
 }
 
 run_workspace_support_full_feature_tests() {
-  local selected profile features
+  local selected profile features wasm_checks
   local -a feature_args
   selected=$("$ci_python" - "$driver_dir" <<'PY'
 import importlib.util, json, sys
@@ -1639,13 +1724,19 @@ artifacts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(artifacts)
 artifacts.ROOT = Path.cwd()
 caps = json.loads((driver_dir / 'ci-required-scope.json').read_text(encoding='utf-8')).get('package_capabilities', {})
-profiles = sorted(sp['profile_id'] for e in caps.values() if isinstance(sp := e.get('support_profile'), dict))
-for package in profiles:
+for package, entry in sorted(caps.items()):
+    profile = entry.get('support_profile')
+    if profile is None:
+        continue
     features = artifacts.package_features([package], include_full=True)
-    print(package + '|' + ','.join(features))
+    extra, checks = artifacts.support_declared_features(
+        package, profile['extra_features'], profile['wasm_compile_feature_sets'])
+    features = list(dict.fromkeys(features + extra))
+    encoded = ';'.join(dict.fromkeys(','.join(fs) or '-' for fs in checks))
+    print(package + '|' + ','.join(features) + '|' + encoded)
 PY
   ) || return 2
-  while IFS='|' read -r profile features; do
+  while IFS='|' read -r profile features wasm_checks; do
     [[ -n "$profile" ]] || continue
     echo "+ complete support features: $profile"
     feature_args=()
@@ -1654,6 +1745,7 @@ PY
       wasm_build_suite|wasm_module_observe) OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile" --all-targets "${feature_args[@]}" ;;
       *) run_cargo test -p "$profile" --all-targets "${feature_args[@]}" ;;
     esac
+    run_support_wasm_checks "$profile" "$wasm_checks"
   done <<<"$selected"
 }
 
@@ -1716,7 +1808,62 @@ run_rust_baseline() {
     rust_hygiene_args=(--base "$OASIS7_PRODUCT_DOC_BASE" --head "$OASIS7_PRODUCT_DOC_HEAD")
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
-  run_oasis7_required_clippy_for_group rust_baseline
+  local dark_rc=10
+  if [[ "$tier" == required && -n "${required_plan:-}" ]]; then
+    dark_rc=0
+    "$ci_python" - "$required_plan" "$repo_root" <<'PY' || dark_rc=$?
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+plan = json.loads(Path(sys.argv[1]).read_text())
+contract = plan.get('ordinary_execution_contract')
+if not isinstance(contract, dict) or contract.get('mode') != 'dark-inline-v1':
+    sys.exit(10)
+targets = contract.get('dark_targets') or {}
+env = {k: v for k, v in os.environ.items() if k != 'RUSTC_WRAPPER'}
+cwd = sys.argv[2]
+
+def run_cmd(cmd, capture=False):
+    print('+', ' '.join(cmd), flush=True)
+    res = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=capture)
+    if capture:
+        sys.stdout.write(res.stdout)
+        sys.stderr.write(res.stderr)
+    if res.returncode != 0:
+        sys.exit(res.returncode)
+    return res
+
+for pkg in targets.get('clippy_packages') or ():
+    run_cmd(['cargo', 'clippy', '--locked', '--package', pkg, '--all-targets', '--', '-D', 'warnings'])
+for rdep in targets.get('direct_rdeps_check_packages') or ():
+    run_cmd(['cargo', 'check', '--locked', '--package', rdep])
+wasm = targets.get('wasm_check_packages', [])
+if (not isinstance(wasm, list) or any(not isinstance(pkg, str)
+        or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in wasm)
+        or wasm != sorted(set(wasm))
+        or not set(wasm) <= set(targets.get('clippy_packages', ()))):
+    sys.exit('invalid Dark WASM package projection')
+for pkg in wasm:
+    run_cmd(['cargo', 'check', '--locked', '--package', pkg, '--lib', '--target', 'wasm32-unknown-unknown'])
+require_nonempty = targets.get('require_nonempty_lib_tests') or {}
+for pkg, filters in sorted((targets.get('lib_test_filters') or {}).items()):
+    if not filters:
+        continue
+    res = run_cmd(['cargo', 'test', '--locked', '--package', pkg, '--lib', '--', *filters], capture=True)
+    passed = sum(int(m.group(1)) for m in re.finditer(r'test result:\s+ok\.\s+(\d+)\s+passed;', res.stdout))
+    if require_nonempty.get(pkg) and passed == 0:
+        print(f'dark-inline-v1: expected non-empty lib tests for {pkg}, but 0 tests ran', file=sys.stderr)
+        sys.exit(1)
+for pkg, test_names in sorted((targets.get('integration_test_targets') or {}).items()):
+    for name in test_names:
+        run_cmd(['cargo', 'test', '--locked', '--package', pkg, '--test', name])
+PY
+  fi
+  if [[ "$dark_rc" -eq 10 ]]; then
+    run_oasis7_required_clippy_for_group rust_baseline
+  elif [[ "$dark_rc" -ne 0 ]]; then
+    return "$dark_rc"
+  fi
   while IFS= read -r check; do
     case "$check" in
       standalone_tool_lockfiles) run_standalone_tool_lockfiles_checks ;;

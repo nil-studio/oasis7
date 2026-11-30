@@ -283,6 +283,8 @@ jobs:
         shell: bash
     outputs:
       formal_image_compatible: ${{ steps.formal-image-contract.outputs.compatible }}
+      legacy_support_image_compatible: ${{ steps.legacy-support-image-contract.outputs.compatible }}
+      legacy_support_fixture_required: ${{ steps.legacy-support-image-contract.outputs.fixture_required }}
       viewer_image_compatible: ${{ steps.viewer-image-contract.outputs.compatible }}
       plan: ${{ steps.workflow-plan.outputs.plan }}
       selection_artifact: ${{ steps.selection-artifacts.outputs.selection_artifact }}
@@ -304,6 +306,7 @@ jobs:
       run_baseline: ${{ steps.select.outputs.run_baseline }}
       run_command_center: ${{ steps.select.outputs.run_command_center }}
       run_rust_baseline: ${{ steps.select.outputs.run_rust_baseline }}
+      run_rust_architecture: ${{ steps.select.outputs.run_rust_architecture }}
       run_formal_process: ${{ steps.formal-select.outputs.run_formal_process }}
       run_oasis7_required: ${{ steps.select.outputs.run_oasis7_required }}
       run_consensus: ${{ steps.select.outputs.run_consensus }}
@@ -347,6 +350,8 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REF: ${{ inputs.source_ref }}
           EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
         shell: bash
@@ -449,6 +454,18 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
+            if [[ "$EVENT_NAME" == pull_request && "$profile" == pr-fast ]] && run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--pr-slice-type'; then
+              slice_type="$(python3 - <<'PY'
+          import os, re
+          valid = {'dark': 'Dark', 'adapter': 'Adapter', 'cutover': 'Cutover', 'bugfix': 'Bugfix', 'docs': 'Docs', 'chore': 'Chore'}
+          m = re.search(r'\[slice:\s*(dark|adapter|cutover|bugfix|docs|chore)\]', os.environ.get('PR_TITLE', ''), re.I)
+          if not m:
+              m = re.search(r'(?im)^[-\s*]*slice-type[*]*:\s*`?(dark|adapter|cutover|bugfix|docs|chore)\b', os.environ.get('PR_BODY', ''))
+          print(valid[m.group(1).lower()] if m else '')
+          PY
+          )"
+              [[ -z "$slice_type" ]] || args+=(--pr-slice-type "$slice_type")
+            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
@@ -659,6 +676,73 @@ jobs:
             fi
           fi
           printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
+      - name: Select the compatible legacy Workspace Support image environment
+        id: legacy-support-image-contract
+        env:
+          SOURCE_SHA: ${{ steps.select.outputs.source_sha }}
+          TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
+          PRIORITY_HOST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') }}
+        run: |
+          set -euo pipefail
+          image_source=dd693d14fd8e40aeddaab0e798af3d37d1fb941e
+          fixture=crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py
+          fixture_blob=4bd393428fbefcceb70e9bc3295ee7757f657b3e
+          compatible=false
+          # The tested driver contains this literal service-client invocation.
+          # shellcheck disable=SC2016
+          if [[ "$PRIORITY_HOST" != true && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             [[ "$RUST_TOOLCHAIN/$OASIS7_WASM_TOOLCHAIN/$OASIS7_WASM_TARGET" == 1.96.0/nightly-2025-12-11/wasm32-unknown-unknown ]] &&
+             git cat-file -e "${SOURCE_SHA}^{commit}" 2>/dev/null &&
+             git cat-file -e "${TESTED_SHA}^{commit}" 2>/dev/null &&
+             git merge-base --is-ancestor "$image_source" "$SOURCE_SHA" &&
+             git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA" &&
+             [[ "$(git ls-tree "$TESTED_SHA" -- "$fixture")" == "100644 blob $fixture_blob"$'\t'"$fixture" ]] &&
+             git show "$TESTED_SHA:scripts/ci-tests.sh" | grep -Fx '      run "$ci_python" -I "$OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT" --client' >/dev/null; then
+            if git diff --quiet --no-ext-diff --no-textconv "$image_source" "$TESTED_SHA" -- rust-toolchain rust-toolchain.toml; then
+              compatible=true
+            else
+              test "$?" = 1
+            fi
+          fi
+          printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
+          if [[ "$compatible" != true ]]; then
+            printf 'fixture_required=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -I - "$TESTED_SHA" <<'PY_FIXTURE'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          plan = json.loads((Path(os.environ['RUNNER_TEMP']) / 'selection.json').read_bytes())
+          if not isinstance(plan, dict) or plan.get('scope') not in ('targeted', 'full', 'explicit-full'):
+              raise ValueError('invalid workspace support plan scope')
+          groups = plan['groups']
+          if not isinstance(groups, list) or any(not isinstance(group, str) for group in groups):
+              raise ValueError('invalid workspace support plan groups')
+          profiles = []
+          legacy = (plan.get('custody_execution_version') != 1
+                    and plan.get('workspace_support_direct_gate_version') not in (1, 2))
+          if legacy and plan['scope'] == 'full':
+              raw = subprocess.check_output(['git', 'show', sys.argv[1] + ':scripts/ci-required-scope.json'])
+              config = json.loads(raw)
+              for capability in config['package_capabilities'].values():
+                  profile = capability.get('support_profile')
+                  if isinstance(profile, dict):
+                      profiles.append(profile['profile_id'])
+              if not profiles:
+                  raise ValueError('missing full workspace support profile inventory')
+          elif legacy and 'workspace_support' in groups:
+              contract = plan['workspace_support_execution_contract']
+              if type(contract['version']) is not int or contract['version'] != 1:
+                  raise ValueError('unknown workspace support execution contract')
+              profiles = contract['partitions'].get('other', [])
+          if (not isinstance(profiles, list) or any(not isinstance(value, str) or not value for value in profiles)
+                  or len(set(profiles)) != len(profiles)):
+              raise ValueError('invalid effective workspace support profiles')
+          required = 'oasis7_game_client' in profiles
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+              output.write(f'fixture_required={str(required).lower()}\n')
+          PY_FIXTURE
       - name: Select the compatible Viewer image environment
         id: viewer-image-contract
         env:
@@ -1041,7 +1125,7 @@ jobs:
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
           rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --exists wayland-client wayland-protocols xkbcommon x11 xi xcursor xrandr alsa libudev
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2
         if: matrix.group == 'rust_baseline'
         with:
           tool: cargo-deny@0.19.9
@@ -1423,7 +1507,7 @@ jobs:
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
               file.write('context=' + json.dumps(context, separators=(',', ':')) + '\n')
           PY
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Execute selected group
@@ -1441,8 +1525,10 @@ jobs:
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
       (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
-      (needs.select.outputs.run_rust_baseline == 'true' ||
-       fromJSON(needs.select.outputs.plan).scope == 'full')
+      (needs.select.outputs.run_rust_architecture == 'true' ||
+       (needs.select.outputs.run_rust_architecture == '' &&
+        (needs.select.outputs.run_rust_baseline == 'true' ||
+         fromJSON(needs.select.outputs.plan).scope == 'full')))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     outputs:
@@ -3655,6 +3741,7 @@ jobs:
       - name: Execute selected group
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CI_VERBOSE: "1"
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
@@ -4024,6 +4111,36 @@ jobs:
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    cache-mode: read
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      volumes:
+        - oasis7-support-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}:/oasis7-support-ipc:ro
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    services:
+      cross-uid:
+        image: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' && 'ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture@sha256:0bf26535f9ce653a2e94708d9cdbe29bf56e00c4c005942ffb5bff6c39d4cd90' || '' }}
+        options: >-
+          --init --read-only --cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,exec,nosuid,nodev
+          --tmpfs /run:rw,noexec,nosuid,nodev
+        volumes:
+          - oasis7-support-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}:/oasis7-support-ipc
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -4036,6 +4153,28 @@ jobs:
       OASIS7_SUPPORT_POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
       OASIS7_SUPPORT_RANGE_BASE: ${{ needs.select.outputs.range_base }}
     steps:
+      - name: Verify nonroot workspace support isolation before checkout
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /run/docker.sock
+          test ! -w /var/run/docker.sock
+          /usr/bin/python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/run/docker.sock', '/var/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise RuntimeError('workspace support reached a Docker daemon')
+          PY_SOCKET
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - *linux-mold-tools-checkout
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
@@ -4050,12 +4189,15 @@ jobs:
           name: ${{ needs.select.outputs.selection_artifact }}
           path: ${{ runner.temp }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           python-version: '3.12'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           node-version: '22'
       - name: Install pinned Rust toolchains
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
@@ -4063,7 +4205,45 @@ jobs:
           rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
           rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
           rustup target add wasm32-unknown-unknown
+      - name: Verify the preinstalled workspace support tools
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$OASIS7_SUPPORT_TESTED_SHA"
+          export RUSTUP_AUTO_INSTALL=0
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          [[ "$(node --version)" == v22.* ]]
+          npm --version
+          test "$(worker-build --version)" = 0.7.5
+          rustc +"$RUST_TOOLCHAIN" -vV
+          rustc +"$OASIS7_WASM_TOOLCHAIN" -vV
+          cargo +"$RUST_TOOLCHAIN" clippy --version
+          cargo +"$RUST_TOOLCHAIN" fmt --version
+          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          test -d "$(rustc +"$OASIS7_WASM_TOOLCHAIN" --print sysroot)/lib/rustlib/src/rust"
+          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          dpkg-query -W wayland-protocols
+          printf '%s\n' 'RUSTUP_AUTO_INSTALL=0' \
+            'OASIS7_SUPPORT_CAPACITY_CACHE_FAMILY=ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf-legacy-support' >> "$GITHUB_ENV"
+      - name: Stage the frozen workspace fixture client
+        id: workspace-fixture-client
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}
+        run: |
+          set -euo pipefail
+          publication=dd693d14fd8e40aeddaab0e798af3d37d1fb941e
+          if ! git --no-replace-objects cat-file -e "${publication}^{commit}"; then
+            git fetch --no-tags --no-recurse-submodules https://github.com/nil-studio/oasis7.git "$publication"
+          fi
+          git --no-replace-objects cat-file -e "${publication}^{commit}"
+          git --no-replace-objects merge-base --is-ancestor "$publication" "$OASIS7_SUPPORT_TESTED_SHA"
+          client="$(mktemp "$RUNNER_TEMP/workspace-fixture-client.XXXXXX")"
+          git --no-replace-objects show "$publication:docker/ci-base/workspace-support-fixture/service.py" > "$client"
+          printf '%s  %s\n' '05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3' "$client" | sha256sum --check
+          chmod 0400 "$client"
+          printf 'path=%s\n' "$client" >> "$GITHUB_OUTPUT"
       - name: Stabilize Rust cache toolchains
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - name: Observe support capacity before cache
@@ -4072,9 +4252,18 @@ jobs:
           source scripts/ci-tests.sh
           support_capacity_snapshot before-cache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         with:
           save-if: false
           shared-key: ci-shared-native-trusted-v4
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          cache-on-failure: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' }}
+        with:
+          save-if: false
+          shared-key: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf-legacy-support
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -4123,6 +4312,7 @@ jobs:
             python3 scripts/ci-worker-build.py ensure
           fi
       - name: Install native libraries
+        if: ${{ needs.select.outputs.legacy_support_image_compatible != 'true' || matrix.partition != 'other' }}
         shell: bash
         timeout-minutes: 11
         run: |
@@ -4134,10 +4324,30 @@ jobs:
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           SUPPORT_PARTITION: ${{ matrix.partition }}
+          OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT: ${{ steps.workspace-fixture-client.outputs.path }}
         run: |
           source scripts/ci-tests.sh
           support_capacity_snapshot after-native-libraries
           bash ./scripts/ci-tests.sh required --group "workspace_support" --repo-root "$GITHUB_WORKSPACE" --support-plan-file "$RUNNER_TEMP/selection.json" --support-partition "$SUPPORT_PARTITION"
+      - name: Require the original fixture completion receipt
+        if: ${{ needs.select.outputs.legacy_support_image_compatible == 'true' && matrix.partition == 'other' && needs.select.outputs.legacy_support_fixture_required == 'true' }}
+        env:
+          FIXTURE_CLIENT: ${{ steps.workspace-fixture-client.outputs.path }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I - <<'PY_RECEIPT'
+          import hashlib, os, stat, sys
+
+          path = os.environ['FIXTURE_CLIENT']
+          with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+              if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                  raise ValueError('workspace fixture client is not a regular file')
+              client = source.read(65537)
+          if len(client) > 65536 or hashlib.sha256(client).hexdigest() != '05bfd4d2a0a495ded6940fa3cedd3e90c2d7920c5900de75c8a60d0c752862d3':
+              raise ValueError('workspace fixture client differs from its frozen publication')
+          sys.argv = ['workspace-fixture-client', '--verify-receipt']
+          exec(compile(client, sys.argv[0], 'exec'), {'__name__': '__main__'})
+          PY_RECEIPT
       - name: Observe support capacity on job exit
         if: always()
         shell: bash
@@ -5186,6 +5396,9 @@ jobs:
           architecture = needs.pop('rust-architecture')
           baseline = needs['rust-baseline']
           selected = plan['scope'] in ('full', 'explicit-full') or 'rust_baseline' in plan['groups']
+          routed = needs['select']['outputs'].get('run_rust_architecture', '')
+          if routed not in ('', 'true' if selected else 'false'):
+              raise ValueError('Rust architecture route disagrees with the trusted plan')
           expected_result = 'success' if selected else 'skipped'
           if architecture['result'] != expected_result or baseline['result'] != expected_result:
               raise ValueError('Rust architecture and baseline jobs did not both return the selected result')
@@ -5285,16 +5498,65 @@ jobs:
           path: target/full-provider-transport
           if-no-files-found: error
 
+  full-regression-builtins:
+    cache-mode: none
+    permissions:
+      contents: read
+      packages: read
+    needs: select
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' &&
+      github.workflow_sha == github.sha && needs.select.outputs.source_sha == github.sha &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      options: --user 0:0 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+        - /home/runner/work/_temp:/home/runner/work/_temp
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.pack.outputs.digest }}
+      attempt: ${{ steps.pack.outputs.attempt }}
+      source: ${{ steps.pack.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and seal the canonical builtin WASM
+        id: pack
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+        run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" builtins
+      - name: Upload the canonical builtin WASM
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-regression-builtins-${{ github.run_attempt }}
+          path: target/full-builtins-transport
+          if-no-files-found: error
+
   full-regression:
     cache-mode: write
     permissions:
       contents: read
       actions: read
       packages: read
-    needs: [select, full-regression-provider]
+    needs: [select, full-regression-provider, full-regression-builtins]
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
-      needs.full-regression-provider.result == 'success' && github.workflow_sha == github.sha &&
+      needs.full-regression-provider.result == 'success' &&
+      needs.full-regression-builtins.result == 'success' && github.workflow_sha == github.sha &&
       needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
     runs-on: ubuntu-24.04
     timeout-minutes: 210
@@ -5415,7 +5677,7 @@ jobs:
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2
         with:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -5513,6 +5775,42 @@ jobs:
           role: sentinel
           raw-path: runner-temp:cache-permission-sentinel
           key: oasis7-cache-permission-sentinel-trusted-v2
+      - name: Verify the canonical builtin selection
+        env:
+          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
+          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+        run: |
+          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          [[ "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
+          test "$NEED_SOURCE" = "$GITHUB_SHA"
+      - name: Download only the canonical builtin WASM from the successful job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: nil-studio/oasis7
+          run-id: ${{ github.run_id }}
+          path: target/full-builtins-transport
+      - name: Hydrate canonical builtin WASM without a daemon
+        env:
+          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
+          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
+          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
+          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
+        run: |
+          cd -- /home/runner/work/oasis7/oasis7
+          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
+          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
+          test "$(find target/full-builtins-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = builtins.tar
+          python3 scripts/ci-trusted-full-builtins.py consume --root "$PWD" \
+            --archive "$PWD/target/full-builtins-transport/builtins.tar" \
+            --target "$PWD/target/full-builtins-import" --source "$NEED_SOURCE" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
       - name: Run full test tier
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
@@ -5599,7 +5897,7 @@ jobs:
           rustup target add "${OASIS7_WASM_TARGET}" --toolchain "${OASIS7_WASM_TOOLCHAIN}"
           rustup target add wasm32-unknown-unknown
       - name: Install cargo-deny
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Install system deps

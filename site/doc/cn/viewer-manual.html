@@ -57,9 +57,9 @@
 
       <section id="quickstart" class="section" data-reveal>
         <h2>本地真实 LLM 游戏测试</h2>
-        <p><a href="https://github.com/nil-studio/oasis7/blob/main/doc/world-simulator/viewer/viewer-manual.manual.md">仓库 Viewer 手册</a>提供日常预览与 Viewer/debug 指引；干净 checkout 的完整首次启动流程尚未验证。此 preset 需要已有构建与可用的 provider 配置，默认复用已有构建，不能作为零配置启动命令。请运行 <code>./scripts/run-local-letai-game-test.sh --help-all</code> 查看受支持的配置文件与代理选项；真实模型调用可能产生 provider 费用。</p>
-        <pre><code>./scripts/run-local-letai-game-test.sh --local-world-playtest</code></pre>
-        <p>本地真实 LetAI provider-backed 游戏试玩统一从该 preset 启动。它会处理 token config、provider bridge、launcher/runtime/viewer/local-standalone-chain 启动与日常试玩端口 <code>48420/48421/48422</code>；它不连接 formal/public testnet。脚本输出的 <code>GAME_URL</code> 是手工试玩和 agent-browser 留证入口。</p>
+        <p><a href="https://github.com/nil-studio/oasis7/blob/main/doc/world-simulator/viewer/viewer-manual.manual.md">仓库 Viewer 手册</a>提供真实 Provider 桥及 Viewer/debug 指引。先独立配置并启动获准的通用 Provider 桥；干净 checkout 的完整首次启动尚未验证，真实模型调用可能产生费用。</p>
+        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --chain-local-standalone-test</code></pre>
+        <p>本地独立链试玩不等于 formal/public testnet。分别核对 <code>GAME_URL</code>、链状态、授权及真实模型结果；页面就绪不代替玩法验收。浏览器自带模型另见 <a href="https://github.com/nil-studio/oasis7/blob/main/doc/product/agents-world-simulation/self-supplied-model-connection.prd.md">BYOK 合同</a>。</p>
         <p>不要把裸 <code>run-viewer-web.sh</code> 当作本地真实 provider-backed gameplay 启动方式；它只属于下方 Viewer/debug 闭环。</p>
 
         <h2>底层 Viewer Debug 快速开始</h2>
@@ -154,7 +154,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
       <section id="troubleshooting" class="section" data-reveal>
         <h2>常见问题排查</h2>
         <ul>
-        <li>页面空白：若走真实本地测试，先确认 <code>run-local-letai-game-test.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
+        <li>页面空白：若走真实本地测试，先确认 <code>run-launcher-stack.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
           <li>连接失败：检查 <code>oasis7_viewer_live</code> 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
           <li>无法进入正式玩法：检查 LLM provider 配置；显式 <code>--no-llm</code> 只允许 observer/debug。</li>
           <li><code>agent-browser</code> 异常：先检查本地 CLI 与浏览器依赖。</li>

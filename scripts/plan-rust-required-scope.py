@@ -432,20 +432,23 @@ def _rule_non_match_signature(rule):
 
 
 def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, repo=None):
-    """Validate order-preserving rule additions, match-superset extensions, and 0-hit retirements.
+    """Validate order-preserving rule additions, match extensions, and after-tree 0-hit retirements.
 
     Returns `(added_groups, candidate_added_rules)` or `None` when the rules edit
-    reorders, narrows, or alters existing active rules.
+    reorders retained rules/patterns, alters non-match fields, or retires any
+    rule/pattern that still matches a tracked path in `after`.
     """
     old_exact = [json.dumps(rule, sort_keys=True) for rule in old_rules]
     new_exact = [json.dumps(rule, sort_keys=True) for rule in new_rules]
     if len(old_exact) != len(set(old_exact)) or len(new_exact) != len(set(new_exact)):
         return None
     m, n = len(old_rules), len(new_rules)
-    # Longest order-preserving alignment where an old rule either stays identical
-    # or strictly appends/inserts new `match` patterns while keeping all old
-    # patterns, `groups`, `exclude`, `full`, and `reason` intact.
     dp = [[0] * (n + 1) for _ in range(m + 1)]
+
+    def after_tracked():
+        if after not in tree_cache:
+            tree_cache[after] = _tracked_tree_paths(after, repo=repo)
+        return tree_cache[after]
 
     def can_pair(old_rule, new_rule):
         if old_rule == new_rule:
@@ -458,8 +461,18 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         new_match = new_rule.get('match', ())
         if len(old_match) != len(set(old_match)) or len(new_match) != len(set(new_match)):
             return False
+        new_set = set(new_match)
+        retained_old = [pat for pat in old_match if pat in new_set]
         it = iter(new_match)
-        return all(any(item == pat for item in it) for pat in old_match)
+        if not all(any(item == pat for item in it) for pat in retained_old):
+            return False
+        retired_patterns = tuple(pat for pat in old_match if pat not in new_set)
+        if retired_patterns:
+            exclude = old_rule.get('exclude', ())
+            retired_rule = {'match': retired_patterns, 'exclude': exclude}
+            if any(_rule_matches_path(retired_rule, tracked) for tracked in after_tracked()):
+                return False
+        return True
 
     for i in range(m - 1, -1, -1):
         for j in range(n - 1, -1, -1):
@@ -484,17 +497,16 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             j += 1
 
+    added_groups = set()
     removed = [old_rules[idx] for idx in range(m) if idx not in paired_old]
     if removed:
-        for ref in (before, after):
-            if ref not in tree_cache:
-                tree_cache[ref] = _tracked_tree_paths(ref, repo=repo)
+        tracked_after = after_tracked()
         for rule in removed:
-            if any(_rule_matches_path(rule, tracked)
-                   for ref in (before, after) for tracked in tree_cache[ref]):
+            if rule.get('full', False):
+                return None
+            if any(_rule_matches_path(rule, tracked) for tracked in tracked_after):
                 return None
 
-    added_groups = set()
     candidate_rules = []
     for j_idx, new_rule in enumerate(new_rules):
         if j_idx not in paired_new:
@@ -510,16 +522,20 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             old_rule = old_rules[paired_new[j_idx]]
             if old_rule != new_rule:
-                extra_patterns = tuple(p for p in new_rule['match'] if p not in set(old_rule['match']))
-                if not extra_patterns:
+                old_set = set(old_rule['match'])
+                new_set = set(new_rule['match'])
+                extra_patterns = tuple(p for p in new_rule['match'] if p not in old_set)
+                retired_patterns = tuple(p for p in old_rule['match'] if p not in new_set)
+                if not extra_patterns and not retired_patterns:
                     return None
-                added_groups.update(new_rule['groups'])
-                candidate_rules.append({
-                    'match': extra_patterns,
-                    'exclude': tuple(new_rule.get('exclude', ())),
-                    'groups': tuple(new_rule['groups']),
-                    'reason': new_rule['reason'],
-                })
+                if extra_patterns:
+                    added_groups.update(new_rule['groups'])
+                    candidate_rules.append({
+                        'match': extra_patterns,
+                        'exclude': tuple(new_rule.get('exclude', ())),
+                        'groups': tuple(new_rule['groups']),
+                        'reason': new_rule['reason'],
+                    })
     return added_groups, candidate_rules
 
 
@@ -534,11 +550,49 @@ GOVERNANCE_SPLIT_TEST_RE = re.compile(
 EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
     'scripts/plan-rust-required-scope.test.py',
     'scripts/ci-bin-ownership.test.py',
+    'scripts/ci-cache-maintenance.test.py',
+    'scripts/ci-cache-policy.test.py',
+    'scripts/ci-contract-jobs.test.py',
+    'scripts/ci-engine-unit.test.py',
     'scripts/ci-formal-process.test.py',
     'scripts/ci-full-result.test.py',
+    'scripts/ci-local-check.test.py',
+    'scripts/ci-portable-cache-container-contract.test.py',
+    'scripts/ci-release-web-image.test.py',
+    'scripts/ci-rust-cache-admission.test.py',
+    'scripts/ci-storage-acceptance.test.py',
+    'scripts/ci-support-profiles.test.py',
     'scripts/ci-workflow.test.py',
     'scripts/ci-workspace-cache.test.py',
 ))
+
+
+def _sibling_python_impl_candidates(path):
+    stem = path.removesuffix('.test.py')
+    parent_dir, _, name = stem.rpartition('/')
+    prefix = (parent_dir + '/') if parent_dir else ''
+    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+
+
+def _is_evolving_governance_split_source(path, old_cfg, new_cfg, before, after, *, repo=None):
+    if path in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+        return True
+    if not path.endswith('.test.py'):
+        return False
+    old_pcc = old_cfg.get('python_control_contracts', {})
+    new_pcc = new_cfg.get('python_control_contracts', {})
+    old_scp = old_cfg.get('scoped_control_paths', {})
+    new_scp = new_cfg.get('scoped_control_paths', {})
+    for own_impl in _sibling_python_impl_candidates(path):
+        if (own_impl in old_pcc or own_impl in new_pcc
+                or own_impl in old_scp or own_impl in new_scp
+                or bool(git('ls-tree', '-z', before, '--', own_impl, repo=repo))
+                or bool(git('ls-tree', '-z', after, '--', own_impl, repo=repo))):
+            return False
+    return any(
+        path.startswith(parent.removesuffix('.test.py') + '-')
+        for parent in EVOLVING_GOVERNANCE_SPLIT_PARENTS
+    )
 
 
 def _is_order_preserving_subsequence(old_seq, new_seq):
@@ -574,7 +628,9 @@ def _controlled_governance_test_split_diff(old_cfg, new_cfg, before, after, path
         return None
     added_set = set(added_tests)
     for other_path in set(paths) - {'scripts/ci-required-scope.json'} - added_set:
-        if other_path.endswith('.test.py') and other_path not in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+        if other_path.endswith('.test.py') and not _is_evolving_governance_split_source(
+            other_path, old_cfg, new_cfg, before, after, repo=repo
+        ):
             return None
     for test_path in added_tests:
         if (GOVERNANCE_SPLIT_TEST_RE.fullmatch(test_path) is None
@@ -693,6 +749,44 @@ def scoped_scope_config_groups(config, comparisons, paths, *, repo=None, allow_d
         return selected, widens_policy, verified_candidate_rules, verified_candidate_gov_tests
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
         return None
+
+
+def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
+    """Extract verified candidate rules from controlled `rules` edits even when scope falls back to full."""
+    target = 'scripts/ci-required-scope.json'
+    version = config.get('ordinary_scope_config_slice_version')
+    if target not in paths or not comparisons or version != 2:
+        return ()
+    try:
+        per_comparison_rules = []
+        tree_cache = {}
+        for before, after in comparisons:
+            old_raw = _git_regular_blob_bytes(before, target, repo=repo)
+            new_raw = _git_regular_blob_bytes(after, target, repo=repo)
+            if old_raw is None or new_raw is None:
+                return ()
+            old_cfg = validate_config(_strict_json_object(old_raw))
+            new_cfg = validate_config(_strict_json_object(new_raw))
+            if old_cfg.get('rules') != new_cfg.get('rules'):
+                diff_res = _controlled_rules_diff(
+                    old_cfg['rules'], new_cfg['rules'], before, after, tree_cache, repo=repo)
+                if diff_res is None:
+                    return ()
+                per_comparison_rules.append(diff_res[1])
+            else:
+                per_comparison_rules.append([])
+        common_rule_keys = None
+        rule_by_key = {}
+        for pair_rules in per_comparison_rules:
+            keys = set()
+            for r in pair_rules:
+                k = json.dumps(r, sort_keys=True)
+                keys.add(k)
+                rule_by_key[k] = r
+            common_rule_keys = keys if common_rule_keys is None else (common_rule_keys & keys)
+        return tuple(rule_by_key[k] for k in sorted(common_rule_keys or ()))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return ()
 
 
 def _classify_standalone_cargo_path(path):
@@ -1921,7 +2015,8 @@ def validate_config(config):
         allowed_excl = {'required_wasm_build', 'required_host_docker_wasm_fixtures'}
         if (not isinstance(dsc, dict)
                 or set(dsc) != {'version', 'mode', 'max_owner_packages', 'allow_d2_public_additive', 'excluded_capabilities'}
-                or type(dsc['version']) is not int or dsc['version'] != 1
+                or type(dsc['version']) is not int or dsc['version'] not in (1, 2)
+                or (dsc['version'] == 2 and dsc['mode'] != 'shadow')
                 or dsc['mode'] not in ('shadow', 'enforced')
                 or type(dsc['max_owner_packages']) is not int or not 1 <= dsc['max_owner_packages'] <= 3
                 or type(dsc['allow_d2_public_additive']) is not bool
@@ -2734,6 +2829,27 @@ def worker_exact_signer_guard(source, attribute, owner):
     # at that position; a legitimate guard elsewhere is never evidence here.
     start = occurrences[0] - 2
     return start >= 0 and values[start:start + len(expected)] == expected
+
+
+# Bootstrap only: these Git identities bind the independently checked Snow
+# 0.10.0 archive (SHA-256 599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82),
+# dependency-only manifests, unchanged upstream tests/vectors, and their real
+# stable/nightly/AVX-512/WASM driver. Candidate provenance is not authority.
+SNOW_BOOTSTRAP_ROOT = 'vendor/snow-0.10.0'
+SNOW_BOOTSTRAP_TREE = 'd24692419c2486a46a3424f9ea9be193836f893a'
+SNOW_BOOTSTRAP_DRIVER = 'b0f2c535f3d7136b5c798c8120fd13b3c889be54'
+
+
+def snow_bootstrap_sources(base, source, paths):
+    relevant = [p for p in paths if p.startswith(SNOW_BOOTSTRAP_ROOT + '/')]
+    if not relevant or git('ls-tree', '-z', base, '--', SNOW_BOOTSTRAP_ROOT):
+        return set()  # Subsequent edits use ordinary test-policy analysis.
+    expected = f'040000 tree {SNOW_BOOTSTRAP_TREE}\t{SNOW_BOOTSTRAP_ROOT}\0'.encode()
+    driver = f'100755 blob {SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
+    if (git('ls-tree', '-z', source, '--', SNOW_BOOTSTRAP_ROOT) != expected
+            or git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh') != driver):
+        raise TestPolicyError('Snow bootstrap differs from reviewed source or executable test driver')
+    return set(relevant)
 
 
 def changed_test_policy(base, source, paths, feature_owners, feature_packages, available_features,
@@ -4063,8 +4179,12 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
+    bootstrap = snow_bootstrap_sources(base, source, rust_paths)
     analyses = []
     for path in rust_paths:
+        if path in bootstrap:
+            production_cfg_paths.append(path)
+            continue
         before, after = source_at(base, path), source_at(source, path)
         if before != after:
             native = native_context(path)
@@ -4745,7 +4865,10 @@ def materialize_execution_contracts(config, plan):
                 raise ValueError('ordinary inline partitions mismatch between engine and legacy reference')
     else:
         partitions = ['all']
-    if 'ordinary_artifact_partitions' in plan:
+    if 'ordinary_artifact_partition_version' in plan and 'ordinary_partitions' in plan:
+        # Reuse the trusted scheduler decision, not a second budget calculation.
+        art_partitions = list(partitions)
+    elif 'ordinary_artifact_partitions' in plan:
         art_partitions = list(plan['ordinary_artifact_partitions'])
     elif selected_ord and mode in ('artifact-v1', 'artifact-v2'):
         eff_plan = (plan | {'ordinary_harness_costs': config['ordinary_harness_costs']}
@@ -5226,9 +5349,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['oasis7_required_wasm_packages']):
         packages = sorted({target['package'] for target in plan['ordinary_fast_targets']})
         plan.update(ordinary_partition_version=ORDINARY_PARTITION_VERSION,
-                    ordinary_partitions=packages if set(packages) == inline_pkgs else ['all'])
+                    ordinary_partitions=packages if len(packages) >= 2 and set(packages) <= inline_pkgs else ['all'])
     if (config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION
-            and plan.get('ordinary_partitions') == sorted(inline_pkgs)
+            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
             and architecture.get('build_policy') == 'ordinary-targets'
             and {'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups'])
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
@@ -5339,6 +5462,238 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
 PR_SLICE_TYPES = ('', 'Dark', 'Adapter', 'Cutover', 'Bugfix', 'Docs', 'Chore')
 
 
+# Dark v2 is staged separately from the ordinary plan. This positive list is
+# the only state allowed to cross the activation boundary; unknown ordinary
+# execution switches, partitions and payloads never reach the dark consumer.
+DARK_V2_PLAN_FIELDS = frozenset({
+    'scope', 'execution_profile', 'fast_plan_version', 'source_sha', 'tested_sha', 'policy_sha',
+    'reasons', 'paths', 'changed_paths', 'affected_packages', 'test_policy_changed',
+    'test_policy_paths', 'fast_plan_exceptions', 'architecture',
+})
+DARK_V2_ARCH_FIELDS = frozenset({'source', 'tested', 'base'})
+DARK_V2_OUTPUT_GROUPS = frozenset({'baseline', 'rust_baseline', 'doc_checker_contracts'})
+DARK_V2_SAFE_PRIOR_GROUPS = DARK_V2_OUTPUT_GROUPS | {'oasis7_required'}
+
+
+def project_dark_v2(config, prior, candidate):
+    """Stage a fresh execution plan instead of deleting stale ordinary keys."""
+    if (prior.get('scope') != 'targeted' or prior.get('execution_profile') != 'pr-fast'
+            or set(prior['groups']) - DARK_V2_SAFE_PRIOR_GROUPS
+            or not {'baseline', 'rust_baseline'} <= set(prior['groups'])):
+        return None
+    view = {key: prior[key] for key in DARK_V2_PLAN_FIELDS if key in prior}
+    groups = sorted(set(prior['groups']) & DARK_V2_OUTPUT_GROUPS)
+    view.update(
+        groups=groups,
+        resources=sorted({resource for group in groups for resource in config['resources'][group]}),
+        architecture={key: value for key, value in prior.get('architecture', {}).items()
+                      if key in DARK_V2_ARCH_FIELDS},
+        oasis7_required_packages=[], oasis7_required_wasm_packages=[],
+        workspace_support_profiles=[], formal_suites=[], formal_shards=[],
+        command_center_package=False,
+        dark_slice_plan=dict(version=2, mode='enforced', tier='D1',
+                             owner_packages=candidate['clippy_packages'], fallback_reason=None),
+        _dark_slice_targets=candidate,
+    )
+    return view
+
+
+def _dark_v2_docs_only(config, path):
+    if (not path.endswith('.md') or not path.startswith(('doc/', 'crates/'))
+            or path in FORBIDDEN_SCOPED_CONTROL_PATHS
+            or any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL)):
+        return False
+    matches = [r for r in config['rules'] if _rule_matches_path(r, path)]
+    return bool(matches) and set().union(*(set(r['groups']) for r in matches)) == {'doc_checker_contracts'}
+
+
+def _dark_v2_crate_inputs(info, owner, needed_paths):
+    directory = info['directories'][owner]
+    prefix = directory + '/' if directory else ''
+    manifest = info['manifests'][owner]
+    # Rust-only facts cannot certify a changed manifest, uninspected local
+    # target, dynamic include, generated source, or symlink.
+    sources = info['sources']
+    if not directory or not isinstance(sources, dict):
+        return None
+    crate_sources = {p: text for p, text in sources.items() if p.startswith(prefix)}
+    if (len(crate_sources) > 256 or not crate_sources
+            or sum(len(text) for text in crate_sources.values()) > 4 * 1024 * 1024
+            or any(p.startswith(prefix) for key in ('symlink_sources', 'uncertain_modules',
+                                                    'unresolved_includes', 'opaque_test_modules')
+                   for p in info.get(key, ()))):
+        return None
+    library = manifest.get('lib', {})
+    if (owner in info.get('host_execution_inputs', ()) or owner in info.get('unresolved_includes', ())
+            or library.get('proc-macro') or library.get('proc_macro')
+            or 'proc-macro' in library.get('crate-type', library.get('crate_type', ()))
+            or library.get('path', 'src/lib.rs') != 'src/lib.rs'
+            or manifest.get('package', {}).get('build') not in (None, False)
+            or any(p.startswith(prefix) for p in build_script_roots(sources, {owner: directory}, {owner: manifest}))):
+        return None
+    if (any(p.startswith(prefix) for p in info.get('includes', ()))
+            or any(path in needed_paths and any(not reader.startswith(prefix) for reader in readers)
+                   for path, readers in info.get('data_readers', {}).items())):
+        return None
+    # A cross-package #[path] import can mount an unchanged mod.rs and
+    # read changed descendants through implicit declarations. Use the full
+    # library-reader directory closure already computed by cargo_graph.
+    for mounted, readers in info.get('library_readers', {}).items():
+        if ((not mounted or directory == mounted or directory.startswith(mounted + '/')
+             or mounted.startswith(prefix)) and set(readers) - {owner}):
+            return None
+    # Other packages' declared roots cannot silently mount a file in the
+    # proved package, or vice versa. All configured and inferred targets are
+    # kept here, irrespective of cfg/default feature/harness eligibility.
+    own_roots = all_cargo_target_roots(sources, {owner: directory}, {owner: manifest})
+    for package, other in info['manifests'].items():
+        if package == owner:
+            continue
+        otherdir = info['directories'][package]
+        for key in ('lib', 'bin', 'test', 'example', 'bench'):
+            declarations = [other.get('lib', {})] if key == 'lib' else other.get(key, [])
+            if any(isinstance(d.get('path'), str) and
+                   posixpath.normpath(posixpath.join(otherdir, d['path'])).startswith(prefix)
+                   for d in declarations):
+                return None
+    if any(p not in crate_sources for p in own_roots):
+        return None
+    for path in needed_paths:
+        if path in sources and path not in crate_sources:
+            return None
+    decoded = {path: text.decode('utf-8') if isinstance(text, bytes) else text
+               for path, text in crate_sources.items()}
+    if any(not isinstance(text, str) for text in decoded.values()):
+        return None
+    return directory, manifest, decoded, own_roots
+
+
+def _dark_v2_test_helpers(engine, directory, manifest, sources, roots, changed):
+    """Map helper paths to actual Cargo test identities, not file stems."""
+    targets = integration_test_targets(sources, directory, manifest)
+    prefix = directory + '/'
+    target_paths = {root for root, decl in targets.values()}
+    # Unknown configured targets are present in roots even if they could not
+    # witness execution; do not treat successful partial resolution as proof.
+    if (not targets or changed & set(roots)
+            or any(kind == 'test' and root not in target_paths
+                   for root, owners in roots.items() for _, kind, _ in owners)):
+        return None
+    all_sources = {p.removeprefix(prefix): text for p, text in sources.items()}
+    routes, covered = set(), set()
+    for root, owners in roots.items():
+        graph = engine.CrateModuleGraph.from_sources(all_sources, entry=root.removeprefix(prefix))
+        reached = {p for p in changed if p.removeprefix(prefix) in graph.files}
+        # An include, proc macro or opaque token generator could introduce
+        # another edge; the graph's negative evidence must be transparent.
+        if not engine.dark_module_graph_is_transparent(graph):
+            return None
+        if reached:
+            matches = [(name, decl) for name, (target, decl) in targets.items() if target == root]
+            if (not matches or any(kind != 'test' for _, kind, _ in owners)
+                    or any(not decl.get('test', True) or not decl.get('harness', True)
+                           or decl.get('required-features') for _, decl in matches)):
+                return None
+            routes.update(name for name, _ in matches)
+            covered.update(reached)
+    return routes if covered == changed and routes else None
+
+
+def prepare_dark_v2(config, plan, paths, pairs, source_inputs, engine):
+    """Prepare bounded Dark inputs from every exact comparison; None keeps ordinary CI."""
+    if (not source_inputs or not pairs or len(pairs) > 2 or _LOCAL_INPUT_TREES.get()
+            or plan.get('formal_suites') or plan.get('workspace_support_profiles')
+            or set(plan.get('groups', ())) - DARK_V2_SAFE_PRIOR_GROUPS):
+        return None
+    contract = config['dark_slice_contract']
+    caps = _effective_caps(config) or {}
+    owners, filters, tests, wasm = set(), {}, {}, set()
+    seen = set()
+    try:
+        for before, after in pairs:
+            old, new = (source_inputs[resolve_commit(ref)] for ref in (before, after))
+            edits = set(changed_paths(before, after))
+            if not edits <= set(paths):
+                return None
+            seen.update(edits)
+            changed = {p for p in edits if not _dark_v2_docs_only(config, p)}
+            if any(not p.endswith('.rs') or p in FORBIDDEN_SCOPED_CONTROL_PATHS
+                   or any(fnmatch.fnmatchcase(p, pat) for pat in CONTROL) for p in changed):
+                return None
+            by_owner = {}
+            for path in sorted(changed):
+                matches = [pkg for pkg, root in new['directories'].items()
+                           if root and path.startswith(root + '/')]
+                if not matches:
+                    return None
+                owner = max(matches, key=lambda p: len(new['directories'][p]))
+                if old['directories'].get(owner) != new['directories'][owner]:
+                    return None
+                by_owner.setdefault(owner, set()).add(path)
+            for owner, affected in sorted(by_owner.items()):
+                c = caps.get(owner)
+                if not isinstance(c, dict) or c.get('host_docker_wasm_fixtures'):
+                    return None
+                snapshots = [_dark_v2_crate_inputs(info, owner, affected) for info in (old, new)]
+                if any(item is None for item in snapshots):
+                    return None
+                (directory, manifest, base_src, base_roots), (_, other_manifest, head_src, head_roots) = snapshots
+                if manifest != other_manifest or base_roots != head_roots:
+                    return None
+                prefix = directory + '/'
+                if any(path not in base_src and path not in head_src for path in affected):
+                    return None
+                # In this version the focused executor only runs default lib
+                # features. Do not replace other locked feature obligations.
+                if manifest.get('lib', {}).get('required-features'):
+                    return None
+                if all(p.startswith(prefix + 'tests/') for p in affected):
+                    if not all(p in base_src and p in head_src for p in affected):
+                        return None
+                    routes = [_dark_v2_test_helpers(engine, directory, manifest, contents, roots, affected)
+                              for contents, roots in ((base_src, base_roots), (head_src, head_roots))]
+                    if any(r is None for r in routes):
+                        return None
+                    tests.setdefault(owner, set()).update(set.union(*routes))
+                else:
+                    if (set(base_roots) != {prefix + 'src/lib.rs'}
+                            or not all(p.startswith(prefix + 'src/') for p in affected)
+                            or not manifest.get('lib', {}).get('test', True)
+                            or not manifest.get('lib', {}).get('harness', True)):
+                        return None
+                    local = [{k.removeprefix(prefix): v for k, v in s.items()}
+                             for s in (base_src, head_src)]
+                    actual_paths = {prefix + k for k in local[0].keys() | local[1].keys()
+                                    if local[0].get(k) != local[1].get(k)}
+                    if affected != actual_paths:
+                        return None
+                    proven = engine.prove_existing_dark_subtrees(*local)
+                    if not proven:
+                        return None
+                    filters.setdefault(owner, set()).update(proven)
+                if c.get('required_wasm_build'):
+                    if 'required_wasm_build' in contract['excluded_capabilities']:
+                        return None
+                    wasm.add(owner)
+                owners.add(owner)
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
+        return None
+    if seen != set(paths) or not owners or len(owners) > contract['max_owner_packages']:
+        return None
+    # The planner has not established parity for unrelated WASM targets.
+    if set(plan.get('oasis7_required_wasm_packages', ())) - wasm:
+        return None
+    return {
+        'tier': 'D1',
+        'clippy_packages': sorted(owners),
+        'lib_test_filters': {p: sorted(targets) for p, targets in sorted(filters.items())},
+        'integration_test_targets': {p: sorted(targets) for p, targets in sorted(tests.items())},
+        'require_nonempty_lib_tests': {p: True for p in sorted(filters)},
+        'direct_rdeps_check_packages': [],
+        'wasm_check_packages': sorted(wasm),
+    }
+
+
 def apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
                               pr_slice_type='', additions=()):
     """Evaluate L1 Dark-slice isolation proof, emit dark_slice_plan telemetry, and narrow when enforced."""
@@ -5366,6 +5721,14 @@ def apply_dark_slice_contract(config, plan, base, source, tested, paths, compari
     if (plan.get('scope') != 'targeted' or plan.get('test_policy_changed')
             or plan.get('fast_plan_exceptions') or additions or not paths):
         record('fallback', fallback_reason='test_policy_or_full_scope')
+        return
+
+    if contract['version'] == 2:
+        candidate = prepare_dark_v2(config, plan, paths, comparisons or [(base, tested or source)],
+                                    source_inputs, engine)
+        record('D1' if candidate else 'fallback', candidate['clippy_packages'] if candidate else (),
+               None if candidate else 'v2_inputs_not_proven')
+        plan['dark_slice_plan']['version'] = 2
         return
 
     ref_info = ((source_inputs or {}).get(resolve_commit(tested or source))
@@ -5450,6 +5813,25 @@ def apply_dark_slice_contract(config, plan, base, source, tested, paths, compari
     plan['workspace_support_profiles'] = []
     plan['formal_suites'] = []
     plan['formal_shards'] = []
+    for stale_key in (
+        'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_full_fast_targets',
+        'ordinary_fast_group_contract_version', 'ordinary_fast_retained_groups', 'ordinary_case_prefix_contract_version',
+        'ordinary_unit_test_contract_version', 'ordinary_unit_test_sources', 'ordinary_unit_test_proof_refs',
+        'ordinary_unit_test_excluded_groups', 'ordinary_unit_test_excluded_targets', 'ordinary_support_contract_version',
+        'ordinary_support_handoffs', 'ordinary_support_deferred', 'ordinary_partition_version',
+        'ordinary_artifact_partition_version', 'ordinary_partitions', 'ordinary_artifact_partitions',
+        'ordinary_artifact_delivery_version', 'ordinary_harness_costs', 'ordinary_dynamic_partition_version',
+        'ordinary_universal_sharding_version', 'ordinary_controls_in_rust_baseline_version', 'ordinary_clippy_group',
+        'ordinary_wasm_group', 'distfs_clippy_contract_version', 'distfs_clippy_group', 'risk_test_inventory_version',
+        'ordinary_risk_targets', 'formal_deferred_ordinary_cases', 'workspace_support_partition_version',
+        'workspace_support_partitions', 'workspace_support_direct_gate_version', 'custody_execution_version',
+        'custody_node_shards', 'custody_policy_tests_version', 'custody_compile_proof_version',
+        'fleet_health_subcontracts_version', 'fleet_health_checks', 'fleet_health_oses',
+    ):
+        plan.pop(stale_key, None)
+    if isinstance(plan.get('architecture'), dict):
+        for arch_key in ('build_policy_version', 'build_policy', 'consumer_groups'):
+            plan['architecture'].pop(arch_key, None)
     reverse = ref_info.get('reverse') or {}
     direct_rdeps = (
         sorted({dep for pkg in sorted_owners for dep in (reverse.get(pkg) or ()) if dep not in owners})
@@ -5670,6 +6052,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                                              if package in ord_pkg_set
                                              or package in NATIVE_DEFAULT_TEST_PACKAGES
                                              or package == 'pixel_world_bridge'},
+                        'library_readers': graph[2].get('__library_readers__', {}),
                         'includes': graph[2].get('__rust_include_targets__', ()),
                         'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),
                         'uncertain_modules': graph[2].get('__uncertain_module_sources__', ()),
@@ -5690,25 +6073,24 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('uncertain Git/dependency inputs: ' + str(error))
         reported_embeds = False
         governance_registrations = additive_governance_registration(config, policy_comparisons, paths)
-        candidate_rule_slice = (
-            scoped_scope_config_groups(config, policy_comparisons, paths, allow_driver_cochange=True)
-            if profile in ('pr-fast', 'main-fast') else None
-        )
-        candidate_added_rules = candidate_rule_slice[2] if candidate_rule_slice is not None else ()
-        candidate_added_gov_tests = (
-            candidate_rule_slice[3] if candidate_rule_slice is not None else frozenset()
-        )
         if profile in ('pr-fast', 'main-fast') and not full:
-            scope_config_slice = (
-                candidate_rule_slice if 'scripts/ci-tests.sh' not in paths else None
-            )
+            scope_config_slice = scoped_scope_config_groups(config, policy_comparisons, paths)
             standalone_manifests = standalone_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths)
             member_manifests = workspace_member_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths, standalone_manifests)
         else:
+            scope_config_slice = None
             standalone_manifests = {}
             member_manifests = {}
+        candidate_added_rules = (
+            scope_config_slice[2] if scope_config_slice is not None
+            else (extract_candidate_added_rules(config, policy_comparisons, paths)
+                  if profile in ('pr-fast', 'main-fast') else ())
+        )
+        candidate_added_gov_tests = (
+            scope_config_slice[3] if scope_config_slice is not None else frozenset()
+        )
         for path in paths:
             path_affected[path] = set()
             path_rules[path] = set()
@@ -6093,6 +6475,10 @@ def main():
             output.write('plan=' + encoded + '\n')
             for group in config['groups']:
                 output.write(f'run_{group}=' + str(group in plan['groups']).lower() + '\n')
+            # This job is independently routed; all legacy workload obligations
+            # stay selected until a replacement proves profile coverage.
+            architecture = plan['scope'] in ('full', 'explicit-full') or 'rust_baseline' in plan['groups']
+            output.write('run_rust_architecture=' + str(architecture).lower() + '\n')
             if args.profile:
                 output.write('ordinary_partitions=' + json.dumps(plan.get('ordinary_partitions', ['all']), separators=(',', ':')) + '\n')
                 output.write('workspace_support_partitions=' + json.dumps(plan.get('workspace_support_partitions', ['all']), separators=(',', ':')) + '\n')

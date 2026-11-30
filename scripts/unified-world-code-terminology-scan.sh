@@ -23,6 +23,7 @@ scan_paths = [
     "doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.design.md",
     "doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.runbook.md",
     "testing-manual.md",
+    "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md",
 ]
 pattern = r"shared_devnet|shared_network|shared-devnet|shared-network"
 boundary_files = {
@@ -50,7 +51,7 @@ boundary_markers = (
     "not mainnet",
 )
 allowed_snippets = {
-    "testing-manual.md": (
+    "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md": (
         "summary.json.evidence_contract.claim_readiness.shared_network_pass_blockers",
         "evidence_contract.claim_readiness.shared_network_pass_blockers",
     ),

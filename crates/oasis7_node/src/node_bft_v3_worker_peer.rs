@@ -100,6 +100,9 @@ impl Worker {
             self.peers.request = None;
         }
         if let Some(mut fetching) = self.peers.fetching.take() {
+            // The native poll may release its own reservation on success.
+            // Keep a separate guard through the entire material consumer scope.
+            let _consumption_hold = fetching.operation.hold_for_consumption();
             match fetching.operation.poll() {
                 Ok(Some(package)) => {
                     if package.candidate.public_value

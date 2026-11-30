@@ -101,6 +101,60 @@ fn paid_source_len<T: serde::Serialize>(
     Ok(count.length)
 }
 
+// Keep the original validators. The existing source admission still covers
+// their scratch; the actual encodings and hash outputs now have their own fees.
+pub(super) fn paid_request_identities(
+    definition: &AuthorityDefinitionV1,
+    instance: &fencing::EndpointInstanceBindingV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(String, String, [MemoryReservation; 2]), FormalError> {
+    ctx.consume_steps(0)?;
+    definition.validate()?;
+    let (authority, authority_fee) =
+        request_auth::value_digest(Some(AUTHORITY_ID_DOMAIN_V1), definition, ctx)?;
+    ctx.consume_steps(0)?;
+    instance
+        .validate()
+        .map_err(super::super::super::endpoint::fencing_error)?;
+    let (instance, instance_fee) = request_auth::value_digest(None, instance, ctx)?;
+    Ok((authority, instance, [authority_fee, instance_fee]))
+}
+
+// The original source reservation stays live in the caller. The digest and
+// signature have distinct fees, retained with the signed request.
+struct PaidSignedQueryRequest {
+    request: Request,
+    digest: String,
+    _digest_fee: MemoryReservation,
+    _signature_fee: MemoryReservation,
+}
+
+fn sign_paid_query_request(
+    body: RequestBody,
+    key: &SigningKey,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<PaidSignedQueryRequest, FormalError> {
+    let (digest, digest_fee) = request_auth::request_digest(&body, ctx)?;
+    let frame = request_auth::frame(REQUEST_DOMAIN, &body, ctx)?;
+    ctx.charge(1, frame.as_ref().len() as u64)?;
+    let signature_fee = ctx
+        .memory()
+        .reserve(128 + size_of::<String>(), MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal paid Query signature admission"))?;
+    ctx.charge(1, 128)?;
+    let signature = hex::encode(key.sign(frame.as_ref()).to_bytes());
+    if signature.capacity() != 128 {
+        return Err(invalid("formal paid Query signature capacity"));
+    }
+    ctx.consume_steps(0)?;
+    Ok(PaidSignedQueryRequest {
+        request: Request { signature, body },
+        digest,
+        _digest_fee: digest_fee,
+        _signature_fee: signature_fee,
+    })
+}
+
 impl RemoteFormalEndpoint {
     // Admission for the signed Query DTO before any RequestBody clone, digest
     // CBOR, signing preimage, or TCP connection. Count the immutable source
@@ -178,13 +232,28 @@ impl RemoteFormalEndpoint {
         let deadline = self
             .operation_deadline
             .unwrap_or_else(|| Instant::now() + self.timeout);
+        // The caller's deadline also covers source traversal, signing and
+        // both closed CBOR passes, not just physical socket IO. Preserve the
+        // original caller cancellation check above and the existing deadline
+        // error at entry; during metered work use the same cooperative
+        // cancellation path already used by response authentication.
+        self.remaining_timeout(deadline)?;
+        let mut operation_cancelled = || cancelled() || Instant::now() >= deadline;
+        let cancelled = &mut operation_cancelled;
         let _signed_request_owner =
             self.prepay_signed_query_request(request, memory, work, cancelled)?;
-        let (signed, digest) = self.signed_request(Command::Query(request.to_owned()))?;
+        // Declare the identity fees first so the signed Request (and its
+        // identity strings) drops before them.
+        let (_identity_fees, signed) = {
+            let mut ctx = work.bounded_context(memory, cancelled);
+            let (body, fees) =
+                self.signed_request_body(Command::Query(request.to_owned()), Some(&mut ctx))?;
+            (fees, sign_paid_query_request(body, &self.key, &mut ctx)?)
+        };
         work.consume_steps(0, cancelled)?;
         let mut stream = wire::connect_and_write_paid_before_deadline(
             &self.address,
-            &signed,
+            &signed.request,
             deadline,
             memory,
             work,
@@ -234,22 +303,17 @@ impl RemoteFormalEndpoint {
         // minimum is replaced by a later authenticated RPC or on drop.
         let minimum_bytes = size_of::<FormalHeadRefV1>()
             .checked_add(verified.body.head.record_id.len())
-            .and_then(|n| n.checked_add(4096))
             .ok_or_else(|| invalid("formal paid Query minimum owner layout"))?;
         work.charge(1, minimum_bytes as u64, cancelled)?;
         let minimum_fee = memory
             .reserve(minimum_bytes, MemoryClass::Ordinary)
             .map_err(|_| invalid("formal paid Query minimum owner admission"))?;
-        let mut auth_cancelled = || cancelled() || Instant::now() >= deadline;
         self.verify_authenticated_response(
             verified,
-            &signed,
-            &digest,
+            &signed.request,
+            &signed.digest,
             deadline,
-            Some((
-                minimum_fee,
-                &mut work.bounded_context(memory, &mut auth_cancelled),
-            )),
+            Some((minimum_fee, &mut work.bounded_context(memory, cancelled))),
         )?;
         if !matches!(&verified.body.result, Ok(Value::Query(_)) | Err(_)) {
             return Err(invalid("formal paid Query response type"));
@@ -265,6 +329,193 @@ impl RemoteFormalEndpoint {
 mod tests {
     use super::*;
     use crate::controlled_authority::formal::endpoint::FormalArchiveReadWorkV1;
+
+    #[test]
+    fn paid_query_stops_before_connection_on_expiry_or_source_cancellation() {
+        let (_, authority, _, _) =
+            oasis7_formal_protocol::controlled_authority::formal::test_fixtures::initial();
+        let minimum = authority.definition().world.genesis_head().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut remote = RemoteFormalEndpoint::new(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(10),
+            authority,
+            EndpointRole::Primary,
+            SigningKey::from_bytes(&[4; 32]),
+            minimum.clone(),
+        )
+        .unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let before = work.remaining_read_bytes();
+        remote.set_operation_deadline(Instant::now() - Duration::from_millis(1));
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || false),
+            Err(FormalError::Io(reason)) if reason == "formal RPC operation deadline expired"
+        ));
+        assert_eq!(before, work.remaining_read_bytes());
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || true),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        remote.set_operation_deadline(Instant::now() + Duration::from_secs(10));
+        assert!(matches!(
+            remote.query_data_bounded("request", &memory, &work, &mut || {
+                work.remaining_read_bytes() < before
+            }),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert!(work.remaining_read_bytes() < before);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(remote.minimum, minimum);
+        assert!(matches!(
+            listener.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+    }
+
+    #[test]
+    fn paid_request_identities_preserve_validated_original_digests() {
+        let (_, authority, _, _) =
+            oasis7_formal_protocol::controlled_authority::formal::test_fixtures::initial();
+        let definition = authority.definition();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        for instance in [&definition.primary.instance, &definition.replica.instance] {
+            let before = work.remaining_read_bytes();
+            let (id, digest, fees) = paid_request_identities(
+                definition,
+                instance,
+                &mut work.bounded_context(&memory, &mut || false),
+            )
+            .unwrap();
+            assert_eq!(id, definition.authority_id().unwrap());
+            assert_eq!(digest, instance.digest().unwrap());
+            assert!(work.remaining_read_bytes() < before);
+            assert_eq!(memory.used(), fees[0].bytes() + fees[1].bytes());
+            drop(id);
+            drop(digest);
+            drop(fees);
+            assert_eq!(memory.used(), 0);
+        }
+
+        let instance = &definition.primary.instance;
+        let mut bad = definition.clone();
+        bad.schema_version = 0;
+        let error = paid_request_identities(
+            &bad,
+            instance,
+            &mut work.bounded_context(&memory, &mut || false),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            error.to_string(),
+            bad.authority_id().unwrap_err().to_string()
+        );
+
+        let mut bad_instance = instance.clone();
+        bad_instance.schema_version = 0;
+        let error = paid_request_identities(
+            definition,
+            &bad_instance,
+            &mut work.bounded_context(&memory, &mut || false),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            error.to_string(),
+            super::super::super::super::endpoint::fencing_error(
+                bad_instance.digest().unwrap_err(),
+            )
+            .to_string()
+        );
+        let low = FormalArchiveReadWorkV1::new(1000, 128).unwrap();
+        assert!(matches!(
+            paid_request_identities(
+                definition,
+                instance,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert!(matches!(
+            paid_request_identities(
+                definition,
+                instance,
+                &mut work.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn paid_query_signer_preserves_original_request_bytes_and_output_fees() {
+        let body = || RequestBody {
+            schema_version: 1,
+            world: FormalWorldIdentityV1 {
+                world_id: "world".into(),
+                chain_id: "chain".into(),
+                genesis_digest: "ab".repeat(32),
+            },
+            authority_id: "ab".repeat(32),
+            instance_digest: "cd".repeat(32),
+            challenge: "ef".repeat(32),
+            minimum: FormalHeadRefV1 {
+                position: 1,
+                record_id: "12".repeat(32),
+            },
+            command: Command::Query("source".repeat(4096)),
+            archive_read_grant: None,
+        };
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let before = work.remaining_read_bytes();
+        let signed = sign_paid_query_request(
+            body(),
+            &key,
+            &mut work.bounded_context(&memory, &mut || false),
+        )
+        .unwrap();
+        let original = bytes(REQUEST_DOMAIN, &signed.request.body).unwrap();
+        assert_eq!(
+            signed.request.signature,
+            hex::encode(key.sign(&original).to_bytes())
+        );
+        assert_eq!(
+            signed.digest,
+            hash(request_auth::DIGEST_DOMAIN, &signed.request.body).unwrap()
+        );
+        assert_eq!(
+            memory.used(),
+            signed._digest_fee.bytes() + signed._signature_fee.bytes()
+        );
+        assert!(before - work.remaining_read_bytes() >= original.len() as u64);
+        drop(signed);
+        assert_eq!(memory.used(), 0);
+
+        let low = FormalArchiveReadWorkV1::new(1000, 128).unwrap();
+        assert!(matches!(
+            sign_paid_query_request(
+                body(),
+                &key,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert!(matches!(
+            sign_paid_query_request(
+                body(),
+                &key,
+                &mut work.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+    }
 
     #[test]
     fn signed_query_source_count_charges_original_bytes_and_stops_on_first_error() {

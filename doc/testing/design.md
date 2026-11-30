@@ -21,7 +21,7 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001) | 将两 primary mode、适用入口、执行/恢复、经济、材料、QA 与公开说明接成同候选、同窗口的评估输入 | [候选整包接收](#release-candidate-evidence-reception) | 各领域原 authority；QA 汇总，producer 决定，LiveOps 同步 | 不新增 schema、发行阈值或审批；设计完成不产生当前 release verdict |
+| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001) | 将 Viewer 主验收、适用协议回归、执行/恢复、经济、材料、QA 与公开说明接成同候选、同窗口的评估输入 | [候选整包接收](#release-candidate-evidence-reception) | 各领域原 authority；QA 汇总，producer 决定，LiveOps 同步 | 不新增 schema、发行阈值或审批；设计完成不产生当前 release verdict |
 | [AC-ENTRY-CANDIDATE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#ac-entry-candidate-001) | 完整对应正例与混候选、局部/历史 green、缺证和对应不明反例分别判定 | [候选整包接收](#release-candidate-evidence-reception) | 原领域 oracle、总手册与发布证据模板 | 不以材料齐全或一个专题通过代签领域有效性、整体验收或阶段升级 |
 | Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[入口根 SC-5](../product/player-entry-distribution/prd.md#sc-entry-005) | 仅接收候选组合中的两 mode 独立证据与 observer/blocked 边界；共享事实不等于共享入口验收 | [候选整包接收](#release-candidate-evidence-reception) | Viewer、正式 API 与原 MODE001/002 消费者 | 不替代根 SC-5 的全部模式、能力、失败恢复设计和实际验证 |
 | Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[入口根 SC-6](../product/player-entry-distribution/prd.md#sc-entry-006) | 仅接收发行到运行身份链作为候选输入；每个受支持平台/入口的实际字节与 mode/backend 分别关联 | [候选整包接收](#release-candidate-evidence-reception) | Site、发行资产、Launcher 与原升级/恢复 authority | 不替代平台安装、升级首写、恢复或整个 SC-6；候选接收不升级根状态卡 |
@@ -48,7 +48,7 @@
 ## 4. 集成点
 - `testing-manual.md`
 - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`
-- `doc/playability_test_result/prd.md`
+- `doc/testing/playability/playability-evidence.prd.md`
 - `doc/core/prd.md`
 - `doc/scripts/prd.md`
 - `scripts/prepare-playability-l4-review.sh`：在一个 worktree 固定 L4 packet、role/persona cards、L4B card、可选校准 notes、summary 与命令。
@@ -96,7 +96,7 @@ This matrix is per frozen object, not a whole-file rewrite list. It preserves th
 
 | Frozen object | QA receiver consumption | Retention, owner, and unresolved proof |
 | --- | --- | --- |
-| `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `V-INDUSTRIAL`; retain the onboarding steps and evidence questions as the gameplay sample input. | Preserve its date, candidate, and verdict; gameplay owns experience interpretation. A current same-candidate execution is still required for current claims. |
+| `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `V-INDUSTRIAL`; retain the onboarding steps and evidence questions as the gameplay sample input. | Preserve its date, candidate, and verdict; gameplay owns experience interpretation. A current same-candidate execution is still required for current claims. |
 | `doc/testing/benchmarks/mainstream-public-chain-testing-benchmark.design.md` | `V-FINALITY` and `V-RECOVERY`; use benchmark dimensions only to select topology/scale context. | Keep benchmark design as a reference, not a run result; Ops/P2P own actual environment and finality evidence. |
 | `doc/testing/benchmarks/mainstream-public-chain-testing-benchmark.prd.md` | `V-FINALITY`; use the benchmark acceptance context when a chain-scale claim is in scope. | Retain its distinct PRD obligations; QA still needs current candidate measurements and Ops provenance. |
 | `doc/testing/evidence/README.md` | Evidence index used to locate candidate-specific raw artifacts across the receiver scenes. | Preserve as navigation only; each artifact must independently satisfy identity, digest, window, and owner checks. |
@@ -269,10 +269,10 @@ Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1、O7-REQ-bacdddac-0615-4
 | 原消费者 | 接收并保留的事实 | 不可替代的判断 |
 | --- | --- | --- |
 | [L4 原结果](#l4-result-record)与[人工判断](#l4-judgment-boundary) | 当前 attempt、事实与原件、失败/停止、reviewed_attempt 和既有独立阻断 | ACK、环境推进、固定路线或自动分数不产生玩家杠杆/continue；未执行与失败分开，重跑不覆盖原评审 |
-| [评分证据](../playability_test_result/design.md#feedback-score-evidence-boundary)与[比较边界](../playability_test_result/design.md#feedback-score-comparison-boundary) | 当前尝试、来源分组、完整/缺失/排除卡、原值及逐卡阻断；比较继续按该设计的原比较条款 | 同组均值只描述该组，不能补缺卡、跨来源或抵消另一比较单位的阻断 |
+| [评分证据](playability/playability-evidence.design.md#feedback-score-evidence-boundary)与[比较边界](playability/playability-evidence.design.md#feedback-score-comparison-boundary) | 当前尝试、来源分组、完整/缺失/排除卡、原值及逐卡阻断；比较继续按该设计的原比较条款 | 同组均值只描述该组，不能补缺卡、跨来源或抵消另一比较单位的阻断 |
 | [总纲证据分层](../game/gameplay/gameplay-top-level-design.design.md#evidence-layer-boundary)与[比较单位](../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary) | 当前目标/入口/profile 的真实行动、原结果和后继选择；结构、live/provider、L4 和 L5 分别给依据 | 局部工业或成熟样本不代签全部受支持路径；原 gameplay/领域 owner 仍核实际因果和范围 |
 | [真人观察](manual/first-session-human-playtest.manual.md#human-study-assessment) | 实际人数/情境、独立或提示完成、原话、领域事实和未观察；候选变化保留复测关联 | 内部校准、外部真人、Agent 分开；被询问意愿、预约接续与自发返回不互换，小样本不推出留存 |
-| [L4 汇总](templates/playability-l4-summary-template.md#verdict-summary)与[发布材料](../playability_test_result/templates/playability-release-evidence-bundle-template.md#评分摘要) | 原 RunResult、已评来源与适用比较单位、独立 blocker、各层未证明项及当前 owner 判断 | 材料生成、分数或局部 pass 不自行提升公开阶段；发行/公开 claim 仍由原 authority 接收 |
+| [L4 汇总](templates/playability-l4-summary-template.md#verdict-summary)与[发布材料](playability/templates/playability-release-evidence-bundle-template.md#评分摘要) | 原 RunResult、已评来源与适用比较单位、独立 blocker、各层未证明项及当前 owner 判断 | 材料生成、分数或局部 pass 不自行提升公开阶段；发行/公开 claim 仍由原 authority 接收 |
 
 不属于同一比较单位的样本只作相邻观察；范围不明只支持原 watch，正在支持更强 claim 时保持 hold；已有独立 blocker 不被另一正向样本、未知总分或重跑消除。核对采用原产品要求及各消费者既有方法，不按文档文件数或只挑成功样本声明全量。某个声明内的必需路径/消费者尚无可核对记录时保留原 gap/owner/下一步；只完成该受测子范围，不删掉上位要求。
 
@@ -285,7 +285,7 @@ Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；承接 [REQ-ENTRY-CAND
 
 ### 7.1 声明范围与逐输入对应
 
-producer 沿原产品条款确定待评阶段、claim 和受支持的平台/入口；QA 在原模板的“适用合同 / scope / tier”和“覆盖范围”中逐项展开其必需义务、专业来源、实际 owner 与验证方法。范围从原承诺得出，不能因某项缺证而事后改成不适用。`viewer`、`pure_api` 分列，alias、provider、execution lane、deployment 和 session 只作为实际环境，不生成新 mode。只选择一个 mode 的专题或 observer 样本可以保留其窄结论，不能因此通过两 mode 的整包要求；另一 mode 和原上位义务仍留在未覆盖范围。
+producer 沿原产品条款确定待评阶段、claim 和受支持的平台/入口；QA 在原模板的“适用合同 / scope / tier”和“覆盖范围”中逐项展开其必需义务、专业来源、实际 owner 与验证方法。范围从原承诺得出，不能因某项缺证而事后改成不适用。`viewer` 为技术预览唯一 L4/L5 玩家取证面；`pure_api` 分列记录适用 L1–L3 协议回归，不要求独立玩家 L4/L5。alias、provider、execution lane、deployment 和 session 只作为实际环境，不生成新 mode。缺 Viewer 必需玩家证据或适用协议回归仍 blocked；缺 API L4/L5 本身不阻断。专题或 observer 样本只保留窄结论。
 
 每份输入沿原 Meta/覆盖行保留 source/base/tested tree、build/实际产物 digest 与构建来源、合同及配置/schema 版本、attempt 和证据范围，再记录适用的 world/genesis/branch、authority/manifest、状态根/高度/原操作、起止窗口及其单位、真实入口/session/driver/provider。合同版本、历史原件和被测候选身份是不同角色：旧版本可以是升级前态或合法历史证明，必须标明角色并由本候选的恢复/消费结果接上，不能将旧候选的 pass 改名为当前通过。源树相同也不省略实际构建与配置核对。
 
@@ -304,7 +304,7 @@ producer 沿原产品条款确定待评阶段、claim 和受支持的平台/入�
 | [QA 证据分层](#playability-evidence-consumer-reception)与[来源到场景方法](prd.md#qa-infrastructure-source-scene-method) | 原 required/full、工程、L4/L5 等结果各带 source、attempt、scope、环境、原 artifact/oracle、实际执行状态和独立阻断；使用模板现有覆盖行汇总 | 原领域通过、素材到位、玩家理解/意愿和整包对应分别成立。必需项未运行、skip/dry-run 或只有历史样本不构成该层通过；不平均抵消失败 |
 | [公开口径原合同](../product/player-entry-distribution/release-communications-and-public-claims.prd.md#public-claim-four-layer-model)与[沟通模板](../readme/governance/readme-release-communication-template.md) | 准备发布的事实、目标、假设、证据边界逐句引用本候选相应 mode/入口/窗口的已核输入；QA 结论、产品决定、LiveOps 记录和根 README 各自保留真实状态 | 已审核草稿、内部 go 或技术 pass 均不是已发布；所述平台/能力或材料扩大时，回到受影响输入重核 |
 
-相同的 runtime/proof、经济报告或公共资产可被多个覆盖行引用，前提是其原身份、适用范围和各实际消费者的对应均成立；这不要求为了整包重复制造世界效果，也不免除两 mode 各自的消费验证。没有实际关联的同名文件、hash 清单或复制的 summary 不构成接收。
+相同的 runtime/proof、经济报告或公共资产可被多个覆盖行引用，前提是其原身份、适用范围和各实际消费者的对应均成立；这不要求为了整包重复制造世界效果，也不免除适用的 Viewer 消费验证与 API 协议验证。没有实际关联的同名文件、hash 清单或复制的 summary 不构成接收。
 
 ### 7.2 汇总、变更与交接
 
@@ -312,7 +312,7 @@ QA 先分别回读原证据、核完整性和该领域 oracle，再检查上表�
 
 每个缺口在原 PR/评审记录保留受影响 mode/入口/义务、原证据、专业 owner 和下一步。补证先回读原 request/attempt/source；修复或重测保留新 attempt 和旧失败，不覆盖旧记录。 修复后的独立结果确实解除原阻断时，沿原 QA/产品职责更新当前结论，历史失败仍可回读。build、规则/配置/schema、authority、内容/权利、真实环境或声明范围发生影响判据的变化时，由原 owner 标出受影响输入与后续消费者，沿既有触发方法重核；未受影响的材料只有原身份、范围和依据仍成立才可复用，不通过改候选标签迁移旧 pass。
 
-完整正例必须能够形成可用的候选门禁输入：各 mode 的实际能力证据、合法执行与恢复、满足该阶段原资源/窗口要求的完整经济审计、实际发行资产/材料、QA 结论及公开事实对应全部满足原判据后，QA 在模板中给出该范围 `pass` 并列明来源。producer 依据这组输入做原阶段/claim 决定，LiveOps 据真实决定和 QA 限制起草并同步既有公开 surface，根 [README 当前状态](../../README.md#项目状态)继续拥有唯一公开 claim envelope。`pass` 仅允许进入该决定步骤，不替代决定；若未作发布评估，沿模板记 `not_evaluated`，若尚未发布就保留 reviewed/publish_ready 等原状态，不能称已发布。任何阶段的 blocker 都不能由下一角色用文案消除。
+完整正例必须能够形成可用的候选门禁输入：Viewer 必需玩家证据、适用 API L1–L3 契约结果、合法执行与恢复、满足该阶段原资源/窗口要求的完整经济审计、实际发行资产/材料、QA 结论及公开事实对应全部满足原判据后，QA 在模板中给出该范围 `pass` 并列明来源。producer 依据这组输入做原阶段/claim 决定，LiveOps 据真实决定和 QA 限制起草并同步既有公开 surface，根 [README 当前状态](../../README.md#项目状态)继续拥有唯一公开 claim envelope。`pass` 仅允许进入该决定步骤，不替代决定；若未作发布评估，沿模板记 `not_evaluated`，若尚未发布就保留 reviewed/publish_ready 等原状态，不能称已发布。任何阶段的 blocker 都不能由下一角色用文案消除。
 
 具体方法为总手册 [RC01–RC10](../../testing-manual.md#release-candidate-reception-validation)。静态设计走查只核可执行合同和预期判定，真实候选按原方法取得实际环境/运行/生产/玩家证据；本节不修改 release 脚本、bundle 字段或当前阶段。
 
@@ -326,7 +326,7 @@ QA 先分别回读原证据、核完整性和该领域 oracle，再检查上表�
 | --- | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001) | [候选整包接收](#release-candidate-evidence-reception) | 原领域有效性与同候选/窗口/入口对应分别成立，QA 结论交原产品与公开 authority | [RC01–RC10](../../testing-manual.md#release-candidate-reception-validation)：同候选完整正例与各输入反例；原 required/full、真实环境和领域方法不降级 | 既有发布包逐输入来源/关联、原始 artifacts/oracle、独立 verdict、缺口 owner 与实际交接记录 | 方法未运行；静态样例、工程全绿或模板齐全不产生发布、L5 或阶段通过 |
 | [AC-ENTRY-CANDIDATE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#ac-entry-candidate-001) | [候选整包接收](#release-candidate-evidence-reception) | 完整对应的正例可成为候选输入；混候选、局部/历史 green、缺证和对应不明保持限制 | [RC01–RC10](../../testing-manual.md#release-candidate-reception-validation)：逐输入改变一个身份、窗口、消费者或必需材料，独立核 pass/fail/blocked 与历史保留 | 原完整样本及每个变体的差异、未覆盖、失败签名和允许结论范围 | 拒绝错误输入不代签正常运行；QA pass 不自动升级 README |
-| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[入口根 SC-5](../product/player-entry-distribution/prd.md#sc-entry-005) | [候选整包接收](#release-candidate-evidence-reception) | 仅核整包中的 mode 各自来源、正式/受控环境和独立结论 | [RC01/03/09](../../testing-manual.md#release-candidate-reception-validation)：真实 viewer/pure_api 逐入口；删除一端、借 alias/mock/observer、复制另一端结果的反例 | 两 mode 各自原结果、相同权威事实的合法复用与不能互签的缺项 | 不关闭根全部模式/恢复义务；各入口实测仍由原 owner 提供 |
+| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[入口根 SC-5](../product/player-entry-distribution/prd.md#sc-entry-005) | [候选整包接收](#release-candidate-evidence-reception) | 仅核整包中的 mode 各自来源、正式/受控环境和独立结论 | [RC01/03/09](../../testing-manual.md#release-candidate-reception-validation)：真实 Viewer 玩家证据及适用 API 协议回归；缺 Viewer、低层证据代签、缺 API L4/L5 不阻断的对照 | Viewer 玩家原结果、API 协议原结果、共享权威事实的合法复用与不可互签缺项 | 不关闭根全部模式/恢复义务；各入口实测仍由原 owner 提供 |
 | Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[入口根 SC-6](../product/player-entry-distribution/prd.md#sc-entry-006) | [候选整包接收](#release-candidate-evidence-reception) | 仅核发行资产→实际入口/运行身份→候选包的对应，各支持组合独立 | [RC01/02/07/08](../../testing-manual.md#release-candidate-reception-validation)：同平台/入口真实资产及运行关联，混版、缺权、不同 build/backend/mode 和陈旧公开材料 | 交付/加载原件与来源、真实运行身份、缺证及公开交接范围 | 不代签各平台安装/升级/首写/恢复或整个 SC-6 |
 | Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | [L4 判断边界](#l4-judgment-boundary) | 自动采样、无实玩、已评历史与当前尝试分开 | [L4-C03/C04](../../testing-manual.md#l4-toolchain-validation)：固定同候选，核 ACK/progress、缺观察项、失败重试及已评 artifact；真实层另取原证据 | 事实/判断的写入归属、unreviewed/missing 与保留阻断 | fixture 不证明真人愿意继续或旧 runner 已修复 |
 | Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | [证据消费组合](#playability-evidence-consumer-reception) | 技术可用、理解与继续/回访信号不相互代签 | [真人分项判据](manual/first-session-human-playtest.manual.md#human-study-assessment)：固定实际首局入口/候选/窗口，按原 10.1/10.2 保留独立/提示、预约/自发、反证与未观察；方法自身样例不作真人结果 | 真实观察/原话、原领域 oracle、证据等级和建议范围 | 首局人测不覆盖未选路径；内部正向不能覆盖外部反证 |

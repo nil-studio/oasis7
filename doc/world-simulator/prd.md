@@ -82,7 +82,7 @@
 | kernel rule cost adapter | `PRD-WORLD_SIMULATOR-002/003` | [规则成本兼容边界](#kernel-rule-cost-contract)：`KernelRuleDecision.cost` 只在决策合并中保留，不自动结算，也不证明存在持久成本记录。 |
 | 多阶段工业批次与资源流 | `PRD-WORLD_SIMULATOR-047` / `m4/industrial-resource-flow-contract.prd.md` | 中间品批次适用性、数量有界的权威预留、有限 buffer/背压、确定性 split/merge 与跨阶段 lineage 必须由 M4/domain 和 runtime 专业合同共同约束；产品 SC-21 组合玩家结果，但不替代专业执行语义或声称当前已实现。 |
 | runtime live / LLM / provider authority | `PRD-WORLD_SIMULATOR-016-019`, `036-040` | runtime live 是主驱动方向；provider 决策层保持 provider advisory / runtime authoritative。provider 失败产生结构化 trace/error，并可收敛为不提交动作的 `Wait` 或显式 catalog/runtime rejection；不得回退到状态变更的启发式替代动作。runtime event/snapshot mapping 不得静默丢字段，trace/action/result 保持因果关联。AgentChat、PromptControl、profile/override、鉴权与实际应用结果属于本专业域；产品层只组合对话、草稿、持续调整与反馈恢复的玩家语义。 |
-| primary Web viewer | `PRD-WORLD_SIMULATOR-039/041/046` | `viewer` 是低保真但正式可玩的主要 Web 入口；`software_safe` 仅作为兼容 alias；退役第二 Viewer surface 已退出 active delivery。 |
+| primary Web viewer | `PRD-WORLD_SIMULATOR-039/041/046` | `viewer` 是技术预览唯一玩家主验收面；兼容旧入口不参与玩家回归取证；退役第二 Viewer surface 已退出 active delivery。 |
 | first-session goal and control feedback | `PRD-WORLD_SIMULATOR-001/039/041/046` | Viewer 首局面向玩家呈现一个主目标及可收起、可找回且不冲突的次目标；主目标消费权威进度并展示动作、完成条件、阶段预期、剩余条件、blocker 与玩家可选择的恢复动作。首个推荐需解释价值、可达性与首次持续能力关联；完成后交接到可达的后引导目标。Web Test API 以 `describeControls()` / `fillControlExample(action)` 暴露支持动作、payload schema 与示例，`sendControl(action, payload)` 稳定返回 accepted、action、parsedControl、reason、hint，`getState().lastControlFeedback` 保留最近反馈供人工与脚本复核；新增字段不得静默破坏自动化兼容。正式玩家摘要只从 canonical `player_gameplay` / feedback 派生 Player Intent、World Consequence、Recovery Move、Next Move 等解释面，不新增 runtime truth。具体阈值、布局与测试锚点由当前 Viewer 实现和验证证据维护，不进入产品层。 |
 | launcher feedback / transfer / explorer / control plane | `PRD-WORLD_SIMULATOR-020-031`, `033/034/044` | 玩家图形界面统一为 SolidJS Web `viewer`；Launcher 子域承担无头进程编排与 HTTP JSON / `gui-agent` 控制面（`oasis7_launcher_backend`）。受控动作语义须区分 executable/blocked/result/recovery（稳定入口为 `launcher/game-client-launcher-cross-surface-action-parity.prd.md`）；submit acceptance 不等于 settlement，近期历史不等于持久账本，链状态、explorer 只读代理、反馈代理和 stale execution-world 恢复由各自专业 authority 维护。 |
 | slot-1 onboarding | `PRD-WORLD_SIMULATOR-045` | 新账号玩家读取 canonical quote 并显式确认后直接进入 `ClaimAgent`；dedicated pool 足够时自动补足 restricted starter amount，不生成 operator-review 审批状态。 |
@@ -95,7 +95,7 @@
 - 本地运行与运维操作者需要通过无头启动器后端（`oasis7_launcher_backend`）和 HTTP JSON 控制面完成进程编排、链状态探测、explorer 只读代理与反馈转发。
 - 新账号玩家需要可解释的 `slot-1` direct claim：quote、auto-funding amount、资金缺口、claim result 与 provenance 必须玩家可见。
 
-模式分层按 `PRD-CORE-009` 执行：`viewer` 承接唯一正式可玩的 Web GUI 入口；`software_safe` 仅作为兼容 alias / 历史入口名保留；仓库不保留第二套图形客户端或独立桌面启动器 GUI。Local Provider 当前路径使用 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`；`player_parity` 与 `headless_agent` 是 execution lane，不是新的玩家访问模式。
+模式分层按 `PRD-CORE-009` 执行：`viewer` 承接唯一正式玩家 Web GUI 验收入口；历史兼容入口不参与当前玩家验收；仓库不保留第二套图形客户端或独立桌面启动器 GUI。Local Provider 当前路径使用 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`；`player_parity` 与 `headless_agent` 是 execution lane，不是新的玩家访问模式。
 
 ## Critical Flows
 1. Web-first 闭环：选择场景 -> 启动 Viewer Web -> 执行关键交互 -> 采集日志/截图/指标 -> 产出 `test_tier_required` 结论。

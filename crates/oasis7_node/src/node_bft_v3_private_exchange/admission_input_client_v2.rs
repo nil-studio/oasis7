@@ -13,7 +13,7 @@ use oasis7_distfs::protected_bft_v3::{
     BftAdmissionInputV2StreamStage, BftPrivateRetentionAdmissionInputRefV1,
     BftPrivateRetentionAdmissionInputV1, LocalBftSuccessorArchiveStoreV1,
 };
-use oasis7_net::Libp2pNetwork;
+use oasis7_net::{Libp2pNetwork, TransportMemoryHold};
 use std::{
     collections::VecDeque,
     io::{Read, Seek, Write},
@@ -160,19 +160,57 @@ where
     )
 }
 
-/// A real authenticated Noise attempt, followed by canonical original input
-/// validation and immutable CAS exact readback. External protected 4-GiB
-/// transfer budget, independent issuer/custody, buffer holds and real Runtime
-/// acceptance must already be provided by the operator: a local CAS object
-/// does not install or authorize a BFT successor.
+/// Borrow-only original material coupled to the shared Network admission
+/// reservation. The input is dropped before its permit. This is no read or
+/// signing authority and does not certify actual heap usage.
+pub struct HeldOriginalAdmissionInputV2 {
+    input: BftPrivateRetentionAdmissionInputV1,
+    _material: TransportMemoryHold,
+}
+
+impl HeldOriginalAdmissionInputV2 {
+    pub fn input(&self) -> &BftPrivateRetentionAdmissionInputV1 {
+        &self.input
+    }
+}
+
+/// Compatibility entry: the attempt and readback are admitted, but the bare
+/// returned input is not held during subsequent caller consumption. Use the
+/// held entry for a receiver whose consumer must retain the reservation.
 pub fn fetch_original_admission_input_v2_into_cas<F>(
+    network: &Libp2pNetwork,
+    peer: libp2p::PeerId,
+    template: &AdmissionBatchRequestV2,
+    context: &AdmissionInputBoundContextV2,
+    sign_subject: F,
+    archive: &LocalBftSuccessorArchiveStoreV1,
+) -> Result<BftPrivateRetentionAdmissionInputV1, String>
+where
+    F: FnMut(&[u8]) -> Result<String, String>,
+{
+    let held = fetch_original_admission_input_v2_into_cas_held(
+        network,
+        peer,
+        template,
+        context,
+        sign_subject,
+        archive,
+    )?;
+    Ok(held.input)
+}
+
+/// Actual authenticated Noise attempt, canonical validation and immutable
+/// CAS exact readback under the shared material admission reservation.
+/// External protected transfer accounting and Runtime acceptance remain
+/// separate. The caller keeps the returned owner through consumption.
+pub fn fetch_original_admission_input_v2_into_cas_held<F>(
     network: &Libp2pNetwork,
     peer: libp2p::PeerId,
     template: &AdmissionBatchRequestV2,
     context: &AdmissionInputBoundContextV2,
     mut sign_subject: F,
     archive: &LocalBftSuccessorArchiveStoreV1,
-) -> Result<BftPrivateRetentionAdmissionInputV1, String>
+) -> Result<HeldOriginalAdmissionInputV2, String>
 where
     F: FnMut(&[u8]) -> Result<String, String>,
 {
@@ -183,6 +221,7 @@ where
     reference.validate().map_err(|error| error.to_string())?;
     let length = usize::try_from(reference.object.bytes)
         .map_err(|_| "original admission length conversion")?;
+    let material = super::client::reserve_material(network)?;
     let stage = super::staging::PrivateStage::new(length, deadline)
         .map_err(|_| "original admission private staging")?;
     let stage = fetch_original_admission_input_v2_before_deadline(
@@ -194,7 +233,11 @@ where
         stage,
         deadline,
     )?;
-    publish_verified_original_stage(stage, reference, archive, deadline)
+    let input = publish_verified_original_stage(stage, reference, archive, deadline)?;
+    Ok(HeldOriginalAdmissionInputV2 {
+        input,
+        _material: material,
+    })
 }
 
 /// Accept only the private descriptor, not a public caller's assertion that

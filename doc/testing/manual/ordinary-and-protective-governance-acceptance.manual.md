@@ -105,14 +105,14 @@
 在注册/投票两窗口各重连、换合法客户端、重试原操作及恢复非空后缀，核allocation、tombstone、原snapshot、origin ballot和代表占位完整保留；unknown先查原身份，不能以当前余额反造原可用份额。合规退出仍保留未结复核、原计票和已执行事实，不能为了安全退出抹除债务/责任，也不能以普通治理冻结无关游戏与服务恢复。
 
 <a id="gov-07-quota-isolation"></a>
-## GOV-M07：外部 OC、事项权利和单向 quota 三态
+## GOV-M07：外部 OC、事项权利和独立外部服务三态
 
-依据：[GAME-019 外部转让](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#41-外部转让与游戏内权利分离)、[服务桥边界](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#42-单向非治理额度桥)和[Phase 1/Phase 2](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-phase2-gate)。分别保存 O=原链转账、G=原事项锁定/快照/退出、Q=原服务订单/额度的准确身份及结果；三者不合成一个 success。
+依据：[GAME-019 外部转让](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#41-外部转让与游戏内权利分离)、[外部服务边界](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-05)和[Phase 1/Phase 2](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-phase2-gate)。分别记录 O=原链转账、G=原事项锁定/快照/退出、S=独立服务结果或存量历史记录；不合成一个 success。
 
-1. 由原链入口实际完成一笔合法 OC 转账，核签名 payload、asset、账户、amount、原 nonce、实际余额 delta 和原结果。tracker included/confirmed、当前余额或 last_nonce 单独不证明本笔 World 效果。治理主体、G 的快照/计票/委托和权利没有凭转账自动增加；真正事项权利必须另有其原接受事实。Phase 1 `max_fee` 是 quote metadata，真实其他业务费仍独立核。
-2. 用原支持的 operator/project/route、正确 token 与金额、未过期的稳定外部 order 取得服务额度。独立预期为原 order 的一次 topup 与其实际 quota，治理账户、controller、锁定、权重、快照和投票零自动变化；不新增世界库存、资格或 OC 赎回。`credited`、`reconciled` 和真实服务消费分别取证，不把 token_key 当世界权限。
-3. 各只改变一项：错误 token/金额、过期、错项目、重复 order、topup 后查询失败、消费失败、原 authority 不可用。原桥决定 manual review/unknown/恢复；已经成功的 topup 或外部转账不因另一侧失败被删改，unknown 查询原 order，不删除重建或再充值。公开证据只留必要引用，不放 token_key 或私密 provider 凭据。
-4. 用额度、服务消费回执或治理 receipt 分别尝试新增普通治理资格、改变 controller cap、补票、外部赎回及购买世界结果。没有原独立 authority 时均不得产生该效果。桥关闭/额度失效不能倒改已确认治理记录，治理暂停也不凭空退款或抹去原服务义务。Viewer/API/Agent 对同一可读 O/G/Q 明示各自条件、当前结果和下一步；缺其中一侧保持其真实未知，不以其他侧成功填空。
+1. 由原链入口完成合法 OC 转账，核签名 payload、asset、账户、amount、nonce、余额 delta 和原结果。included/confirmed、余额或 last_nonce 单独不证明 World 效果；G 的治理主体、快照/计票/委托和权利不自动增加。Phase 1 max_fee 仅为 quote metadata。
+2. 使用获准的独立 Provider/BYOK 连接，核真实成功或明确服务错误；与同一原事项前态比较，治理账户、controller、锁定、权重、快照和投票零自动变化。不得用服务凭据作治理授权，不产生世界库存或 OC 兑换。
+3. 分别核授权缺失、服务不可达/额度不足、重复原请求、历史订单结果未知及旧兑换请求；旧入口不作为现行可执行能力。历史已确认结果及未结责任按原件、权限保留，不重发旧充值，不将未知填为成功。公开证据不含原始凭据。
+4. 以服务结果、历史订单或治理 receipt 尝试新增治理资格、改变 controller cap、补票、OC 兑换或购买世界结果；无独立合法 authority 均不生效。Viewer/API/Agent 仅按实际可读 O/G/S 分别呈现结果、未知及下一步，不能代签。无真实服务前置时记录 blocked；fixture 只证明隔离逻辑。
 
 <a id="gov-08-protective-authority"></a>
 ## GOV-M08：有界保护、原证据与独立复核
@@ -143,7 +143,7 @@
 
 原调用费用使用已声明完整ABI上界I≤256KiB、O≤128KiB、raw instance state≤32KiB、最多1effect/1emit；I达到256KiB时单次上界为387Data/4Electricity。正常独立编码样例I=8192B时实际预检为8+128+2+1=139Data/4Electricity；O=4096B且实际1effect/1emit/new_state，实际为15Data/4Electricity。真实payer具有400Data/10E时结果385Data/6E，不能直接扣139或387。仅此调用的D138/E10反例预检拒绝；D139/E10满足该预检，按同一真实输出实际余124D/6E。I/O由完整实际编码取得，模板常量不代真实长度；签名、证据、外层封套和state都计入。若真实调用图另有hook/validator/复核/结束节点，逐次真实ordinal与原payer计费，不能拿一个调用上界覆盖整案或从未来退款借资。缺原预算时在相应原准备点失败，不能先罚款再倒扣执行费。
 
-原trusted capability command还须独立核subject/grant绑定的[CapabilityBudgetAccount](../../../crates/oasis7_world_state/src/capability_authorization.rs)，它不是Data、Electricity、OC或bridge quota。令同一实际调用原payload F=2048B、完整ABI I=8192B、O=4096B：按[原capability计量](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs)先reserve `2+128+2+1=133`单位，actual为`2+4+2+1=9`。原remaining200/reserved0/spent0成功后应为191/0/9；不能把133和9双扣，也不能用Data的15替这9。remaining132即使有D400/E10仍在相应调用准备前拒绝；cap账充足而D138不足同样不产生业务效果。原结果重读、已提交重连或canonical apply不重新消费这两类预算，真正未提交操作仍须当前grant/nonce/原额和真实资源同时可用。
+原trusted capability command还须独立核subject/grant绑定的[CapabilityBudgetAccount](../../../crates/oasis7_world_state/src/capability_authorization.rs)，它不是Data、Electricity、OC或外部服务 quota。令同一实际调用原payload F=2048B、完整ABI I=8192B、O=4096B：按[原capability计量](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs)先reserve `2+128+2+1=133`单位，actual为`2+4+2+1=9`。原remaining200/reserved0/spent0成功后应为191/0/9；不能把133和9双扣，也不能用Data的15替这9。remaining132即使有D400/E10仍在相应调用准备前拒绝；cap账充足而D138不足同样不产生业务效果。原结果重读、已提交重连或canonical apply不重新消费这两类预算，真正未提交操作仍须当前grant/nonce/原额和真实资源同时可用。
 
 <a id="gov-09-recovery"></a>
 ## GOV-M09：原件恢复、版本与持久决定

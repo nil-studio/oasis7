@@ -87,8 +87,63 @@ class FixtureContracts(unittest.TestCase):
         child.kill.assert_called_once_with()
         pipe.close.assert_called_once_with()
 
+    def assert_job_container_runner_bind_identity(self, workflow):
+        step = workflow.split('      - name: Run acceptance with exact inventory and process cleanup\n', 1)[1]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1].split('      - name:', 1)[0])
+        capture = """
+python3() {
+    printf '%s\\0' "$@" "${TMPDIR:-}" "${OASIS7_STORAGE_FIXTURE_DEVICE:-}" "${OASIS7_STORAGE_FIXTURE_INODE:-}" >> "$CAPTURE"
+    if [[ "$1" == scripts/ci-storage-fixture.py && "$FAIL_FIXTURE" == true ]]; then return 19; fi
+}
+sudo() { return 83; }
+"""
+        if sys.platform == 'darwin':
+            capture += 'stat() { command stat -f "$2" "$3"; }\n'
+        for group, mode, fail, expect in (
+            ('attempt-release', 'true', 'false', 0),
+            ('full-node', 'true', 'false', 0),
+            ('capacity', 'true', 'true', 19),
+            ('full-node', 'false', 'false', 1),
+            ('network', 'true', 'false', 1),
+            ('disk', 'true', 'false', 1),
+            ('attempt-release-host', 'true', 'false', 1),
+        ):
+            with self.subTest(group=group, mode=mode, fail=fail), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                output = root / 'arguments'
+                env = dict(os.environ, GROUP=group, GITHUB_WORKSPACE=str(root),
+                           STORAGE_ARTIFACT_CHECKOUT='/__w/oasis7/oasis7', RUNNER_TEMP=str(root / 'runner'),
+                           JOB_CONTAINER=mode, LABEL=group, NETWORK='none', SCALE='10',
+                           FAULT_REPEATS='3', INVENTORY_ENTRY_LIMIT='5000000',
+                           FAIL_FIXTURE=fail, CAPTURE=str(output))
+                run = subprocess.run(['bash', '-euo', 'pipefail', '-c', capture + script],
+                                     env=env, cwd=root, capture_output=True, text=True)
+                self.assertEqual(run.returncode, expect, run.stderr)
+                if expect == 1:
+                    self.assertFalse(output.exists())
+                    continue
+                argv = output.read_bytes().decode().rstrip('\0').split('\0')
+                self.assertEqual(argv[0], 'scripts/ci-storage-fixture.py')
+                self.assertEqual('scripts/ci-storage-acceptance.py' in argv, expect == 0)
+                if group == 'attempt-release':
+                    fixture_root = root / 'output/attempt-release-image'
+                    identity = fixture_root.stat()
+                    self.assertEqual(argv[1:6], [str(fixture_root / 'tmp'), str(fixture_root / 'results'),
+                                                 str(fixture_root / 'tmp'), str(identity.st_dev), str(identity.st_ino)])
+                    self.assertIn('output/attempt-release-image/results', argv)
+                    self.assertEqual(fixture_root.stat().st_mode & 0o777, 0o700)
+                else:
+                    self.assertEqual(argv[1:3], [str(root / '.storage-acceptance-tmp'), str(root / 'output/storage')])
+                    self.assertEqual((root / '.storage-acceptance-tmp').stat().st_mode & 0o777, 0o700)
+                if expect == 0:
+                    self.assertEqual(argv[argv.index('--repeat-faults') + 1], '1')
+                    self.assertEqual(argv[argv.index('--inventory-entry-limit') + 1], '5000000')
+
     def test_workflow_attempt_branch_passes_original_runner_bind_identity(self):
         workflow = (HERE.parent / '.github/workflows/storage-acceptance.yml').read_text()
+        if "          JOB_CONTAINER: ${{ job.container.id != '' }}" in workflow:
+            self.assert_job_container_runner_bind_identity(workflow)
+            return
         branch = workflow.split('          if [[ "$GROUP" == attempt-release ]]; then\n', 1)[1]
         branch = branch.split('          fi\n', 1)[0]
         with tempfile.TemporaryDirectory() as temporary:
@@ -115,6 +170,38 @@ class FixtureContracts(unittest.TestCase):
             self.assertIn('--user', arguments)
             self.assertFalse(any(arg.startswith(('--privileged', '--cap-add', '--pid')) for arg in arguments))
             self.assertEqual(identity.st_mode & 0o777, 0o700)
+
+    def test_container_driver_requires_one_physical_runner_mount(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Path(directory).resolve()
+            checkout = runner / 'checkout'
+            temporary, results = checkout / 'temporary', checkout / 'output/results'
+            temporary.mkdir(mode=0o700, parents=True)
+            results.parent.mkdir()
+            info = runner.stat()
+            device = f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
+            mount = f'20 1 {device} / {runner} rw - ext4 /dev/vda rw'
+            report = fixture.runner_job_filesystem(checkout, temporary, results, mount, runner)
+            self.assertEqual(report['paths']['temporary'], dict(device=temporary.stat().st_dev, inode=temporary.stat().st_ino))
+            self.assertEqual(report['paths']['results_parent']['device'], info.st_dev)
+            nested_mount = f'{mount}\n21 20 {device} / {results.parent} rw - ext4 /dev/vda rw'
+            cases = [
+                (checkout, temporary, results, mount.replace(' ext4 ', ' overlay '), 'physical runner workspace'),
+                (checkout, temporary, results, mount.replace(' ext4 ', ' tmpfs '), 'physical runner workspace'),
+                (checkout, temporary, results, mount.replace(device, '0:0', 1), 'bind device and inode'),
+                (checkout, temporary, results, nested_mount, 'bind device and inode'),
+                (checkout, runner, results, mount, 'beneath the compiled checkout'),
+                (checkout, temporary, runner / 'outside', mount, 'beneath the compiled checkout'),
+            ]
+            alias = checkout / 'alias'
+            alias.symlink_to(temporary, target_is_directory=True)
+            cases.append((checkout, alias, results, mount, 'physical runner directories'))
+            for work, temp, output, data, error in cases:
+                with self.subTest(temp=temp, output=output, error=error), self.assertRaisesRegex(ValueError, error):
+                    fixture.runner_job_filesystem(work, temp, output, data, runner)
+            temporary.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, 'private and runner-owned'):
+                fixture.runner_job_filesystem(checkout, temporary, results, mount, runner)
 
     def test_wrong_runner_identity_rejected_before_filesystem_operations(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -233,8 +320,18 @@ class Contracts(unittest.TestCase):
         self.assertIn('if: inputs.attempt_release_host_reference', reference)
         self.assertIn('needs: build', reference)
         self.assertIn('steps: *acceptance-consumer', reference)
-        self.assertIn("matrix.label == 'attempt-release-host' || !contains", workflow)
-        self.assertIn("USE_PREBUILT: ${{ matrix.label != 'attempt-release-host' && contains", workflow)
+        if '          USE_PREBUILT: ' in workflow:
+            self.assertIn("matrix.label == 'attempt-release-host' || !contains", workflow)
+            self.assertIn("USE_PREBUILT: ${{ matrix.label != 'attempt-release-host' && contains", workflow)
+        else:
+            self.assertNotIn('    container:', reference)
+            self.assertIn('if [[ "$LABEL" == attempt-release-host || "$GROUP" == disk || "$GROUP" == network ]]; then', workflow)
+            self.assertIn("if: job.container.id == ''", workflow)
+            verify = workflow.split('  verify:\n', 1)[1].split('  attempt-release-reference:', 1)[0]
+            self.assertRegex(verify, r"image: \$\{\{ matrix.group != 'disk' && matrix.group != 'network' && "
+                             r"'ghcr.io/nil-studio/oasis7/ci-build@sha256:[0-9a-f]{64}' \|\| '' \}\}")
+            self.assertIn('options: --user 1001:1001 --init', verify)
+            self.assertNotIn('docker run', verify)
         self.assertIn('            !output/attempt-release-image/tmp/**\n', workflow)
         self.assertIn('HOST_REFERENCE: ${{ inputs.attempt_release_host_reference }}', workflow)
         self.assertIn('if [[ "$HOST_REFERENCE" == true ]]; then args+=(--expected attempt-release-host); fi', workflow)
@@ -252,6 +349,7 @@ class Contracts(unittest.TestCase):
                     patch.object(acceptance.artifacts, 'load', return_value=(manifest, dict(os.environ))), \
                     patch.object(acceptance, 'select', return_value=[dict(binary='test', name='test')]), \
                     patch.object(acceptance, 'host_observation', return_value={}), \
+                    patch.object(acceptance.shutil, 'disk_usage', return_value=argparse.Namespace(free=10 * 1024 ** 3)), \
                     patch.object(acceptance, 'image_fixture_preflight', side_effect=ValueError('real fixture rejected')), \
                     patch.object(acceptance, 'run') as runner:
                 with self.assertRaisesRegex(ValueError, 'real fixture rejected'):

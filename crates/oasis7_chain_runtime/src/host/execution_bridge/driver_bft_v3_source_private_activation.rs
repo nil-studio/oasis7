@@ -551,6 +551,7 @@ pub(in super::super) fn pending_original_basename(
 
 pub(in super::super) struct PreparedPendingOriginal<'a> {
     original: &'a AuthenticatedOriginalV1,
+    input: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
     data: Data,
     metadata: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectV1,
     dependencies: BTreeMap<String, Vec<u8>>,
@@ -558,12 +559,10 @@ pub(in super::super) struct PreparedPendingOriginal<'a> {
 }
 
 impl AuthenticatedOriginalV1 {
-    pub(in super::super) fn prepare_pending_original<'a>(
-        &'a self,
-        input: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
-        ledger: &mut storage::Ledger,
-        store: &LocalCasStore,
-    ) -> Result<PreparedPendingOriginal<'a>, String> {
+    fn exact_pending_candidate(
+        &self,
+        input: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+    ) -> Result<Data, String> {
         use oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
 
         input.validate().map_err(|error| error.to_string())?;
@@ -577,16 +576,17 @@ impl AuthenticatedOriginalV1 {
             .iter()
             .find(|object| object.kind == Kind::PublicationMetadata)
             .ok_or("first Pending original publication metadata absent")?;
-        let dependencies: BTreeMap<_, _> = input
+        let dependencies: BTreeSet<_> = input
             .objects
             .iter()
             .filter(|object| object.kind == Kind::Dependency)
-            .map(|object| (object.reference.digest.clone(), object.bytes.clone()))
+            .map(|object| &object.reference.digest)
             .collect();
         let original_hash = self.data.digest()?;
         let candidate: Data = serde_cbor::from_slice(&data.bytes)
             .map_err(|_| "read exact original Local/Received WAL bytes")?;
-        if !matches!(candidate.schema_version, 9 | 10)
+        if input.source != self.activation.receipt.body.head.source
+            || !matches!(candidate.schema_version, 9 | 10)
             || candidate.bytes()? != data.bytes
             || candidate.ledger_origin_digest != self.data.ledger_origin_digest
             || candidate.material_identity != self.data.material_identity
@@ -596,7 +596,7 @@ impl AuthenticatedOriginalV1 {
             || input.key.ledger_origin_digest != candidate.ledger_origin_digest
             || candidate.protected_source_origin_ref.as_ref() != Some(&original_hash)
             || candidate.publication_reservation_ref.as_ref() != Some(&metadata.reference.digest)
-            || candidate.references.iter().ne(dependencies.keys())
+            || candidate.references.iter().ne(dependencies)
             || candidate
                 .value
                 .as_ref()
@@ -606,13 +606,77 @@ impl AuthenticatedOriginalV1 {
         {
             return Err("first Pending WAL differs from protected original input".into());
         }
-        let path = self
-            .directory
-            .join(format!("{}.cbor", original_candidate_basename(&candidate)?));
-        let existing = read_slot(&path)?;
-        if existing.as_ref().is_some_and(|slot| slot.data != candidate) {
-            return Err("original first candidate WAL names a different input".into());
+        Ok(candidate)
+    }
+
+    // Local publication evidence, not a provider authority or a signing lease.
+    // The caller holds the original ledger carrier; no material is repaired,
+    // reserved or published by this read path.
+    pub(in super::super) fn verify_completed_local_publication(
+        &self,
+        input: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+        store: &LocalCasStore,
+        expected_identity: (&str, u64),
+        deadline: Instant,
+    ) -> Result<(String, u64), String> {
+        let carrier = self
+            .data
+            .source_activation
+            .as_ref()
+            .ok_or("covered Origin activation absent")?;
+        let guard = || -> Result<(), String> {
+            if Instant::now() >= deadline {
+                return Err("original Local publication verification deadline expired".into());
+            }
+            if DirectoryIdentity::open(&self.directory)? != carrier.directory {
+                return Err("original Local publication namespace identity changed".into());
+            }
+            Ok(())
+        };
+        guard()?;
+        let candidate = self.exact_pending_candidate(input)?;
+        if candidate.schema_version != 9 {
+            return Err("original Local publication requires schema9 Data".into());
         }
+        let identity = (candidate.digest()?, candidate.bytes()?.len() as u64);
+        if identity.0 != expected_identity.0 || identity.1 != expected_identity.1 {
+            return Err("original Local publication identity differs".into());
+        }
+        let basename = original_candidate_basename(&candidate)?;
+        check_original_files(&self.directory, true, Some(&basename))?;
+        if common_storage::read_optional_bytes(&self.directory.join("ready"), MARKER.len())?
+            .as_deref()
+            != Some(MARKER)
+        {
+            return Err("original Local publication lacks original ready marker".into());
+        }
+        verify_original_slot(
+            store,
+            &self.directory.join("origin.cbor"),
+            &Slot {
+                data: self.data.clone(),
+                complete: true,
+            },
+        )?;
+        self.verify_candidate_pin_inventory(store, &candidate, true)?;
+        verify_original_slot(
+            store,
+            &self.directory.join(format!("{basename}.cbor")),
+            &Slot {
+                data: candidate,
+                complete: true,
+            },
+        )?;
+        guard()?;
+        Ok(identity)
+    }
+
+    fn verify_candidate_pin_inventory(
+        &self,
+        store: &LocalCasStore,
+        candidate: &Data,
+        existing: bool,
+    ) -> Result<(), String> {
         let known_shards = BTreeSet::from([self.data.shard(), candidate.shard()]);
         let shard_prefix = format!("ledger-{}-", candidate.ledger_origin_digest);
         for shard in store
@@ -621,11 +685,42 @@ impl AuthenticatedOriginalV1 {
         {
             if shard.starts_with(&shard_prefix)
                 && (!known_shards.contains(&shard)
-                    || (shard == candidate.shard() && existing.is_none()))
+                    || (shard == candidate.shard() && !existing))
             {
                 return Err("covered original WAL/pin inventory changed".into());
             }
         }
+        Ok(())
+    }
+
+    pub(in super::super) fn prepare_pending_original<'a>(
+        &'a self,
+        input: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+        ledger: &mut storage::Ledger,
+        store: &LocalCasStore,
+    ) -> Result<PreparedPendingOriginal<'a>, String> {
+        use oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
+
+        let candidate = self.exact_pending_candidate(input)?;
+        let metadata = input
+            .objects
+            .iter()
+            .find(|object| object.kind == Kind::PublicationMetadata)
+            .ok_or("first Pending original publication metadata absent")?;
+        let dependencies: BTreeMap<_, _> = input
+            .objects
+            .iter()
+            .filter(|object| object.kind == Kind::Dependency)
+            .map(|object| (object.reference.digest.clone(), object.bytes.clone()))
+            .collect();
+        let path = self
+            .directory
+            .join(format!("{}.cbor", original_candidate_basename(&candidate)?));
+        let existing = read_slot(&path)?;
+        if existing.as_ref().is_some_and(|slot| slot.data != candidate) {
+            return Err("original first candidate WAL names a different input".into());
+        }
+        self.verify_candidate_pin_inventory(store, &candidate, existing.is_some())?;
         if let Some(slot) = &existing {
             verify_original_slot(store, &path, slot)?;
         }
@@ -659,6 +754,7 @@ impl AuthenticatedOriginalV1 {
         ledger.reserve_external_material(use_bytes)?;
         Ok(PreparedPendingOriginal {
             original: self,
+            input,
             data: candidate,
             metadata,
             dependencies,
@@ -726,15 +822,25 @@ impl PreparedPendingOriginal<'_> {
             false,
             &guard,
         )?;
-        verify_original_slot(
-            store,
-            &path,
-            &Slot {
-                data: self.data.clone(),
-                complete: true,
-            },
-        )?;
+        let digest = self.data.digest()?;
+        if self.data.schema_version == 9 {
+            self.original.verify_completed_local_publication(
+                self.input,
+                store,
+                (&digest, self.data.bytes()?.len() as u64),
+                deadline,
+            )?;
+        } else {
+            verify_original_slot(
+                store,
+                &path,
+                &Slot {
+                    data: self.data.clone(),
+                    complete: true,
+                },
+            )?;
+        }
         guard()?;
-        self.data.digest()
+        Ok(digest)
     }
 }

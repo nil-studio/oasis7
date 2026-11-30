@@ -50,17 +50,13 @@ systemd 模板默认使用低权限专用用户:
 
 ## 必需输入
 
-- `OASIS7_REMOTE_LLM_API_KEY`
-- `OASIS7_REMOTE_LLM_MODEL`
-- `OASIS7_PROVIDER_BRIDGE_AUTH_TOKEN`
+- `OASIS7_PROVIDER_BRIDGE_ROOT`：发布目录。
+- `OASIS7_PROVIDER_CLI_WRAPPER`：已配置且可执行的通用 Provider CLI/adapter 的绝对路径。
+- `OASIS7_REMOTE_LLM_HEALTH_URL`：实际健康检查地址。
+- 单 token 模式：`OASIS7_PROVIDER_BRIDGE_AUTH_TOKEN`。
+- 显式 per-user 模式：`OASIS7_PROVIDER_AUTH_ROUTE_MAP_PATH` 和 `OASIS7_REMOTE_LLM_ROUTES_PATH`；外部 adapter 必须实际消费 route label 与配置，启动成功不证明上游路由。
 
-推荐同时明确:
-
-- `OASIS7_REMOTE_LLM_BASE_URL`
-- `OASIS7_REMOTE_LLM_HEALTH_URL`
-- `OASIS7_REMOTE_LLM_TIMEOUT_MS`
-- `OASIS7_REMOTE_LLM_MAX_OUTPUT_TOKENS`
-- `OASIS7_REMOTE_LLM_USER_AGENT`
+由实际 CLI/adapter 配置获准的 inference key、model、base URL 和超时。环境模板不预选供应商；不从退役额度桥账本派生 bearer，不自动充值。
 
 `OASIS7_PROVIDER_BRIDGE_AUTH_TOKEN` 建议至少用:
 
@@ -70,7 +66,7 @@ openssl rand -hex 32
 
 ## Per-User Token Key Mode
 
-当前参考装配可实现“每个用户一个 `token_key`”：按 `bridge bearer token -> route label -> upstream token_key/model/base_url` 路由。
+通用桥支持显式 `bridge bearer token -> route label`；上游 `api_key/model/base_url` 由所选外部 CLI/adapter 消费，须独立验证真实路由。
 
 需要两份 JSON:
 
@@ -100,8 +96,9 @@ python3 scripts/provider-remote-https/manage-user-route.py upsert-user \
   --auth-routes /etc/oasis7/remote-provider-auth-routes.json \
   --llm-routes /etc/oasis7/remote-provider-llm-routes.json \
   --user alice \
-  --api-key <alice-provider-api-key> \
-  --model gpt-5.4
+  --api-key "$ALICE_PROVIDER_API_KEY" \
+  --model "$ALICE_PROVIDER_MODEL" \
+  --base-url "$ALICE_PROVIDER_BASE_URL"
 ```
 
 脚本行为:
@@ -136,8 +133,9 @@ python3 /opt/oasis7/remote-provider-bridge/current/scripts/provider-remote-https
   --auth-routes /etc/oasis7/remote-provider-auth-routes.json \
   --llm-routes /etc/oasis7/remote-provider-llm-routes.json \
   --user alice \
-  --api-key <alice-provider-api-key> \
-  --model gpt-5.4
+  --api-key "$ALICE_PROVIDER_API_KEY" \
+  --model "$ALICE_PROVIDER_MODEL" \
+  --base-url "$ALICE_PROVIDER_BASE_URL"
 
 curl -sS -H "Authorization: Bearer <alice-bridge-token>" \
   http://127.0.0.1:5841/v1/provider/info
@@ -145,49 +143,18 @@ curl -sS -H "Authorization: Bearer <alice-bridge-token>" \
 
 ## nginx 验证
 
-真实环境门禁优先使用 live gate（不打印 raw key、密码或私钥）。
+当前使用下文通用 provider contract smoke 对获准的 loopback 或 HTTPS 入口分别验证，显式提供测试账号 bearer 与真实 Runtime-issued decision/feedback pair；在目标 host 本地执行 loopback 检查，从获准客户端执行 HTTPS 检查，不互相代签。
+
+多主机 live-gate 使用操作者已获准的显式 bridge bearer，不再读取退役账本或执行充值/对账变更。仅为选中的端点在私有环境中配置 `OASIS7_PROVIDER_LIVE_TEST_AUTH_TOKEN`、`OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN`；loopback 另需 `OASIS7_PROVIDER_LIVE_CREDENTIALS_FILE` 指定 SSH 凭据，public-only 不需要 SSH。低额度负例需独立获准测试账号的 `OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN`，不得复用普通 bearer 或耗尽生产账号额度。
 
 ```bash
+# 已通过私有环境设置实际 bearer；不在命令行或日志中填写值。
 ./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
+  --skip-loopback --target-context-payload-file "$RUNTIME_CONTEXT_PAIRS" \
   --decision-count 1
-./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
-  --decision-count 1 --loopback-target 204 --skip-public
-./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
-  --decision-count 1 --loopback-target 205 --skip-public
-./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
-  --decision-count 1 --skip-loopback
 ```
 
-如需仅核对 bare 兼容路径，必须显式使用
-`--legacy-compatibility-only`；该模式输出只属于 legacy evidence，不能作为 target
-cognition、Runtime receipt 或 production async 证明。
-
-长跑额度消耗/低额度验证也必须走真实环境，使用 dedicated lowquota persona 后再执行:
-
-```bash
-./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
-  --skip-public \
-  --loopback-target 204 \
-  --lowquota-target 204 \
-  --lowquota-decision-count 20
-
-./scripts/provider-remote-https/provider-bridge-live-gate.sh \
-  --target-context-payload-file <runtime-issued-context-pairs.json> \
-  --skip-loopback \
-  --lowquota-target public205 \
-  --lowquota-decision-count 20
-```
-
-默认 CI 只跑无副作用的 provider contract 回归；真实环境门禁需要凭据和公网可达性，
-并且必须提供 Runtime-issued pair artifact；用
-`OASIS7_PROVIDER_LIVE_TARGET_CONTEXT_PAYLOAD_FILE=/secure/path/runtime-issued-context-pairs.json
-OASIS7_CI_RUN_PROVIDER_LIVE_GATE=true ./scripts/ci-tests.sh --required` 显式启用。
-mock 测试只用于保护 harness 解析和失败判定，不作为环境通过证据。
+同时检查 loopback 时去掉 `--skip-loopback` 并准备所选 host 的 SSH 凭据及对应 bearer。默认 CI 仅执行无副作用合同回归；明确提供上述真实前置后才可使用 `OASIS7_CI_RUN_PROVIDER_LIVE_GATE=true`，不代签真实环境。历史 bare 兼容模式仍须显式标记，不构成 target cognition 证明。
 
 公网入口验证:
 
@@ -257,4 +224,4 @@ env -u RUSTC_WRAPPER cargo run -p oasis7_launcher_backend --bin oasis7_game_laun
 
 - 该参考装配复用 `oasis7_provider_local_bridge` 的 provider contract 和 prompt/decision parser，因此 `provider_id` 仍会表现为 `provider_local_bridge`。
 - `provider_health` 默认通过 `OASIS7_REMOTE_LLM_HEALTH_URL` 做 upstream 探针；若上游兼容服务不支持该路径，需要显式改成可用的健康检查地址。
-- 在未提供真实上游 `api_key/model` 前，ECS 端只能部署模板和二进制，不能完成最终 smoke。
+- 未配置并验证真实 Provider CLI、授权凭据、模型及健康端点时，不能完成最终 smoke。

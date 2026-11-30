@@ -351,3 +351,67 @@ pub(super) fn verify_first_reservation(
         &attestor.provider_public_key,
     )
 }
+
+/// Recover an immutable Reserve receipt against a separately authenticated
+/// current checkpoint. Only its exact first Ready successor is supported.
+/// This does not prove the Ready selection or authorize a new signing action.
+pub(super) fn verify_original_reserve_at_current(
+    before: &BftSignerStateV3,
+    activation: &BftPrivateRetentionActivationV1,
+    reference: &BftPrivateRetentionAdmissionInputRefV1,
+    original: &BftFirstReservedOriginalV1,
+    current: (&BftSignerStateV3, u64),
+    attestor: &BftPrivateRetentionAttestorV1,
+    reserved_response_bytes: u64,
+) -> Result<(), BftSignerErrorV3> {
+    let (state, generation) = current;
+    if state.revision == original.ledger.receipt.body.after_revision {
+        verify_first_reservation(before, activation, reference, original, current, attestor)?;
+        return check_namespace_budget(&original.ledger.receipt.body, reserved_response_bytes);
+    }
+
+    let (_, reserved) = reserve_body(
+        before,
+        activation,
+        reference,
+        &original.input,
+        original.ledger.receipt.body.original_lease_generation,
+    )?;
+    verify_first_reservation(
+        before,
+        activation,
+        reference,
+        original,
+        (&reserved, generation),
+        attestor,
+    )?;
+    let head = state
+        .private_retention
+        .as_ref()
+        .ok_or_else(|| invalid("first Reserve current Ready head absent"))?;
+    let map = original.ledger.map.first_ready()?;
+    let map_bytes = encode_bounded(&map, 1024 * 1024)?;
+    let previous = digest_hex(
+        "oasis7.bft.private-retention.v1.receipt",
+        &original.ledger.receipt,
+    )?;
+    if head.previous_receipt_digest.as_ref() != Some(&previous)
+        || head.map_digest != digest_hex(MAP_DOMAIN, &map)?
+        || head.map_byte_hash != blake3::hash(&map_bytes).to_hex().to_string()
+        || reserved.with_first_ready_head(head.clone())? != *state
+    {
+        return Err(invalid(
+            "first Reserve current checkpoint is not its exact Ready successor",
+        ));
+    }
+    if head
+        .retained_material_bytes
+        .and_then(|bytes| bytes.checked_add(reserved_response_bytes))
+        .is_none_or(|total| total > super::BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1)
+    {
+        return Err(invalid(
+            "first Reserve current Ready namespace budget exceeded",
+        ));
+    }
+    Ok(())
+}

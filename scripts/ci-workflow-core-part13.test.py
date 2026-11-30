@@ -638,10 +638,14 @@ class WorkflowCorePart13(unittest.TestCase):
 class RustArchitectureSplitTests(unittest.TestCase):
     def test_split_jobs_share_the_selected_route_and_compiler_inputs(self):
         baseline, architecture = (JOBS[name] for name in ('rust-baseline', 'rust-architecture'))
-        for key in ('needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'container'):
+        for key in ('needs', 'runs-on', 'timeout-minutes', 'permissions', 'container'):
             pattern = rf'^    {key}:.*?(?=^    [a-z-]+:|\Z)'
             self.assertEqual(re.search(pattern, baseline, re.M | re.S)[0],
                              re.search(pattern, architecture, re.M | re.S)[0])
+        self.assertIn("needs.select.outputs.run_rust_architecture == 'true'", architecture)
+        self.assertIn("needs.select.outputs.run_rust_architecture == ''", architecture)
+        self.assertIn("needs.select.outputs.run_rust_baseline == 'true'", architecture)
+        self.assertNotIn('run_rust_architecture', baseline)
         name = 'Record Rust architecture execution context'
         self.assertEqual(workflow_step_script(baseline, name), workflow_step_script(architecture, name))
         self.assertIn('--rust-baseline-phase checks', baseline)
@@ -652,6 +656,28 @@ class RustArchitectureSplitTests(unittest.TestCase):
         self.assertIn('cargo fetch --locked', script)
         self.assertIn('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"', script)
         self.assertNotIn('--graphs-only', script)
+
+    def test_dark_executor_checks_exact_locked_wasm_packages(self):
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
+        script = driver.split("import json, os, re, subprocess, sys\n", 1)[1].split("\nPY", 1)[0]
+        script = "import json, os, re, subprocess, sys\n" + script
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cargo = root / 'cargo'
+            cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            cargo.chmod(0o755)
+            plan = root / 'plan.json'
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'])
+            for wasm, expected in ((['alpha'], True), (['beta'], False), ('alpha', False)):
+                plan.write_text(json.dumps({'ordinary_execution_contract': {
+                    'mode': 'dark-inline-v1',
+                    'dark_targets': {'clippy_packages': ['alpha'], 'wasm_check_packages': wasm},
+                }}))
+                result = subprocess.run([sys.executable, '-c', script, str(plan), str(root)],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual('check --locked --package alpha --lib --target wasm32-unknown-unknown'
+                                 in result.stdout, expected)
 
     def test_driver_still_runs_combined_baseline_without_explicit_split(self):
         script = r"""
@@ -762,10 +788,14 @@ run_rust_baseline
                     ]
                 else:
                     variants += [('unexpected-run', {}, 'success', False)]
+                variants += [('route-proven', {}, None, True), ('route-conflict', {}, None, False)]
                 for case, overrides, status, accepted in variants:
                     with self.subTest(scope=scope, groups=groups, case=case):
                         output.unlink(missing_ok=True)
                         needs = json.loads(json.dumps(base))
+                        if case.startswith('route-'):
+                            flag = selected if case == 'route-proven' else not selected
+                            needs['select']['outputs']['run_rust_architecture'] = str(flag).lower()
                         job = needs['rust-architecture']
                         job['outputs']['architecture-context'] = json.dumps(context | overrides)
                         if status is not None:

@@ -66,6 +66,29 @@ class Selection(unittest.TestCase):
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
 
+    def test_snow_bootstrap_requires_exact_tree_and_executable_driver(self):
+        root = selector.SNOW_BOOTSTRAP_ROOT
+        tree = f'040000 tree {selector.SNOW_BOOTSTRAP_TREE}\t{root}\0'.encode()
+        driver = f'100755 blob {selector.SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
+        path = root + '/src/builder.rs'
+        for records, accepted in (([b'', tree, driver], True),
+                                  ([b'', tree.replace(b'040000', b'120000'), driver], False),
+                                  ([b'', tree.replace(b'd2469241', b'00000000'), driver], False),
+                                  ([b'', tree, driver.replace(b'100755', b'100644')], False),
+                                  ([b'', tree, b''], False)):
+            with self.subTest(records=records), patch.object(selector, 'git', side_effect=records):
+                if accepted:
+                    self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), {path})
+                else:
+                    with self.assertRaises(selector.TestPolicyError):
+                        selector.snow_bootstrap_sources('base', 'head', [path])
+        with patch.object(selector, 'git', return_value=tree):
+            self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), set())
+        with patch.object(selector, 'git') as read:
+            self.assertEqual(selector.snow_bootstrap_sources('base', 'head',
+                             ['vendor/snow-0.11.0/src/builder.rs']), set())
+            read.assert_not_called()
+
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         old = copy.deepcopy(config)
@@ -542,6 +565,18 @@ class Selection(unittest.TestCase):
             full = selector.full_plan(config, 'candidate-full', head)
             self.assertNotIn('ordinary_partition_version', full)
             self.assertNotIn('ordinary_partitions', full)
+        # A capability on a third, unselected package cannot change the two
+        # real selected target owners. A mixed-capability pair must stay whole.
+        for dedicated, expected in (
+                (frozenset(('core', 'consumer', 'other')), ['consumer', 'core']),
+                (frozenset(('core', 'other')), ['all'])):
+            with patch.object(selector, 'ORDINARY_PARTITION_PACKAGES', dedicated):
+                for profile in ('pr-fast', 'main-fast'):
+                    selected = selector.select(config, base, head, profile=profile)
+                    self.assertEqual(selected['ordinary_partitions'], expected)
+                    self.assertEqual(selected['ordinary_execution_contract']['partitions'], expected)
+                    self.assertEqual({target['package'] for target in selected['ordinary_fast_targets']},
+                                     {'core', 'consumer'})
         # Other package combinations keep one complete inline execution.
         self.assertEqual(selector.select(config, base, head, profile='pr-fast')['ordinary_partitions'], ['all'])
         for version in (True, False, None, '1', 2):
@@ -2314,9 +2349,11 @@ class DarkSliceContractTests(unittest.TestCase):
             },
         }
 
-    def _run_dark(self, blobs_by_ref, paths, *, mode='shadow', profile='pr-fast', slice_type='Dark'):
+    def _run_dark(self, blobs_by_ref, paths, *, mode='shadow', profile='pr-fast', slice_type='Dark', extra_plan=None):
         cfg = self._base_config(mode=mode)
         plan = self._base_plan(profile=profile)
+        if extra_plan:
+            plan.update(extra_plan)
         with patch.object(selector, 'resolve_commit', return_value='head_oid'), \
              patch.object(selector, '_git_regular_blob_bytes',
                           side_effect=lambda ref, p: None if blobs_by_ref[ref].get(p) is None else blobs_by_ref[ref][p].encode('utf-8')):
@@ -2329,10 +2366,10 @@ class DarkSliceContractTests(unittest.TestCase):
 
     def test_validate_config_dark_slice_contract_schema(self):
         real_cfg = json.loads(Path(__file__).with_name('ci-required-scope.json').read_text())
-        self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'shadow')
+        self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'enforced')
         selector.validate_config(real_cfg)
         for mutation in (
-            {'mode': 'invalid'}, {'version': 2}, {'max_owner_packages': 4},
+            {'mode': 'invalid'}, {'version': 3}, {'max_owner_packages': 4},
             {'allow_d2_public_additive': 'yes'}, {'excluded_capabilities': ['unknown_cap']},
         ):
             bad = json.loads(json.dumps(real_cfg))
@@ -2418,6 +2455,37 @@ class DarkSliceContractTests(unittest.TestCase):
         self.assertNotIn('dark_slice_plan', mf)
         ad = self._run_dark(blobs_d2, paths, mode='enforced', slice_type='Adapter')
         self.assertNotIn('dark_slice_plan', ad)
+
+    def test_enforced_dark_plan_compatible_with_baseline_checks_and_architecture(self):
+        blobs = {'base_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\n'},
+                 'head_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\nmod d;\n', 'crates/alpha_core/src/d.rs': 'struct D;\n#[test]\nfn ok() {}\n'}}
+        repo_root = Path(__file__).resolve().parent.parent
+        head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo_root, text=True).strip()
+        plan = self._run_dark(
+            blobs, ['crates/alpha_core/src/lib.rs', 'crates/alpha_core/src/d.rs'], mode='enforced',
+            extra_plan={
+                'fast_plan_version': 1, 'fast_execution_version': 1, 'ordinary_execution': 'inline',
+                'ordinary_fast_targets': [{'package': 'alpha_core'}], 'ordinary_partitions': ['all'],
+                'ordinary_clippy_group': 'rust_baseline', 'test_policy_changed': False,
+                'workspace_support_partition_version': 1, 'workspace_support_partitions': ['other'],
+                'workspace_support_direct_gate_version': 2, 'custody_execution_version': 1,
+                'tested_sha': head_sha, 'source_sha': head_sha,
+                'architecture': {'version': 1, 'mode': 'targeted', 'build_policy_version': 1, 'build_policy': 'ordinary-targets'},
+            },
+        )
+        self.assertFalse({'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_partitions',
+                          'ordinary_clippy_group', 'workspace_support_direct_gate_version', 'custody_execution_version'} & set(plan))
+        self.assertNotIn('build_policy_version', plan['architecture'])
+        with tempfile.TemporaryDirectory() as tmp:
+            pfile = Path(tmp) / 'selection.json'
+            pfile.write_text(json.dumps(plan), encoding='utf-8')
+            res = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name('ci-test-artifacts.py')), 'required-args',
+                 '--repo-root', str(repo_root), '--plan', str(pfile), '--phase', 'baseline-checks'],
+                capture_output=True, text=True, check=False, env={k: v for k, v in os.environ.items() if k != 'SOURCE_SHA'},
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn('standalone_tool_lockfiles', res.stdout)
 
 
 if __name__ == '__main__':

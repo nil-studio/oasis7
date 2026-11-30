@@ -16,7 +16,7 @@
   - SC-4: 当前 repo-owned Web 回归脚本可直接复用手册约束。
   - SC-5: 文档迁移后统一 `.prd.md` 需求与 `.manual.md` 操作手册命名，执行结果记录在实际 PR、CI 与评审中（Issue 按需）并通过治理检查。
   - SC-6: `oasis7_web_launcher` 的产品动作路径默认走 GUI Agent，不再把 canvas 直点或纯 agent-browser 动作作为首选执行链路。
-  - SC-7: 当 Viewer 进入 `renderMode=viewer` 且 auth bootstrap 可用时，QA 可通过专用脚本稳定复验 prompt apply/rollback、chat ack 与消息流采样，并将 `agent_spoke` 缺失分级为可追溯失败签名；`renderMode=software_safe` 仅作为 compat alias 复核。
+  - SC-7: 当 Viewer 进入 `renderMode=viewer` 且 auth bootstrap 可用时，QA 可通过专用脚本稳定复验 prompt apply/rollback、chat ack 与消息流采样，并将 `agent_spoke` 缺失分级为可追溯失败签名；仅 canonical Viewer 可通过该回归。
   - SC-8: 当 runtime 以 `OASIS7_RUNTIME_AGENT_CHAT_ECHO=1` 启动时，Viewer Web 闭环应能稳定看到标准 `AgentSpoke` 事件，并将其汇入统一消息流。
 
 ### 构建、动作与证据边界
@@ -32,7 +32,7 @@
 - User Scenarios & Frequency:
   - 每次 Viewer Web 相关改动后执行 S6 smoke。
   - 每次 launcher Web 控制面或 GUI Agent 接口改动后，先执行 GUI Agent 动作闭环，再做页面状态核验。
-  - 每次候选发布前执行主入口与 `software_safe` Web 回归脚本。
+  - 每次候选发布前执行主入口与 canonical Viewer Web 回归脚本。
   - 连接失败或渲染崩溃时按 F1~F4 处置并归档证据。
 - User Stories:
   - PRD-TESTING-WEB-001: As a Web 闭环执行者, I want deterministic startup and sampling commands, so that I can reproduce browser behavior reliably.
@@ -45,7 +45,7 @@
   3. Flow-WEB-003: `固定验收目的及实际 renderMode -> 记录 renderer/headed 证据 -> 按 S6 限定继续或环境阻断`
   4. Flow-WEB-004: `触发 F1~F4 -> 输出分级结论 -> 归档证据并阻断放行`
   5. Flow-WEB-005: `运行 qa-loop/full-coverage -> 汇总产物 -> 发布评审`
-  6. Flow-WEB-006: `强制 software_safe -> 选择 Agent -> prompt apply/rollback -> agent chat -> 采集 chatHistory / agent_spoke 签名`
+  6. Flow-WEB-006: `强制 viewer -> 选择 Agent -> prompt apply/rollback -> agent chat -> 采集 chatHistory / agent_spoke 签名`
   7. Flow-WEB-007: `以 env-gated runtime echo 启动 viewer live -> 发送 agent_chat -> step 推进 -> 观测标准 AgentSpoke 进入消息流`
 - Functional Specification Matrix:
 | 功能点 | 字段定义 | 按钮/动作行为 | 状态转换 | 排序/计算规则 | 权限逻辑 |
@@ -56,11 +56,11 @@
 | launcher 控制面驱动 | `/api/gui-agent/capabilities`、`/api/gui-agent/state`、`/api/gui-agent/action`、页面字段快照 | 先通过 GUI Agent 执行动作，再用浏览器页面校验结果 | `action_requested -> applied -> verified` | launcher 控制面默认优先，不得被 canvas 直点替代 | 执行者与发布负责人共同审阅 |
 | 会话隔离与回收 | worktree-scoped named session、`session id/info/list`、owned `close`、fail-fast 预检查 | 每轮创建并回收自身 session；共享 CDP tab 时显式 pin | `created -> opened -> stable -> closed` | 先 doctor/session info，再 open；只回收自身 session，避免跨任务干扰 | 执行者维护 |
 | 发行验收脚本 | `viewer-primary-web-entry-regression.sh`、`viewer-software-safe-step-regression.sh`、`viewer-software-safe-chat-regression.sh` | 一键执行当前 Web 门禁并输出总结 | `running -> summarized` | 先主入口，再 gameplay/blocker，再 prompt/chat | 发布负责人触发 |
-| software_safe prompt/chat 回归 | `scripts/viewer-software-safe-chat-regression.sh`、`chatHistory`、`lastPromptFeedback`、`lastChatFeedback` | 强制进入 `software_safe` 并执行 apply/rollback/chat smoke | `bootstrapped -> acked -> evidenced` | 先验 apply/rollback/chat ack，再看 `agent_spoke` 是否在时限内出现 | QA/Viewer owner 共审 |
+| Viewer prompt/chat 回归 | `scripts/viewer-software-safe-chat-regression.sh`、`chatHistory`、`lastPromptFeedback`、`lastChatFeedback` | 强制进入 `viewer` 并执行 apply/rollback/chat smoke | `bootstrapped -> acked -> evidenced` | 先验 apply/rollback/chat ack，再看 `agent_spoke` 是否在时限内出现 | QA/Viewer owner 共审 |
 | 故障分级 | F1~F4 签名、处置动作、证据清单 | 识别错误并匹配处置流程 | `detected -> triaged -> archived` | 连接问题优先于可玩性判定 | 值守与维护者执行 |
 - Acceptance Criteria:
   - AC-1: 手册提供可直接复制的启动/采样/门禁命令。
-  - AC-2: 与 S6 使用同一分流：viewer/compat software-safe 最小闭环可继续，其他 renderMode 或 GPU/完整视觉目标遇软件 renderer 仍阻断；headed、renderer、验收目的均有记录，有限闭环不等于发布通过。
+  - AC-2: 与 S6 使用同一分流：canonical Viewer 最小闭环可继续，其他 renderMode 或 GPU/完整视觉目标遇软件 renderer 仍阻断；headed、renderer、验收目的均有记录，有限闭环不等于发布通过。
   - AC-3: 定义按构建和验收目的区分的最小通过标准（canvas、状态/console、截图）；显式 debug/test profile 才要求 `__AW_TEST__`，release 不以该 API 存在为前提。
   - AC-4: 提供 F1~F4 分级与对应处置动作。
   - AC-5: 发布脚本产物路径与门禁规则可追溯到本手册。

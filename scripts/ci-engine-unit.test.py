@@ -24,6 +24,11 @@ from ci_engine import (  # noqa: E402
 )
 
 
+from ci_engine.rust_source_graph import (
+    CrateModuleGraph, dark_integration_test_targets, prove_existing_dark_subtrees,
+)
+
+
 class RustSourceGraphTests(unittest.TestCase):
     def test_lexer_and_source_inputs(self):
         src = (
@@ -85,6 +90,11 @@ class ShardSchedulerTests(unittest.TestCase):
     def test_inline_artifact_lpt_and_support_partitions(self):
         self.assertEqual(compute_inline_partitions(["pkg_b", "pkg_a"], frozenset({"pkg_a", "pkg_b"})), ("pkg_a", "pkg_b"))
         self.assertEqual(compute_inline_partitions(["pkg_a"], frozenset({"pkg_a", "pkg_b"})), ("all",))
+        dedicated = frozenset({"pkg_a", "pkg_b", "pkg_c"})
+        self.assertEqual(compute_inline_partitions(["pkg_b", "pkg_a"], dedicated), ("pkg_a", "pkg_b"))
+        self.assertEqual(compute_inline_partitions(["pkg_c", "pkg_a", "pkg_b"], dedicated),
+                         ("pkg_a", "pkg_b", "pkg_c"))
+        self.assertEqual(compute_inline_partitions(["pkg_a", "pkg_b", "pkg_d"], dedicated), ("all",))
         self.assertTrue(supports_universal_v2({"pkg_anchor"}, anchor_packages={"pkg_anchor"}, harnesses=()))
         self.assertEqual(
             compute_artifact_partitions(["pkg_a"], compact_excluded_packages=frozenset(), dynamic_enabled=True, strip_controls=True),
@@ -265,6 +275,137 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             },
         }
         self.assertIsNotNone(art.fast_plan(full_pr_fast))
+
+    def test_real_ordinary_cli_consumes_trusted_partitions_not_local_budget(self):
+        import copy
+        import json
+        from unittest.mock import patch
+        planner = self._load_mod("_planner_budget", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_budget", "ci-test-artifacts.py")
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text())
+        costs = copy.deepcopy(cfg["ordinary_harness_costs"])
+        costs["harnesses"] = [dict(package="oasis7_chain_runtime", target_kind="test",
+                                   target_name="fixture", variant="required", mode="batch",
+                                   selector="", elapsed_ms=20000)]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=fixture", "-c",
+                            "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "base"], check=True)
+            sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+            path = root / "selection.json"
+            def invoke(plan, phase, partition=None):
+                args = [sys.executable, str(HERE / "ci-test-artifacts.py"), "required-args",
+                        "--repo-root", str(root), "--phase", phase]
+                if plan is not None:
+                    path.write_text(json.dumps(plan))
+                    args += ["--plan", str(path)]
+                if partition is not None:
+                    args += ["--ordinary-partition", partition]
+                return subprocess.run(args, cwd=root, text=True, capture_output=True,
+                                      env=dict(os.environ, SOURCE_SHA=sha))
+            original = dict(fast_plan_version=1, execution_profile="pr-fast", scope="targeted",
+                            groups=["baseline", "rust_baseline", "oasis7_required"], test_policy_changed=False,
+                            source_sha=sha, tested_sha=sha, policy_sha=sha,
+                            oasis7_required_packages=["oasis7_chain_runtime"], oasis7_required_wasm_packages=[],
+                            ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+                            ordinary_dynamic_partition_version=1, ordinary_harness_costs=costs,
+                            ordinary_controls_in_rust_baseline_version=1, ordinary_clippy_group="rust_baseline",
+                            ordinary_wasm_group="rust_baseline")
+            for budget, count in ((60000, 2), (10000, 4)):
+                with self.subTest(budget=budget), patch.object(planner, "COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS", budget):
+                    plan = copy.deepcopy(original)
+                    plan["ordinary_partitions"] = [p for p in planner.targeted_ordinary_artifact_partitions(plan, cfg)
+                                                   if p != "controls"]
+                    self.assertEqual(plan["ordinary_partitions"], [f"native-{i}" for i in range(count)])
+                    planner.materialize_execution_contracts(cfg, plan)
+                    for partition in plan["ordinary_partitions"]:
+                        result = invoke(plan, "partition", partition)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(invoke(plan, "wasm-group").stdout.strip(), "rust_baseline")
+                    without_projection = copy.deepcopy(plan)
+                    del without_projection["ordinary_partitions"]
+                    self.assertEqual(art.ordinary_partitions(without_projection), [f"native-{i}" for i in range(count)])
+                    self.assertEqual(invoke(without_projection, "partition", "native-0").returncode, 0)
+                    # Exercise the actual shard consumer under both trusted budgets,
+                    # including a contract without its legacy partition projection.
+                    cases = [f"case_{i}" for i in range(12)]
+                    binaries = {
+                        "runtime-tests": dict(package="oasis7_chain_runtime", target="oasis7_chain_runtime",
+                            target_kind=["lib"], variant="required", ordinary=True, test=True,
+                            tests=cases + ["ignored"], ignored_tests=["ignored"]),
+                        "integration": dict(package="oasis7_chain_runtime", target="fixture",
+                            target_kind=["test"], variant="required", ordinary=True, test=True,
+                            tests=["alpha", "beta"], ignored_tests=[]),
+                    }
+                    manifest = dict(scope="ordinary", execution_plan=without_projection, binaries=binaries)
+                    actual = []
+                    for partition in art.ordinary_partitions(without_projection):
+                        entries = art.ordinary_artifact_entries(manifest, without_projection, partition)
+                        self.assertTrue(entries)
+                        for entry in entries:
+                            binary = binaries[entry["binary"]]
+                            self.assertTrue(entry["batch"])
+                            names = set(binary["tests"]) - set(binary["ignored_tests"])
+                            names -= set(entry.get("skip", ())) | set(entry.get("skip_exact", ()))
+                            actual.extend((entry["binary"], name) for name in names)
+                    expected = [("runtime-tests", name) for name in cases]
+                    expected += [("integration", name) for name in ("alpha", "beta")]
+                    self.assertCountEqual(actual, expected)
+                    self.assertEqual(len(actual), len(set(actual)))
+                    for mode in ("missing", "unknown", "conflict", "incomplete"):
+                        invalid = copy.deepcopy(plan)
+                        if mode == "missing":
+                            del invalid["ordinary_execution_contract"]
+                        elif mode == "unknown":
+                            invalid["ordinary_execution_contract"]["version"] = 99
+                        elif mode == "conflict":
+                            invalid["ordinary_partitions"] = ["native-0"]
+                        else:
+                            invalid["ordinary_partitions"] = ["native-0"]
+                            invalid["ordinary_execution_contract"]["partitions"] = ["native-0"]
+                            invalid["ordinary_execution_contract"]["artifact_partitions"] = ["native-0"]
+                        self.assertNotEqual(invoke(invalid, "partition", "native-0").returncode, 0, mode)
+                        self.assertNotEqual(invoke(invalid, "wasm-group").returncode, 0, mode)
+            self.assertEqual(invoke(None, "wasm-group").stdout.strip(), "oasis7_required")
+
+    def test_inline_partitions_accept_added_trusted_capability_without_candidate_registry(self):
+        import copy
+        import json
+        planner = self._load_mod("_planner_extended", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_extended", "ci-test-artifacts.py")
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text())
+        original = copy.deepcopy(cfg)
+        cfg["package_capabilities"]["oasis7_chain_runtime"]["inline_dedicated_partition"] = True
+        planner.validate_config(cfg)
+        pair = ["oasis7_runtime", "oasis7_world_state"]
+        for packages, partitions in (
+                (pair[:1], ["all"]),
+                (pair, pair),
+                (["oasis7_chain_runtime", *pair], ["oasis7_chain_runtime", *pair]),
+                (["oasis7_viewer_codec", *pair], ["all"])):
+            with self.subTest(packages=packages):
+                targets = [dict(package=p, target_kind="lib", target_name=p,
+                                default_features=False, features=["test_tier_required"], cases=["case"])
+                           for p in packages]
+                plan = dict(scope="targeted", execution_profile="pr-fast", fast_plan_version=1,
+                            groups=["baseline", "rust_baseline", "oasis7_required"], test_policy_changed=False,
+                            fast_test_inventory_version=1, fast_execution_version=1,
+                            ordinary_execution="inline", ordinary_partition_version=1,
+                            ordinary_clippy_group="rust_baseline", rust_baseline_checks=[],
+                            ordinary_partitions=partitions, ordinary_fast_targets=targets,
+                            oasis7_required_packages=packages, oasis7_required_wasm_packages=[],
+                            workspace_support_profiles=[])
+                planner.materialize_execution_contracts(cfg, plan)
+                self.assertEqual(plan["ordinary_execution_contract"]["partitions"], partitions)
+                # The executor still has the original on-disk capability registry.
+                self.assertEqual(art.ordinary_partitions(plan), partitions)
+                selected = [target for owner in partitions
+                            for target in art.ordinary_partition_targets(plan, owner)]
+                self.assertCountEqual([t["package"] for t in selected], packages)
+                if packages == pair:
+                    old = planner.materialize_execution_contracts(original, copy.deepcopy(plan))
+                    self.assertEqual(old["ordinary_execution_contract"]["partitions"], partitions)
 
     def test_ci_tests_consumes_support_contract_partitions_and_complete_features(self):
         import json
@@ -702,6 +843,143 @@ class DarkSliceIsolationProofTests(unittest.TestCase):
 
         r_nested_test = self._prove({"crates/alpha_pkg/tests/common/mod.rs": (None, "pub fn h() {}\n")})
         self.assertEqual((r_nested_test.tier, r_nested_test.fallback_reason), ("fallback", "uncertain_module_or_include"))
+
+
+class ExistingDarkSubtreeTests(unittest.TestCase):
+    @staticmethod
+    def _snapshots(entry="pub(crate) mod dark;"):
+        before = {
+            "src/lib.rs": entry + "\nfn active() -> u32 { 1 }",
+            "src/dark.rs": "mod part; pub(super) struct Cell { v: u32 } impl Cell { fn value(&self) -> u32 { self.v } }",
+            "src/dark/part.rs": "pub(super) fn local_helper() -> u32 { 7 }",
+        }
+        after = dict(before, **{
+            "src/dark.rs": "mod part; struct Cell { v: u64 } impl Cell { fn value(&self) -> u64 { self.v } }",
+            "src/dark/part.rs": "fn changed_helper() -> u64 { 23 }",
+        })
+        return before, after
+
+    def test_consecutive_dark_change_visibility_implementation_and_removal(self):
+        before, after = self._snapshots()
+        self.assertEqual(prove_existing_dark_subtrees(before, after), ("dark::",))
+        newer = dict(after, **{"src/dark.rs": "struct Cell; impl Cell { fn new() -> Self { Self } }"})
+        del newer["src/dark/part.rs"]
+        self.assertEqual(prove_existing_dark_subtrees(after, newer), ("dark::",))
+
+    def test_private_literal_path_and_inline_descendant_keep_logical_names(self):
+        b = {"src/lib.rs": '#![allow(dead_code)]\nmod layer { #[path = "alt.rs"] mod secret; }',
+             "src/layer/alt.rs": "mod inner { fn a() {} }"}
+        h = dict(b, **{"src/layer/alt.rs": "mod inner { fn b() {} }"})
+        g = CrateModuleGraph.from_sources(b)
+        self.assertEqual(g.files["src/layer/alt.rs"], ("layer", "secret"))
+        self.assertIn(("layer", "secret", "inner"), g.modules)
+        self.assertEqual(prove_existing_dark_subtrees(b, h), ("layer::secret::",))
+
+    def test_live_references_public_api_and_unknown_targets_fall_back(self):
+        for scope in (
+            "pub mod dark;",
+            "mod dark; pub use dark::Cell;",
+            "mod dark; fn live() { let _ = dark::Cell { v: 0 }; }",
+            "mod dark; fn live() { let _ = r#dark::Cell { v: 0 }; }",
+            "mod dark; #[cfg(test)] mod test { use super::dark; }",
+            "mod dark; #[cfg(feature = \"live\")] use crate::dark as aliased;",
+            "mod dark; use crate::*;",
+            "mod dark; include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));",
+            "mod dark; #[a::unknown] fn live() {}",
+            "mod dark; #[derive(Custom)] struct UsesProc;",
+            "mod dark; custom!();",
+        ):
+            with self.subTest(scope=scope):
+                before, after = self._snapshots(scope)
+                self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots()
+        for extra in ("src/main.rs", "src/bin/other.rs", "tests/probe.rs", "custom-target.rs"):
+            with self.subTest(extra=extra):
+                before[extra] = after[extra] = '#[path = "dark.rs"] mod alternate; fn main() {}'
+                self.assertIsNone(prove_existing_dark_subtrees(before, after))
+                del before[extra], after[extra]
+
+    def test_removing_old_public_entry_or_changing_live_scope_not_dark(self):
+        before, after = self._snapshots("pub mod dark;")
+        after["src/lib.rs"] = "mod dark;"
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots("mod dark; mod live;")
+        before["src/live.rs"] = after["src/live.rs"] = "mod dark;"
+        before["src/live/dark.rs"] = after["src/live/dark.rs"] = "fn other() {}"
+        # Even a same-name declaration in a different module is not proof
+        # that an apparent reference to the candidate is unreachable.
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+        before, after = self._snapshots()
+        after["src/lib.rs"] += "\nfn entry() { dark::run(); }"
+        self.assertIsNone(prove_existing_dark_subtrees(before, after))
+
+    def test_both_versions_reject_unmodeled_effects_or_coherence(self):
+        for snippet in (
+            '#[unsafe(no_mangle)] pub fn imp() {}',
+            '#[cfg_attr(unix, used)] static X: u8 = 1;',
+            'unsafe extern "C" { fn foreign(); }',
+            'macro_rules! generate { () => { struct Hidden; } }',
+            'use other::derive_macro as Clone; #[derive(Clone)] struct Shadow;',
+            'struct Local; impl Existing { fn h(&self) {} }',
+            'struct Local; impl ext::Trait for crate::Local {}',
+            'struct Local; impl<Local> Trait for Local {}',
+            'type Alias = crate::External; impl Alias {}',
+        ):
+            b, h = self._snapshots()
+            b["src/dark.rs"] += "\n" + snippet
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), snippet)
+            b, h = self._snapshots()
+            h["src/dark.rs"] += "\n" + snippet
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), snippet)
+
+    def test_ambiguity_duplicate_mount_and_dynamic_paths(self):
+        for entry in (
+            '#[cfg_attr(unix, path = "dark.rs")] mod candidate;',
+            '#[path = "../outside.rs"] mod candidate;',
+            '#[path = "dark.rs"] mod alternate; mod dark;',
+            'mod dark; #[cfg(target_os = "linux")] mod dark;',
+            '#[path = "dark.rs"] mod dark {}',
+            'mod missing;',
+        ):
+            b, h = self._snapshots(entry)
+            self.assertIsNone(prove_existing_dark_subtrees(b, h), entry)
+        b, h = self._snapshots()
+        b["src/dark/mod.rs"] = h["src/dark/mod.rs"] = ""
+        self.assertIsNone(prove_existing_dark_subtrees(b, h))
+
+    def test_cfg_disabled_type_cannot_mask_an_impl_on_a_live_import(self):
+        lib = "mod dark; pub struct Live; pub fn active() -> u32 { Live.value() }"
+        old = {"src/lib.rs": lib,
+               "src/dark.rs": "#[cfg(any())] struct Live; use crate::Live; "
+                              "impl Live { pub fn value(&self) -> u32 { 1 } }"}
+        new = dict(old, **{"src/dark.rs": old["src/dark.rs"].replace("{ 1 }", "{ 2 }")})
+        self.assertIsNone(prove_existing_dark_subtrees(old, new))
+
+    def test_directory_integration_root_cannot_disappear_from_the_plan(self):
+        sources = {
+            "tests/a.rs": '#[path = "group/helper.rs"] mod helper; #[test] fn a() {}',
+            "tests/irrelevant.rs": "#[test] fn b() {}",
+            "tests/group/main.rs": "mod helper; #[test] fn c() {}",
+            "tests/group/helper.rs": "fn probe() {}",
+        }
+        changed = {"tests/group/helper.rs"}
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "group"))
+        sources["tests/group.rs"] = "#[test] fn conflicting_root() {}"
+        self.assertIsNone(dark_integration_test_targets(sources, changed))
+
+    def test_integration_helpers_route_shared_paths_and_unknown_falls_back(self):
+        sources = {
+            "tests/a.rs": "mod common; #[test] fn one() { common::run(); }",
+            "tests/b.rs": "#[test] fn two() {}",
+            "tests/c.rs": "mod common; #[test] fn three() { common::run(); }",
+            "tests/common/mod.rs": "mod nested; pub fn run() { nested::run(); }",
+            "tests/common/nested.rs": "pub fn run() {}",
+        }
+        changed = {"tests/common/nested.rs"}
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "c"))
+        sources["tests/b.rs"] += '\ninclude!(concat!(env!("OUT_DIR"), "/generated.rs"));'
+        self.assertEqual(dark_integration_test_targets(sources, changed), ("a", "b", "c"))
+        self.assertIsNone(dark_integration_test_targets(sources, {"tests/absent.rs"}))
 
 
 if __name__ == "__main__":

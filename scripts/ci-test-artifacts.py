@@ -359,10 +359,6 @@ PORTABLE_REQUIRED_PACKAGES = tuple(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('required_wasm_build') is True
 )
-# These roots contain shipped Viewer subprocess consumers or their integration
-# fixtures. Other roots do not need a second, unrelated Viewer binary build.
-VIEWER_REQUIRED_CONSUMERS = frozenset(('oasis7', 'oasis7_simulator', 'oasis7_chain_runtime',
-                                     'oasis7_launcher_backend', 'oasis7_viewer_runtime'))
 FAST_PROFILES = frozenset(('pr-fast', 'main-fast', 'periodic-full', 'candidate-full'))
 RUST_BASELINE_CHECKS = ('standalone_tool_lockfiles',)
 ORDINARY_PARTITION_PACKAGES = frozenset(
@@ -475,6 +471,9 @@ def fast_plan(plan):
             or len(plan['groups']) != len(set(plan['groups']))
             or type(plan.get('test_policy_changed', False)) is not bool):
         raise ValueError('unsupported fast execution plan')
+    contract = resolve_ordinary_execution_contract(plan) if 'ordinary_execution_contract' in plan else None
+    if contract is not None and contract['deferred_cases'] and not formal_full_only:
+        raise ValueError('deferred ordinary Formal cases require a compatible capability')
     if formal_full_only:
         complete = plan['execution_profile'] in ('periodic-full', 'candidate-full')
         suites = plan_list(plan, 'formal_suites', SHARDS, nonempty=complete)
@@ -484,7 +483,7 @@ def fast_plan(plan):
                 or (complete and set(suites) != set(SHARDS))
                 or (not complete and (suites or shards))):
             raise ValueError('Formal full-profile selection disagrees with execution profile')
-        deferred = plan.get('formal_deferred_ordinary_cases', {})
+        deferred = contract['deferred_cases'] if contract is not None else plan.get('formal_deferred_ordinary_cases', {})
         if (not isinstance(deferred, dict) or set(deferred) - {'runtime-tests'}
                 or (complete and deferred)):
             raise ValueError('invalid deferred ordinary Formal inventory')
@@ -582,7 +581,7 @@ def validate_distfs_clippy_handoff(plan):
             or plan.get('ordinary_execution') != 'inline'
             or plan.get('ordinary_clippy_group') != 'rust_baseline'
             or plan.get('ordinary_partition_version') != 1
-            or plan.get('ordinary_partitions') != sorted(ORDINARY_PARTITION_PACKAGES)
+            or ordinary_partitions_for_validation(plan) != sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
             or plan.get('scope') != 'targeted'
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or plan.get('test_policy_changed') is not False
@@ -631,6 +630,12 @@ def _ordinary_runtime_full_requires_host_docker(plan):
         and target.get('target_kind') == 'lib'
         for target in risk_targets
     )
+
+
+def ordinary_partitions_for_validation(plan):
+    if 'ordinary_execution_contract' in plan:
+        return resolve_ordinary_execution_contract(plan)['partitions']
+    return plan.get('ordinary_partitions')
 
 
 def validate_ordinary_partitions(plan):
@@ -693,17 +698,29 @@ def validate_ordinary_partitions(plan):
             raise ValueError('invalid ordinary artifact delivery capability')
     if 'ordinary_artifact_partition_version' in plan:
         version = plan['ordinary_artifact_partition_version']
-        base_expected = ORDINARY_ARTIFACT_PARTITIONS if version == 1 else targeted_ordinary_artifact_partitions(plan)
-        expected = ([partition for partition in base_expected if partition != 'controls']
-                    if plan.get('ordinary_controls_in_rust_baseline_version') == 1
-                    else list(base_expected))
+        # For materialized plans validate the supported protocol layouts only;
+        # the trusted producer decides whether compact scheduling is worthwhile.
+        def layout(parts):
+            return [part for part in parts if part != 'controls'
+                    or plan.get('ordinary_controls_in_rust_baseline_version') != 1]
+        if contract is not None:
+            allowed = [layout(ORDINARY_ARTIFACT_PARTITIONS if version == 1
+                              else TARGETED_ORDINARY_ARTIFACT_PARTITIONS)]
+            if (version == 2 and plan.get('ordinary_dynamic_partition_version') == 1
+                    and plan.get('scope') == 'targeted' and plan.get('test_policy_changed') is False):
+                allowed.append(layout(COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
+            expected = contract['artifact_partitions']
+            if expected not in allowed:
+                raise ValueError('unsupported ordinary artifact partition layout')
+        else:
+            expected = layout(ORDINARY_ARTIFACT_PARTITIONS if version == 1
+                              else targeted_ordinary_artifact_partitions(plan))
         if (type(version) is not int or version not in (1, 2)
                 or 'ordinary_partition_version' in plan
                 or 'fast_execution_version' in plan
                 or plan.get('ordinary_execution') == 'inline'
                 or 'oasis7_required' not in plan.get('groups', [])
-                or plan.get('ordinary_partitions') != expected
-                or (contract is not None and list(contract['artifact_partitions']) != expected)
+                or ordinary_partitions_for_validation(plan) != expected
                 or (version == 1 and plan.get('scope') not in ('full', 'explicit-full') and not targeted_policy)
                 or (version == 2 and (
                     (plan.get('scope') != 'targeted' and not (
@@ -729,8 +746,13 @@ def validate_ordinary_partitions(plan):
                    for target in targets)):
         raise ValueError('invalid ordinary partition capability')
     packages = sorted({target['package'] for target in targets})
-    expected = packages if set(packages) == ORDINARY_PARTITION_PACKAGES else ['all']
-    if plan.get('ordinary_partitions') != expected:
+    if contract is not None:
+        # Only the producer knows its capability registry; the executor proves
+        # exact target ownership without consulting the candidate registry.
+        allowed = [['all']] + ([packages] if len(packages) >= 2 else [])
+    else:
+        allowed = [packages if len(packages) >= 2 and set(packages) <= ORDINARY_PARTITION_PACKAGES else ['all']]
+    if ordinary_partitions_for_validation(plan) not in allowed:
         raise ValueError('ordinary partitions must cover the complete parent target inventory exactly once')
 
 
@@ -771,7 +793,11 @@ def validate_ordinary_harness_costs(profile):
 
 def ordinary_partitions(plan=None):
     selected = fast_plan(plan)
-    return list(selected.get('ordinary_partitions', ['all'])) if selected is not None else ['all']
+    if selected is None:
+        return ['all']
+    if 'ordinary_execution_contract' in selected:
+        return list(resolve_ordinary_execution_contract(selected)['partitions'])
+    return list(selected.get('ordinary_partitions', ['all']))
 
 
 def native_ordinary_partitions(plan=None):
@@ -871,7 +897,7 @@ def resolve_ordinary_execution_contract(plan):
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
     if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != 1
-            or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
+            or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2', 'dark-inline-v1')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
             or not isinstance(aliases, dict)
@@ -883,15 +909,42 @@ def resolve_ordinary_execution_contract(plan):
             or any(not isinstance(raw.get(k), list) for k in (
                 'artifact_partitions', 'partitions', 'required_wasm_packages',
                 'required_host_docker_wasm_fixtures', 'delegated_clippy'))
-            or any(not isinstance(fx, str) or fx not in ('builtin_test_modules', 'provider_preview_wasm')
+            or any(not isinstance(item, str) or not item for k in (
+                'artifact_partitions', 'partitions', 'required_wasm_packages',
+                'required_host_docker_wasm_fixtures', 'delegated_clippy') for item in raw[k])
+            or any(len(raw[k]) != len(set(raw[k])) for k in (
+                'artifact_partitions', 'partitions', 'required_wasm_packages',
+                'required_host_docker_wasm_fixtures', 'delegated_clippy'))
+            or not raw['partitions']
+            or any(fx not in ('builtin_test_modules', 'provider_preview_wasm')
                    for fx in raw['required_host_docker_wasm_fixtures'])):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
-    if 'ordinary_partitions' in plan and list(plan['ordinary_partitions']) != list(raw['partitions']):
+    deferred = raw.get('deferred_cases')
+    if (not isinstance(deferred, dict) or set(deferred) - {'runtime-tests'}
+            or any(not isinstance(names, list) or not names
+                   or any(not isinstance(name, str) or not re.fullmatch(r'\w+(?:::\w+)*', name) for name in names)
+                   or len(names) != len(set(names)) for names in deferred.values())):
+        raise ValueError('invalid ordinary execution contract deferred cases')
+    if 'formal_deferred_ordinary_cases' in plan and plan['formal_deferred_ordinary_cases'] != deferred:
+        raise ValueError('ordinary_execution_contract.deferred_cases conflicts with top-level field')
+    if 'ordinary_partitions' in plan and plan['ordinary_partitions'] != raw['partitions']:
         raise ValueError('ordinary_execution_contract.partitions conflicts with ordinary_partitions')
+    if 'ordinary_artifact_partitions' in plan and plan['ordinary_artifact_partitions'] != raw['artifact_partitions']:
+        raise ValueError('ordinary_execution_contract.artifact_partitions conflicts with top-level field')
     if 'oasis7_required_wasm_packages' in plan and sorted(plan['oasis7_required_wasm_packages']) != sorted(raw['required_wasm_packages']):
         raise ValueError('ordinary_execution_contract.required_wasm_packages conflicts with top-level field')
     if (plan.get('ordinary_execution') == 'inline') != (raw['mode'] == 'inline'):
         raise ValueError('ordinary_execution_contract.mode conflicts with ordinary_execution')
+    version = plan.get('ordinary_artifact_partition_version')
+    if version in (1, 2) and raw['mode'] != f'artifact-v{version}':
+        raise ValueError('ordinary_execution_contract.mode conflicts with artifact partition version')
+    if raw['mode'] == 'dark-inline-v1':
+        dark = plan.get('dark_slice_plan', {})
+        if (not isinstance(dark, dict) or dark.get('mode') != 'enforced'
+                or dark.get('tier') not in ('D1', 'D2')
+                or not isinstance(raw.get('dark_targets'), dict)
+                or raw['partitions'] != ['all'] or raw['artifact_partitions']):
+            raise ValueError('invalid dark-inline execution contract')
     return raw
 
 
@@ -920,6 +973,32 @@ def workspace_package_manifests():
                 manifest = tomllib.loads((directory / 'Cargo.toml').read_text())
                 manifests[manifest['package']['name']] = manifest
     return manifests
+
+
+def support_declared_features(package, extra, wasm_sets):
+    """Validate declared support feature combinations against the tested manifest."""
+    if not extra and not wasm_sets:
+        return [], []
+    manifest = workspace_package_manifests().get(package)
+    if manifest is None:
+        raise ValueError('support profile has no workspace manifest: ' + package)
+    available = manifest.get('features', {})
+    def qualify(features):
+        result = []
+        for feature in features:
+            if not isinstance(feature, str):
+                raise ValueError('invalid support feature')
+            name = feature.removeprefix(package + '/')
+            if name not in available or not re.fullmatch(r'[\w.+-]+', name):
+                raise ValueError(f'unknown or invalid support feature: {package}/{name}')
+            qualified = package + '/' + name
+            if qualified not in result:
+                result.append(qualified)
+        return result
+    if not isinstance(extra, list) or not isinstance(wasm_sets, list) or any(
+            not isinstance(combination, list) for combination in wasm_sets):
+        raise ValueError('invalid support feature combinations')
+    return qualify(extra), [qualify(combination) for combination in wasm_sets]
 
 
 def package_features(packages, plan=None, *, include_full=False):
@@ -1483,6 +1562,17 @@ def load_oasis7_required_packages(scope_config=None):
     return list(packages)
 
 
+def load_legacy_viewer_process_consumers(scope_config=None):
+    """Legacy package-wide plans need a Viewer executable for configured consumers."""
+    config_path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
+    packages = json.loads(config_path.read_text(encoding='utf-8')).get('legacy_viewer_process_consumers')
+    if (not isinstance(packages, list) or not packages
+            or any(not isinstance(pkg, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in packages)
+            or packages != sorted(set(packages))):
+        raise ValueError('invalid legacy_viewer_process_consumers in ' + str(config_path))
+    return frozenset(packages)
+
+
 def build_variants(scope, plan=None, ordinary_partition=None):
     if ordinary_partition is not None and scope != 'ordinary':
         raise ValueError('ordinary partition requires ordinary build scope')
@@ -1516,7 +1606,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             native_args = required_arguments(plan)
             features = native_args[native_args.index('--features') + 1].split(',') if '--features' in native_args else []
             selected = [('required', ['test', *native_args, '--no-run'], features)]
-            if packages & VIEWER_REQUIRED_CONSUMERS:
+            if packages & load_legacy_viewer_process_consumers():
                 viewer_features = package_features(['oasis7_viewer_runtime'], plan)
                 selected.insert(0, ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
                                                '--features', ','.join(viewer_features)], viewer_features))
@@ -2392,7 +2482,7 @@ def dependency_closure(manifest, config, suite=None, shard=None):
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
         if (fast_plan(manifest.get('execution_plan')) is not None
                 and ordinary_fast_targets(manifest['execution_plan']) is None
-                and set(required_packages(manifest['execution_plan'])) & VIEWER_REQUIRED_CONSUMERS
+                and set(required_packages(manifest['execution_plan'])) & load_legacy_viewer_process_consumers()
                 and 'viewer' not in required):
             raise ValueError('missing selected Viewer process dependency')
         return required
@@ -3697,7 +3787,9 @@ def execute_inline_jobs(jobs, results, *, formal=False, shard=None, ordinary_par
 
 def ordinary_entries(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
-    deferred = plan.get('formal_deferred_ordinary_cases', {}) if plan else {}
+    deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases']
+                if plan and 'ordinary_execution_contract' in plan
+                else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
     # Prefixes identify a particular feature variant. Full profiles keep every
     # original required case and add the fast variant's complete module contract.
     targets = ordinary_fast_targets(plan)
@@ -4158,6 +4250,12 @@ def main():
     CONFIG = ROOT / 'scripts/ci-formal-process-suites.json'
     FORMAL_AUTHORITY = args.formal_config.resolve() if args.formal_config else None
     plan = json.loads(args.plan.read_text()) if args.plan else None
+    if args.plan is not None:
+        # S5's public consumer boundary: an explicit trusted plan is never a
+        # request for legacy/canonical local execution. No plan remains local.
+        resolve_ordinary_execution_contract(plan)
+        if fast_plan(plan) is None:
+            raise ValueError('explicit execution plan must be versioned')
     if args.parallel_ordinary and (args.action != 'run' or args.suite != 'ordinary' or args.shard is not None):
         parser.error('--parallel-ordinary requires run --suite ordinary without --shard')
     if (args.forbid_docker or args.expected_selection_sha256 is not None) and args.action != 'ordinary-image-preflight':

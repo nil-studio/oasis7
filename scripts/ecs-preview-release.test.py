@@ -26,7 +26,7 @@ def manifest(source=A, run=1):
 ORIGINAL_PUBLISHER = r'''  publish-preview:
     needs: [package, native-trusted]
     if: >-
-      always() && !cancelled() && inputs.publish_preview && !inputs.measure_builds &&
+      always() && !cancelled() && inputs.publish_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||
@@ -308,11 +308,32 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(KeyError):
                 OssStore("https://oss-cn-example.aliyuncs.com", "preview-test", PREFIX)
 
+    def test_metrics_and_release_are_manual_and_separate(self):
+        root = Path(__file__).resolve().parent.parent / '.github/workflows'
+        daily = (root / 'daily-github-release.yml').read_text()
+        metrics = (root / 'ecs-build-metrics.yml').read_text()
+        package = (root / 'ecs-packages.yml').read_text()
+        for workflow in (daily, metrics):
+            triggers = workflow.split('on:\n', 1)[1].split('\npermissions:', 1)[0]
+            self.assertIn('  workflow_dispatch:', triggers)
+            self.assertNotIn('  schedule:', triggers)
+        for forbidden in ('id-token: write', 'contents: write', 'actions: write',
+                          'packages: write', 'publish_preview', 'publish-preview',
+                          '  package:', '  workflow_call:', '  pull_request:', '  push:'):
+            self.assertNotIn(forbidden, metrics)
+        self.assertIn('measurement_baseline:\n        description:', metrics)
+        self.assertIn('required: true', metrics)
+        self.assertIn('scripts/ci-ecs-build-metrics.py', metrics)
+        self.assertIn('name: ecs-build-metrics', metrics)
+        self.assertNotIn('measure_builds', package)
+        self.assertNotIn('measurement_baseline', package)
+        self.assertNotIn('  build-metrics:', package)
+
     def test_workflow_authority_is_job_scoped(self):
         from pathlib import Path
         text = (Path(__file__).resolve().parent.parent / ".github/workflows/ecs-packages.yml").read_text()
         publisher = text.split("  publish-preview:\n")[1]
-        for gate in ("inputs.publish_preview", "!inputs.measure_builds", "github.workflow_sha == github.sha", "needs.package.result == 'success'", "needs.native-trusted.result == 'success'", "id-token: write", "fetch-depth: 0"):
+        for gate in ("inputs.publish_preview", "github.workflow_sha == github.sha", "needs.package.result == 'success'", "needs.native-trusted.result == 'success'", "id-token: write", "fetch-depth: 0"):
             self.assertIn(gate, publisher)
         self.assertNotIn("id-token: write", text.split("  publish-preview:\n")[0])
 
@@ -326,7 +347,7 @@ class ReleaseTests(unittest.TestCase):
             ('--user 1001:1001 --init', '--privileged'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),
-            ('inputs.publish_preview && !inputs.measure_builds', 'inputs.publish_preview'),
+            ('inputs.publish_preview &&', 'true &&'),
             ('test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"', 'true'),
             ('role-session-expiration: 1800', 'role-session-expiration: 3600'),
             ('[[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]', 'true'),

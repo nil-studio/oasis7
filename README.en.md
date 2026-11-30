@@ -74,33 +74,22 @@ The [Chinese root README](./README.md#项目状态) owns the current public stat
 
 ## Local preview
 
-Further development of LetAI-specific features is currently **on hold and is not a primary development path**; the commands below are retained as existing local examples and do not indicate ongoing expansion or a default prerequisite for new features. See [LetAI development status](./doc/p2p/token/mainchain-token-newapi-quota-bridge.prd.md#letai-development-hold) for scope, resumption conditions, and existing security/order obligations. General Provider/BYOK and other provider paths are unaffected by this hold.
-
-Prepare the [repository's Rust toolchain](./rust-toolchain.toml), Node.js/npm, Python 3 and curl. The manual's local real-LLM path currently uses LetAI and requires your own valid configuration. Read the [first-run prerequisites](./doc/world-simulator/viewer/viewer-manual.manual.md#首次运行准备).
+Prepare the [repository's Rust toolchain](./rust-toolchain.toml), Node.js/npm, Python 3 and curl. Real model use requires a separately configured and running generic Provider bridge. See the [browser bring-your-own-key (BYOK) contract](./doc/product/agents-world-simulation/self-supplied-model-connection.prd.md) and the [Viewer manual](./doc/world-simulator/viewer/viewer-manual.manual.md) for local operation.
 
 ```bash
 git clone https://github.com/nil-studio/oasis7.git
 cd oasis7
 
-# Replace the path with your own LetAI configuration. This checks local prerequisites only.
-./scripts/run-local-letai-game-test.sh \
-  --config /absolute/path/to/letai.env \
-  --no-default-proxy \
-  --preflight-only \
-  -- \
-  --viewer-port 48420 \
-  --web-bind 127.0.0.1:48421 \
+# Inspect supported options; this does not start a world or call a model.
+./scripts/run-launcher-stack.sh --help
+
+# After configuring and starting the real Provider bridge:
+./scripts/run-launcher-stack.sh --agent-provider-lane local \
+  --viewer-port 48420 --web-bind 127.0.0.1:48421 \
   --live-bind 127.0.0.1:48422
 ```
 
-Preflight does not validate model credentials, credits or gameplay. `--no-default-proxy` disables the script's default local proxy settings while preserving any existing proxy environment.
-
-Follow the [first foreground launch](./doc/world-simulator/viewer/viewer-manual.manual.md#首次前台启动) instructions to build the provider bridge and start the local stack. Do not use `--local-world-playtest` for the first build: that daily preset reuses existing binaries, detaches by default and skips provider smoke.
-
-- **Open the page:** wait for `STACK_READY=1` in this run's `launcher/session.meta`, then open its `GAME_URL`.
-- **Check the right result:** page and listener readiness do not prove a real model decision or a completed first product. The manual separates stack, world and gameplay checks.
-- **Stop the first foreground run:** press `Ctrl+C` in its terminal. The detached daily preset has a different lifecycle.
-- **Expect model calls:** first-launch provider smoke requests the real model. `--no-auto-play` controls automatic play, not these startup requests.
+Wait for `STACK_READY=1` and `GAME_URL`, then open the page. Press Ctrl+C to stop the foreground run. Page readiness does not establish model decisions or gameplay acceptance. Real model calls may incur charges; this is not a zero-configuration launch or verified release claim.
 
 ## Design principles
 
@@ -131,7 +120,7 @@ Developers can explore Rust/WASM modules to extend the world. Development, compi
 <summary>Implementation references for resources, history and extensions</summary>
 
 - Resource constraints: [trading implementation](./crates/oasis7_simulator/src/kernel/actions_resolution.rs).
-- World history: [memory implementation](./crates/oasis7/src/simulator/memory.rs) · [persistence test source](./crates/oasis7/src/simulator/tests/persist.rs). Memory recovery does not establish long-term learning.
+- World history: [memory implementation](./crates/oasis7_simulator/src/agent_memory.rs) · [persistence test source](./crates/oasis7_runtime_host/src/tests/persist.rs). Memory recovery does not establish long-term learning.
 - Programmable capabilities: [module lifecycle test source](./crates/oasis7_runtime/src/world/governed_module_lifecycle_transaction_regressions.rs). Deployment and upgrades remain subject to resources, permissions and governance.
 
 These are implementation and test references; specific capabilities still need validation at the relevant version.

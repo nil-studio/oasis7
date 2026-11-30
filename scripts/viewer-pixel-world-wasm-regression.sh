@@ -253,8 +253,8 @@ connected_state=$(wait_for_connected 30000) || {
 json_to_file "$connected_state" "$connected_state_path"
 
 render_mode=$(state_render_mode "$connected_state")
-[[ "$render_mode" == "viewer" || "$render_mode" == "software_safe" ]] || {
-  echo "error: expected renderMode=viewer-compatible, got $render_mode" >&2
+[[ "$render_mode" == "viewer" ]] || {
+  echo "error: expected canonical renderMode=viewer, got $render_mode" >&2
   exit 1
 }
 

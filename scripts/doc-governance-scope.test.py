@@ -91,6 +91,25 @@ class GitFixture(unittest.TestCase):
 
 
 class ScopeCliTests(GitFixture):
+    def test_root_readmes_check_links_without_entering_product_corpus(self):
+        for name in ("README.md", "README.en.md"):
+            with self.subTest(name=name):
+                self.write(name, "# Entry\n[Guide](doc/other/topic.md#missing)\n")
+                result = self.invoke()
+                self.assert_status(result, 1)
+                self.assertIn(name, result.stderr)
+                self.assertNotIn(name, self.selected())
+                self.write(name, "# Entry\n[Guide](doc/other/topic.md#kept)\n")
+                self.assert_status(self.invoke(), 0)
+
+    def test_unchanged_root_readme_rejects_deleted_link_target(self):
+        self.write("README.en.md", "# Entry\n[Script](src/example.py)\n")
+        self.base = self.commit("root entry")
+        (self.root / "src/example.py").unlink()
+        result = self.invoke()
+        self.assert_status(result, 1)
+        self.assertIn("README.en.md", result.stderr)
+
     def test_unrelated_implementation_edit_skips_document_checks(self):
         self.write("src/example.py", "VALUE = 2\n")
         result = self.invoke()
@@ -144,6 +163,17 @@ class ScopeCliTests(GitFixture):
         self.assert_status(self.invoke(), 0)
         self.write("doc/testing/guide.md", "# Guide\n[Absent repeat](../other/topic.md#repeated-2)\n")
         self.assert_status(self.invoke(), 1)
+
+    def test_explicit_stable_adr_anchor_survives_localized_heading_change(self):
+        self.write("doc/other/topic.md", "# Topic\n\n<a id=\"adr-cf-01\"></a>\n\n"
+                   "## ADR-CF-01：先闭合即时形成与履行\n")
+        self.write("doc/testing/guide.md", "# Guide\n[Decision](../other/topic.md#adr-cf-01)\n")
+        self.base = self.commit("stable decision anchor")
+        self.write("doc/other/topic.md", "# Topic\n\n<a id=\"adr-cf-01\"></a>\n\n"
+                   "## ADR-CF-01：更新标题\n")
+        result = self.invoke(full=True)
+        self.assert_status(result, 0)
+        self.assertNotIn("missing Markdown fragment", result.stderr)
 
     def test_a_heading_inside_a_code_example_is_not_a_real_fragment(self):
         self.write("doc/other/topic.md", "# Topic\n\n```markdown\n## Example only\n```\n")
