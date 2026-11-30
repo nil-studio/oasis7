@@ -84,10 +84,110 @@ RUST_TEST_FIXTURE_PATH_RE = re.compile(
     r'src/(?:[A-Za-z0-9_.-]+/)*(?:fixtures|test_data|test_fixtures|serialization_fixtures))/'
     r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$'
 )
-RUST_TEST_FIXTURE_SUFFIXES = ('.json', '.cbor', '.zst')
+RUST_TEST_FIXTURE_SUFFIXES = ('.json', '.cbor', '.zst', '.signing')
+
+STATIC_ASSET_PREFIXES = (
+    'doc/',
+    'site/',
+    '.github/pr-assets/',
+    'skills/',
+    'tools/oasis7-command-center/',
+    'crates/oasis7_viewer/',
+    'crates/pixel_world_bridge/assets/',
+)
+STATIC_MEDIA_SUFFIXES = ('.svg', '.png', '.webp', '.ico', '.otf')
+
+MANAGED_IGNORE_OR_LICENSE_PATHS = frozenset({
+    '.gitignore',
+    'LICENSE',
+    'site/vendor/reveal.js/LICENSE',
+    'skills/humanizer-zh/LICENSE',
+    'tools/oasis7-command-center/.gitignore',
+    'crates/oasis7_agent_api/protocol_codegen/.gitignore',
+    'crates/oasis7_agent_api/protocol_conformance/.gitignore',
+    'crates/oasis7_dev_test_worker/.gitignore',
+    'crates/oasis7_viewer/.gitignore',
+})
+
+MANAGED_ROOT_OR_CONFIG_INPUTS = {
+    'config/chain-pos-defaults.env': ('rust-repo', 'actions-repo'),
+    'config.example.toml': ('python-repo',),
+    'skills-lock.json': ('python-repo',),
+    'crates/oasis7_game_client/tests/fixtures/dev_test_codex.config.toml': ('rust-repo',),
+    'crates/oasis7_game_client/src/operation_lifecycle_vectors.json': ('rust-repo',),
+    'crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json': ('rust-repo', 'javascript-repo'),
+    'crates/oasis7_world_projection/fixtures/SOURCE': ('rust-repo',),
+    'crates/oasis7_world_projection/fixtures/public.json': ('rust-repo',),
+    'crates/oasis7_world_projection/fixtures/response.json': ('rust-repo',),
+    'crates/oasis7_world_state/fixtures/SOURCE': ('rust-repo',),
+    'crates/oasis7_world_state/fixtures/journal.json': ('rust-repo',),
+    'crates/oasis7_world_state/fixtures/snapshot.json': ('rust-repo',),
+    'crates/oasis7_world_state/src/events/domain_event/serialization_fixtures/provenance.json': ('rust-repo',),
+    'crates/oasis7_world_state/src/events/domain_event_debug_baseline.json': ('rust-repo',),
+    'crates/oasis7_world_state/src/state/world_state_deserialize_enriched_legacy_oracle.json': ('rust-repo',),
+    'crates/oasis7_world_state/src/state/world_state_deserialize_enriched_sequence.cbor': ('rust-repo',),
+    'crates/oasis7_world_state/src/state/world_state_deserialize_legacy_oracle.json': ('rust-repo',),
+    'crates/oasis7_builtin_wasm_modules/_templates/module_observe.json': ('rust-repo', 'python-repo', 'actions-repo'),
+    'crates/oasis7_builtin_wasm_modules/m1_rule_move/observability/module_observe.json': ('rust-repo', 'python-repo', 'actions-repo'),
+}
+
+MANAGED_SCRIPTS_STRUCTURED_INPUTS = {
+    'scripts/ecs-preview-compatibility.example.json': ('actions-repo', 'python-repo'),
+    'scripts/ecs-preview-config.example.json': ('actions-repo', 'python-repo'),
+    'scripts/fixtures/oasis7-governance-root.v1.json': ('actions-repo', 'python-repo'),
+    'scripts/public-testnet-validator-pair-inventory.v1.json': ('actions-repo', 'python-repo'),
+    'scripts/public-testnet-validator-triad-inventory.v1.json': ('actions-repo', 'python-repo'),
+    'scripts/rust-duplicate-dependency-baseline.json': ('actions-repo', 'python-repo'),
+    'scripts/tests/fixtures/engineering-telemetry/input.json': ('python-repo',),
+    'scripts/p2p-public-testnet-triad-sequencer.service': ('actions-repo',),
+    'scripts/provider-remote-https/oasis7-remote-provider-bridge.service': ('actions-repo',),
+    'scripts/public-testnet-faucet/oasis7-public-testnet-faucet.service': ('actions-repo',),
+    'scripts/provider-remote-https/t2t.oasis7.tech.nginx.conf': ('actions-repo',),
+    'scripts/public-testnet-faucet/public-testnet-faucet.env.example': ('actions-repo',),
+    'scripts/windows-release-installer.nsi': ('actions-repo',),
+    'scripts/service-readback': ('actions-repo',),
+}
 
 
-def is_pure_rust_crate_test_fixture(root, path, all_files, hybrid_crates, trees, exclusions):
+def _cross_language_corpus(root, trees, exclusions, cache):
+    if cache is not None and 'corpus' in cache:
+        return cache['corpus']
+    py_exts = ('.py', '.pyi')
+    js_exts = ('.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs')
+    py_oids = []
+    js_oids = []
+    for _, files, blobs in trees:
+        for src in files:
+            if src.startswith(tuple(exclusions)) or src.startswith('scripts/security/'):
+                continue
+            suf = pathlib.PurePosixPath(src).suffix.lower()
+            oid = blobs.get(src)
+            if oid is None:
+                continue
+            if suf in py_exts:
+                py_oids.append(oid)
+            elif suf in js_exts:
+                js_oids.append(oid)
+    fetched = read_blobs(root, py_oids + js_oids)
+    py_texts = [fetched[oid].decode('utf-8', 'replace') for oid in py_oids if oid in fetched]
+    js_texts = [fetched[oid].decode('utf-8', 'replace') for oid in js_oids if oid in fetched]
+    corpus = (py_texts, js_texts)
+    if cache is not None:
+        cache['corpus'] = corpus
+    return corpus
+
+
+def _cross_language_units(root, basename, trees, exclusions, cache=None):
+    py_texts, js_texts = _cross_language_corpus(root, trees, exclusions, cache)
+    units = []
+    if any(basename in txt for txt in py_texts):
+        units.append('python-repo')
+    if any(basename in txt for txt in js_texts):
+        units.append('javascript-repo')
+    return tuple(units)
+
+
+def is_pure_rust_crate_test_fixture(root, path, all_files, hybrid_crates, trees, exclusions, *, cross_lang_cache=None):
     """Admit static test data in pure-Rust crate fixture directories; fail closed on hybrid or cross-language fixtures."""
     pure_path = pathlib.PurePosixPath(path)
     if pure_path.suffix not in RUST_TEST_FIXTURE_SUFFIXES:
@@ -98,20 +198,7 @@ def is_pure_rust_crate_test_fixture(root, path, all_files, hybrid_crates, trees,
     crate = match.group(1)
     if f'crates/{crate}/Cargo.toml' not in all_files or crate in hybrid_crates:
         return False
-    basename = pure_path.name
-    for oid, _, _ in trees:
-        refs = subprocess.run(
-            ['git', '-C', str(root), 'grep', '-I', '-l', '-z', '-F', basename, oid, '--',
-             '*.js', '*.jsx', '*.ts', '*.tsx', '*.mjs', '*.cjs', '*.py', '*.pyi'],
-            capture_output=True,
-        )
-        if refs.returncode not in (0, 1):
-            raise ValueError('cross-language fixture consumer inventory unreadable')
-        for entry in paths(refs.stdout):
-            source = entry.split(':', 1)[1]
-            if not source.startswith(tuple(exclusions)) and not source.startswith('scripts/security/'):
-                return False
-    return True
+    return not _cross_language_units(root, pure_path.name, trees, exclusions, cross_lang_cache)
 
 
 def batch_modes(raw):
@@ -205,6 +292,194 @@ def changes(root, base, head):
     return sorted(set(result))
 
 
+def _classify_path(
+    root,
+    path,
+    all_files,
+    hybrid_crates,
+    trees,
+    exclusions,
+    embedded,
+    dynamic_includes,
+    build_scripts,
+    action_consumers,
+    add,
+    all_units,
+    *,
+    cross_lang_cache=None,
+):
+    name = pathlib.PurePosixPath(path).name
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if path.startswith(tuple(exclusions)):
+        return
+    if path.startswith('scripts/security/') or path == '.github/workflows/codeql.yml':
+        all_units('scan configuration: ' + path)
+    elif name == '.gitattributes':
+        all_units('Git checkout attributes: ' + path)
+    elif path == '.gitmodules':
+        all_units('Git submodule manifest: ' + path)
+    elif path in VENDOR_RUST_METADATA_INPUTS:
+        # Metadata travels with these fixed Rust dependencies; do not treat
+        # neighboring unclassified files as registered or excluded.
+        add('rust-repo', path)
+    elif path in VENDOR_PROVENANCE_INPUTS:
+        # Consumed by scripts/libp2p-security-source.test.py and paired with
+        # the fixed Rust vendor packages; neighboring files stay closed.
+        add('python-repo', path)
+        add('rust-repo', path)
+    elif suffix == '.rs' or name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml') or path.startswith('.cargo/'):
+        add('rust-repo', path)
+    elif suffix in ('.py', '.pyi') or name in ('pyproject.toml', 'requirements.txt', 'Pipfile', 'Pipfile.lock', 'poetry.lock', 'uv.lock', 'setup.cfg', 'setup.py'):
+        add('python-repo', path)
+    elif path in ('crates/oasis7_viewer/viewer_base.css', 'crates/oasis7_viewer/viewer_base_tokens.css', 'crates/oasis7_viewer/viewer_base_layout.css', 'crates/oasis7_viewer/viewer_base_components.css', 'crates/oasis7_viewer/viewer_terminal_shell.css', 'crates/oasis7_viewer/viewer_terminal_shell_base.css', 'crates/oasis7_viewer/viewer_terminal_shell_panels.css'):
+        # Exact Viewer HTML/build/test inputs; other CSS stays unregistered.
+        # Possible Rust consumers are still added below.
+        add('javascript-repo', path)
+    elif path.startswith(('site/', 'doc/', 'tools/oasis7-command-center/')) and suffix == '.css':
+        add('javascript-repo', path)
+    elif path.startswith('site/') and suffix == '.xml':
+        add('javascript-repo', path)
+    elif suffix in ('.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.html', '.htm', '.vue', '.svelte', '.hbs', '.ejs') or name in ('package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'tsconfig.json'):
+        add('javascript-repo', path)
+    elif path.startswith('.github/workflows/') or name in ('action.yml', 'action.yaml'):
+        add('actions-repo', path)
+    elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json'):
+        # Fixed CI policies consumed by the Python planning/architecture
+        # tools and rust.yml's selection or execution. This is not a blanket
+        # JSON registration; possible Rust consumers are still added below.
+        add('actions-repo', path)
+        add('python-repo', path)
+    elif path == 'scripts/provider-remote-https/remote-provider-bridge.env.example':
+        # Exact deployment template for shell launch and Python provider routing.
+        # Neighboring opaque inputs remain fail-closed; Rust consumers are checked below.
+        add('actions-repo', path)
+        add('python-repo', path)
+    elif path == 'scripts/ci-formal-process-suites.json':
+        # The Formal planner and artifact verifier consume this inventory.
+        add('python-repo', path)
+    elif path in CACHE_SDK_METADATA_INPUTS:
+        for unit in CACHE_SDK_METADATA_INPUTS[path]:
+            add(unit, path)
+    elif path == 'deny.toml':
+        # Exact cargo-deny policy consumed by CI shell/Actions, not Rust source.
+        # Preserve possible embedded/build consumers below and batch limits.
+        add('actions-repo', path)
+    elif path in ('.dockerignore', 'docker/wasm-builder/Dockerfile'):
+        # Fixed canonical builder inputs consumed by Actions, Python context
+        # contracts and Rust producer recipes. Keep the consumer union below.
+        add('actions-repo', path)
+        add('python-repo', path)
+        add('rust-repo', path)
+    elif path in ('docker/ci-base/Dockerfile', 'docker/ci-base/build.sh',
+                  'docker/ci-base/runtime-packages.txt', 'docker/ci-base/build-packages.txt'):
+        add('actions-repo', path)
+    elif path in ('docker/ci-base/ecs-oss/Dockerfile', 'docker/ci-base/ecs-oss/build.sh',
+                  'docker/ci-base/package-runtime/Dockerfile', 'docker/ci-base/package-runtime/build.sh',
+                  'docker/ci-base/workspace-support-fixture/Dockerfile',
+                  'docker/ci-base/workspace-support-fixture/build.sh'):
+        add('actions-repo', path)
+    elif path in ('docker/ci-base/ecs-oss/artifacts.json', 'docker/ci-base/package-runtime/artifacts.json'):
+        # Exact lock consumed by the leaf build and its Python downloader
+        # and capability smoke. Adjacent JSON stays unregistered.
+        add('actions-repo', path)
+        add('python-repo', path)
+    elif path == 'crates/oasis7/scripts/world-service-conformance-runtime.Dockerfile':
+        add('actions-repo', path)
+    elif path == '.github/dependabot.yml':
+        # GitHub dependency-update data, also parsed by the Python coverage
+        # guard. It is not executable Actions YAML.
+        add('python-repo', path)
+    elif path in ISSUE_METADATA_INPUTS:
+        # GitHub renders these as form data or static service templates, not executable Actions YAML.
+        pass
+    elif path in WASM_CANDIDATE_INPUTS:
+        add('python-repo', path)
+        add('rust-repo', path)
+    elif path in (
+        'crates/oasis7_runtime/src/world/artifacts/m1_builtin_modules.identity.json',
+        'crates/oasis7_runtime/src/world/artifacts/m1_storage_power_v0_2_0.identity.json',
+        'crates/oasis7_runtime/src/world/artifacts/m4_builtin_modules.identity.json',
+        'crates/oasis7_runtime/src/world/artifacts/m5_builtin_modules.identity.json',
+    ) or (path.startswith('crates/oasis7_runtime/src/world/artifacts/') and suffix == '.sha256'):
+        add('python-repo', path)
+        add('rust-repo', path)
+    elif path.startswith('crates/oasis7_simulator/scenarios/') and suffix == '.json':
+        add('rust-repo', path)
+    elif path == 'tools/scenario_test_runner/scenarios/triad_p2p.yaml':
+        # Exact data fixture read by the Rust scenario runner, not Actions YAML.
+        add('rust-repo', path)
+    elif path in WORKERS_POLICY_INPUTS:
+        add('javascript-repo', path)
+        add('rust-repo', path)
+    elif path == 'crates/oasis7_dev_test_worker/wrangler.toml':
+        # Exact deployment input for the JS ingress and Rust Wasm/DO class.
+        # Other TOML remains unregistered; this does not enable any batch.
+        add('javascript-repo', path)
+        add('rust-repo', path)
+    elif path in MANAGED_IGNORE_OR_LICENSE_PATHS:
+        pass
+    elif path in MANAGED_ROOT_OR_CONFIG_INPUTS:
+        for unit in MANAGED_ROOT_OR_CONFIG_INPUTS[path]:
+            add(unit, path)
+    elif path in MANAGED_SCRIPTS_STRUCTURED_INPUTS:
+        for unit in MANAGED_SCRIPTS_STRUCTURED_INPUTS[path]:
+            add(unit, path)
+    elif path.startswith(STATIC_ASSET_PREFIXES) and suffix in STATIC_MEDIA_SUFFIXES:
+        pass
+    elif (
+        path.startswith('doc/')
+        and not path.startswith('doc/.governance/')
+        and path != 'doc/testing/evidence/inventory.json'
+        and suffix in ('.json', '.tsv', '.jsonl')
+    ):
+        add('python-repo', path)
+    elif path.startswith('.codex/') and suffix == '.toml':
+        add('python-repo', path)
+    elif path.startswith('skills/') and suffix in ('.yaml', '.json'):
+        add('python-repo', path)
+    elif path.startswith('.agents/') and suffix == '.json':
+        add('python-repo', path)
+    elif path.startswith('tools/oasis7-command-center/') and suffix == '.json':
+        add('javascript-repo', path)
+        add('rust-repo', path)
+    elif path.startswith('crates/oasis7_agent_api/') and suffix in ('.json', '.cbor') and (
+        path.startswith('crates/oasis7_agent_api/protocol_codegen/')
+        or path.startswith('crates/oasis7_agent_api/protocol_conformance/fixtures/')
+        or path.startswith('crates/oasis7_agent_api/src/world_action/test_data/')
+        or path.startswith('crates/oasis7_agent_api/tests/fixtures/')
+        or path == 'crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json'
+    ):
+        add('rust-repo', path)
+        for unit in _cross_language_units(root, name, trees, exclusions, cross_lang_cache):
+            add(unit, path)
+        if path.startswith(('crates/oasis7_agent_api/protocol_codegen/', 'crates/oasis7_agent_api/protocol_conformance/')):
+            add('python-repo', path)
+            add('javascript-repo', path)
+    elif path.startswith('fixtures/') and suffix in ('.json', '.ndjson'):
+        add('rust-repo', path)
+        add('actions-repo', path)
+        for unit in _cross_language_units(root, name, trees, exclusions, cross_lang_cache):
+            add(unit, path)
+    elif is_pure_rust_crate_test_fixture(
+        root, path, all_files, hybrid_crates, trees, exclusions, cross_lang_cache=cross_lang_cache
+    ):
+        add('rust-repo', path)
+    elif path.startswith('vendor/snow-0.10.0/tests/vectors/'):
+        raise ValueError('unregistered input: ' + path)
+    elif suffix not in ('.md', '.rst', '.txt', '.adoc', '.sh'):
+        raise ValueError('unregistered input: ' + path)
+    # build.rs can read arbitrary repository data or invoke generators. No
+    # suffix proves non-consumption, including documents and scripts. Keep
+    # old-side consumers when the build script itself has been removed.
+    if path in embedded or dynamic_includes or build_scripts:
+        add('rust-repo', 'embedded or possible build input: ' + path)
+    # Shell is not a CodeQL language. A script can still change a workflow
+    # boundary; dynamic commands prevent a complete literal consumer graph.
+    # With any old/new workflow or local action, conservatively select Actions.
+    if suffix == '.sh' and action_consumers:
+        add('actions-repo', 'workflow or possible action input: ' + path)
+
+
 def plan(args):
     batches = batch_modes(getattr(args, 'batch_modes', '{}'))
     scope = getattr(args, 'maintenance_scope', 'all')
@@ -282,119 +557,17 @@ def plan(args):
         if p.startswith('crates/') and len(pathlib.PurePosixPath(p).parts) >= 3
         and pathlib.PurePosixPath(p).name in ('package.json', 'wrangler.toml')
     }
+    cross_lang_cache = {}
     for path in changed:
-        name = pathlib.PurePosixPath(path).name
-        suffix = pathlib.PurePosixPath(path).suffix.lower()
-        if path.startswith(tuple(exclusions)):
-            continue
-        if path.startswith('scripts/security/') or path == '.github/workflows/codeql.yml':
-            all_units('scan configuration: ' + path)
-        elif name == '.gitattributes':
-            all_units('Git checkout attributes: ' + path)
-        elif path == '.gitmodules':
-            all_units('Git submodule manifest: ' + path)
-        elif path in VENDOR_RUST_METADATA_INPUTS:
-            # Metadata travels with these fixed Rust dependencies; do not treat
-            # neighboring unclassified files as registered or excluded.
-            add('rust-repo', path)
-        elif path in VENDOR_PROVENANCE_INPUTS:
-            # Consumed by scripts/libp2p-security-source.test.py and paired with
-            # the fixed Rust vendor packages; neighboring files stay closed.
-            add('python-repo', path)
-            add('rust-repo', path)
-        elif suffix == '.rs' or name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml') or path.startswith('.cargo/'):
-            add('rust-repo', path)
-        elif suffix in ('.py', '.pyi') or name in ('pyproject.toml', 'requirements.txt', 'Pipfile', 'Pipfile.lock', 'poetry.lock', 'uv.lock', 'setup.cfg', 'setup.py'):
-            add('python-repo', path)
-        elif path in ('crates/oasis7_viewer/viewer_base.css', 'crates/oasis7_viewer/viewer_base_tokens.css', 'crates/oasis7_viewer/viewer_base_layout.css', 'crates/oasis7_viewer/viewer_base_components.css', 'crates/oasis7_viewer/viewer_terminal_shell.css', 'crates/oasis7_viewer/viewer_terminal_shell_base.css', 'crates/oasis7_viewer/viewer_terminal_shell_panels.css'):
-            # Exact Viewer HTML/build/test inputs; other CSS stays unregistered.
-            # Possible Rust consumers are still added below.
-            add('javascript-repo', path)
-        elif suffix in ('.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.html', '.htm', '.vue', '.svelte', '.hbs', '.ejs') or name in ('package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'tsconfig.json'):
-            add('javascript-repo', path)
-        elif path.startswith('.github/workflows/') or name in ('action.yml', 'action.yaml'):
-            add('actions-repo', path)
-        elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json'):
-            # Fixed CI policies consumed by the Python planning/architecture
-            # tools and rust.yml's selection or execution. This is not a blanket
-            # JSON registration; possible Rust consumers are still added below.
-            add('actions-repo', path)
-            add('python-repo', path)
-        elif path == 'scripts/provider-remote-https/remote-provider-bridge.env.example':
-            # Exact deployment template for shell launch and Python provider routing.
-            # Neighboring opaque inputs remain fail-closed; Rust consumers are checked below.
-            add('actions-repo', path)
-            add('python-repo', path)
-        elif path == 'scripts/ci-formal-process-suites.json':
-            # The Formal planner and artifact verifier consume this inventory.
-            add('python-repo', path)
-        elif path in CACHE_SDK_METADATA_INPUTS:
-            for unit in CACHE_SDK_METADATA_INPUTS[path]:
-                add(unit, path)
-        elif path == 'deny.toml':
-            # Exact cargo-deny policy consumed by CI shell/Actions, not Rust source.
-            # Preserve possible embedded/build consumers below and batch limits.
-            add('actions-repo', path)
-        elif path in ('.dockerignore', 'docker/wasm-builder/Dockerfile'):
-            # Fixed canonical builder inputs consumed by Actions, Python context
-            # contracts and Rust producer recipes. Keep the consumer union below.
-            add('actions-repo', path)
-            add('python-repo', path)
-            add('rust-repo', path)
-        elif path in ('docker/ci-base/Dockerfile', 'docker/ci-base/build.sh',
-                      'docker/ci-base/runtime-packages.txt', 'docker/ci-base/build-packages.txt'):
-            add('actions-repo', path)
-        elif path in ('docker/ci-base/ecs-oss/Dockerfile', 'docker/ci-base/ecs-oss/build.sh',
-                      'docker/ci-base/package-runtime/Dockerfile', 'docker/ci-base/package-runtime/build.sh',
-                      'docker/ci-base/workspace-support-fixture/Dockerfile',
-                      'docker/ci-base/workspace-support-fixture/build.sh'):
-            add('actions-repo', path)
-        elif path in ('docker/ci-base/ecs-oss/artifacts.json', 'docker/ci-base/package-runtime/artifacts.json'):
-            # Exact lock consumed by the leaf build and its Python downloader
-            # and capability smoke. Adjacent JSON stays unregistered.
-            add('actions-repo', path)
-            add('python-repo', path)
-        elif path == 'crates/oasis7/scripts/world-service-conformance-runtime.Dockerfile':
-            add('actions-repo', path)
-        elif path == '.github/dependabot.yml':
-            # GitHub dependency-update data, also parsed by the Python coverage
-            # guard. It is not executable Actions YAML.
-            add('python-repo', path)
-        elif path in ISSUE_METADATA_INPUTS:
-            # GitHub renders these as form data or static service templates, not executable Actions YAML.
-            pass
-        elif path in WASM_CANDIDATE_INPUTS:
-            add('python-repo', path)
-            add('rust-repo', path)
-        elif path == 'tools/scenario_test_runner/scenarios/triad_p2p.yaml':
-            # Exact data fixture read by the Rust scenario runner, not Actions YAML.
-            add('rust-repo', path)
-        elif path in WORKERS_POLICY_INPUTS:
-            add('javascript-repo', path)
-            add('rust-repo', path)
-        elif path == 'crates/oasis7_dev_test_worker/wrangler.toml':
-            # Exact deployment input for the JS ingress and Rust Wasm/DO class.
-            # Other TOML remains unregistered; this does not enable any batch.
-            add('javascript-repo', path)
-            add('rust-repo', path)
-        elif is_pure_rust_crate_test_fixture(root, path, all_files, hybrid_crates, trees, exclusions):
-            add('rust-repo', path)
-        elif path.startswith('vendor/snow-0.10.0/tests/vectors/'):
-            raise ValueError('unregistered input: ' + path)
-        elif suffix not in ('.md', '.rst', '.txt', '.adoc', '.sh'):
-            raise ValueError('unregistered input: ' + path)
-        # build.rs can read arbitrary repository data or invoke generators. No
-        # suffix proves non-consumption, including documents and scripts. Keep
-        # old-side consumers when the build script itself has been removed.
-        if path in embedded or dynamic_includes or build_scripts:
-            add('rust-repo', 'embedded or possible build input: ' + path)
-        # Shell is not a CodeQL language. A script can still change a workflow
-        # boundary; dynamic commands prevent a complete literal consumer graph.
-        # With any old/new workflow or local action, conservatively select Actions.
-        if suffix == '.sh' and action_consumers:
-            add('actions-repo', 'workflow or possible action input: ' + path)
+        _classify_path(
+            root, path, all_files, hybrid_crates, trees, exclusions,
+            embedded, dynamic_includes, build_scripts, action_consumers,
+            add, all_units, cross_lang_cache=cross_lang_cache,
+        )
     if args.full:
         all_units('full maintenance scan')
+
+
     enabled = args.mode != 'off'
     if args.event != 'pull_request':
         default_oid = git(root, 'rev-parse', '--verify', args.default_branch + '^{commit}').decode().strip()
