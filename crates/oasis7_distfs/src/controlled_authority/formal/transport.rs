@@ -19,6 +19,7 @@ pub use archive_delegation::{
 mod server;
 mod wire;
 pub(crate) use client::VerifiedNativeRpcContextV1;
+pub(super) use client::verify_paid_server_custody;
 pub use client::{PaidRemoteFormalQueryV1, RemoteFormalEndpoint, VerifiedEndpointObservationV1};
 pub use durable_set::{DurableSetCandidateServerV1, RemoteDurableSetCandidateV1};
 pub use server::{FormalEndpointServer, FormalRpcFrameAdmissionLimitsV1};

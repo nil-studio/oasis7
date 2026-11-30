@@ -531,6 +531,22 @@ fn verify_paid_custody<'s>(
     Ok(result)
 }
 
+/// Server-side original post-provider verifier. The caller owns the signed
+/// reply and request through the entire check; the returned signature only
+/// borrows that reply. Final copying is a separate response-owner phase.
+pub(in crate::controlled_authority::formal) fn verify_paid_server_custody<'s>(
+    attestation: &'s fencing::ProtectedEndpointSignatureV1,
+    request: &fencing::ProtectedEndpointSigningRequestV1,
+    instance: &fencing::EndpointInstanceBindingV1,
+    authority: &VerifiedAuthorityV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<&'s str, FormalError> {
+    with_response_policy(authority, Some(ctx), |policy, paid| {
+        let ctx = paid.ok_or_else(|| invalid("formal RPC missing paid server custody context"))?;
+        verify_paid_custody(attestation, request, instance, policy, ctx)
+    })
+}
+
 fn verify_paid_monotonic_checkpoint(
     evidence: &fencing::MonotonicProviderEvidenceV1,
     instance: &fencing::EndpointInstanceBindingV1,

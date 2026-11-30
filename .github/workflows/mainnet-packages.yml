@@ -384,7 +384,7 @@ jobs:
           USE_SUPPORT_IMAGE: ${{ steps.support-image.outputs.enabled }}
           RUNTIME_PACKAGE_CONTAINER: ${{ job.container.id != '' }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-          GHCR_TOKEN: ${{ steps.support-image.outputs.enabled == 'true' && github.token || '' }}
+          GHCR_TOKEN: ${{ (job.container.id != '' || steps.support-image.outputs.enabled == 'true') && github.token || '' }}
         run: |
           if [[ "${RUNTIME_PACKAGE_CONTAINER:-false}" == true ]]; then
             /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py run "$EXPECTED_SHA" --role support

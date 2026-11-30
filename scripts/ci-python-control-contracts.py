@@ -8,6 +8,7 @@ import argparse
 import ast
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
+import fnmatch
 import hashlib
 import importlib.machinery
 import json
@@ -842,6 +843,111 @@ def migration_paths(root, policy_sha, plan, config):
     return sorted(changed)
 
 
+def validated_governance_renames(root, policy_sha, baseline, candidate, migration):
+    """Admit only mechanical, pre-registered scripts/ -> scripts/tests/ moves.
+
+    The trusted policy owns the old inventory and destination scope. A
+    candidate cannot retire an old suite or silently change test assertions.
+    """
+    original = governance_tests(baseline)
+    current = governance_tests(candidate)
+    dropped = set(original) - set(current)
+    added = set(current) - set(original)
+    if not migration or not dropped or len(dropped) != len(added):
+        raise ValueError('candidate retired complete governance test files')
+    renames = {}
+    for old in sorted(dropped):
+        if not old.startswith('scripts/') or old.count('/') != 1 or old in FIXED_TESTS:
+            raise ValueError('untrusted governance test move source')
+        new = 'scripts/tests/' + old.removeprefix('scripts/')
+        renames[old] = new
+        target = root / new
+        if (new not in added or (root / old).exists()
+                or not target.is_file() or target.resolve() != target):
+            raise ValueError('untrusted governance test move destination')
+        allowed = set()
+        for rule in baseline.get('rules', []):
+            if any(fnmatch.fnmatchcase(new, pattern) for pattern in rule.get('match', [])):
+                allowed.update(rule.get('groups', []))
+        old_groups = baseline.get('scoped_control_paths', {}).get(old)
+        new_groups = candidate.get('scoped_control_paths', {}).get(new)
+        if (not isinstance(old_groups, list) or not old_groups
+                or new_groups != old_groups or not set(old_groups) <= allowed
+                or old in candidate.get('scoped_control_paths', {})):
+            raise ValueError('governance test move lost original scope groups')
+        original_source = git_source(root, policy_sha, old, governance=True)
+        next_source = target.read_text(encoding='utf-8')
+        if test_inventory(original_source) != test_inventory(next_source):
+            raise ValueError('governance test move lost original case identities')
+
+        def definitions(text):
+            tree = ast.parse(text)
+            return {node.name: ast.dump(node, include_attributes=False)
+                    for node in tree.body
+                    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))}
+        # Imports/path constants can change; test bodies and all helpers may not.
+        old_defs, next_defs = definitions(original_source), definitions(next_source)
+        if any(next_defs.get(name) != value for name, value in old_defs.items()):
+            raise ValueError('governance test move changed assertions or helpers')
+
+        # Also guard top-level executable code. Without this rule a candidate
+        # could leave test methods unchanged but monkeypatch their assertions
+        # or remove the real runner at module import time.
+        old_body = ast.parse(original_source).body
+        next_body = ast.parse(next_source).body
+        safe_roots = {
+            'Path(__file__).resolve().parents[1]': 'Path(__file__).resolve().parents[2]',
+            'Path(__file__).resolve().parent.parent': 'Path(__file__).resolve().parents[2]',
+            'Path(__file__).resolve().parent': 'Path(__file__).resolve().parents[1]',
+        }
+
+        def safe_path_change(before, after):
+            if (not isinstance(before, ast.Assign) or not isinstance(after, ast.Assign)
+                    or len(before.targets) != 1 or len(after.targets) != 1
+                    or not isinstance(before.targets[0], ast.Name)
+                    or not isinstance(after.targets[0], ast.Name)
+                    or before.targets[0].id != after.targets[0].id):
+                return False
+            name = before.targets[0].id
+            original_expr = ast.unparse(before.value)
+            moved_expr = ast.unparse(after.value)
+            if name in ('ROOT', 'HERE'):
+                return safe_roots.get(original_expr) == moved_expr
+            if name in ('spec', 'SPEC'):
+                matched = re.fullmatch(
+                    r"importlib\.util\.spec_from_file_location\((.*), Path\(__file__\)\.with_name\(('[^']+')\)\)",
+                    original_expr)
+                return (matched is not None and moved_expr ==
+                        'importlib.util.spec_from_file_location(' + matched.group(1) +
+                        ', Path(__file__).resolve().parents[1] / ' + matched.group(2) + ')')
+            return False
+
+        if (len(old_body) != len(next_body)
+                or any(ast.dump(before, include_attributes=False) !=
+                       ast.dump(after, include_attributes=False)
+                       and not safe_path_change(before, after)
+                       for before, after in zip(old_body, next_body))):
+            raise ValueError('governance test move changed module setup outside safe path relocation')
+
+    if set(renames.values()) != added:
+        raise ValueError('governance test move has unpaired destinations')
+    reverse = {new: old for old, new in renames.items()}
+    if [reverse.get(path, path) for path in current] != original:
+        raise ValueError('governance test move changed required test order')
+
+    def normalized_contracts(contracts):
+        return {reverse.get(owner, owner): dict(
+            spec, tests=[reverse.get(test, test) for test in spec['tests']])
+                for owner, spec in contracts.items()}
+    candidate_contracts = candidate.get('python_control_contracts', {})
+    if (set(renames).intersection(candidate_contracts)
+            or any(set(spec['tests']).intersection(renames)
+                   for spec in candidate_contracts.values())
+            or normalized_contracts(candidate_contracts) != baseline['python_control_contracts']):
+        raise ValueError('governance test move changed trusted Python consumers')
+    return renames
+
+
 def run_contracts(root, policy_sha, plan, *, governance=False):
     config = json.loads(git_source(root, policy_sha, 'scripts/ci-required-scope.json'))
     selected = contract_selection(config, plan)
@@ -867,9 +973,12 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
     if governance:
         retired_governance_tests = {'scripts/ci-cache-diagnostic.test.py'}
         baseline_governed = set(governance_tests(config)) - retired_custody_governance - retired_governance_tests
-        governed = set(governance_tests(json.loads((root / 'scripts/ci-required-scope.json').read_text())))
+        candidate_config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
+        governed = set(governance_tests(candidate_config))
+        renames = {}
         if not baseline_governed <= governed:
-            raise ValueError('candidate retired complete governance test files')
+            renames = validated_governance_renames(
+                root, policy_sha, config, candidate_config, migration)
         all_tests.update(set(governance_tests(config)))
     with tempfile.TemporaryDirectory(prefix='ci-python-baseline-') as directory:
         snapshot = Path(directory)
@@ -923,7 +1032,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             # safety, selected non-governance contracts, and newly added cases.
             candidate_tasks = {
                 path: None
-                for path in sorted((governed | set(selected) | set(FIXED_TESTS)) - retired_custody_governance - retired_governance_tests)
+                for path in sorted((governed | {renames.get(path, path) for path in selected} | set(FIXED_TESTS)) - retired_custody_governance - retired_governance_tests)
             }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)

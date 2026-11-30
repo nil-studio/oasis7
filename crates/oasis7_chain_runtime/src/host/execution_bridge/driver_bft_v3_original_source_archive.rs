@@ -3,7 +3,8 @@
 use super::*;
 use oasis7_distfs::protected_bft_v3::{
     BftAuthorizedOriginalReserveInputV1, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
-    BftFirstReservedOriginalV1, BftPrivateRetentionAttestorV1, BftSignerBindingV3,
+    BftFirstReservedOriginalV1, BftPrivateRetentionActivationV1,
+    BftPrivateRetentionAttestorV1, BftSignerBindingV3,
     BftSignerErrorV3, BftSignerStateV3,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -406,7 +407,32 @@ impl ArchivedOriginalSourceReaderV1 {
         input: &BftPrivateRetentionAdmissionInputV1,
     ) -> Result<(ReplayedOriginalCandidateV1, BftFirstReservationPriceV1), String> {
         self.verify_parent(input, None)
-            .map(|(replayed, price, _)| (replayed, price))
+            .map(|(replayed, price, _, _)| (replayed, price))
+    }
+
+    /// Independently replay the archived original H, signed activation and
+    /// exact Local9 input. Received10 can never become the first Ready source.
+    /// Retain the returned input hold through the provider CAS/readback.
+    pub(crate) fn verified_first_ready_original(
+        &self,
+        deadline: Instant,
+    ) -> Result<
+        (
+            BftAuthorizedOriginalReserveInputV1,
+            BftPrivateRetentionActivationV1,
+            BftPrivateRetentionCreationMarkerV1,
+        ),
+        String,
+    > {
+        let held = self
+            .read_authorized_original(&self.candidate.reference, deadline)
+            .map_err(error)?;
+        let (replayed, _, marker, activation) = self.verify_parent(&held.input, None)?;
+        if replayed.data_schema != 9 {
+            return Err("first Ready requires original Local schema9 Data".into());
+        }
+        check_deadline(deadline).map_err(error)?;
+        Ok((held, activation, marker))
     }
 
     fn verify_parent(
@@ -418,6 +444,7 @@ impl ArchivedOriginalSourceReaderV1 {
             ReplayedOriginalCandidateV1,
             BftFirstReservationPriceV1,
             BftPrivateRetentionCreationMarkerV1,
+            BftPrivateRetentionActivationV1,
         ),
         String,
     > {
@@ -484,7 +511,7 @@ impl ArchivedOriginalSourceReaderV1 {
         }
         let price = first_price_bounds(input, replayed.publication_bytes, retained)?;
         price.verify_input(input).map_err(error)?;
-        Ok((replayed, price, marker.clone()))
+        Ok((replayed, price, marker.clone(), activation))
     }
 }
 
@@ -518,7 +545,7 @@ impl BftFirstReadyLocalVerifierV1 for ArchivedOriginalSourceReaderV1 {
         }
         // The service authenticates the original signed Reserve transaction.
         // Independently requalify its original H and replay its exact material.
-        let (replayed, _, marker) = self
+        let (replayed, _, marker, _) = self
             .verify_parent(&held.input, None)
             .map_err(BftSignerErrorV3)?;
         if replayed.data_schema != 9 {
@@ -598,7 +625,7 @@ impl BftFirstReserveSourceV1 for ArchivedOriginalSourceReaderV1 {
                 "original archive verifier authority differs".into(),
             ));
         }
-        let (_, price, _) = self
+        let (_, price, _, _) = self
             .verify_parent(input, Some(covered))
             .map_err(BftSignerErrorV3)?;
         check_deadline(deadline)?;

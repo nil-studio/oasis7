@@ -4,7 +4,11 @@
 //! and native loopback TCP service are not separate shipping binary processes.
 use super::super::super::super::formal_header::ArchivedOriginalSourceReaderV1;
 use super::*;
-use oasis7_distfs::protected_bft_v3::BftFirstReadyLocalVerifierV1;
+use oasis7_distfs::protected_bft_v3::{
+    BftCurrentRetentionV1, BftFirstReadyLocalVerifierV1, BftOriginalRetentionTxnSnapshotV1,
+    BftRetainedOriginalOperationV1,
+};
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 
 struct PinnedSource(BftPrivateRetentionCreationMarkerV1);
@@ -28,6 +32,9 @@ struct FreshBackend {
     spend: u64,
     pending: Option<BftFirstReservedOriginalV1>,
     observed_pending: Arc<Mutex<Option<BftFirstReservedOriginalV1>>>,
+    current_retention: Option<BftCurrentRetentionV1>,
+    original_operations: BTreeMap<String, BftRetainedOriginalOperationV1>,
+    observed_ready: Arc<Mutex<Option<BftCurrentRetentionV1>>>,
 }
 impl BftSignerBackendV3 for FreshBackend {
     fn load_provisioned(
@@ -138,6 +145,44 @@ impl BftSignerBackendV3 for FreshBackend {
         *self.observed_pending.lock().unwrap() = self.pending.clone();
         Ok(())
     }
+
+    fn read_original_operation_envelope_for_lease(
+        &mut self,
+        generation: u64,
+        token: &str,
+    ) -> Result<BftOriginalRetentionTxnSnapshotV1, BftSignerErrorV3> {
+        Ok(BftOriginalRetentionTxnSnapshotV1 {
+            current: self.read_first_reserve_for_lease(generation, token)?,
+            current_retention: self.current_retention.clone(),
+            original_operations: self.original_operations.clone(),
+        })
+    }
+
+    fn compare_and_commit_original_operation_envelope(
+        &mut self,
+        expected: &BftOriginalRetentionTxnSnapshotV1,
+        next: &BftOriginalRetentionTxnSnapshotV1,
+    ) -> Result<(), BftSignerErrorV3> {
+        let generation = expected.current.current.signer.lease_generation;
+        let token = &expected.current.current.signer.lease_token_digest;
+        if self.read_original_operation_envelope_for_lease(generation, token)? != *expected {
+            return Err(BftSignerErrorV3(
+                "test original whole-envelope transaction changed".into(),
+            ));
+        }
+        // This is an in-memory native test fixture, NOT independently
+        // provisioned protected atomic storage or hardware qualification.
+        self.compare_and_commit_fresh_coverage(
+            &expected.current.current,
+            &next.current.current,
+        )?;
+        self.pending = next.current.reservation.clone();
+        self.current_retention = next.current_retention.clone();
+        self.original_operations = next.original_operations.clone();
+        *self.observed_pending.lock().unwrap() = self.pending.clone();
+        *self.observed_ready.lock().unwrap() = self.current_retention.clone();
+        Ok(())
+    }
 }
 
 type VerifiedReader = Arc<Mutex<Option<ArchivedOriginalSourceReaderV1>>>;
@@ -172,12 +217,30 @@ impl BftFirstReserveSourceV1 for ArchiveOriginalReader {
             .verify_actual_first_price(binding, marker, covered, input, deadline)
     }
 }
+struct ArchiveReadyVerifier(VerifiedReader);
+impl BftFirstReadyLocalVerifierV1 for ArchiveReadyVerifier {
+    fn verify_local(
+        &self,
+        binding: &BftSignerBindingV3,
+        original: &BftFirstReservedOriginalV1,
+        digest: &str,
+        bytes: u64,
+        deadline: Instant,
+    ) -> Result<Box<dyn Send>, BftSignerErrorV3> {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .ok_or_else(|| BftSignerErrorV3("test Local verifier unavailable".into()))?
+            .verify_local(binding, original, digest, bytes, deadline)
+    }
+}
 
 #[test]
 fn wire3_node_cli_durably_activates_original_covered_source_and_rejects_namespace_replacement() {
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
-        .spawn(|| activation_case(false))
+        .spawn(|| activation_case(false, false))
         .unwrap()
         .join()
         .unwrap();
@@ -187,13 +250,23 @@ fn wire3_node_cli_durably_activates_original_covered_source_and_rejects_namespac
 fn wire3_node_original_received_archive_cold_verifier_and_reserve_wal_recovery() {
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
-        .spawn(|| activation_case(true))
+        .spawn(|| activation_case(true, false))
         .unwrap()
         .join()
         .unwrap();
 }
 
-fn activation_case(received: bool) {
+#[test]
+fn wire3_node_local9_ready_cli_commits_and_retries_the_original_selection() {
+    thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| activation_case(false, true))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn activation_case(received: bool, positive_ready: bool) {
     let h = qualified_handoff_v3_with_count_and_setup(1, |_| {});
     let root = Scratch::new();
     let store = cas(root.path());
@@ -312,8 +385,8 @@ fn activation_case(received: bool) {
     }));
     let verified_reader = Arc::new(Mutex::new(None));
     let observed_pending = Arc::new(Mutex::new(None));
-    let service = Arc::new(
-        BftSignerServiceV3::open_with_fresh_coverage(
+    let observed_ready = Arc::new(Mutex::new(None));
+    let service = BftSignerServiceV3::open_with_fresh_coverage(
             binding.clone(),
             Box::new(MemoryTestSignerKey(provider_key)),
             vec![Box::new(MemoryTestSignerKey(fixtures::key(120)))],
@@ -328,6 +401,9 @@ fn activation_case(received: bool) {
                 spend: 0,
                 pending: None,
                 observed_pending: observed_pending.clone(),
+                current_retention: None,
+                original_operations: BTreeMap::new(),
+                observed_ready: observed_ready.clone(),
             }),
             BftFreshCoverageSupportV1 {
                 attestor: attestor.clone(),
@@ -335,13 +411,25 @@ fn activation_case(received: bool) {
                 verifier: Box::new(PinnedSource(marker.clone())),
             },
         )
-        .unwrap()
-        .with_first_reservation(
-            Box::new(ArchiveOriginalReader(verified_reader.clone())),
-            Duration::from_secs(25),
-        )
-        .unwrap(),
-    );
+        .unwrap();
+    let service = if positive_ready {
+        service
+            .with_recorded_first_reservation(
+                Box::new(ArchiveOriginalReader(verified_reader.clone())),
+                Duration::from_secs(25),
+            )
+            .unwrap()
+            .with_first_ready(Box::new(ArchiveReadyVerifier(verified_reader.clone())))
+            .unwrap()
+    } else {
+        service
+            .with_first_reservation(
+                Box::new(ArchiveOriginalReader(verified_reader.clone())),
+                Duration::from_secs(25),
+            )
+            .unwrap()
+    };
+    let service = Arc::new(service);
 
     let session = |action: &str, node_value: &mut serde_json::Value| {
         let (address, join) = tcp(service.clone());
@@ -557,6 +645,16 @@ fn activation_case(received: bool) {
             .unwrap()
             .contains("hold was released")
     );
+    if received {
+        assert!(reader.verified_first_ready_original(deadline).is_err());
+    } else {
+        let (ready_held, activation, ready_marker) =
+            reader.verified_first_ready_original(deadline).unwrap();
+        assert_eq!(ready_held.input.as_ref(), &original);
+        assert_eq!(ready_marker, marker);
+        assert!(!activation.receipt.signature_hex.is_empty());
+        drop(ready_held);
+    }
     let held = reader
         .read_authorized_original(&pin.reference, deadline)
         .unwrap();
@@ -839,7 +937,13 @@ fn activation_case(received: bool) {
     assert!(session("--reserve-first-private-source-input", &mut node_value).is_err());
     assert!(!pending_path.exists());
     assert_eq!(snapshot.lock().unwrap().state.revision, 1);
-    *verified_reader.lock().unwrap() = Some(cold_reader());
+    *verified_reader.lock().unwrap() = Some(if positive_ready {
+        cold_reader()
+            .with_local_publication(records.clone(), store.clone())
+            .unwrap()
+    } else {
+        cold_reader()
+    });
     FormalBftHeaderLedgerExecutionV3::inject_covered_source_reservation_cut();
     let cut = session("--reserve-first-private-source-input", &mut node_value).unwrap_err();
     assert!(cut.contains("injected cut after covered original reservation"));
@@ -931,6 +1035,59 @@ fn activation_case(received: bool) {
         }
     }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    assert!(
+        run("--ready-first-private-source-input")
+            .unwrap_err()
+            .contains("pinned completed Local identity")
+    );
+    let mut ready_options = reserve_options.clone();
+    ready_options["ready_local"] = serde_json::json!({
+        "digest": identity.0, "bytes": identity.1
+    });
+    write(
+        "source.json",
+        &serde_json::to_vec(&ready_options).unwrap(),
+    );
+    if received {
+        assert!(
+            run("--ready-first-private-source-input")
+                .unwrap_err()
+                .contains("Local schema9")
+        );
+    } else if positive_ready {
+        // Reserve recovery above deliberately removed the source reader. Restore
+        // the independently configured Local verifier only after WAL recovery.
+        *verified_reader.lock().unwrap() = Some(
+            cold_reader()
+                .with_local_publication(records.clone(), store.clone())
+                .unwrap(),
+        );
+        // Real native TCP CLI -> recorded Reserve -> signed first Ready and
+        // Selection over the same in-memory test envelope; not HSM/PG proof.
+        session("--ready-first-private-source-input", &mut node_value).unwrap();
+        let once = snapshot.lock().unwrap().state.clone();
+        let retained = observed_ready.lock().unwrap().clone().unwrap();
+        assert_eq!(once.revision, 3);
+        assert_eq!(retained.ledger.receipt.body.head, once.private_retention.unwrap());
+        assert_eq!(observed_pending.lock().unwrap().as_ref(), Some(&pending));
+        session("--ready-first-private-source-input", &mut node_value).unwrap();
+        assert_eq!(snapshot.lock().unwrap().state.revision, 3);
+        assert_eq!(*observed_ready.lock().unwrap(), Some(retained));
+        return;
+    } else {
+        // A provider without an independently configured first-Ready verifier
+        // must refuse; the operator's Local identity is never authority.
+        assert!(
+            session("--ready-first-private-source-input", &mut node_value)
+                .unwrap_err()
+                .contains("first Ready unsupported")
+        );
+    }
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    write(
+        "source.json",
+        &serde_json::to_vec(&reserve_options).unwrap(),
+    );
     if received {
         assert!(
             independent
