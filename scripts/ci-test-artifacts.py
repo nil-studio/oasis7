@@ -1660,6 +1660,45 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     raise ValueError('unknown build scope: ' + scope)
 
 
+_ISOLATED_ORDINARY_BUILD_PREFIX = 'required-isolated-'
+
+
+def load_ordinary_artifact_isolated_packages(scope_config=None):
+    config_path = Path(scope_config) if scope_config is not None else Path(__file__).with_name('ci-required-scope.json')
+    packages = json.loads(config_path.read_text(encoding='utf-8')).get('ordinary_artifact_isolated_packages', [])
+    if (not isinstance(packages, list) or any(not isinstance(package, str) for package in packages)
+            or packages != sorted(set(packages))
+            or packages and not set(packages) <= set(load_oasis7_required_packages(config_path))):
+        raise ValueError('invalid ordinary_artifact_isolated_packages in ' + str(config_path))
+    return frozenset(packages)
+
+
+def isolate_ordinary_builds(variants, isolated_packages):
+    """Split only the mixed-package producer; do not change the plan or artifact identities."""
+    for variant, args, features in variants:
+        packages = [args[i + 1] for i, arg in enumerate(args) if arg == '-p']
+        isolated = [package for package in packages if package in isolated_packages]
+        if variant != 'required' or len(packages) < 2 or not isolated:
+            yield variant, args, features
+            continue
+        first_package = args.index('-p')
+        end_packages = first_package + 2 * len(packages)
+        suffix = args[end_packages:]
+        shared = [package for package in packages if package not in isolated_packages]
+        groups = [('required', shared)] if shared else []
+        groups.extend((_ISOLATED_ORDINARY_BUILD_PREFIX + package, [package]) for package in isolated)
+        for name, roots in groups:
+            # Legacy unqualified tier flags apply to both commands. Qualified
+            # flags (including policy-transition full tier) stay with their owner.
+            selected = [feature for feature in features if '/' not in feature or feature.split('/', 1)[0] in roots]
+            options = list(suffix)
+            if '--features' in options:
+                index = options.index('--features')
+                options[index:index + 2] = ['--features', ','.join(selected)] if selected else []
+            yield name, [*args[:first_package], *(arg for package in roots for arg in ('-p', package)),
+                         *options], selected
+
+
 def artifact_logical_name(variant, package, target, test, plan=None):
     """Formal aliases identify package, target kind and name, never name alone."""
     name, kinds = target['name'], tuple(target['kind'])
@@ -1897,6 +1936,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     binaries, timings = {}, []
     variants = (build_variants(scope, plan, ordinary_partition=ordinary_partition) if ordinary_partition is not None
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
+    if scope == 'ordinary':
+        variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
     target_specs = {}
     if scope in ('ordinary', 'all'):
         for prefix, targets in (('required-fast-', ordinary_fast_targets(plan)),
@@ -1907,6 +1948,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     for variant, args, features in variants:
+        logical_variant = 'required' if variant.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX) else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
         if (members and scope == 'ordinary' and plan is not None
                 and plan.get('fast_execution_version') == 1):
@@ -1932,7 +1974,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
                     try:
-                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and variant in
+                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and logical_variant in
                             ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')))
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         cache_state['error'] = str(error)
@@ -1953,7 +1995,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 name = target['name']
                 manifest = Path(artifact['manifest_path'])
                 package = tomllib.loads(manifest.read_text())['package']['name']
-                artifact_variant = variant
+                artifact_variant = logical_variant
                 if members and test:
                     matching = [name for name, spec in members.items()
                                 if (spec['package'], [spec['target_kind']], spec['target_name']) ==
@@ -1975,7 +2017,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     default_features='--no-default-features' not in args,
                     test=test, package=package, target=name, target_kind=target['kind'],
                     original_executable=str(source), cwd=str(manifest.parent.relative_to(ROOT)),
-                    ordinary=(variant == 'required' or artifact_variant in target_specs) and test, variant=artifact_variant,
+                    ordinary=(logical_variant == 'required' or artifact_variant in target_specs) and test, variant=artifact_variant,
                     bytes=destination.stat().st_size, libraries=[])
                 if artifact_variant in target_specs:
                     binaries[logical]['default_features'] = target_specs[artifact_variant]['default_features']

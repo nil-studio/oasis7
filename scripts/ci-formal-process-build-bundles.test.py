@@ -337,7 +337,8 @@ class BuildAndBundles(unittest.TestCase):
             config = root / 'suites.json'
             config.write_text(json.dumps(dict(suites={}, legacy_ignored_filters={},
                                              environment_formal_batches={}, shell_tests={})))
-            variants = ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests', 'required-full-fast-0')
+            variants = ('viewer', 'required', 'required-isolated-oasis7_launcher_backend',
+                        'snapshot-tests', 'viewer-snapshot-tests', 'required-full-fast-0')
             messages, fingerprints = [], []
             for index, variant in enumerate(variants):
                 unit_hash = f'{index + 1:016x}'
@@ -364,9 +365,13 @@ class BuildAndBundles(unittest.TestCase):
                     return 0
 
             for scope in ('ordinary', 'formal', 'storage', 'all'):
+                commands = [(name, ['test'], []) for name in variants]
+                if scope == 'ordinary':
+                    commands[1:3] = [('required', ['test', '-p', 'cache_local', '-p',
+                                                   'oasis7_launcher_backend', '--tests', '--no-run'], [])]
                 with self.subTest(scope=scope), \
                      patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
-                     patch.object(artifacts, 'build_variants', return_value=[(name, ['test'], []) for name in variants]), \
+                     patch.object(artifacts, 'build_variants', return_value=commands), \
                      patch.object(artifacts.subprocess, 'Popen', side_effect=[CargoOutput([message])
                          for message in messages[:-1]] + [CargoOutput([dict(messages[0], fresh=True), messages[-1]])]), \
                      patch.object(artifacts, 'output', return_value='host: fixture'), \
@@ -422,6 +427,47 @@ class BuildAndBundles(unittest.TestCase):
         shell = (HERE / 'ci-tests.sh').read_text()
         self.assertIn('run_cargo test -p oasis7_viewer_runtime --lib snapshot_progress::', shell)
         self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
+
+    def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
+        launcher = 'oasis7_launcher_backend'
+        configured = artifacts.load_ordinary_artifact_isolated_packages()
+        self.assertEqual(configured, {launcher})
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / 'scope.json'
+            config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
+            self.assertFalse(artifacts.load_ordinary_artifact_isolated_packages(config))
+            for value in ([launcher, launcher], ['not-ordinary'], launcher):
+                config.write_text(json.dumps(dict(oasis7_required_packages=[launcher],
+                                                  ordinary_artifact_isolated_packages=value)))
+                with self.assertRaisesRegex(ValueError, 'invalid ordinary_artifact_isolated_packages'):
+                    artifacts.load_ordinary_artifact_isolated_packages(config)
+        legacy = artifacts.build_variants('ordinary')
+        split = list(artifacts.isolate_ordinary_builds(legacy, configured))
+        original = next(args for name, args, _ in legacy if name == 'required')
+        root_index = original.index(launcher) - 1
+        expected = original[:root_index] + original[root_index + 2:]
+        shared = next(args for name, args, _ in split if name == 'required')
+        self.assertEqual(shared, expected)
+        isolated = 'required-isolated-oasis7_launcher_backend'
+        self.assertIn((isolated, ['test', '-p', launcher, '--tests', '--features',
+                                  'test_tier_required', '--no-run'], ['test_tier_required']), split)
+        self.assertEqual([v for v in split if v[0] not in ('required', isolated)],
+                         [v for v in legacy if v[0] != 'required'])
+        chain = 'oasis7_chain_runtime'
+        features = [chain + '/test_tier_required', launcher + '/test_tier_required',
+                    chain + '/test_tier_full', launcher + '/test_tier_full']
+        mixed = [('required', ['test', '-p', chain, '-p', launcher,
+                               '--tests', '--features', ','.join(features), '--no-run'], features)]
+        for (name, args, flags), owner in zip(artifacts.isolate_ordinary_builds(mixed, configured),
+                                              (chain, launcher), strict=True):
+            selected = [flag for flag in features if flag.startswith(owner + '/')]
+            self.assertEqual(name, 'required' if owner == chain else isolated)
+            self.assertEqual(flags, selected)
+            self.assertEqual(args, ['test', '-p', owner, '--tests', '--features',
+                                    ','.join(selected), '--no-run'])
+        narrow = [('required-fast-0', ['test', '-p', launcher, '--lib', '--no-run'], []),
+                  ('required', ['test', '-p', launcher, '--tests', '--no-run'], [])]
+        self.assertEqual(list(artifacts.isolate_ordinary_builds(narrow, configured)), narrow)
 
     def test_formal_alias_requires_owning_package_and_exact_target_kind(self):
         classify = artifacts.artifact_logical_name

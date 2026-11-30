@@ -240,6 +240,7 @@
     ]
   },
   "ordinary_artifact_delivery_version": 2,
+  "ordinary_artifact_isolated_packages": ["oasis7_launcher_backend"],
   "workspace_support_partition_version": 1,
   "legacy_viewer_process_consumers": [
     "oasis7",
