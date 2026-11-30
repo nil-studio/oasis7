@@ -678,8 +678,27 @@ fn real_original_admission_noise_is_bound_and_charged() {
         );
         assert!(archive.load_original_admission_input(&pinned).is_err());
     }
+    // Candidate admission and the actual Original CAS receiver contend for
+    // exactly the same Network pool; denial happens before any peer reads.
+    use super::super::client::{MATERIAL_ADMISSION_BYTES, reserve_material};
+    let competing = reserve_material(&client).unwrap();
+    let reads_before = authority.reads.load(Ordering::SeqCst);
+    assert!(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
+            &client,
+            server.peer_id(),
+            &request,
+            &authority.bound,
+            |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
+            &archive,
+        )
+        .is_err()
+    );
+    assert_eq!(authority.reads.load(Ordering::SeqCst), reads_before);
+    assert!(archive.load_original_admission_input(&pinned).is_err());
+    drop(competing);
     let verified_cold =
-        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
             &client,
             server.peer_id(),
             &request,
@@ -688,7 +707,11 @@ fn real_original_admission_noise_is_bound_and_charged() {
             &archive,
         )
         .unwrap();
-    assert_eq!(verified_cold, original_input);
+    assert_eq!(verified_cold.input(), &original_input);
+    wait_connected(|| client.transport_memory_usage() == [MATERIAL_ADMISSION_BYTES, 0]);
+    assert!(reserve_material(&client).is_err());
+    drop(verified_cold);
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(
         archive.load_original_admission_input(&pinned).unwrap(),
         original_input

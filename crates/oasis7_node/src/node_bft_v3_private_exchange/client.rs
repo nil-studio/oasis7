@@ -1,5 +1,8 @@
 use super::wire::*;
 use super::*;
+use oasis7_net::{
+    TRANSPORT_MEMORY_DIRECTION_BYTES, TransportMemoryDirection, TransportMemoryHold,
+};
 use std::{
     io::{Seek, Write},
     sync::mpsc,
@@ -17,22 +20,48 @@ pub(super) struct ClientCore {
     pub credentials: Option<Arc<dyn NodeBftCommittedReadCredentialsV3>>,
     pub active: Arc<std::sync::atomic::AtomicUsize>,
 }
-pub(super) struct Reservation(Arc<std::sync::atomic::AtomicUsize>);
+// Conservative scheduling reservation: leave two 2 MiB inbound RPC holds
+// available. This is not a measurement or proof of the decoded heap peak.
+pub(super) const MATERIAL_ADMISSION_BYTES: usize =
+    TRANSPORT_MEMORY_DIRECTION_BYTES - 4 * 1024 * 1024;
+
+pub(super) fn reserve_material(network: &Libp2pNetwork) -> Result<TransportMemoryHold, String> {
+    network
+        .retain_transport_memory(TransportMemoryDirection::Inbound, MATERIAL_ADMISSION_BYTES)
+        .map_err(|_| "private receiver shared material admission exhausted".into())
+}
+
+pub(super) struct Reservation {
+    active: Arc<std::sync::atomic::AtomicUsize>,
+    _material: TransportMemoryHold,
+}
 impl Drop for Reservation {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.active.fetch_sub(1, Ordering::AcqRel);
     }
 }
-pub(super) fn reserve(core: &ClientCore) -> Result<Arc<Reservation>, String> {
-    core.active
+
+fn reserve_candidate(
+    network: &Libp2pNetwork,
+    active: &Arc<std::sync::atomic::AtomicUsize>,
+) -> Result<Arc<Reservation>, String> {
+    let material = reserve_material(network)?;
+    active
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             if n < 2 { Some(n + 1) } else { None }
         })
-        .map_err(|_| "private fetch global count/132MiB budget")?;
-    Ok(Arc::new(Reservation(core.active.clone())))
+        .map_err(|_| "private fetch global count budget")?;
+    Ok(Arc::new(Reservation {
+        active: Arc::clone(active),
+        _material: material,
+    }))
+}
+
+pub(super) fn reserve(core: &ClientCore) -> Result<Arc<Reservation>, String> {
+    reserve_candidate(&core.network, &core.active)
 }
 pub(super) struct Fetch {
-    pub receiver: mpsc::Receiver<Result<NodeBftPrivateCandidatePackageV3, String>>,
+    pub receiver: Option<mpsc::Receiver<Result<NodeBftPrivateCandidatePackageV3, String>>>,
     pub cancelled: Arc<AtomicBool>,
     pub alive: Arc<AtomicBool>,
     pub deadline: Instant,
@@ -51,15 +80,22 @@ impl NodeBftPrivateCandidateFetchV3 for Fetch {
             self.cancel();
             return Err("private original fetch cancelled/deadline".into());
         }
-        match self.receiver.try_recv() {
+        let received = self
+            .receiver
+            .as_ref()
+            .ok_or("private fetch receiver absent")?
+            .try_recv();
+        match received {
             Ok(result) => {
                 self.done = true;
+                self.receiver = None;
                 self.reservation = None;
                 result.map(Some)
             }
             Err(mpsc::TryRecvError::Empty) => Ok(None),
             Err(_) => {
                 self.done = true;
+                self.receiver = None;
                 self.reservation = None;
                 Err("private fetch worker disconnected".into())
             }
@@ -72,6 +108,10 @@ impl NodeBftPrivateCandidateFetchV3 for Fetch {
     }
     fn cancel(&mut self) {
         self.cancelled.store(true, Ordering::Release);
+        // Discard a queued package before returning our reservation. A still
+        // running worker owns its separate Arc until its result is dropped.
+        self.receiver = None;
+        self.reservation = None;
     }
 }
 impl Drop for Fetch {
@@ -323,19 +363,27 @@ mod consumption_tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
 
-    fn operation() -> (
+    fn network() -> Libp2pNetwork {
+        Libp2pNetwork::new(oasis7_net::Libp2pNetworkConfig {
+            listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().unwrap()],
+            ..Default::default()
+        })
+    }
+
+    fn operation(network: &Libp2pNetwork) -> (
         Fetch,
         mpsc::Sender<Result<NodeBftPrivateCandidatePackageV3, String>>,
         Arc<AtomicUsize>,
     ) {
-        let active = Arc::new(AtomicUsize::new(1));
+        let active = Arc::new(AtomicUsize::new(0));
+        let reservation = reserve_candidate(network, &active).unwrap();
         let (sender, receiver) = mpsc::channel();
         let fetch = Fetch {
-            receiver,
+            receiver: Some(receiver),
             cancelled: Arc::new(AtomicBool::new(false)),
             alive: Arc::new(AtomicBool::new(true)),
             deadline: Instant::now() + Duration::from_secs(30),
-            reservation: Some(Arc::new(Reservation(active.clone()))),
+            reservation: Some(reservation),
             done: false,
         };
         (fetch, sender, active)
@@ -343,7 +391,10 @@ mod consumption_tests {
 
     #[test]
     fn successful_poll_retains_count_through_consumption() {
-        let (mut fetch, sender, active) = operation();
+        let network = network();
+        let (mut fetch, sender, active) = operation(&network);
+        assert_eq!(network.transport_memory_usage(), [MATERIAL_ADMISSION_BYTES, 0]);
+        assert!(reserve_material(&network).is_err());
         assert!(matches!(fetch.poll(), Ok(None)));
         let hold = fetch.hold_for_consumption().unwrap();
         assert!(sender.send(Ok(super::super::tests::package())).is_ok());
@@ -353,15 +404,18 @@ mod consumption_tests {
         fetch.cancel();
         drop(fetch);
         assert_eq!(active.load(Ordering::Acquire), 1);
+        assert!(reserve_material(&network).is_err());
         drop(package);
         drop(hold);
         assert_eq!(active.load(Ordering::Acquire), 0);
+        assert_eq!(network.transport_memory_usage(), [0, 0]);
     }
 
     #[test]
     fn failed_disconnected_and_cancelled_fetch_release_count() {
+        let network = network();
         for failure in 0..3 {
-            let (mut fetch, sender, active) = operation();
+            let (mut fetch, sender, active) = operation(&network);
             let hold = fetch.hold_for_consumption().unwrap();
             match failure {
                 0 => assert!(sender.send(Err("failed".into())).is_ok()),
@@ -375,8 +429,28 @@ mod consumption_tests {
             assert!(fetch.poll().is_err());
             drop(fetch);
             assert_eq!(active.load(Ordering::Acquire), 1);
+            assert!(reserve_material(&network).is_err());
             drop(hold);
             assert_eq!(active.load(Ordering::Acquire), 0);
+            assert_eq!(network.transport_memory_usage(), [0, 0]);
         }
+    }
+
+    #[test]
+    fn cancellation_drops_queue_but_late_worker_retains_shared_admission() {
+        let network = network();
+        let (mut fetch, sender, active) = operation(&network);
+        let worker = fetch.reservation.as_ref().unwrap().clone();
+        fetch.cancel();
+        assert!(fetch.receiver.is_none());
+        assert!(fetch.reservation.is_none());
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        assert!(reserve_material(&network).is_err());
+        let late = sender.send(Ok(super::super::tests::package())).unwrap_err();
+        drop(late);
+        drop(worker);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+        assert_eq!(network.transport_memory_usage(), [0, 0]);
+        assert!(reserve_material(&network).is_ok());
     }
 }
