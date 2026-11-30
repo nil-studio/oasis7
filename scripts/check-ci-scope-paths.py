@@ -92,7 +92,18 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
                 or not contract['case'].startswith(prefix)
                 or '::' in contract['case'][len(prefix):]):
             return set()
-        runner_test = 'scripts/ci-postgres.test.py'
+        # Only one pre-registered test owner may satisfy the same immutable
+        # PostgreSQL prerequisite while scripts/ tests move into scripts/tests/.
+        test_candidates = ('scripts/ci-postgres.test.py',
+                           'scripts/tests/ci-postgres.test.py')
+        installed = [path for path in test_candidates
+                     if (repo_root / path).exists() or (repo_root / path).is_symlink()]
+        if len(installed) != 1:
+            return set()
+        runner_test = installed[0]
+        owner_file = repo_root / runner_test
+        if not owner_file.is_file() or owner_file.is_symlink():
+            return set()
         resources = (contract['runner'], runner_test, 'scripts/ci_process_runner.py')
         for path in resources:
             registration = data.get('python_control_contracts', {}).get(path, {})
