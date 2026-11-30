@@ -159,9 +159,9 @@ class PackageRuntime(unittest.TestCase):
                         mock.patch.object(gate, 'environment', return_value={}), \
                         mock.patch.object(gate, 'restore_business_ownership', side_effect=ownership), \
                         mock.patch.object(gate, 'blob', side_effect=frozen_blob), mock.patch.object(gate, 'load_tool', side_effect=load), \
-                        mock.patch.object(gate.subprocess, 'Popen', side_effect=popen), mock.patch.object(gate.subprocess, 'run'), \
+                        mock.patch.object(gate, 'pull_fixture_image'), mock.patch.object(gate.subprocess, 'Popen', side_effect=popen), mock.patch.object(gate.subprocess, 'run'), \
                         mock.patch.object(os, 'stat', side_effect=status), mock.patch.object(gate.sys, '__stdout__', SimpleNamespace(buffer=io.BytesIO())), \
-                        mock.patch.dict(os.environ, {'CARGO_INCREMENTAL': '0'}, clear=True):
+                        mock.patch.dict(os.environ, {'CARGO_INCREMENTAL': '0', 'GHCR_TOKEN': 'test-secret', 'GITHUB_ACTOR': 'actor'}, clear=True):
                     gate._execute_component(gate.IMAGE_SOURCE, role)
                 expected = payload if role == 'core' else payload + b'fixture\n' + payload
                 self.assertEqual((root / '.tmp' / ('release_gate_runtime_' + role) / ('ci-tests-full-' + role + '.log')).read_bytes(), expected)
@@ -173,6 +173,35 @@ class PackageRuntime(unittest.TestCase):
                     self.assertIn('--groups=456' if role == 'core' else '--clear-groups', command)
                     self.assertNotIn('text', kwargs)
                     self.assertNotIn('stderr', kwargs)
+
+    def test_registry_credentials_are_private_and_removed_on_failure(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as temporary:
+                root=Path(temporary); calls=[]
+                def execute(command, **kwargs):
+                    config=Path(kwargs['env']['DOCKER_CONFIG'])
+                    self.assertTrue(config.is_dir())
+                    self.assertEqual(config.stat().st_mode & 0o777, 0o700)
+                    self.assertNotIn('GHCR_TOKEN', os.environ)
+                    self.assertNotIn('test-secret', repr(command))
+                    calls.append((command,kwargs,config))
+                    if command[1]=='login':
+                        self.assertEqual(kwargs['input'], b'test-secret')
+                        (config/'config.json').write_text('private')
+                    elif fail:
+                        raise RuntimeError('pull failed')
+                with mock.patch.object(gate,'CONTROL',root), mock.patch.dict(os.environ,{'GHCR_TOKEN':'test-secret','GITHUB_ACTOR':'actor'},clear=True), mock.patch.object(gate.subprocess,'run',side_effect=execute):
+                    if fail:
+                        with self.assertRaises(RuntimeError): gate.pull_fixture_image('fixed-image')
+                    else: gate.pull_fixture_image('fixed-image')
+                    self.assertNotIn('GHCR_TOKEN',os.environ)
+                self.assertEqual(len(calls),2)
+                self.assertFalse(calls[0][2].exists())
+
+    def test_business_pwd_overrides_runner_alias(self):
+        with mock.patch.dict(os.environ, {'PWD':'/__w/oasis7/oasis7'}, clear=True):
+            env=gate.business_environment(gate.IMAGE_SOURCE)
+        self.assertEqual(env['PWD'],str(gate.ROOT))
 
 
 if __name__ == '__main__':
