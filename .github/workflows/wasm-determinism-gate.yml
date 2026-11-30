@@ -197,6 +197,18 @@ jobs:
             test ! -e "$root/$entry" && test ! -L "$root/$entry"
             install -d -o 1001 -g 1001 -m 0755 "$root/$entry"
           done
+          count=0
+          while read -r module manifest extra; do
+            [[ "$module" =~ ^m[145]\.[a-z0-9._-]+$ && -z "$extra" &&
+               "$manifest" =~ ^crates/oasis7_builtin_wasm_modules/[a-z0-9_]+/Cargo.toml$ ]]
+            parent="$root/${manifest%/*}"
+            test -f "$root/$manifest" && test ! -L "$root/$manifest"
+            test "$(realpath -e "$parent")" = "$parent"
+            test ! -e "$parent/target" && test ! -L "$parent/target"
+            install -d -o 1001 -g 1001 -m 0755 "$parent/target"
+            count=$((count + 1))
+          done < "$root/crates/oasis7_runtime/src/world/artifacts/builtin_module_manifest_map.txt"
+          test "$count" = 37
           install -d -o 0 -g 0 -m 0755 "$root/.distfs/builtin_wasm/blobs"
           install -d -o 1001 -g 1001 -m 0700 "$root/.tmp/collector-home"
           install -d -o 1001 -g 1001 -m 0700 "$root/.tmp/collector-home/cargo"
