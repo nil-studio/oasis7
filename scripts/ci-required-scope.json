@@ -1225,7 +1225,7 @@
     "scripts/ci-portable-cache-archive.py": ["workflow_governance"],
     "scripts/ci-portable-cache-container-contract.test.py": ["workflow_governance"],
     "scripts/tests/ci-portable-cache-archive.test.py": ["workflow_governance"],
-    "scripts/ci-cache-sdk.test.py": ["workflow_governance"],
+    "scripts/tests/ci-cache-sdk.test.py": ["workflow_governance"],
     "scripts/ci-trusted-full-provider.py": ["workflow_governance"],
     "scripts/ci-trusted-full-builtins.py": ["workflow_governance"],
     "scripts/ci-trusted-full-provider.test.py": ["workflow_governance"],
@@ -1340,7 +1340,7 @@
     "scripts/ci-image-cache.py": ["workflow_governance"],
     "scripts/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
-    "scripts/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
+    "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
     "scripts/ci-shared-native-cache.py": ["workflow_governance"],
     "scripts/ci-storage-fixture.py": ["workflow_governance"],
     "scripts/ci-storage-acceptance.py": ["workflow_governance"],
@@ -1348,7 +1348,7 @@
     ".github/actions/storage-producer-diagnostics/index.cjs": ["workflow_governance"],
     "scripts/ci-storage-acceptance.test.py": ["workflow_governance"],
     "scripts/ci-storage-network.py": ["workflow_governance"],
-    "scripts/ci-storage-network.test.py": ["workflow_governance"],
+    "scripts/tests/ci-storage-network.test.py": ["workflow_governance"],
     "scripts/ci-support-profiles.test.py": ["workflow_governance"],
     "scripts/ci-test-artifacts.py": ["workflow_governance"],
     "scripts/ci-workflow-cache-and-local-check.test.py": ["workflow_governance"],
@@ -1406,7 +1406,7 @@
     "scripts/tests/ci-portable-cache-job.test.py",
     "scripts/ci-portable-cache-container-contract.test.py",
     "scripts/tests/ci-portable-cache-archive.test.py",
-    "scripts/ci-cache-sdk.test.py",
+    "scripts/tests/ci-cache-sdk.test.py",
     "scripts/tests/ci-hosted-login-package.test.py",
     "scripts/plan-rust-required-scope.test.py",
     "scripts/plan-rust-required-scope-worker-local.test.py",
@@ -1443,7 +1443,7 @@
     "scripts/ci-formal-process-ordinary-and-harnesses.test.py",
     "scripts/ci-formal-process-partitions.test.py",
     "scripts/ci-storage-acceptance.test.py",
-    "scripts/ci-storage-network.test.py",
+    "scripts/tests/ci-storage-network.test.py",
     "scripts/ci-required-result.test.py",
     "scripts/ci-full-result.test.py",
     "scripts/ci-apt-install.test.py",
@@ -1475,7 +1475,7 @@
     "scripts/ci-cache-policy.test.py",
     "scripts/ci-cache-archive.test.py",
     "scripts/ci-workspace-cache.test.py",
-    "scripts/ci-rust-cache-toolchains.test.py",
+    "scripts/tests/ci-rust-cache-toolchains.test.py",
     "scripts/ci-rust-cache-admission.test.py",
     "scripts/ci-rust-cache-build.test.py",
     "scripts/ci-image-cache.test.py",
@@ -1503,7 +1503,7 @@
     "scripts/ci-portable-cache-container-contract.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-portable-cache-container-contract.test.py"]},
     "scripts/ci-portable-cache-archive.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-portable-cache-archive.test.py"]},
     "scripts/tests/ci-portable-cache-archive.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-portable-cache-archive.test.py"]},
-    "scripts/ci-cache-sdk.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-cache-sdk.test.py"]},
+    "scripts/tests/ci-cache-sdk.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-cache-sdk.test.py"]},
     "scripts/ci-hosted-login-package.py": {
       "group": "packaging_contracts",
       "tests": ["scripts/tests/ci-hosted-login-package.test.py"]
@@ -1863,15 +1863,15 @@
     "scripts/ci-rust-cache-toolchains.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-rust-cache-toolchains.test.py",
+        "scripts/tests/ci-rust-cache-toolchains.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/ci-workspace-cache.test.py"
       ]
     },
-    "scripts/ci-rust-cache-toolchains.test.py": {
+    "scripts/tests/ci-rust-cache-toolchains.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-rust-cache-toolchains.test.py"
+        "scripts/tests/ci-rust-cache-toolchains.test.py"
       ]
     },
     "scripts/ci-shared-native-cache.py": {
@@ -1903,13 +1903,13 @@
     "scripts/ci-storage-network.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-storage-network.test.py"
+        "scripts/tests/ci-storage-network.test.py"
       ]
     },
-    "scripts/ci-storage-network.test.py": {
+    "scripts/tests/ci-storage-network.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-storage-network.test.py"
+        "scripts/tests/ci-storage-network.test.py"
       ]
     },
     "scripts/ci-support-profiles.test.py": {
