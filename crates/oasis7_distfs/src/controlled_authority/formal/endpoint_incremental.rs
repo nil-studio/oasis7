@@ -319,11 +319,7 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(
-                    &limits.state_page_io,
-                    &used,
-                    bounded.as_deref_mut(),
-                )
+                charge_iws_physical_reads(&limits.state_page_io, &used, bounded.as_deref_mut())
             });
         let core = core_result.map_err(|error| {
             first_work_error.take().unwrap_or_else(|| {
@@ -362,21 +358,15 @@ impl FileFormalEndpoint {
                 logical_bytes_remaining: limits.transition_value_bytes,
                 max_value_bytes: limits.max_transition_value_bytes,
             };
-            let written = verify_written_values(
-                &core,
-                &mut value_context,
-                &mut transition_budget,
-                || cancelled(),
-            );
+            let written =
+                verify_written_values(&core, &mut value_context, &mut transition_budget, || {
+                    cancelled()
+                });
             let value_charge = values
                 .remaining_io()
                 .map_err(page_store_formal_error)
                 .and_then(|used| {
-                    charge_iws_physical_reads(
-                        &limits.value_page_io,
-                        &used,
-                        bounded.as_deref_mut(),
-                    )
+                    charge_iws_physical_reads(&limits.value_page_io, &used, bounded.as_deref_mut())
                 });
             written.map_err(|error| invalid(format!("IWS final written values: {error}")))?;
             value_charge?;
@@ -409,21 +399,13 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(
-                    &state_before_values,
-                    &used,
-                    bounded.as_deref_mut(),
-                )
+                charge_iws_physical_reads(&state_before_values, &used, bounded.as_deref_mut())
             });
         let physical_value_charge = values
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(
-                    &value_before_values,
-                    &used,
-                    bounded.as_deref_mut(),
-                )
+                charge_iws_physical_reads(&value_before_values, &used, bounded.as_deref_mut())
             });
         let checked = verified_values.map_err(|error| {
             state
@@ -450,21 +432,13 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(
-                    &state_before_owner,
-                    &used,
-                    bounded.as_deref_mut(),
-                )
+                charge_iws_physical_reads(&state_before_owner, &used, bounded.as_deref_mut())
             });
         let value_owner_charge = values
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(
-                    &value_before_owner,
-                    &used,
-                    bounded.as_deref_mut(),
-                )
+                charge_iws_physical_reads(&value_before_owner, &used, bounded.as_deref_mut())
             });
         let coverage = owner_result.map_err(|error| {
             state
