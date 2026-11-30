@@ -2822,6 +2822,7 @@
         "scripts/newapi-bridge-service/*",
         "scripts/game-world-state-sync*",
         "scripts/state-sync-closure*",
+        "scripts/tests/state-sync-closure-evidence-template.test.sh",
         "scripts/s10-*",
         "scripts/release-gate.sh",
         "scripts/release-gate-*",
@@ -2947,6 +2948,7 @@
     {
       "match": [
         "scripts/cargo-dev*",
+        "scripts/tests/cargo-dev-windows-toolchain.test.sh",
         "scripts/check-standalone-tool-lockfiles*",
         "scripts/tests/check-standalone-tool-lockfiles.test.sh",
         "scripts/check-launcher-p2p-dependency*"
@@ -3539,6 +3541,7 @@
         "scripts/network-rehearsal-track-gate.sh",
         "scripts/network-tier-*",
         "scripts/oasis7-node-observability-report*",
+        "scripts/tests/oasis7-node-observability-report.test.sh",
         "scripts/oasis7-node-wasm-metrics-monitor.sh",
         "scripts/oasis7-wasm-module-observe.sh",
         "scripts/provider-parity-p0-runtime-perf.test.sh",
