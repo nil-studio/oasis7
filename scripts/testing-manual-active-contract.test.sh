@@ -261,6 +261,18 @@ for required_viewer_contract in \
   fi
 done
 
+# The S6 manual and product acceptance must agree with the canonical runtime guard.
+testing_prd="$ROOT_DIR/doc/testing/prd.md"
+entry_prd="$ROOT_DIR/doc/world-simulator/viewer/viewer-web-entry-compatibility.prd.md"
+if ! grep -Fq '仅当实际 `renderMode=viewer` 时：允许继续做最小 DOM 闭环验证' "$CORE_MANUAL" \
+  || ! grep -Fq '`renderMode` 不是 canonical `viewer`：仍按图形环境阻断处理' "$CORE_MANUAL" \
+  || ! grep -Fq '正式验收仅接受实际 `renderMode=viewer`，其他运行态模式不得代签' "$testing_prd" \
+  || ! grep -Fq '正式回归仅接受实际 `renderMode=viewer`，不接受其他运行态模式代签' "$entry_prd" \
+  || grep -Eq 'renderMode=viewer.*兼容 alias.*允许继续' "$CORE_MANUAL"; then
+  echo "testing-manual canonical Viewer acceptance must not accept a legacy runtime mode" >&2
+  failed=1
+fi
+
 obsolete_viewer_package='cargo (check|test|build).* (-p|--package)[[:space:]=]+oasis7_viewer([[:space:]`]|$)'
 if grep -Eq "$obsolete_viewer_package" "${MANUAL_SOURCES[@]}"; then
   echo "testing-manual must not name oasis7_viewer as the Rust Viewer/Bevy target:" >&2
