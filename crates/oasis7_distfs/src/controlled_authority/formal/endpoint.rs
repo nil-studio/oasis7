@@ -71,6 +71,8 @@ pub use archive_transfer::{
 };
 pub(crate) use native_rpc::{RpcReadBudget, verify_formal_rpc_checkpoint};
 #[cfg(test)]
+pub(crate) use native_rpc::paid_signature_copy;
+#[cfg(test)]
 #[path = "endpoint_tests.rs"]
 mod tests;
 
