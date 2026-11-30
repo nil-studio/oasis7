@@ -583,23 +583,17 @@ class WorkflowCorePart9(unittest.TestCase):
         if re.search(r'^FROM rust-build AS rust-ordinary-builder$', dockerfile, re.M):
             targets.append('rust-ordinary-builder')
             self.assertRegex(dockerfile, r'(?m)^FROM docker:[0-9]+[.][0-9]+[.][0-9]+-cli@sha256:[0-9a-f]{64} AS docker-cli-tools$')
-        # Migration contract: the dedicated leaf may be removed only when the
-        # surviving full and release images retain the same Node22/tool contract.
-        legacy_custody_image = 'FROM rust-build AS rust-custody-wasm\n' in dockerfile
-        node_stage = 'custody-node-tools' if legacy_custody_image else 'web-node-tools'
-        node_arg = 'CUSTODY_NODE_BASE' if legacy_custody_image else 'WEB_NODE_BASE'
+        # Retired leaf must not reappear; surviving images retain Node22/tools.
+        node_stage = 'web-node-tools'
+        node_arg = 'WEB_NODE_BASE'
         self.assertIn(f'ARG {node_arg}=node:22-bookworm-slim', dockerfile)
         self.assertIn('FROM ${' + node_arg + '} AS ' + node_stage + '\n', dockerfile)
-        full_parent = 'rust-custody-wasm' if legacy_custody_image else 'rust-build'
-        if legacy_custody_image:
-            targets.append('rust-custody-wasm')
-            tool_leaf = dockerfile.split('FROM rust-build AS rust-custody-wasm\n', 1)[1].split('\nFROM ', 1)[0]
-        else:
-            self.assertNotIn('rust-custody-wasm', dockerfile)
-            self.assertNotIn('rust-custody-wasm', ci_base)
-            self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
-            self.assertNotIn('custody-node-tools', dockerfile)
-            tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        full_parent = 'rust-build'
+        self.assertNotIn('rust-custody-wasm', dockerfile)
+        self.assertNotIn('rust-custody-wasm', ci_base)
+        self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
+        self.assertNotIn('custody-node-tools', dockerfile)
+        tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
         for tool in ('/usr/local/bin/node /opt/oasis7-node22/bin/node',
                      '/usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm'):
             self.assertIn(f'COPY --from={node_stage} {tool}', tool_leaf)
@@ -702,7 +696,7 @@ class WorkflowCorePart9(unittest.TestCase):
         expected_groups = (
             ('base', {'runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build'}),
             ('specialized', {'codeql-rust', 'api-runtime', 'rust-ordinary-builder', 'rust-full-regression'}),
-            ('app-wasm' if 'rust-viewer' in targets else 'specialized', ({'rust-custody-wasm', 'rust-viewer'} if legacy_custody_image else {'rust-viewer'})),
+            ('app-wasm' if 'rust-viewer' in targets else 'specialized', {'rust-viewer'}),
             ('release-web', {'rust-release-web'}),
             ('ecs-oss', {'ecs-oss-publisher'}),
             ('package-runtime', {'rust-package-runtime'}),
@@ -795,7 +789,7 @@ class WorkflowCorePart9(unittest.TestCase):
         if 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in writer:
             launcher = (ROOT / 'scripts/ci-trusted-full-regression.py').read_text()
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertRegex(dockerfile, r'(?m)^FROM (?:rust-custody-wasm|rust-build) AS rust-full-regression$')
+            self.assertIn('FROM rust-build AS rust-full-regression\n', dockerfile)
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             for tool in ('clang --print-targets | grep -w wasm32', 'llvm-ar --version'):
                 self.assertLess(launcher.index(tool), launcher.index("['./scripts/ci-tests.sh', 'full-extended']"))

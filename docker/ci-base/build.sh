@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 
 target=${1:-}
 case "$target" in
-  runtime|build|browser|rust-build|rust-wasm-build|codeql-rust|api-runtime|rust-ordinary-builder|rust-custody-wasm|rust-viewer|rust-full-regression|rust-release-web) ;;
-  *) echo "usage: $0 runtime|build|browser|rust-build|rust-wasm-build|codeql-rust|api-runtime|rust-ordinary-builder|rust-custody-wasm|rust-viewer|rust-full-regression|rust-release-web" >&2; exit 2 ;;
+  runtime|build|browser|rust-build|rust-wasm-build|codeql-rust|api-runtime|rust-ordinary-builder|rust-viewer|rust-full-regression|rust-release-web) ;;
+  *) echo "usage: $0 runtime|build|browser|rust-build|rust-wasm-build|codeql-rust|api-runtime|rust-ordinary-builder|rust-viewer|rust-full-regression|rust-release-web" >&2; exit 2 ;;
 esac
 
 base=ubuntu:24.04
@@ -31,14 +31,14 @@ if [[ "$target" == rust-viewer || "$target" == rust-release-web ]]; then
   cp ../../scripts/ci-browser-tools/{package.json,package-lock.json} "$viewer_context/scripts/ci-browser-tools/"
   options+=(--build-context "viewer-browser=$viewer_context")
 fi
-if [[ "$target" == rust-custody-wasm || "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
-  custody_node_base=node:22-bookworm-slim
-  custody_node_digest=$(docker buildx imagetools inspect "$custody_node_base" --format "{{json .Manifest}}" | jq -er .digest)
-  [[ "$custody_node_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-  options+=(--build-arg "CUSTODY_NODE_BASE=${custody_node_base}@${custody_node_digest}"
-            --label "org.oasis7.ci.custody-node-base.digest=$custody_node_digest")
+if [[ "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
+  web_node_base=node:22-bookworm-slim
+  web_node_digest=$(docker buildx imagetools inspect "$web_node_base" --format "{{json .Manifest}}" | jq -er .digest)
+  [[ "$web_node_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+  options+=(--build-arg "WEB_NODE_BASE=${web_node_base}@${web_node_digest}"
+            --label "org.oasis7.ci.web-node-base.digest=$web_node_digest")
 fi
-if [[ "$target" == rust-build || "$target" == rust-wasm-build || "$target" == rust-ordinary-builder || "$target" == rust-custody-wasm || "$target" == rust-viewer || "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
+if [[ "$target" == rust-build || "$target" == rust-wasm-build || "$target" == rust-ordinary-builder || "$target" == rust-viewer || "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
   workflow=../../.github/workflows/rust.yml
   stable=$(sed -n 's/^  RUST_TOOLCHAIN: //p' "$workflow")
   nightly=$(sed -n 's/^  OASIS7_WASM_TOOLCHAIN: //p' "$workflow")
@@ -53,7 +53,7 @@ elif [[ "$target" == codeql-rust ]]; then
   [[ "$stable" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
   options+=(--build-arg "CODEQL_RUST_TOOLCHAIN=$stable")
 fi
-if [[ "$target" == rust-build || "$target" == rust-wasm-build || "$target" == codeql-rust || "$target" == rust-ordinary-builder || "$target" == rust-custody-wasm || "$target" == rust-viewer || "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
+if [[ "$target" == rust-build || "$target" == rust-wasm-build || "$target" == codeql-rust || "$target" == rust-ordinary-builder || "$target" == rust-viewer || "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
   rust_base="rust:${stable}-bookworm"
   rust_digest=$(docker buildx imagetools inspect "$rust_base" --format "{{json .Manifest}}" | jq -er .digest)
   [[ "$rust_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
@@ -254,7 +254,7 @@ if [[ "$target" == rust-ordinary-builder || "$target" == rust-full-regression ]]
     '
 fi
 
-if [[ "$target" == rust-custody-wasm || "$target" == rust-full-regression ]]; then
+if [[ "$target" == rust-full-regression ]]; then
   docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
     --tmpfs /__w:uid=1001,gid=1001,mode=0700 --env HOME=/tmp "$image" bash -ec '
       export PATH=/opt/oasis7-node22/bin:$PATH
@@ -271,11 +271,11 @@ if [[ "$target" == rust-custody-wasm || "$target" == rust-full-regression ]]; th
       writer="$runner/work/oasis7/oasis7"
       reader=/__w/oasis7/oasis7
       mkdir -p "$writer" "$reader" "$runner/.cache/oasis7"
-      printf "custody cache smoke\n" > "$runner/.cache/oasis7/worker-tool"
-      printf "../../../.cache/oasis7/worker-tool\n" > "$scratch/cache-paths"
+      printf "tool cache smoke\n" > "$runner/.cache/oasis7/wasm-tool"
+      printf "../../../.cache/oasis7/wasm-tool\n" > "$scratch/cache-paths"
       tar --posix --zstd -cf "$scratch/cache.tar.zst" -P -C "$writer" --files-from "$scratch/cache-paths"
       tar --zstd -xf "$scratch/cache.tar.zst" -P -C "$reader"
-      cmp "$runner/.cache/oasis7/worker-tool" /.cache/oasis7/worker-tool
+      cmp "$runner/.cache/oasis7/wasm-tool" /.cache/oasis7/wasm-tool
 
       pkg-config --exists wayland-client wayland-protocols xkbcommon x11 xi xcursor xrandr alsa libudev
       printf "pub fn smoke() {}\n" > "$scratch/smoke.rs"

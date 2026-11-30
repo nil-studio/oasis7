@@ -33,7 +33,7 @@ jobs:
       packages: read
     strategy:
       matrix:
-        target: [runtime, build, browser, rust-build, rust-wasm-build, codeql-rust, api-runtime, rust-ordinary-builder, rust-custody-wasm, rust-viewer, rust-full-regression, rust-release-web, ecs-oss-publisher, rust-package-runtime, workspace-support-fixture]
+        target: [runtime, build, browser, rust-build, rust-wasm-build, codeql-rust, api-runtime, rust-ordinary-builder, rust-viewer, rust-full-regression, rust-release-web, ecs-oss-publisher, rust-package-runtime, workspace-support-fixture]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -224,13 +224,6 @@ jobs:
       - name: Publish verified Rust ordinary builder image
         if: matrix.group == 'specialized'
         run: bash "$RUNNER_TEMP/publish-ci-image.sh" rust-ordinary-builder
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: matrix.group == 'app-wasm'
-        with:
-          name: ci-image-rust-custody-wasm
-      - name: Publish verified Custody WASM image
-        if: matrix.group == 'app-wasm'
-        run: bash "$RUNNER_TEMP/publish-ci-image.sh" rust-custody-wasm
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: matrix.group == 'app-wasm'
         with:
