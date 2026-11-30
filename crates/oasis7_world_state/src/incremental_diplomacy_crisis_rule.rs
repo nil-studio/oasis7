@@ -152,7 +152,8 @@ impl CrisisResolutionDataOutcomeV1 {
             return Ok((Rejected(Why::EmptyStrategy), None));
         }
         const LEGACY_IMPACT_PER_SEVERITY: i64 = 10;
-        let magnitude = i64::from(current.severity.max(1)).saturating_mul(LEGACY_IMPACT_PER_SEVERITY);
+        let magnitude =
+            i64::from(current.severity.max(1)).saturating_mul(LEGACY_IMPACT_PER_SEVERITY);
         let impact = if success { magnitude } else { -magnitude };
         Ok((Ready(CrisisResolutionDataV1 { current, impact }), None))
     }

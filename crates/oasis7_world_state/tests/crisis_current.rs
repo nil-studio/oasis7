@@ -760,7 +760,8 @@ fn decide_crisis_case(
         let f = fixture_with_crisis(source.clone());
         let parent_family = qualify(&f);
         let mut tx =
-            ExecutionTransaction::begin(parent(&f), [103; 32], &f.pages, &f.memory, limits()).unwrap();
+            ExecutionTransaction::begin(parent(&f), [103; 32], &f.pages, &f.memory, limits())
+                .unwrap();
         let live = tx.parent_fence();
         let guard = tx.guard();
         let mut io = io();
