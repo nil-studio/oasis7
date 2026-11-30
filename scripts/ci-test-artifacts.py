@@ -1769,6 +1769,36 @@ def isolate_ordinary_builds(variants, isolated_packages):
                          *options], selected
 
 
+def batch_ordinary_viewer_build(variants):
+    """Batch equivalent viewer/live executable build into the ordinary required build."""
+    variants = list(variants)
+    viewer_idx = next((i for i, v in enumerate(variants) if v[0] == 'viewer'), None)
+    required_idx = next((i for i, v in enumerate(variants) if v[0] == 'required'), None)
+    if viewer_idx is None or required_idx is None:
+        return variants
+    _, viewer_args, viewer_features = variants[viewer_idx]
+    _, req_args, req_features = variants[required_idx]
+    if (viewer_args[:5] != ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live']
+            or req_args[:1] != ['test'] or '--tests' not in req_args or '--no-run' not in req_args):
+        return variants
+    req_packages = [req_args[i + 1] for i, arg in enumerate(req_args) if arg == '-p']
+    if 'oasis7_viewer_runtime' not in req_packages:
+        return variants
+    req_viewer_features = {
+        f.split('/', 1)[1] if '/' in f else f
+        for f in req_features
+        if '/' not in f or f.split('/', 1)[0] == 'oasis7_viewer_runtime'
+    }
+    if req_viewer_features != set(viewer_features):
+        return variants
+    batched_args = ['build', *[arg for arg in req_args[1:] if arg != '--no-run']]
+    tests_idx = batched_args.index('--tests')
+    batched_args[tests_idx + 1:tests_idx + 1] = ['--bin', 'oasis7_viewer_live']
+    variants[required_idx] = ('required', batched_args, req_features)
+    del variants[viewer_idx]
+    return variants
+
+
 def artifact_logical_name(variant, package, target, test, plan=None):
     """Formal aliases identify package, target kind and name, never name alone."""
     name, kinds = target['name'], tuple(target['kind'])
@@ -1788,6 +1818,8 @@ def artifact_logical_name(variant, package, target, test, plan=None):
         if kinds == ('lib',) and name == package and package in alias_map:
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
+    if variant == 'required' and package == 'oasis7_viewer_runtime' and kinds == ('bin',) and name == 'oasis7_viewer_live':
+        return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
 
 
@@ -2008,6 +2040,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
     if scope == 'ordinary':
         variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
+        variants = batch_ordinary_viewer_build(variants)
     target_specs = {}
     if scope in ('ordinary', 'all'):
         for prefix, targets in (('required-fast-', ordinary_fast_targets(plan)),
