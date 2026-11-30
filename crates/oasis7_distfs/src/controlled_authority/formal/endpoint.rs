@@ -726,6 +726,7 @@ impl FileFormalEndpoint {
         candidate: &'a FormalCandidateMaterialV1,
         retain_snapshot_bytes: bool,
         cancelled: &mut impl FnMut() -> bool,
+        iws_work: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
     ) -> Result<
         (
             VerifiedCandidateContextV1,
@@ -736,7 +737,7 @@ impl FileFormalEndpoint {
         if self.authority.definition().profile_version
             == oasis7_formal_protocol::controlled_authority::formal::incremental::IWS_AUTHORITY_PROFILE_VERSION
         {
-            let _context = self.verify_iws_candidate(candidate, cancelled)?;
+            let _context = self.verify_iws_candidate(candidate, cancelled, iws_work)?;
             // The current owner registry deliberately reports uncovered
             // WorldState/Runtime/Cognition families. Never allow this path to
             // reach an existing profile-2 persistence or receipt writer.
@@ -761,13 +762,40 @@ impl FileFormalEndpoint {
         candidate: FormalCandidateMaterialV1,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<FormalPrepareReceiptV1, FormalError> {
+        self.prepare_with_iws_work_impl(candidate, &mut cancelled, None)
+    }
+
+    /// Explicit original-Core IWS Prepare: bounded package validation borrows
+    /// the supplied continuing Work, Ordinary pool and cancellation without
+    /// minting a new allowance. The normal owner-coverage guard still refuses
+    /// incomplete candidates before any receipt can be persisted.
+    pub fn prepare_iws_with_bounded_context(
+        &mut self,
+        candidate: FormalCandidateMaterialV1,
+        context: &mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<FormalPrepareReceiptV1, FormalError> {
+        if self.authority.definition().profile_version
+            != oasis7_formal_protocol::controlled_authority::formal::incremental::IWS_AUTHORITY_PROFILE_VERSION
+        {
+            return Err(invalid("IWS authority profile required"));
+        }
+        self.prepare_with_iws_work_impl(candidate, &mut cancelled, Some(context))
+    }
+
+    fn prepare_with_iws_work_impl(
+        &mut self,
+        candidate: FormalCandidateMaterialV1,
+        mut cancelled: impl FnMut() -> bool,
+        iws_work: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
+    ) -> Result<FormalPrepareReceiptV1, FormalError> {
         if cancelled() {
             return Err(invalid("formal prepare cancelled before verification"));
         }
         let mut guard = self.guard()?;
         let request = candidate.candidate.record.request_digest.clone();
         let (context, material_closure) =
-            self.receipt_candidate_context(&candidate, true, &mut cancelled)?;
+            self.receipt_candidate_context(&candidate, true, &mut cancelled, iws_work)?;
         if cancelled() {
             return Err(invalid("formal prepare cancelled before persistence"));
         }
@@ -935,7 +963,7 @@ impl FileFormalEndpoint {
             return Err(invalid("formal decision durable prepare receipt missing"));
         };
         let (context, _material_closure) =
-            self.receipt_candidate_context(&candidate, false, &mut cancelled)?;
+            self.receipt_candidate_context(&candidate, false, &mut cancelled, None)?;
         if cancelled() {
             return Err(invalid("formal decision cancelled before persistence"));
         }

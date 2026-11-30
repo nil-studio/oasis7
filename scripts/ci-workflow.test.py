@@ -2462,19 +2462,13 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
         self.assertIsNotNone(viewer_match)
         viewer_image = viewer_match.group(1)
         viewer_ns = viewer_image.rsplit('/', 1)[1].replace('@sha256:', '-')
-        viewer_row = {
-            'profile': 'viewer',
-            'family': 'rust-image-viewer',
-            'image': viewer_image,
-            'namespace': viewer_ns,
-            'options': '--user 1001:1001 --init',
-            'mold-dir': 'oasis7-viewer-mold',
-        }
+        viewer_row = dict(profile='viewer', family='rust-image-viewer', image=viewer_image,
+                          namespace=viewer_ns, options='--user 1001:1001 --init',
+                          **{'mold-dir': 'oasis7-viewer-mold'})
         blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", base_job, re.DOTALL)
         if blocks:
             # Update the final complete matrix, not a legacy mode's subset.
-            viewer_json = json.dumps(viewer_row, separators=(',', ':'))
-            migrated_all = blocks[-1].rstrip()[:-1].rstrip() + ',\n              ' + viewer_json + '\n            ]'
+            migrated_all = blocks[-1].rstrip()[:-1].rstrip() + ',\n              ' + json.dumps(viewer_row) + '\n            ]'
             migrated_job = base_job.replace(blocks[-1], migrated_all, 1)
         else:
             viewer_yaml = '          - profile: viewer\n' + ''.join(

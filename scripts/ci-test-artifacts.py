@@ -1340,6 +1340,40 @@ def validate_plan_identity(plan):
             raise ValueError('execution plan identity mismatch: ' + key)
 
 
+def reuse_ordinary_viewer_snapshot(plan):
+    # Without a saved ordinary plan or with an exact-target/full plan, keep
+    # the original contract. This predicate must not consult the checkout.
+    return (plan is not None
+            and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+            and plan.get('scope') not in ('full', 'explicit-full')
+            and not plan.get('test_policy_changed', False)
+            and ordinary_fast_targets(plan) is None)
+
+def load_ordinary_viewer_snapshot_minimum_cases():
+    config = Path(__file__).with_name('ci-required-scope.json')
+    names = json.loads(config.read_text(encoding='utf-8')).get('ordinary_viewer_snapshot_minimum_cases')
+    if (not isinstance(names, list) or not names
+            or any(not isinstance(name, str) or not re.fullmatch(r'[a-zA-Z0-9_]+(?:::[a-zA-Z0-9_]+)*', name) for name in names)
+            or names != sorted(set(names))):
+        raise ValueError('invalid ordinary Viewer snapshot minimum inventory')
+    prefix = 'viewer::runtime_live::tests::snapshot_progress::'
+    return {prefix + name for name in names}
+
+
+def validate_reused_viewer_snapshot(manifest, package):
+    owner = artifact_logical_name('required', package, {'name': package, 'kind': ['lib']},
+                                  True, manifest.get('execution_plan'))
+    binary = manifest['binaries'].get(owner, {})
+    executed = set(binary.get('tests', ())) - set(binary.get('ignored_tests', ()))
+    if ((binary.get('package'), binary.get('target'), binary.get('target_kind'), binary.get('variant'))
+            != (package, package, ['lib'], 'required') or not binary.get('ordinary') or not binary.get('test')
+            or binary.get('default_features') is not True
+            or 'test_tier_required' not in binary.get('features', ())
+            or 'test_tier_full' in binary.get('features', ())
+            or not load_ordinary_viewer_snapshot_minimum_cases() <= executed):
+        raise ValueError('missing matching required Viewer snapshot coverage')
+
+
 def snapshot_regressions(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
     if ordinary_fast_targets(plan) is not None:
@@ -1348,8 +1382,13 @@ def snapshot_regressions(manifest):
         return DEFAULT_SNAPSHOT_REGRESSIONS
     packages = set(required_packages(plan))
     owners = {'viewer-snapshot-tests': 'oasis7_viewer_runtime', 'snapshot-tests': 'oasis7'}
-    return tuple((owner, pattern) for owner, pattern in DEFAULT_SNAPSHOT_REGRESSIONS if owners[owner] in packages)
-
+    selected = tuple((owner, pattern) for owner, pattern in DEFAULT_SNAPSHOT_REGRESSIONS if owners[owner] in packages)
+    viewer = 'viewer-snapshot-tests'
+    if (owners[viewer] in packages and manifest.get('scope') == 'ordinary' and reuse_ordinary_viewer_snapshot(plan)
+            and viewer not in manifest.get('binaries', {})):
+        validate_reused_viewer_snapshot(manifest, owners[viewer])
+        return tuple((owner, pattern) for owner, pattern in selected if owner != viewer)
+    return selected
 
 def validate_target_inventory(targets, binaries):
     expected = {(target['package'], (target['target_kind'],), target['target_name']): target for target in targets}
@@ -1604,7 +1643,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     required_features = ['test_tier_required']
     required_pkgs = load_oasis7_required_packages()
     required_package_args = [arg for package in required_pkgs for arg in ('-p', package)]
-    # Separate variants preserve the old snapshot regressions' default features.
+    # Full and legacy snapshot variants preserve the original default features.
     variants = [
         ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], required_features),
         ('required', ['test', *required_package_args, '--tests', '--features', 'test_tier_required', '--no-run'], required_features),
@@ -1634,7 +1673,9 @@ def build_variants(scope, plan=None, ordinary_partition=None):
                 selected.insert(0, ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
                                                '--features', ','.join(viewer_features)], viewer_features))
             owners = {'snapshot-tests': 'oasis7', 'viewer-snapshot-tests': 'oasis7_viewer_runtime'}
-            selected.extend(v for v in variants if owners.get(v[0]) in packages)
+            selected.extend(v for v in variants if owners.get(v[0]) in packages
+                            and (v[0] != 'viewer-snapshot-tests' or not reuse_ordinary_viewer_snapshot(plan)
+                                 or owners[v[0]] + '/test_tier_required' not in features))
             return (selected + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
                     + target_build_variants(ordinary_risk_supplements(plan), 'required-risk-'))
         return [v for v in variants if v[0] in ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')]

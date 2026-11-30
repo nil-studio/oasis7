@@ -2,7 +2,9 @@
 use super::*;
 use crate::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
 use oasis7_formal_protocol::controlled_authority::formal::{
-    initial_activation_input_bytes, test_fixtures::incremental as iws,
+    bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
+    initial_activation_input_bytes,
+    test_fixtures::incremental as iws,
 };
 use oasis7_formal_protocol::native_environment::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
@@ -286,9 +288,115 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             succeeds
         );
     }
+    let paid_pool = pages.memory_budget().clone();
     endpoint
         .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
         .unwrap();
+
+    // Real endpoint Prepare consumes the existing original work and physical
+    // page-store pool, while the incomplete owner registry still forbids a
+    // receipt. No independent allowance is constructed by the endpoint.
+    let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let baseline_used = paid_pool.used();
+    let paid_error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        paid_error.to_string().contains("IWS typed owner coverage"),
+        "{paid_error}"
+    );
+    assert!(work.remaining_steps() < 100_000_000);
+    assert!(work.remaining_read_bytes() < (1 << 34));
+    assert!(!work.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+
+    // The package predicate must spend real common Work before any original
+    // object source IO. Leave just one extra step after its measured charge:
+    // the first actual physical source walk then exhausts that same Work.
+    let package_probe = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    candidate
+        .material
+        .validate_iws_bounded(&mut FormalBoundedContextV1::new(
+            &paid_pool,
+            &package_probe,
+            &mut || false,
+        ))
+        .unwrap();
+    let spent = 100_000_000 - package_probe.remaining_steps();
+    assert!(spent > 0);
+    let source_limited = FormalBoundedWorkV1::new(spent + 1, 1 << 34).unwrap();
+    let error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &source_limited, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("bounded archive read steps"),
+        "{error}"
+    );
+    assert_eq!(source_limited.remaining_steps(), 0);
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+
+    let depleted = FormalBoundedWorkV1::new(0, 0).unwrap();
+    let error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &depleted, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("bounded archive read steps"),
+        "{error}"
+    );
+    assert_eq!(paid_pool.used(), baseline_used);
+
+    let foreign = MemoryBudget::new(64 << 20, 0).unwrap();
+    let foreign_work = FormalBoundedWorkV1::new(1_000_000, 1 << 28).unwrap();
+    let error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&foreign, &foreign_work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("IWS original package foreign pool"),
+        "{error}"
+    );
+    assert_eq!(foreign.used(), 0);
+    assert_eq!(paid_pool.used(), baseline_used);
+
+    let cancelled_work = FormalBoundedWorkV1::new(1_000_000, 1 << 28).unwrap();
+    let error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &cancelled_work, &mut || true),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("bounded archive read cancelled"),
+        "{error}"
+    );
+    assert_eq!(paid_pool.used(), baseline_used);
+
     let rejected = endpoint.prepare(candidate).unwrap_err();
     assert!(
         rejected.to_string().contains("IWS typed owner coverage"),

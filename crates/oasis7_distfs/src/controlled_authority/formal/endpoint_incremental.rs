@@ -86,13 +86,15 @@ impl IwsPageStoreCapabilityV1 {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct ClosedRecordOriginalReader<'a> {
+struct ClosedRecordOriginalReader<'a, 'm> {
     record: &'a ClosedRecord,
     memory: &'a MemoryBudget,
+    // Explicit original-Core Work is consumed on every real source traversal.
+    debit: &'m mut dyn FnMut(usize) -> Result<(), String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl OriginalObjectReader for ClosedRecordOriginalReader<'_> {
+impl OriginalObjectReader for ClosedRecordOriginalReader<'_, '_> {
     type Error = String;
 
     fn allocation_budget(&self) -> &MemoryBudget {
@@ -112,15 +114,20 @@ impl OriginalObjectReader for ClosedRecordOriginalReader<'_> {
         if !self.memory.same_pool(memory) {
             return Err("IWS original object pool mismatch".into());
         }
+        (self.debit)(id.len())?;
         let mut id_hex = [0u8; 64];
         hex::encode_to_slice(id, &mut id_hex)
             .map_err(|_| "IWS original object ID encoding".to_owned())?;
-        let object = self
-            .record
-            .objects
-            .iter()
-            .find(|object| object.content_hash.as_bytes() == id_hex)
-            .ok_or_else(|| "IWS original object not in closed record".to_owned())?;
+        let mut found = None;
+        for object in &self.record.objects {
+            (self.debit)(object.content_hash.len())?;
+            if object.content_hash.as_bytes() == id_hex {
+                found = Some(object);
+                break;
+            }
+        }
+        let object = found.ok_or_else(|| "IWS original object not in closed record".to_owned())?;
+        (self.debit)(object.bytes.len())?;
         if object.bytes.len() > max_bytes || blake3::hash(&object.bytes).as_bytes() != id {
             return Err("IWS original object bound/hash".into());
         }
@@ -161,6 +168,7 @@ impl FileFormalEndpoint {
         &self,
         candidate: &FormalCandidateMaterialV1,
         cancelled: &mut impl FnMut() -> bool,
+        mut bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
     ) -> Result<VerifiedCandidateContextV1, FormalError> {
         if self.authority.definition().profile_version != IWS_AUTHORITY_PROFILE_VERSION {
             return Err(invalid("IWS authority profile required"));
@@ -171,10 +179,28 @@ impl FileFormalEndpoint {
         if candidate.frozen.is_some() != candidate.frozen_material.is_some() {
             return Err(invalid("IWS frozen certificate/material presence"));
         }
-        candidate
-            .material
-            .validate_iws()
-            .map_err(|error| invalid(error.to_string()))?;
+        match bounded.as_deref_mut() {
+            Some(context) => {
+                let store = self
+                    .iws_page_store
+                    .as_ref()
+                    .ok_or_else(|| invalid("IWS endpoint page-store capability missing"))?;
+                if !store.pages.memory_budget().same_pool(context.memory()) {
+                    return Err(invalid("IWS original package foreign pool"));
+                }
+                candidate
+                    .material
+                    .validate_iws_bounded(context)
+                    .map_err(|error| match error {
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Resource(error) => error,
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Protocol(note) => invalid(note.to_string()),
+                    })?;
+            }
+            None => candidate
+                .material
+                .validate_iws()
+                .map_err(|error| invalid(error.to_string()))?,
+        }
         let context = verify_formal_candidate(
             &candidate.candidate,
             candidate.frozen.as_ref(),
@@ -183,7 +209,7 @@ impl FileFormalEndpoint {
             None,
             candidate.branch,
         )?;
-        self.verify_iws_page_backed_material(candidate, &context, cancelled)?;
+        self.verify_iws_page_backed_material(candidate, &context, cancelled, bounded)?;
         Ok(context)
     }
 
@@ -193,6 +219,7 @@ impl FileFormalEndpoint {
         _candidate: &FormalCandidateMaterialV1,
         _context: &VerifiedCandidateContextV1,
         cancelled: &mut impl FnMut() -> bool,
+        _bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
     ) -> Result<(), FormalError> {
         if cancelled() {
             return Err(invalid("IWS owner verification cancelled"));
@@ -208,6 +235,7 @@ impl FileFormalEndpoint {
         candidate: &FormalCandidateMaterialV1,
         context: &VerifiedCandidateContextV1,
         cancelled: &mut impl FnMut() -> bool,
+        mut bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
     ) -> Result<(), FormalError> {
         let capability = self
             .iws_page_store
@@ -216,10 +244,6 @@ impl FileFormalEndpoint {
         let pages = &capability.pages;
         let memory = pages.memory_budget();
         let limits = &capability.budgets;
-        let mut objects = ClosedRecordOriginalReader {
-            record: &candidate.material,
-            memory,
-        };
         let state = pages
             .state_session(limits.state_page_io.clone(), MemoryClass::Ordinary)
             .map_err(page_store_formal_error)?;
@@ -235,19 +259,43 @@ impl FileFormalEndpoint {
             parent: self.parent.as_ref(),
             max_pending_node_bytes: limits.max_pending_node_bytes,
         };
-        let core = verify_commit_core(
-            &core_request,
-            &mut objects,
-            &state,
-            memory,
-            &mut core_budget,
-            &mut *cancelled,
-        )
-        .map_err(|error| {
-            state
-                .take_read_error()
-                .map(page_store_formal_error)
-                .unwrap_or_else(|| invalid(format!("IWS structural core: {error}")))
+        let mut first_work_error = None;
+        let core_result = {
+            let mut debit_original = |bytes: usize| -> Result<(), String> {
+                if let Some(ctx) = bounded.as_deref_mut() {
+                    let amount = u64::try_from(bytes)
+                        .map_err(|_| "IWS original Work amount overflow".to_owned())?;
+                    ctx.charge(1, amount).map_err(|error| {
+                        if first_work_error.is_none() {
+                            first_work_error = Some(error);
+                        }
+                        "IWS original source Work".to_owned()
+                    })
+                } else {
+                    Ok(())
+                }
+            };
+            let mut objects = ClosedRecordOriginalReader {
+                record: &candidate.material,
+                memory,
+                debit: &mut debit_original,
+            };
+            verify_commit_core(
+                &core_request,
+                &mut objects,
+                &state,
+                memory,
+                &mut core_budget,
+                &mut *cancelled,
+            )
+        };
+        let core = core_result.map_err(|error| {
+            first_work_error.take().unwrap_or_else(|| {
+                state
+                    .take_read_error()
+                    .map(page_store_formal_error)
+                    .unwrap_or_else(|| invalid(format!("IWS structural core: {error}")))
+            })
         })?;
         if core.body().roots
             != core
