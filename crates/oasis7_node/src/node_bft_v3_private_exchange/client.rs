@@ -361,11 +361,8 @@ fn fetch_with_mode(
     }
     let mut stage =
         super::staging::PrivateStage::new(total, deadline).map_err(|_| "private fetch staging")?;
-    for index in (0..manifest.total_chunks).step_by(if batched {
-        BATCH_CHUNKS as usize
-    } else {
-        1
-    }) {
+    for index in (0..manifest.total_chunks).step_by(if batched { BATCH_CHUNKS as usize } else { 1 })
+    {
         // The existing per-peer Network quota and shared material permit are
         // authoritative. Both modes retain the single original absolute
         // deadline, original signed Package authorization and nonce.
@@ -554,7 +551,10 @@ mod consumption_tests {
             chunk_hex: None,
             batch_bytes: Some(BatchBytes::new(original.clone()).unwrap()),
         };
-        assert_eq!(verified_batch_bytes(&reply, &manifest, 0).unwrap(), original);
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 0).unwrap(),
+            original
+        );
         // A signed batch must never accept a legacy hex chunk or a different
         // original chunk start from a dishonest/older peer.
         reply.chunk_hex = Some("00".into());
@@ -579,9 +579,9 @@ mod consumption_tests {
         assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
         reply.batch_bytes = None;
         assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 7]).unwrap());
         let mut altered = manifest;
         altered.chunk_size = CHUNK / 2;
         assert!(verified_batch_bytes(&reply, &altered, BATCH_CHUNKS).is_err());
     }
-
 }
