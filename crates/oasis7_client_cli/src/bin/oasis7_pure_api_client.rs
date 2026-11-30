@@ -5,12 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{viewer_auth::*, viewer_protocol::*};
-use oasis7_proto::viewer as proto;
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
-use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldEventKind, WorldTime};
-type ViewerResponse =
-    proto::ViewerResponse<WorldSnapshot, WorldEvent, AgentDecisionTrace, RunnerMetrics, WorldTime>;
+use oasis7_viewer_codec::{ViewerResponse, WorldSnapshot, decode_viewer_response};
 use serde_json::{Value, json};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:5023";
@@ -671,19 +666,6 @@ impl ViewerConnection {
             }
             Err(err) => Err(format!("read response failed: {err}")),
         }
-    }
-}
-
-// Decode the snapshot directly from JSON: internally tagged enum buffering loses
-// serde_json's numeric object-key handling for runtime governance epoch maps.
-fn decode_viewer_response(raw: &Value) -> Result<ViewerResponse, serde_json::Error> {
-    if raw.get("type").and_then(Value::as_str) == Some("snapshot") {
-        let snapshot = serde_json::from_value::<WorldSnapshot>(
-            raw.get("snapshot").cloned().unwrap_or(Value::Null),
-        )?;
-        Ok(ViewerResponse::Snapshot { snapshot })
-    } else {
-        serde_json::from_value(raw.clone())
     }
 }
 

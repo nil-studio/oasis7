@@ -5787,6 +5787,7 @@ dependencies = [
  "oasis7_runtime",
  "oasis7_runtime_host",
  "oasis7_simulator",
+ "oasis7_viewer_codec",
  "oasis7_viewer_runtime",
  "oasis7_world_service",
  "serde",

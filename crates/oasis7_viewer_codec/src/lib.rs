@@ -3,12 +3,35 @@ use std::io::Write;
 
 use oasis7_proto::viewer as proto;
 use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
+pub use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
 use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldTime};
+use serde_json::Value;
 
 pub use oasis7_client_api::viewer_protocol::ViewerRequest;
 pub type ViewerResponse =
     proto::ViewerResponse<WorldSnapshot, WorldEvent, AgentDecisionTrace, RunnerMetrics, WorldTime>;
+
+/// Decode the concrete response, preserving JSON numeric governance epoch keys.
+///
+/// # Errors
+/// Returns the original JSON decoding error for invalid envelopes or payloads.
+pub fn decode_viewer_response(raw: &Value) -> Result<ViewerResponse, serde_json::Error> {
+    if raw.get("type").and_then(Value::as_str) == Some("snapshot") {
+        let snapshot = serde_json::from_value::<WorldSnapshot>(
+            raw.get("snapshot").cloned().unwrap_or(Value::Null),
+        )?;
+        Ok(ViewerResponse::Snapshot { snapshot })
+    } else {
+        serde_json::from_value(raw.clone())
+    }
+}
+
+/// Whether the concrete response carries an agent-spoke event.
+#[must_use]
+pub fn is_agent_spoke_event(response: &ViewerResponse) -> bool {
+    matches!(response, ViewerResponse::Event { event }
+        if matches!(&event.kind, oasis7_simulator::WorldEventKind::AgentSpoke { .. }))
+}
 
 // Both capacities use the same fixed serializer instance. Taking the buffer
 // apart before propagating errors prevents BufWriter's Drop from retrying IO.
