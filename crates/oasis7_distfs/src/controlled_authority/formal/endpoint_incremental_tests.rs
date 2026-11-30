@@ -9,6 +9,66 @@ use oasis7_formal_protocol::controlled_authority::formal::{
 use oasis7_formal_protocol::native_environment::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 #[test]
+fn actual_physical_page_delta_debits_the_same_continuing_work() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let initial = PageIoBudget {
+        reads_remaining: 20,
+        read_bytes_remaining: 1 << 20,
+        writes_remaining: 4,
+        write_bytes_remaining: 4096,
+    };
+    let actual = PageIoBudget {
+        reads_remaining: 17,
+        read_bytes_remaining: (1 << 20) - 900,
+        writes_remaining: 4,
+        write_bytes_remaining: 4096,
+    };
+    let work = FormalBoundedWorkV1::new(10, 2000).unwrap();
+    charge_iws_physical_reads(
+        &initial,
+        &actual,
+        Some(&mut FormalBoundedContextV1::new(
+            &memory,
+            &work,
+            &mut || false,
+        )),
+    )
+    .unwrap();
+    assert_eq!(work.remaining_steps(), 7);
+    assert_eq!(work.remaining_read_bytes(), 1100);
+    assert_eq!(memory.used(), 0);
+    let depleted = FormalBoundedWorkV1::new(2, 1200).unwrap();
+    assert!(matches!(
+        charge_iws_physical_reads(
+            &initial,
+            &actual,
+            Some(&mut FormalBoundedContextV1::new(
+                &memory,
+                &depleted,
+                &mut || false,
+            )),
+        ),
+        Err(FormalError::Invalid(reason)) if reason == "bounded archive read steps"
+    ));
+    assert_eq!(depleted.remaining_steps(), 0);
+    let cancelled = FormalBoundedWorkV1::new(10, 2000).unwrap();
+    assert!(matches!(
+        charge_iws_physical_reads(
+            &initial,
+            &actual,
+            Some(&mut FormalBoundedContextV1::new(
+                &memory,
+                &cancelled,
+                &mut || true,
+            )),
+        ),
+        Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+    ));
+    assert!(charge_iws_physical_reads(&initial, &initial, None).is_ok());
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
 fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipts() {
     let fixture = Fixture::new();
     let chunk = b"original endpoint executable metadata".to_vec();
