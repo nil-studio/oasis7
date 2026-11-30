@@ -453,11 +453,9 @@ fn public_endpoint_bounded_query_consumes_real_signed_states_in_original_pool() 
         assert!(copy_bytes >= 2 * 1024 * 1024, "{stage}");
         use crate::controlled_authority::formal::transport::{Value, copy_paid_query_response};
         let before = work.remaining_read_bytes();
-        let (value, copy_fee) = copy_paid_query_response(
-            &data,
-            &mut work.bounded_context(&memory, &mut || false),
-        )
-        .unwrap();
+        let (value, copy_fee) =
+            copy_paid_query_response(&data, &mut work.bounded_context(&memory, &mut || false))
+                .unwrap();
         assert!(matches!(
             &value,
             Value::Query(outcome) if matches!(outcome.as_ref(),
@@ -475,21 +473,17 @@ fn public_endpoint_bounded_query_consumes_real_signed_states_in_original_pool() 
         let pressure = memory
             .reserve((256 << 20) - original, MemoryClass::Ordinary)
             .unwrap();
-        let error = copy_paid_query_response(
-            &data,
-            &mut work.bounded_context(&memory, &mut || false),
-        )
-        .err()
-        .unwrap();
+        let error =
+            copy_paid_query_response(&data, &mut work.bounded_context(&memory, &mut || false))
+                .err()
+                .unwrap();
         assert_eq!(error, invalid("formal paid Query response admission"));
         drop(pressure);
         assert_eq!(memory.used(), original);
-        let error = copy_paid_query_response(
-            &data,
-            &mut work.bounded_context(&memory, &mut || true),
-        )
-        .err()
-        .unwrap();
+        let error =
+            copy_paid_query_response(&data, &mut work.bounded_context(&memory, &mut || true))
+                .err()
+                .unwrap();
         assert_eq!(error, invalid("bounded archive read cancelled"));
         assert_eq!(memory.used(), original);
 
@@ -498,15 +492,18 @@ fn public_endpoint_bounded_query_consumes_real_signed_states_in_original_pool() 
         let left = work.remaining_read_bytes();
         work.consume_read_bytes(left - encoded, &mut || false)
             .unwrap();
-        let error = copy_paid_query_response(
-            &data,
-            &mut work.bounded_context(&memory, &mut || false),
-        )
-        .err()
-        .unwrap();
+        let error =
+            copy_paid_query_response(&data, &mut work.bounded_context(&memory, &mut || false))
+                .err()
+                .unwrap();
         assert_eq!(error, invalid("bounded archive read bytes"));
         assert_eq!(memory.used(), original);
-        assert!(!work.bounded_context(&memory, &mut || false).work().is_child_active());
+        assert!(
+            !work
+                .bounded_context(&memory, &mut || false)
+                .work()
+                .is_child_active()
+        );
         drop(data);
         assert_eq!(memory.used(), 0, "{stage}");
     });

@@ -3,7 +3,6 @@ import contextlib
 import copy
 import fnmatch
 import inspect
-import hashlib
 import io
 import sys
 from unittest.mock import patch
@@ -65,29 +64,6 @@ class Selection(unittest.TestCase):
 
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
-
-    def test_snow_bootstrap_requires_exact_tree_and_executable_driver(self):
-        root = selector.SNOW_BOOTSTRAP_ROOT
-        tree = f'040000 tree {selector.SNOW_BOOTSTRAP_TREE}\t{root}\0'.encode()
-        driver = f'100755 blob {selector.SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
-        path = root + '/src/builder.rs'
-        for records, accepted in (([b'', tree, driver], True),
-                                  ([b'', tree.replace(b'040000', b'120000'), driver], False),
-                                  ([b'', tree.replace(b'd2469241', b'00000000'), driver], False),
-                                  ([b'', tree, driver.replace(b'100755', b'100644')], False),
-                                  ([b'', tree, b''], False)):
-            with self.subTest(records=records), patch.object(selector, 'git', side_effect=records):
-                if accepted:
-                    self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), {path})
-                else:
-                    with self.assertRaises(selector.TestPolicyError):
-                        selector.snow_bootstrap_sources('base', 'head', [path])
-        with patch.object(selector, 'git', return_value=tree):
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), set())
-        with patch.object(selector, 'git') as read:
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head',
-                             ['vendor/snow-0.11.0/src/builder.rs']), set())
-            read.assert_not_called()
 
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())

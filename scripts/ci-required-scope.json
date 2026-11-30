@@ -3273,7 +3273,10 @@
       "match": [
         "scripts/ci-formal-process-*.test.py",
         "scripts/ci-workflow-*.test.py",
-        "scripts/plan-rust-required-scope-*.test.py"
+        "scripts/plan-rust-required-scope-*.test.py",
+        "scripts/tests/ci-cache-sdk*.test.py",
+        "scripts/tests/ci-rust-cache-toolchains*.test.py",
+        "scripts/tests/ci-storage-network*.test.py"
       ],
       "groups": [
         "workflow_governance"
