@@ -2471,6 +2471,45 @@
     ],
     "wasm_build_suite": [
       "crates/oasis7_builtin_wasm_modules/m1_power_storage/src/**",
+      "crates/oasis7_builtin_wasm_modules/_templates/**",
+      "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_mobility_basic/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_power_radiation_harvest/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_rule_move/observability/**",
+      "crates/oasis7_builtin_wasm_modules/m1_rule_move/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_rule_transfer/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_rule_visibility/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_sensor_basic/src/**",
+      "crates/oasis7_builtin_wasm_modules/m1_storage_cargo/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_factory_assembler_mk1/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_factory_miner_mk1/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_component_control_chip/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_component_motor_mk1/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_component_sensor_pack/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_finished_logistics_drone/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_finished_module_rack/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_infrastructure_factory_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_material_alloy_plate/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_control_chip/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_factory_core/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_gear/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_logistics_drone/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_module_rack/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_motor_mk1/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_sensor_pack/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_alloy_plate/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_copper_wire/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/**",
+      "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_polymer_resin/src/**",
+      "crates/oasis7_builtin_wasm_modules/m5_gameplay_crisis_cycle/src/**",
+      "crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/**",
+      "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
+      "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
+      "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**",
       "scripts/module-release-node-attestation-flow.sh",
       "scripts/stage-wasm-summary-imports.sh",
       "scripts/wasm-release-evidence-report.sh",
@@ -2626,7 +2665,7 @@
       "reason": "ci_base_image_producer"
     },
     {
-      "match": [".dockerignore", "docker/wasm-builder/Dockerfile"],
+      "match": [".dockerignore", "docker/wasm-builder/Dockerfile", "docker/wasm-builder/src/main.rs"],
       "groups": ["net", "packaging_contracts"],
       "reason": "wasm_builder_patch_context"
     },
@@ -3244,6 +3283,248 @@
         "workflow_governance"
       ],
       "reason": "ci_engine_and_authority_launcher"
+    },
+    {
+      "match": [
+        "crates/oasis7_builtin_wasm_modules/_templates/**",
+        "crates/oasis7_builtin_wasm_modules/local_test_provider/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_body_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_memory_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_mobility_basic/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_power_radiation_harvest/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_rule_move/observability/**",
+        "crates/oasis7_builtin_wasm_modules/m1_rule_move/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_rule_transfer/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_rule_visibility/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_sensor_basic/src/**",
+        "crates/oasis7_builtin_wasm_modules/m1_storage_cargo/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_factory_assembler_mk1/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_factory_miner_mk1/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_component_control_chip/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_component_motor_mk1/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_component_sensor_pack/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_finished_logistics_drone/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_finished_module_rack/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_infrastructure_factory_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_material_alloy_plate/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_control_chip/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_factory_core/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_gear/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_logistics_drone/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_module_rack/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_motor_mk1/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_assembler_sensor_pack/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_alloy_plate/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_copper_wire/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/**",
+        "crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_polymer_resin/src/**",
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_crisis_cycle/src/**",
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/**",
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/**",
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/**",
+        "crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/**"
+      ],
+      "groups": [
+        "rust_baseline",
+        "cargo_tooling_contracts",
+        "distfs",
+        "oasis7_required"
+      ],
+      "reason": "builtin_wasm_module_sources_and_templates"
+    },
+    {
+      "match": [
+        "fixtures/llm_baseline/**"
+      ],
+      "groups": [
+        "oasis7_required",
+        "operational_contracts",
+        "workflow_governance"
+      ],
+      "reason": "llm_baseline_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/p2p_real_env_host_monitor/**",
+        "fixtures/p2p_real_env_observability/**",
+        "fixtures/wasm_metrics_monitor/**"
+      ],
+      "groups": [
+        "operational_contracts"
+      ],
+      "reason": "p2p_and_wasm_observability_fixtures"
+    },
+    {
+      "match": [
+        "config/chain-pos-defaults.env"
+      ],
+      "groups": [
+        "oasis7_required",
+        "operational_contracts"
+      ],
+      "reason": "chain_pos_defaults_config"
+    },
+    {
+      "match": [
+        "config.example.toml"
+      ],
+      "groups": [
+        "baseline",
+        "operational_contracts"
+      ],
+      "reason": "example_node_config"
+    },
+    {
+      "match": [
+        ".gitignore",
+        "LICENSE"
+      ],
+      "groups": [
+        "baseline",
+        "packaging_contracts"
+      ],
+      "reason": "repo_root_hygiene_and_license"
+    },
+    {
+      "match": [
+        "third_party/rust-skills"
+      ],
+      "groups": [
+        "baseline",
+        "workflow_governance",
+        "compile_metrics"
+      ],
+      "reason": "rust_skills_submodule_gitlink"
+    },
+    {
+      "match": [
+        ".pm/**"
+      ],
+      "groups": [
+        "baseline"
+      ],
+      "reason": "legacy_pm_directory_governance"
+    },
+    {
+      "match": [
+        "skills/**"
+      ],
+      "groups": [
+        "baseline"
+      ],
+      "reason": "repo_skills_lint_governance"
+    },
+    {
+      "match": [
+        "scripts/cache-permission-probe.test.cjs"
+      ],
+      "groups": [
+        "workflow_governance"
+      ],
+      "reason": "cache_permission_probe_contract"
+    },
+    {
+      "match": [
+        "scripts/check-duplicate-dependency-baseline.sh",
+        "scripts/rust-duplicate-dependency-baseline.json",
+        "scripts/ensure-cargo-deny.sh"
+      ],
+      "groups": [
+        "rust_baseline",
+        "cargo_tooling_contracts"
+      ],
+      "reason": "cargo_dependency_baseline_tools"
+    },
+    {
+      "match": [
+        "scripts/check-rust-file-size.sh",
+        "scripts/check-rust-file-size.test.sh"
+      ],
+      "groups": [
+        "rust_baseline",
+        "workflow_governance"
+      ],
+      "reason": "rust_file_size_hygiene_gate"
+    },
+    {
+      "match": [
+        "scripts/requirement-trace.py",
+        "scripts/requirement-trace.test.py"
+      ],
+      "groups": [
+        "doc_checker_contracts"
+      ],
+      "reason": "requirement_traceability_checker"
+    },
+    {
+      "match": [
+        "scripts/wasm-bindgen-cli-common.sh"
+      ],
+      "groups": [
+        "workflow_governance",
+        "viewer_js_required",
+        "viewer_performance_report",
+        "operational_contracts"
+      ],
+      "reason": "wasm_bindgen_common_helper"
+    },
+    {
+      "match": [
+        "scripts/dispatch-wasm-determinism-gate.sh",
+        "scripts/plan-wasm-determinism-scope.sh",
+        "scripts/plan-wasm-determinism-scope.test.sh",
+        "scripts/sync-m1-builtin-wasm-artifacts.sh",
+        "scripts/sync-m1-builtin-wasm-artifacts.test.sh",
+        "scripts/sync-m4-builtin-wasm-artifacts.sh",
+        "scripts/sync-m5-builtin-wasm-artifacts.sh"
+      ],
+      "groups": [
+        "workflow_governance",
+        "oasis7_required",
+        "packaging_contracts"
+      ],
+      "reason": "wasm_determinism_and_artifact_sync"
+    },
+    {
+      "match": [
+        "scripts/run-viewer-web.sh"
+      ],
+      "groups": [
+        "viewer_js_required"
+      ],
+      "reason": "viewer_web_runner"
+    },
+    {
+      "match": [
+        "scripts/hosted-login-gate-env-lib.sh"
+      ],
+      "groups": [
+        "viewer_js_required",
+        "operational_contracts"
+      ],
+      "reason": "hosted_login_gate_env_helper"
+    },
+    {
+      "match": [
+        "scripts/collect-active-llm-retention-sample.sh",
+        "scripts/network-rehearsal-track-gate.sh",
+        "scripts/network-tier-*",
+        "scripts/oasis7-node-observability-report*",
+        "scripts/oasis7-node-wasm-metrics-monitor.sh",
+        "scripts/oasis7-wasm-module-observe.sh",
+        "scripts/provider-parity-p0-runtime-perf.test.sh",
+        "scripts/public-testnet-*",
+        "scripts/render-ab-metrics.py",
+        "scripts/service-readback",
+        "scripts/setup-provider-oasis7-runtime.sh",
+        "scripts/submit-module-release-attestation.sh"
+      ],
+      "groups": [
+        "operational_contracts"
+      ],
+      "reason": "operational_and_testnet_scripts"
     }
   ]
 }

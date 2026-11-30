@@ -432,20 +432,23 @@ def _rule_non_match_signature(rule):
 
 
 def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, repo=None):
-    """Validate order-preserving rule additions, match-superset extensions, and 0-hit retirements.
+    """Validate order-preserving rule additions, match extensions, and after-tree 0-hit retirements.
 
     Returns `(added_groups, candidate_added_rules)` or `None` when the rules edit
-    reorders, narrows, or alters existing active rules.
+    reorders retained rules/patterns, alters non-match fields, or retires any
+    rule/pattern that still matches a tracked path in `after`.
     """
     old_exact = [json.dumps(rule, sort_keys=True) for rule in old_rules]
     new_exact = [json.dumps(rule, sort_keys=True) for rule in new_rules]
     if len(old_exact) != len(set(old_exact)) or len(new_exact) != len(set(new_exact)):
         return None
     m, n = len(old_rules), len(new_rules)
-    # Longest order-preserving alignment where an old rule either stays identical
-    # or strictly appends/inserts new `match` patterns while keeping all old
-    # patterns, `groups`, `exclude`, `full`, and `reason` intact.
     dp = [[0] * (n + 1) for _ in range(m + 1)]
+
+    def after_tracked():
+        if after not in tree_cache:
+            tree_cache[after] = _tracked_tree_paths(after, repo=repo)
+        return tree_cache[after]
 
     def can_pair(old_rule, new_rule):
         if old_rule == new_rule:
@@ -458,8 +461,18 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         new_match = new_rule.get('match', ())
         if len(old_match) != len(set(old_match)) or len(new_match) != len(set(new_match)):
             return False
+        new_set = set(new_match)
+        retained_old = [pat for pat in old_match if pat in new_set]
         it = iter(new_match)
-        return all(any(item == pat for item in it) for pat in old_match)
+        if not all(any(item == pat for item in it) for pat in retained_old):
+            return False
+        retired_patterns = tuple(pat for pat in old_match if pat not in new_set)
+        if retired_patterns:
+            exclude = old_rule.get('exclude', ())
+            retired_rule = {'match': retired_patterns, 'exclude': exclude}
+            if any(_rule_matches_path(retired_rule, tracked) for tracked in after_tracked()):
+                return False
+        return True
 
     for i in range(m - 1, -1, -1):
         for j in range(n - 1, -1, -1):
@@ -484,17 +497,16 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             j += 1
 
+    added_groups = set()
     removed = [old_rules[idx] for idx in range(m) if idx not in paired_old]
     if removed:
-        for ref in (before, after):
-            if ref not in tree_cache:
-                tree_cache[ref] = _tracked_tree_paths(ref, repo=repo)
+        tracked_after = after_tracked()
         for rule in removed:
-            if any(_rule_matches_path(rule, tracked)
-                   for ref in (before, after) for tracked in tree_cache[ref]):
+            if rule.get('full', False):
+                return None
+            if any(_rule_matches_path(rule, tracked) for tracked in tracked_after):
                 return None
 
-    added_groups = set()
     candidate_rules = []
     for j_idx, new_rule in enumerate(new_rules):
         if j_idx not in paired_new:
@@ -510,16 +522,20 @@ def _controlled_rules_diff(old_rules, new_rules, before, after, tree_cache, *, r
         else:
             old_rule = old_rules[paired_new[j_idx]]
             if old_rule != new_rule:
-                extra_patterns = tuple(p for p in new_rule['match'] if p not in set(old_rule['match']))
-                if not extra_patterns:
+                old_set = set(old_rule['match'])
+                new_set = set(new_rule['match'])
+                extra_patterns = tuple(p for p in new_rule['match'] if p not in old_set)
+                retired_patterns = tuple(p for p in old_rule['match'] if p not in new_set)
+                if not extra_patterns and not retired_patterns:
                     return None
-                added_groups.update(new_rule['groups'])
-                candidate_rules.append({
-                    'match': extra_patterns,
-                    'exclude': tuple(new_rule.get('exclude', ())),
-                    'groups': tuple(new_rule['groups']),
-                    'reason': new_rule['reason'],
-                })
+                if extra_patterns:
+                    added_groups.update(new_rule['groups'])
+                    candidate_rules.append({
+                        'match': extra_patterns,
+                        'exclude': tuple(new_rule.get('exclude', ())),
+                        'groups': tuple(new_rule['groups']),
+                        'reason': new_rule['reason'],
+                    })
     return added_groups, candidate_rules
 
 
@@ -733,6 +749,44 @@ def scoped_scope_config_groups(config, comparisons, paths, *, repo=None, allow_d
         return selected, widens_policy, verified_candidate_rules, verified_candidate_gov_tests
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
         return None
+
+
+def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
+    """Extract verified candidate rules from controlled `rules` edits even when scope falls back to full."""
+    target = 'scripts/ci-required-scope.json'
+    version = config.get('ordinary_scope_config_slice_version')
+    if target not in paths or not comparisons or version != 2:
+        return ()
+    try:
+        per_comparison_rules = []
+        tree_cache = {}
+        for before, after in comparisons:
+            old_raw = _git_regular_blob_bytes(before, target, repo=repo)
+            new_raw = _git_regular_blob_bytes(after, target, repo=repo)
+            if old_raw is None or new_raw is None:
+                return ()
+            old_cfg = validate_config(_strict_json_object(old_raw))
+            new_cfg = validate_config(_strict_json_object(new_raw))
+            if old_cfg.get('rules') != new_cfg.get('rules'):
+                diff_res = _controlled_rules_diff(
+                    old_cfg['rules'], new_cfg['rules'], before, after, tree_cache, repo=repo)
+                if diff_res is None:
+                    return ()
+                per_comparison_rules.append(diff_res[1])
+            else:
+                per_comparison_rules.append([])
+        common_rule_keys = None
+        rule_by_key = {}
+        for pair_rules in per_comparison_rules:
+            keys = set()
+            for r in pair_rules:
+                k = json.dumps(r, sort_keys=True)
+                keys.add(k)
+                rule_by_key[k] = r
+            common_rule_keys = keys if common_rule_keys is None else (common_rule_keys & keys)
+        return tuple(rule_by_key[k] for k in sorted(common_rule_keys or ()))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return ()
 
 
 def _classify_standalone_cargo_path(path):
@@ -5777,25 +5831,24 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('uncertain Git/dependency inputs: ' + str(error))
         reported_embeds = False
         governance_registrations = additive_governance_registration(config, policy_comparisons, paths)
-        candidate_rule_slice = (
-            scoped_scope_config_groups(config, policy_comparisons, paths, allow_driver_cochange=True)
-            if profile in ('pr-fast', 'main-fast') else None
-        )
-        candidate_added_rules = candidate_rule_slice[2] if candidate_rule_slice is not None else ()
-        candidate_added_gov_tests = (
-            candidate_rule_slice[3] if candidate_rule_slice is not None else frozenset()
-        )
         if profile in ('pr-fast', 'main-fast') and not full:
-            scope_config_slice = (
-                candidate_rule_slice if 'scripts/ci-tests.sh' not in paths else None
-            )
+            scope_config_slice = scoped_scope_config_groups(config, policy_comparisons, paths)
             standalone_manifests = standalone_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths)
             member_manifests = workspace_member_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths, standalone_manifests)
         else:
+            scope_config_slice = None
             standalone_manifests = {}
             member_manifests = {}
+        candidate_added_rules = (
+            scope_config_slice[2] if scope_config_slice is not None
+            else (extract_candidate_added_rules(config, policy_comparisons, paths)
+                  if profile in ('pr-fast', 'main-fast') else ())
+        )
+        candidate_added_gov_tests = (
+            scope_config_slice[3] if scope_config_slice is not None else frozenset()
+        )
         for path in paths:
             path_affected[path] = set()
             path_rules[path] = set()
