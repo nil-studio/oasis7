@@ -2475,6 +2475,7 @@
     ]
   },
   "rules": [
+    {"match": ["vendor/snow-0.10.0/**"], "groups": ["rust_baseline", "net", "node"], "reason": "snow_crypto_patch_consumers"},
     {
       "match": ["vendor/actions-cache-explicit-context/index.mjs", "vendor/actions-cache-explicit-context/licenses.txt"],
       "groups": ["workflow_governance"],
