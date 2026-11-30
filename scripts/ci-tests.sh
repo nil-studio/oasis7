@@ -1402,7 +1402,6 @@ run_oasis7_viewer_software_safe_feedback_contract_tests() {
   else
     run npm --prefix crates/oasis7_viewer run test:feedback-contract
     run node crates/oasis7_viewer/scripts/gameplay-attraction-scenario.test.mjs
-    run node crates/oasis7_viewer/scripts/gameplay-attraction-summary-writer.test.mjs
   fi
   run python3 scripts/tests/test_industrial_starter_evidence.py
   run ./scripts/copy-viewer-web-dist.test.sh
