@@ -57,7 +57,7 @@ MODE="$1"
     def test_l4b_ready_url_uses_only_owned_canonical_producer_handoff(self):
         source = (ROOT / "scripts/run-playability-l4b-agent.sh").read_text()
         start = source.index("extract_ready_url() {")
-        end = source.index("\n}\n", start) + 2
+        end = source.index("\nPY\n}\n", start) + len("\nPY\n}")
         function = source[start:end]
         prefix = "info: opening headed browser session 'owned' -> "
         canonical = "http://127.0.0.1:4173/?ws=ws://127.0.0.1:5011&test_api=1"
