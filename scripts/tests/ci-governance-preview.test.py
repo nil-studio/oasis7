@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('governance_preview', ROOT / 'scripts/ci-governance-preview.py')
 PREVIEW = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PREVIEW)
