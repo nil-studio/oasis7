@@ -276,7 +276,7 @@ fn verified_batch_bytes<'a>(
     index: u32,
 ) -> Result<&'a [u8], String> {
     if manifest.chunk_size != CHUNK
-        || index % BATCH_CHUNKS != 0
+        || !index.is_multiple_of(BATCH_CHUNKS)
         || response.chunk_index != Some(index)
         || response.chunk_hex.is_some()
     {
