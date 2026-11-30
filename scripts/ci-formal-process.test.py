@@ -51,7 +51,7 @@ def with_ordinary_contract(plan):
         partitions=list(partitions), logical_harness_aliases={},
         required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
         required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
-        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.DISTFS_CLIPPY_TARGETS)
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
 
 
@@ -505,6 +505,38 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual(artifacts.snapshot_regressions(manifest), (artifacts.DEFAULT_SNAPSHOT_REGRESSIONS[0],))
         non_viewer = self.selection(('oasis7_chain_runtime',))
         self.assertEqual(artifacts.snapshot_regressions(dict(execution_plan=non_viewer)), ())
+
+    def test_legacy_viewer_process_consumer_registry_is_shared_and_fail_closed(self):
+        expected = {
+            'oasis7', 'oasis7_chain_runtime', 'oasis7_launcher_backend',
+            'oasis7_simulator', 'oasis7_viewer_runtime',
+        }
+        self.assertEqual(artifacts.load_legacy_viewer_process_consumers(), expected)
+        # Legacy root remains declared for historical package-wide plans, while
+        # the current registry controls both build and bundle validation.
+        for pkg in sorted(expected - {'oasis7'}):
+            with self.subTest(package=pkg):
+                self.assertIn('viewer', [name for name, _, _ in
+                                         artifacts.build_variants('ordinary', self.selection((pkg,)))])
+        plan = self.selection(('oasis7_chain_runtime',))
+        manifest = {'execution_plan': plan, 'binaries': {}}
+        with self.assertRaisesRegex(ValueError, 'missing selected Viewer process dependency'):
+            artifacts.dependency_closure(manifest, {}, suite='ordinary')
+        manifest['binaries']['viewer'] = {'ordinary': False}
+        self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {'viewer'})
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'scope.json'
+            for invalid in ({}, {'legacy_viewer_process_consumers': []},
+                            {'legacy_viewer_process_consumers': ['a', 'a']},
+                            {'legacy_viewer_process_consumers': ['b', 'a']},
+                            {'legacy_viewer_process_consumers': ['bad package']},
+                            {'legacy_viewer_process_consumers': [True]}):
+                with self.subTest(invalid=invalid):
+                    config.write_text(json.dumps(invalid), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'invalid legacy_viewer_process_consumers'):
+                        artifacts.load_legacy_viewer_process_consumers(config)
+            config.write_text(json.dumps({'legacy_viewer_process_consumers': ['synthetic_pkg']}), encoding='utf-8')
+            self.assertEqual(artifacts.load_legacy_viewer_process_consumers(config), {'synthetic_pkg'})
 
     def test_old_planner_and_uncertain_scope_cannot_narrow_old_inventory(self):
         old = dict(groups=['oasis7_required'], scope='targeted')
@@ -1275,8 +1307,9 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'check-rust-file-size.test.sh', 'check-rust-file-size.sh',
-                         'check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'):
+                         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'):
                 path = scripts / name
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('#!/usr/bin/env bash\nexit 0\n')
                 path.chmod(0o755)
             cargo = binary / 'cargo'

@@ -67,8 +67,8 @@ def build_variants(root, profile):
         nightly_env = {'RUSTUP_TOOLCHAIN': nightly.group(1)}
         avx = {'RUSTFLAGS': '--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'}
         cargo('snow-nightly', 'test', [*snow, '--features', 'vector-tests', '--lib', '--tests'], nightly_env)
-        cargo('custody-avx512', 'test', ['-p', 'oasis7_custody_core', '--test', 'ed25519_compat'], avx)
-        cargo('snow-nightly-avx512', 'test', [*snow, '--features', 'vector-tests', '--lib', '--tests'], nightly_env | avx)
+        cargo('custody-avx512', 'test', ['--target', 'x86_64-unknown-linux-gnu', '-p', 'oasis7_custody_core', '--test', 'ed25519_compat'], avx)
+        cargo('snow-nightly-avx512', 'test', ['--target', 'x86_64-unknown-linux-gnu', *snow, '--features', 'vector-tests', '--lib', '--tests'], nightly_env | avx)
         cargo('snow-wasm', 'check', [*snow, '--target', 'wasm32-unknown-unknown',
                                     '--no-default-features', '--features', crypto])
         wasm = {'CC_wasm32_unknown_unknown': 'clang', 'AR_wasm32_unknown_unknown': 'llvm-ar'}

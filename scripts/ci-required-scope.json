@@ -241,7 +241,15 @@
   },
   "ordinary_artifact_delivery_version": 2,
   "workspace_support_partition_version": 1,
+  "legacy_viewer_process_consumers": [
+    "oasis7",
+    "oasis7_chain_runtime",
+    "oasis7_launcher_backend",
+    "oasis7_simulator",
+    "oasis7_viewer_runtime"
+  ],
   "distfs_clippy_contract_version": 1,
+  "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
   "architecture_build_policy_version": 1,
   "additive_governance_registration_version": 1,
   "engineering_job_observation": {
@@ -2926,7 +2934,7 @@
         "scripts/resolve-product-doc-ci-range.test.py",
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
-        "scripts/tests/find-python-with-module*.test.sh",
+        "scripts/tests/find-python-with-module.test.sh",
         "scripts/testing-manual-active-contract.test.sh",
         "scripts/readme-link-check.sh",
         "scripts/prepare-playability-l4-review.sh"
@@ -2940,7 +2948,7 @@
       "match": [
         "scripts/cargo-dev*",
         "scripts/check-standalone-tool-lockfiles*",
-        "scripts/tests/check-standalone-tool-lockfiles*.test.sh",
+        "scripts/tests/check-standalone-tool-lockfiles.test.sh",
         "scripts/check-launcher-p2p-dependency*"
       ],
       "groups": [
@@ -2983,8 +2991,7 @@
     {
       "match": [
         "scripts/ensure-wasm-bindgen-cli.sh",
-        "scripts/ensure-wasm-bindgen-cli.test.sh",
-        "scripts/tests/ensure-wasm-bindgen-cli*.test.sh"
+        "scripts/tests/ensure-wasm-bindgen-cli.test.sh"
       ],
       "groups": [
         "workflow_governance",
@@ -3030,7 +3037,7 @@
       "match": [
         "scripts/build-viewer-*",
         "scripts/viewer-*",
-        "scripts/tests/viewer-dependency-preflight*.test.sh",
+        "scripts/tests/viewer-dependency-preflight.test.sh",
         "scripts/copy-viewer-*",
         "scripts/bundle-freshness*",
         "scripts/agent-browser-*",
@@ -3267,12 +3274,32 @@
       "match": [
         "scripts/ci-formal-process-*.test.py",
         "scripts/ci-workflow-*.test.py",
-        "scripts/plan-rust-required-scope-*.test.py"
+        "scripts/plan-rust-required-scope-*.test.py",
+        "scripts/tests/ci-cache-sdk*.test.py",
+        "scripts/tests/ci-rust-cache-toolchains*.test.py",
+        "scripts/tests/ci-storage-network*.test.py",
+        "scripts/tests/ci-browser-offline-apt*.test.py",
+        "scripts/tests/ci-governance-preview*.test.py",
+        "scripts/tests/ci-linux-mold*.test.py",
+        "scripts/tests/ci-local-signer-tests*.test.py",
+        "scripts/tests/ci-portable-cache-archive*.test.py",
+        "scripts/tests/ci-portable-cache-job*.test.py",
+        "scripts/tests/ci-postgres*.test.py"
       ],
       "groups": [
         "workflow_governance"
       ],
       "reason": "split_python_control_test_suites"
+    },
+    {
+      "match": [
+        "scripts/tests/ci-hosted-login-package*.test.py"
+      ],
+      "groups": [
+        "workflow_governance",
+        "packaging_contracts"
+      ],
+      "reason": "b1c_hosted_login_test_destination"
     },
     {
       "match": [

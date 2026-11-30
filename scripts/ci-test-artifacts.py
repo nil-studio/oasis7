@@ -359,22 +359,12 @@ PORTABLE_REQUIRED_PACKAGES = tuple(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('required_wasm_build') is True
 )
-# These roots contain shipped Viewer subprocess consumers or their integration
-# fixtures. Other roots do not need a second, unrelated Viewer binary build.
-VIEWER_REQUIRED_CONSUMERS = frozenset(('oasis7', 'oasis7_simulator', 'oasis7_chain_runtime',
-                                     'oasis7_launcher_backend', 'oasis7_viewer_runtime'))
 FAST_PROFILES = frozenset(('pr-fast', 'main-fast', 'periodic-full', 'candidate-full'))
 RUST_BASELINE_CHECKS = ('standalone_tool_lockfiles',)
 ORDINARY_PARTITION_PACKAGES = frozenset(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('inline_dedicated_partition') is True
 )
-DISTFS_CLIPPY_TARGETS = frozenset((
-    ('oasis7_runtime', 'lib', 'oasis7_runtime'),
-    ('oasis7_runtime', 'test', 'pr_fast_incremental'),
-    ('oasis7_world_state', 'lib', 'oasis7_world_state'),
-    ('oasis7_world_state', 'test', 'pr_fast_reducers'),
-))
 DISTFS_CLIPPY_COMMANDS = (
     ('-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'),
     ('-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint'),
@@ -571,11 +561,40 @@ def validate_private_unit_test_contract(plan):
         raise ValueError('incomplete private unit-test source evidence')
 
 
+def load_distfs_clippy_targets(scope_config=None):
+    """Independently validate the policy data without importing trusted planner code."""
+    path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
+    config = json.loads(path.read_text(encoding='utf-8'))
+    if type(config.get('distfs_clippy_contract_version')) is not int or config['distfs_clippy_contract_version'] != 1:
+        raise ValueError('invalid DistFS Clippy capability')
+    keys = config.get('distfs_clippy_target_keys')
+    inventory = config.get('ordinary_fast_targets')
+    if (not isinstance(keys, list) or not keys
+            or any(not isinstance(key, str) or not key for key in keys)
+            or keys != sorted(set(keys)) or not isinstance(inventory, dict)):
+        raise ValueError('invalid DistFS Clippy target keys')
+    identities = set()
+    for key in keys:
+        target = inventory.get(key)
+        if (not isinstance(target, dict)
+                or any(not isinstance(target.get(field), str) or not target[field]
+                       for field in ('package', 'target_kind', 'target_name'))
+                or target['target_kind'] not in ('lib', 'test')
+                or target.get('default_features') is not False
+                or target.get('features') != ['test_tier_required']):
+            raise ValueError('invalid DistFS Clippy target: ' + key)
+        identities.add((target['package'], target['target_kind'], target['target_name']))
+    if len(identities) != len(keys):
+        raise ValueError('duplicate DistFS Clippy target identity')
+    return frozenset(identities)
+
+
 def validate_distfs_clippy_handoff(plan):
     """Only the complete native parent may move the two original lint calls."""
     architecture = plan.get('architecture')
     targets = plan.get('ordinary_fast_targets')
-    expected_delegated = sorted(f'{p}:{k}:{n}' for p, k, n in DISTFS_CLIPPY_TARGETS)
+    distfs_targets = load_distfs_clippy_targets()
+    expected_delegated = sorted(f'{p}:{k}:{n}' for p, k, n in distfs_targets)
     contract = resolve_ordinary_execution_contract(plan) if 'ordinary_execution_contract' in plan else None
     if (type(plan.get('distfs_clippy_contract_version')) is not int
             or plan['distfs_clippy_contract_version'] != 1
@@ -585,7 +604,7 @@ def validate_distfs_clippy_handoff(plan):
             or plan.get('ordinary_execution') != 'inline'
             or plan.get('ordinary_clippy_group') != 'rust_baseline'
             or plan.get('ordinary_partition_version') != 1
-            or ordinary_partitions_for_validation(plan) != sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
+            or ordinary_partitions_for_validation(plan) != sorted({pkg for pkg, _, _ in distfs_targets})
             or plan.get('scope') != 'targeted'
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or plan.get('test_policy_changed') is not False
@@ -600,12 +619,12 @@ def validate_distfs_clippy_handoff(plan):
             or architecture.get('mode') != 'targeted'
             or not isinstance(architecture.get('consumer_groups'), dict)
             or not architecture['consumer_groups'].get('distfs')
-            or not isinstance(targets, list) or len(targets) != len(DISTFS_CLIPPY_TARGETS)
+            or not isinstance(targets, list) or len(targets) != len(distfs_targets)
             or any(not isinstance(target, dict) for target in targets)
             or any(not isinstance(target.get(field), str) for target in targets
                    for field in ('package', 'target_kind', 'target_name'))
             or {(target.get('package'), target.get('target_kind'), target.get('target_name'))
-                 for target in targets} != DISTFS_CLIPPY_TARGETS
+                 for target in targets} != distfs_targets
             or any(target.get('default_features') is not False
                    or target.get('features') != ['test_tier_required'] for target in targets)):
         raise ValueError('invalid complete native DistFS Clippy handoff')
@@ -1566,6 +1585,17 @@ def load_oasis7_required_packages(scope_config=None):
     return list(packages)
 
 
+def load_legacy_viewer_process_consumers(scope_config=None):
+    """Legacy package-wide plans need a Viewer executable for configured consumers."""
+    config_path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
+    packages = json.loads(config_path.read_text(encoding='utf-8')).get('legacy_viewer_process_consumers')
+    if (not isinstance(packages, list) or not packages
+            or any(not isinstance(pkg, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in packages)
+            or packages != sorted(set(packages))):
+        raise ValueError('invalid legacy_viewer_process_consumers in ' + str(config_path))
+    return frozenset(packages)
+
+
 def build_variants(scope, plan=None, ordinary_partition=None):
     if ordinary_partition is not None and scope != 'ordinary':
         raise ValueError('ordinary partition requires ordinary build scope')
@@ -1599,7 +1629,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             native_args = required_arguments(plan)
             features = native_args[native_args.index('--features') + 1].split(',') if '--features' in native_args else []
             selected = [('required', ['test', *native_args, '--no-run'], features)]
-            if packages & VIEWER_REQUIRED_CONSUMERS:
+            if packages & load_legacy_viewer_process_consumers():
                 viewer_features = package_features(['oasis7_viewer_runtime'], plan)
                 selected.insert(0, ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
                                                '--features', ','.join(viewer_features)], viewer_features))
@@ -2475,7 +2505,7 @@ def dependency_closure(manifest, config, suite=None, shard=None):
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
         if (fast_plan(manifest.get('execution_plan')) is not None
                 and ordinary_fast_targets(manifest['execution_plan']) is None
-                and set(required_packages(manifest['execution_plan'])) & VIEWER_REQUIRED_CONSUMERS
+                and set(required_packages(manifest['execution_plan'])) & load_legacy_viewer_process_consumers()
                 and 'viewer' not in required):
             raise ValueError('missing selected Viewer process dependency')
         return required

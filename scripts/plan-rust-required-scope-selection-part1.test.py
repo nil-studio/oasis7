@@ -232,7 +232,7 @@ class SelectionPart1(unittest.TestCase):
     def test_wasm_bindgen_tool_consumers_require_exact_trusted_registration(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = ('scripts/ensure-wasm-bindgen-cli.sh',
-                 'scripts/ensure-wasm-bindgen-cli.test.sh')
+                 'scripts/tests/ensure-wasm-bindgen-cli.test.sh')
         expected = {'workflow_governance', 'viewer_js_required',
                     'viewer_performance_report', 'operational_contracts'}
         old = dict(config, rules=[rule for rule in config['rules']
@@ -282,10 +282,10 @@ class SelectionPart1(unittest.TestCase):
         old = dict(config, rules=[
             dict(rule, match=[pattern for pattern in rule['match']
                               if pattern not in {
-                                  'scripts/tests/find-python-with-module*.test.sh',
-                                  'scripts/tests/check-standalone-tool-lockfiles*.test.sh',
-                                  'scripts/tests/ensure-wasm-bindgen-cli*.test.sh',
-                                  'scripts/tests/viewer-dependency-preflight*.test.sh',
+                                  'scripts/tests/find-python-with-module.test.sh',
+                                  'scripts/tests/check-standalone-tool-lockfiles.test.sh',
+                                  'scripts/tests/ensure-wasm-bindgen-cli.test.sh',
+                                  'scripts/tests/viewer-dependency-preflight.test.sh',
                               }])
             for rule in config['rules']
         ])
@@ -306,9 +306,106 @@ class SelectionPart1(unittest.TestCase):
                         selector.select(config, self.base, head)['groups']))
                     self.base = head
             for path in ('scripts/tests/unregistered-tool.test.sh',
-                         'scripts/tests/ensure-wasm-bindgen-cli-extra.sh'):
+                         'scripts/tests/ensure-wasm-bindgen-cli-extra.sh',
+                         'scripts/tests/ensure-wasm-bindgen-cli-extra.test.sh'):
                 with self.subTest(path=path):
                     self.write(path, '# unregistered neighbor')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
+
+    def test_relocated_python_control_test_families_require_trusted_registration(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = (
+            'scripts/tests/ci-cache-sdk.test.py',
+            'scripts/tests/ci-rust-cache-toolchains.test.py',
+            'scripts/tests/ci-storage-network.test.py',
+        )
+        admitted = {
+            'scripts/tests/ci-cache-sdk*.test.py',
+            'scripts/tests/ci-rust-cache-toolchains*.test.py',
+            'scripts/tests/ci-storage-network*.test.py',
+        }
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in admitted])
+            for rule in config['rules']
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path in cases:
+                with self.subTest(path=path):
+                    self.write(path, '# candidate python contract test')
+                    head = self.commit()
+                    plan = selector.select(config, self.base, head)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertIn('workflow_governance', plan['groups'])
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, head)
+                    self.base = head
+                    self.git('rm', path)
+                    head = self.commit()
+                    self.assertIn('workflow_governance',
+                                  selector.select(config, self.base, head)['groups'])
+                    self.base = head
+            for path in ('scripts/tests/ci-cache-sdk-extra.py',
+                         'scripts/tests/ci-storage-network-other.py',
+                         'scripts/tests/not-registered.test.py'):
+                with self.subTest(path=path):
+                    self.write(path, '# unknown python contract test')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
+
+    def test_relocated_b1c_python_control_families_keep_trusted_scope(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = {
+            'scripts/tests/ci-browser-offline-apt.test.py': {'workflow_governance'},
+            'scripts/tests/ci-governance-preview.test.py': {'workflow_governance'},
+            'scripts/tests/ci-linux-mold.test.py': {'workflow_governance'},
+            'scripts/tests/ci-local-signer-tests.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-archive.test.py': {'workflow_governance'},
+            'scripts/tests/ci-portable-cache-job.test.py': {'workflow_governance'},
+            'scripts/tests/ci-postgres.test.py': {'workflow_governance'},
+            'scripts/tests/ci-hosted-login-package.test.py': {'workflow_governance', 'packaging_contracts'},
+        }
+        added = {
+            'scripts/tests/ci-browser-offline-apt*.test.py',
+            'scripts/tests/ci-governance-preview*.test.py',
+            'scripts/tests/ci-linux-mold*.test.py',
+            'scripts/tests/ci-local-signer-tests*.test.py',
+            'scripts/tests/ci-portable-cache-archive*.test.py',
+            'scripts/tests/ci-portable-cache-job*.test.py',
+            'scripts/tests/ci-postgres*.test.py',
+            'scripts/tests/ci-hosted-login-package*.test.py',
+        }
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in added])
+            for rule in config['rules'] if rule['reason'] != 'b1c_hosted_login_test_destination'
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path, required in cases.items():
+                with self.subTest(path=path):
+                    self.write(path, '# registered candidate test only')
+                    after = self.commit()
+                    plan = selector.select(config, self.base, after)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertTrue(required.issubset(plan['groups']))
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, after)
+                    self.base = after
+                    self.git('rm', path)
+                    after = self.commit()
+                    self.assertTrue(required.issubset(selector.select(
+                        config, self.base, after)['groups']))
+                    self.base = after
+            for path in ('scripts/tests/ci-postgres-other.py',
+                         'scripts/tests/ci-hosted-login-package-other.py',
+                         'scripts/tests/ci-browser-offline-apt-extra.py'):
+                with self.subTest(path=path):
+                    self.write(path, '# neighbor not in registered test family')
                     with self.assertRaises(selector.UnknownInputsError):
                         selector.select(config, self.base, self.commit())
                     self.git('rm', path)

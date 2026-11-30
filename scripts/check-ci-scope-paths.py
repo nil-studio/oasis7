@@ -607,7 +607,7 @@ def check_ci_fast_path_health(
                 "distfs_clippy_group": "rust_baseline",
                 "oasis7_required_packages": ["oasis7_runtime", "oasis7_world_state"],
                 "oasis7_required_wasm_packages": [], "workspace_support_profiles": [],
-            }, lambda c: len(c["delegated_clippy"]) == len(selector.DISTFS_CLIPPY_TARGETS) and bool(c["delegated_clippy"])),
+            }, lambda c: len(c["delegated_clippy"]) == len(selector.distfs_clippy_targets(data)) and bool(c["delegated_clippy"])),
         ]
         for label, sample_plan, predicate in probes:
             try:
@@ -742,8 +742,8 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
-    "scripts/plan-rust-required-scope.py": 40,
-    "scripts/ci-test-artifacts.py": 47,
+    "scripts/plan-rust-required-scope.py": 34,
+    "scripts/ci-test-artifacts.py": 37,
 }
 
 

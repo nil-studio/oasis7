@@ -651,12 +651,12 @@ class Entry(GitFixture):
         before = self.state()
         report = self.assert_result(self.invoke('--profile', 'affected'), 'passed', 0)
         self.assertEqual((report['checks_expected'], report['checks_executed'], report['tests_executed'],
-                          report['business_tests_executed']), (11, 11, 8, 0))
+                          report['business_tests_executed']), (12, 12, 8, 0))
         self.assertEqual(report['configuration']['document_python'], str(Path(document_python).resolve()))
         self.assertEqual(self.state(), before)
         # One missing stage cannot turn a partial driver into a successful group.
         driver = self.root / 'scripts/ci-tests.sh'
-        driver.write_text(driver.read_text().replace('  run python3 ./scripts/doc-core-content-check.test.py\n', ''))
+        driver.write_text(driver.read_text().replace('  run bash ./scripts/testing-manual-active-contract.test.sh\n', ''))
         self.commit()
         report = self.assert_result(self.invoke('--profile', 'affected'), 'incomplete', 1)
         self.assertIn('inventory', report['reason'])
@@ -1070,7 +1070,7 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
             path = self.bins / name
             path.write_text(fixture_tool)
             path.chmod(0o755)
-        for name in ('viewer-dependency-preflight.test.sh', 'ensure-wasm-bindgen-cli.test.sh',
+        for name in ('tests/viewer-dependency-preflight.test.sh', 'tests/ensure-wasm-bindgen-cli.test.sh',
                      'copy-viewer-web-dist.test.sh', 'agent-browser-viewer-dist-freshness-test.sh',
                      'agent-browser-lifecycle-contract.test.sh', 'viewer-prompt-control-regression.test.sh',
                      'viewer-prompt-control-race.test.sh', 'viewer-prompt-control-race-identity.test.sh',

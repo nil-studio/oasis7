@@ -45,12 +45,13 @@ ENGINEERING_CHECKS = {
         'document-corpus-inventory-check.test.py', 'product-doc-governance-check.test.py',
         'product-doc-content-check.test.py', 'doc-core-content-check.test.py', 'doc-content-warnings.test.py',
         'system-design-traceability-check.test.py', 'product-doc-content-callers.test.sh',
-        'doc-governance-check.test.sh', 'find-python-with-module.test.sh'),
+        'doc-governance-check.test.sh', 'tests/find-python-with-module.test.sh',
+        'testing-manual-active-contract.test.sh'),
     'cargo_tooling_contracts': ('ci-bin-ownership.test.py', 'cargo-dev-windows-toolchain.test.sh',
         'cargo-dev-worktree-isolation.test.sh', 'new-task-worktree.test.sh',
         'check-launcher-p2p-dependency-surface.test.sh', 'cargo-dev-architecture.test.py',
         'runtime-module-routing-perf-harness.test.py', 'cargo-dev-lib.test.sh',
-        'check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
+        'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
     'compile_metrics': ('ci-compile-metrics-contract.test.sh', 'ci-ecs-build-metrics.test.py', 'ci-ecs-cache.test.py'),
 }
 VIEWER_GROUPS = frozenset(('viewer_js_required', 'viewer_performance_report'))
@@ -582,8 +583,8 @@ def viewer_commands(group, bindgen):
         return [('bash', './scripts/viewer-performance-report-only-contract.test.sh'), build,
                 ('env', 'WASM_BINDGEN_BIN=' + bindgen, 'npm', '--prefix', 'crates/oasis7_viewer',
                  'run', 'build:viewer:visual-test'), ('./scripts/viewer-performance-report-only.sh',)]
-    return [('./scripts/viewer-dependency-preflight.test.sh',),
-            ('bash', './scripts/ensure-wasm-bindgen-cli.test.sh'),
+    return [('./scripts/tests/viewer-dependency-preflight.test.sh',),
+            ('bash', './scripts/tests/ensure-wasm-bindgen-cli.test.sh'),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:frontend-structure'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/software-safe-feedback-contract.test.mjs'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/gameplay-attraction-scenario.test.mjs'),

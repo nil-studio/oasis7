@@ -187,6 +187,24 @@ class WorkflowCorePart10(unittest.TestCase):
         self.assertIn('python3 ./scripts/resource-cleanup-executor.test.py --host-smoke', fleet)
         self.assertIn('cargo test --locked -p oasis7_hosted_access', fleet)
 
+    def test_avx_target_flags_do_not_affect_host_build_scripts(self):
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
+        block = driver.split("    local avx_flags=", 1)[1].split('    run env -u RUSTC_WRAPPER cargo check', 1)[0]
+        block = '    local avx_flags=' + block
+        script = ("OASIS7_WASM_TOOLCHAIN=nightly-2025-12-11; rustc() { printf 'host: x86_64-unknown-linux-gnu\\n'; }; "
+                  "grep() { return 1; }; die() { exit 71; }; "
+                  "run() { printf '%s\\n' \"$*\"; }; probe() {\n" + block + "\n}; probe")
+        result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = result.stdout.splitlines()
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertIn('--target x86_64-unknown-linux-gnu', command)
+            self.assertIn('--no-run', command)
+            self.assertIn('target-feature=+avx512ifma,+avx512vl', command)
+        self.assertIn('--test ed25519_compat', commands[0])
+        self.assertIn('--features vector-tests --lib --tests', commands[1])
+
     def test_runner_discovers_supported_python_when_default_is_unsupported(self):
         with tempfile.TemporaryDirectory() as temporary:
             for name in ('python', 'python3'):
