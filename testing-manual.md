@@ -135,7 +135,7 @@ Trace refs: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3；对应 [LOCAL-AC-1–5
 <a id="local-rust-feedback"></a>
 ### 本地 Rust 反馈与构建复用
 
-按当前问题选择反馈，不要求每次修改顺序跑完所有层次。沿用[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)的局部自测和正式交付责任。
+下表用于已经按[本地 Rust 验证分工](doc/engineering/workflow/source-of-truth.md#local-rust-validation)决定执行本地检查的场景；普通任务的重型编译和测试由 PR CI 承接，不要求每次修改顺序跑完所有层次。沿用[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)的局部自测和正式交付责任。
 
 | 当前目的 | 选择的检查 | 证明范围 |
 | --- | --- | --- |
