@@ -552,7 +552,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         )
         .unwrap();
     drop(world);
-    let mut state = store
+    let state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
     let pos = parent
@@ -572,7 +572,7 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         .value_session(physical())
         .put_state_pages(&delta, &memory)
         .unwrap();
-    parent.roots.state[pos] = delta.after;
+    parent.roots.state[pos] = delta.after.clone();
 
     let values = store.value_session(physical());
     let mut io = logical();
