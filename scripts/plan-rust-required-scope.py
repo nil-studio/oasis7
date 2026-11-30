@@ -4785,7 +4785,10 @@ def materialize_execution_contracts(config, plan):
                 raise ValueError('ordinary inline partitions mismatch between engine and legacy reference')
     else:
         partitions = ['all']
-    if 'ordinary_artifact_partitions' in plan:
+    if 'ordinary_artifact_partition_version' in plan and 'ordinary_partitions' in plan:
+        # Reuse the trusted scheduler decision, not a second budget calculation.
+        art_partitions = list(partitions)
+    elif 'ordinary_artifact_partitions' in plan:
         art_partitions = list(plan['ordinary_artifact_partitions'])
     elif selected_ord and mode in ('artifact-v1', 'artifact-v2'):
         eff_plan = (plan | {'ordinary_harness_costs': config['ordinary_harness_costs']}
@@ -5266,9 +5269,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['oasis7_required_wasm_packages']):
         packages = sorted({target['package'] for target in plan['ordinary_fast_targets']})
         plan.update(ordinary_partition_version=ORDINARY_PARTITION_VERSION,
-                    ordinary_partitions=packages if set(packages) == inline_pkgs else ['all'])
+                    ordinary_partitions=packages if len(packages) >= 2 and set(packages) <= inline_pkgs else ['all'])
     if (config.get('distfs_clippy_contract_version') == DISTFS_CLIPPY_CONTRACT_VERSION
-            and plan.get('ordinary_partitions') == sorted(inline_pkgs)
+            and plan.get('ordinary_partitions') == sorted({pkg for pkg, _, _ in DISTFS_CLIPPY_TARGETS})
             and architecture.get('build_policy') == 'ordinary-targets'
             and {'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups'])
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
