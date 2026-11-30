@@ -318,6 +318,39 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         FormalQueryOutcomeV1::NotRecorded
     ));
 
+    // The package predicate must spend real common Work before any original
+    // object source IO. Leave just one extra step after its measured charge:
+    // the first actual physical source walk then exhausts that same Work.
+    let package_probe = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    candidate
+        .material
+        .validate_iws_bounded(&mut FormalBoundedContextV1::new(
+            &paid_pool,
+            &package_probe,
+            &mut || false,
+        ))
+        .unwrap();
+    let spent = 100_000_000 - package_probe.remaining_steps();
+    assert!(spent > 0);
+    let source_limited = FormalBoundedWorkV1::new(spent + 1, 1 << 34).unwrap();
+    let error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &source_limited, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("bounded archive read steps"),
+        "{error}"
+    );
+    assert_eq!(source_limited.remaining_steps(), 0);
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+
     let depleted = FormalBoundedWorkV1::new(0, 0).unwrap();
     let error = endpoint
         .prepare_iws_with_bounded_context(
