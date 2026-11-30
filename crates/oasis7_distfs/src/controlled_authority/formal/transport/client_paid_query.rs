@@ -296,9 +296,6 @@ impl RemoteFormalEndpoint {
             deadline,
             Some((minimum_fee, &mut work.bounded_context(memory, cancelled))),
         )?;
-        if !matches!(&verified.body.result, Ok(Value::Query(_)) | Err(_)) {
-            return Err(invalid("formal paid Query response type"));
-        }
         Ok(PaidRemoteFormalQueryV1 {
             response,
             _raw: raw,
