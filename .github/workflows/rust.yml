@@ -5070,6 +5070,18 @@ jobs:
     name: fleet-health (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 13
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || '' }}
+      options: --user 1001:1001 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -5093,8 +5105,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os != 'Linux'
         with:
           python-version: '3.12'
+      - name: Verify preinstalled Linux fleet tools
+        if: runner.os == 'Linux'
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(id -u):$(id -g)" = 1001:1001
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          command -v python3 lsof ps
+          test -r /proc/self/status
       - name: Execute selected group
         if: >-
           (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 &&
@@ -5107,7 +5128,7 @@ jobs:
           fromJSON(needs.select.outputs.plan).scope == 'full' ||
           fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
         shell: bash
-        run: python scripts/p2p-public-testnet-fleet-health.test.py
+        run: python3 scripts/p2p-public-testnet-fleet-health.test.py
 
       - name: Execute consolidated Windows rollout contract
         if: >-
@@ -5138,8 +5159,15 @@ jobs:
           fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
         shell: bash
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
-          rustup default "$RUST_TOOLCHAIN"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            test "$RUST_TOOLCHAIN" = 1.96.0
+            rustup run "$RUST_TOOLCHAIN" rustc --version
+            rustup run "$RUST_TOOLCHAIN" rustfmt --version
+            rustup run "$RUST_TOOLCHAIN" cargo clippy --version
+          else
+            rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+            rustup default "$RUST_TOOLCHAIN"
+          fi
 
       - name: Verify hosted access cross-process ownership on native host
         if: >-
@@ -5191,7 +5219,8 @@ jobs:
         shell: bash
         timeout-minutes: 11
         run: |
-          command -v lsof || sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- lsof
+          command -v lsof
+
       - name: Verify cleanup on native host
         if: >-
           runner.os != 'Windows' &&
