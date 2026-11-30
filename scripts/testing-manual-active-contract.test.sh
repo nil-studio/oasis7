@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANUAL="$ROOT_DIR/testing-manual.md"
+CI_MANUAL="$ROOT_DIR/doc/testing/ci/ci-execution-validation.manual.md"
+MANUAL_SOURCES=("$MANUAL" "$CI_MANUAL")
 CI_TIER_PRD="$ROOT_DIR/doc/testing/ci/ci-tiered-execution.prd.md"
 
 failed=0
@@ -12,7 +14,7 @@ missing_event_examples="$(
     /\.\/scripts\/plan-(rust-required-scope|wasm-determinism-scope)\.sh/ && /--changed-path/ && $0 !~ /--event-name/ {
       printf "%d:%s\n", NR, $0
     }
-  ' "$MANUAL"
+  ' "${MANUAL_SOURCES[@]}"
 )"
 if [[ -n "$missing_event_examples" ]]; then
   echo "testing-manual active planner example is missing required --event-name:" >&2
@@ -43,10 +45,20 @@ if ! grep -Fq 'docs-only 同时执行命中的 contract / planner 样例' "$MANU
   failed=1
 fi
 
+# Retain stable root links while their authoritative content lives in the CI volume.
+for anchor in ci-fast-pr-periodic-full-validation ci-formal-process-validation ci-dependency-installation-validation engineering-telemetry-validation; do
+  if ! grep -Fxq "<a id=\"$anchor\"></a>" "$MANUAL" \
+    || ! grep -Fq "doc/testing/ci/ci-execution-validation.manual.md#$anchor)" "$MANUAL" \
+    || ! grep -Fxq "<a id=\"$anchor\"></a>" "$CI_MANUAL"; then
+    echo "testing-manual CI volume handoff missing anchor: $anchor" >&2
+    failed=1
+  fi
+done
+
 # The PRD owns these policies. Check the manual's live pointers instead of
 # requiring the PRD to retain a second copy of the manual's wording.
 for anchor in ci-fast-pr-periodic-full ci-pr-fast-selection; do
-  if ! grep -Fq "doc/testing/ci/ci-tiered-execution.prd.md#$anchor)" "$MANUAL" \
+  if ! grep -Fq "doc/testing/ci/ci-tiered-execution.prd.md#$anchor)" "${MANUAL_SOURCES[@]}" \
     || ! grep -Fxq "<a id=\"$anchor\"></a>" "$CI_TIER_PRD"; then
     echo "testing-manual must link to the active CI policy anchor: $anchor" >&2
     failed=1
@@ -59,7 +71,7 @@ for required_manual_policy in \
   'planner 的 `scope=full` 仅表示 required tier 内 fail-closed 覆盖扩张' \
   '任何被选择的性能 surface 都必须采集环境、原始复现与样本' \
   '有时限 waiver 生命周期成熟前，结论仅为 report/watch'; do
-  if ! grep -Fq "$required_manual_policy" "$MANUAL"; then
+  if ! grep -Fq "$required_manual_policy" "${MANUAL_SOURCES[@]}"; then
     echo "testing-manual missing synchronized CI policy: $required_manual_policy" >&2
     failed=1
   fi
@@ -92,9 +104,9 @@ for required_viewer_contract in \
 done
 
 obsolete_viewer_package='cargo (check|test|build).* (-p|--package)[[:space:]=]+oasis7_viewer([[:space:]`]|$)'
-if grep -Eq "$obsolete_viewer_package" "$MANUAL"; then
+if grep -Eq "$obsolete_viewer_package" "${MANUAL_SOURCES[@]}"; then
   echo "testing-manual must not name oasis7_viewer as the Rust Viewer/Bevy target:" >&2
-  grep -En "$obsolete_viewer_package" "$MANUAL" >&2
+  grep -En "$obsolete_viewer_package" "${MANUAL_SOURCES[@]}" >&2
   failed=1
 fi
 
