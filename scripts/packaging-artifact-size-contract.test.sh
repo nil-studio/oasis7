@@ -51,8 +51,8 @@ for name, workflow in (("testnet", testnet), ("mainnet", mainnet), ("release", r
     else:
         # Invoke the actual trusted matrix producer. A YAML reference by itself
         # is insufficient to prove all three OS/target/asset contracts survive.
-        plan_job = re.search(r"(?ms)^  plan:\\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\\Z)", workflow)
-        native_job = re.search(r"(?ms)^  package-native:\\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\\Z)", workflow)
+        plan_job = re.search(r"(?ms)^  plan:\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\Z)", workflow)
+        native_job = re.search(r"(?ms)^  package-native:\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\Z)", workflow)
         require(plan_job is not None and
                 f"scripts/package-platform-matrix.py --profile {name} --github-output" in
                 (plan_job.group(1) if plan_job else ""),
