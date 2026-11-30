@@ -687,15 +687,35 @@ class WorkflowCorePart4(unittest.TestCase):
         self.assertIn('fail-fast: false', job)
         self.assertNotIn('Scope note', job)
         self.assertNotIn('outputs.run_m', job)
-        for required_step in (
+        isolated = '      - name: Collect and verify canonical candidate evidence\n' in job
+        required_steps = [
             'Upload ${{ matrix.module_set }} summary artifact',
-            'Stage ${{ matrix.module_set }} summaries for evidence verify',
-            'Verify ${{ matrix.module_set }} multi-runner summaries and write evidence report',
             'Upload ${{ matrix.module_set }} release evidence report',
-        ):
+        ]
+        if isolated:
+            driver = (ROOT / 'scripts/ci-wasm-collector.sh').read_text()
+            phases = ['./scripts/ci-m1-wasm-summary.sh',
+                      './scripts/stage-wasm-summary-imports.sh',
+                      './scripts/wasm-release-evidence-report.sh']
+            self.assertEqual(sorted(driver.index(phase) for phase in phases),
+                             [driver.index(phase) for phase in phases])
+            self.assertIn('set -euo pipefail', driver)
+            self.assertIn('--required-runners linux-x86_64', driver)
+            self.assertIn('--expected-runners linux-x86_64,darwin-arm64', driver)
+            self.assertIn('.stable_gate_passed', driver)
+            self.assertIn('if: always() && steps.candidate.outputs.collected == \'true\'', job)
+            self.assertEqual(job.count('exec /opt/oasis7-wasm-collector-shell'), 1)
+        else:
+            required_steps += [
+                'Stage ${{ matrix.module_set }} summaries for evidence verify',
+                'Verify ${{ matrix.module_set }} multi-runner summaries and write evidence report',
+            ]
+        for required_step in required_steps:
             self.assertIn('      - name: ' + required_step + '\n', job)
         execution = re.sub(r'^      - name: Preserve failed candidate build evidence\n.*?(?=^      - |\Z)',
                            '', job, flags=re.M | re.S)
+        if isolated:
+            execution = execution.replace('        if: always() && steps.candidate.outputs.collected == \'true\'\n', '')
         self.assertNotIn('        if:', execution)
         self.assertEqual(job.count('if-no-files-found: error'), 2)
         evidence = re.search(r'^      - name: Preserve failed candidate build evidence\n.*?(?=^      - |\Z)',
