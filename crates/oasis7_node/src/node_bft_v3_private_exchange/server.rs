@@ -388,12 +388,22 @@ impl Server {
             .ok_or("private original cache reservation disappeared")?;
         c.bytes -= old.reserved;
         let (bytes, manifest) = built?;
+        // The immutable Arc owns the allocated capacity, not just the
+        // serialized length. The earlier MAX_PACKAGE reservation must cover it.
+        let owned_capacity = bytes.capacity();
+        if owned_capacity > MAX_PACKAGE {
+            return Err("private encoded package exceeds actual reserved capacity".into());
+        }
         c.bind_original_manifest(&key, &manifest)?;
-        c.bytes += bytes.len();
+        c.bytes = c
+            .bytes
+            .checked_add(owned_capacity)
+            .filter(|total| *total <= CACHE_BYTES)
+            .ok_or("private encoded cache capacity exhausted")?;
         c.entries.insert(
             key,
             Cached {
-                reserved: bytes.len(),
+                reserved: owned_capacity,
                 bytes: Some(bytes.clone()),
                 manifest: Some(manifest.clone()),
             },
