@@ -296,7 +296,7 @@ def _execute_component(source, role):
             directory.mkdir(mode=0o700)
         exact_directory(directory)
         os.chown(directory, UID, GID, follow_symlinks=False)
-    temporary = destination / 'native-temp'
+    temporary = ROOT / '.tmp' / ('pc-' + role)
     temporary.mkdir(mode=0o700)
     exact_directory(temporary)
     if temporary.stat().st_dev != ROOT.stat().st_dev:
