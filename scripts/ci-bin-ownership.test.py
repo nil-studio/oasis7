@@ -312,12 +312,22 @@ class Ownership(unittest.TestCase):
         cli = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs').read_text()
         server = (ROOT / 'crates/oasis7_viewer_runtime/src/server.rs').read_text()
         test_source = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/tests.rs').read_text()
-        self.assertIn('use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldEventKind, WorldTime};', cli)
+        codec = (ROOT / 'crates/oasis7_viewer_codec/src/lib.rs').read_text()
+        support = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/support.rs').read_text()
+        self.assertIn('use oasis7_viewer_codec::{ViewerResponse, WorldSnapshot, decode_viewer_response};', cli)
+        self.assertIn('decode_viewer_response(&raw)', cli)
+        self.assertIn('oasis7_viewer_codec::is_agent_spoke_event(response)', support)
+        self.assertIn('pub fn decode_viewer_response(', codec)
+        self.assertIn('serde_json::from_value::<WorldSnapshot>', codec)
+        self.assertIn('oasis7_simulator::WorldEventKind::AgentSpoke', codec)
+        for production in (cli, support):
+            for owner in ('oasis7_runtime::', 'oasis7_runtime_host::', 'oasis7_simulator::'):
+                self.assertNotIn(owner, production)
         self.assertLessEqual(
             {'PersistError', 'RunnerMetrics', 'WorldTime'}, flat_rust_imports(server, 'oasis7_simulator'),
         )
         require_materialized_native_archive(ROOT)
-        self.require_viewer_archive_wire_owner(cli, server, test_source)
+        self.require_viewer_archive_wire_owner(codec, server, test_source)
         self.assertNotIn('oasis7::simulator::AgentDecisionTrace', cli)
         self.assertNotIn('oasis7::simulator::RunnerMetrics', cli)
         self.assertIn('fn native_viewer_trace_metrics_preserve_original_wire_type_identity()', test_source)
@@ -588,18 +598,27 @@ class Ownership(unittest.TestCase):
                     dep.get('package', name) if isinstance(dep, dict) else name
                     for name, dep in spec.get(kind, {}).items()
                 }
-                self.assertNotIn('oasis7_runtime', resolved, kind)
+                self.assertTrue({'oasis7_runtime', 'oasis7_simulator', 'oasis7_runtime_host'}.isdisjoint(resolved), kind)
+        self.assertEqual(cli['dev-dependencies']['oasis7_simulator'], {'path': '../oasis7_simulator'})
+        self.assertEqual(cli['dev-dependencies']['oasis7_runtime_host'], {'path': '../oasis7_runtime_host'})
         features = cli['features']
+        codec = manifest('oasis7_viewer_codec')['features']
         host = manifest('oasis7_runtime_host')['features']
         for cli_feature, host_feature, runtime_feature in (
             ('wasmtime', 'runtime_wasmtime', 'wasmtime'),
             ('test_tier_required', 'runtime_test_tier_required', 'test_tier_required'),
             ('test_tier_full', 'runtime_test_tier_full', 'test_tier_full'),
         ):
-            self.assertIn(f'oasis7_runtime_host/{host_feature}', features[cli_feature])
+            codec_feature = 'native_runtime_wasmtime' if cli_feature == 'wasmtime' else f'native_{cli_feature}'
+            self.assertIn(f'oasis7_viewer_codec/{codec_feature}', features[cli_feature])
+            self.assertIn(f'oasis7_runtime_host/{host_feature}', codec[codec_feature])
+            if cli_feature != 'wasmtime':
+                self.assertIn(f'oasis7_simulator/{cli_feature}', codec[codec_feature])
+                self.assertIn(f'oasis7_runtime_host/{cli_feature}', codec[codec_feature])
             self.assertIn(f'oasis7_runtime/{runtime_feature}', host[host_feature])
             self.assertNotIn(f'oasis7_runtime/{runtime_feature}', features[cli_feature])
         self.assertIn('runtime_test_tier_required', host['runtime_test_tier_full'])
+        self.assertIn('native_test_tier_required', codec['native_test_tier_full'])
 
     def test_native_composite_archive_original_wasm_and_replay_witnesses(self):
         """The real extracted L4 owner must retain original wasm and replay witnesses."""
@@ -687,8 +706,12 @@ class Ownership(unittest.TestCase):
             self.assertIs(data['dependencies']['oasis7']['default-features'], False)
             self.assertFalse(data['dependencies']['oasis7'].get('features', []))
         self.assertNotIn('oasis7_runtime', data['dependencies'])
-        host = data['dependencies']['oasis7_runtime_host']
-        self.assertFalse(host.get('features', []))
+        codec = data['dependencies']['oasis7_viewer_codec']
+        self.assertFalse(codec.get('features', []))
+        codec_manifest = manifest('oasis7_viewer_codec')
+        self.assertEqual(codec_manifest['features']['default'], [])
+        self.assertEqual(codec_manifest['features']['test_tier_required'], [])
+        self.assertFalse(codec_manifest['dependencies']['oasis7_runtime_host'].get('features', []))
         self.assertEqual(manifest('oasis7_runtime_host')['features']['default'], [])
 
     def test_storage_and_protocol_consumers_have_direct_owners(self):
@@ -929,7 +952,7 @@ class Ownership(unittest.TestCase):
                 self.assertNotIn('crate::runtime_host::world::', rust_source, str(rust))
                 self.assertNotIn('oasis7::runtime_host::install_runtime_capabilities', rust_source, str(rust))
                 self.assertNotIn('crate::runtime_host::install_runtime_capabilities', rust_source, str(rust))
-        for package in ('oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_ops_tools', 'oasis7_provider_tools', 'oasis7_client_cli'):
+        for package in ('oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_ops_tools', 'oasis7_provider_tools'):
             spec = manifest(package)
             deps = dict(spec.get('dependencies', {}))
             for target in spec.get('target', {}).values():
