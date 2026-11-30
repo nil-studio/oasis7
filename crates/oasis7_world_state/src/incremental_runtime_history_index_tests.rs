@@ -2,8 +2,8 @@ use super::*;
 use crate::incremental_semantic_key::SemanticKeyBudget;
 #[path = "../tests/support/crisis_current_pages.rs"]
 mod pages;
-use pages::{Pages, Writer, io};
 use oasis7_formal_protocol::incremental_value::ValueReadContext;
+use pages::{Pages, Writer, io};
 fn work() -> RuntimeHistoryIndexWorkV1 {
     RuntimeHistoryIndexWorkV1 {
         cells_remaining: 100000,
@@ -129,7 +129,11 @@ fn runtime_history_index_real_genesis_and_windows_preserve_immutable_original_ro
 
     // Corrupt the actual physical root after a successful qualification.
     // The cached structural owner never substitutes for actual point IO.
-    pages.remove(blake3::Hash::from_hex(&before.root.node_root).unwrap().as_bytes());
+    pages.remove(
+        blake3::Hash::from_hex(&before.root.node_root)
+            .unwrap()
+            .as_bytes(),
+    );
     assert!(
         read_runtime_history_index_point_v1(
             RuntimeHistoryLaneV1::Journal,
