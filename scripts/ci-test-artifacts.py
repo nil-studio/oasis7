@@ -1778,22 +1778,23 @@ def batch_ordinary_viewer_build(variants):
         return variants
     _, viewer_args, viewer_features = variants[viewer_idx]
     _, req_args, req_features = variants[required_idx]
-    if (viewer_args[:5] != ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live']
+    if (len(viewer_args) < 5 or viewer_args[0] != 'build' or viewer_args[1] != '-p' or viewer_args[3] != '--bin'
             or req_args[:1] != ['test'] or '--tests' not in req_args or '--no-run' not in req_args):
         return variants
+    viewer_pkg, viewer_bin = viewer_args[2], viewer_args[4]
     req_packages = [req_args[i + 1] for i, arg in enumerate(req_args) if arg == '-p']
-    if 'oasis7_viewer_runtime' not in req_packages:
+    if viewer_pkg not in req_packages:
         return variants
     req_viewer_features = {
         f.split('/', 1)[1] if '/' in f else f
         for f in req_features
-        if '/' not in f or f.split('/', 1)[0] == 'oasis7_viewer_runtime'
+        if '/' not in f or f.split('/', 1)[0] == viewer_pkg
     }
     if req_viewer_features != set(viewer_features):
         return variants
     batched_args = ['build', *[arg for arg in req_args[1:] if arg != '--no-run']]
     tests_idx = batched_args.index('--tests')
-    batched_args[tests_idx + 1:tests_idx + 1] = ['--bin', 'oasis7_viewer_live']
+    batched_args[tests_idx + 1:tests_idx + 1] = ['--bin', viewer_bin]
     variants[required_idx] = ('required', batched_args, req_features)
     del variants[viewer_idx]
     return variants
@@ -1818,7 +1819,7 @@ def artifact_logical_name(variant, package, target, test, plan=None):
         if kinds == ('lib',) and name == package and package in alias_map:
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
-    if variant == 'required' and package == 'oasis7_viewer_runtime' and kinds == ('bin',) and name == 'oasis7_viewer_live':
+    if variant == 'required' and kinds == ('bin',) and name == 'oasis7_viewer_live':
         return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
 
