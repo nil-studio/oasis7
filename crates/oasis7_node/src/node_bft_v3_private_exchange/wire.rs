@@ -201,7 +201,6 @@ impl BatchBytes {
         }
         Ok(Self(bytes))
     }
-    #[cfg(test)]
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }

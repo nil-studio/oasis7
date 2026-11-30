@@ -255,6 +255,17 @@ impl NodeBftPrivateCandidateExchangeV3 for NodeBftLibp2pPrivateCandidateExchange
     }
 }
 impl NodeBftLibp2pPrivateCandidateExchangeV3 {
+    /// Explicit opt-in for the already authenticated, bounded schema-3
+    /// three-chunk transport. The ordinary trait/default remains schema-2.
+    /// A rejected/unknown batch is terminal; never silently resend on v2.
+    pub fn start_fetch_batched(
+        &self,
+        request: NodeBftPrivateFetchRequestV3,
+        signer: NodeBftSharedSignerV3,
+    ) -> Result<Box<dyn NodeBftPrivateCandidateFetchV3>, String> {
+        self.start_fetch_bounded_with_mode(request, signer, self.core.timeout, true)
+    }
+
     /// Only narrows a fresh real operation. No existing nonce, worker, polling
     /// deadline or server-side original layout can be changed by this hook.
     #[cfg(any(test, feature = "test-hooks"))]
@@ -271,6 +282,16 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
         request: NodeBftPrivateFetchRequestV3,
         signer: NodeBftSharedSignerV3,
         timeout: Duration,
+    ) -> Result<Box<dyn NodeBftPrivateCandidateFetchV3>, String> {
+        self.start_fetch_bounded_with_mode(request, signer, timeout, false)
+    }
+
+    fn start_fetch_bounded_with_mode(
+        &self,
+        request: NodeBftPrivateFetchRequestV3,
+        signer: NodeBftSharedSignerV3,
+        timeout: Duration,
+        batched: bool,
     ) -> Result<Box<dyn NodeBftPrivateCandidateFetchV3>, String> {
         if timeout.is_zero() || timeout > self.core.timeout {
             return Err(
@@ -328,7 +349,11 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
             .name("bft-private-fetch".into())
             .spawn(move || {
                 let _reservation = worker_reservation;
-                let result = client::fetch(&core, request, signer, &cancel, deadline);
+                let result = if batched {
+                    client::fetch_batched(&core, request, signer, &cancel, deadline)
+                } else {
+                    client::fetch(&core, request, signer, &cancel, deadline)
+                };
                 let _ = tx.send(result);
             })
             .map_err(|_| "private fetch worker spawn failed")?;

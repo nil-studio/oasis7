@@ -243,12 +243,69 @@ fn rpc(
         }
     }
 }
+/// The ordinary public exchange remains single-chunk schema 2.
 pub(super) fn fetch(
     core: &ClientCore,
     request: NodeBftPrivateFetchRequestV3,
     signer: NodeBftSharedSignerV3,
     cancel: &AtomicBool,
     deadline: Instant,
+) -> Result<NodeBftPrivateCandidatePackageV3, String> {
+    fetch_with_mode(core, request, signer, cancel, deadline, false)
+}
+
+/// Only an explicitly selected caller may use the optional schema-3 binary
+/// batches. Never fall back to schema 2 after a failed/unknown authenticated
+/// batch, which could duplicate the original operation or response spend.
+pub(super) fn fetch_batched(
+    core: &ClientCore,
+    request: NodeBftPrivateFetchRequestV3,
+    signer: NodeBftSharedSignerV3,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<NodeBftPrivateCandidatePackageV3, String> {
+    fetch_with_mode(core, request, signer, cancel, deadline, true)
+}
+
+/// Refuse mixed legacy hex/binary replies even when the outer signed request
+/// digest, manifest and Noise endpoint happen to be correct. The original
+/// Package layout fixes the complete contiguous range of every batch.
+fn verified_batch_bytes<'a>(
+    response: &'a Response,
+    manifest: &Manifest,
+    index: u32,
+) -> Result<&'a [u8], String> {
+    if manifest.chunk_size != CHUNK
+        || !index.is_multiple_of(BATCH_CHUNKS)
+        || response.chunk_index != Some(index)
+        || response.chunk_hex.is_some()
+    {
+        return Err("private batch response index/legacy material mismatch".into());
+    }
+    let (offset, _) = manifest.operation().chunk_range(index)?;
+    let expected = manifest
+        .total_bytes
+        .checked_sub(offset)
+        .ok_or("private batch response start overflow")?
+        .min(u64::from(CHUNK * BATCH_CHUNKS));
+    let bytes = response
+        .batch_bytes
+        .as_ref()
+        .ok_or("private batch binary material missing")?
+        .as_slice();
+    if bytes.len() as u64 != expected {
+        return Err("private batch original byte count differs".into());
+    }
+    Ok(bytes)
+}
+
+fn fetch_with_mode(
+    core: &ClientCore,
+    request: NodeBftPrivateFetchRequestV3,
+    signer: NodeBftSharedSignerV3,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    batched: bool,
 ) -> Result<NodeBftPrivateCandidatePackageV3, String> {
     let peer = request
         .peer_id
@@ -291,7 +348,7 @@ pub(super) fn fetch(
         cancel,
         deadline,
     )?;
-    if reply.reply.chunk_hex.is_some() {
+    if reply.reply.chunk_hex.is_some() || reply.reply.batch_bytes.is_some() {
         return Err("private manifest response included data".into());
     }
     let manifest = reply.reply.manifest.clone();
@@ -304,9 +361,11 @@ pub(super) fn fetch(
     }
     let mut stage =
         super::staging::PrivateStage::new(total, deadline).map_err(|_| "private fetch staging")?;
-    for index in 0..manifest.total_chunks {
-        // Shared Net admission is authoritative. Pacing and all retries consume
-        // the one original absolute deadline; no chunk gets a fresh operation.
+    for index in (0..manifest.total_chunks).step_by(if batched { BATCH_CHUNKS as usize } else { 1 })
+    {
+        // The existing per-peer Network quota and shared material permit are
+        // authoritative. Both modes retain the single original absolute
+        // deadline, original signed Package authorization and nonce.
         live(core, cancel, deadline)?;
         thread::sleep(Duration::from_millis(75));
         let reply = rpc(
@@ -314,7 +373,7 @@ pub(super) fn fetch(
             peer,
             &Request {
                 domain: DOMAIN.into(),
-                schema_version: 2,
+                schema_version: if batched { 3 } else { 2 },
                 target: target.clone(),
                 authorization: auth.clone(),
                 chunk_index: Some(index),
@@ -325,26 +384,45 @@ pub(super) fn fetch(
         if reply.reply.manifest != manifest {
             return Err("private package manifest changed across chunks".into());
         }
-        let encoded = reply
-            .reply
-            .chunk_hex
-            .as_deref()
-            .ok_or("private chunk missing")?;
-        let chunk = hex::decode(encoded).map_err(|_| "private chunk hex")?;
-        let (offset, len) = manifest.operation().chunk_range(index)?;
-        if offset
-            != stage
-                .stream_position()
-                .map_err(|_| "private staging position")?
-            || chunk.len() != len as usize
-            || hex::encode(&chunk) != encoded
-        {
-            return Err("private chunk exact range/encoding".into());
+        if batched {
+            let chunk = verified_batch_bytes(&reply.reply, &manifest, index)?;
+            let (offset, _) = manifest.operation().chunk_range(index)?;
+            if offset
+                != stage
+                    .stream_position()
+                    .map_err(|_| "private staging position")?
+            {
+                return Err("private batch staging offset mismatch".into());
+            }
+            // The CBOR bytes remain tied to the original Network HeldBytes
+            // throughout the durable private staging write.
+            stage
+                .write_all(chunk)
+                .map_err(|_| "private staging write")?;
+        } else {
+            if reply.reply.batch_bytes.is_some() {
+                return Err("legacy private fetch received unrequested binary".into());
+            }
+            let encoded = reply
+                .reply
+                .chunk_hex
+                .as_deref()
+                .ok_or("private chunk missing")?;
+            let chunk = hex::decode(encoded).map_err(|_| "private chunk hex")?;
+            let (offset, len) = manifest.operation().chunk_range(index)?;
+            if offset
+                != stage
+                    .stream_position()
+                    .map_err(|_| "private staging position")?
+                || chunk.len() != len as usize
+                || hex::encode(&chunk) != encoded
+            {
+                return Err("private chunk exact range/encoding".into());
+            }
+            stage
+                .write_all(&chunk)
+                .map_err(|_| "private staging write")?;
         }
-        stage
-            .write_all(&chunk)
-            .map_err(|_| "private staging write")?;
-        drop(chunk);
         drop(reply);
     }
     live(core, cancel, deadline)?;
@@ -455,5 +533,55 @@ mod consumption_tests {
         assert_eq!(active.load(Ordering::Acquire), 0);
         assert_eq!(network.transport_memory_usage(), [0, 0]);
         assert!(reserve_material(&network).is_ok());
+    }
+    #[test]
+    fn explicit_batch_consumer_checks_original_ranges_and_rejects_mixed_responses() {
+        let manifest = Manifest {
+            package_digest: "a2".repeat(32),
+            total_bytes: u64::from(CHUNK * BATCH_CHUNKS) + 7,
+            chunk_size: CHUNK,
+            total_chunks: BATCH_CHUNKS + 1,
+        };
+        let original = vec![0x5a; (CHUNK * BATCH_CHUNKS) as usize];
+        let mut reply = Response {
+            domain: DOMAIN.into(),
+            request_digest: "b3".repeat(32),
+            manifest: manifest.clone(),
+            chunk_index: Some(0),
+            chunk_hex: None,
+            batch_bytes: Some(BatchBytes::new(original.clone()).unwrap()),
+        };
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 0).unwrap(),
+            original
+        );
+        // A signed batch must never accept a legacy hex chunk or a different
+        // original chunk start from a dishonest/older peer.
+        reply.chunk_hex = Some("00".into());
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        reply.chunk_hex = None;
+        reply.chunk_index = Some(1);
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        reply.chunk_index = Some(0);
+        assert!(verified_batch_bytes(&reply, &manifest, 1).is_err());
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x7a; original.len() - 1]).unwrap());
+        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+
+        // The exact final batch is permitted and cannot smuggle an oversized
+        // tail, wrong original layout or an absent body into a successful poll.
+        reply.chunk_index = Some(BATCH_CHUNKS);
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 7]).unwrap());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).unwrap(),
+            &[0x6b; 7]
+        );
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 8]).unwrap());
+        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        reply.batch_bytes = None;
+        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 7]).unwrap());
+        let mut altered = manifest;
+        altered.chunk_size = CHUNK / 2;
+        assert!(verified_batch_bytes(&reply, &altered, BATCH_CHUNKS).is_err());
     }
 }
