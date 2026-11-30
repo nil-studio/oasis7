@@ -565,6 +565,18 @@ class Selection(unittest.TestCase):
             full = selector.full_plan(config, 'candidate-full', head)
             self.assertNotIn('ordinary_partition_version', full)
             self.assertNotIn('ordinary_partitions', full)
+        # A capability on a third, unselected package cannot change the two
+        # real selected target owners. A mixed-capability pair must stay whole.
+        for dedicated, expected in (
+                (frozenset(('core', 'consumer', 'other')), ['consumer', 'core']),
+                (frozenset(('core', 'other')), ['all'])):
+            with patch.object(selector, 'ORDINARY_PARTITION_PACKAGES', dedicated):
+                for profile in ('pr-fast', 'main-fast'):
+                    selected = selector.select(config, base, head, profile=profile)
+                    self.assertEqual(selected['ordinary_partitions'], expected)
+                    self.assertEqual(selected['ordinary_execution_contract']['partitions'], expected)
+                    self.assertEqual({target['package'] for target in selected['ordinary_fast_targets']},
+                                     {'core', 'consumer'})
         # Other package combinations keep one complete inline execution.
         self.assertEqual(selector.select(config, base, head, profile='pr-fast')['ordinary_partitions'], ['all'])
         for version in (True, False, None, '1', 2):

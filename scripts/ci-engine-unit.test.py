@@ -322,6 +322,32 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                     del without_projection["ordinary_partitions"]
                     self.assertEqual(art.ordinary_partitions(without_projection), [f"native-{i}" for i in range(count)])
                     self.assertEqual(invoke(without_projection, "partition", "native-0").returncode, 0)
+                    # Exercise the actual shard consumer under both trusted budgets,
+                    # including a contract without its legacy partition projection.
+                    cases = [f"case_{i}" for i in range(12)]
+                    binaries = {
+                        "runtime-tests": dict(package="oasis7_chain_runtime", target="oasis7_chain_runtime",
+                            target_kind=["lib"], variant="required", ordinary=True, test=True,
+                            tests=cases + ["ignored"], ignored_tests=["ignored"]),
+                        "integration": dict(package="oasis7_chain_runtime", target="fixture",
+                            target_kind=["test"], variant="required", ordinary=True, test=True,
+                            tests=["alpha", "beta"], ignored_tests=[]),
+                    }
+                    manifest = dict(scope="ordinary", execution_plan=without_projection, binaries=binaries)
+                    actual = []
+                    for partition in art.ordinary_partitions(without_projection):
+                        entries = art.ordinary_artifact_entries(manifest, without_projection, partition)
+                        self.assertTrue(entries)
+                        for entry in entries:
+                            binary = binaries[entry["binary"]]
+                            self.assertTrue(entry["batch"])
+                            names = set(binary["tests"]) - set(binary["ignored_tests"])
+                            names -= set(entry.get("skip", ())) | set(entry.get("skip_exact", ()))
+                            actual.extend((entry["binary"], name) for name in names)
+                    expected = [("runtime-tests", name) for name in cases]
+                    expected += [("integration", name) for name in ("alpha", "beta")]
+                    self.assertCountEqual(actual, expected)
+                    self.assertEqual(len(actual), len(set(actual)))
                     for mode in ("missing", "unknown", "conflict", "incomplete"):
                         invalid = copy.deepcopy(plan)
                         if mode == "missing":
@@ -337,6 +363,44 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                         self.assertNotEqual(invoke(invalid, "partition", "native-0").returncode, 0, mode)
                         self.assertNotEqual(invoke(invalid, "wasm-group").returncode, 0, mode)
             self.assertEqual(invoke(None, "wasm-group").stdout.strip(), "oasis7_required")
+
+    def test_inline_partitions_accept_added_trusted_capability_without_candidate_registry(self):
+        import copy
+        import json
+        planner = self._load_mod("_planner_extended", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_extended", "ci-test-artifacts.py")
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text())
+        original = copy.deepcopy(cfg)
+        cfg["package_capabilities"]["oasis7_chain_runtime"]["inline_dedicated_partition"] = True
+        planner.validate_config(cfg)
+        pair = ["oasis7_runtime", "oasis7_world_state"]
+        for packages, partitions in (
+                (pair[:1], ["all"]),
+                (pair, pair),
+                (["oasis7_chain_runtime", *pair], ["oasis7_chain_runtime", *pair]),
+                (["oasis7_viewer_codec", *pair], ["all"])):
+            with self.subTest(packages=packages):
+                targets = [dict(package=p, target_kind="lib", target_name=p,
+                                default_features=False, features=["test_tier_required"], cases=["case"])
+                           for p in packages]
+                plan = dict(scope="targeted", execution_profile="pr-fast", fast_plan_version=1,
+                            groups=["baseline", "rust_baseline", "oasis7_required"], test_policy_changed=False,
+                            fast_test_inventory_version=1, fast_execution_version=1,
+                            ordinary_execution="inline", ordinary_partition_version=1,
+                            ordinary_clippy_group="rust_baseline", rust_baseline_checks=[],
+                            ordinary_partitions=partitions, ordinary_fast_targets=targets,
+                            oasis7_required_packages=packages, oasis7_required_wasm_packages=[],
+                            workspace_support_profiles=[])
+                planner.materialize_execution_contracts(cfg, plan)
+                self.assertEqual(plan["ordinary_execution_contract"]["partitions"], partitions)
+                # The executor still has the original on-disk capability registry.
+                self.assertEqual(art.ordinary_partitions(plan), partitions)
+                selected = [target for owner in partitions
+                            for target in art.ordinary_partition_targets(plan, owner)]
+                self.assertCountEqual([t["package"] for t in selected], packages)
+                if packages == pair:
+                    old = planner.materialize_execution_contracts(original, copy.deepcopy(plan))
+                    self.assertEqual(old["ordinary_execution_contract"]["partitions"], partitions)
 
     def test_ci_tests_consumes_support_contract_partitions_and_complete_features(self):
         import json
