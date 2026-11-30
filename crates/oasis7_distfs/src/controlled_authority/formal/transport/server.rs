@@ -269,21 +269,13 @@ impl FormalEndpointServer {
                         self.endpoint
                             .query_data_bounded(key, memory, work, &mut cancelled)
                             .and_then(|paid| {
-                                use oasis7_proto::memory_budget::MemoryClass;
-                                let workspace = paid.response_copy_workspace()?;
-                                let fee = memory
-                                    .reserve(workspace, MemoryClass::Ordinary)
-                                    .map_err(|_| invalid("formal paid Query response admission"))?;
-                                work.consume_steps(1, &mut cancelled)?;
-                                let outcome = match paid.state() {
-                                    Some(state) => {
-                                        FormalQueryOutcomeV1::Recorded(Box::new(state.clone()))
-                                    }
-                                    None => FormalQueryOutcomeV1::NotRecorded,
-                                };
+                                let (value, fee) = copy_paid_query_response(
+                                    &paid,
+                                    &mut work.bounded_context(memory, &mut cancelled),
+                                )?;
                                 _paid_query_copy_lease = Some(fee);
                                 _paid_query_owner = Some(paid);
-                                Ok(Value::Query(Box::new(outcome)))
+                                Ok(value)
                             })
                     }
                     // No paid-mode fallback to the old unbounded query.

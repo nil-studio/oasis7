@@ -44,7 +44,7 @@ def with_ordinary_contract(plan):
         partitions=list(partitions), logical_harness_aliases={},
         required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
         required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
-        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.DISTFS_CLIPPY_TARGETS)
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
 
 

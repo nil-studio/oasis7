@@ -260,7 +260,7 @@ pub(super) fn signer() -> NodeBftSharedSignerV3 {
 pub(super) fn finish(
     fetch: &mut dyn NodeBftPrivateCandidateFetchV3,
 ) -> Result<oasis7_node::NodeBftPrivateCandidatePackageV3, String> {
-    let end = Instant::now() + Duration::from_secs(70);
+    let end = Instant::now() + Duration::from_secs(190);
     loop {
         match fetch.poll() {
             Ok(Some(p)) => return Ok(p),

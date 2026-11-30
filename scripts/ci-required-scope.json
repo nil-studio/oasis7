@@ -249,6 +249,7 @@
     "oasis7_viewer_runtime"
   ],
   "distfs_clippy_contract_version": 1,
+  "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
   "architecture_build_policy_version": 1,
   "additive_governance_registration_version": 1,
   "engineering_job_observation": {
@@ -3273,12 +3274,32 @@
       "match": [
         "scripts/ci-formal-process-*.test.py",
         "scripts/ci-workflow-*.test.py",
-        "scripts/plan-rust-required-scope-*.test.py"
+        "scripts/plan-rust-required-scope-*.test.py",
+        "scripts/tests/ci-cache-sdk*.test.py",
+        "scripts/tests/ci-rust-cache-toolchains*.test.py",
+        "scripts/tests/ci-storage-network*.test.py",
+        "scripts/tests/ci-browser-offline-apt*.test.py",
+        "scripts/tests/ci-governance-preview*.test.py",
+        "scripts/tests/ci-linux-mold*.test.py",
+        "scripts/tests/ci-local-signer-tests*.test.py",
+        "scripts/tests/ci-portable-cache-archive*.test.py",
+        "scripts/tests/ci-portable-cache-job*.test.py",
+        "scripts/tests/ci-postgres*.test.py"
       ],
       "groups": [
         "workflow_governance"
       ],
       "reason": "split_python_control_test_suites"
+    },
+    {
+      "match": [
+        "scripts/tests/ci-hosted-login-package*.test.py"
+      ],
+      "groups": [
+        "workflow_governance",
+        "packaging_contracts"
+      ],
+      "reason": "b1c_hosted_login_test_destination"
     },
     {
       "match": [

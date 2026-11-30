@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -37,7 +38,7 @@ def with_ordinary_contract(plan):
         partitions=list(partitions), logical_harness_aliases={},
         required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
         required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
-        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.DISTFS_CLIPPY_TARGETS)
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
 
 
@@ -205,6 +206,25 @@ class DistfsClippyHandoff(unittest.TestCase):
             for failure in ('failure', 'cancelled', 'skipped', None):
                 with self.subTest(owner=owner, status=failure), self.assertRaises(ValueError):
                     checker.validate(selected, successful | {owner: {'result': failure}}, jobs)
+
+    def test_registry_rejects_invalid_or_incomplete_target_keys(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertEqual(artifacts.load_distfs_clippy_targets(), frozenset(
+            (target['package'], target['target_kind'], target['target_name'])
+            for target in self.selection()['ordinary_fast_targets']))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'scope.json'
+            for keys in (None, [], ['runtime-lib', 'runtime-lib'], ['unknown'],
+                         ['world-state-lib', 'runtime-lib'], [True]):
+                with self.subTest(keys=keys):
+                    path.write_text(json.dumps(config | {'distfs_clippy_target_keys': keys}))
+                    with self.assertRaises(ValueError):
+                        artifacts.load_distfs_clippy_targets(path)
+            path.write_text(json.dumps(config | {'distfs_clippy_target_keys': ['runtime-lib']}))
+            with patch.object(artifacts, 'load_distfs_clippy_targets',
+                              return_value=artifacts.load_distfs_clippy_targets(path)):
+                with self.assertRaisesRegex(ValueError, 'invalid complete native DistFS Clippy handoff'):
+                    artifacts.required_native_commands(self.selection())
 
     def test_partial_untrusted_or_incomplete_handoff_cannot_skip_lint(self):
         selected = self.selection()

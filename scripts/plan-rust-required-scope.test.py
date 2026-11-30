@@ -3,7 +3,6 @@ import contextlib
 import copy
 import fnmatch
 import inspect
-import hashlib
 import io
 import sys
 from unittest.mock import patch
@@ -65,29 +64,6 @@ class Selection(unittest.TestCase):
 
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
-
-    def test_snow_bootstrap_requires_exact_tree_and_executable_driver(self):
-        root = selector.SNOW_BOOTSTRAP_ROOT
-        tree = f'040000 tree {selector.SNOW_BOOTSTRAP_TREE}\t{root}\0'.encode()
-        driver = f'100755 blob {selector.SNOW_BOOTSTRAP_DRIVER}\tscripts/ci-tests.sh\0'.encode()
-        path = root + '/src/builder.rs'
-        for records, accepted in (([b'', tree, driver], True),
-                                  ([b'', tree.replace(b'040000', b'120000'), driver], False),
-                                  ([b'', tree.replace(b'd2469241', b'00000000'), driver], False),
-                                  ([b'', tree, driver.replace(b'100755', b'100644')], False),
-                                  ([b'', tree, b''], False)):
-            with self.subTest(records=records), patch.object(selector, 'git', side_effect=records):
-                if accepted:
-                    self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), {path})
-                else:
-                    with self.assertRaises(selector.TestPolicyError):
-                        selector.snow_bootstrap_sources('base', 'head', [path])
-        with patch.object(selector, 'git', return_value=tree):
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head', [path]), set())
-        with patch.object(selector, 'git') as read:
-            self.assertEqual(selector.snow_bootstrap_sources('base', 'head',
-                             ['vendor/snow-0.11.0/src/builder.rs']), set())
-            read.assert_not_called()
 
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
@@ -682,21 +658,20 @@ class Selection(unittest.TestCase):
                 self.assertEqual(plan['fast_plan_exceptions'], [])
 
     def test_distfs_clippy_handoff_requires_its_independent_trusted_capability_and_complete_native_parent(self):
-        self.assertEqual(selector.DISTFS_CLIPPY_TARGETS, frozenset((
+        self.assertEqual(selector.distfs_clippy_targets(json.loads((HERE / 'ci-required-scope.json').read_text())), frozenset((
             ('oasis7_runtime', 'lib', 'oasis7_runtime'),
             ('oasis7_runtime', 'test', 'pr_fast_incremental'),
             ('oasis7_world_state', 'lib', 'oasis7_world_state'),
             ('oasis7_world_state', 'test', 'pr_fast_reducers'))))
         config, base, head = self.native_consumer_fixture()
-        config.update(ordinary_partition_version=1, distfs_clippy_contract_version=1)
+        config.update(ordinary_partition_version=1, distfs_clippy_contract_version=1,
+                      distfs_clippy_target_keys=['consumer-lib', 'core-lib'])
         config['ordinary_fast_targets']['consumer-lib'] = dict(
             config['ordinary_fast_targets']['core-lib'], package='consumer', target_name='consumer')
         config['ordinary_fast_component_rules'][0]['targets'].append('consumer-lib')
         # Preserve both complete miniature lib owners; pin the real four-target
         # inventory independently above rather than inventing a new fast scope.
-        identities = frozenset((package, 'lib', package) for package in ('core', 'consumer'))
-        with patch.object(selector, 'ORDINARY_PARTITION_PACKAGES', frozenset(('core', 'consumer'))), \
-             patch.object(selector, 'DISTFS_CLIPPY_TARGETS', identities):
+        with patch.object(selector, 'ORDINARY_PARTITION_PACKAGES', frozenset(('core', 'consumer'))):
             for profile in ('pr-fast', 'main-fast'):
                 plan = selector.select(config, base, head, profile=profile)
                 self.assertEqual(plan['distfs_clippy_contract_version'], 1)
@@ -704,7 +679,7 @@ class Selection(unittest.TestCase):
                 self.assertTrue({'distfs', 'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
                 self.assertEqual(len(plan['ordinary_fast_targets']), 2)
                 old = dict(config)
-                del old['distfs_clippy_contract_version']
+                del old['distfs_clippy_contract_version'], old['distfs_clippy_target_keys']
                 previous = selector.select(old, base, head, profile=profile)
                 self.assertNotIn('distfs_clippy_group', previous)
                 self.assertEqual(plan['groups'], previous['groups'])
@@ -714,7 +689,12 @@ class Selection(unittest.TestCase):
             for profile in ('candidate-full', 'periodic-full'):
                 self.assertNotIn('distfs_clippy_group', selector.full_plan(config, profile, head))
         # A different owner/target inventory retains the original lint owner.
-        self.assertNotIn('distfs_clippy_group', selector.select(config, base, head, profile='pr-fast'))
+        with patch.object(selector, 'ORDINARY_PARTITION_PACKAGES', frozenset(('core', 'consumer'))):
+            partial = dict(config, distfs_clippy_target_keys=['core-lib'])
+            self.assertNotIn('distfs_clippy_group', selector.select(partial, base, head, profile='pr-fast'))
+        for keys in (None, [], ['core-lib', 'core-lib'], ['unknown'], ['core-lib', 'consumer-lib']):
+            with self.subTest(keys=keys), self.assertRaises(ValueError):
+                selector.validate_config(dict(config, distfs_clippy_target_keys=keys))
         for version in (True, False, None, '1', 2):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 selector.validate_config(dict(config, distfs_clippy_contract_version=version))

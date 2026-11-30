@@ -160,7 +160,7 @@ flowchart TD
      - **新增成员（`pkg in candidate_members - policy_members`）**：`policy_sha` 规划器识别到工作区新增未见于 `policy_sha.package_capabilities` 的成员包时，禁止将其视为忽略或免检，自动按**保守单调覆盖**纳入必跑构建/测试与宿主安全默认（不允许候选配置自授跳过或放宽容器隔离），同时候选 `baseline` 的 `check-ci-scope-paths.py` 强制校验候选 `package_capabilities` 已为该新包补齐合法声明（合入 `main` 后下一轮 `policy_sha` 即原生生效，无需拆两步前置 PR）。
      - **删除成员（`pkg in policy_members - candidate_members`）**：保留对 `base`/`policy` 侧该旧包全部反向消费者的完整覆盖与 `rust_baseline` / `workflow_governance` 检查，仅在生成针对 `tested_sha` 源码树的 `cargo` 目标参数时过滤已不存在的旧 manifest 目标；候选 `check-ci-scope-paths.py` 校验候选注册表已同步移除残留键。
      - **重命名成员**：等价于旧名删除 + 新名新增的双端并集覆盖，两端反向消费者与新包目标均不得遗漏。
-   - **缩减覆盖与隔离类字段仅认 `policy_sha`**：对既有成员修改 `ordinary_fast_component_rules`、关闭 `full_tier_requires_host_docker`、移除 `ordinary_package`/`support_profile` 或调整 `distfs_clippy_contract_version`，在当次 PR `select` 中一律以 `policy_sha` 为准；仅单调增补的 `ordinary_harness_costs`、保序非空路径规则及受控治理单测登记沿用 `ordinary_scope_config_slice_version=2` 单 PR 快速收敛。
+   - **缩减覆盖与隔离类字段仅认 `policy_sha`**：对既有成员修改 `ordinary_fast_component_rules`、关闭 `full_tier_requires_host_docker`、移除 `ordinary_package`/`support_profile` 或调整 `distfs_clippy_contract_version` / `distfs_clippy_target_keys`，在当次 PR `select` 中一律以 `policy_sha` 为准；仅单调增补的 `ordinary_harness_costs`、保序非空路径规则及受控治理单测登记沿用 `ordinary_scope_config_slice_version=2` 单 PR 快速收敛。
 
 ---
 
@@ -181,7 +181,7 @@ flowchart TD
   - `full_tier_requires_host_docker`: `bool`（可选，默认 `false`；声明全量测试或风险目标需宿主机 Docker 守护进程，禁止进入 `--user 1001:1001` 无 Docker socket 容器）；
   - `host_docker_wasm_fixtures`: 可选枚举列表 `list["builtin_test_modules" | "provider_preview_wasm"]`（默认 `[]`；声明测试运行前需由宿主 Docker `build-wasm-module.sh` 物化的内置 WASM 夹具，与 `full_tier_requires_host_docker` 同源校验）；
   - `splittable_lib_harness`: 可选闭合对象 `{"logical_alias": str, "universal_v2_anchor": bool}`（声明库测试二进制逻辑别名及 `universal-v2` 奇偶拆批锚点）；
-  - `group_library_proof`: 可选闭合对象 `{"group": str}`（权威派生 `ORDINARY_GROUP_LIBRARIES` 组件组库目标证明；`distfs` 严格 Clippy 转交目标继续由受 `distfs_clippy_contract_version` 门控的审计常量 `DISTFS_CLIPPY_TARGETS` / `DISTFS_CLIPPY_COMMANDS` 固化并物化至 `ordinary_execution_contract.delegated_clippy`）；
+  - `group_library_proof`: 可选闭合对象 `{"group": str}`（权威派生 `ORDINARY_GROUP_LIBRARIES` 组件组库目标证明；`distfs` 严格 Clippy 转交目标由 `distfs_clippy_contract_version` 和 `distfs_clippy_target_keys` 引用同一 `ordinary_fast_targets` 库存，可信规划器物化至 `ordinary_execution_contract.delegated_clippy`，候选执行器独立核对；原始 `DISTFS_CLIPPY_COMMANDS` 暂不改变）；
   - `platform_cfg_assumptions`: 可选闭合对象，**仅限标准 Cargo/rustc 平台与 feature 事实**（`assumed_target_archs`: `["x86_64" | "aarch64" | "wasm32"]` 子集、`known_target_features`: 真实存在于该包 `Cargo.toml` `[features]` 的列表、`external_ffi_bridge_group`: 有效组名；严禁传入业务函数名、宏名或 AST 片段）。
   - **全覆盖准入不变量**：每个工作区成员包必须至少命中 `ordinary_package == true`、`support_profile != null` 或 `package_groups.<pkg>` 非空有效业务组之一，禁止通过配置制造无门禁归属的孤儿工作区包。
 
@@ -190,7 +190,7 @@ flowchart TD
 | 原硬编码位置 | 原硬编码标识 | 统一 Schema 字段（`ci-required-scope.json`） | 引擎与全链路消费者语义 |
 | --- | --- | --- | --- |
 | `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `ORDINARY_PARTITION_PACKAGES` (`oasis7_runtime`, `oasis7_world_state`) | `package_capabilities.<pkg>.inline_dedicated_partition: true` | 有界 `inline` 选中的快速目标包全部具备该特征且包数 `>= 2` 时按包并行分区，否则 `["all"]` |
-| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `ORDINARY_GROUP_LIBRARIES` & `DISTFS_CLIPPY_TARGETS` | `package_capabilities.<pkg>.group_library_proof` + `distfs_clippy_contract_version` | 独立组件组库证明由 `group_library_proof` 派生；`distfs` 严格 Clippy 转交由规划期一次性写入 `ordinary_execution_contract.delegated_clippy` |
+| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `ORDINARY_GROUP_LIBRARIES` & `DISTFS_CLIPPY_TARGETS` | `package_capabilities.<pkg>.group_library_proof` + `distfs_clippy_contract_version` / `distfs_clippy_target_keys` | 独立组件组库证明由 `group_library_proof` 派生；`distfs` 严格 Clippy 转交由规划期引用精确 fast target 并写入 `ordinary_execution_contract.delegated_clippy`，执行侧用同一声明验证完整身份，缺失、重复、未知或不匹配目标时拒绝 |
 | `plan-rust-required-scope.py` & `ci-tests.sh`（`L571`、`L664`、`L1620`） | `SUPPORT_PROFILES`、`support_partitions`、`WORKSPACE_SUPPORT_HOST_PROFILES`、`run_worker_wasm_compile_checks` | `package_capabilities.<pkg>.support_profile` (`profile_id`, `partition`, `requires_host_runner`, `extra_features`, `wasm_compile_feature_sets`) | 规划期物化写入 `workspace_support_execution_contract`；`ci-tests.sh` 全部 3 处内联 Python 改为直读契约与纯标准库 JSON/`Cargo.toml` 检查，彻底清零动态导入 planner |
 | `ci-test-artifacts.py` | `PORTABLE_REQUIRED_PACKAGES` 兜底常量 | `package_capabilities.<pkg>.required_wasm_build: true` | 规划期写入 `ordinary_execution_contract.required_wasm_packages`，执行器零硬编码兜底表 |
 | `ci-test-artifacts.py` | `VIEWER_REQUIRED_CONSUMERS` | `ci-required-scope.json` 的 `legacy_viewer_process_consumers`（保留历史根包名；不扩张当前 workspace 成员） | 仅在旧版 package-wide 计划（无精确 fast target 库存）下由构建选择与普通产物依赖闭包共同读取，缺失或非法名单拒绝执行；精确目标计划、引擎隔离及可信 planner 不变 |
@@ -223,7 +223,7 @@ flowchart TD
 3. **独立的旧算法基准对照与完整计划防回退探针**：
    - **避免同源错误自证**：`PR 3/5` 双写期的等价校验不能只比对同一新算法产出的两份序列化字段，必须在过渡模块中保留未改动的旧版过程式参考计算（配合固定历史提交 `5173a13`、`506202b` 等黄金快照），逐项比对选测集合、分区、双域 `game_client` 交接、`candidate_container_eligible`、Clippy 委派与 WASM/Docker 夹具归属 100% 一致；
    - **完整路由场景探针**：在保留既有 `check_ci_fast_path_health()` 活体探针基础上，补充覆盖**单包 inline、双包并行 inline、重型库拆批、宿主 Docker 风险目标回退与严格 Clippy 委派**五类完整计划端到端路由断言，补齐原探针只测 `changed_test_policy()` 的盲区。
-4. **L3 协调/执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 同时强制两项约束：（a）`ci-tests.sh`、`ci-test-artifacts.py` 与 `plan-rust-required-scope.py` 中过渡垫片符号与普通分片/容器/support 路由硬编码集合严格为 **`0`**；（b）通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 对 `plan-rust-required-scope.py` 与 `ci-test-artifacts.py` 中受审保留的结构常量（如 `DISTFS_CLIPPY_TARGETS` 及快速组件库存表）所含活跃工作区包名字面量实施单调不增的零松弛上限棘轮，禁止新增未入 `package_capabilities` 的硬编码包名分支。
+4. **L3 协调/执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 同时强制两项约束：（a）`ci-tests.sh`、`ci-test-artifacts.py` 与 `plan-rust-required-scope.py` 中过渡垫片符号与普通分片/容器/support 路由硬编码集合严格为 **`0`**；（b）通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 对 `plan-rust-required-scope.py` 与 `ci-test-artifacts.py` 中受审保留的结构常量（如 `DISTFS_CLIPPY_COMMANDS` 及快速组件库存表）所含活跃工作区包名字面量实施单调不增的零松弛上限棘轮，禁止新增未入 `package_capabilities` 的硬编码包名分支。
 
 ### 7.2 五切片演进、跨版本支持矩阵与阶段受限回滚契约
 
