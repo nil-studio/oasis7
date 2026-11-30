@@ -242,8 +242,8 @@ mod reward_asset;
 mod reward_asset_settlement_action;
 mod rules;
 mod state_serialization;
-#[cfg(feature = "test_tier_full")]
 mod storage_cold_index;
+#[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
 #[cfg(feature = "test_tier_full")]
 mod world_state_projection;

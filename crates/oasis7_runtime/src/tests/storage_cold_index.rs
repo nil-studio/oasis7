@@ -24,12 +24,20 @@ fn tick_consensus_archive_seek_matches_shared_range_semantics() {
         .save_to_dir(&dir)
         .expect("save world with archive index");
 
+    let snapshot_path = dir.join("snapshot.json");
+    let snapshot_size_bytes = fs::metadata(&snapshot_path)
+        .expect("snapshot metadata")
+        .len();
+    assert!(snapshot_size_bytes > 0);
+
+    let archive_index_path = dir.join("tick-consensus.archive.index.json");
+    assert!(archive_index_path.exists());
+
     let snapshot_json: serde_json::Value =
-        serde_json::from_slice(&fs::read(dir.join("snapshot.json")).expect("read snapshot json"))
+        serde_json::from_slice(&fs::read(&snapshot_path).expect("read snapshot json"))
             .expect("decode snapshot json");
     let archive_index: serde_json::Value = serde_json::from_slice(
-        &fs::read(dir.join("tick-consensus.archive.index.json"))
-            .expect("read tick consensus archive index json"),
+        &fs::read(&archive_index_path).expect("read tick consensus archive index json"),
     )
     .expect("decode archive index json");
 
@@ -89,6 +97,9 @@ fn tick_consensus_archive_seek_matches_shared_range_semantics() {
     let full_records = World::load_tick_consensus_records_from_dir(&dir, None, None)
         .expect("load full tick consensus records");
     assert_eq!(full_records, world.tick_consensus_records());
+
+    let restored = World::load_from_dir(&dir).expect("restore world from dir");
+    assert_eq!(restored.tick_consensus_records().len(), 260);
 
     let _ = fs::remove_dir_all(&dir);
 }
