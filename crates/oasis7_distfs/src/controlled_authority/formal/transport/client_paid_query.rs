@@ -6,7 +6,6 @@ use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use std::borrow::Borrow;
-use std::io::Write;
 use std::mem::size_of;
 
 pub struct PaidRemoteFormalQueryV1 {
@@ -46,61 +45,6 @@ impl PaidRemoteFormalQueryV1 {
         Ok(())
     }
 }
-// The original serializer must not traverse a caller's source graph before
-// charging its Work. Count its actual writes without allocating a wire copy.
-fn paid_source_len<T: serde::Serialize>(
-    value: &T,
-    limit: usize,
-    ctx: &mut FormalBoundedContextV1<'_>,
-) -> Result<usize, FormalError> {
-    struct Count<'a, 'b> {
-        length: usize,
-        limit: usize,
-        ctx: &'a mut FormalBoundedContextV1<'b>,
-        first_error: Option<FormalError>,
-    }
-    impl Write for Count<'_, '_> {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if self.first_error.is_some() {
-                return Err(std::io::Error::other("signed Query source admission"));
-            }
-            let Some(next) = self
-                .length
-                .checked_add(bytes.len())
-                .filter(|n| *n <= self.limit)
-            else {
-                self.first_error = Some(invalid("formal paid signed Query source frame bound"));
-                return Err(std::io::Error::other("signed Query source admission"));
-            };
-            for chunk in bytes.chunks(8192) {
-                if let Err(error) = self.ctx.charge(1, chunk.len() as u64) {
-                    self.first_error = Some(error);
-                    return Err(std::io::Error::other("signed Query source admission"));
-                }
-            }
-            self.length = next;
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    ctx.consume_steps(1)?;
-    let mut count = Count {
-        length: 0,
-        limit,
-        ctx,
-        first_error: None,
-    };
-    let result = serde_cbor::to_writer(&mut count, value);
-    if let Some(error) = count.first_error {
-        return Err(error);
-    }
-    result.map_err(|error| invalid(error.to_string()))?;
-    count.ctx.consume_steps(0)?;
-    Ok(count.length)
-}
-
 // Keep the original validators. The existing source admission still covers
 // their scratch; the actual encodings and hash outputs now have their own fees.
 pub(super) fn paid_request_identities(
@@ -172,18 +116,18 @@ impl RemoteFormalEndpoint {
         let mut ctx = work.bounded_context(memory, cancelled);
         ctx.consume_steps(1)?;
         let grant_bytes = match &self.archive_read_grant {
-            Some(grant) => paid_source_len(grant, LIMIT, &mut ctx)?,
+            Some(grant) => super::super::paid_source_len(grant, LIMIT, &mut ctx)?,
             None => 0,
         };
         // signed_request also validates and hashes the complete authority
         // definition and selected instance. Their transient encodings do not
         // appear in RequestBody (only the digests do), so admit these source
         // graphs separately from the actual Request frame bound.
-        let authority_bytes = paid_source_len(self.authority.definition(), LIMIT, &mut ctx)?;
-        let instance_bytes = paid_source_len(self.instance(), LIMIT, &mut ctx)?;
+        let authority_bytes = super::super::paid_source_len(self.authority.definition(), LIMIT, &mut ctx)?;
+        let instance_bytes = super::super::paid_source_len(self.instance(), LIMIT, &mut ctx)?;
         let sources = [
-            paid_source_len(&self.authority.definition().world, LIMIT, &mut ctx)?,
-            paid_source_len(&self.minimum, LIMIT, &mut ctx)?,
+            super::super::paid_source_len(&self.authority.definition().world, LIMIT, &mut ctx)?,
+            super::super::paid_source_len(&self.minimum, LIMIT, &mut ctx)?,
             grant_bytes,
             request.len(),
             // Wire tags, authority/instance/challenge, digest, signature, and
@@ -524,7 +468,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = FormalArchiveReadWorkV1::new(1000, 1 << 20).unwrap();
         let before = work.remaining_read_bytes();
-        let count = paid_source_len(
+        let count = super::super::paid_source_len(
             &value,
             wire.len(),
             &mut work.bounded_context(&memory, &mut || false),
@@ -536,7 +480,7 @@ mod tests {
 
         let low = FormalArchiveReadWorkV1::new(1000, 8192).unwrap();
         assert!(matches!(
-            paid_source_len(
+            super::super::paid_source_len(
                 &value,
                 wire.len(),
                 &mut low.bounded_context(&memory, &mut || false),
@@ -552,7 +496,7 @@ mod tests {
             calls >= 4
         };
         assert!(matches!(
-            paid_source_len(
+            super::super::paid_source_len(
                 &value,
                 wire.len(),
                 &mut work.bounded_context(&memory, &mut stop),
@@ -562,7 +506,7 @@ mod tests {
         assert!(work.remaining_read_bytes() < before);
         assert_eq!(memory.used(), 0);
         assert!(matches!(
-            paid_source_len(
+            super::super::paid_source_len(
                 &value,
                 wire.len() - 1,
                 &mut work.bounded_context(&memory, &mut || false),

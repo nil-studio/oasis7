@@ -6,8 +6,9 @@ use ed25519_dalek::{Signer, SigningKey};
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_context::FormalBoundedContextV1, context_wire::encode_paid,
 };
-use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 mod archive_delegation;
 mod client;
 mod durable_set;
@@ -62,4 +63,99 @@ pub(crate) fn paid_response_digest(
         return Err(invalid("formal RPC response digest capacity"));
     }
     Ok(fee.retain(digest))
+}
+
+// The original serializer must not traverse a caller's source graph before
+// charging its Work. Count its actual writes without allocating a wire copy.
+fn paid_source_len<T: serde::Serialize>(
+    value: &T,
+    limit: usize,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<usize, FormalError> {
+    struct Count<'a, 'b> {
+        length: usize,
+        limit: usize,
+        ctx: &'a mut FormalBoundedContextV1<'b>,
+        first_error: Option<FormalError>,
+    }
+    impl Write for Count<'_, '_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.first_error.is_some() {
+                return Err(std::io::Error::other("signed Query source admission"));
+            }
+            let Some(next) = self
+                .length
+                .checked_add(bytes.len())
+                .filter(|n| *n <= self.limit)
+            else {
+                self.first_error = Some(invalid("formal paid signed Query source frame bound"));
+                return Err(std::io::Error::other("signed Query source admission"));
+            };
+            for chunk in bytes.chunks(8192) {
+                if let Err(error) = self.ctx.charge(1, chunk.len() as u64) {
+                    self.first_error = Some(error);
+                    return Err(std::io::Error::other("signed Query source admission"));
+                }
+            }
+            self.length = next;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    ctx.consume_steps(1)?;
+    let mut count = Count {
+        length: 0,
+        limit,
+        ctx,
+        first_error: None,
+    };
+    let result = serde_cbor::to_writer(&mut count, value);
+    if let Some(error) = count.first_error {
+        return Err(error);
+    }
+    result.map_err(|error| invalid(error.to_string()))?;
+    count.ctx.consume_steps(0)?;
+    Ok(count.length)
+}
+
+// Keep the original query and its conservative response memory admission.
+// Prepay the actual closed state's serializer traversal and a separate clone
+// debit before constructing any response DTO. This is conservative Work
+// accounting, not an exact allocator measurement or new execution authority.
+pub(in crate::controlled_authority::formal) fn copy_paid_query_response(
+    paid: &PaidFormalRequestQueryV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(Value, MemoryReservation), FormalError> {
+    ctx.consume_steps(0)?;
+    if !paid.uses_budget(ctx.memory()) {
+        return Err(invalid("formal paid Query response foreign pool"));
+    }
+    let workspace = paid.response_copy_workspace()?;
+    let fee = ctx
+        .memory()
+        .reserve(workspace, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal paid Query response admission"))?;
+    let outcome = match paid.state() {
+        Some(state) => {
+            let before = ctx.work().remaining_steps();
+            let length = paid_source_len(state, 64 << 20, ctx)?;
+            let visits = before
+                .checked_sub(ctx.work().remaining_steps())
+                .ok_or_else(|| invalid("formal paid Query copy work increased"))?;
+            // Every dynamic member is visited by the closed original
+            // serializer. Charge that traversal again and the full encoded
+            // length for the original synchronous clone before it starts.
+            ctx.charge(visits.max(1), length as u64)?;
+            FormalQueryOutcomeV1::Recorded(Box::new(state.clone()))
+        }
+        None => {
+            ctx.consume_steps(1)?;
+            FormalQueryOutcomeV1::NotRecorded
+        }
+    };
+    let value = Value::Query(Box::new(outcome));
+    ctx.consume_steps(0)?;
+    Ok((value, fee))
 }
