@@ -394,7 +394,7 @@ class BuildAndBundles(unittest.TestCase):
         formal = artifacts.build_variants('formal')
         ordinary = artifacts.build_variants('ordinary')
         self.assertEqual({v[0] for v in formal}, {'formal-required', 'runtime', 'endpoint', 'distfs-tests'})
-        expected_ordinary = {'viewer', 'required'}
+        expected_ordinary = {'viewer', 'required', 'viewer-snapshot-tests'}
         if sys.platform == 'linux' and hasattr(artifacts, 'RUNTIME_WORKER_VARIANT'):
             expected_ordinary.add(artifacts.RUNTIME_WORKER_VARIANT)
         self.assertEqual({v[0] for v in ordinary}, expected_ordinary)
@@ -435,23 +435,29 @@ class BuildAndBundles(unittest.TestCase):
         expected = dict(package=package, target=package, target_kind=['lib'], variant='required',
                         ordinary=True, test=True, default_features=True, features=['test_tier_required'],
                         tests=['viewer::another_case', *snapshots], ignored_tests=[])
-        manifest = dict(scope='ordinary', binaries={owner: expected})
-        self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {owner})
+        plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
+                    groups=['baseline', 'oasis7_required'], oasis7_required_packages=[package],
+                    oasis7_required_wasm_packages=[package], test_policy_changed=False,
+                    architecture=dict(source='source', tested='tested'))
+        viewer = dict(ordinary=False, test=False)
+        manifest = dict(scope='ordinary', binaries={'viewer': viewer, owner: expected}, execution_plan=plan)
+        self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {'viewer', owner})
         self.assertEqual(artifacts.ordinary_entries(manifest), [dict(binary=owner, batch=True)])
         for change in (dict(package='other'), dict(target_kind=['bin']), dict(variant='required-risk-0'),
                        dict(test=False), dict(ordinary=False), dict(default_features=False), dict(features=[]),
                        dict(features=['test_tier_required', 'test_tier_full']),
                        dict(ignored_tests=[snapshots[0]]), dict(tests=snapshots[1:])):
             with self.subTest(change=change):
-                invalid = dict(manifest, binaries={owner: dict(expected, **change)})
+                invalid = dict(manifest, binaries={'viewer': viewer, owner: dict(expected, **change)})
                 with self.assertRaisesRegex(ValueError, 'missing matching required Viewer snapshot coverage'):
                     artifacts.dependency_closure(invalid, {}, suite='ordinary')
         legacy_name = 'viewer-snapshot-tests'
-        legacy = dict(manifest, binaries={legacy_name: dict(ordinary=False, tests=snapshots, ignored_tests=[])})
+        legacy = dict(manifest, binaries={'viewer': viewer, legacy_name: dict(ordinary=False, tests=snapshots, ignored_tests=[])})
         self.assertEqual(artifacts.ordinary_entries(legacy),
                          [dict(binary=legacy_name, filter='snapshot_progress::', count=len(snapshots))])
-        with self.assertRaisesRegex(ValueError, 'missing default-feature snapshot harness'):
-            artifacts.dependency_closure(dict(manifest, scope='all'), {}, suite='ordinary')
+        for preserved in (dict(manifest, scope='all'), dict(manifest, execution_plan=None)):
+            with self.assertRaisesRegex(ValueError, 'missing default-feature snapshot harness'):
+                artifacts.dependency_closure(preserved, {}, suite='ordinary')
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'
