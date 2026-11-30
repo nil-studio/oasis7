@@ -1607,8 +1607,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         modes = ['full']
         if image_writer:
             modes.append('image-native')
+        # A support cache family is not a manual run mode. Bind the input
+        # choice to an actual mode selector, not the matrix row's family name.
         if ('plan-image-component-cache' in workflow_jobs(workflow)
-                or 'image-support' in workflow_jobs(workflow).get('rust-image-component-cache', '')):
+                or "inputs.run_mode == 'image-support'" in workflow_jobs(workflow).get('rust-image-component-cache', '')):
             modes.append('image-support')
         self.assertIn(f'options: [{", ".join(modes)}]', on)
         self.assertNotIn('source_ref', on)
