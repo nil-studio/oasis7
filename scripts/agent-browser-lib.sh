@@ -392,6 +392,13 @@ resolve_viewer_static_dir_for_web_closure() {
     return 0
   fi
 
+  if [[ ! -d "$repo_root" ]]; then
+    echo "error: viewer repository root does not exist: $repo_root" >&2
+    return 1
+  fi
+  local abs_repo_root
+  abs_repo_root="$(cd "$repo_root" && pwd)"
+
   local dist_dir="$repo_root/crates/oasis7_viewer/dist"
   local dist_index="$dist_dir/index.html"
   local rebuilt_dir
@@ -402,7 +409,10 @@ resolve_viewer_static_dir_for_web_closure() {
     rebuilt_dir="$repo_root/$out_dir/web-dist"
   fi
 
-  if [[ -f "$dist_index" ]] && viewer_web_dist_check_freshness "$repo_root" "$dist_dir" >/dev/null 2>&1; then
+  if [[ -f "$dist_index" \
+    && ! -e "$dist_dir/optional-payloads.json" \
+    && -f "$dist_dir/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm" ]] \
+    && viewer_web_dist_check_freshness "$abs_repo_root" "$dist_dir" >/dev/null 2>&1; then
     printf '%s
 ' "$dist_dir"
     return 0
@@ -419,10 +429,10 @@ resolve_viewer_static_dir_for_web_closure() {
     return 1
   fi
 
-  if [[ -x "$repo_root/scripts/build-viewer-software-safe.sh" ]]; then
+  if [[ -x "$abs_repo_root/scripts/build-viewer-software-safe.sh" ]]; then
     echo "+ $repo_root/scripts/build-viewer-software-safe.sh" >&2
     if ! (
-      cd "$repo_root"
+      cd "$abs_repo_root"
       ./scripts/build-viewer-software-safe.sh
     ) >&2; then
       echo "error: viewer software-safe build failed" >&2
@@ -431,7 +441,7 @@ resolve_viewer_static_dir_for_web_closure() {
   else
     echo "+ npm --prefix $repo_root/crates/oasis7_viewer run build:software-safe" >&2
     if ! (
-      cd "$repo_root"
+      cd "$abs_repo_root"
       npm --prefix crates/oasis7_viewer run build:software-safe
     ) >&2; then
       echo "error: viewer software-safe build failed" >&2
@@ -439,7 +449,7 @@ resolve_viewer_static_dir_for_web_closure() {
     fi
   fi
 
-  local copy_script="$repo_root/scripts/copy-viewer-web-dist.sh"
+  local copy_script="$abs_repo_root/scripts/copy-viewer-web-dist.sh"
   if [[ ! -f "$copy_script" ]]; then
     copy_script="$AGENT_BROWSER_LIB_DIR/copy-viewer-web-dist.sh"
   fi
@@ -450,11 +460,13 @@ resolve_viewer_static_dir_for_web_closure() {
 
   rm -rf "$rebuilt_dir"
   mkdir -p "$rebuilt_dir"
+  local abs_rebuilt_dir
+  abs_rebuilt_dir="$(cd "$rebuilt_dir" && pwd)"
   local copy_cmd=("$copy_script")
   if [[ ! -x "$copy_script" ]]; then
     copy_cmd=(bash "$copy_script")
   fi
-  if ! "${copy_cmd[@]}" --repo-root "$repo_root" --dist-dir "$rebuilt_dir" >&2; then
+  if ! "${copy_cmd[@]}" --repo-root "$abs_repo_root" --dist-dir "$abs_rebuilt_dir" >&2; then
     echo "error: viewer web dist copy failed" >&2
     return 1
   fi

@@ -412,7 +412,7 @@ fi
 scoped_repo="$TMPDIR/scoped-repo"
 mkdir -p "$scoped_repo/crates"
 cp -R "$viewer_root" "$scoped_repo/crates/oasis7_viewer"
-"$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --repo-root "$scoped_repo" --dist-dir "output/scoped-dist"
+(cd "$TMPDIR" && "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --repo-root "./scoped-repo" --dist-dir "output/scoped-dist")
 expect_cmp "$scoped_repo/crates/oasis7_viewer/viewer_base.css" "$scoped_repo/output/scoped-dist/viewer_base.css"
 expect_cmp "$scoped_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$scoped_repo/output/scoped-dist/browser-game-client/oasis7_browser_game_client_bg.wasm"

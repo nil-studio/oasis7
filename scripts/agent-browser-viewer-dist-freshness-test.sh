@@ -190,11 +190,15 @@ nonexec_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_cl
 assert_full_dist_contract "$nonexec_dir"
 rm -rf "$tmp_repo/scripts"
 
-# Symlinked agent-browser-lib.sh in an external sandbox resolves sibling contract helpers.
+# Symlinked agent-browser-lib.sh and relative repo_root ("." and subdir) resolve against caller PWD.
 mkdir -p "$tmp_repo/symlink-sandbox"
 ln -s "$ROOT_DIR/scripts/agent-browser-lib.sh" "$tmp_repo/symlink-sandbox/agent-browser-lib.sh"
-symlink_dir="$(PATH="$tmp_repo/bin:$PATH" bash -c 'set -euo pipefail; source "$1"; resolve_viewer_static_dir_for_web_closure "$2" web "$2/output/symlink"' _ "$tmp_repo/symlink-sandbox/agent-browser-lib.sh" "$tmp_repo" 2>"$tmp_repo/symlink-stderr.log")"
-assert_full_dist_contract "$symlink_dir"
+symlink_dir="$(PATH="$tmp_repo/bin:$PATH" bash -c 'set -euo pipefail; source "$1"; cd "$2"; resolve_viewer_static_dir_for_web_closure "." web "output/rel-dot"' _ "$tmp_repo/symlink-sandbox/agent-browser-lib.sh" "$tmp_repo" 2>"$tmp_repo/symlink-stderr.log")"
+[[ "$symlink_dir" == "./output/rel-dot/web-dist" ]] || { echo "expected './output/rel-dot/web-dist', got '$symlink_dir'" >&2; exit 1; }
+assert_full_dist_contract "$tmp_repo/output/rel-dot/web-dist"
+rel_sub_dir="$(cd "$(dirname "$tmp_repo")" && PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$(basename "$tmp_repo")" web "output/rel-sub" 2>/dev/null)"
+[[ "$rel_sub_dir" == "$(basename "$tmp_repo")/output/rel-sub/web-dist" ]] || { echo "unexpected rel-sub dir '$rel_sub_dir'" >&2; exit 1; }
+assert_full_dist_contract "$tmp_repo/output/rel-sub/web-dist"
 
 refresh_canonical_dist() {
   rm -rf "$tmp_repo/crates/oasis7_viewer/dist"
@@ -245,17 +249,18 @@ if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   exit 1
 fi
 
-refresh_canonical_dist
-rm -f "$tmp_repo/crates/oasis7_viewer/dist/viewer_base.css"
-assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-css"; } 2>/dev/null)"
-
-refresh_canonical_dist
-rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
-assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-client"; } 2>/dev/null)"
-
-refresh_canonical_dist
-printf '// truncated\n' > "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js"
-assert_full_dist_contract "$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/drifted-size"; } 2>/dev/null)"
+for case_spec in \
+  "missing-css:rm -f $tmp_repo/crates/oasis7_viewer/dist/viewer_base.css" \
+  "missing-client:rm -f $tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
+  "drifted-size:printf '// truncated\n' > $tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js" \
+  "split-manifest:printf '{}\n' > $tmp_repo/crates/oasis7_viewer/dist/optional-payloads.json"; do
+  case_name="${case_spec%%:*}"
+  refresh_canonical_dist
+  eval "${case_spec#*:}"
+  case_out="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/$case_name"; } 2>/dev/null)"
+  [[ "$case_out" == "$tmp_repo/output/$case_name/web-dist" ]] || { echo "expected rebuild for $case_name, got '$case_out'" >&2; exit 1; }
+  assert_full_dist_contract "$case_out"
+done
 
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash

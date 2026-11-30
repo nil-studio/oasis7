@@ -223,8 +223,8 @@ if not isinstance(dist_files, dict) or not dist_files:
 
 for rel, metadata in dist_files.items():
     candidate = dist_dir / rel
-    if not candidate.is_file():
-        print(f"viewer dist manifest file missing: {candidate}", file=sys.stderr)
+    if candidate.is_symlink() or not candidate.resolve().is_relative_to(dist_dir) or not candidate.is_file():
+        print(f"viewer dist manifest file missing or invalid: {candidate}", file=sys.stderr)
         sys.exit(1)
     if not isinstance(metadata, dict) or candidate.stat().st_size != metadata.get("size"):
         print(f"viewer dist manifest file size mismatch: {candidate}", file=sys.stderr)

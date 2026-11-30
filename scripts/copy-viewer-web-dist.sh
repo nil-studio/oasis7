@@ -37,11 +37,7 @@ USAGE
 resolve_abs_path() {
   local raw="$1"
   local base_dir="${2:-$REPO_ROOT}"
-  if [[ "$raw" == /* ]]; then
-    printf '%s\n' "$raw"
-  else
-    printf '%s\n' "$base_dir/$raw"
-  fi
+  python3 -c 'import os, sys; print(os.path.normpath(os.path.join(sys.argv[2], sys.argv[1])))' "$raw" "$base_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -86,7 +82,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$DIST_DIR" ]] || { echo "error: --dist-dir is required" >&2; exit 2; }
-REPO_ROOT="$(resolve_abs_path "$REPO_ROOT" "$ROOT_DIR")"
+REPO_ROOT="$(resolve_abs_path "$REPO_ROOT" "$PWD")"
 if [[ -z "$VIEWER_ROOT" ]]; then
   VIEWER_ROOT="$REPO_ROOT/crates/oasis7_viewer"
 fi
