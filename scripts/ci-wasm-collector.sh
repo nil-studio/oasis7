@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$MODULE_SET" =~ ^m[145]$ && "$RUNNER_LABEL" == linux-x86_64 ]]
+test "$(id -u):$(id -g)" = 1001:1001
+test "$(id -G | tr ' ' '\n' | sort -u)" = "$(printf '1001\n%s\n' "$COLLECTOR_SOCKET_GID" | sort -u)"
+test -d "$HOME" && test -w "$HOME"
+test -f "$GITHUB_OUTPUT" && test ! -L "$GITHUB_OUTPUT" && test -w "$GITHUB_OUTPUT"
 python3 -I - <<'PY'
 from pathlib import Path
 s = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
@@ -12,6 +16,7 @@ python3 .github/actions/setup-linux-mold/setup.py --install-dir "$PWD/.tmp/mold"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/.tmp/mold/bin/oasis7-mold-gcc"
 rustc +"$RUST_TOOLCHAIN" -vV
 rustc +"$OASIS7_WASM_TOOLCHAIN" -vV
+rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
 rustup component list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx rust-src
 rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
 docker info >/dev/null

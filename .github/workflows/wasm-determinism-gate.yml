@@ -198,7 +198,8 @@ jobs:
             install -d -o 1001 -g 1001 -m 0755 "$root/$entry"
           done
           install -d -o 0 -g 0 -m 0755 "$root/.distfs/builtin_wasm/blobs"
-          install -d -o 1001 -g 1001 -m 0755 /home/runner/.cargo
+          install -d -o 1001 -g 1001 -m 0700 "$root/.tmp/collector-home"
+          install -d -o 1001 -g 1001 -m 0700 "$root/.tmp/collector-home/cargo"
           exec /opt/oasis7-wasm-collector-shell /opt/oasis7-wasm-collector
       - name: Preserve failed candidate build evidence
         if: failure()

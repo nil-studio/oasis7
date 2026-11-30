@@ -10,5 +10,6 @@ gid=$(stat -c %g "$socket")
 [[ "$gid" =~ ^[1-9][0-9]*$ ]]
 cd -- "$root"
 export PWD="$root" GITHUB_WORKSPACE="$root"
-export HOME=/home/runner CARGO_HOME=/home/runner/.cargo
+export HOME="$root/.tmp/collector-home" CARGO_HOME="$root/.tmp/collector-home/cargo"
+export COLLECTOR_SOCKET_GID="$gid"
 exec setpriv --reuid 1001 --regid 1001 --groups "$gid" --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs bash --noprofile --norc -euo pipefail "$1"

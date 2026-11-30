@@ -17,6 +17,10 @@ class Phases(unittest.TestCase):
                 (root / 'scripts').mkdir()
                 binary = root / 'bin'
                 binary.mkdir()
+                path = binary / 'id'
+                path.write_text('#!/bin/bash\nif [[ "$1" == -G ]]; then echo "1001 456"; else echo 1001; fi\n')
+                path.chmod(0o755)
+                (root / 'outputs').touch()
                 for name in ('git', 'python3', 'rustc', 'docker'):
                     path = binary / name
                     path.write_text('#!/bin/bash\nexit 0\n')
@@ -41,6 +45,7 @@ class Phases(unittest.TestCase):
                     path.chmod(0o755)
                 env = dict(os.environ, PATH=str(binary) + ':/usr/bin:/bin',
                            MODULE_SET='m1', RUNNER_LABEL='linux-x86_64',
+                           COLLECTOR_SOCKET_GID='456', HOME=str(root),
                            RUST_TOOLCHAIN='1.96.0', OASIS7_WASM_TOOLCHAIN='nightly-2025-12-11',
                            OASIS7_WASM_TARGET='wasm32-unknown-unknown',
                            GITHUB_OUTPUT=str(root / 'outputs'), TRACE=str(root / 'trace'),
@@ -52,7 +57,7 @@ class Phases(unittest.TestCase):
                 if failure:
                     expected = expected[:expected.index(failure) + 1]
                 self.assertEqual((root / 'trace').read_text().splitlines(), expected)
-                self.assertEqual((root / 'outputs').exists(), failure != 'collect')
+                self.assertEqual(bool((root / 'outputs').read_text()), failure != 'collect')
 
 
 if __name__ == '__main__':
