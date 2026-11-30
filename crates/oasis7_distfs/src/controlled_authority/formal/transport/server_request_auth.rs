@@ -184,7 +184,7 @@ pub(super) fn verify_pinned_request(
     {
         return Err(mismatch());
     }
-    match paid.as_deref_mut() {
+    match paid {
         Some(ctx) => {
             let (digest, fee) = paid_authority_digest(definition, ctx)?;
             ctx.charge(1, body.authority_id.len().max(digest.len()) as u64)?;
