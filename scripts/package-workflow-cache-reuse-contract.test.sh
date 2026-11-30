@@ -248,7 +248,7 @@ def declared_env(body: str, indent: int) -> dict[str, str]:
     return values(match[1], indent + 2) if match else {}
 
 
-def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web: bool = False, image_sync: bool = False) -> dict:
+def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web: bool = False, image_sync: bool = False, image_package: bool = False) -> dict:
     """Compare inputs used by the pinned action, including its implicit defaults.
 
     This establishes configuration compatibility for the same source and runner
@@ -278,11 +278,24 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         assert 'preflight "$EXPECTED_SHA"' in body[:cache.start()]
         assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
         inputs['shared-key'] = 'ci-ordinary-image-' + sync_digest if image_sync else 'ci-shared-native-trusted-v4'
-    else:
+    elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
+        package_digest = 'bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf'
+        family = 'ci-package-runtime-image-' + package_digest
+        assert inputs['shared-key'] == "${{ job.container.id && '" + family + "' || 'ci-shared-native-trusted-v4' }}"
+        assert ("image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && "
+                "'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:" + package_digest + "' || '' }}") in body
+        assert 'options: --user 0:0 --init\n' in body
+        assert 'preflight "$EXPECTED_SHA" --role ' + name.rsplit('_', 1)[-1] in body[:cache.start()]
+        assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
+        inputs['shared-key'] = family if image_package else 'ci-shared-native-trusted-v4'
+    else:
+        assert not image_sync and not image_package
     env = declared_env(workflow.split("\njobs:\n", 1)[0], 0)
     env.update(declared_env(body.split("    steps:", 1)[0], 4))
     env.update(declared_env(cache[2], 8))
+    if image_package:
+        env['CARGO_HOME'] = '/home/runner/.cargo'
     if name == 'release_gate_runtime_sync' and '    container:' in body:
         assert env['RUST_TOOLCHAIN'] == '${{ needs.plan.outputs.runtimeSyncToolchain }}'
         # Model the current pinned source here. Different supported source pins
@@ -503,6 +516,18 @@ native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
 for name in native_gates:
     assert cache_identity(release, name)["shared-key"] == "ci-shared-native-trusted-v4", name
 for workflow in (release, mainnet):
+    for name in ('release_gate_runtime_core', 'release_gate_runtime_support'):
+        if '    container:' in job_body(workflow, name):
+            image = cache_identity(workflow, name, image_package=True)
+            assert image['shared-key'] == 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf'
+            with_image = job_body(workflow, name)
+            invalid = workflow.replace(with_image, with_image.replace('bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf', '0' * 64))
+            try:
+                cache_identity(invalid, name, image_package=True)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError('wrong package image accepted')
     if '    container:' in job_body(workflow, 'release_gate_runtime_sync'):
         assert cache_identity(workflow, 'release_gate_runtime_sync', image_sync=True)['shared-key'].startswith('ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8')
 for wf_label, wf_text, allow_candidate in (
