@@ -64,6 +64,25 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
         ),
         Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
     ));
+    // Cancellation surfaced only after the physical reader completed: both
+    // balances must still reflect the actual consumed pages and bytes.
+    assert_eq!(cancelled.remaining_steps(), 7);
+    assert_eq!(cancelled.remaining_read_bytes(), 1100);
+    let out_of_bytes = FormalBoundedWorkV1::new(10, 100).unwrap();
+    assert!(matches!(
+        charge_iws_physical_reads(
+            &initial,
+            &actual,
+            Some(&mut FormalBoundedContextV1::new(
+                &memory,
+                &out_of_bytes,
+                &mut || true,
+            )),
+        ),
+        Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+    ));
+    assert_eq!(out_of_bytes.remaining_steps(), 7);
+    assert_eq!(out_of_bytes.remaining_read_bytes(), 0);
     assert!(charge_iws_physical_reads(&initial, &initial, None).is_ok());
     assert_eq!(memory.used(), 0);
 }
