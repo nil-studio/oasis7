@@ -924,10 +924,12 @@ while True:
                     "chain_enabled", "chain_node_id", "chain_status_bind_addr",
                     "launch_mode", "launch_cmd", "bundle_dir", "game_url",
                     "viewer_url_zh", "viewer_url_en",
-                    "software_safe_compat_viewer_url_zh",
-                    "software_safe_compat_viewer_url_en", "meta_file",
+                    "meta_file",
                 }
                 assert required_json <= payload.keys(), payload
+                assert not {"software_safe_compat_viewer_url_zh", "software_safe_compat_viewer_url_en"} & payload.keys(), payload
+                assert "render_mode=viewer" in payload["viewer_url_zh"], payload
+                assert "render_mode=viewer" in payload["viewer_url_en"], payload
                 assert isinstance(payload["launcher_pid"], int), payload
                 assert isinstance(payload["launcher_pgid"], int), payload
                 assert payload["viewer_port"] > 0, payload
@@ -994,10 +996,15 @@ required_json = {
     "web_bridge_addr", "viewer_host", "viewer_port", "chain_enabled",
     "chain_node_id", "chain_status_bind_addr", "launch_mode", "launch_cmd",
     "bundle_dir", "game_url", "viewer_url_zh", "viewer_url_en",
-    "software_safe_compat_viewer_url_zh", "software_safe_compat_viewer_url_en",
     "meta_file",
 }
 assert required_json <= payload.keys(), payload
+assert not {"software_safe_compat_viewer_url_zh", "software_safe_compat_viewer_url_en"} & payload.keys(), payload
+assert not {"SOFTWARE_SAFE_VIEWER_URL_ZH", "SOFTWARE_SAFE_VIEWER_URL_EN"} & values.keys(), values
+assert payload["viewer_url_zh"] == values["VIEWER_URL_ZH"], payload
+assert payload["viewer_url_en"] == values["VIEWER_URL_EN"], payload
+assert "render_mode=viewer" in payload["viewer_url_zh"], payload
+assert "render_mode=viewer" in payload["viewer_url_en"], payload
 assert payload["launcher_pid"] == int(values["LAUNCHER_PID"]), payload
 assert payload["launcher_pgid"] == int(values["LAUNCHER_PGID"]), payload
 assert payload["viewer_port"] == int(values["VIEWER_PORT"]), payload
