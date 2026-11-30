@@ -161,6 +161,7 @@ impl FileFormalEndpoint {
         &self,
         candidate: &FormalCandidateMaterialV1,
         cancelled: &mut impl FnMut() -> bool,
+        bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
     ) -> Result<VerifiedCandidateContextV1, FormalError> {
         if self.authority.definition().profile_version != IWS_AUTHORITY_PROFILE_VERSION {
             return Err(invalid("IWS authority profile required"));
@@ -171,10 +172,28 @@ impl FileFormalEndpoint {
         if candidate.frozen.is_some() != candidate.frozen_material.is_some() {
             return Err(invalid("IWS frozen certificate/material presence"));
         }
-        candidate
-            .material
-            .validate_iws()
-            .map_err(|error| invalid(error.to_string()))?;
+        match bounded {
+            Some(context) => {
+                let store = self
+                    .iws_page_store
+                    .as_ref()
+                    .ok_or_else(|| invalid("IWS endpoint page-store capability missing"))?;
+                if !store.pages.memory_budget().same_pool(context.memory()) {
+                    return Err(invalid("IWS original package foreign pool"));
+                }
+                candidate
+                    .material
+                    .validate_iws_bounded(context)
+                    .map_err(|error| match error {
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Resource(error) => error,
+                        oasis7_formal_protocol::controlled_authority::replicated_protocol::package::BoundedIwsValidationErrorV1::Protocol(note) => invalid(note.to_string()),
+                    })?;
+            }
+            None => candidate
+                .material
+                .validate_iws()
+                .map_err(|error| invalid(error.to_string()))?,
+        }
         let context = verify_formal_candidate(
             &candidate.candidate,
             candidate.frozen.as_ref(),
