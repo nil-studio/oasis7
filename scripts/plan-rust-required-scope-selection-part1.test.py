@@ -315,6 +315,49 @@ class SelectionPart1(unittest.TestCase):
                     self.git('rm', path)
                     self.base = self.commit()
 
+
+    def test_relocated_python_control_test_families_require_trusted_registration(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = (
+            'scripts/tests/ci-cache-sdk.test.py',
+            'scripts/tests/ci-rust-cache-toolchains.test.py',
+            'scripts/tests/ci-storage-network.test.py',
+        )
+        admitted = {
+            'scripts/tests/ci-cache-sdk*.test.py',
+            'scripts/tests/ci-rust-cache-toolchains*.test.py',
+            'scripts/tests/ci-storage-network*.test.py',
+        }
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match'] if pattern not in admitted])
+            for rule in config['rules']
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path in cases:
+                with self.subTest(path=path):
+                    self.write(path, '# candidate python contract test')
+                    head = self.commit()
+                    plan = selector.select(config, self.base, head)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertIn('workflow_governance', plan['groups'])
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, head)
+                    self.base = head
+                    self.git('rm', path)
+                    head = self.commit()
+                    self.assertIn('workflow_governance',
+                                  selector.select(config, self.base, head)['groups'])
+                    self.base = head
+            for path in ('scripts/tests/ci-cache-sdk-extra.py',
+                         'scripts/tests/ci-storage-network-other.test.py',
+                         'scripts/tests/not-registered.test.py'):
+                with self.subTest(path=path):
+                    self.write(path, '# unknown python contract test')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = (
