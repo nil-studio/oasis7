@@ -803,7 +803,7 @@ class ExistingDarkSubtreeTests(unittest.TestCase):
         self.assertEqual(prove_existing_dark_subtrees(after, newer), ("dark::",))
 
     def test_private_literal_path_and_inline_descendant_keep_logical_names(self):
-        b = {"src/lib.rs": 'mod layer { #[path = "alt.rs"] mod secret; }',
+        b = {"src/lib.rs": '#![allow(dead_code)]\nmod layer { #[path = "alt.rs"] mod secret; }',
              "src/layer/alt.rs": "mod inner { fn a() {} }"}
         h = dict(b, **{"src/layer/alt.rs": "mod inner { fn b() {} }"})
         g = CrateModuleGraph.from_sources(b)

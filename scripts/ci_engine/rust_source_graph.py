@@ -1144,8 +1144,13 @@ class CrateModuleGraph:
         def visit_items(file, mod, tokens, directory, path_directory, declaration, restricted):
             if mod in modules:
                 raise ValueError("duplicate module under cfg or ambiguous attachment")
-            closing, retained = _rebuild_closing(tokens), []
-            for item in _split_top_level_items(tokens, closing):
+            closing, retained, cursor = _rebuild_closing(tokens), [], 0
+            while cursor + 2 < len(tokens) and [v for _, v, _ in tokens[cursor:cursor + 3]] == ["#", "!", "["]:
+                end = closing[cursor + 2] + 1
+                retained.extend(tokens[cursor:end])
+                cursor = end
+            body = tokens[cursor:]
+            for item in _split_top_level_items(body, _rebuild_closing(body)):
                 inner, i, path = _rebuild_closing(item), 0, None
                 while i + 1 < len(item) and item[i][1] == "#" and item[i + 1][1] == "[":
                     end = inner[i + 1]
