@@ -5075,7 +5075,7 @@ jobs:
       packages: read
     container:
       image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || '' }}
-      options: --user 1001:1001 --init
+      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
