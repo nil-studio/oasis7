@@ -23,7 +23,7 @@ impl RpcResponseOwner {
         &self.response
     }
 }
-pub(in crate::controlled_authority::formal) fn paid_signature_copy(
+pub(super) fn paid_signature_copy(
     source: &str,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(String, MemoryReservation), FormalError> {
