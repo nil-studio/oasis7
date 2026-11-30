@@ -359,10 +359,6 @@ PORTABLE_REQUIRED_PACKAGES = tuple(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('required_wasm_build') is True
 )
-# These roots contain shipped Viewer subprocess consumers or their integration
-# fixtures. Other roots do not need a second, unrelated Viewer binary build.
-VIEWER_REQUIRED_CONSUMERS = frozenset(('oasis7', 'oasis7_simulator', 'oasis7_chain_runtime',
-                                     'oasis7_launcher_backend', 'oasis7_viewer_runtime'))
 FAST_PROFILES = frozenset(('pr-fast', 'main-fast', 'periodic-full', 'candidate-full'))
 RUST_BASELINE_CHECKS = ('standalone_tool_lockfiles',)
 ORDINARY_PARTITION_PACKAGES = frozenset(
@@ -1566,6 +1562,17 @@ def load_oasis7_required_packages(scope_config=None):
     return list(packages)
 
 
+def load_legacy_viewer_process_consumers(scope_config=None):
+    """Legacy package-wide plans need a Viewer executable for configured consumers."""
+    config_path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
+    packages = json.loads(config_path.read_text(encoding='utf-8')).get('legacy_viewer_process_consumers')
+    if (not isinstance(packages, list) or not packages
+            or any(not isinstance(pkg, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in packages)
+            or packages != sorted(set(packages))):
+        raise ValueError('invalid legacy_viewer_process_consumers in ' + str(config_path))
+    return frozenset(packages)
+
+
 def build_variants(scope, plan=None, ordinary_partition=None):
     if ordinary_partition is not None and scope != 'ordinary':
         raise ValueError('ordinary partition requires ordinary build scope')
@@ -1599,7 +1606,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             native_args = required_arguments(plan)
             features = native_args[native_args.index('--features') + 1].split(',') if '--features' in native_args else []
             selected = [('required', ['test', *native_args, '--no-run'], features)]
-            if packages & VIEWER_REQUIRED_CONSUMERS:
+            if packages & load_legacy_viewer_process_consumers():
                 viewer_features = package_features(['oasis7_viewer_runtime'], plan)
                 selected.insert(0, ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
                                                '--features', ','.join(viewer_features)], viewer_features))
@@ -2475,7 +2482,7 @@ def dependency_closure(manifest, config, suite=None, shard=None):
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
         if (fast_plan(manifest.get('execution_plan')) is not None
                 and ordinary_fast_targets(manifest['execution_plan']) is None
-                and set(required_packages(manifest['execution_plan'])) & VIEWER_REQUIRED_CONSUMERS
+                and set(required_packages(manifest['execution_plan'])) & load_legacy_viewer_process_consumers()
                 and 'viewer' not in required):
             raise ValueError('missing selected Viewer process dependency')
         return required
