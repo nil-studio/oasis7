@@ -495,7 +495,7 @@ class SelectionPart1(unittest.TestCase):
             'scripts/tests/state-sync-closure-evidence-template.test.sh': {'operational_contracts'},
             'scripts/tests/oasis7-node-observability-report.test.sh': {'operational_contracts'},
         }
-        admitted = set(cases)
+        admitted = {path.replace('.test.sh', '*.test.sh') for path in cases}
         old = dict(config, rules=[
             dict(rule, match=[pattern for pattern in rule['match'] if pattern not in admitted])
             for rule in config['rules']
@@ -516,9 +516,9 @@ class SelectionPart1(unittest.TestCase):
                     self.assertTrue(required.issubset(
                         selector.select(config, self.base, head)['groups']))
                     self.base = head
-            for path in ('scripts/tests/cargo-dev-windows-toolchain-extra.test.sh',
+            for path in ('scripts/tests/cargo-dev-windows-toolchain-extra.sh',
                          'scripts/tests/state-sync-closure-other.test.sh',
-                         'scripts/tests/oasis7-node-observability-report-other.test.sh'):
+                         'scripts/tests/oasis7-node-observability-other.test.sh'):
                 with self.subTest(path=path):
                     self.write(path, '# unknown shell neighbor')
                     with self.assertRaises(selector.UnknownInputsError):
