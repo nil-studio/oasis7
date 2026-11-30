@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/repo/scripts" "$fixture/tools" "$fixture/external"
-cp "$SCRIPT_DIR/ensure-wasm-bindgen-cli.sh" "$SCRIPT_DIR/wasm-bindgen-cli-common.sh" "$fixture/repo/scripts/"
+cp "$SCRIPT_DIR/../ensure-wasm-bindgen-cli.sh" "$SCRIPT_DIR/../wasm-bindgen-cli-common.sh" "$fixture/repo/scripts/"
 cat > "$fixture/repo/Cargo.lock" <<'LOCK'
 [[package]]
 name = "wasm-bindgen"

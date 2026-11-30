@@ -1044,7 +1044,7 @@ run_doc_checker_contract_tests() {
   run python3 ./scripts/doc-content-warnings.test.py
   run python3 ./scripts/doc-core-content-check.test.py
   run python3 ./scripts/resolve-product-doc-ci-range.test.py
-  run bash ./scripts/find-python-with-module.test.sh
+  run bash ./scripts/tests/find-python-with-module.test.sh
   run python3 ./scripts/document-corpus-inventory-check.test.py
 }
 
@@ -1069,7 +1069,7 @@ run_cargo_tooling_contract_tests() {
   run_cargo_tooling_baseline_contract_tests
   run python3 ./scripts/runtime-module-routing-perf-harness.test.py
   run bash ./scripts/cargo-dev-lib.test.sh
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 
@@ -1139,7 +1139,7 @@ PY_TELEMETRY
 run_workflow_governance_baseline_contract_tests() {
   run node ./scripts/cache-permission-probe.test.cjs
   run bash ./scripts/plan-wasm-determinism-scope.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   run bash ./scripts/rust-full-tier-trunk-prerequisite-contract.test.sh
   run bash ./scripts/worktree-gc-report.test.sh
   run python3 ./scripts/resource-cleanup-executor.test.py
@@ -1375,8 +1375,8 @@ run_provider_bridge_live_gate() {
 }
 
 run_oasis7_viewer_software_safe_feedback_contract_tests() {
-  run ./scripts/viewer-dependency-preflight.test.sh
-  run bash ./scripts/ensure-wasm-bindgen-cli.test.sh
+  run ./scripts/tests/viewer-dependency-preflight.test.sh
+  run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   viewer_dependency_preflight "$repo_root" test
   run npm --prefix crates/oasis7_viewer run test:frontend-structure
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
@@ -1591,7 +1591,7 @@ run_product_doc_governance_check() {
 }
 
 run_standalone_tool_lockfiles_checks() {
-  run bash ./scripts/check-standalone-tool-lockfiles.test.sh
+  run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
 

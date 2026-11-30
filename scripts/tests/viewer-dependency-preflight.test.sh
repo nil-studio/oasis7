@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Normal provisioning is exercised only with the fixture npm implementation.
 export OASIS7_LOCAL_CHECK=0
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 PREFLIGHT_SCRIPT="$ROOT_DIR/scripts/viewer-dependency-preflight.sh"
 
 tmp_root="$(mktemp -d)"
