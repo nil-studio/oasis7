@@ -963,7 +963,7 @@ impl FileFormalEndpoint {
             return Err(invalid("formal decision durable prepare receipt missing"));
         };
         let (context, _material_closure) =
-            self.receipt_candidate_context(&candidate, false, &mut cancelled)?;
+            self.receipt_candidate_context(&candidate, false, &mut cancelled, None)?;
         if cancelled() {
             return Err(invalid("formal decision cancelled before persistence"));
         }
