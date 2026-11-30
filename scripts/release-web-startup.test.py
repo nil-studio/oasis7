@@ -292,5 +292,86 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             server.server_close()
             worker.join(timeout=2)
 
+
+    def test_launcher_metadata_and_ready_json_use_only_canonical_viewer_urls(self):
+        """Execute the production metadata writer and ready JSON emitter without a live stack."""
+        source = (ROOT / "scripts/run-launcher-stack.sh").read_text()
+        meta_start = source.index("write_session_meta() {")
+        meta_end = source.index("\n}\n", meta_start) + len("\n}\n")
+        url_start = source.index('GAME_URL="http://${URL_VIEWER_HOST}')
+        url_end = source.index("\nwrite_session_meta 1", url_start)
+        json_start = source.index('if [[ "$JSON_READY" == "1" ]]; then', url_end)
+        json_end = source.index("\nfi\n", json_start) + len("\nfi\n")
+        metadata_writer = source[meta_start:meta_end]
+        url_assignments = source[url_start:url_end]
+        ready_json = source[json_start:json_end]
+
+        with tempfile.TemporaryDirectory(prefix="oasis7-launcher-ready-") as tmp:
+            meta_path = pathlib.Path(tmp) / "session.meta"
+            env = dict(os.environ, **{
+                "META_FILE": str(meta_path), "OUTPUT_DIR": tmp,
+                "RUN_ID": "canonical-ready", "LAUNCHER_PID": "123",
+                "LAUNCHER_PGID": "123", "LAUNCHER_IDENTITY": "fixture",
+                "LIVE_BIND_ADDR": "127.0.0.1:5023",
+                "WEB_BRIDGE_ADDR": "127.0.0.1:5011",
+                "VIEWER_HOST": "127.0.0.1", "VIEWER_PORT": "4173",
+                "URL_VIEWER_HOST": "127.0.0.1", "URL_WS_HOST": "127.0.0.1",
+                "WEB_BRIDGE_PORT": "5011", "CHAIN_ENABLED": "0",
+                "DEPLOYMENT_MODE": "hosted_public_join",
+                "CHAIN_NODE_ID": "", "CHAIN_STATUS_BIND_ADDR": "",
+                "LAUNCH_MODE": "bundle", "LAUNCH_CMD": "fixture-launcher",
+                "BUNDLE_DIR": tmp, "SKIP_LLM_PROVIDER_PREFLIGHT": "1",
+                "LLM_PROVIDER_PROBE_JSON": "{}", "LLM_PROVIDER_PROBE_LOG": "",
+                "LOCAL_TEST_PROVIDER_SETUP_ENABLED": "0",
+                "LOCAL_TEST_PROVIDER_ADMISSION": "none",
+                "LOCAL_TEST_PROVIDER_AUTHORITY_PATH": "",
+                "LOCAL_TEST_PROVIDER_SESSION_MODE": "hosted_public_join",
+                "HOSTED_ACCOUNT_STORE_PATH": "", "JSON_READY": "1",
+            })
+            shell = (
+                "set -euo pipefail\n"
+                "PROVIDER_BOOTSTRAP_AUTHORITY_PATHS=()\n"
+                "wh_atomic_write() { printf '%s' \"$2\" > \"$1\"; }\n"
+                + metadata_writer
+                + "\nwrite_session_meta 0\ncp \"$META_FILE\" \"$META_FILE.before\"\n"
+                + url_assignments + "\nwrite_session_meta 1\n" + ready_json
+            )
+            result = subprocess.run(
+                ["bash", "-c", shell], env=env,
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertEqual(len(lines), 1, result.stdout)
+            payload = json.loads(lines[0])
+
+            def parse_meta(path):
+                raw = path.read_text()
+                self.assertTrue(raw.endswith("\n"), raw)
+                return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+
+            before = parse_meta(pathlib.Path(str(meta_path) + ".before"))
+            values = parse_meta(meta_path)
+            self.assertEqual(before["STACK_READY"], "0")
+            self.assertNotIn("GAME_URL", before)
+            self.assertEqual(values["STACK_READY"], "1")
+            self.assertEqual(payload["game_url"], values["GAME_URL"])
+            self.assertEqual(payload["viewer_url_zh"], values["VIEWER_URL_ZH"])
+            self.assertEqual(payload["viewer_url_en"], values["VIEWER_URL_EN"])
+            self.assertEqual(payload["meta_file"], str(meta_path))
+            self.assertEqual(payload["viewer_port"], 4173)
+            self.assertEqual(payload["launcher_pid"], 123)
+            self.assertIs(payload["chain_enabled"], False)
+            self.assertIn("render_mode=viewer", payload["viewer_url_zh"])
+            self.assertIn("render_mode=viewer", payload["viewer_url_en"])
+            self.assertIn("locale=zh", payload["viewer_url_zh"])
+            self.assertIn("locale=en", payload["viewer_url_en"])
+            legacy_json_prefix = "software" + "_safe_compat_viewer_url_"
+            legacy_meta_prefix = "SOFTWARE_" + "SAFE_VIEWER_URL_"
+            self.assertFalse(any(key.startswith(legacy_json_prefix) for key in payload), payload)
+            self.assertFalse(any(key.startswith(legacy_meta_prefix) for key in values), values)
+            self.assertNotIn(legacy_meta_prefix, source)
+
+
 if __name__ == "__main__":
     unittest.main()
