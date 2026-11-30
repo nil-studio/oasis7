@@ -40,3 +40,6 @@ async-openai = { version = "0.43.0", default-features = false, features = ["resp
 default = []
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
+runtime_wasmtime = ["oasis7_runtime/wasmtime"]
+runtime_test_tier_required = ["oasis7_runtime/test_tier_required"]
+runtime_test_tier_full = ["runtime_test_tier_required", "oasis7_runtime/test_tier_full"]
