@@ -168,22 +168,22 @@ impl FormalEndpointServer {
             }
         };
         let body = &request.body;
-        hash_hex(&body.challenge)?;
-        hash_hex(&body.minimum.record_id)?;
         let authority = self.endpoint.authority();
         let instance = match self.endpoint.role() {
             EndpointRole::Primary => &authority.definition().primary.instance,
             EndpointRole::Replica => &authority.definition().replica.instance,
         };
-        if body.schema_version != 1
-            || body.world != authority.definition().world
-            || body.authority_id != authority.authority_id()?
-            || body.instance_digest
-                != instance
-                    .digest()
-                    .map_err(super::super::endpoint::fencing_error)?
         {
-            return Err(invalid("formal RPC exact pinned authority/instance"));
+            let mut context = self
+                .frame_admission
+                .as_ref()
+                .map(|(memory, work)| work.bounded_context(memory, &mut cancelled));
+            request_auth::verify_pinned_request(
+                body,
+                authority.definition(),
+                instance,
+                context.as_mut(),
+            )?;
         }
         let request_key = if let Some(grant) = &body.archive_read_grant {
             if !matches!(

@@ -333,3 +333,104 @@ fn prepaid_request_auth_never_refills_exhausted_steps_or_bytes() {
         }
     }
 }
+
+#[test]
+fn paid_server_pinned_identity_preserves_original_order_and_releases_workspace() {
+    let (_, authority, _, _) = initial();
+    let definition = authority.definition();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let work = work();
+    for instance in [&definition.primary.instance, &definition.replica.instance] {
+        let mut valid = body(Command::Query(h(5)));
+        valid.world = definition.world.clone();
+        valid.authority_id = definition.authority_id().unwrap();
+        valid.instance_digest = instance.digest().unwrap();
+        let before = work.remaining_read_bytes();
+        verify_pinned_request(
+            &valid,
+            definition,
+            instance,
+            Some(&mut Context::new(&memory, &work, &mut || false)),
+        )
+        .unwrap();
+        assert!(work.remaining_read_bytes() < before);
+        assert_eq!(memory.used(), 0);
+
+        for change in 0..6 {
+            let mut candidate = valid.clone();
+            match change {
+                0 => candidate.challenge = "bad".into(),
+                1 => candidate.minimum.record_id = "bad".into(),
+                2 => candidate.schema_version = 0,
+                3 => candidate.world.chain_id = "other".into(),
+                4 => candidate.authority_id = h(99),
+                _ => candidate.instance_digest = h(98),
+            }
+            let original = verify_pinned_request(&candidate, definition, instance, None);
+            assert!(original.is_err());
+            assert_eq!(
+                verify_pinned_request(
+                    &candidate,
+                    definition,
+                    instance,
+                    Some(&mut Context::new(&memory, &work, &mut || false)),
+                ),
+                original
+            );
+            assert_eq!(memory.used(), 0);
+        }
+
+        // An authority mismatch must not evaluate even a malformed instance.
+        let mut wrong = valid.clone();
+        wrong.authority_id = h(99);
+        let mut malformed = instance.clone();
+        malformed.schema_version = 0;
+        assert_cause(
+            verify_pinned_request(
+                &wrong,
+                definition,
+                &malformed,
+                Some(&mut Context::new(&memory, &work, &mut || false)),
+            )
+            .unwrap_err(),
+            "formal RPC exact pinned authority/instance",
+        );
+        assert_eq!(memory.used(), 0);
+
+        let empty = MemoryBudget::new(0, 0).unwrap();
+        assert_cause(
+            verify_pinned_request(
+                &valid,
+                definition,
+                instance,
+                Some(&mut Context::new(&empty, &work, &mut || false)),
+            )
+            .unwrap_err(),
+            "formal RPC authority validation admission",
+        );
+        assert_eq!(empty.used(), 0);
+        let low = Work::new(1000, 1).unwrap();
+        assert_cause(
+            verify_pinned_request(
+                &valid,
+                definition,
+                instance,
+                Some(&mut Context::new(&memory, &low, &mut || false)),
+            )
+            .unwrap_err(),
+            "bounded archive read bytes",
+        );
+        assert_cause(
+            verify_pinned_request(
+                &valid,
+                definition,
+                instance,
+                Some(&mut Context::new(&memory, &work, &mut || true)),
+            )
+            .unwrap_err(),
+            "bounded archive read cancelled",
+        );
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    }
+}
