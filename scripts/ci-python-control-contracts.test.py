@@ -233,6 +233,76 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
 ''')
 
 class TrustedContracts(unittest.TestCase):
+
+    def test_governance_move_requires_exact_registered_path_and_unchanged_test_bodies(self):
+        old = 'scripts/example.test.py'
+        new = 'scripts/tests/example.test.py'
+        code = ('import unittest\n'
+                'class Example(unittest.TestCase):\n'
+                '    def test_actual_assertion(self):\n'
+                '        self.assertTrue(True)\n')
+        baseline = {
+            'workflow_governance_python_tests': [old],
+            'scoped_control_paths': {old: ['workflow_governance']},
+            'python_control_contracts': {
+                old: {'group': 'workflow_governance', 'tests': [old]}},
+            'rules': [{'match': ['scripts/tests/example*.test.py'],
+                       'groups': ['workflow_governance'], 'reason': 'registered'}],
+        }
+        candidate = copy.deepcopy(baseline)
+        candidate['workflow_governance_python_tests'] = [new]
+        candidate['scoped_control_paths'] = {new: ['workflow_governance']}
+        candidate['python_control_contracts'] = {
+            new: {'group': 'workflow_governance', 'tests': [new]}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / new
+            path.parent.mkdir(parents=True)
+            path.write_text(code)
+            with patch.object(controls, 'git_source', return_value=code):
+                self.assertEqual(
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, candidate, ['scripts/ci-required-scope.json']),
+                    {old: new})
+                with self.assertRaisesRegex(ValueError, 'retired complete'):
+                    controls.validated_governance_renames(root, 'a' * 40, baseline, candidate, [])
+                unregistered = copy.deepcopy(baseline)
+                unregistered['rules'] = []
+                with self.assertRaisesRegex(ValueError, 'original scope groups'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, unregistered, candidate, ['scripts/ci-required-scope.json'])
+                changed = copy.deepcopy(candidate)
+                changed['scoped_control_paths'] = {new: ['packaging_contracts']}
+                with self.assertRaisesRegex(ValueError, 'original scope groups'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, changed, ['scripts/ci-required-scope.json'])
+                changed = copy.deepcopy(candidate)
+                changed['python_control_contracts'][new]['tests'] = [old]
+                with self.assertRaisesRegex(ValueError, 'trusted Python consumers'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, changed, ['scripts/ci-required-scope.json'])
+                changed = copy.deepcopy(candidate)
+                changed['workflow_governance_python_tests'] = ['scripts/tests/wrong.test.py']
+                with self.assertRaisesRegex(ValueError, 'move destination'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, changed, ['scripts/ci-required-scope.json'])
+                path.write_text(code.replace('self.assertTrue(True)', 'self.assertTrue(False)'))
+                with self.assertRaisesRegex(ValueError, 'changed assertions'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, candidate, ['scripts/ci-required-scope.json'])
+                path.write_text(code + 'unittest.TestCase.assertTrue = lambda *args: None\n')
+                with self.assertRaisesRegex(ValueError, 'changed module setup'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, candidate, ['scripts/ci-required-scope.json'])
+                path.write_text(code)
+                prior = root / old
+                prior.parent.mkdir(parents=True, exist_ok=True)
+                prior.write_text(code)
+                with self.assertRaisesRegex(ValueError, 'move destination'):
+                    controls.validated_governance_renames(
+                        root, 'a' * 40, baseline, candidate, ['scripts/ci-required-scope.json'])
+
+
     TEST = 'scripts/probe.test.py'
     SOURCE = '''import importlib.util
 from pathlib import Path
