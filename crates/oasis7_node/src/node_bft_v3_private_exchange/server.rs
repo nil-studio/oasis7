@@ -176,15 +176,24 @@ impl Server {
             transport
                 .restrict_reply_until(authorized_until.min(deadline))
                 .map_err(|_| "private permission/original deadline expired")?;
-            let chunk_hex = match request.chunk_index {
-                Some(index) => {
-                    let (offset, len) = manifest.operation().chunk_range(index)?;
-                    Some(hex::encode(
-                        &bytes[usize::try_from(offset).map_err(|_| "chunk offset")?
-                            ..usize::try_from(offset + u64::from(len)).map_err(|_| "chunk end")?],
-                    ))
-                }
-                None => None,
+            let (chunk_hex, batch_bytes) = if request.schema_version == 3 {
+                // Explicit opt-in only. Original v2 hex responses are unchanged,
+                // including nonce, authorization, deadline and signed digest.
+                let (start, finish) = request.batch_range()?;
+                let binary = BatchBytes::new(bytes[start..finish].to_vec())?;
+                (None, Some(binary))
+            } else {
+                let chunk_hex = match request.chunk_index {
+                    Some(index) => {
+                        let (offset, len) = manifest.operation().chunk_range(index)?;
+                        Some(hex::encode(
+                            &bytes[usize::try_from(offset).map_err(|_| "chunk offset")?
+                                ..usize::try_from(offset + u64::from(len)).map_err(|_| "chunk end")?],
+                        ))
+                    }
+                    None => None,
+                };
+                (chunk_hex, None)
             };
             if !self.state.is_serving()
                 || self.state.generation_guard().load(Ordering::Acquire) != view.generation
@@ -197,6 +206,7 @@ impl Server {
                 manifest,
                 chunk_index: request.chunk_index,
                 chunk_hex,
+                batch_bytes,
             })
         };
         self.gate
