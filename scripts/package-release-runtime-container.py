@@ -296,6 +296,13 @@ def _execute_component(source, role):
             directory.mkdir(mode=0o700)
         exact_directory(directory)
         os.chown(directory, UID, GID, follow_symlinks=False)
+    temporary = ROOT / '.tmp' / ('pc-' + role)
+    temporary.mkdir(mode=0o700)
+    exact_directory(temporary)
+    if temporary.stat().st_dev != ROOT.stat().st_dev:
+        raise ValueError('package temporary files must share the workspace filesystem')
+    os.chown(temporary, UID, GID, follow_symlinks=False)
+    values['TMPDIR'] = str(temporary)
     log = destination / ('ci-tests-full-' + role + '.log')
     descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     os.fchown(descriptor, UID, GID)
