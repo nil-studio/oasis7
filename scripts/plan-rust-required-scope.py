@@ -6475,6 +6475,10 @@ def main():
             output.write('plan=' + encoded + '\n')
             for group in config['groups']:
                 output.write(f'run_{group}=' + str(group in plan['groups']).lower() + '\n')
+            # This job is independently routed; all legacy workload obligations
+            # stay selected until a replacement proves profile coverage.
+            architecture = plan['scope'] in ('full', 'explicit-full') or 'rust_baseline' in plan['groups']
+            output.write('run_rust_architecture=' + str(architecture).lower() + '\n')
             if args.profile:
                 output.write('ordinary_partitions=' + json.dumps(plan.get('ordinary_partitions', ['all']), separators=(',', ':')) + '\n')
                 output.write('workspace_support_partitions=' + json.dumps(plan.get('workspace_support_partitions', ['all']), separators=(',', ':')) + '\n')

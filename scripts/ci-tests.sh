@@ -1837,6 +1837,14 @@ for pkg in targets.get('clippy_packages') or ():
     run_cmd(['cargo', 'clippy', '--locked', '--package', pkg, '--all-targets', '--', '-D', 'warnings'])
 for rdep in targets.get('direct_rdeps_check_packages') or ():
     run_cmd(['cargo', 'check', '--locked', '--package', rdep])
+wasm = targets.get('wasm_check_packages', [])
+if (not isinstance(wasm, list) or any(not isinstance(pkg, str)
+        or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in wasm)
+        or wasm != sorted(set(wasm))
+        or not set(wasm) <= set(targets.get('clippy_packages', ()))):
+    sys.exit('invalid Dark WASM package projection')
+for pkg in wasm:
+    run_cmd(['cargo', 'check', '--locked', '--package', pkg, '--lib', '--target', 'wasm32-unknown-unknown'])
 require_nonempty = targets.get('require_nonempty_lib_tests') or {}
 for pkg, filters in sorted((targets.get('lib_test_filters') or {}).items()):
     if not filters:
