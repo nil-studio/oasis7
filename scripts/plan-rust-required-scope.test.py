@@ -2030,7 +2030,7 @@ class PythonControlContracts(unittest.TestCase):
         for path in paths:
             del old['scoped_control_paths'][path]
             self.write(path, 'export {};\n')
-        self.write('scripts/ci-cache-sdk.test.py', '# SDK executes its Node fixture\n')
+        self.write('scripts/tests/ci-cache-sdk.test.py', '# SDK executes its Node fixture\n')
         head = self.commit()
         plan = selector.select(old, self.base, head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'full')
@@ -2041,7 +2041,7 @@ class PythonControlContracts(unittest.TestCase):
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
         for path in paths:
             self.assertIn('scoped CI control changed: ' + path, plan['reasons'])
-        self.assertIn('scripts/ci-cache-sdk.test.py', plan['python_control_tests']['workflow_governance'])
+        self.assertIn('scripts/tests/ci-cache-sdk.test.py', plan['python_control_tests']['workflow_governance'])
 
         for path in ('scripts/ci-trusted-full-regression-cache-roles-other.mjs',
                      '.github/workflows/rust.yml', 'scripts/ci-trusted-full-regression.py',

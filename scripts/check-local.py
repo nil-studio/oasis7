@@ -47,7 +47,7 @@ ENGINEERING_CHECKS = {
         'system-design-traceability-check.test.py', 'product-doc-content-callers.test.sh',
         'doc-governance-check.test.sh', 'tests/find-python-with-module.test.sh',
         'testing-manual-active-contract.test.sh'),
-    'cargo_tooling_contracts': ('ci-bin-ownership.test.py', 'cargo-dev-windows-toolchain.test.sh',
+    'cargo_tooling_contracts': ('ci-bin-ownership.test.py', 'tests/cargo-dev-windows-toolchain.test.sh',
         'cargo-dev-worktree-isolation.test.sh', 'new-task-worktree.test.sh',
         'check-launcher-p2p-dependency-surface.test.sh', 'cargo-dev-architecture.test.py',
         'runtime-module-routing-perf-harness.test.py', 'cargo-dev-lib.test.sh',

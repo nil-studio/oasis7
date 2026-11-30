@@ -1064,7 +1064,7 @@ run_procedural_doc_contract() {
 
 run_cargo_tooling_baseline_contract_tests() {
   run python3 ./scripts/ci-bin-ownership.test.py
-  run bash ./scripts/cargo-dev-windows-toolchain.test.sh
+  run bash ./scripts/tests/cargo-dev-windows-toolchain.test.sh
   run bash ./scripts/cargo-dev-worktree-isolation.test.sh
   run bash ./scripts/new-task-worktree.test.sh
   run bash ./scripts/check-launcher-p2p-dependency-surface.test.sh
@@ -1230,7 +1230,7 @@ run_operational_node_contract_tests() {
   run bash ./scripts/traffic-monitor-summary.test.sh
   run bash ./scripts/p2p-real-env-observability-monitor.test.sh
   run ./scripts/game-world-state-sync-commit-module-required.test.sh
-  run ./scripts/state-sync-closure-evidence-template.test.sh
+  run ./scripts/tests/state-sync-closure-evidence-template.test.sh
   run ./scripts/s10-five-node-game-soak-summary.test.sh
   run ./scripts/release-gate-bash-preflight.test.sh
   run bash ./scripts/release-candidate-bundle-smoke.sh

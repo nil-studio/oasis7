@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/ci-rust-cache-toolchains.py'
 STABLE = '1.96.0'
 NIGHTLY = 'nightly-2025-12-11'
