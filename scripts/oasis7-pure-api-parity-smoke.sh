@@ -539,6 +539,8 @@ shared_player_questions = {
 }
 summary = {
     "tier": tier,
+    "evidence_scope": "pure_api_protocol_l1_l3",
+    "player_l4_l5_accepted": False,
     "live_addr": live_addr,
     "player_id": player_id,
     "keygen_public_key": keygen.get("public_key_hex"),
@@ -560,9 +562,9 @@ summary = {
     "shared_player_questions": shared_player_questions,
     "canonical_starter_evidence": canonical_evidence,
     "notes": [
-        "This smoke validates the pure_api player path via oasis7_pure_api_client and the canonical snapshot.player_gameplay contract, not browser UI rendering.",
-        "Formal pure_api parity is only valid with active LLM access; no-LLM runs are observer/debug-only and must not be promoted to parity_verified.",
-        "Parity_verified still requires the Web-side matrix/evidence that software_safe answers the same player-readable questions from the same player_gameplay fact source.",
+        "This smoke checks the pure_api L1-L3 protocol path via oasis7_pure_api_client and canonical snapshot.player_gameplay; it does not establish player L4/L5 or UI playability.",
+        "A protocol PASS cannot sign Viewer L4/L5 acceptance. Viewer is the technical-preview player acceptance surface and requires independent same-candidate evidence.",
+        "Active LLM access is required for this protocol smoke; no-LLM is observer/debug only and cannot be promoted to player playability.",
     ],
 }
 summary_json_path.write_text(
@@ -573,7 +575,8 @@ summary_json_path.write_text(
 lines = [
     f"# Pure API {tier.upper()} 验证摘要",
     "",
-    f"- 结论: `{summary['result']}`",
+    f"- 结论: `{summary['result']}`（仅适用协议结果）",
+    f"- 证据范围: `{summary['evidence_scope']}`；Viewer L4/L5 接受: `{summary['player_l4_l5_accepted']}`",
     f"- Live 地址: `{live_addr}`",
     f"- Player ID: `{player_id}`",
     f"- 初始阶段: `{initial_stage}`",
