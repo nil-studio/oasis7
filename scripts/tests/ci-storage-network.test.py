@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('network', Path(__file__).with_name('ci-storage-network.py'))
+spec = importlib.util.spec_from_file_location('network', Path(__file__).resolve().parents[1] / 'ci-storage-network.py')
 network = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(network)
 
