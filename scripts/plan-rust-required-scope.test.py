@@ -168,10 +168,17 @@ class Selection(unittest.TestCase):
                 with self.assertRaises(selector.TestPolicyError):
                     selector.patched_vendor_bootstrap_sources(base, bad_head, [f'{v_dir}/tests/vectors.rs'])
 
-        # 5. Compile-only (--no-run), echoed, or omitted --manifest-path drivers withhold bootstrap exemption.
+        # 5. Compile-only (--no-run / --list / dynamic "${avx_run[@]}"), echoed, heredoc, chained, or overridden --manifest-path drivers withhold bootstrap exemption.
         for label, bad_driver in (
             ('compile_only_no_run', '#!/usr/bin/env bash\nrun_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml --no-run\n'),
+            ('dynamic_flag_array', '#!/usr/bin/env bash\nrun env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml "${avx_run[@]}"\n'),
+            ('list_only_harness', '#!/usr/bin/env bash\nrun_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml -- --list\n'),
+            ('manifest_after_double_dash', '#!/usr/bin/env bash\nrun_cargo test -p core -- --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml\n'),
+            ('overridden_manifest_path', '#!/usr/bin/env bash\nrun_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml --manifest-path ./crates/core/Cargo.toml\n'),
             ('echoed_not_executed', '#!/usr/bin/env bash\necho "cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml"\n'),
+            ('quoted_semicolon_arg', '#!/usr/bin/env bash\necho ";" cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml\n'),
+            ('conditional_short_circuit', '#!/usr/bin/env bash\nfalse && run_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml\n'),
+            ('heredoc_not_executed', "#!/usr/bin/env bash\ncat <<'EOF'\nrun_cargo test --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml\nEOF\n"),
             ('omitted_manifest_driver', '#!/usr/bin/env bash\nrun_cargo test -p core --lib\n'),
         ):
             with self.subTest(case=label):
@@ -187,7 +194,22 @@ class Selection(unittest.TestCase):
                 with self.assertRaisesRegex(selector.TestPolicyError, 'no expanded-feature driver'):
                     selector.select(base_cfg, base, no_driver_head, profile='pr-fast')
 
-        # 6. Normalized `./vendor/.../` in [workspace].exclude is accepted; unbound vendor returns empty set.
+        # 6. Linear-time parser handles pathological repeated env assignments (ReDoS guard) and real env wrappers.
+        long_env = 'run env -u RUSTC_WRAPPER ' + ('A="" ' * 1000)
+        self.assertFalse(
+            selector._driver_executes_vendor_manifest_tests(
+                f'{long_env}echo ./vendor/demo-crypto-0.2.0/Cargo.toml\n',
+                v_dir,
+            )
+        )
+        self.assertTrue(
+            selector._driver_executes_vendor_manifest_tests(
+                f'{long_env}cargo test --locked --manifest-path ./vendor/demo-crypto-0.2.0/Cargo.toml --lib\n',
+                v_dir,
+            )
+        )
+
+        # 7. Normalized `./vendor/.../` in [workspace].exclude is accepted; unbound vendor returns empty set.
         self.git('reset', '--hard', base)
         write_valid_bootstrap()
         self.write(

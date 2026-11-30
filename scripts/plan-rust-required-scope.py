@@ -2831,34 +2831,233 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
-_DRIVER_CARGO_TEST_CMD_RE = re.compile(
-    r'^(?:(?:if|then|elif|else|do|while|until)\s+)*'
-    r'(?:run\s+)*'
-    r'(?:env\s+(?:(?:-u\s+\S+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\S+))\s+)*)*'
-    r'(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\S+)\s+)*'
-    r'(?:run_cargo|cargo)\s+test\b(.*)$'
-)
 
 
-def _driver_executes_vendor_manifest_tests(driver_folded, vendor_prefix):
-    manifest_re = re.compile(
-        r'(?:^|\s)--manifest-path(?:=|\s+)(?:\./)?'
-        + re.escape(f'{vendor_prefix}/Cargo.toml')
-        + r'(?![A-Za-z0-9_./-])'
-    )
-    for raw_line in driver_folded.splitlines():
-        uncommented = re.sub(r'(?:^|(?<=\s))#.*$', '', raw_line).strip()
-        if not uncommented:
+def _is_shell_ident(name):
+    return bool(name) and (name[0].isalpha() or name[0] == '_') and all(ch.isalnum() or ch == '_' for ch in name)
+
+
+def _is_env_assignment(token):
+    name, sep, _ = token.partition('=')
+    return sep == '=' and _is_shell_ident(name)
+
+
+def _ends_with_shell_continuation(line):
+    in_sq = False
+    in_dq = False
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
             continue
-        for seg in re.split(r'(?:&&|\|\||[;|])', uncommented):
-            match = _DRIVER_CARGO_TEST_CMD_RE.match(seg.strip())
-            if match is None:
+        if in_dq:
+            if ch == '\\':
+                if i + 1 == n:
+                    return True
+                i += 2
                 continue
-            args_tail = match.group(1)
-            if (manifest_re.search(args_tail) is not None
-                    and re.search(r'(?:^|\s)--no-run(?:\s|$)', args_tail) is None
-                    and '$' not in args_tail):
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if ch == '#' and (i == 0 or line[i - 1] in (' ', '\t')):
+            return False
+        if ch == '\\':
+            if i + 1 == n:
                 return True
+            i += 2
+            continue
+        if ch == "'":
+            in_sq = True
+        elif ch == '"':
+            in_dq = True
+        i += 1
+    return False
+
+
+def _find_heredocs(line):
+    specs = []
+    in_sq = False
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == '\\':
+            i += 2
+            continue
+        if ch == "'":
+            in_sq = True
+            i += 1
+            continue
+        if ch == '#' and (i == 0 or line[i - 1] in (' ', '\t')):
+            break
+        if ch == '<' and i + 1 < n and line[i + 1] == '<':
+            if (i > 0 and line[i - 1] == '<') or (i + 2 < n and line[i + 2] == '<'):
+                i += 1
+                continue
+            j = i + 2
+            strip_tabs = j < n and line[j] == '-'
+            if strip_tabs:
+                j += 1
+            while j < n and line[j] in (' ', '\t'):
+                j += 1
+            delim = []
+            while j < n and line[j] not in (' ', '\t', ';', '&', '|', '<', '>', ')'):
+                if line[j] in ("'", '"'):
+                    quote = line[j]
+                    end = line.find(quote, j + 1)
+                    if end == -1:
+                        return specs
+                    delim.append(line[j + 1:end])
+                    j = end + 1
+                elif line[j] == '\\' and j + 1 < n:
+                    delim.append(line[j + 1])
+                    j += 2
+                else:
+                    delim.append(line[j])
+                    j += 1
+            if delim:
+                specs.append((''.join(delim), strip_tabs))
+            i = j
+            continue
+        i += 1
+    return specs
+
+
+def _tokenize_simple_shell_command(line):
+    tokens = []
+    i, n = 0, len(line)
+    while i < n:
+        while i < n and line[i] in (' ', '\t'):
+            i += 1
+        if i >= n or line[i] == '#':
+            break
+        buf = []
+        while i < n and line[i] not in (' ', '\t'):
+            ch = line[i]
+            if ch in (';', '&', '|', '<', '>', '(', ')', '`'):
+                return None
+            if ch == '$' and i + 1 < n and line[i + 1] == '(':
+                return None
+            if ch == "'":
+                end = line.find("'", i + 1)
+                if end == -1:
+                    return None
+                buf.append(line[i + 1:end])
+                i = end + 1
+            elif ch == '"':
+                i += 1
+                while i < n and line[i] != '"':
+                    if line[i] == '`' or (line[i] == '$' and i + 1 < n and line[i + 1] == '('):
+                        return None
+                    if line[i] == '\\' and i + 1 < n and line[i + 1] in ('"', '\\', '$', '`'):
+                        buf.append(line[i + 1])
+                        i += 2
+                    else:
+                        buf.append(line[i])
+                        i += 1
+                if i >= n:
+                    return None
+                i += 1
+            elif ch == '\\':
+                if i + 1 >= n:
+                    return None
+                buf.append(line[i + 1])
+                i += 2
+            else:
+                buf.append(ch)
+                i += 1
+        tokens.append(''.join(buf))
+    return tokens
+
+
+def _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
+    expected_manifest = f'{vendor_prefix}/Cargo.toml'
+    allowed_manifests = {expected_manifest, f'./{expected_manifest}'}
+    raw_lines = driver_text.splitlines()
+    pending_heredocs = []
+    line_idx = 0
+    while line_idx < len(raw_lines):
+        line = raw_lines[line_idx].rstrip('\r')
+        line_idx += 1
+        if pending_heredocs:
+            delim, strip_tabs = pending_heredocs[0]
+            if (line.lstrip('\t') if strip_tabs else line) == delim:
+                pending_heredocs.pop(0)
+            continue
+        while _ends_with_shell_continuation(line) and line_idx < len(raw_lines):
+            nxt = raw_lines[line_idx].rstrip('\r')
+            line_idx += 1
+            line = line[:-1] + ' ' + nxt
+        pending_heredocs.extend(_find_heredocs(line))
+        if pending_heredocs or expected_manifest not in line:
+            continue
+        tokens = _tokenize_simple_shell_command(line)
+        if not tokens:
+            continue
+        idx, count = 0, len(tokens)
+        valid_prefix = True
+        while idx < count:
+            tok = tokens[idx]
+            if tok == 'run' or _is_env_assignment(tok):
+                idx += 1
+            elif tok == 'env':
+                idx += 1
+                while idx < count:
+                    cur = tokens[idx]
+                    if cur == '-u':
+                        if idx + 1 >= count or not _is_shell_ident(tokens[idx + 1]):
+                            valid_prefix = False
+                            break
+                        idx += 2
+                    elif cur.startswith('-u') and _is_shell_ident(cur[2:]):
+                        idx += 1
+                    elif _is_env_assignment(cur):
+                        idx += 1
+                    else:
+                        break
+                if not valid_prefix:
+                    break
+            else:
+                break
+        if not valid_prefix or idx + 1 >= count:
+            continue
+        if tokens[idx] not in ('cargo', 'run_cargo') or tokens[idx + 1] != 'test':
+            continue
+        args = tokens[idx + 2:]
+        if (any('$' in arg or '`' in arg for arg in args)
+                or '--no-run' in args
+                or '--list' in args
+                or any(arg.startswith('--no-run=') for arg in args)):
+            continue
+        cargo_args = args[:args.index('--')] if '--' in args else args
+        has_manifest = False
+        arg_idx = 0
+        while arg_idx < len(cargo_args):
+            arg = cargo_args[arg_idx]
+            if arg == '--manifest-path':
+                if arg_idx + 1 >= len(cargo_args) or cargo_args[arg_idx + 1] not in allowed_manifests:
+                    has_manifest = False
+                    break
+                has_manifest = True
+                arg_idx += 2
+            elif arg.startswith('--manifest-path='):
+                if arg.split('=', 1)[1] not in allowed_manifests:
+                    has_manifest = False
+                    break
+                has_manifest = True
+                arg_idx += 1
+            else:
+                arg_idx += 1
+        if has_manifest:
+            return True
     return False
 
 
@@ -2938,7 +3137,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
         raise TestPolicyError('patched vendor bootstrap requires executable 100755 scripts/ci-tests.sh')
     try:
         driver_raw = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh', repo=repo)
-        driver_folded = re.sub(r'\\\r?\n', ' ', (driver_raw or b'').decode('utf-8'))
+        driver_text = (driver_raw or b'').decode('utf-8')
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
         raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
 
@@ -3029,7 +3228,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             missing_rs = sorted(rs_in_tree - set(combined))
             raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
 
-        if _driver_executes_vendor_manifest_tests(driver_folded, vendor_prefix):
+        if _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
             dir_path_set = set(dir_paths)
             admitted.update(
                 f'{vendor_prefix}/{rel}'
