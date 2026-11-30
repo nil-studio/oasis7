@@ -11,6 +11,7 @@ updates:
       - "/crates/oasis7_builtin_wasm_modules/local_test_provider"
       - "/docker/wasm-builder"
       - "/tools/oasis7-command-center"
+      - "/vendor/snow-0.10.0"
     schedule:
       interval: cron
       cronjob: "0 9 * * 1,3"

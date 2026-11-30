@@ -4,3 +4,6 @@ doc/testing/evidence/public-testnet-governed-bootstrap-validator-triad-bootstrap
 
 # Preserve the fixed target-qualified patch's single-space context lines.
 scripts/security/codeql-rust-target-qualified.patch whitespace=-blank-at-eol
+
+# Keep the registry Snow license byte-identical, including its final blank line.
+vendor/snow-0.10.0/LICENSE-APACHE whitespace=-blank-at-eof

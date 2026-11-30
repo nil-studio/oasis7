@@ -268,6 +268,52 @@ class SelectionPart1(unittest.TestCase):
             with self.assertRaises(selector.UnknownInputsError):
                 selector.select(config, self.base, self.commit())
 
+    def test_relocated_tool_contract_families_require_trusted_registration(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        cases = {
+            'scripts/tests/find-python-with-module.test.sh': {'doc_checker_contracts'},
+            'scripts/tests/check-standalone-tool-lockfiles.test.sh': {'cargo_tooling_contracts'},
+            'scripts/tests/ensure-wasm-bindgen-cli.test.sh': {
+                'workflow_governance', 'viewer_js_required',
+                'viewer_performance_report', 'operational_contracts',
+            },
+            'scripts/tests/viewer-dependency-preflight.test.sh': {'viewer_js_required'},
+        }
+        old = dict(config, rules=[
+            dict(rule, match=[pattern for pattern in rule['match']
+                              if pattern not in {
+                                  'scripts/tests/find-python-with-module*.test.sh',
+                                  'scripts/tests/check-standalone-tool-lockfiles*.test.sh',
+                                  'scripts/tests/ensure-wasm-bindgen-cli*.test.sh',
+                                  'scripts/tests/viewer-dependency-preflight*.test.sh',
+                              }])
+            for rule in config['rules']
+        ])
+        with patch.object(selector, 'cargo_graph', return_value=({}, {}, {})):
+            for path, expected in cases.items():
+                with self.subTest(path=path):
+                    self.write(path, '# relocated tool contract')
+                    head = self.commit()
+                    plan = selector.select(config, self.base, head)
+                    self.assertEqual(plan['scope'], 'targeted')
+                    self.assertTrue(expected.issubset(plan['groups']))
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(old, self.base, head)
+                    self.base = head
+                    self.git('rm', path)
+                    head = self.commit()
+                    self.assertTrue(expected.issubset(
+                        selector.select(config, self.base, head)['groups']))
+                    self.base = head
+            for path in ('scripts/tests/unregistered-tool.test.sh',
+                         'scripts/tests/ensure-wasm-bindgen-cli-extra.sh'):
+                with self.subTest(path=path):
+                    self.write(path, '# unregistered neighbor')
+                    with self.assertRaises(selector.UnknownInputsError):
+                        selector.select(config, self.base, self.commit())
+                    self.git('rm', path)
+                    self.base = self.commit()
+
     def test_engineering_telemetry_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         paths = (

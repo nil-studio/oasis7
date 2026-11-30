@@ -85,6 +85,11 @@ class ShardSchedulerTests(unittest.TestCase):
     def test_inline_artifact_lpt_and_support_partitions(self):
         self.assertEqual(compute_inline_partitions(["pkg_b", "pkg_a"], frozenset({"pkg_a", "pkg_b"})), ("pkg_a", "pkg_b"))
         self.assertEqual(compute_inline_partitions(["pkg_a"], frozenset({"pkg_a", "pkg_b"})), ("all",))
+        dedicated = frozenset({"pkg_a", "pkg_b", "pkg_c"})
+        self.assertEqual(compute_inline_partitions(["pkg_b", "pkg_a"], dedicated), ("pkg_a", "pkg_b"))
+        self.assertEqual(compute_inline_partitions(["pkg_c", "pkg_a", "pkg_b"], dedicated),
+                         ("pkg_a", "pkg_b", "pkg_c"))
+        self.assertEqual(compute_inline_partitions(["pkg_a", "pkg_b", "pkg_d"], dedicated), ("all",))
         self.assertTrue(supports_universal_v2({"pkg_anchor"}, anchor_packages={"pkg_anchor"}, harnesses=()))
         self.assertEqual(
             compute_artifact_partitions(["pkg_a"], compact_excluded_packages=frozenset(), dynamic_enabled=True, strip_controls=True),
@@ -265,6 +270,73 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             },
         }
         self.assertIsNotNone(art.fast_plan(full_pr_fast))
+
+    def test_real_ordinary_cli_consumes_trusted_partitions_not_local_budget(self):
+        import copy
+        import json
+        from unittest.mock import patch
+        planner = self._load_mod("_planner_budget", "plan-rust-required-scope.py")
+        art = self._load_mod("_art_budget", "ci-test-artifacts.py")
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text())
+        costs = copy.deepcopy(cfg["ordinary_harness_costs"])
+        costs["harnesses"] = [dict(package="oasis7_chain_runtime", target_kind="test",
+                                   target_name="fixture", variant="required", mode="batch",
+                                   selector="", elapsed_ms=20000)]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=fixture", "-c",
+                            "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "base"], check=True)
+            sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+            path = root / "selection.json"
+            def invoke(plan, phase, partition=None):
+                args = [sys.executable, str(HERE / "ci-test-artifacts.py"), "required-args",
+                        "--repo-root", str(root), "--phase", phase]
+                if plan is not None:
+                    path.write_text(json.dumps(plan))
+                    args += ["--plan", str(path)]
+                if partition is not None:
+                    args += ["--ordinary-partition", partition]
+                return subprocess.run(args, cwd=root, text=True, capture_output=True,
+                                      env=dict(os.environ, SOURCE_SHA=sha))
+            original = dict(fast_plan_version=1, execution_profile="pr-fast", scope="targeted",
+                            groups=["baseline", "rust_baseline", "oasis7_required"], test_policy_changed=False,
+                            source_sha=sha, tested_sha=sha, policy_sha=sha,
+                            oasis7_required_packages=["oasis7_chain_runtime"], oasis7_required_wasm_packages=[],
+                            ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+                            ordinary_dynamic_partition_version=1, ordinary_harness_costs=costs,
+                            ordinary_controls_in_rust_baseline_version=1, ordinary_clippy_group="rust_baseline",
+                            ordinary_wasm_group="rust_baseline")
+            for budget, count in ((60000, 2), (10000, 4)):
+                with self.subTest(budget=budget), patch.object(planner, "COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS", budget):
+                    plan = copy.deepcopy(original)
+                    plan["ordinary_partitions"] = [p for p in planner.targeted_ordinary_artifact_partitions(plan, cfg)
+                                                   if p != "controls"]
+                    self.assertEqual(plan["ordinary_partitions"], [f"native-{i}" for i in range(count)])
+                    planner.materialize_execution_contracts(cfg, plan)
+                    for partition in plan["ordinary_partitions"]:
+                        result = invoke(plan, "partition", partition)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(invoke(plan, "wasm-group").stdout.strip(), "rust_baseline")
+                    without_projection = copy.deepcopy(plan)
+                    del without_projection["ordinary_partitions"]
+                    self.assertEqual(art.ordinary_partitions(without_projection), [f"native-{i}" for i in range(count)])
+                    self.assertEqual(invoke(without_projection, "partition", "native-0").returncode, 0)
+                    for mode in ("missing", "unknown", "conflict", "incomplete"):
+                        invalid = copy.deepcopy(plan)
+                        if mode == "missing":
+                            del invalid["ordinary_execution_contract"]
+                        elif mode == "unknown":
+                            invalid["ordinary_execution_contract"]["version"] = 99
+                        elif mode == "conflict":
+                            invalid["ordinary_partitions"] = ["native-0"]
+                        else:
+                            invalid["ordinary_partitions"] = ["native-0"]
+                            invalid["ordinary_execution_contract"]["partitions"] = ["native-0"]
+                            invalid["ordinary_execution_contract"]["artifact_partitions"] = ["native-0"]
+                        self.assertNotEqual(invoke(invalid, "partition", "native-0").returncode, 0, mode)
+                        self.assertNotEqual(invoke(invalid, "wasm-group").returncode, 0, mode)
+            self.assertEqual(invoke(None, "wasm-group").stdout.strip(), "oasis7_required")
 
     def test_ci_tests_consumes_support_contract_partitions_and_complete_features(self):
         import json

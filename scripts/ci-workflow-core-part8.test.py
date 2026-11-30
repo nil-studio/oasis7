@@ -391,6 +391,34 @@ class WorkflowCorePart8(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source_index + 1])
         self.assertIn('EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}', steps[source_index + 1])
 
+    def assert_package_runtime_linker_checkout(self, steps, setup):
+        tools = [i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step
+                 and 'ref: ${{ github.workflow_sha }}' in step]
+        source = [i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step
+                  and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step]
+        saved = [i for i, step in enumerate(steps)
+                 if 'name: Freeze the qualified package container controls\n' in step]
+        self.assertEqual((len(tools), len(source), len(saved)), (1, 1, 1))
+        self.assertEqual([i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step], tools + source)
+        self.assertLess(tools[0], setup)
+        self.assertLess(setup, saved[0])
+        self.assertLess(saved[0], source[0])
+        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', steps[tools[0]])
+        for index in (tools[0], source[0]):
+            self.assertIn('persist-credentials: false', steps[index])
+            self.assertNotIn('sparse-checkout-cone-mode: false', steps[index])
+        self.assertNotIn('sparse-checkout:', steps[source[0]])
+        self.assertIn('if: ${{ !job.container.id }}\n', steps[setup])
+        control = steps[saved[0]]
+        self.assertIn('if: job.container.id\n', control)
+        self.assertIn('tools=/opt/oasis7-package-gate\n', control)
+        self.assertIn('mkdir -m 700 "$tools"', control)
+        self.assertIn('for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do', control)
+        self.assertIn('git show "${GITHUB_WORKFLOW_SHA}:scripts/$name"', control)
+        self.assertEqual([i for i, step in enumerate(steps) if 'setup-linux-mold/setup.py' in step], saved)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source[0] + 1])
+        self.assertIn('EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}', steps[source[0] + 1])
+
     def test_historical_source_builds_load_mold_from_the_workflow_revision(self):
         # A historical product checkout may predate the local action entirely.
         for filename in ('rust.yml', 'mainnet-packages.yml', 'release-packages.yml', 'testnet-packages.yml'):
@@ -402,6 +430,24 @@ class WorkflowCorePart8(unittest.TestCase):
                     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                     setup = next(i for i, step in enumerate(steps)
                                  if 'uses: ./.github/actions/setup-linux-mold' in step)
+                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                            and name in ('release_gate_runtime_core', 'release_gate_runtime_support')
+                            and '    container:' in job):
+                        self.assert_package_runtime_linker_checkout(steps, setup)
+                        source = next(step for step in steps if 'uses: actions/checkout@' in step
+                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
+                        saved = next(step for step in steps if 'name: Freeze the qualified package container controls' in step)
+                        for broken in (
+                                [step for step in steps if step != source],
+                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}', 'ref: ${{ github.sha }}')
+                                 if step == source else step for step in steps],
+                                [step for step in steps if step != saved] + [saved],
+                                [step.replace('if: job.container.id\n', 'if: true\n') if step == saved else step for step in steps],
+                                [step.replace('tools=/opt/oasis7-package-gate', 'tools=$RUNNER_TEMP/control')
+                                 if step == saved else step for step in steps]):
+                            with self.assertRaises(AssertionError):
+                                self.assert_package_runtime_linker_checkout(broken, setup)
+                        continue
                     if (filename in ('mainnet-packages.yml', 'release-packages.yml')
                             and name == 'release_gate_web' and '    container:' in job):
                         self.assert_release_web_linker_checkout(steps, setup)

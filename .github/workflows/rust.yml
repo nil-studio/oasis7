@@ -3738,6 +3738,7 @@ jobs:
       - name: Execute selected group
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CI_VERBOSE: "1"
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}

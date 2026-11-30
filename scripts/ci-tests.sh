@@ -531,6 +531,14 @@ run_oasis7_net_clippy() {
 
 run_oasis7_net_libp2p_tests() {
   run python3 ./scripts/libp2p-security-source.test.py
+  # Preserve upstream Noise vectors and resolver feature combinations after
+  # the Dalek migration; heavy compilation stays in the normal CI net group.
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --features ring-resolver,vector-tests --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --lib --tests
+  run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+    --no-default-features --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305 --lib --tests
   if [[ "$(uname -s)" == Linux ]]; then
     # Unit tests avoid the upstream cdylib's un-hashed libif_watch.rlib
     # overwriting the workspace dependency build in the shared target directory.
@@ -543,6 +551,23 @@ run_oasis7_net_libp2p_tests() {
     run_cargo test -p oasis7_net --features libp2p --lib
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]; then
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" \
+      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml --features vector-tests --lib --tests
+    # Compile the repaired AVX-512 backend explicitly. Execute it only on a
+    # runner advertising both required CPU flags; compilation is not execution.
+    local avx_flags='--cfg curve25519_dalek_backend="avx512" -C target-feature=+avx512ifma,+avx512vl'
+    local avx_run=(--no-run)
+    if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo; then
+      avx_run=()
+    fi
+    run env -u RUSTC_WRAPPER RUSTFLAGS="$avx_flags" cargo test --locked \
+      -p oasis7_custody_core --test ed25519_compat "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER RUSTUP_TOOLCHAIN="$OASIS7_WASM_TOOLCHAIN" RUSTFLAGS="$avx_flags" \
+      cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --features vector-tests --lib --tests "${avx_run[@]}"
+    run env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
+      --target wasm32-unknown-unknown --no-default-features \
+      --features default-resolver,use-curve25519,use-blake2,use-chacha20poly1305
     CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar run_cargo check -p oasis7_net --no-default-features --target wasm32-unknown-unknown --locked
     run env -u RUSTC_WRAPPER CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar \
       cargo check -p oasis7_node --features libp2p --target wasm32-unknown-unknown --locked

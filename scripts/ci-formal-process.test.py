@@ -38,6 +38,24 @@ plan = module('ci-formal-plan')
 from ci_process_runner import run, owned_processes, _Capture, READ_BYTES, SUMMARY_LINE_BYTES
 
 
+def with_ordinary_contract(plan):
+    """Project the synthetic CLI fixture into the S5 wire format."""
+    version = plan.get('ordinary_artifact_partition_version')
+    partitions = plan.get('ordinary_partitions', ['all'])
+    return dict(plan, ordinary_execution_contract=dict(
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
+        'artifact-v2' if version == 2 else 'artifact-v1',
+        supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
+        candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
+        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        partitions=list(partitions), logical_harness_aliases={},
+        required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
+        required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.DISTFS_CLIPPY_TARGETS)
+        if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
+
+
+
 def compile_rust_fixture(source, executable, *, test=False, env=None):
     environment = os.environ if env is None else env
     command = ['rustc', *(['--test'] if test else []), str(source), '-o', str(executable)]
@@ -649,7 +667,7 @@ class FastTargetInventory(unittest.TestCase):
             for profile in ('pr-fast', 'main-fast'):
                 selected = self.selection()
                 selected.update(execution_profile=profile, architecture=dict(source=sha, tested=sha))
-                path.write_text(json.dumps(selected))
+                path.write_text(json.dumps(with_ordinary_contract(selected)))
                 command = [sys.executable, str(HERE / 'ci-test-artifacts.py'), 'required-args',
                            '--repo-root', str(artifacts.ROOT), '--plan', str(path)]
                 result = subprocess.run([*command, '--phase', 'native-commands'], check=True,
@@ -1111,7 +1129,7 @@ class DriverCoverage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             temporary = Path(temporary)
             log, selection = temporary / 'calls', temporary / 'selection.json'
-            selection.write_text(json.dumps(selected))
+            selection.write_text(json.dumps(with_ordinary_contract(selected)))
             cargo = temporary / 'cargo'
             cargo.write_text('''#!/usr/bin/env bash
 set -euo pipefail
@@ -1182,7 +1200,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
 ''')
             executable.chmod(0o755)
             selection = temporary / 'selection.json'
-            selection.write_text(json.dumps(selected))
+            selection.write_text(json.dumps(with_ordinary_contract(selected)))
             log = temporary / 'calls'
             environment = dict(os.environ, PATH=str(temporary) + os.pathsep + os.environ['PATH'],
                                CARGO_CALLS=str(log), SOURCE_SHA=sha,
@@ -1232,7 +1250,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             selection = root / 'selection.json'
-            selection.write_text(json.dumps(plan))
+            selection.write_text(json.dumps(with_ordinary_contract(plan)))
             for partition in ('all', 'unknown'):
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), 'required',
                     '--group', 'oasis7_required', '--plan', str(selection),
@@ -1303,7 +1321,7 @@ fi
                     del current['ordinary_clippy_group']
                 elif mode == 'unknown-version':
                     current['fast_execution_version'] = 2
-                path.write_text(json.dumps(current))
+                path.write_text(json.dumps(with_ordinary_contract(current)))
                 lint_calls = {}
                 for group in ('rust_baseline', 'oasis7_required'):
                     log.unlink(missing_ok=True)
@@ -1352,7 +1370,7 @@ fi
                      ('full', 'rust_baseline', selected, 2, '--plan requires required --group')]
             path = root / 'selection.json'
             for tier, group, plan, code, diagnostic in cases:
-                path.write_text(json.dumps(plan))
+                path.write_text(json.dumps(with_ordinary_contract(plan)))
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), tier, '--group', group,
                                          '--plan', str(path), '--repo-root', str(artifacts.ROOT)],
                                         text=True, capture_output=True,
@@ -1419,7 +1437,7 @@ if os.environ['FAILED'] == action:
                 selected.update(source_sha=sha, tested_sha=sha, architecture=dict(source=sha, tested=sha))
                 if checks is None:
                     del selected['fast_execution_version']
-                path.write_text(json.dumps(selected))
+                path.write_text(json.dumps(with_ordinary_contract(selected)))
                 script = 'set -euo pipefail\ntier=required; ci_python="$1"; driver_dir="$2"; repo_root="$3"; required_plan="$4"\n'
                 script += 'run() { printf "command:%s\\n" "$*"; }\nrun_cargo() { printf "cargo:%s\\n" "$*"; }\n'
                 script += 'run_rustsec_advisory_check() { echo advisories; }\n'
