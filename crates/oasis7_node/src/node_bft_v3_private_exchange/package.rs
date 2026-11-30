@@ -1,7 +1,7 @@
 use super::wire::MAX_PACKAGE;
-use std::io::{self, Write};
 use super::*;
 use serde::de::{self, SeqAccess, Visitor};
+use std::io::{self, Write};
 #[path = "package_reader.rs"]
 mod reader;
 pub(super) use reader::staged as decode_staged;
@@ -153,8 +153,7 @@ pub(super) fn encode_package(p: &NodeBftPrivateCandidatePackageV3) -> Result<Vec
             .collect(),
     };
     let mut size = BoundedEncodedSize(0);
-    serde_cbor::to_writer(&mut size, &out)
-        .map_err(|_| "private package encoded capacity")?;
+    serde_cbor::to_writer(&mut size, &out).map_err(|_| "private package encoded capacity")?;
     let mut b = Vec::new();
     b.try_reserve_exact(size.0)
         .map_err(|_| "private package encoded allocation")?;
