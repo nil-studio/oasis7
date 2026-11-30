@@ -133,11 +133,6 @@ ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION = 1
 CHECK_INVENTORY_VERSION = 1
 PYTHON_CONTROL_CONTRACT_VERSION = 1
 ADDITIVE_GOVERNANCE_REGISTRATION_VERSION = 1
-CUSTODY_EXECUTION_VERSION = 1
-CUSTODY_COMPILE_PROOF_VERSION = 1
-CUSTODY_NODE_SHARDS = (0, 1, 2)
-LEGACY_CUSTODY_NODE_SHARDS = (0, 1, 2, 3)
-CUSTODY_NODE_SHARDS_VERSION = 2
 ORDINARY_DYNAMIC_PARTITION_VERSION = 1
 ORDINARY_UNIVERSAL_SHARDING_VERSION = 1
 CONTRACT_JOB_CONSOLIDATION_VERSION = 5
@@ -1910,26 +1905,12 @@ def validate_config(config):
                 or config['workspace_support_partition_version'] != 1
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION):
             raise ValueError('invalid workspace support partition capability')
-    if 'custody_execution_version' in config:
-        if (type(config['custody_execution_version']) is not int
-                or config['custody_execution_version'] != CUSTODY_EXECUTION_VERSION
-                or type(config.get('workspace_support_partition_version')) is not int
-                or config['workspace_support_partition_version'] != 1):
-            raise ValueError('invalid custody execution capability')
-    if 'custody_compile_proof_version' in config:
-        if (type(config['custody_compile_proof_version']) is not int
-                or config['custody_compile_proof_version'] != CUSTODY_COMPILE_PROOF_VERSION
-                or type(config.get('custody_execution_version')) is not int
-                or config['custody_execution_version'] != CUSTODY_EXECUTION_VERSION
-                or type(config.get('workspace_support_partition_version')) is not int
-                or config['workspace_support_partition_version'] != 1):
-            raise ValueError('invalid custody compile proof capability')
-    if 'custody_policy_tests_version' in config:
-        if (type(config['custody_policy_tests_version']) is not int
-                or config['custody_policy_tests_version'] != 1
-                or type(config.get('custody_compile_proof_version')) is not int
-                or config['custody_compile_proof_version'] != CUSTODY_COMPILE_PROOF_VERSION):
-            raise ValueError('invalid custody policy tests capability')
+    retired_custody_outputs = (
+        'custody_execution_version', 'custody_compile_proof_version',
+        'custody_policy_tests_version', 'custody_node_shards_version',
+    )
+    if any(name in config for name in retired_custody_outputs):
+        raise ValueError('retired custody Worker scheduling is not a current policy capability')
     if 'ordinary_artifact_partition_version' in config:
         if (type(config['ordinary_artifact_partition_version']) is not int
                 or config['ordinary_artifact_partition_version'] not in (1, 2)
@@ -1944,10 +1925,6 @@ def validate_config(config):
                 or config['ordinary_universal_sharding_version'] != ORDINARY_UNIVERSAL_SHARDING_VERSION
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION):
             raise ValueError('invalid ordinary universal sharding capability')
-    if 'custody_node_shards_version' in config:
-        if (type(config['custody_node_shards_version']) is not int
-                or config['custody_node_shards_version'] != CUSTODY_NODE_SHARDS_VERSION):
-            raise ValueError('invalid custody Node shards capability')
     if 'contract_job_consolidation_version' in config or 'group_jobs' in config:
         overrides = config.get('group_jobs')
         if (type(config.get('contract_job_consolidation_version')) is not int
@@ -5069,43 +5046,7 @@ def complete_ordinary_partitions(config, plan):
     if config.get('workspace_support_partition_version') == 1 and 'workspace_support' in plan['groups']:
         plan.update(workspace_support_partition_version=1,
                     workspace_support_partitions=support_partitions(plan['workspace_support_profiles']))
-        policy_tests = (config.get('custody_policy_tests_version') == 1
-                        and plan.get('test_policy_changed') is True
-                        and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
-                        and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-                        and 'oasis7_custody_worker' in plan['workspace_support_profiles']
-                        and custody_source_supports_compile_proof(plan, field='custody_policy_tests_version'))
-        if (config.get('custody_execution_version') == CUSTODY_EXECUTION_VERSION
-                and 'oasis7_custody_worker' in plan['workspace_support_profiles']
-                and (plan.get('test_policy_changed') is False or policy_tests)):
-            # Policy edits only split when a trusted, source-supported native
-            # contract owner also runs the complete expanded --all-targets tail.
-            compile_proof_supported = (
-                config.get('custody_compile_proof_version') == CUSTODY_COMPILE_PROOF_VERSION
-                and custody_source_supports_compile_proof(plan)
-            )
-            shards = (CUSTODY_NODE_SHARDS if (
-                config.get('custody_node_shards_version') == CUSTODY_NODE_SHARDS_VERSION
-                and compile_proof_supported
-                and tested_source_supports_capability(plan, 'custody_node_shards_version',
-                                                      CUSTODY_NODE_SHARDS_VERSION)
-            ) else LEGACY_CUSTODY_NODE_SHARDS)
-            plan.update(custody_execution_version=CUSTODY_EXECUTION_VERSION,
-                         custody_node_shards=list(shards))
-            if policy_tests:
-                plan['custody_policy_tests_version'] = 1
-            if config.get('custody_compile_proof_version') == CUSTODY_COMPILE_PROOF_VERSION:
-                if compile_proof_supported:
-                    plan['custody_compile_proof_version'] = CUSTODY_COMPILE_PROOF_VERSION
-                else:
-                    plan['reasons'].append('tested source retains complete legacy custody approval proofs')
-            if (type(config.get('workspace_support_direct_gate_version')) is int
-                    and config['workspace_support_direct_gate_version'] == 2
-                    and plan.get('fast_plan_version') == FAST_PLAN_VERSION
-                    and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-                    and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2)):
-                plan['workspace_support_direct_gate_version'] = 2
-        elif (type(config.get('workspace_support_direct_gate_version')) is int
+        if (type(config.get('workspace_support_direct_gate_version')) is int
                 and config['workspace_support_direct_gate_version'] in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS
                 and plan.get('fast_plan_version') == FAST_PLAN_VERSION
                 and plan.get('execution_profile') in ('pr-fast', 'main-fast')
@@ -5156,34 +5097,6 @@ def tested_source_supports_capability(plan, field, expected_version):
             field == 'workspace_support_direct_gate_version'
             and actual in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS):
         raise ValueError(f'invalid tested capability: {field}')
-    return True
-
-
-def custody_source_supports_compile_proof(plan, *, field='custody_compile_proof_version'):
-    # A trusted workflow can validate a historical source whose helper and
-    # verifier predate this optional protocol. Source declarations can only
-    # withhold trusted authority, never grant it. The same rule applies to fast
-    # plans: CI-only edits need not set the Rust test-policy change flag.
-    tested, policy = plan['tested_sha'], plan['policy_sha']
-    if tested == policy:
-        return True
-    try:
-        source_config = json.loads(git('show', f'{tested}:scripts/ci-required-scope.json'))
-    except (subprocess.CalledProcessError, ValueError, UnicodeError) as error:
-        raise ValueError('cannot read tested custody protocol configuration') from error
-    if not isinstance(source_config, dict):
-        raise ValueError('invalid tested custody protocol configuration')
-    if field not in source_config:
-        return False
-    if (type(source_config[field]) is not int or source_config[field] != CUSTODY_COMPILE_PROOF_VERSION
-            or type(source_config.get('custody_execution_version')) is not int
-            or source_config['custody_execution_version'] != CUSTODY_EXECUTION_VERSION
-            or type(source_config.get('workspace_support_partition_version')) is not int
-            or source_config['workspace_support_partition_version'] != 1
-            or field == 'custody_policy_tests_version' and (
-                type(source_config.get('custody_compile_proof_version')) is not int
-                or source_config['custody_compile_proof_version'] != CUSTODY_COMPILE_PROOF_VERSION)):
-        raise ValueError('invalid tested custody capability: ' + field)
     return True
 
 
