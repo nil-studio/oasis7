@@ -175,6 +175,18 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 
 
 class WorkflowCorePart10(unittest.TestCase):
+    def test_fleet_linux_uses_fixed_unprivileged_tools(self):
+        fleet = JOBS['fleet-health']
+        self.assertIn("matrix.os == 'ubuntu-24.04'", fleet)
+        self.assertIn('options: --user 1001:1001 --init', fleet)
+        self.assertIn('timeout-minutes: 13', fleet)
+        self.assertNotIn('--pid=host', fleet)
+        self.assertNotIn('ci-apt-install.py', fleet)
+        self.assertIn("if: runner.os != 'Linux'", fleet)
+        self.assertIn('command -v python3 lsof ps', fleet)
+        self.assertIn('python3 ./scripts/resource-cleanup-executor.test.py --host-smoke', fleet)
+        self.assertIn('cargo test --locked -p oasis7_hosted_access', fleet)
+
     def test_avx_target_flags_do_not_affect_host_build_scripts(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         block = driver.split("    local avx_flags=", 1)[1].split('    run env -u RUSTC_WRAPPER cargo check', 1)[0]
