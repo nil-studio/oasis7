@@ -147,7 +147,7 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
   - playability claim：S6 只能作为 `L4A` 前置；继续游玩倾向需升级到 `L4A/L4B/L5` 对应证据。
 - 模式总口径（`PRD-CORE-009`）：
   - `viewer` 是技术预览唯一玩家主验收面；`pure_api` 保留为协议 L1–L3 回归与实验性扩展，旧兼容入口不代签。
-  - `pure_api` 的正式游玩与 headed Web/UI 一样，默认要求 active LLM access；禁用 LLM 后只能做 blocked/observer-debug 诊断，不再计入正式可玩性证据。
+  - `pure_api` 的适用 L1–L3 live 协议回归需要 active LLM access；禁用 LLM 后只能做 blocked/observer-debug 诊断，任何协议 PASS 均不代签 Viewer L4/L5 玩家主验收。
   - `player_parity` / `headless_agent` 是 agent provider 的 execution lane；当前 Local Provider provider-backed 主口径必须写成 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`，远程托管 bridge 则必须显式写成 `agent_provider_transport=remote_https`，`agent_direct_connect/provider_loopback_http` 只保留为兼容 alias，这些字段都不构成额外玩家访问模式。仅做本地 plumbing / UI 闭环时可使用 `provider_local_mock` deterministic loopback bridge；它不调用 LLM、不计费、不限额，但不能替代真实 LLM / parity / release playability evidence。
   - repo-owned `remote_https` 参考装配当前采用 `oasis7_provider_local_bridge` + 显式配置的 Provider CLI + `nginx` HTTPS 反代；操作步骤见 `doc/world-runtime/runtime/provider-remote-https-bridge-operator-runbook.md`。
   - 任何 QA / release / playability 结论都应先标明玩家访问模式，再补充 execution lane；不得把 `headless_agent` 直接当成“第三种入口”。
@@ -197,7 +197,7 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
   - pending 文件和 owner read 输出含私密目标文字，请只由 owner 保存/读取。CLI 信任所配置的 Viewer TCP endpoint，由 Viewer 验证 WorldService 服务签名；这不是传输加密保证。私密 pending 文件权限验证目前支持 Unix；其他平台 canonical 路径拒绝发送，legacy 路径保持可用。
   - 若要覆盖 legacy 非 chain runtime 的 `agent_chat` / `prompt_control`，需先 `keygen`，再携带 `--player-id` 与 `--private-key-hex` 走签名请求；在这些非 chain runtime 路径中，只要 LLM 不可用，`gameplay_action / agent_chat / prompt_control` 会直接返回 `llm_mode_required` 或 `llm_init_failed`，而 `step / play` 会返回 `ControlCompletionAck { status: Blocked, error_code, error_message }`。
 - 若需要执行 pure API required/full 回归，优先运行 `./scripts/oasis7-pure-api-parity-smoke.sh`。
-  - 该回归验证的是 `pure_api` 玩家访问模式在 active LLM access 下的正式可玩性，不等同于 Local Provider `headless_agent` 回归。
+  - 该回归仅验证 `pure_api` 在 active LLM access 下的适用 L1–L3 协议动作、`snapshot.player_gameplay` 与恢复事实，不等同于 Local Provider `headless_agent` 回归，也不构成技术预览期独立的 L4/L5 玩家可玩性结论；同候选玩家主验收只接受 Viewer 的独立运行证据。
   - required-tier 推荐 bundle 口径：
 ```bash
 ./scripts/build-game-launcher-bundle.sh --out-dir output/release/game-launcher-local

@@ -14,6 +14,22 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class StartupTests(unittest.TestCase):
+
+    def test_pure_api_smoke_reports_protocol_only_evidence(self):
+        source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()
+        summary = source.split("summary = {", 1)[1].split("\nsummary_json_path.write_text", 1)[0]
+        self.assertIn('"evidence_scope": "pure_api_protocol_l1_l3"', summary)
+        self.assertIn('"player_l4_l5_accepted": False', summary)
+        self.assertIn("Viewer is the technical-preview player acceptance surface", summary)
+        self.assertIn("Active LLM access is required for this protocol smoke", summary)
+        self.assertIn("summary['evidence_scope']", source)
+        self.assertIn("summary['player_l4_l5_accepted']", source)
+        self.assertNotIn("Formal pure_api parity is only valid", source)
+        self.assertNotIn("software_safe answers the same player-readable questions", source)
+        manual = (ROOT / "doc/testing/manual/testing-manual-core-and-viewer-suites.manual.md").read_text()
+        self.assertIn("任何协议 PASS 均不代签 Viewer L4/L5", manual)
+        self.assertNotIn("active LLM access 下的正式可玩性", manual)
+
     def test_player_regressions_require_canonical_viewer(self):
         for name in ("viewer-software-safe-chat-regression.sh", "viewer-pixel-world-wasm-regression.sh"):
             source = (ROOT / "scripts" / name).read_text()
