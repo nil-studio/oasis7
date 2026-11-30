@@ -767,7 +767,9 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         activation: &super::BftPrivateRetentionActivationV1,
         input: &std::sync::Arc<super::BftPrivateRetentionAdmissionInputV1>,
     ) -> Result<super::BftPrivateRetentionLedgerV1, BftSignerErrorV3> {
-        use super::first_reservation::{original_activation_state, verify_first_reservation};
+        use super::first_reservation::{
+            original_activation_state, verify_original_reserve_at_current,
+        };
         if attestor.provider_public_key != self.trust.provider_public_key {
             return Err(invalid(
                 "first Reserve attestor differs from pinned provider",
@@ -809,16 +811,13 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             ledger: ledger.clone(),
             input: input.clone(),
         };
-        verify_first_reservation(
+        verify_original_reserve_at_current(
             &before,
             activation,
             &reference,
             &retained,
             (&checkpoint.state, checkpoint.lease_generation),
             attestor,
-        )?;
-        super::fresh_coverage::check_namespace_budget(
-            &retained.ledger.receipt.body,
             *reserved_response_bytes,
         )?;
         self.checkpoint = checkpoint;

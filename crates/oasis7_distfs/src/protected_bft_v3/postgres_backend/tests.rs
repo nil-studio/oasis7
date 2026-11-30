@@ -641,6 +641,26 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
         let checkpoint = lease.checkpoint().unwrap();
         if let Some(ready) = &ready {
             assert_eq!(checkpoint.state.revision, 3);
+            assert_eq!(
+                lease
+                    .reserve_first_private_retention(&role, &marker, &activation, &input)
+                    .unwrap(),
+                ledger
+            );
+            assert_eq!(lease.checkpoint().unwrap().state, checkpoint.state);
+            let mut changed = (*input).clone();
+            changed.publication_reservation_bytes += 1;
+            assert!(
+                lease
+                    .reserve_first_private_retention(
+                        &role,
+                        &marker,
+                        &activation,
+                        &Arc::new(changed),
+                    )
+                    .is_err()
+            );
+            assert_eq!(lease.checkpoint().unwrap().state, checkpoint.state);
             assert!(
                 lease
                     .ready_first_private_retention(
@@ -670,6 +690,13 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
         drop(lease);
         let checkpoint = if let Some(ready) = &ready {
             let mut reopened = provider.acquire(binding).unwrap();
+            assert_eq!(
+                reopened
+                    .reserve_first_private_retention(&role, &marker, &activation, &input)
+                    .unwrap(),
+                ledger
+            );
+            assert_eq!(reopened.checkpoint().unwrap().state, checkpoint.state);
             assert_eq!(
                 &reopened
                     .ready_first_private_retention(
