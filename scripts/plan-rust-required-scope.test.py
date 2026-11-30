@@ -2369,7 +2369,7 @@ class DarkSliceContractTests(unittest.TestCase):
         self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'enforced')
         selector.validate_config(real_cfg)
         for mutation in (
-            {'mode': 'invalid'}, {'version': 2}, {'max_owner_packages': 4},
+            {'mode': 'invalid'}, {'version': 3}, {'max_owner_packages': 4},
             {'allow_d2_public_additive': 'yes'}, {'excluded_capabilities': ['unknown_cap']},
         ):
             bad = json.loads(json.dumps(real_cfg))
