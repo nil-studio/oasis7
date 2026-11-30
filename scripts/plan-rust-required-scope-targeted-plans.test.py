@@ -162,6 +162,61 @@ class ScaleRiskGitPlans(_ScopeFixtureBase):
         selected = self.select(self.commit())
         self.assertEqual(selected['ordinary_risk_targets'], [self.target])
 
+    def test_unrelated_integration_test_and_cfg_test_modules_exempt_scale_contract(self):
+        self.write(self.anchor, self.root + '#[cfg(test)]\n#[path = "unit_tests.rs"]\nmod unit_tests;\n')
+        self.write('crates/core/src/unit_tests.rs', '#[test] fn unit_one() { assert!(true); }\n')
+        self.write('crates/core/tests/other.rs', '#[test] fn other_case() { assert!(true); }\n')
+        self.base = self.commit()
+        for path, contents in (
+                ('crates/core/tests/other.rs', '#[test] fn other_case() { assert_eq!(1, 1); }\n'),
+                ('crates/core/src/unit_tests.rs', '#[test] fn unit_one() { assert_eq!(1, 1); }\n')):
+            with self.subTest(path=path):
+                self.git('checkout', '-q', self.base)
+                self.write(path, contents)
+                selected = self.select(self.commit())
+                self.assertEqual(selected['scope'], 'targeted')
+                self.assertNotIn('ordinary_risk_targets', selected)
+                self.assertTrue(any('provably unrelated' in r for r in selected['reasons']))
+
+    def test_scale_support_fixture_and_unknown_cfg_retain_scale_contract(self):
+        self.write('crates/core/tests/scale.rs',
+                   '#[path = "support/scale_fixture.rs"]\nmod fixture;\n'
+                   '#[cfg(feature="test_tier_full")] #[test] fn full_scale() { fixture::ok(); }\n')
+        self.write('crates/core/tests/support/scale_fixture.rs', 'pub fn ok() {}\n')
+        self.write(self.anchor, self.root + '#[cfg(feature = "extra")]\nmod opt_mod;\n')
+        self.write('crates/core/src/opt_mod.rs', 'pub fn opt() -> u8 { 1 }\n')
+        self.base = self.commit()
+        for path, contents in (
+                ('crates/core/tests/support/scale_fixture.rs', 'pub fn ok() { assert!(true); }\n'),
+                ('crates/core/src/opt_mod.rs', 'pub fn opt() -> u8 { 2 }\n')):
+            with self.subTest(path=path):
+                self.git('checkout', '-q', self.base)
+                self.write(path, contents)
+                selected = self.select(self.commit())
+                self.assertEqual(selected['ordinary_risk_targets'], [self.target])
+
+    def test_dependency_cfg_test_module_exempts_consumer_scale_contract_while_lib_retains(self):
+        consumer_target = dict(package='consumer', target_kind='test', target_name='scale',
+                               default_features=True, features=['test_tier_full'], cases=['full_scale'])
+        self.config['ordinary_scale_contract']['targets'] = [consumer_target]
+        self.write('crates/consumer/tests/scale.rs',
+                   '#[cfg(feature="test_tier_full")] #[test] fn full_scale() { assert!(true); }\n')
+        self.write(self.anchor,
+                   self.root + 'mod helper;\n#[cfg(test)]\n#[path = "unit_tests.rs"]\nmod unit_tests;\n')
+        self.write('crates/core/src/helper.rs', 'pub fn h() -> u8 { 1 }\n')
+        self.write('crates/core/src/unit_tests.rs', '#[test] fn u() { assert!(true); }\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(self.config))
+        self.base = self.commit()
+
+        self.write('crates/core/src/unit_tests.rs', '#[test] fn u() { assert_eq!(2, 2); }\n')
+        exempt = self.select(self.commit())
+        self.assertNotIn('ordinary_risk_targets', exempt)
+
+        self.git('checkout', '-q', self.base)
+        self.write('crates/core/src/helper.rs', 'pub fn h() -> u8 { 2 }\n')
+        retained = self.select(self.commit())
+        self.assertEqual(retained['ordinary_risk_targets'], [consumer_target])
+
 
 class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
     source = 'crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync.rs'

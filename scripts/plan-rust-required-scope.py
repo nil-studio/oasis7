@@ -4959,6 +4959,245 @@ def scale_isolation_proven(contract, paths, comparisons, source_inputs):
         return False
 
 
+def _scale_cfg_inactive(tokens, start, end, *, test_build):
+    """Return True only when a #[cfg(...)] attribute is provably false on Linux."""
+    inner = [tokens[i][1] for i in range(start, end)]
+    if inner[:1] != ['cfg'] or len(inner) < 4 or inner[1] != '(' or inner[-1] != ')':
+        return False
+    expr = inner[2:-1]
+
+    def eval_expr(pos):
+        if pos >= len(expr):
+            return None, pos
+        tok = expr[pos]
+        if tok == 'test':
+            return test_build, pos + 1
+        if tok in ('unix',):
+            return True, pos + 1
+        if tok in ('windows',):
+            return False, pos + 1
+        if tok == 'not' and pos + 1 < len(expr) and expr[pos + 1] == '(':
+            val, nxt = eval_expr(pos + 2)
+            if nxt < len(expr) and expr[nxt] == ')':
+                return (None if val is None else not val), nxt + 1
+            return None, len(expr)
+        if tok in ('all', 'any') and pos + 1 < len(expr) and expr[pos + 1] == '(':
+            items = []
+            cur = pos + 2
+            while cur < len(expr) and expr[cur] != ')':
+                val, cur = eval_expr(cur)
+                items.append(val)
+                if cur < len(expr) and expr[cur] == ',':
+                    cur += 1
+            if cur >= len(expr) or expr[cur] != ')':
+                return None, len(expr)
+            if tok == 'all':
+                if False in items:
+                    return False, cur + 1
+                return (True if all(v is True for v in items) else None), cur + 1
+            if True in items:
+                return True, cur + 1
+            return (False if all(v is False for v in items) else None), cur + 1
+        if (pos + 2 < len(expr) and expr[pos + 1] == '=' and tok in ('target_arch', 'target_os')):
+            lit = expr[pos + 2]
+            if lit.startswith('"') and lit.endswith('"'):
+                val = lit[1:-1]
+                if tok == 'target_arch':
+                    return (val != 'wasm32' and None if val != 'wasm32' else False), pos + 3
+                return (True if val == 'linux' else False), pos + 3
+        # Unknown predicate (e.g. feature = "..."): skip balanced parens/tokens.
+        depth = 0
+        cur = pos
+        while cur < len(expr):
+            if expr[cur] == '(':
+                depth += 1
+            elif expr[cur] == ')':
+                if depth == 0:
+                    break
+                depth -= 1
+            elif expr[cur] == ',' and depth == 0:
+                break
+            cur += 1
+        return None, cur
+
+    val, _ = eval_expr(0)
+    return val is False
+
+
+def _scale_module_edges(source_text, target_basename, target_stem):
+    """Return (safe, edges) for mod declarations in source_text that could mount target."""
+    tokens, closing = rust_source_inputs(source_text, return_tokens=True)
+    values = [v.removeprefix('r#') if k == 'identifier' else v for k, v, _ in tokens]
+    # Check inner #![cfg(...)] attributes at module top.
+    inner_cfgs = []
+    idx = 0
+    while idx + 2 < len(values) and values[idx] == '#' and values[idx + 1] == '!' and values[idx + 2] == '[':
+        end = closing[idx + 2]
+        inner_cfgs.append((idx + 3, end))
+        idx = end + 1
+
+    edges = []
+
+    def scan(start, end, inherited_cfgs):
+        pending_attrs = []
+        cur = start
+        while cur < end:
+            val = values[cur]
+            if val == '#' and cur + 1 < end and values[cur + 1] == '[':
+                stop = closing[cur + 1]
+                pending_attrs.append((cur + 2, stop))
+                cur = stop + 1
+                continue
+            if val in ('pub', 'crate', 'super', 'in', 'unsafe', 'async', 'const', 'extern', 'default'):
+                cur += 1
+                continue
+            if val == '(' and cur in closing:
+                cur = closing[cur] + 1
+                continue
+            if val == 'include' and cur + 1 < end and values[cur + 1] == '!':
+                return False
+            if val == 'macro_rules' and cur + 1 < end and values[cur + 1] == '!':
+                return False
+            if any(values[s:s + 1] == ['macro_use'] for s, _ in pending_attrs):
+                return False
+            if val == 'mod' and cur + 2 < end:
+                mod_name = values[cur + 1]
+                if values[cur + 2] == ';':
+                    cfgs = inherited_cfgs + inner_cfgs + pending_attrs
+                    path_match = False
+                    for s, e in pending_attrs:
+                        if values[s:s + 2] == ['cfg_attr', '(']:
+                            if 'path' in values[s:e]:
+                                return False
+                        elif values[s:s + 2] == ['path', '='] and s + 2 < e:
+                            lit = values[s + 2]
+                            if not (lit.startswith('"') and lit.endswith('"')):
+                                return False
+                            if posixpath.basename(lit[1:-1]) == target_basename:
+                                path_match = True
+                    if path_match or mod_name == target_stem:
+                        edges.append(cfgs)
+                    pending_attrs = []
+                    cur += 3
+                    continue
+                if values[cur + 2] == '{' and cur + 2 in closing:
+                    stop = closing[cur + 2]
+                    if not scan(cur + 3, stop, inherited_cfgs + pending_attrs):
+                        return False
+                    pending_attrs = []
+                    cur = stop + 1
+                    continue
+            if val == '{' and cur in closing:
+                pending_attrs = []
+                cur = closing[cur] + 1
+                continue
+            if val == ';':
+                pending_attrs = []
+            cur += 1
+        return True
+
+    if not scan(0, len(values), []):
+        return False, ()
+    return True, (tokens, inner_cfgs, edges)
+
+
+def _scale_path_unrelated_in_ref(path, targets, inputs):
+    sources = inputs.get('sources', {})
+    directories = inputs.get('directories', {})
+    manifests = inputs.get('manifests', {})
+    if (not sources or inputs.get('uncertain_modules') or inputs.get('unresolved_includes')
+            or inputs.get('unresolved_data_readers') or inputs.get('opaque_test_modules')
+            or inputs.get('symlink_sources')):
+        return False
+    if path not in sources:
+        return True
+    if path in inputs.get('includes', ()) or inputs.get('data_readers', {}).get(path):
+        return False
+    pkg_owners = [pkg for pkg, d in directories.items() if d and path.startswith(d + '/')]
+    if len(pkg_owners) != 1:
+        return False
+    pkg = pkg_owners[0]
+    if any(set(readers) - {pkg} for d, readers in inputs.get('library_readers', {}).items()
+           if not d or path.startswith(d + '/')):
+        return False
+    if path in build_script_roots(sources, directories, manifests):
+        return False
+    manifest = manifests.get(pkg, {})
+    directory = directories[pkg]
+    lib_root = None
+    if 'lib' in manifest or manifest.get('package', {}).get('autolib', True):
+        lib_root = posixpath.normpath(posixpath.join(directory, manifest.get('lib', {}).get('path', 'src/lib.rs')))
+    target_roots = set()
+    integ = integration_test_targets(sources, directory, manifest)
+    for target in targets:
+        if target['package'] != pkg:
+            continue
+        if target['target_kind'] == 'lib':
+            if lib_root:
+                target_roots.add(lib_root)
+        elif target['target_name'] in integ:
+            target_roots.add(integ[target['target_name']][0])
+        else:
+            return False
+    if path == lib_root or path in target_roots:
+        return False
+    pkg_prefix = directory + '/'
+    pkg_sources = [p for p in sources if p.startswith(pkg_prefix) and p.endswith('.rs')]
+    # Trace backwards from (current_path, allow_test_build).
+    queue = [(path, False), *((path, True) for _ in (1,) if target_roots)]
+    seen = set(queue)
+    while queue:
+        cur, test_build = queue.pop()
+        if (not test_build and cur == lib_root) or (test_build and cur in target_roots):
+            return False
+        cur_text = sources[cur].decode('utf-8', 'replace')
+        cur_tokens, cur_closing = rust_source_inputs(cur_text, return_tokens=True)
+        cur_vals = [v.removeprefix('r#') if k == 'identifier' else v for k, v, _ in cur_tokens]
+        idx = 0
+        cur_inactive = False
+        while idx + 2 < len(cur_vals) and cur_vals[idx] == '#' and cur_vals[idx + 1] == '!' and cur_vals[idx + 2] == '[':
+            end = cur_closing[idx + 2]
+            if _scale_cfg_inactive(cur_tokens, idx + 3, end, test_build=test_build):
+                cur_inactive = True
+                break
+            idx = end + 1
+        if cur_inactive:
+            continue
+        cur_base = posixpath.basename(cur)
+        cur_stem = posixpath.basename(posixpath.dirname(cur)) if cur_base == 'mod.rs' else cur_base.removesuffix('.rs')
+        for parent in pkg_sources:
+            if parent == cur:
+                continue
+            parent_text = sources[parent].decode('utf-8', 'replace')
+            if cur_stem not in parent_text and cur_base not in parent_text:
+                if 'include!' not in parent_text and 'cfg_attr' not in parent_text:
+                    continue
+            safe, parsed = _scale_module_edges(parent_text, cur_base, cur_stem)
+            if not safe:
+                return False
+            ptokens, _, edges = parsed
+            for cfgs in edges:
+                if any(_scale_cfg_inactive(ptokens, s, e, test_build=test_build) for s, e in cfgs):
+                    continue
+                nxt = (parent, test_build)
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
+    return True
+
+
+def scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs):
+    if not path.endswith('.rs'):
+        return False
+    try:
+        refs = [source_inputs.get(resolve_commit(ref), {}) for ref in {r for pair in comparisons for r in pair}]
+        if not refs or not any(path in ref.get('sources', {}) for ref in refs):
+            return False
+        return all(_scale_path_unrelated_in_ref(path, targets, ref) for ref in refs)
+    except (ValueError, UnicodeError, KeyError, TypeError):
+        return False
+
+
 def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons, source_inputs):
     contract = config.get('ordinary_scale_contract')
     if (contract is None or 'oasis7_required' not in plan['groups']
@@ -4969,12 +5208,18 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
         return
     owners = {target['package'] for target in targets}
     relevant = [path for path in paths if owners.intersection(path_affected.get(path, ()))]
-    isolated = (plan['scope'] == 'targeted' and not plan['test_policy_changed']
-                and not plan.get('fast_plan_exceptions')
-                and scale_isolation_proven(contract, relevant, comparisons, source_inputs))
-    if isolated:
-        plan['reasons'].append('audited isolated function-body changes retain required cross-chunk contracts; scale matrices stay in full')
-        return
+    if (plan['scope'] == 'targeted' and not plan['test_policy_changed']
+            and not plan.get('fast_plan_exceptions')):
+        effective_relevant = [
+            path for path in relevant
+            if not scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs)
+        ]
+        if not effective_relevant:
+            plan['reasons'].append('provably unrelated target/test-only changes keep scale matrices in full')
+            return
+        if scale_isolation_proven(contract, effective_relevant, comparisons, source_inputs):
+            plan['reasons'].append('audited isolated function-body changes retain required cross-chunk contracts; scale matrices stay in full')
+            return
     plan.update(risk_test_inventory_version=1, ordinary_risk_targets=targets)
     plan['reasons'].append('affected package-wide tests retain full scale contracts with exact targets and minimum cases')
 
