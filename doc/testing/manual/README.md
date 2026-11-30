@@ -3,6 +3,7 @@
 ## 从这里开始
 
 - 想先判断测试分层、门禁与通用执行顺序：读仓库级 [`testing-manual.md`](../../../testing-manual.md)。
+- 想核对 CI 实施、选择器、正式分片、缓存、依赖与遥测证据：读 [CI 实施与验证分册](../ci/ci-execution-validation.manual.md)。
 - 想采样 Viewer Web 页面、保存截图 / state / console 证据：读 [`web-ui-agent-browser-closure-manual.manual.md`](web-ui-agent-browser-closure-manual.manual.md)。
 - 想跑真实本地栈、真实 UI 输入与玩家流程矩阵：读 [`web-ui-playwright-closure-manual.manual.md`](web-ui-playwright-closure-manual.manual.md)。
 - 想验证像素世界的原操作归属、授权分页/时效、探索跟随、图形恢复、可访问性、五秒首读、容量与 Web/native 同义：读 [`pixel-world-visualization-validation.manual.md`](pixel-world-visualization-validation.manual.md)。这是验证方法，不是当前通过报告；它细化而不替代外部 Runtime 的 viewer-* 组合场景。
