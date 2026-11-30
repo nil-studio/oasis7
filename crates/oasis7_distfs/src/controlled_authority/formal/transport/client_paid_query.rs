@@ -504,13 +504,14 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
         let original_bytes = work.remaining_read_bytes();
-        let (copied, fee) = paid_original_query_copy(
-            &value,
-            &mut work.bounded_context(&memory, &mut || false),
-        )
-        .unwrap();
+        let (copied, fee) =
+            paid_original_query_copy(&value, &mut work.bounded_context(&memory, &mut || false))
+                .unwrap();
         assert_eq!(copied.as_bytes(), value.as_bytes());
-        assert_eq!(original_bytes - work.remaining_read_bytes(), value.len() as u64);
+        assert_eq!(
+            original_bytes - work.remaining_read_bytes(),
+            value.len() as u64
+        );
         assert_eq!(memory.used(), fee.bytes());
         drop(copied);
         assert_eq!(memory.used(), fee.bytes(), "request owner retains copy fee");
