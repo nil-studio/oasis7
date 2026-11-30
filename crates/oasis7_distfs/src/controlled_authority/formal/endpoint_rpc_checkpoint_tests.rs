@@ -213,3 +213,62 @@ fn checkpoint_child_cancellation_keeps_first_cause_and_continuing_work() {
         assert_eq!(error, invalid("bounded archive read cancelled"));
     });
 }
+
+#[test]
+fn protected_response_verifies_after_real_provider_and_refuses_without_policy_fee() {
+    with_checkpoint_endpoint(|fixture, endpoint, acquisitions, signatures| {
+        let minimum = fixture.authority.definition().world.genesis_head().unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
+        let mut pressure = None;
+        let mut stop = || {
+            if signatures.load(Ordering::SeqCst) == 1 && pressure.is_none() {
+                pressure = Some(
+                    memory
+                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
+                        .unwrap(),
+                );
+            }
+            false
+        };
+        let result = endpoint.sign_formal_rpc_response(
+            h(21),
+            h(22),
+            minimum.clone(),
+            Ok(Value::Complete),
+            Some(RpcReadBudget::new(&memory, &work, &mut stop)),
+        );
+        assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
+        assert_eq!(signatures.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            result.err().unwrap(),
+            invalid("formal RPC policy clone admission")
+        );
+        drop(pressure);
+        assert_eq!(memory.used(), 0);
+        assert!(
+            !work
+                .bounded_context(&memory, &mut || false)
+                .work()
+                .is_child_active()
+        );
+
+        // The response-only refusal releases the guard, not a claim that a
+        // prior mutating command can safely be replayed.
+        let owner = endpoint
+            .sign_formal_rpc_response(
+                h(21),
+                h(22),
+                minimum,
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut || false)),
+            )
+            .unwrap();
+        assert_eq!(signatures.load(Ordering::SeqCst), 2);
+        let response = owner.response();
+        let signed = response.protected_signature.as_ref().unwrap();
+        assert_eq!(response.signature, signed.body.endpoint_signature);
+        drop(owner);
+        assert_eq!(memory.used(), 0);
+    });
+}
