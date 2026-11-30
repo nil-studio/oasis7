@@ -499,6 +499,56 @@ mod tests {
     }
 
     #[test]
+    fn original_query_copy_keeps_exact_bytes_and_budget_until_request_drops() {
+        let value = "source\\u{0000}é".repeat(2048);
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        let original_bytes = work.remaining_read_bytes();
+        let (copied, fee) = paid_original_query_copy(
+            &value,
+            &mut work.bounded_context(&memory, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(copied.as_bytes(), value.as_bytes());
+        assert_eq!(original_bytes - work.remaining_read_bytes(), value.len() as u64);
+        assert_eq!(memory.used(), fee.bytes());
+        drop(copied);
+        assert_eq!(memory.used(), fee.bytes(), "request owner retains copy fee");
+        drop(fee);
+        assert_eq!(memory.used(), 0);
+
+        let low = FormalArchiveReadWorkV1::new(1_000, 8).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut low.bounded_context(&memory, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
+        ));
+        assert_eq!(low.remaining_read_bytes(), 0);
+        assert_eq!(memory.used(), 0);
+
+        let cancelled = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut cancelled.bounded_context(&memory, &mut || true),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "bounded archive read cancelled"
+        ));
+        assert_eq!(memory.used(), 0);
+        let small = MemoryBudget::new(1024, 0).unwrap();
+        assert!(matches!(
+            paid_original_query_copy(
+                &value,
+                &mut work.bounded_context(&small, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal paid Query original copy admission"
+        ));
+        assert_eq!(small.used(), 0);
+    }
+
+    #[test]
     fn signed_query_source_count_charges_original_bytes_and_stops_on_first_error() {
         let value = "source".repeat(4096);
         let wire = serde_cbor::to_vec(&value).unwrap();
