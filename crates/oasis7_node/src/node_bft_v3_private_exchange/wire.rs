@@ -346,9 +346,17 @@ pub(super) fn scan_reader<R: Read>(reader: R, length: usize, package: bool) -> R
         match major {
             0 | 1 => {}
             2 | 3 => {
-                let max = if major == 2 && package {
-                    4 * 1024 * 1024 + 128
+                let max = if major == 2 {
+                    if package {
+                        4 * 1024 * 1024 + 128
+                    } else {
+                        // The schema-3 response's raw binary triple chunk is
+                        // still bounded by the old 64KiB frame. Typed BatchBytes
+                        // checks its own size before any owned allocation.
+                        MAX_BATCH_BYTES
+                    }
                 } else {
+                    // Do not widen text fields, identities or hex payloads.
                     32768
                 };
                 if n > max {
