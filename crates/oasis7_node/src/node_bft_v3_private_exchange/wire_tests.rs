@@ -350,12 +350,18 @@ fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_auth
     proof.verify_for(&body, &key_hex).unwrap();
     request.authorization = NodeBftPrivateReadAuthorizationV3::Pending(Box::new(proof));
     request.validate().unwrap();
-    assert_eq!(request.batch_range().unwrap(), (0, (CHUNK * BATCH_CHUNKS) as usize));
+    assert_eq!(
+        request.batch_range().unwrap(),
+        (0, (CHUNK * BATCH_CHUNKS) as usize)
+    );
 
     let raw_request = encode_frame(&request).unwrap();
     let decoded_request: Request = decode_frame(&raw_request).unwrap();
     decoded_request.validate().unwrap();
-    assert_eq!(decoded_request.request_digest().unwrap(), request.request_digest().unwrap());
+    assert_eq!(
+        decoded_request.request_digest().unwrap(),
+        request.request_digest().unwrap()
+    );
 
     let binary_bytes = vec![0xa7; (CHUNK * BATCH_CHUNKS) as usize];
     let response = Response {
@@ -376,7 +382,10 @@ fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_auth
     request.validate().unwrap();
     assert_eq!(
         request.batch_range().unwrap(),
-        ((CHUNK * BATCH_CHUNKS) as usize, (CHUNK * BATCH_CHUNKS) as usize + 7)
+        (
+            (CHUNK * BATCH_CHUNKS) as usize,
+            (CHUNK * BATCH_CHUNKS) as usize + 7
+        )
     );
     let last = Response {
         domain: DOMAIN.into(),

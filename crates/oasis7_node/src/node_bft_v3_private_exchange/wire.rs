@@ -1,7 +1,7 @@
 use super::*;
 use ed25519_dalek::{Signature, VerifyingKey};
-use serde::de::{self, Visitor};
 use oasis7_consensus::tendermint_v3::BftPeerContextV3;
+use serde::de::{self, Visitor};
 use std::io::{self, Read};
 pub(super) const PROTOCOL: &str = "/oasis7/bft/private-candidate/2.0.0";
 pub(super) const DOMAIN: &str = "oasis7.bft.private-candidate.exchange.v2";
@@ -116,7 +116,11 @@ impl Request {
             return Err("private request domain/schema".into());
         }
         self.target.validate()?;
-        match (self.schema_version, &self.target.operation, self.chunk_index) {
+        match (
+            self.schema_version,
+            &self.target.operation,
+            self.chunk_index,
+        ) {
             (2, BftCandidateReadOperationV3::Manifest, None) => Ok(()),
             (2, op @ BftCandidateReadOperationV3::Package { .. }, Some(index)) => {
                 op.chunk_range(index).map(|_| ())
@@ -145,7 +149,9 @@ impl Request {
             .checked_sub(start)
             .ok_or("private batch start overflow")?
             .min(u64::from(CHUNK * BATCH_CHUNKS));
-        let end = start.checked_add(span).ok_or("private batch end overflow")?;
+        let end = start
+            .checked_add(span)
+            .ok_or("private batch end overflow")?;
         Ok((
             usize::try_from(start).map_err(|_| "private batch byte offset")?,
             usize::try_from(end).map_err(|_| "private batch byte end")?,

@@ -188,7 +188,8 @@ impl Server {
                         let (offset, len) = manifest.operation().chunk_range(index)?;
                         Some(hex::encode(
                             &bytes[usize::try_from(offset).map_err(|_| "chunk offset")?
-                                ..usize::try_from(offset + u64::from(len)).map_err(|_| "chunk end")?],
+                                ..usize::try_from(offset + u64::from(len))
+                                    .map_err(|_| "chunk end")?],
                         ))
                     }
                     None => None,
