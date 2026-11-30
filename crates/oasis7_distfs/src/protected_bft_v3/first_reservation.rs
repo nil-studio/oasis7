@@ -400,14 +400,18 @@ pub(super) fn verify_original_reserve_at_current(
         || head.map_byte_hash != blake3::hash(&map_bytes).to_hex().to_string()
         || reserved.with_first_ready_head(head.clone())? != *state
     {
-        return Err(invalid("first Reserve current checkpoint is not its exact Ready successor"));
+        return Err(invalid(
+            "first Reserve current checkpoint is not its exact Ready successor",
+        ));
     }
     if head
         .retained_material_bytes
         .and_then(|bytes| bytes.checked_add(reserved_response_bytes))
         .is_none_or(|total| total > super::BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1)
     {
-        return Err(invalid("first Reserve current Ready namespace budget exceeded"));
+        return Err(invalid(
+            "first Reserve current Ready namespace budget exceeded",
+        ));
     }
     Ok(())
 }
