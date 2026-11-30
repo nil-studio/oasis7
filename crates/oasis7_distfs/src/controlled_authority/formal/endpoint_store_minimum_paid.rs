@@ -36,6 +36,43 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, FormalError>> MinimumOps for F {
         Ok(())
     }
 }
+/// Remote verification already owns the immutable signed response. Borrow
+/// each witness in its original order and discard traversal output instead
+/// of cloning raw bytes or building a second witness collection.
+pub(super) struct RemoteMinimumOps<'a> {
+    nodes: std::slice::Iter<'a, Vec<u8>>,
+}
+impl<'a> RemoteMinimumOps<'a> {
+    pub(super) fn new(witness: &'a [Vec<u8>]) -> Self {
+        Self {
+            nodes: witness.iter(),
+        }
+    }
+
+    pub(super) fn has_remaining(&self) -> bool {
+        !self.nodes.as_slice().is_empty()
+    }
+}
+impl<'a> MinimumOps for RemoteMinimumOps<'a> {
+    type Raw = &'a [u8];
+    type Node = HistoryNode;
+
+    fn load(&mut self, _: &str) -> Result<Self::Raw, FormalError> {
+        self.nodes
+            .next()
+            .map(Vec::as_slice)
+            .ok_or_else(|| invalid("formal RPC missing ancestry bridge"))
+    }
+
+    fn decode(&mut self, raw: &Self::Raw) -> Result<Self::Node, FormalError> {
+        decode(raw)
+    }
+
+    fn push(&mut self, _: &mut Vec<Self::Raw>, _: Self::Raw) -> Result<(), FormalError> {
+        Ok(())
+    }
+}
+
 pub(in super::super) struct PaidRaw(super::super::FormalArchiveReadOwnerV1);
 impl AsRef<[u8]> for PaidRaw {
     fn as_ref(&self) -> &[u8] {

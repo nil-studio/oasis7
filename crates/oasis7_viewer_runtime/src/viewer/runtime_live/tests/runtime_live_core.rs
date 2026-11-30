@@ -673,6 +673,8 @@ fn runtime_decision_trace_reads_provider_retryable_flag() {
     };
 
     assert_eq!(decision_trace_provider_error_retryable(&trace), Some(false));
+    assert_provider_bridge_5xx_recovery_hint();
+    assert_provider_gateway_timeout_recovery_hint();
 }
 
 #[test]
@@ -839,5 +841,39 @@ fn runtime_simulator_action_mapping_includes_industrial_actions() {
     };
     assert!(
         control_plane::simulator_action_to_runtime(&transfer_to_location, &server.world).is_none()
+    );
+}
+
+fn assert_provider_bridge_5xx_recovery_hint() {
+    let hint = ViewerRuntimeLiveServer::llm_gameplay_hint_for_reason(
+        "provider_http_502: provider bridge returned HTTP 502",
+    );
+
+    assert!(
+        hint.contains("local provider bridge log"),
+        "provider 5xx hint should point at the local provider bridge log"
+    );
+    assert!(
+        hint.contains("proxy/upstream provider reachability"),
+        "provider 5xx hint should explain the likely operator checks"
+    );
+}
+
+fn assert_provider_gateway_timeout_recovery_hint() {
+    let hint = ViewerRuntimeLiveServer::llm_gameplay_hint_for_reason(
+        "provider_gateway_unreachable: provider gateway call agent exited with status exit status: 1: stderr=The read operation timed out stdout=",
+    );
+
+    assert!(
+        hint.contains("local provider bridge log"),
+        "timeout hint should point at the local provider bridge log"
+    );
+    assert!(
+        hint.contains("provider bridge smoke or chat probe"),
+        "timeout hint should point at the provider bridge smoke/probe check"
+    );
+    assert!(
+        hint.contains("proxy/upstream provider reachability"),
+        "timeout hint should explain the likely operator checks"
     );
 }

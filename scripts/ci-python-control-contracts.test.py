@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Trusted assertion loading, completion evidence and real offline CI fixtures."""
+import ast
 import copy
 import importlib.util
 import json
@@ -28,6 +29,35 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "Ownership.test_client_proof_library_has_no_normal_world_or_node_dependency",
     "Ownership.test_shared_launch_configuration_and_artifact_adapter_do_not_depend_on_world",
     "Ownership.test_no_cross_package_source_borrowing_from_binary_directories"
+  ],
+  "scripts/ci-cache-maintenance.test.py": [
+    "RetentionTests.test_dry_run_never_deletes",
+    "RetentionTests.test_invalid_api_fields_cannot_produce_a_deletion_plan",
+    "RetentionTests.test_later_inventory_failure_or_missing_current_causes_zero_deletes",
+    "RetentionTests.test_other_refs_unknown_keys_and_other_families_are_never_deleted",
+    "TrustTests.test_pr_tag_local_and_wrong_sha_are_rejected_before_any_api_call",
+    "TrustTests.test_real_run_identity_is_required_and_old_run_timestamp_is_used"
+  ],
+  "scripts/ci-cache-policy.test.py": [
+    "AdmissionTests.test_every_repository_ref_and_cache_family_counts_before_upload",
+    "AdmissionTests.test_exact_immutable_key_and_unknown_quota_are_never_saved",
+    "AdmissionTests.test_invalid_rotation_reserve_fails_closed_and_zero_preserves_default_admission",
+    "CapacityEvidenceTests.test_incomplete_or_invalid_inventory_cannot_fall_back_or_use_quota",
+    "OrdinaryUploadBudgetTests.test_existing_key_remains_immutable"
+  ],
+  "scripts/ci-contract-jobs.test.py": [
+    "TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block",
+    "TestContractJobs.test_rejects_markers_outside_jobs",
+    "TestContractJobs.test_rejects_missing_begin_marker",
+    "TestContractJobs.test_rejects_missing_end_marker",
+    "TestContractJobs.test_rejects_symlink_parent_directory",
+    "TestContractJobs.test_rejects_symlink_workflow",
+    "TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config"
+  ],
+  "scripts/ci-engine-unit.test.py": [
+    "AuthorityLauncherTests.test_launcher_isolates_cwd_allows_sibling_and_rejects_symlink",
+    "CapabilitySchemaTests.test_rejects_order_physical_and_orphan_violations",
+    "RustSourceGraphTests.test_uncertain_paths_and_cfg_three_valued"
   ],
   "scripts/ci-formal-process.test.py": [
     "Transition.test_selected_requires_real_success_and_not_selected_requires_skip",
@@ -62,6 +92,22 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "Qualification.test_missing_platform_result_or_inventory_entry_fails",
     "Qualification.test_source_policy_attempt_and_repository_are_bound"
   ],
+  "scripts/ci-local-check.test.py": [
+    "Entry.test_empty_plan_is_not_success_and_unique_reports_preserve_previous",
+    "Entry.test_old_policy_cannot_be_replaced_by_candidate_and_unknown_stays_blocked",
+    "Entry.test_report_write_failure_never_leaves_success_summary",
+    "Entry.test_selected_unsupported_group_and_full_block_before_any_driver",
+    "Evidence.test_counts_require_real_completion_and_reject_zero_skip_unknown",
+    "InputCapture.test_ignored_directory_symlink_cannot_hide_baseline_input",
+    "InputCapture.test_symlink_unreadable_and_external_dependency_block",
+    "SupportContracts.test_invalid_and_expanded_support_plans_never_start_the_driver",
+    "SupportContracts.test_support_failure_unknown_zero_and_skipped_cases_stop_later_profiles"
+  ],
+  "scripts/ci-portable-cache-container-contract.test.py": [
+    "PortableContainerContract.test_image_mount_uid_role_and_scope_mutations_fail_closed",
+    "PortableContainerContract.test_original_prepare_admission_and_exact_key_negatives_are_preserved",
+    "PortableContainerContract.test_preflight_and_mold_cannot_move_after_tool_io"
+  ],
   "scripts/ci-python-control-contracts.test.py": [
     "TrustedContracts.test_baseline_code_loads_candidate_with_correct_main_and_inherited_inventory",
     "TrustedContracts.test_removing_candidate_tests_cannot_hide_a_broken_implementation",
@@ -80,6 +126,10 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "SelectionAndMigration.test_target_only_policy_advance_does_not_authorize_source_migration",
     "SelectionAndMigration.test_full_dispatch_executes_fixed_and_selected_baseline_contracts"
   ],
+  "scripts/ci-release-web-image.test.py": [
+    "SourceCompatibility.test_each_tool_change_and_missing_source_reject",
+    "SourceCompatibility.test_matching_symlinks_or_missing_material_do_not_admit"
+  ],
   "scripts/ci-required-result.test.py": [
     "Results.test_command_center_failure_cannot_pass_gate",
     "Results.test_expected_success",
@@ -95,6 +145,30 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "Results.test_full_cannot_hide_platform_by_omitting_inventory",
     "Results.test_full_checks_exact_identity_profile_and_inventory_version",
     "Results.test_full_candidate_requires_read_only_full_lane_not_main_success"
+  ],
+  "scripts/ci-rust-cache-admission.test.py": [
+    "AdmissionTests.test_archive_growth_during_inventory_cannot_reuse_admission",
+    "AdmissionTests.test_candidate_stale_workflow_wrong_job_and_wrong_family_cannot_upload",
+    "AdmissionTests.test_known_create_shape_and_private_archive_directory_are_required",
+    "AdmissionTests.test_missing_inventory_invalid_budget_and_bad_archive_fail_closed",
+    "AdmissionTests.test_real_tar_failure_never_authorizes_upload",
+    "AdmissionTests.test_unknown_family_is_not_echoed_at_any_denied_checkpoint"
+  ],
+  "scripts/ci-storage-acceptance.test.py": [
+    "Contracts.test_summary_rejects_missing_duplicate_mixed_identity_and_failed_jobs",
+    "Contracts.test_summary_rejects_partial_nonzero_timeout_cancelled_or_unclean",
+    "FixtureContracts.test_results_outside_fixture_and_temporary_symlink_rejected",
+    "FixtureContracts.test_wrong_runner_identity_rejected_before_filesystem_operations"
+  ],
+  "scripts/ci-support-profiles.test.py": [
+    "Profiles.test_failure_is_not_completed",
+    "Profiles.test_game_client_ci_cannot_silently_skip_missing_isolation",
+    "Profiles.test_game_client_hosted_cross_uid_failure_prevents_completion",
+    "Profiles.test_invalid_lists_fail_before_execution",
+    "Profiles.test_old_trusted_plan_cannot_narrow_support",
+    "Profiles.test_plan_omissions_and_unknown_versions_rejected",
+    "ViewerChecks.test_viewer_failed_build_does_not_smoke_stale_dist",
+    "ViewerChecks.test_viewer_zero_exit_with_detached_child_cannot_reach_security_smoke"
   ],
   "scripts/ci-workflow.test.py": [
     "AllWorkflowJobsTimeoutGuardTests.test_every_executable_workflow_job_declares_timeout_minutes",
@@ -618,6 +692,217 @@ class SelectionAndMigration(unittest.TestCase):
                 with patch.dict(controls.os.environ, SOURCE_SHA=removed), \
                      self.assertRaisesRegex(ValueError, 'retired fixed safety tests'):
                     controls.run_contracts(root, policy, bad_plan, governance=True)
+
+    def test_repository_evolving_shards_and_planner_parents_stay_synchronized(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        contracts = config['python_control_contracts']
+        planner_tree = ast.parse((HERE / 'plan-rust-required-scope.py').read_text())
+        split_parents = None
+        for node in planner_tree.body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == 'EVOLVING_GOVERNANCE_SPLIT_PARENTS'
+                    and isinstance(node.value, ast.Call) and len(node.value.args) == 1):
+                split_parents = frozenset(ast.literal_eval(node.value.args[0]))
+                break
+        self.assertEqual(split_parents, controls.EVOLVING_POLICY_TESTS)
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/ci-workflow-core-part9.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/ci-workflow.test.py',
+        )
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/ci-workflow-delivery-and-capacity.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/ci-workflow.test.py',
+        )
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/plan-rust-required-scope-retired-and-viewer.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/plan-rust-required-scope.test.py',
+        )
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/ci-formal-process-build-bundles.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/ci-formal-process.test.py',
+        )
+        # Sibling module test with its own scripts/ci-local-check-plan.py is NOT a shard.
+        self.assertIsNone(
+            controls.evolving_policy_owner(
+                'scripts/ci-local-check-plan.test.py', contracts, root=HERE.parent
+            )
+        )
+
+    def test_evolving_policy_shards_evolve_atomically_and_distinguish_sibling_modules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+
+            def command(*args):
+                return subprocess.check_output(args, cwd=root, text=True, stderr=subprocess.DEVNULL).strip()
+
+            def commit():
+                command('git', 'add', '-A')
+                command('git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qm', 'fixture')
+                return command('git', 'rev-parse', 'HEAD')
+
+            parent = 'scripts/ci-workflow.test.py'
+            shard = 'scripts/ci-workflow-core-part9.test.py'
+            sibling_impl = 'scripts/ci-workflow-helper.py'
+            sibling_test = 'scripts/ci-workflow-helper.test.py'
+            config = dict(
+                python_control_contract_version=1,
+                groups={'baseline': {}, 'workflow_governance': {}},
+                workflow_governance_python_tests=[parent, shard, sibling_test],
+                python_control_contracts={
+                    parent: dict(group='workflow_governance', tests=[parent]),
+                    shard: dict(group='workflow_governance', tests=[shard]),
+                    sibling_impl: dict(group='workflow_governance', tests=[sibling_test]),
+                    sibling_test: dict(group='workflow_governance', tests=[sibling_test]),
+                },
+            )
+            TrustedContracts.write(root, 'scripts/ci-required-scope.json', json.dumps(config))
+            TrustedContracts.write(
+                root, 'scripts/ci-tests.sh', 'run_workflow_governance_remaining_contract_tests() { :; }\n'
+            )
+            TrustedContracts.write(root, 'docker/ci-base/Dockerfile', 'FROM rust-custody-wasm AS rust-full-regression\n')
+            TrustedContracts.write(
+                root,
+                parent,
+                'import unittest\nfrom pathlib import Path\n'
+                'ROOT = Path(__file__).resolve().parent.parent\n'
+                'class Check(unittest.TestCase):\n'
+                '    def test_fixed_redline(self):\n'
+                '        self.assertTrue((ROOT / "docker/ci-base/Dockerfile").is_file())\n',
+            )
+            TrustedContracts.write(
+                root,
+                shard,
+                'import unittest\nfrom pathlib import Path\n'
+                'ROOT = Path(__file__).resolve().parent.parent\n'
+                'class Shard(unittest.TestCase):\n'
+                '    def test_old_custody_stage_snapshot(self):\n'
+                '        self.assertIn("rust-custody-wasm", (ROOT / "docker/ci-base/Dockerfile").read_text())\n',
+            )
+            TrustedContracts.write(root, sibling_impl, 'VALUE = 1\n')
+            TrustedContracts.write(
+                root,
+                sibling_test,
+                'import unittest\nfrom pathlib import Path\n'
+                'ROOT = Path(__file__).resolve().parent.parent\n'
+                'class Sibling(unittest.TestCase):\n'
+                '    def test_exact_helper_contract(self):\n'
+                '        self.assertEqual((ROOT / "scripts/ci-workflow-helper.py").read_text(), "VALUE = 1\\n")\n',
+            )
+            command('git', 'init', '-q')
+            policy = commit()
+
+            # Single targeted PR retires rust-custody-wasm and updates shard snapshot + method name atomically.
+            TrustedContracts.write(root, 'docker/ci-base/Dockerfile', 'FROM rust-build AS rust-full-regression\n')
+            TrustedContracts.write(
+                root,
+                shard,
+                'import unittest\nfrom pathlib import Path\n'
+                'ROOT = Path(__file__).resolve().parent.parent\n'
+                'class Shard(unittest.TestCase):\n'
+                '    def test_retired_custody_stage_contract(self):\n'
+                '        text = (ROOT / "docker/ci-base/Dockerfile").read_text()\n'
+                '        self.assertNotIn("rust-custody-wasm", text)\n'
+                '        self.assertIn("FROM rust-build AS rust-full-regression", text)\n',
+            )
+            candidate = commit()
+            plan = dict(
+                scope='targeted',
+                groups=['baseline', 'workflow_governance'],
+                python_control_contract_version=1,
+                python_control_paths=[shard],
+                python_control_tests={'workflow_governance': [shard]},
+                source_sha=candidate,
+                tested_sha=candidate,
+                policy_sha=policy,
+            )
+            with patch.object(controls, 'FIXED_TESTS', {parent: ['Check.test_fixed_redline']}), \
+                 patch.object(controls, 'EVOLVING_POLICY_TESTS', frozenset({parent})), \
+                 patch.object(controls, 'run_rust_fixture') as rust, \
+                 patch.dict(controls.os.environ, SOURCE_SHA=candidate):
+                witnessed = controls.run_contracts(root, policy, plan, governance=True)
+                # 1 baseline fixed red-line + 3 candidate governed suites (parent, shard, sibling).
+                self.assertEqual(witnessed, 4)
+                rust.assert_called_once()
+
+                # Skipping a candidate shard assertion still fails closed.
+                TrustedContracts.write(
+                    root,
+                    shard,
+                    'import unittest\nclass Shard(unittest.TestCase):\n'
+                    '    @unittest.skip("omitted")\n'
+                    '    def test_retired_custody_stage_contract(self): pass\n',
+                )
+                skipped = commit()
+                skip_plan = dict(plan, source_sha=skipped, tested_sha=skipped)
+                with patch.dict(controls.os.environ, SOURCE_SHA=skipped), \
+                     self.assertRaisesRegex(ValueError, 'candidate Python contract did not completely execute'):
+                    controls.run_contracts(root, policy, skip_plan, governance=True)
+
+                # Deleting a shard file without migration still fails closed even outside --governance.
+                (root / shard).unlink()
+                deleted = commit()
+                del_plan = dict(plan, source_sha=deleted, tested_sha=deleted)
+                with patch.dict(controls.os.environ, SOURCE_SHA=deleted), \
+                     self.assertRaisesRegex(ValueError, 'candidate removed registered Python tests'):
+                    controls.run_contracts(root, policy, del_plan, governance=False)
+
+                # Independent sibling module with its own .py implementation stays baseline-enforced.
+                TrustedContracts.write(
+                    root,
+                    shard,
+                    'import unittest\nclass Shard(unittest.TestCase):\n'
+                    '    def test_restored(self): self.assertTrue(True)\n',
+                )
+                TrustedContracts.write(root, sibling_impl, 'VALUE = 2\n')
+                TrustedContracts.write(
+                    root,
+                    sibling_test,
+                    'import unittest\nclass Sibling(unittest.TestCase):\n'
+                    '    def test_exact_helper_contract(self): self.assertTrue(True)\n',
+                )
+                sibling_changed = commit()
+                sibling_plan = dict(
+                    plan,
+                    python_control_paths=[sibling_impl, sibling_test],
+                    python_control_tests={'workflow_governance': [sibling_test]},
+                    source_sha=sibling_changed,
+                    tested_sha=sibling_changed,
+                )
+                with patch.dict(controls.os.environ, SOURCE_SHA=sibling_changed), \
+                     self.assertRaisesRegex(ValueError, 'trusted-baseline Python contract did not completely execute'):
+                    controls.run_contracts(root, policy, sibling_plan, governance=True)
+
+                # Candidate deleting an un-scoped sibling .py that existed at policy_sha,
+                # replacing it with a dangling symlink, or pairing a kebab-case .test.py
+                # with a snake_case .py module must all reject pure-shard classification.
+                unscoped_impl = 'scripts/ci-workflow-unscoped.py'
+                unscoped_test = 'scripts/ci-workflow-unscoped.test.py'
+                snake_impl = 'scripts/ci_workflow_snake.py'
+                snake_test = 'scripts/ci-workflow-snake.test.py'
+                TrustedContracts.write(root, unscoped_impl, 'V = 1\n')
+                TrustedContracts.write(root, snake_impl, 'S = 1\n')
+                base_with_unscoped = commit()
+                (root / unscoped_impl).unlink()
+                dangling_impl = root / 'scripts/ci-workflow-dangling.py'
+                dangling_impl.symlink_to('nonexistent-target.py')
+                dangling_test = 'scripts/ci-workflow-dangling.test.py'
+                for probe in (unscoped_test, dangling_test, snake_test):
+                    with self.subTest(probe=probe):
+                        self.assertIsNone(
+                            controls.evolving_policy_owner(
+                                probe, {}, root=root, policy_sha=base_with_unscoped
+                            )
+                        )
 
     def test_targeted_and_ordinary_full_use_actual_paths_explicit_full_uses_all(self):
         for scope in ('targeted', 'full'):

@@ -51,7 +51,7 @@ members = [
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
 ]
-exclude = ["vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "vendor/libp2p-swarm-0.49.0", "tools/oasis7-command-center", "docker/wasm-builder"]
+exclude = ["vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
 resolver = "2"
 
 # Shared values are opt-in; package versions and publication policy stay local.
@@ -97,10 +97,11 @@ codegen-units = 16
 
 [patch.crates-io]
 if-watch = { path = "vendor/if-watch-3.2.2" }
+# Snow has not yet released a Dalek 5.1-compatible resolver (RUSTSEC-2026-0620).
+snow = { path = "vendor/snow-0.10.0" }
 
 [patch."https://github.com/libp2p/rust-libp2p"]
 libp2p-quic = { path = "vendor/libp2p-quic-0.15.0" }
-libp2p-swarm = { path = "vendor/libp2p-swarm-0.49.0" }
 
 # Lifecycle image qualification repeatedly hashes complete executable files.
 # Keep the shipping hash checks affordable in local debug/test builds.
@@ -118,5 +119,5 @@ opt-level = 3
 
 # Formal CAS reads authenticate every request and protected response. Preserve
 # those checks while avoiding unoptimized curve arithmetic in debug fixtures.
-[profile.dev.package."curve25519-dalek@5.0.0"]
+[profile.dev.package."curve25519-dalek@5.1.0"]
 opt-level = 3

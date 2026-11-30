@@ -310,7 +310,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     // The paid Query data owner was released, but the client's advancing
     // anti-rollback minimum remains charged to this original Ordinary pool.
     let retained_minimum_bytes = query_memory.used();
-    assert!(retained_minimum_bytes > 0);
+    assert_eq!(
+        retained_minimum_bytes,
+        std::mem::size_of::<FormalHeadRefV1>() + 64
+    );
     let missing = client
         .query_data_bounded(&h(250), &query_memory, &query_work, &mut || false)
         .unwrap();

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -400,7 +401,13 @@ class PlannerTests(unittest.TestCase):
                 self.run_plan(full=full)
 
     def test_fixed_quic_vendor_metadata_routes_to_rust(self):
-        for path in ('vendor/if-watch-3.2.2/Cargo.toml.orig',
+        for path in ('vendor/snow-0.10.0/Cargo.toml.orig',
+                     'vendor/snow-0.10.0/LICENSE-APACHE',
+                     'vendor/snow-0.10.0/LICENSE-MIT',
+                     'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
+                     'vendor/snow-0.10.0/tests/vectors/snow.txt',
+                     'vendor/snow-0.10.0/tests/vectors/snow-extended.txt',
+                     'vendor/if-watch-3.2.2/Cargo.toml.orig',
                      'vendor/libp2p-quic-0.15.0/.gitignore',
                      'vendor/libp2p-quic-0.15.0/LICENSE',
                      'vendor/libp2p-swarm-0.49.0/LICENSE'):
@@ -473,7 +480,8 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result['not_selected_reasons']['rust-repo'], 'batch_disabled')
 
     def test_fixed_vendor_provenance_routes_to_python_and_rust_including_deletion(self):
-        for path in ('vendor/if-watch-3.2.2/upstream-source-sha256.json',
+        for path in ('vendor/snow-0.10.0/upstream-source-sha256.json',
+                     'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
                      'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
                      'vendor/libp2p-swarm-0.49.0/upstream-source-sha256.json'):
@@ -493,7 +501,10 @@ class PlannerTests(unittest.TestCase):
                 self.assertEqual(deleted['selected_units'], ['python-repo', 'rust-repo'])
 
     def test_fixed_quic_vendor_registration_does_not_admit_neighbors(self):
-        for path in ('vendor-if-watch-3.2.2/Cargo.toml.orig',
+        for path in ('vendor/snow-0.10.1/Cargo.toml.orig',
+                     'vendor/snow-0.10.0/tests/vectors/unknown.txt',
+                     'vendor/snow-0.10.0/unknown.json',
+                     'vendor-if-watch-3.2.2/Cargo.toml.orig',
                      'vendor-libp2p-quic-0.14.0/LICENSE',
                      'vendor-libp2p-rendezvous-0.18.1/LICENSE',
                      'vendor-libp2p-swarm-0.48.0/LICENSE',
@@ -712,6 +723,65 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unregistered input'):
             self.run_plan()
 
+    def test_package_runtime_leaf_inputs_select_their_actual_consumers(self):
+        root = 'docker/ci-base/package-runtime/'
+        for name in ('Dockerfile', 'build.sh', 'artifacts.json', 'prepare.py', 'prepare.test.py', 'smoke.py'):
+            self.write(root + name, 'fixture\n')
+        self.commit()
+        plan = self.run_plan()
+        self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
+        for name in ('Dockerfile', 'build.sh', 'artifacts.json'):
+            self.assertIn(root + name, plan['reasons']['actions-repo'])
+        for name in ('artifacts.json', 'prepare.py', 'prepare.test.py', 'smoke.py'):
+            self.assertIn(root + name, plan['reasons']['python-repo'])
+
+    def test_package_runtime_leaf_metadata_does_not_register_neighbors_or_rename(self):
+        for path in ('docker/ci-base/package-runtime/other.json', 'docker/ci-base/package-runtime/nested/Dockerfile',
+                     'docker/ci-base/package-runtime/artifacts.json.extra'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path, 'fixture\n'); self.commit()
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('docker/ci-base/package-runtime/artifacts.json', '{}'); self.commit()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', 'docker/ci-base/package-runtime/artifacts.json', 'docker/ci-base/package-runtime/unowned.json')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', 'docker/ci-base/package-runtime/unowned.json', 'docker/ci-base/package-runtime/artifacts.json')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+
+    def test_fixture_service_leaf_exact_inputs_and_rename_boundaries(self):
+        root = 'docker/ci-base/workspace-support-fixture/'
+        for name in ('Dockerfile', 'build.sh', 'service.py', 'service-test.py'):
+            self.write(root + name, 'fixture\n')
+        self.commit()
+        plan = self.run_plan()
+        self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
+        for name in ('Dockerfile', 'build.sh'):
+            self.assertIn(root + name, plan['reasons']['actions-repo'])
+        for name in ('service.py', 'service-test.py'):
+            self.assertIn(root + name, plan['reasons']['python-repo'])
+        for path in (root + 'other.json', root + 'nested/Dockerfile'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path, 'fixture\n'); self.commit()
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', root + 'Dockerfile', root + 'unknown')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+        self.base = self.git('rev-parse', 'HEAD')
+        self.git('mv', root + 'unknown', root + 'Dockerfile')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
+            self.run_plan()
+
     def test_dependabot_configuration_selects_its_python_coverage_consumer(self):
         self.write('.github/dependabot.yml', 'version: 2\nupdates: []\n')
         self.commit()
@@ -755,6 +825,25 @@ class PlannerTests(unittest.TestCase):
         self.write(path, '{}\n')
         self.commit()
         with self.assertRaisesRegex(ValueError, 'unregistered input: ' + path):
+            self.run_plan()
+
+    def test_remote_provider_template_routes_known_consumers(self):
+        path = 'scripts/provider-remote-https/remote-provider-bridge.env.example'
+        for value in ('PROVIDER=first\n', 'PROVIDER=second\n', None):
+            self.base = self.git('rev-parse', 'HEAD')
+            if value is None:
+                (self.root / path).unlink()
+            else:
+                self.write(path, value)
+            self.commit()
+            result = self.run_plan()
+            self.assertEqual(result['selected_units'], ['actions-repo', 'python-repo'])
+            for unit in ('actions-repo', 'python-repo'):
+                self.assertIn(path, result['reasons'][unit])
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('scripts/provider-remote-https/unknown.env.example', 'X=1\n')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input'):
             self.run_plan()
 
     def test_ci_required_scope_selects_its_python_and_actions_consumers(self):
@@ -961,7 +1050,7 @@ class PlannerTests(unittest.TestCase):
             root + 'm2_builtin_modules.source-rule2-candidate.identity.json',
             root + 'm1_builtin_modules.source-rule2-candidate.identity.json.extra',
             root + 'm4_builtin_modules.source-rule2-candidate.sha256.tmp',
-            root + 'm1_builtin_modules.identity.json',
+            root + 'm2_builtin_modules.identity.json',
             root + 'nested/builtin_wasm_candidate_baseline.v1.json',
             'web/builtin_wasm_candidate_baseline.v1.json',
         ):
@@ -1171,6 +1260,162 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result['reasons']['rust-repo'], ['embedded or possible build input: data/b.md'])
         maintenance = self.run_plan(event='schedule', full=True)
         self.assertEqual(len(maintenance['selected_units']), 4)
+
+    def test_hybrid_crate_root_fixtures_and_managed_assets_preserve_cross_language_and_fail_closed_boundaries(self):
+        self.write('crates/oasis7_agent_api/Cargo.toml', '[package]\nname="oasis7_agent_api"\nversion="0.1.0"\n')
+        self.write('crates/oasis7_agent_api/protocol_codegen/package.json', '{"name":"codegen"}\n')
+        self.write('scripts/py_reader.py', 'CASE = "crates/oasis7_agent_api/src/world_action/test_data/case.cbor"\n')
+        self.write('site/js_reader.ts', 'const snap = "fixtures/llm_baseline/state_01/snapshot.json";\n')
+        self.base = self.commit()
+
+        # 1) Hybrid crate fixture referenced by Python selects rust-repo + python-repo
+        cbor = 'crates/oasis7_agent_api/src/world_action/test_data/case.cbor'
+        self.write(cbor, 'cbor')
+        self.commit()
+        res_cbor = self.run_plan()
+        self.assertEqual(res_cbor['selected_units'], ['python-repo', 'rust-repo'])
+
+        # 2) Root fixtures/** referenced by TypeScript selects actions-repo + javascript-repo + rust-repo
+        self.base = self.git('rev-parse', 'HEAD')
+        snap = 'fixtures/llm_baseline/state_01/snapshot.json'
+        self.write(snap, '{}')
+        self.commit()
+        res_snap = self.run_plan()
+        self.assertEqual(res_snap['selected_units'], ['actions-repo', 'javascript-repo', 'rust-repo'])
+
+        # 3) Managed static media, CSS, and .codex TOML
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('site/assets/images/og.png', 'png')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], [])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('site/assets/styles.css', 'body {}\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['javascript-repo'])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('.codex/agents/demo.toml', 'name = "demo"\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['python-repo'])
+
+        # 4) Unknown high-risk executable/suffix still fails closed
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('scripts/unknown.exe', 'mz')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input: scripts/unknown.exe'):
+            self.run_plan()
+
+    def test_manifest_bound_patched_vendor_metadata_vectors_and_managed_fixtures(self):
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write(
+            'Cargo.toml',
+            '[workspace]\nmembers=[]\nexclude=["vendor/demo-crypto-0.2.0"]\n'
+            '[patch.crates-io]\ndemo-crypto={path="vendor/demo-crypto-0.2.0"}\n',
+        )
+        self.write('vendor/demo-crypto-0.2.0/Cargo.toml', '[package]\nname="demo-crypto"\nversion="0.2.0"\n')
+        self.write('vendor/demo-crypto-0.2.0/Cargo.toml.orig', '[package]\nname="demo-crypto"\n')
+        self.write('vendor/demo-crypto-0.2.0/LICENSE-APACHE', 'Apache-2.0\n')
+        self.write('vendor/demo-crypto-0.2.0/.gitignore', '/target\n')
+        self.write('vendor/demo-crypto-0.2.0/upstream-source-sha256.json', '{}\n')
+        self.write('vendor/demo-crypto-0.2.0/local-patch-sha256.json', '{}\n')
+        self.write(
+            'vendor/demo-crypto-0.2.0/tests/vectors.rs',
+            'const VEC: &str = include_str!("vectors/known.txt");\n',
+        )
+        self.write('vendor/demo-crypto-0.2.0/tests/vectors/known.txt', 'vector-data\n')
+        self.commit()
+        added = self.run_plan()
+        self.assertEqual(added['selected_units'], ['python-repo', 'rust-repo'])
+        for meta in (
+            'vendor/demo-crypto-0.2.0/Cargo.toml.orig',
+            'vendor/demo-crypto-0.2.0/LICENSE-APACHE',
+            'vendor/demo-crypto-0.2.0/.gitignore',
+            'vendor/demo-crypto-0.2.0/tests/vectors/known.txt',
+        ):
+            self.assertIn(meta, added['reasons']['rust-repo'])
+        for prov in (
+            'vendor/demo-crypto-0.2.0/upstream-source-sha256.json',
+            'vendor/demo-crypto-0.2.0/local-patch-sha256.json',
+        ):
+            self.assertIn(prov, added['reasons']['python-repo'])
+            self.assertIn(prov, added['reasons']['rust-repo'])
+
+        # Unembedded .txt (root or nested), LICENSE-* smuggling, extra .json, and unbound vendor/vendor-* stay fail-closed.
+        bound_base = self.git('rev-parse', 'HEAD')
+        for bad_path in (
+            'vendor/demo-crypto-0.2.0/unreferenced.txt',
+            'vendor/demo-crypto-0.2.0/tests/vectors/unreferenced.txt',
+            'vendor/demo-crypto-0.2.0/LICENSE-evil.json',
+            'vendor/demo-crypto-0.2.0/unknown.json',
+            'vendor/demo-crypto-0.3.0/LICENSE',
+            'vendor/demo-crypto-0.3.0/unreferenced.txt',
+            'vendor/demo-crypto-0.3.0/README.md',
+            'vendor-unbound-0.1.0/tests/vectors/unreferenced.txt',
+            'LICENSE-evil.yaml',
+            'scripts/LICENSE-evil.json',
+            'crates/foo/LICENSE-blob.wasm',
+            'evidence/unowned/LICENSE',
+        ):
+            with self.subTest(bad_path=bad_path):
+                self.git('reset', '--hard', bound_base)
+                self.base = bound_base
+                self.write(bad_path, 'bad\n')
+                self.commit()
+                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(bad_path)):
+                    self.run_plan()
+
+        # Retiring a bound [patch] vendor crate from base preserves python-repo + rust-repo via base Cargo.toml.
+        self.git('reset', '--hard', bound_base)
+        self.base = bound_base
+        self.write('Cargo.toml', '[workspace]\nmembers=[]\n')
+        self.git('rm', '-rf', '-q', 'vendor/demo-crypto-0.2.0')
+        self.commit()
+        retired = self.run_plan()
+        self.assertEqual(retired['selected_units'], ['python-repo', 'rust-repo'])
+
+        # Managed first-party .gitignore / LICENSE-* and scripts/tests/fixtures/** route without prerequisite PRs,
+        # and LICENSE-*.json inside structured fixture dirs never bypasses consumer routing.
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write('crates/oasis7_new_mod/.gitignore', '/dist\n')
+        self.write('crates/oasis7_new_mod/LICENSE-MIT', 'MIT\n')
+        self.write('crates/oasis7_new_mod/LICENSE-Apache-2.0.txt', 'Apache-2.0\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], [])
+
+        self.write('scripts/js_probe.cjs', 'const f = "LICENSE-case.json";\n')
+        self.base = self.commit()
+        self.write('scripts/tests/fixtures/relocated/LICENSE-case.json', '{"ok": true}\n')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['actions-repo', 'python-repo', 'javascript-repo'])
+
+    def test_head_full_tree_has_zero_unregistered_inputs(self):
+        repo_root = HERE.parent.parent
+        policy = json.loads((HERE / 'codeql-policy.json').read_text())
+        exclusions = tuple(policy['excluded_prefixes'])
+        files, symlinks, blobs = planner.inventory(repo_root, 'HEAD', with_blobs=True)
+        all_files = set(files)
+        hybrid_crates = {
+            pathlib.PurePosixPath(p).parts[1]
+            for p in all_files
+            if p.startswith('crates/') and len(pathlib.PurePosixPath(p).parts) >= 3
+            and pathlib.PurePosixPath(p).name in ('package.json', 'wrangler.toml')
+        }
+        trees = [('HEAD', files, blobs)]
+        cache = {}
+        unregistered = []
+        for path in files:
+            if path in symlinks or path.startswith(exclusions):
+                continue
+            try:
+                planner._classify_path(
+                    repo_root, path, all_files, hybrid_crates, trees, exclusions,
+                    set(), False, False, True, lambda u, r: None, lambda r: None,
+                    cross_lang_cache=cache,
+                )
+            except ValueError as exc:
+                unregistered.append(str(exc))
+        self.assertEqual(unregistered, [])
 
 
 if __name__ == '__main__': unittest.main()

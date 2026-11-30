@@ -141,6 +141,36 @@ class ScopePathsTests(unittest.TestCase):
                     changed['python_control_contracts'][path]['tests'] = tests
                     self.assertTrue(expected <= {p for _, p in self.missing_postgres_paths(root, changed)})
 
+    def test_postgres_test_owner_relocation_keeps_one_real_trusted_resource(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data, _ = self.postgres_fixture(root)
+            old = 'scripts/ci-postgres.test.py'
+            new = 'scripts/tests/ci-postgres.test.py'
+            old_file, new_file = root / old, root / new
+            new_file.parent.mkdir(parents=True, exist_ok=True)
+            old_file.rename(new_file)
+            data['scoped_control_paths'][new] = data['scoped_control_paths'].pop(old)
+            data['python_control_contracts'][new] = data['python_control_contracts'].pop(old)
+            for contract in data['python_control_contracts'].values():
+                contract['tests'] = [new if path == old else path
+                                     for path in contract['tests']]
+            pair = {data['postgres_test_contract'][key] for key in ('module', 'source')}
+            self.assertEqual(self.missing_postgres_paths(root, data), [])
+            old_file.write_text('# duplicate old owner\n')
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            old_file.unlink()
+            new_file.unlink()
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            new_file.symlink_to(root / 'scripts/ci-postgres.py')
+            self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, data)})
+            new_file.unlink()
+            new_file.write_text('# legitimate new owner\n')
+            for field in ('scoped_control_paths', 'python_control_contracts'):
+                damaged = json.loads(json.dumps(data))
+                damaged[field].pop(new)
+                self.assertTrue(pair <= {path for _, path in self.missing_postgres_paths(root, damaged)})
+
     def test_postgres_prerequisite_rejects_wrong_contract_or_cargo_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -299,6 +329,75 @@ class ScopePathsTests(unittest.TestCase):
             (src / "domain/mod.rs").write_text("pub fn conflict() {}\n", encoding="utf-8")
             errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
             self.assertTrue(any("ambiguous Rust module files" in e for e in errs), errs)
+
+    def test_head_full_tree_zero_unknown_catches_unregistered_file_symlink_and_gitlink(self) -> None:
+        planner = SCRIPTS_DIR / "plan-rust-required-scope.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+            (root / "crates/demo/src").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+            (root / "crates/demo/src/lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+            (root / "scripts").mkdir(parents=True)
+            scope = root / "scripts/ci-required-scope.json"
+            scope.write_text(
+                json.dumps({
+                    "groups": {"baseline": {}, "workflow_governance": {}},
+                    "package_groups": {"demo": ["baseline"]},
+                    "rules": [{"match": ["scripts/ci-required-scope.json"], "groups": ["workflow_governance"], "reason": "cfg"}],
+                }),
+                encoding="utf-8",
+            )
+            (root / "unregistered.txt").write_text("hello\n", encoding="utf-8")
+            (root / "link_to_unregistered").symlink_to("unregistered.txt")
+            sub_repo = root / "_sub_src"
+            sub_repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=sub_repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=sub_repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=sub_repo, check=True)
+            (sub_repo / "README.md").write_text("sub\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=sub_repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "sub"], cwd=sub_repo, check=True)
+            sub_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=sub_repo, text=True).strip()
+            subprocess.run(
+                ["git", "update-index", "--add", "--cacheinfo", f"160000,{sub_sha},third_party/unregistered_sub"],
+                cwd=root,
+                check=True,
+            )
+            subprocess.run(["git", "add", "Cargo.toml", "crates", "scripts", "unregistered.txt", "link_to_unregistered"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+
+            unregistered = scope_paths.find_unregistered_tracked_paths(root, scope, planner)
+            self.assertEqual(
+                unregistered,
+                ["link_to_unregistered", "third_party/unregistered_sub", "unregistered.txt"],
+            )
+            proc = subprocess.run(
+                ["python3", str(SCRIPTS_DIR / "check-ci-scope-paths.py"), "--repo-root", str(root), "--skip-fast-paths"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            for expected in ("unregistered.txt", "link_to_unregistered", "third_party/unregistered_sub"):
+                self.assertIn(expected, proc.stderr)
+
+            # Registering all three entries makes HEAD clean.
+            scope.write_text(
+                json.dumps({
+                    "groups": {"baseline": {}, "workflow_governance": {}},
+                    "package_groups": {"demo": ["baseline"]},
+                    "rules": [
+                        {"match": ["scripts/ci-required-scope.json"], "groups": ["workflow_governance"], "reason": "cfg"},
+                        {"match": ["unregistered.txt", "link_to_unregistered", "third_party/unregistered_sub"], "groups": ["baseline"], "reason": "reg"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(scope_paths.find_unregistered_tracked_paths(root, scope, planner), [])
 
 
 class DocCargoTestCommandsTests(unittest.TestCase):

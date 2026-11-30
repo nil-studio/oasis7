@@ -7,7 +7,7 @@ description: Use when reporting oasis7 verification or completion.
 
 通用规则见 [开发流程规范](../../../doc/engineering/workflow/source-of-truth.md)。
 
-按实际变化和受影响消费者选择真实验证，参考 `testing-manual.md`；先局部验证，再核对实际 CI 的全部必要结果。影响不明时扩大覆盖。
+按实际变化和受影响消费者选择真实验证，参考 `testing-manual.md`；先做适用的本地轻量验证，再核对实际 CI 的全部必要结果；普通任务不要求本地重型 Rust 构建，按[验证分工](../../../doc/engineering/workflow/source-of-truth.md#local-rust-validation)由 PR CI 承接。影响不明时扩大覆盖。
 
 直接检查退出码和输出，记录命令、所测版本、结果和未覆盖部分。当前 source HEAD 的必需 CI 成功结果不会仅因 main 前进而失效；按通用规范中的冲突或明确集成风险决定是否更新分支和重测。旧版本结果不能代表新 HEAD 或新的 main 合并组合。失败、取消、缺失、未知和应执行却跳过不能算通过。
 

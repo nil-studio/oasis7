@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Workspace cache boundaries without GitHub credentials or a native Rust build."""
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -115,6 +117,13 @@ class Workspace(unittest.TestCase):
 
             with patch.object(cache, 'ROOT', root), patch.object(cache.subprocess, 'check_output', side_effect=output), \
                  patch.dict(os.environ, {'OASIS7_WASM_TOOLCHAIN': 'nightly-2025-12-11'}, clear=True):
+                for scope in ('formal-debug', 'formal-endpoint'):
+                    host = cache.identity(scope)['prefix']
+                    with patch.dict(os.environ, RUST_FORMAL_BUILD_IMAGE='sha256:' + 'a' * 64):
+                        prebuilt = cache.identity(scope)['prefix']
+                    with patch.dict(os.environ, RUST_FORMAL_BUILD_IMAGE='sha256:' + 'b' * 64):
+                        other = cache.identity(scope)['prefix']
+                    self.assertEqual(len({host, prebuilt, other}), 3)
                 original = cache.identity('ordinary')
                 self.assertTrue(cache.current_key('ordinary', original['key']))
                 image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + 'a' * 64
@@ -436,20 +445,20 @@ class BoundedWorkspace(unittest.TestCase):
         cache.units.cache_finish(state)
         return root, state
 
-    def test_retains_complete_recent_units_without_mutating_capture(self):
+    def test_retains_complete_oldest_units_without_mutating_capture(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, state = self.make_state(Path(directory).resolve())
+            root, state = self.make_state(Path(directory).resolve(), (400, 500, 600))
             original = json.loads(json.dumps(state))
             report = {}
             chosen = cache.bounded_library_state(state, 1000, report)
             self.assertEqual(state, original)
             self.assertEqual(len(chosen['directories']), 2)
             self.assertEqual(len(chosen['files']), 6)
-            self.assertFalse(any('unit0-' in name for name in chosen['files'] + chosen['directories']))
+            self.assertFalse(any('unit2-' in name for name in chosen['files'] + chosen['directories']))
             self.assertEqual(chosen['inputs'], state['inputs'])
             self.assertEqual(chosen['input_owners'], state['input_owners'])
             self.assertEqual(report['omitted_unit_groups'], 1)
-            self.assertEqual(report['selection_policy'], 'whole-units-newest-v1')
+            self.assertEqual(report['selection_policy'], 'whole-units-oldest-v2')
             self.assertNotIn('ordinary_baseline_units', chosen)
             measured = cache.units.cache_stage(chosen, Path(directory).resolve() / 'unused', 1000, measure_only=True)
             self.assertTrue(measured['eligible'], measured)
@@ -460,7 +469,7 @@ class BoundedWorkspace(unittest.TestCase):
 
     def test_public_library_alias_and_dep_info_follow_their_complete_unit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, state = self.make_state(Path(directory).resolve())
+            root, state = self.make_state(Path(directory).resolve(), (400, 500, 600))
             target = root / 'target'
             for index in range(3):
                 unit = f'{index + 1:016x}'
@@ -472,9 +481,9 @@ class BoundedWorkspace(unittest.TestCase):
                 state['files'].extend([public.relative_to(target).as_posix(),
                                        dep_info.relative_to(target).as_posix()])
             chosen = cache.bounded_library_state(state, 1900, {})
-            self.assertNotIn('debug/libunit0.d', chosen['files'])
-            self.assertNotIn('debug/libunit0.rlib', chosen['files'])
-            for index in (1, 2):
+            self.assertNotIn('debug/libunit2.d', chosen['files'])
+            self.assertNotIn('debug/libunit2.rlib', chosen['files'])
+            for index in (0, 1):
                 self.assertIn(f'debug/libunit{index}.d', chosen['files'])
                 self.assertIn(f'debug/libunit{index}.rlib', chosen['files'])
                 self.assertIn(f'debug/.fingerprint/unit{index}-{index + 1:016x}', chosen['directories'])
@@ -486,8 +495,8 @@ class BoundedWorkspace(unittest.TestCase):
 
     def test_ordinary_baseline_survives_newer_full_fast_units(self):
         with tempfile.TemporaryDirectory() as directory:
-            _, state = self.make_state(Path(directory).resolve())
-            baseline = 'debug/.fingerprint/unit0-0000000000000001'
+            _, state = self.make_state(Path(directory).resolve(), (500, 500, 600))
+            baseline = 'debug/.fingerprint/unit2-0000000000000003'
             state['ordinary_baseline_units'] = [baseline]
             original = json.loads(json.dumps(state))
             report = {}
@@ -495,11 +504,35 @@ class BoundedWorkspace(unittest.TestCase):
             self.assertIn(baseline, chosen['directories'])
             self.assertEqual(len(chosen['files']), 3)
             self.assertEqual(state, original)
-            self.assertEqual(report['selection_policy'], 'whole-units-ordinary-baseline-v1')
+            self.assertEqual(report['selection_policy'], 'whole-units-ordinary-baseline-v2')
             self.assertEqual(report['ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 0)
+            self.assertEqual(report['omitted_ordinary_baseline_unit_samples'], [])
+            self.assertFalse(report['omitted_ordinary_baseline_unit_samples_truncated'])
             self.assertLessEqual(report['selection_retained_bytes'], 1000)
+
+    def test_oversized_baseline_retains_oldest_foundation_units_and_reports_omitted_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, state = self.make_state(Path(directory).resolve(), (100, 100, 600))
+            foundation = 'debug/.fingerprint/unit0-0000000000000001'
+            middle = 'debug/.fingerprint/unit1-0000000000000002'
+            top = 'debug/.fingerprint/unit2-0000000000000003'
+            state['ordinary_baseline_units'] = [foundation, middle, top]
+            report = {}
+            chosen = cache.bounded_library_state(state, 350, report)
+            self.assertEqual(chosen['ordinary_baseline_units'], [foundation, middle])
+            self.assertEqual(chosen['directories'], [foundation, middle])
+            self.assertEqual(report['ordinary_baseline_unit_groups'], 3)
+            self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 2)
+            self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 1)
+            self.assertEqual(report['omitted_ordinary_baseline_unit_samples'], [top])
+            self.assertFalse(report['omitted_ordinary_baseline_unit_samples_truncated'])
+            self.assertGreater(report['ordinary_baseline_bytes'], 350)
+            self.assertLessEqual(report['selection_retained_bytes'], 350)
+            reduced = cache.bounded_library_state(chosen, 150, {})
+            self.assertEqual(reduced['directories'], [foundation])
+            self.assertEqual(reduced['ordinary_baseline_units'], [foundation])
 
     def test_oversized_baseline_remains_bounded_and_reselection_keeps_priority(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -514,11 +547,36 @@ class BoundedWorkspace(unittest.TestCase):
             self.assertEqual(report['ordinary_baseline_unit_groups'], 2)
             self.assertEqual(report['retained_ordinary_baseline_unit_groups'], 1)
             self.assertEqual(report['omitted_ordinary_baseline_unit_groups'], 1)
+            self.assertEqual(report['omitted_ordinary_baseline_unit_samples'], [large])
             self.assertGreater(report['ordinary_baseline_bytes'], 300)
             self.assertLessEqual(report['selection_retained_bytes'], 300)
             reduced = cache.bounded_library_state(chosen, 150, {})
             self.assertEqual(reduced['directories'], [small])
             self.assertEqual(reduced['ordinary_baseline_units'], [small])
+
+    def test_measure_emits_warning_when_ordinary_baseline_is_trimmed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory).resolve()
+            root, state = self.make_state(directory, (100, 100, 600))
+            state['ordinary_baseline_units'] = list(state['directories'])
+            state_path = directory / 'state.json'
+            state_path.write_text(json.dumps(state))
+            buffer = io.StringIO()
+            with patch.object(cache, 'ROOT', root), \
+                 patch.dict(cache.policy.FAMILIES['ordinary'], {'staging_bytes': 350}), \
+                 patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}, clear=False), \
+                 redirect_stdout(buffer):
+                code = cache.main(['measure', '--scope', 'ordinary',
+                                   '--state', str(state_path),
+                                   '--cache', str(directory / 'cache')])
+            self.assertEqual(code, 0)
+            lines = buffer.getvalue().splitlines()
+            self.assertTrue(any(line.startswith('::warning::ordinary workspace cache omitted 1 baseline unit group(s)')
+                                for line in lines), lines)
+            payload = json.loads(lines[-1])
+            self.assertEqual(payload['omitted_ordinary_baseline_unit_groups'], 1)
+            self.assertEqual(payload['omitted_ordinary_baseline_unit_samples'],
+                             ['debug/.fingerprint/unit2-0000000000000003'])
 
     def test_malformed_baseline_cannot_name_unrecorded_or_partial_units(self):
         baseline = 'debug/.fingerprint/unit0-0000000000000001'
@@ -615,7 +673,7 @@ class BoundedWorkspace(unittest.TestCase):
                 chosen = cache.measure_cache(args, report)
             self.assertEqual(report['full_selection_raw_bytes'], observed)
             self.assertTrue(report['eligible'], report)
-            self.assertLessEqual(report['raw_bytes'], 6 * 1024 ** 3)
+            self.assertLessEqual(report['raw_bytes'], cache.policy.FAMILIES['ordinary']['staging_bytes'])
             self.assertLess(len(chosen['files']), len(state['files']))
             digest.assert_not_called()
             copy.assert_not_called()
@@ -757,8 +815,8 @@ class RealCargoCompact(unittest.TestCase):
                 return library[0]['fresh'], value
 
             state = cache.units.cache_begin(root, selection='libraries')
-            self.assertEqual(build(state=state), (False, '7'))
             self.assertEqual(build(full=True, state=state), (False, '11'))
+            self.assertEqual(build(state=state), (False, '7'))
             cache.units.cache_finish(state)
             self.assertEqual(len(state['directories']), 2)
             self.assertEqual(len(state['ordinary_baseline_units']), 1)

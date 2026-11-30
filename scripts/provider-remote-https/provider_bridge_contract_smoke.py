@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -599,7 +600,7 @@ def parse_args(argv) -> SmokeOptions:
         description="Smoke a remote provider bridge contract through its HTTP ingress."
     )
     parser.add_argument("--base-url", required=True)
-    parser.add_argument("--auth-token", default="")
+    parser.add_argument("--auth-token", default=os.environ.get("OASIS7_PROVIDER_SMOKE_AUTH_TOKEN", ""))
     parser.add_argument("--timeout-ms", type=int, default=DEFAULT_TIMEOUT_MS)
     parser.add_argument("--decision-count", type=int, default=1)
     parser.add_argument("--min-successes", type=int, default=1)

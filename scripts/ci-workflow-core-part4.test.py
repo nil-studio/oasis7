@@ -84,6 +84,9 @@ def without_optional_dependency_cache_install(workflow, config=None):
                      '        id: dependency-cache-tools\n' + condition +
                      '        continue-on-error: true\n'
                      '        run: python3 scripts/ci-rust-cache-admission.py install\n')
+        if suffix == '-trusted' and 'RUST_FORMAL_BUILD_IMAGE:' in job[0]:
+            installer = installer.replace('run: python3 scripts/ci-rust-cache-admission.py install\n',
+                                          'run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release\n')
         component = base.removesuffix('-build')
         diagnostics = (f'      - name: Upload {component} build diagnostics\n'
                        '        if: always()\n'
@@ -650,7 +653,9 @@ class WorkflowCorePart4(unittest.TestCase):
         governance = driver.split('run_workflow_governance_baseline_contract_tests() {', 1)[1].split('\n}', 1)[0]
         for test in ('plan-wasm-determinism-scope.test.sh', 'ensure-wasm-bindgen-cli.test.sh'):
             self.assertEqual(governance.count(test), 1)
-        self.assertEqual(CONFIG['workflow_governance_python_tests'].count('scripts/ci-local-signer-tests.test.py'), 1)
+        signer_tests = {'scripts/ci-local-signer-tests.test.py',
+                        'scripts/tests/ci-local-signer-tests.test.py'}
+        self.assertEqual(len(set(CONFIG['workflow_governance_python_tests']) & signer_tests), 1)
 
     def test_stable_install_is_minimal_with_required_components(self):
         self.assertNotIn('--profile default', WORKFLOW)

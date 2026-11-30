@@ -83,7 +83,7 @@ workflow 从与选择器相同的 BASE 取得可信合同执行入口，在候�
 
 可信合同本身的演进使用明确的完整验证迁移路径：可信入口核对共同祖先到 source 的分支差异与 BASE 到 tested 的实际合并差异，只有精确策略配置或可信入口变更且计划保留该 profile 的完整必要组时，才允许迁移旧的全量策略断言。可信 Formal 新能力仅允许快速 profile 从全组中排除 `formal_process`，其余缺项仍失败。main 单独前进不构成候选迁移。迁移继续执行固定 BASE 安全断言、真实 Rust fixture 及候选完整合同回归，并接受独立评审；固定最低安全身份不能借迁移删除。日志列明迁移原因与实际范围，不宣称完成已迁出的全部旧合同。普通 Cargo/共享输入与 Python 的混合变化不因 `scope=full` 自动取得迁移资格，也不接受候选自报的迁移开关。
 
-planner 及高频演进的工作流拓扑、架构所有权与全量汇总套件（`plan-rust-required-scope.test.py`、`ci-workflow.test.py`、`ci-bin-ownership.test.py`、`ci-full-result.test.py`）统一采用“固定 BASE 安全红线子集 + 候选完整回归”分层：可信 BASE 固定执行 `FIXED_TESTS` 中不可妥协的选择/未知输入、权限与缓存写入边界、门禁权威、结果资格及跨包隔离红线（且禁止候选删除或跳过这些红线用例），另以离线微型 Cargo 项目实际编译并执行 cfg、features 和测试清单；同时不冻结随工作流 DAG 接线、镜像预检或模块拆迁演进的具体拓扑/路径快照断言，交由候选分支的完整测试套件（零意外 skip、完整见证）在同 PR 内验证新形态，避免无安全收益的两步式过渡前置 PR。它不构建产品 workspace，也不替代真正受影响的产品 Rust 验证。
+planner 及高频演进的工作流拓扑、镜像路由、缓存策略、合约生成、本地/支持驱动与全量汇总套件（`plan-rust-required-scope.test.py`、`ci-workflow.test.py`、`ci-formal-process.test.py`、`ci-bin-ownership.test.py`、`ci-engine-unit.test.py`、`ci-full-result.test.py`、`ci-workspace-cache.test.py`、`ci-cache-maintenance.test.py`、`ci-cache-policy.test.py`、`ci-rust-cache-admission.test.py`、`ci-contract-jobs.test.py`、`ci-local-check.test.py`、`ci-portable-cache-container-contract.test.py`、`ci-release-web-image.test.py`、`ci-storage-acceptance.test.py`、`ci-support-profiles.test.py`）及其纯测试拆片（形如 `<stem>-*.test.py` 且不存在同名独立脚本 `<shard_stem>.py` 的分片文件）统一采用“固定 BASE 安全红线子集 + 候选完整回归”分层：可信 BASE 固定执行母套件 `FIXED_TESTS` 中不可妥协的选择/未知输入、权限与缓存写入边界、门禁权威、结果资格及跨包隔离红线（且禁止候选删除或跳过这些红线用例），另以离线微型 Cargo 项目实际编译并执行 cfg、features 和测试清单；拆出的纯测试分片自动继承所属母套件的 `FIXED_TESTS` 受信红线，不在 `policy_sha` 侧将分片内的旧拓扑/镜像/分片快照退化为全文件冻结门禁（含同名独立实现脚本 `<shard_stem>.py` 的相邻模块测试仍保持独立完整基线合同），统一交由候选分支的完整测试套件（零意外 skip、完整见证、禁止未授权删文件）在同 PR 内验证新形态，从源头消除因物理拆片或正常拓扑演进产生的两步式过渡前置 PR。它不构建产品 workspace，也不替代真正受影响的产品 Rust 验证。
 
 完整 profile 保留原全集并执行完整控制合同库存；合同自身迁移仅适用上述明确条件。普通 required 的保守 `scope=full` 执行本次实际命中的控制合同，不混同于完整 profile 的全库存。旧 BASE 未提供此能力时，候选保持旧共享控制范围，不能以自身新规则收窄当前 PR；本轮改变可信配置、执行器和 workflow 的迁移同样接受旧必要检查。纯 Python 具名路径、真实嵌入消费者、混合 Rust 变化、删除/重命名、未知路径、空执行、取消与失败传播分别回归；十分钟效果仍由合入后的真实 hosted 样本验收。
 
@@ -222,6 +222,15 @@ Game Client 的 `dev_test_service_cli.rs` 只承接原 `dev-test-serve`、`dev-t
 periodic-full/candidate-full 保留原 26 组、全部包级测试、Formal、扩展 features 和平台组合，并通过独立 `ordinary_full_fast_targets` **追加全部快速目标的相同默认 feature 设置与显式 features 组合**。默认 feature 的 full 不能抵扣仅在无 Wasmtime 下存在的行为。补充构建、Clippy 和测试均执行，产物按 feature 变体区分；验证补充后仍独立验证原库存，不能用补充 harness 顶替原 required。旧 BASE 缺此能力时仍使用旧入口。
 
 该机制和本地测试不证明 hosted 十分钟/P95 达标。仍按完整排队、准备、编译、Clippy、测试和汇总的真实时长验收；本 CI 控制 PR 自身接受旧可信规则，候选不能先减测使自己通过。
+
+#### `[Slice: Dark]` 暗代码隔离证明与快速收窄
+
+针对按[暗发布切片规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)提交的 `[Slice: Dark]` PR，仅在 `pull_request` 的 `pr-fast` 路径、未触发 `test_policy_changed` 且受影响包未命中 `dark_slice_contract.excluded_capabilities`（如 `required_wasm_build`、`required_host_docker_wasm_fixtures`）时，由运行在受信 `policy_sha` 的规划器调用纯机制引擎 `scripts/ci_engine/rust_source_graph.py::prove_dark_slice_isolation` 对 `base_ref..tested_sha` 执行 5 步 fail-closed 静态证明（详细架构、L1/L2/L3 契约与状态机见 [CI 控制面解耦设计 §8](ci-engine-and-policy-decoupling.design.md#dark-slice-isolation-proof)）：
+
+- **零信任回退（Fail-Closed）**：`--pr-slice-type Dark` 仅作为候选触发信号；任何清单/控制路径变更、proc-macro 或非 `.rs` 源码变更、不确定 `#[path]` / `include*!`、既有 `fn` 或签名改动、`pub use` 重导出、全局符号/宏导出（`#[macro_export]`、`#[no_mangle]`、`extern "<abi>" fn` 等）或跨模块 `impl` Coherence 风险，一律 100% 回退至标准 `pr-fast` 并将 `fallback_reason` 记入 `selection.json.dark_slice_plan`。
+- **`D1` / `D2` 收窄与 `dark-inline-v1` 执行**：仅在 `dark_slice_contract.mode == "enforced"` 且证明结果为 `D1`（仅新增暗模块与私有/包内 `mod` 声明及测试变更）或 `D2`（允许 `pub mod` 或新增未引用顶层类型定义；既有结构体字段变更一律回退标准 `pr-fast`）时，阻断 `reverse_consumers` 组扩散，将执行组收窄为 `(chosen & independent_non_rust_groups) | {"baseline", "rust_baseline"}`，置空 `oasis7_required_packages`（使 `oasis7-test-build-candidate` 与 `oasis7-required` 自动 `skipped`），并在 `ordinary_execution_contract` 中物化 `mode: "dark-inline-v1"`。
+- **候选侧零引擎导入执行与非空断言**：`scripts/ci-tests.sh` 在 `rust_baseline` 中以纯标准库 Python 读取契约，依次执行直接修改包 `cargo clippy --all-targets -- -D warnings`、D2 一跳反向依赖包 `cargo check --lib --bins`、按模块前缀过滤的 `cargo test --lib`（当 `require_nonempty_lib_tests[pkg] == true` 且实际运行用例数为 `0` 时直接判红，防止前缀偏差导致假绿空跑）及本次新增/修改的顶层 `tests/*.rs` 集成测试。`scripts/ci-required-result.py` 强制校验 `execution_profile == "pr-fast"`、`"rust_baseline" in groups` 与 `needs["rust-baseline"]["result"] == "success"`。
+- **全量与主干防线不变**：`main-fast`、`periodic-full`、`candidate-full` 及非 `Dark` 切片不启用该裁剪；`pr-boundary-gate` 与 `required-gate` 外部接口保持不变。
 
 #### 快速执行链路与专项 baseline
 

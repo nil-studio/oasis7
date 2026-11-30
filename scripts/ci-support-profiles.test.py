@@ -285,7 +285,13 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         if fail_protocol:
             script += 'run() { echo "contract $*"; return 19; }\n'
         if fail_local_fixture:
-            script += 'run() { echo "contract $*"; [[ "$1" != sudo ]] || return 41; }\n'
+            script += """run() {
+    echo "contract $*"
+    if [[ "$1" == sudo || ( "${2:-}" == -I && "$3" == "${OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT:-}" ) ]]; then
+        return 41
+    fi
+}
+"""
         if fail:
             script += 'run_cargo() { return 17; }\n'
         if fail_expanded:
@@ -507,6 +513,25 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertEqual(unrelated.returncode, 0, unrelated.stderr)
         self.assertNotIn('sudo', unrelated.stdout)
 
+    def test_game_client_service_receipt_is_required_before_completion(self):
+        client = '/ci-temp/fixture-client.py'
+        environment = dict(os.environ, GITHUB_ACTIONS='true', RUNNER_OS='Linux',
+                           RUNNER_ENVIRONMENT='github-hosted',
+                           OASIS7_WORKSPACE_SUPPORT_FIXTURE_CLIENT=client)
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                result = self.invoke('["oasis7_game_client", "oasis7_model_provider"]',
+                                     environment=environment, fail_local_fixture=fail)
+                self.assertEqual(result.returncode, 41 if fail else 0, result.stderr)
+                lines = result.stdout.splitlines()
+                self.assertLess(
+                    lines.index('cargo build -p oasis7_game_client --bin oasis7_game_client --locked'),
+                    lines.index(f'contract {sys.executable} -I {client} --client'),
+                )
+                self.assertNotIn('sudo', result.stdout)
+                self.assertEqual('support profile completed' in result.stdout, not fail)
+                self.assertEqual('cargo test -p oasis7_model_provider --all-targets' in lines, not fail)
+
     def test_game_client_ci_cannot_silently_skip_missing_isolation(self):
         for platform, runner in (('', 'github-hosted'), ('macOS', 'github-hosted'),
                                  ('Linux', ''), ('Linux', 'self-hosted')):
@@ -598,6 +623,183 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             result = self.invoke('plan:' + json.dumps(plan))
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertNotIn('cargo test', result.stdout)
+
+    def test_trusted_support_profile_and_feature_floor_survives_full_transition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            for name in ('ci-tests.sh', 'ci-test-artifacts.py', 'ci-required-scope.json',
+                         'find-python-with-module.sh', 'viewer-dependency-preflight.sh'):
+                shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+            cfg = json.loads((scripts / 'ci-required-scope.json').read_text())
+            proto = cfg['package_capabilities']['oasis7_proto'].pop('support_profile')
+            proto['extra_features'] = ['candidate_feature']
+            for entry in cfg['package_capabilities'].values():
+                entry.pop('support_profile', None)
+            cfg['package_capabilities']['oasis7_context']['support_profile'] = dict(
+                proto, profile_id='oasis7_context', extra_features=[], wasm_compile_feature_sets=[])
+            (scripts / 'ci-required-scope.json').write_text(json.dumps(cfg))
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["proto", "context"]\n')
+            for directory, package in [('proto', 'oasis7_proto'), ('context', 'oasis7_context')]:
+                member = root / directory
+                member.mkdir()
+                (member / 'Cargo.toml').write_text('[package]\nname="' + package + '"\n'
+                    '[features]\ntrusted_feature=[]\ncandidate_feature=[]\ntest_tier_full=[]\n')
+            marker = '  run_group "$group"\n'
+            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; }\n' + marker)
+            (scripts / 'ci-tests.sh').write_text(driver)
+            plan = dict(scope='full', groups=['workspace_support'], fast_plan_version=1,
+                        test_policy_changed=True, execution_profile='pr-fast',
+                        workspace_support_execution_contract=dict(
+                            version=1, selected_profiles=['oasis7_proto'],
+                            host_profiles=['oasis7_proto'], image_profiles=[],
+                            partitions={'other': ['oasis7_proto'], 'custody': []},
+                            complete_features_by_profile={'oasis7_proto': ['trusted_feature']},
+                            wasm_compile_checks={'oasis7_proto': [[], ['trusted_feature']]}))
+            selection = root / 'selection.json'
+            def invoke(*args):
+                selection.write_text(json.dumps(plan))
+                return subprocess.run(['bash', str(scripts / 'ci-tests.sh'), 'required',
+                    '--group', 'workspace_support', '--repo-root', str(root),
+                    '--support-plan-file', str(selection), *args], cwd=root, text=True, capture_output=True)
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('cargo test -p oasis7_proto --lib', result.stdout)
+            self.assertIn('cargo test -p oasis7_proto --all-targets --features oasis7_proto/test_tier_full,oasis7_proto/trusted_feature', result.stdout)
+            self.assertIn('cargo check -p oasis7_proto --target wasm32-unknown-unknown --no-default-features --locked\n', result.stdout)
+            self.assertIn('--locked --features oasis7_proto/trusted_feature', result.stdout)
+            self.assertIn('support profile completed: oasis7_context', result.stdout)
+            plan.update(workspace_support_partition_version=1, workspace_support_partitions=['other'])
+            for lane, expected, excluded in [('host', 'oasis7_proto', 'oasis7_context'),
+                                             ('image', 'oasis7_context', 'oasis7_proto')]:
+                result = invoke('--support-partition', 'other', '--support-execution', lane)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('support profile completed: ' + expected, result.stdout)
+                self.assertNotIn('support profile completed: ' + excluded, result.stdout)
+            plan['test_policy_changed'] = False
+            self.assertNotEqual(invoke().returncode, 0)
+            # Retain the feature/WASM obligation even without a test-policy edit.
+            cfg['package_capabilities']['oasis7_proto']['support_profile'] = proto
+            (scripts / 'ci-required-scope.json').write_text(json.dumps(cfg))
+            plan['scope'] = 'targeted'
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('--all-targets --features oasis7_proto/trusted_feature,oasis7_proto/candidate_feature', result.stdout)
+            self.assertIn('--locked --features oasis7_proto/trusted_feature', result.stdout)
+            plan['workspace_support_execution_contract']['complete_features_by_profile']['oasis7_proto'] = ['unknown']
+            self.assertNotEqual(invoke().returncode, 0)
+            plan.update(scope='full', test_policy_changed=True)
+            del cfg['package_capabilities']['oasis7_proto']
+            (scripts / 'ci-required-scope.json').write_text(json.dumps(cfg))
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["context"]\n')
+            shutil.rmtree(root / 'proto')
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn('support profile: oasis7_proto', result.stdout)
+            self.assertIn('support profile completed: oasis7_context', result.stdout)
+
+    def test_actual_selector_support_cli_preserves_trusted_feature_coverage(self):
+        # Use real committed Cargo trees and the selector CLI, not a hand-built
+        # execution contract. The miniature crates have no external dependencies.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            for name in ('ci-test-artifacts.py', 'find-python-with-module.sh',
+                         'viewer-dependency-preflight.sh'):
+                shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+            marker = '  run_group "$group"\n'
+            self.assertEqual(DRIVER.count(marker), 1)
+            driver = DRIVER.replace(marker, '  run_cargo() { echo "cargo $*"; env -u RUSTC_WRAPPER cargo "$@"; }\n' + marker)
+            (scripts / 'ci-tests.sh').write_text(driver)
+            groups = ['baseline', 'rust_baseline', 'oasis7_required', 'workspace_support',
+                      'formal_process', 'command_center', 'windows_rollout',
+                      'macos_package_contract', 'fleet_health']
+            proto = dict(profile_id='oasis7_proto', partition='other',
+                         requires_host_runner=False, extra_features=['trusted_feature'],
+                         wasm_compile_feature_sets=[[], ['trusted_feature']])
+            context = dict(profile_id='oasis7_context', partition='other',
+                           requires_host_runner=False, extra_features=[], wasm_compile_feature_sets=[])
+            config = dict(groups=groups, resources={g: [] for g in groups}, rules=[],
+                          package_groups={'oasis7_runtime': ['oasis7_required'],
+                                          'oasis7_proto': ['workspace_support'],
+                                          'oasis7_context': ['workspace_support']},
+                          package_capabilities_version=1, fast_scope_version=1,
+                          formal_risk_rules=[], command_center_fast_paths=[],
+                          package_capabilities={
+                              'oasis7_context': dict(ordinary_package=False, support_profile=context),
+                              'oasis7_proto': dict(ordinary_package=False, support_profile=proto),
+                              'oasis7_runtime': dict(ordinary_package=True, required_wasm_build=True)})
+            cfg_path = scripts / 'ci-required-scope.json'
+            cfg_path.write_text(json.dumps(config))
+            trusted = root / 'trusted.json'
+            trusted.write_text(json.dumps(config))
+            (root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
+            for package in config['package_capabilities']:
+                crate = root / 'crates' / package
+                (crate / 'src').mkdir(parents=True)
+                (crate / 'Cargo.toml').write_text(
+                    f'[package]\nname="{package}"\nversion="0.1.0"\nedition="2021"\n'
+                    '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\ntrusted_feature=[]\n')
+                (crate / 'src/lib.rs').write_text('#![cfg_attr(target_arch="wasm32", no_std)]\n'
+                    '#[cfg(all(test, feature="trusted_feature"))] #[test] fn trusted_feature_case() {}\n')
+            def command(*args, check=True):
+                result = subprocess.run(args, cwd=root, text=True, capture_output=True,
+                                        env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
+                if check:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result
+            def git(*args):
+                return command('git', *args).stdout.strip()
+            command('cargo', 'generate-lockfile', '--offline')
+            (root / '.gitignore').write_text('/target/\n/trusted.json\n/selection.json\n')
+            git('init', '-q')
+            git('config', 'user.name', 'fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            def commit():
+                git('add', '-A')
+                git('commit', '-qm', 'fixture')
+                return git('rev-parse', 'HEAD')
+            base = commit()
+            del config['package_capabilities']['oasis7_proto']['support_profile']
+            cfg_path.write_text(json.dumps(config))
+            selection = root / 'selection.json'
+            def select(head):
+                result = command(sys.executable, str(ROOT / 'scripts/plan-rust-required-scope.py'),
+                    '--base-ref', base, '--head-ref', head, '--policy-ref', base,
+                    '--profile', 'pr-fast', '--config', str(trusted),
+                    '--formal-config', str(root / 'absent.json'), '--output', str(selection))
+                plan = json.loads(result.stdout)
+                self.assertEqual(plan['scope'], 'full')
+                self.assertIn('oasis7_proto', plan['workspace_support_execution_contract']['selected_profiles'])
+                return plan
+            def dispatch():
+                return command('bash', str(scripts / 'ci-tests.sh'), 'required',
+                    '--group', 'workspace_support', '--repo-root', str(root),
+                    '--support-plan-file', str(selection), check=False)
+            plan = select(commit())
+            self.assertFalse(plan['test_policy_changed'])
+            self.assertNotEqual(dispatch().returncode, 0)
+            runtime = root / 'crates/oasis7_runtime/src/lib.rs'
+            with runtime.open('a') as stream:
+                stream.write('#[cfg(feature="test_tier_full")] #[test] fn new_full_case() {}\n')
+            plan = select(commit())
+            self.assertTrue(plan['test_policy_changed'])
+            result = dispatch()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('support profile completed: oasis7_proto', result.stdout)
+            self.assertIn('trusted_feature_case ... ok', result.stdout)
+            self.assertIn('cargo check -p oasis7_proto --target wasm32-unknown-unknown --no-default-features --locked\n', result.stdout)
+            self.assertIn('cargo check -p oasis7_proto --target wasm32-unknown-unknown --no-default-features --locked --features oasis7_proto/trusted_feature', result.stdout)
+            # The exact same trusted plan must propagate a real featured failure.
+            src = root / 'crates/oasis7_proto/src/lib.rs'
+            src.write_text(src.read_text().replace('fn trusted_feature_case() {}',
+                                                   'fn trusted_feature_case() { panic!("fixture failure"); }'))
+            result = dispatch()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('trusted_feature_case ... FAILED', result.stdout)
+            self.assertNotIn('support profile completed: oasis7_proto', result.stdout)
 
     def test_trusted_base_full_plan_expands_new_candidate_profiles(self):
         plan = dict(groups=['workspace_support'], scope='full',
@@ -737,7 +939,7 @@ driver_dir="$1"; ci_python="$2"; repo_root="$3"
 viewer_dependency_preflight() { :; }
 run() {
   case "$1" in
-    ./scripts/viewer-dependency-preflight.test.sh)
+    ./scripts/tests/viewer-dependency-preflight.test.sh)
       [[ "$VIEWER_SOURCE_FAIL" != 1 ]] || return 23 ;;
     npm)
       if [[ "$*" == *test:ui* || "$*" == *build:viewer:bundle* ]]; then "$@"; fi ;;

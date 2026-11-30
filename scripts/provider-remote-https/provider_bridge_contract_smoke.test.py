@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -287,7 +289,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                 summary = smoke.run_smoke(
                     smoke.SmokeOptions(
                         base_url=server.base_url,
-                        auth_token="newapi_user_ref:smoke-user",
+                        auth_token="fixture-bridge-token-smoke-user",
                         timeout_ms=5000,
                         decision_count=1,
                         min_successes=1,
@@ -317,7 +319,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
         self.assertEqual(summary["decisions"][0]["provider_error_code"], None)
         self.assertTrue(
             all(
-                request["authorization"] == "Bearer newapi_user_ref:smoke-user"
+                request["authorization"] == "Bearer fixture-bridge-token-smoke-user"
                 for request in server.requests
             )
         )
@@ -329,7 +331,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                 summary = smoke.run_smoke(
                     smoke.SmokeOptions(
                         base_url=server.base_url,
-                        auth_token="newapi_user_ref:lowquota",
+                        auth_token="fixture-bridge-token-lowquota",
                         timeout_ms=5000,
                         decision_count=3,
                         min_successes=2,
@@ -355,7 +357,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                 summary = smoke.run_smoke(
                     smoke.SmokeOptions(
                         base_url=server.base_url,
-                        auth_token="newapi_user_ref:lowquota",
+                        auth_token="fixture-bridge-token-lowquota",
                         timeout_ms=5000,
                         decision_count=2,
                         min_successes=1,
@@ -385,7 +387,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                 smoke.run_smoke(
                     smoke.SmokeOptions(
                         base_url=server.base_url,
-                        auth_token="newapi_user_ref:missing-pair",
+                        auth_token="fixture-bridge-token-missing-pair",
                         timeout_ms=5000,
                         decision_count=1,
                         min_successes=1,
@@ -404,7 +406,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                     smoke.run_smoke(
                         smoke.SmokeOptions(
                             base_url=server.base_url,
-                            auth_token="newapi_user_ref:empty-inner",
+                            auth_token="fixture-bridge-token-empty-inner",
                             timeout_ms=5000,
                             decision_count=1,
                             min_successes=1,
@@ -500,6 +502,64 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "positive integer"):
                     smoke.validate_target_context_feedback(feedback, request)
 
+    def run_live_gate(self, args, **env_overrides):
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("OASIS7_PROVIDER_LIVE_")
+               and key not in ("ALIYUN_ECS_CREDENTIALS_FILE", "OASIS7_PROVIDER_PUBLIC_BASE_URL",
+                               "OASIS7_PROVIDER_SMOKE_AUTH_TOKEN")}
+        env.update(env_overrides)
+        return subprocess.run(["bash", str(LIVE_GATE_PATH), *args],
+                              env=env, text=True, capture_output=True, timeout=20)
+
+    def test_live_gate_public_only_requires_explicit_bearer_and_no_ssh(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = target_payload_file(directory)
+            args = ["--skip-loopback", "--target-context-payload-file", payload]
+            with MockProviderServer(health_ok=True) as server:
+                missing = self.run_live_gate(args, OASIS7_PROVIDER_PUBLIC_BASE_URL=server.base_url)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn("OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN", missing.stderr)
+                self.assertEqual(server.requests, [])
+                token = "fixture-explicit-public-bearer"
+                result = self.run_live_gate(
+                    args, OASIS7_PROVIDER_PUBLIC_BASE_URL=server.base_url,
+                    OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN=token)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(server.requests)
+                self.assertTrue(all(req["authorization"] == "Bearer " + token
+                                    for req in server.requests))
+                self.assertNotIn(token, result.stdout + result.stderr)
+
+    def test_live_gate_rejects_retired_mutations_empty_selection_and_shared_lowquota(self):
+        retired = self.run_live_gate(["--accounting-host", "204"])
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("accounting mutation is retired", retired.stderr)
+        empty = self.run_live_gate(["--skip-loopback", "--skip-public", "--legacy-compatibility-only"])
+        self.assertNotEqual(empty.returncode, 0)
+        self.assertIn("no live endpoints selected", empty.stderr)
+        same = self.run_live_gate(
+            ["--skip-loopback", "--lowquota-target", "public205", "--legacy-compatibility-only"],
+            OASIS7_PROVIDER_LIVE_PROD_AUTH_TOKEN="fixture-shared-bearer",
+            OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN="fixture-shared-bearer")
+        self.assertNotEqual(same.returncode, 0)
+        self.assertIn("must be distinct", same.stderr)
+
+    def test_live_gate_dedicated_lowquota_only_uses_separate_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = target_payload_file(directory, count=2)
+            with MockProviderServer(health_ok=True, quota_error_after=1) as server:
+                token = "fixture-dedicated-lowquota"
+                result = self.run_live_gate(
+                    ["--skip-loopback", "--skip-public", "--lowquota-target", "public205",
+                     "--lowquota-decision-count", "2", "--target-context-payload-file", payload],
+                    OASIS7_PROVIDER_PUBLIC_BASE_URL=server.base_url,
+                    OASIS7_PROVIDER_LIVE_LOWQUOTA_AUTH_TOKEN=token)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(server.requests)
+                self.assertTrue(all(req["authorization"] == "Bearer " + token
+                                    for req in server.requests))
+                self.assertNotIn(token, result.stdout + result.stderr)
+
     def test_live_gate_uses_complete_shared_target_response_validator(self):
         live_gate = LIVE_GATE_PATH.read_text(encoding="utf-8")
         self.assertIn("response_validator_source", live_gate)
@@ -548,7 +608,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
                     smoke.run_smoke(
                         smoke.SmokeOptions(
                             base_url=server.base_url,
-                            auth_token="newapi_user_ref:lowquota",
+                            auth_token="fixture-bridge-token-lowquota",
                             timeout_ms=5000,
                             decision_count=3,
                             min_successes=2,
@@ -563,7 +623,7 @@ class ProviderBridgeContractSmokeTests(unittest.TestCase):
             summary = smoke.run_smoke(
                 smoke.SmokeOptions(
                     base_url=server.base_url,
-                    auth_token="newapi_user_ref:legacy",
+                    auth_token="fixture-bridge-token-legacy",
                     timeout_ms=5000,
                     decision_count=1,
                     min_successes=1,

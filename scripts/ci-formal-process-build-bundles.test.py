@@ -237,6 +237,12 @@ class BuildAndBundles(unittest.TestCase):
                 self.assertFalse(artifacts.ordinary_candidate_image_eligible(ineligible))
 
             plan_file = Path(temporary) / 'selection.json'
+            base_plan['ordinary_execution_contract'] = dict(
+                version=1, mode='artifact-v1', supports_universal_v2=False,
+                candidate_container_eligible=True, selected_packages=base_plan['oasis7_required_packages'],
+                artifact_partitions=[], partitions=['all'], logical_harness_aliases={},
+                required_wasm_packages=[], required_host_docker_wasm_fixtures=[],
+                delegated_clippy=[], deferred_cases={})
             plan_file.write_text(json.dumps(base_plan))
             digest = hashlib.sha256(plan_file.read_bytes()).hexdigest()
             isolation = {'uid': 1001, 'gid': 1001, 'groups': [1001], 'docker_socket': 'permission_denied'}
@@ -388,6 +394,7 @@ class BuildAndBundles(unittest.TestCase):
             expected_ordinary.add(artifacts.RUNTIME_WORKER_VARIANT)
         self.assertEqual({v[0] for v in ordinary}, expected_ordinary)
         args = next(args for name, args, _ in formal if name == 'formal-required')
+        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == '-p'], ['oasis7_chain_runtime'])
         self.assertIn('--bins', args)
         self.assertIn('--lib', args)
         self.assertNotIn('oasis7_viewer_runtime', args)

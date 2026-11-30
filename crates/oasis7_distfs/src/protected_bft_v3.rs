@@ -53,8 +53,8 @@ pub use client::{
     BftSignerLeaseV3, BftSignerProviderV3, RemoteBftSignerLeaseV3, RemoteBftSignerProviderV3,
 };
 pub use service::{
-    BftCandidateReadPolicyV3, BftFirstReserveSourceV1, BftFreshCoverageSupportV1,
-    BftFreshSourceVerifierV1, BftSignerServiceV3,
+    BftCandidateReadPolicyV3, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
+    BftFreshCoverageSupportV1, BftFreshSourceVerifierV1, BftSignerServiceV3,
 };
 pub use state::{
     BftDriverAppliedReceiptV3, BftDriverApplyIntentV3, BftSignerCandidateV3, BftSignerCheckpointV3,
@@ -91,9 +91,10 @@ pub use private_retention_operation::{
     BftOriginalRetentionTxnSnapshotV1, BftRetainedOriginalOperationV1,
 };
 pub use private_retention_ready::{
-    BftCurrentRetentionV1, BftPrivateRetentionSelectionCommitmentV1,
-    BftPrivateRetentionSelectionIndexV1, BftPrivateRetentionSelectionKindV1,
-    BftPrivateRetentionSelectionOperationV1, BftPrivateRetentionSelectionV1,
+    BftCurrentRetentionV1, BftFirstReadyPreparationInputV1, BftFirstReadyPreparationV1,
+    BftPrivateRetentionSelectionCommitmentV1, BftPrivateRetentionSelectionIndexV1,
+    BftPrivateRetentionSelectionKindV1, BftPrivateRetentionSelectionOperationV1,
+    BftPrivateRetentionSelectionV1,
 };
 
 pub use admission_input_stream::BftAdmissionInputV2StreamStage;

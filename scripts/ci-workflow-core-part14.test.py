@@ -155,6 +155,9 @@ def without_optional_dependency_cache_install(workflow, config=None):
                      '        id: dependency-cache-tools\n' + condition +
                      '        continue-on-error: true\n'
                      '        run: python3 scripts/ci-rust-cache-admission.py install\n')
+        if suffix == '-trusted' and 'RUST_FORMAL_BUILD_IMAGE:' in job[0]:
+            installer = installer.replace('run: python3 scripts/ci-rust-cache-admission.py install\n',
+                                          'run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release\n')
         component = base.removesuffix('-build')
         diagnostics = (f'      - name: Upload {component} build diagnostics\n'
                        '        if: always()\n'
@@ -235,6 +238,11 @@ def validate_candidate_graph(workflow, config):
     expected -= {job for job in retired_zombie_jobs if job not in jobs}
     if config.get('workspace_support_direct_gate_version') in (1, 2):
         expected.add('workspace-support-other')
+    if 'rust-architecture' in jobs or '--rust-baseline-phase checks' in jobs['rust-baseline']:
+        if ('rust-architecture' not in jobs or '--rust-baseline-phase checks' not in jobs['rust-baseline']
+                or '${{ steps.rust-architecture-handoff.outputs.legacy-needs }}' not in gate):
+            raise ValueError('gate dependencies must cover the Rust architecture split')
+        expected.add('rust-architecture')
     if set(dependencies) != expected or len(dependencies) != len(expected):
         raise ValueError('gate dependencies must exactly cover candidate groups')
     if 'always()' not in gate or 'continue-on-error:' in without_optional_dependency_cache_install(workflow, config):
@@ -382,6 +390,8 @@ class WorkflowCorePart14(unittest.TestCase):
         expected_gate -= {job for job in retired_zombie_jobs if job not in JOBS}
         if CONFIG.get('workspace_support_direct_gate_version') in (1, 2):
             expected_gate.add('workspace-support-other')
+        if 'rust-architecture' in JOBS:
+            expected_gate.add('rust-architecture')
         self.assertEqual(set(dependencies), expected_gate)
         self.assertIn('always()', gate)
         self.assertIn('ci-required-result.py', gate)
@@ -478,7 +488,9 @@ def validate_postgres_service(workflow):
 
 class PostgresServiceContract(unittest.TestCase):
     def test_real_service_and_policy_bound_runner_are_mandatory(self):
-        self.assertEqual(CONFIG['workflow_governance_python_tests'].count('scripts/ci-postgres.test.py'), 1)
+        postgres_tests = {'scripts/ci-postgres.test.py',
+                          'scripts/tests/ci-postgres.test.py'}
+        self.assertEqual(len(set(CONFIG['workflow_governance_python_tests']) & postgres_tests), 1)
         validate_postgres_service(RAW_WORKFLOW)
         mutations = [
             ('    services:\n      postgres:', '    missing-services:\n      postgres:'),

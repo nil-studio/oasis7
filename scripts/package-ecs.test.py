@@ -1003,8 +1003,8 @@ class PackageTests(unittest.TestCase):
         self.assertIn("needs.native.result == 'skipped' && needs.native-trusted.result == 'success'", text)
         for section in (text.split("  web:\n", 1)[1].split("  native:", 1)[0], text.split("  native:\n", 1)[1].split("  native-trusted:", 1)[0]):
             self.assertNotIn("needs:", section)
-        self.assertEqual(text.count("ref: ${{ github.sha }}"), 6)
-        maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  build-metrics:\n", 1)[0]
+        self.assertEqual(text.count("ref: ${{ github.sha }}"), 5)
+        maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  package:\n", 1)[0]
         self.assertIn("needs: native-trusted", maintenance)
         self.assertIn("always() && !cancelled() && needs.native-trusted.result == 'success'", maintenance)
         self.assertNotIn("needs.native-trusted.outputs.cache_confirmed", maintenance.split("    steps:", 1)[0])

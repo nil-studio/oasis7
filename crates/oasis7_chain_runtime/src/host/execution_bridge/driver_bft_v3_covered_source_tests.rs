@@ -4,6 +4,7 @@
 //! and native loopback TCP service are not separate shipping binary processes.
 use super::super::super::super::formal_header::ArchivedOriginalSourceReaderV1;
 use super::*;
+use oasis7_distfs::protected_bft_v3::BftFirstReadyLocalVerifierV1;
 use std::os::unix::fs::PermissionsExt;
 
 struct PinnedSource(BftPrivateRetentionCreationMarkerV1);
@@ -26,6 +27,7 @@ struct FreshBackend {
     original: Option<BftPrivateRetentionActivationV1>,
     spend: u64,
     pending: Option<BftFirstReservedOriginalV1>,
+    observed_pending: Arc<Mutex<Option<BftFirstReservedOriginalV1>>>,
 }
 impl BftSignerBackendV3 for FreshBackend {
     fn load_provisioned(
@@ -133,6 +135,7 @@ impl BftSignerBackendV3 for FreshBackend {
         }
         self.compare_and_commit_fresh_coverage(&expected.current, &next.current)?;
         self.pending = next.reservation.clone();
+        *self.observed_pending.lock().unwrap() = self.pending.clone();
         Ok(())
     }
 }
@@ -308,6 +311,7 @@ fn activation_case(received: bool) {
         protected_time_floor_ms: 1_000,
     }));
     let verified_reader = Arc::new(Mutex::new(None));
+    let observed_pending = Arc::new(Mutex::new(None));
     let service = Arc::new(
         BftSignerServiceV3::open_with_fresh_coverage(
             binding.clone(),
@@ -323,6 +327,7 @@ fn activation_case(received: bool) {
                 original: None,
                 spend: 0,
                 pending: None,
+                observed_pending: observed_pending.clone(),
             }),
             BftFreshCoverageSupportV1 {
                 attestor: attestor.clone(),
@@ -552,6 +557,16 @@ fn activation_case(received: bool) {
             .unwrap()
             .contains("hold was released")
     );
+    if received {
+        assert!(reader.verified_first_ready_original(deadline).is_err());
+    } else {
+        let (ready_held, activation, ready_marker) =
+            reader.verified_first_ready_original(deadline).unwrap();
+        assert_eq!(ready_held.input.as_ref(), &original);
+        assert_eq!(ready_marker, marker);
+        assert!(!activation.receipt.signature_hex.is_empty());
+        drop(ready_held);
+    }
     let held = reader
         .read_authorized_original(&pin.reference, deadline)
         .unwrap();
@@ -691,6 +706,27 @@ fn activation_case(received: bool) {
     } else {
         dir.join(format!("candidate-{:020}.cbor", original.key.height))
     };
+    let identity_digest = blake3_hex(&candidate_bytes);
+    let identity = (identity_digest.as_str(), candidate_bytes.len() as u64);
+    let verify_local = |ledger: &FormalBftHeaderLedgerExecutionV3, identity, deadline| {
+        ledger.verify_completed_local_publication_for_test(
+            &binding, &attestor, &marker, &original, identity, deadline,
+        )
+    };
+    let reopen = || {
+        FormalBftHeaderLedgerExecutionV3::open_from_handoff(
+            &records,
+            store.clone(),
+            h.anchor.clone(),
+            h.target.clone(),
+            h.material.clone(),
+            h.reader.clone(),
+            false,
+        )
+        .unwrap()
+    };
+    let proof_deadline = || Instant::now() + Duration::from_secs(30);
+    assert!(verify_local(&recovered_ledger, identity, proof_deadline()).is_err());
     drop(recovered_ledger);
     let reserve_options = serde_json::json!({
         "schema_version":1, "creation_identity":creation, "attestor":attestor,
@@ -820,9 +856,182 @@ fn activation_case(received: bool) {
     assert!(pending_path.with_extension("reservation.cbor").is_file());
     assert!(!pending_path.exists());
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    let pending = observed_pending.lock().unwrap().clone().unwrap();
+    let independent = cold_reader()
+        .with_local_publication(records.clone(), store.clone())
+        .unwrap();
+    assert!(
+        cold_reader()
+            .with_local_publication(records.clone(), archive_store.clone())
+            .is_err()
+    );
+    assert!(
+        cold_reader()
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .is_err()
+    );
+    assert!(
+        independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .is_err()
+    );
+    {
+        let ledger = reopen();
+        assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+    }
     *verified_reader.lock().unwrap() = None;
     session("--reserve-first-private-source-input", &mut node_value).unwrap();
     assert_eq!(fs::read(&pending_path).unwrap(), candidate_bytes);
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    {
+        let ledger = reopen();
+        if received {
+            assert!(
+                verify_local(&ledger, identity, proof_deadline())
+                    .unwrap_err()
+                    .contains("requires schema9")
+            );
+        } else {
+            let expected = (identity_digest.clone(), identity.1);
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
+            let wrong_digest = "ff".repeat(32);
+            assert!(
+                verify_local(&ledger, (wrong_digest.as_str(), identity.1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
+            );
+            assert!(
+                verify_local(&ledger, (identity.0, identity.1 + 1), proof_deadline())
+                    .unwrap_err()
+                    .contains("identity differs")
+            );
+            assert!(
+                verify_local(&ledger, identity, Instant::now())
+                    .unwrap_err()
+                    .contains("deadline expired")
+            );
+            for kind in [
+                BftPrivateRetentionInputObjectKindV1::PublicationMetadata,
+                BftPrivateRetentionInputObjectKindV1::Dependency,
+            ] {
+                let object = original
+                    .objects
+                    .iter()
+                    .find(|object| object.kind == kind)
+                    .unwrap();
+                let path = store
+                    .blobs_dir()
+                    .join(format!("{}.blob", object.reference.digest));
+                let exact = fs::read(&path).unwrap();
+                let permissions = fs::metadata(&path).unwrap().permissions();
+                fs::remove_file(&path).unwrap();
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                fs::write(&path, b"corrupt local publication object").unwrap();
+                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                fs::write(&path, exact).unwrap();
+                fs::set_permissions(&path, permissions).unwrap();
+            }
+            assert_eq!(
+                verify_local(&ledger, identity, proof_deadline()).unwrap(),
+                expected
+            );
+        }
+    }
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    assert!(
+        run("--ready-first-private-source-input")
+            .unwrap_err()
+            .contains("pinned completed Local identity")
+    );
+    let mut ready_options = reserve_options.clone();
+    ready_options["ready_local"] = serde_json::json!({
+        "digest": identity.0, "bytes": identity.1
+    });
+    write(
+        "source.json",
+        &serde_json::to_vec(&ready_options).unwrap(),
+    );
+    if received {
+        assert!(
+            run("--ready-first-private-source-input")
+                .unwrap_err()
+                .contains("Local schema9")
+        );
+    } else {
+        // This original test provider deliberately has no first-Ready
+        // production verifier; an operator CLI cannot create that authority.
+        assert!(
+            session("--ready-first-private-source-input", &mut node_value)
+                .unwrap_err()
+                .contains("first Ready unsupported")
+        );
+    }
+    assert_eq!(snapshot.lock().unwrap().state.revision, 2);
+    write(
+        "source.json",
+        &serde_json::to_vec(&reserve_options).unwrap(),
+    );
+    if received {
+        assert!(
+            independent
+                .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+                .err()
+                .unwrap()
+                .0
+                .contains("requires original Local")
+        );
+    } else {
+        let ledger = reopen();
+        assert!(
+            independent
+                .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+                .err()
+                .unwrap()
+                .0
+                .contains("already open")
+        );
+        drop(ledger);
+        let hold = independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .unwrap();
+        assert!(
+            independent
+                .read_authorized_original(&pin.reference, proof_deadline())
+                .is_err()
+        );
+        assert!(
+            FormalBftHeaderLedgerExecutionV3::open_from_handoff(
+                &records,
+                store.clone(),
+                h.anchor.clone(),
+                h.target.clone(),
+                h.material.clone(),
+                h.reader.clone(),
+                false,
+            )
+            .is_err()
+        );
+        drop(hold);
+        assert!(
+            independent
+                .verify_local(
+                    &binding,
+                    &pending,
+                    identity.0,
+                    identity.1 + 1,
+                    proof_deadline(),
+                )
+                .is_err()
+        );
+        let hold = independent
+            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
+            .unwrap();
+        drop(hold);
+        drop(reopen());
+    }
     assert_eq!(snapshot.lock().unwrap().state.revision, 2);
 
     let ordinary = crate::identity_receipt::dispatch(

@@ -3,6 +3,7 @@
 - 主测试手册：[`testing-manual.md`](../../../testing-manual.md)
 - 本分册按 #6507 原样承接 `testing-manual.md` 末尾的 planned QA 场景、统一 seed/resource 验证计划与 Discovery / local bootstrap trust 观测说明，不改变既有验收边界。
 
+<a id="planned-node-economic-contract-qa"></a>
 ## 节点既有经济合同 QA 场景（planned，未执行）
 
 本节从既有节点积分、PowerCredit、创世分配/奖励专业接受条件抽取可逐项执行的 QA 方法，仅供后续获得适用授权的验证任务使用；没有新增经济功能、资格、参数、额度、审批、权限或当前能力结论。当前这些场景均未执行，文档检查不能使其通过。每项只能使用固定同一候选、配置版本、受控fixture及原专业合同指定的角色/阶段；不得在fixture中填入真实地址/密钥、绑定真实账户、启动实际铸造/兑换/奖励发放。真实经济操作始终另需原逐次授权及全部原前置，本手册不授予该授权。

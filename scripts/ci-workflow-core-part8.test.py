@@ -236,7 +236,8 @@ class WorkflowCorePart8(unittest.TestCase):
             ),
             'rust-cache.yml': ('worker-build-cache', 'shared-native-cache', 'web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
-            'ecs-packages.yml': ('web', 'native', 'native-trusted', 'build-metrics'),
+            'ecs-packages.yml': ('web', 'native', 'native-trusted'),
+            'ecs-build-metrics.yml': ('build-metrics',),
             'native-cache-diagnostic.yml': ('diagnose',),
             'storage-acceptance.yml': ('build',),
         }
@@ -354,6 +355,70 @@ class WorkflowCorePart8(unittest.TestCase):
         self.assertIn('EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}', steps[preflight])
         self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source_index + 1])
 
+    def assert_runtime_sync_linker_checkout(self, steps, setup):
+        tools_indices = [i for i, step in enumerate(steps)
+                         if 'uses: actions/checkout@' in step
+                         and 'ref: ${{ github.workflow_sha }}' in step]
+        self.assertEqual(len(tools_indices), 1)
+        self.assertLess(tools_indices[0], setup)
+        self.assertIn('persist-credentials: false', steps[tools_indices[0]])
+        source_indices = [i for i, step in enumerate(steps)
+                          if 'uses: actions/checkout@' in step
+                          and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step]
+        saved_indices = [i for i, step in enumerate(steps)
+                         if 'name: Save executing workflow tools before the planned source checkout\n' in step]
+        direct_indices = [i for i, step in enumerate(steps)
+                          if 'setup-linux-mold/setup.py' in step]
+        self.assertEqual(len(source_indices), 1)
+        self.assertEqual(len(saved_indices), 1)
+        self.assertEqual([i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step],
+                         tools_indices + source_indices)
+        self.assertEqual(direct_indices, saved_indices)
+        source_index, saved_index = source_indices[0], saved_indices[0]
+        self.assertLess(setup, saved_index)
+        self.assertLess(saved_index, source_index)
+        self.assertIn('if: ${{ !job.container.id }}\n', steps[setup])
+        saved, source = steps[saved_index], steps[source_index]
+        self.assertIn("RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}\n", saved)
+        self.assertEqual(saved.count('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then'), 2)
+        self.assertIn('python3 .github/actions/setup-linux-mold/setup.py\n', saved)
+        for name in ('package-release-runtime-sync-container.py', 'ci-test-artifacts.py',
+                     'package-runtime-sync-check.sh'):
+            self.assertIn('git show "${GITHUB_WORKFLOW_SHA}:scripts/' + name + '"', saved)
+        self.assertIn('persist-credentials: false', source)
+        self.assertNotIn('sparse-checkout:', source)
+        self.assertNotIn('sparse-checkout-cone-mode: false', source)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source_index + 1])
+        self.assertIn('EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}', steps[source_index + 1])
+
+    def assert_package_runtime_linker_checkout(self, steps, setup):
+        tools = [i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step
+                 and 'ref: ${{ github.workflow_sha }}' in step]
+        source = [i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step
+                  and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step]
+        saved = [i for i, step in enumerate(steps)
+                 if 'name: Freeze the qualified package container controls\n' in step]
+        self.assertEqual((len(tools), len(source), len(saved)), (1, 1, 1))
+        self.assertEqual([i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step], tools + source)
+        self.assertLess(tools[0], setup)
+        self.assertLess(setup, saved[0])
+        self.assertLess(saved[0], source[0])
+        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', steps[tools[0]])
+        for index in (tools[0], source[0]):
+            self.assertIn('persist-credentials: false', steps[index])
+            self.assertNotIn('sparse-checkout-cone-mode: false', steps[index])
+        self.assertNotIn('sparse-checkout:', steps[source[0]])
+        self.assertIn('if: ${{ !job.container.id }}\n', steps[setup])
+        control = steps[saved[0]]
+        self.assertIn('if: job.container.id\n', control)
+        self.assertIn('tools=/opt/oasis7-package-gate\n', control)
+        self.assertIn('mkdir -m 700 "$tools"', control)
+        self.assertIn('for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do', control)
+        self.assertIn('git show "${GITHUB_WORKFLOW_SHA}:scripts/$name"', control)
+        self.assertEqual([i for i, step in enumerate(steps) if 'setup-linux-mold/setup.py' in step], saved)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source[0] + 1])
+        self.assertIn('EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}', steps[source[0] + 1])
+
     def test_historical_source_builds_load_mold_from_the_workflow_revision(self):
         # A historical product checkout may predate the local action entirely.
         for filename in ('rust.yml', 'mainnet-packages.yml', 'release-packages.yml', 'testnet-packages.yml'):
@@ -365,6 +430,24 @@ class WorkflowCorePart8(unittest.TestCase):
                     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                     setup = next(i for i, step in enumerate(steps)
                                  if 'uses: ./.github/actions/setup-linux-mold' in step)
+                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                            and name in ('release_gate_runtime_core', 'release_gate_runtime_support')
+                            and '    container:' in job):
+                        self.assert_package_runtime_linker_checkout(steps, setup)
+                        source = next(step for step in steps if 'uses: actions/checkout@' in step
+                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
+                        saved = next(step for step in steps if 'name: Freeze the qualified package container controls' in step)
+                        for broken in (
+                                [step for step in steps if step != source],
+                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}', 'ref: ${{ github.sha }}')
+                                 if step == source else step for step in steps],
+                                [step for step in steps if step != saved] + [saved],
+                                [step.replace('if: job.container.id\n', 'if: true\n') if step == saved else step for step in steps],
+                                [step.replace('tools=/opt/oasis7-package-gate', 'tools=$RUNNER_TEMP/control')
+                                 if step == saved else step for step in steps]):
+                            with self.assertRaises(AssertionError):
+                                self.assert_package_runtime_linker_checkout(broken, setup)
+                        continue
                     if (filename in ('mainnet-packages.yml', 'release-packages.yml')
                             and name == 'release_gate_web' and '    container:' in job):
                         self.assert_release_web_linker_checkout(steps, setup)
@@ -386,6 +469,25 @@ class WorkflowCorePart8(unittest.TestCase):
                     tools = steps[tools_index]
                     self.assertIn('uses: actions/checkout@', tools)
                     self.assertIn('ref: ${{ github.workflow_sha }}', tools)
+                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                            and name == 'release_gate_runtime_sync' and '    container:' in job):
+                        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
+                        self.assertNotIn('sparse-checkout-cone-mode: false', tools)
+                        self.assert_runtime_sync_linker_checkout(steps, setup)
+                        source = next(step for step in steps if 'uses: actions/checkout@' in step
+                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
+                        saved = next(step for step in steps if 'name: Save executing workflow tools' in step)
+                        for broken in (
+                                [step for step in steps if step != source],
+                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}',
+                                              'ref: ${{ github.sha }}') if step == source else step for step in steps],
+                                [step for step in steps if step != saved] + [saved],
+                                [step.replace('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then',
+                                              'if [[ "$RUNTIME_SYNC_CONTAINER" != true ]]; then')
+                                 if step == saved else step for step in steps]):
+                            with self.assertRaises(AssertionError):
+                                self.assert_runtime_sync_linker_checkout(broken, setup)
+                        continue
                     source_index = setup + 1
                     if (filename == 'rust.yml'
                             and 'sparse-checkout: .github/actions/setup-linux-mold\n' not in tools):
@@ -550,6 +652,7 @@ class WorkflowCorePart8(unittest.TestCase):
                                 ('workflow_dispatch', 'required'), ('pull_request', '')):
                 values = {
                     'needs.select.result': 'success',
+                    'needs.select.outputs.source_sha': source_sha,
                     'needs.select.outputs.run_oasis7_required': 'true',
                     'needs.select.outputs.run_formal_process': 'true',
                     'needs.select.outputs.trusted_source': result.stdout,
@@ -567,8 +670,27 @@ class WorkflowCorePart8(unittest.TestCase):
                     allowed_event = (event == 'schedule' or (event == 'workflow_dispatch' and mode == 'full')
                                      or (event == 'push' and name != 'full-regression'))
                     with self.subTest(job=name, ref=ref, event=event, workflow=workflow_sha, source=source_sha):
-                        self.assertEqual(effective_job_condition(condition, values, ['success']),
-                                         trusted and allowed_event)
+                        if name == 'full-regression' and 'full-regression-provider' in JOBS:
+                            for upstream in ('success', 'failure', 'cancelled', 'skipped', ''):
+                                dependencies = values | {'needs.full-regression-provider.result': upstream}
+                                self.assertEqual(effective_job_condition(
+                                    condition, dependencies | {'needs.full-regression-builtins.result': 'success'},
+                                    ['success', upstream]), trusted and allowed_event and upstream == 'success')
+                                if 'full-regression-builtins' in JOBS:
+                                    for builtin in ('failure', 'cancelled', 'skipped', ''):
+                                        self.assertFalse(effective_job_condition(
+                                            condition, dependencies | {'needs.full-regression-builtins.result': builtin},
+                                            ['success', upstream, builtin]))
+                        else:
+                            self.assertEqual(effective_job_condition(condition, values, ['success']),
+                                             trusted and allowed_event)
+                for name in ('full-regression-provider', 'full-regression-builtins'):
+                    if name not in JOBS:
+                        continue
+                    producer = JOBS[name].split('    if:', 1)[1].split('    runs-on:', 1)[0]
+                    self.assertEqual(effective_job_condition(producer, values, ['success']),
+                                     trusted and (event == 'schedule' or
+                                                  (event == 'workflow_dispatch' and mode == 'full')))
 
     def test_governance_preview_is_complete_read_only_and_has_no_gate_authority(self):
         job = JOBS['pr-governance-preview']

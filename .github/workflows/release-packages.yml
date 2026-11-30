@@ -51,6 +51,9 @@ jobs:
       checkoutSha: ${{ steps.source.outputs.checkoutSha }}
       webImageCompatible: ${{ steps.source.outputs.webImageCompatible }}
       soakImage: ${{ steps.soak-image.outputs.compatible }}
+      runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}
+      runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}
+      runtimePackageImage: ${{ steps.package-container.outputs.compatible }}
       version: ${{ steps.source.outputs.version }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
@@ -80,6 +83,16 @@ jobs:
         env:
           SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
         run: python3 scripts/package-release-soak-image.py "$SOURCE_SHA"
+      - name: Decide runtime sync container compatibility for the verified source
+        id: sync-container
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
+        run: python3 scripts/package-release-runtime-sync-container.py select "$SOURCE_SHA"
+      - name: Decide core and support containers for the qualified source
+        id: package-container
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
+        run: python3 scripts/package-release-runtime-container.py select "$SOURCE_SHA"
 
   cache-bootstrap-maintenance:
     needs: plan
@@ -133,6 +146,17 @@ jobs:
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+    container:
+      image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # Use the executing workflow tools before restoring the complete source checkout.
       - name: Check out workflow linker setup
@@ -142,7 +166,23 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
       - name: Configure mold for Linux host linking
+        if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+      - name: Freeze the qualified package container controls
+        if: job.container.id
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          tools=/opt/oasis7-package-gate
+          test ! -e "$tools" && test ! -L "$tools"
+          mkdir -m 700 "$tools"
+          for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do
+            git show "${GITHUB_WORKFLOW_SHA}:scripts/$name" > "$tools/$name"
+          done
+          python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,6 +194,11 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify the qualified package container
+        if: job.container.id
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
+        run: /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py preflight "$EXPECTED_SHA" --role core
       - name: Resolve planned-source product-document range
         shell: bash
         run: |
@@ -163,6 +208,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Select runtime core image for the verified source
+        if: ${{ !job.container.id }}
         id: core-image
         shell: bash
         env:
@@ -188,13 +234,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y             jq             netcat-openbsd             pkg-config             libwayland-dev             wayland-protocols             libxkbcommon-dev             libx11-dev             libxi-dev             libxcursor-dev             libxrandr-dev             libxinerama-dev             libasound2-dev             libudev-dev
       - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.core-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.core-image.outputs.enabled == 'false')
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.core-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.core-image.outputs.enabled == 'false')
         with:
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || 'ci-shared-native-trusted-v4' }}
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
@@ -203,15 +249,20 @@ jobs:
         shell: bash
         env:
           USE_CORE_IMAGE: ${{ steps.core-image.outputs.enabled }}
+          RUNTIME_PACKAGE_CONTAINER: ${{ job.container.id != '' }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
           GHCR_TOKEN: ${{ steps.core-image.outputs.enabled == 'true' && github.token || '' }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_core
-          if [[ "${USE_CORE_IMAGE:-false}" == true ]]; then
-            bash "$RUNNER_TEMP/oasis7-runtime-core-image.sh" --core |
-              tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+          if [[ "${RUNTIME_PACKAGE_CONTAINER:-false}" == true ]]; then
+            /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py run "$EXPECTED_SHA" --role core
           else
-            ./scripts/ci-tests.sh full-core | tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            mkdir -p .tmp/release_gate_runtime_core
+            if [[ "${USE_CORE_IMAGE:-false}" == true ]]; then
+              bash "$RUNNER_TEMP/oasis7-runtime-core-image.sh" --core |
+                tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            else
+              ./scripts/ci-tests.sh full-core | tee .tmp/release_gate_runtime_core/ci-tests-full-core.log
+            fi
           fi
       - name: Upload runtime core gate summary
         if: always()
@@ -235,6 +286,17 @@ jobs:
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+    container:
+      image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      options: --user 0:0 --init
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # Use the executing workflow tools before restoring the complete source checkout.
       - name: Check out workflow linker setup
@@ -244,7 +306,23 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
       - name: Configure mold for Linux host linking
+        if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+      - name: Freeze the qualified package container controls
+        if: job.container.id
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          tools=/opt/oasis7-package-gate
+          test ! -e "$tools" && test ! -L "$tools"
+          mkdir -m 700 "$tools"
+          for name in package-release-runtime-container.py ci-test-artifacts.py ci-run-isolated-game-client-fixture.py; do
+            git show "${GITHUB_WORKFLOW_SHA}:scripts/$name" > "$tools/$name"
+          done
+          python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -256,6 +334,11 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify the qualified package container
+        if: job.container.id
+        env:
+          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
+        run: /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py preflight "$EXPECTED_SHA" --role support
       - name: Resolve planned-source product-document range
         shell: bash
         run: |
@@ -265,6 +348,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Select runtime support image for the verified source
+        if: ${{ !job.container.id }}
         id: support-image
         shell: bash
         env:
@@ -290,13 +374,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y             pkg-config             libwayland-dev             wayland-protocols             libxkbcommon-dev             libx11-dev             libxi-dev             libxcursor-dev             libxrandr-dev             libxinerama-dev             libasound2-dev             libudev-dev
       - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.support-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.support-image.outputs.enabled == 'false')
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.support-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && (job.container.id != '' || steps.support-image.outputs.enabled == 'false')
         with:
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || 'ci-shared-native-trusted-v4' }}
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
@@ -305,15 +389,20 @@ jobs:
         shell: bash
         env:
           USE_SUPPORT_IMAGE: ${{ steps.support-image.outputs.enabled }}
+          RUNTIME_PACKAGE_CONTAINER: ${{ job.container.id != '' }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-          GHCR_TOKEN: ${{ steps.support-image.outputs.enabled == 'true' && github.token || '' }}
+          GHCR_TOKEN: ${{ (job.container.id != '' || steps.support-image.outputs.enabled == 'true') && github.token || '' }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_support
-          if [[ "${USE_SUPPORT_IMAGE:-false}" == true ]]; then
-            /usr/bin/python3 "$RUNNER_TEMP/oasis7-runtime-support-image.py" run "$EXPECTED_SHA" |
-              tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+          if [[ "${RUNTIME_PACKAGE_CONTAINER:-false}" == true ]]; then
+            /usr/bin/python3 -I -B /opt/oasis7-package-gate/package-release-runtime-container.py run "$EXPECTED_SHA" --role support
           else
-            ./scripts/ci-tests.sh full-support | tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            mkdir -p .tmp/release_gate_runtime_support
+            if [[ "${USE_SUPPORT_IMAGE:-false}" == true ]]; then
+              /usr/bin/python3 "$RUNNER_TEMP/oasis7-runtime-support-image.py" run "$EXPECTED_SHA" |
+                tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            else
+              ./scripts/ci-tests.sh full-support | tee .tmp/release_gate_runtime_support/ci-tests-full-support.log
+            fi
           fi
       - name: Upload runtime support gate summary
         if: always()
@@ -330,13 +419,29 @@ jobs:
       contents: read
       packages: read
     needs: plan
+    outputs:
+      purpose: ${{ steps.sync.outputs.purpose }}
+      module_count: ${{ steps.sync.outputs.module_count }}
+      legacy_integrity: ${{ steps.sync.outputs.legacy_integrity }}
+      release_identity_generated: ${{ steps.sync.outputs.release_identity_generated }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
+      RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
       OASIS7_WASM_TARGET: wasm32-unknown-unknown
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+    container:
+      image: ${{ needs.plan.outputs.runtimeSyncImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || '' }}
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # Use the executing workflow tools before restoring the complete source checkout.
       - name: Check out workflow linker setup
@@ -346,7 +451,27 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
       - name: Configure mold for Linux host linking
+        if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+      - name: Save executing workflow tools before the planned source checkout
+        env:
+          RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then
+            test "$(id -u):$(id -g)" = 0:0
+            test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+            git config --global --add safe.directory /home/runner/work/oasis7/oasis7
+          fi
+          tools="$RUNNER_TEMP/runtime-sync-tools"
+          mkdir -m 700 "$tools"
+          git show "${GITHUB_WORKFLOW_SHA}:scripts/package-release-runtime-sync-container.py" > "$tools/package-release-runtime-sync-container.py"
+          git show "${GITHUB_WORKFLOW_SHA}:scripts/ci-test-artifacts.py" > "$tools/ci-test-artifacts.py"
+          git show "${GITHUB_WORKFLOW_SHA}:scripts/package-runtime-sync-check.sh" > "$tools/package-runtime-sync-check.sh"
+          if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then
+            python3 .github/actions/setup-linux-mold/setup.py
+          fi
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -357,17 +482,13 @@ jobs:
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-      - name: Select runtime sync image for the verified source
-        id: sync-image
-        shell: bash
+      - name: Verify the planned runtime sync job container
+        if: job.container.id
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-        run: |
-          launcher="$RUNNER_TEMP/oasis7-runtime-sync-image.sh"
-          git show "${GITHUB_WORKFLOW_SHA}:scripts/package-release-runtime-sync-image.sh" >"$launcher"
-          bash "$launcher" --select
+        run: python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" preflight "$EXPECTED_SHA"
       - name: Install pinned Rust toolchain
-        if: steps.sync-image.outputs.enabled == 'false'
+        if: ${{ !job.container.id }}
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile default
           rustup default "${RUST_TOOLCHAIN}"
@@ -375,47 +496,29 @@ jobs:
           rustup target add "${OASIS7_WASM_TARGET}" --toolchain "${OASIS7_WASM_TOOLCHAIN}"
           rustup target add wasm32-unknown-unknown --toolchain "${RUST_TOOLCHAIN}"
       - name: Install Linux system dependencies
-        if: steps.sync-image.outputs.enabled == 'false'
+        if: ${{ !job.container.id }}
         run: |
           sudo apt-get update
           sudo apt-get install -y             jq             pkg-config             libwayland-dev             wayland-protocols             libxkbcommon-dev             libx11-dev             libxi-dev             libxcursor-dev             libxrandr-dev             libxinerama-dev             libasound2-dev             libudev-dev
       - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.sync-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.sync-image.outputs.enabled == 'false'
+        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || 'ci-shared-native-trusted-v4' }}
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-      - name: Run runtime sync release gate
+      - name: Run runtime sync current-source qualification
+        id: sync
         shell: bash
         env:
-          USE_IMAGE: ${{ steps.sync-image.outputs.enabled }}
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-          GHCR_TOKEN: ${{ steps.sync-image.outputs.enabled == 'true' && github.token || '' }}
         run: |
-          mkdir -p .tmp/release_gate_runtime_sync
-          run_runtime_sync() {
-            echo "+ ./scripts/sync-m1-builtin-wasm-artifacts.sh --check"
-            ./scripts/sync-m1-builtin-wasm-artifacts.sh --check
-            echo "+ ./scripts/sync-m4-builtin-wasm-artifacts.sh --check"
-            ./scripts/sync-m4-builtin-wasm-artifacts.sh --check
-            echo "+ ./scripts/sync-m5-builtin-wasm-artifacts.sh --check"
-            ./scripts/sync-m5-builtin-wasm-artifacts.sh --check
-          }
-          if [[ "$USE_IMAGE" == true ]]; then
-            {
-              declare -f run_runtime_sync
-              echo run_runtime_sync
-            } | bash "$RUNNER_TEMP/oasis7-runtime-sync-image.sh" |
-              tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log
-          else
-            run_runtime_sync | tee .tmp/release_gate_runtime_sync/runtime-sync-checks.log
-          fi
+          python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" run "$EXPECTED_SHA"
       - name: Upload runtime sync gate summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -701,9 +804,17 @@ jobs:
           RUNTIME_CORE_RESULT: ${{ needs.release_gate_runtime_core.result }}
           RUNTIME_SUPPORT_RESULT: ${{ needs.release_gate_runtime_support.result }}
           RUNTIME_SYNC_RESULT: ${{ needs.release_gate_runtime_sync.result }}
+          RUNTIME_SYNC_PURPOSE: ${{ needs.release_gate_runtime_sync.outputs.purpose }}
+          RUNTIME_SYNC_MODULE_COUNT: ${{ needs.release_gate_runtime_sync.outputs.module_count }}
+          RUNTIME_SYNC_LEGACY_INTEGRITY: ${{ needs.release_gate_runtime_sync.outputs.legacy_integrity }}
+          RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED: ${{ needs.release_gate_runtime_sync.outputs.release_identity_generated }}
           WEB_RESULT: ${{ needs.release_gate_web.result }}
           SOAK_RESULT: ${{ needs.release_gate_soak.result }}
         run: |
+          test "$RUNTIME_SYNC_PURPOSE" = current-source-freshness
+          test "$RUNTIME_SYNC_MODULE_COUNT" = 37
+          test "$RUNTIME_SYNC_LEGACY_INTEGRITY" = true
+          test "$RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED" = false
           failed=0
           for gate in runtime_core runtime_support runtime_sync web soak; do
             upper_name=$(printf '%s' "$gate" | tr '[:lower:]' '[:upper:]')

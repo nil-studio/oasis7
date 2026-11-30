@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -22,6 +23,24 @@ def module(name):
 
 
 artifacts = module('ci-test-artifacts')
+
+
+def with_ordinary_contract(plan):
+    """Project the synthetic CLI fixture into the S5 wire format."""
+    version = plan.get('ordinary_artifact_partition_version')
+    partitions = plan.get('ordinary_partitions', ['all'])
+    return dict(plan, ordinary_execution_contract=dict(
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
+        'artifact-v2' if version == 2 else 'artifact-v1',
+        supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
+        candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
+        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        partitions=list(partitions), logical_harness_aliases={},
+        required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
+        required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
+        if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
+
 
 
 def fast_execution_selection(packages=('oasis7_viewer_codec',), suites=()):
@@ -188,6 +207,25 @@ class DistfsClippyHandoff(unittest.TestCase):
                 with self.subTest(owner=owner, status=failure), self.assertRaises(ValueError):
                     checker.validate(selected, successful | {owner: {'result': failure}}, jobs)
 
+    def test_registry_rejects_invalid_or_incomplete_target_keys(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertEqual(artifacts.load_distfs_clippy_targets(), frozenset(
+            (target['package'], target['target_kind'], target['target_name'])
+            for target in self.selection()['ordinary_fast_targets']))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'scope.json'
+            for keys in (None, [], ['runtime-lib', 'runtime-lib'], ['unknown'],
+                         ['world-state-lib', 'runtime-lib'], [True]):
+                with self.subTest(keys=keys):
+                    path.write_text(json.dumps(config | {'distfs_clippy_target_keys': keys}))
+                    with self.assertRaises(ValueError):
+                        artifacts.load_distfs_clippy_targets(path)
+            path.write_text(json.dumps(config | {'distfs_clippy_target_keys': ['runtime-lib']}))
+            with patch.object(artifacts, 'load_distfs_clippy_targets',
+                              return_value=artifacts.load_distfs_clippy_targets(path)):
+                with self.assertRaisesRegex(ValueError, 'invalid complete native DistFS Clippy handoff'):
+                    artifacts.required_native_commands(self.selection())
+
     def test_partial_untrusted_or_incomplete_handoff_cannot_skip_lint(self):
         selected = self.selection()
         invalid = [('distfs_clippy_contract_version', value) for value in (True, None, '1', 2)]
@@ -285,7 +323,7 @@ fi
                 current = copy.deepcopy(selected)
                 if mode == 'legacy':
                     del current['distfs_clippy_contract_version'], current['distfs_clippy_group']
-                selection.write_text(json.dumps(current))
+                selection.write_text(json.dumps(with_ordinary_contract(current)))
                 observed = {}
                 for group in (('distfs',) if mode == 'manual' else ('rust_baseline', 'distfs')):
                     log.unlink(missing_ok=True)
@@ -306,7 +344,7 @@ fi
                 self.assertEqual(observed[owner], original_lints[:1] if failed == 'oasis7_cas' else original_lints)
                 self.assertEqual(observed.get('distfs' if owner == 'rust_baseline' else 'rust_baseline', []), [])
             for field in ('source_sha', 'tested_sha'):
-                selection.write_text(json.dumps(selected | {field: '0' * 40}))
+                selection.write_text(json.dumps(with_ordinary_contract(selected | {field: '0' * 40})))
                 log.unlink(missing_ok=True)
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), 'required', '--group', 'distfs',
                     '--plan', str(selection), '--repo-root', str(repo)], text=True, capture_output=True,
@@ -483,8 +521,9 @@ fi
                     ('full-tier', None, fast | {'source_sha': '0' * 40}, True),
                 ]
                 for mode, current, environment_plan, run_named in cases:
-                    selection.write_text(json.dumps(current))
-                    env_selection.write_text(json.dumps(environment_plan))
+                    selection.write_text(json.dumps(with_ordinary_contract(current) if current else current))
+                    env_selection.write_text(json.dumps(with_ordinary_contract(environment_plan)
+                                                         if environment_plan else environment_plan))
                     for failed in (('', 'clippy', 'test') if present and run_named else ('',)):
                         for group in (('rust_baseline', 'distfs') if mode in ('handoff', 'fast') else ('distfs',)):
                             log.unlink(missing_ok=True)
@@ -509,6 +548,11 @@ run_oasis7_distfs_tests
                                          OASIS7_CI_DISTFS_PLAN_FILE=str(env_selection) if environment_plan is not None else '',
                                          OASIS7_CI_RUN_PROVIDER_LIVE_GATE='false',
                                          OASIS7_CI_RUN_HOSTED_ACCOUNT_SMOKE='false'))
+                            if mode == 'legacy':
+                                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                                self.assertIn('missing required ordinary_execution_contract', result.stderr)
+                                self.assertFalse(log.exists())
+                                continue
                             commands = [json.loads(line) for line in log.read_text().splitlines()]
                             observed_lints = [args for args in commands if args[0] == 'clippy'
                                               and args[2] in ('oasis7_cas', 'oasis7_distfs')]
@@ -545,7 +589,7 @@ run_oasis7_distfs_tests
                 invalid.append(malformed)
                 for current in invalid:
                     for via_env in (False, True):
-                        selection.write_text(json.dumps(current))
+                        selection.write_text(json.dumps(with_ordinary_contract(current)))
                         log.unlink(missing_ok=True)
                         result = subprocess.run(
                             ['bash', str(HERE / 'ci-tests.sh'), 'required', '--group', 'distfs',

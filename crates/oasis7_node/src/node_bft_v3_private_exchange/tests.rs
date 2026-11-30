@@ -9,7 +9,7 @@ use oasis7_proto::distributed_bft::{
 fn h(n: u8) -> String {
     format!("{n:02x}").repeat(32)
 }
-fn package() -> NodeBftPrivateCandidatePackageV3 {
+pub(super) fn package() -> NodeBftPrivateCandidatePackageV3 {
     let c = FormalBftExecutionCommitmentV1 {
         domain: "oasis7.formal.bft.execution.v1".into(),
         schema_version: 1,

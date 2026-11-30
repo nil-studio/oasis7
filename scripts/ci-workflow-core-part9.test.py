@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Self-contained core workflow candidate full, browser/codegen/security, bindgen cache, and auxiliary workflow contract tests (part 9)."""
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -204,10 +205,209 @@ def validate_publish_login_order(job):
     assert pushes and all(job.index(login) < push.start() < job.index(logout) for push in pushes)
 
 
+
+def validate_private_image_build_routes(job, package_runtime, fixture_service=False):
+    allowed = ["matrix.target == 'ecs-oss-publisher'"]
+    if package_runtime:
+        allowed.append("matrix.target == 'rust-package-runtime'")
+    if fixture_service:
+        assert package_runtime
+        allowed.append("matrix.target == 'workspace-support-fixture'")
+    expression = ' || '.join(allowed)
+    token = '${{ ' + ('(' + expression + ')' if len(allowed) > 1 else expression) + " && github.token || '' }}"
+    assert re.findall(r'^          GHCR_TOKEN: (.+)$', job, re.M) == [token]
+    route = '          if [[ "$TARGET" == ecs-oss-publisher ]]; then\n            ./docker/ci-base/ecs-oss/build.sh\n'
+    if package_runtime:
+        route += '          elif [[ "$TARGET" == rust-package-runtime ]]; then\n            ./docker/ci-base/package-runtime/build.sh\n'
+    if fixture_service:
+        route += '          elif [[ "$TARGET" == workspace-support-fixture ]]; then\n            ./docker/ci-base/workspace-support-fixture/build.sh\n'
+    route += '          else\n            ./docker/ci-base/build.sh "$TARGET"\n          fi'
+    assert job.count(route) == 1
+
+
+def validate_package_runtime_leaf(leaf, build):
+    assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
+            '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427 AS runtime-base\n') in leaf
+    assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
+    assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
+    assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
+    assert 'RUN cargo fetch --locked --manifest-path /tmp/package-worker-source/Cargo.toml' in leaf
+    assert 'RUN --network=none cargo install --locked --offline --path /tmp/package-worker-source --root /opt/oasis7-worker' in leaf
+    assert 'COPY --from=python-tools /opt/oasis7-package-python /opt/oasis7-package-python' in leaf
+    assert '--network none --user 1001:1001' in build
+    assert 'python3 /opt/oasis7-package-proof/smoke.py' in build
+    for forbidden in ('GHCR_TOKEN', 'docker.sock', 'dockerd', '--privileged'):
+        assert forbidden not in leaf
+    assert '--privileged' not in build
+
+
+def validate_fixture_service_leaf(leaf, build):
+    assert leaf.startswith('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
+                           '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n')
+    for required in (
+            'COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py',
+            'COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py',
+            'apt-get install -y --no-install-recommends libseccomp2',
+            'USER 0:1001\n',
+            'ENTRYPOINT ["/usr/bin/python3", "-I", "/opt/oasis7-support-fixture/service.py"]'):
+        assert required in leaf
+    for required in (
+            '--file docker/ci-base/workspace-support-fixture/Dockerfile',
+            '--read-only --init --network none --user 0:1001',
+            '--cap-drop ALL --cap-add KILL --cap-add SETUID --cap-add SETGID',
+            '--security-opt no-new-privileges',
+            '--tmpfs /tmp:rw,exec,nosuid,nodev --tmpfs /run:rw,noexec,nosuid,nodev',
+            'type=bind,src=$PWD/docker/ci-base/workspace-support-fixture,dst=/proof,readonly',
+            '/proof/service-test.py -v', "grep -Eq '^Ran 3 tests in '",
+            "grep -Fxq 'OK'", "grep -Eq 'skipped=|\\.\\.\\. skipped '"):
+        assert required in build, required
+    for forbidden in ('GHCR_TOKEN', 'docker.sock', 'dockerd', '--privileged'):
+        assert forbidden not in leaf
+    for forbidden in ('--privileged', 'docker.sock', 'dst=/workspace', 'dst=/home', '--cap-add SYS_ADMIN'):
+        assert forbidden not in build
+
 class WorkflowCorePart9(unittest.TestCase):
+    def assert_full_container_handoff(self, writer, candidate, producer):
+        pin = '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427'
+        self.assertIn(f'ci-rust-full-regression@sha256:{pin}', writer)
+        self.assertIn('    timeout-minutes: 210', writer)
+        self.assertIn("--user 1001:1001 --init", writer)
+        for forbidden in ('--group-add', '--privileged', 'docker run', 'docker info'):
+            self.assertNotIn(forbidden, writer)
+        self.assertIn("channel.connect('/var/run/docker.sock')", writer)
+        self.assertIn("needs.full-regression-provider.result == 'success'", writer)
+        physical_cwd = '          cd -- /home/runner/work/oasis7/oasis7\n'
+        for title in ('Verify fixed trusted full-regression tools and physical aliases', 'Run full test tier'):
+            step = writer.split(f'      - name: {title}\n', 1)[1].split('      - ', 1)[0]
+            self.assertIn(physical_cwd, step)
+            self.assertIn('test "$(pwd -P)" = /home/runner/work/oasis7/oasis7', step)
+            self.assertIn("""test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" """.strip(), step)
+        self.assertIn('artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}', writer)
+        self.assertIn('run-id: ${{ github.run_id }}', writer)
+        self.assertIn('OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}', writer)
+        self.assertIn('OASIS7_TRUSTED_FULL_PROVIDER_SHA256: ${{ needs.full-regression-provider.outputs.digest }}', writer)
+        self.assertIn("github.workflow_sha == github.sha", producer)
+        self.assertIn('needs.select.outputs.source_sha == github.sha', producer)
+        self.assertNotIn('inputs.source_ref', producer)
+        self.assertEqual(writer.count('source-sha: ${{ needs.select.outputs.source_sha }}'),
+                         writer.count('uses: ./.github/actions/full-regression-cache'))
+        self.assertIn('run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA"', producer)
+        self.assertIn('path: target/full-provider-transport', producer)
+        self.assertIn('name: full-regression-provider-${{ github.run_attempt }}', producer)
+        self.assertIn('    cache-mode: none', producer)
+        if '    container:' in producer:
+            self.assertIn(f'ci-rust-full-regression@sha256:{pin}', producer)
+            self.assertIn('options: --user 0:0 --init', producer)
+            for forbidden in ('--privileged', '--group-add', 'docker.sock:', 'GHCR_TOKEN:', 'docker run'):
+                self.assertNotIn(forbidden, producer)
+            launcher = (ROOT / 'scripts/ci-full-provider-producer.sh').read_text()
+            self.assertIn('verify_provider_job "${1:?expected trusted source}"', launcher)
+            self.assertIn('env -i SOCKET_GID="$gid" PATH=', launcher)
+            self.assertIn('GIT_OPTIONAL_LOCKS=0', launcher)
+            self.assertIn('local provider_target="$provider_manifest_parent/target"', launcher)
+            if 'full-regression-builtins' in JOBS:
+                self.assertIn('required_targets=("$provider_target")', launcher)
+                self.assertIn('for entry in "$root/target" "$root/.tmp" "${required_targets[@]}"; do', launcher)
+                self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$entry"', launcher)
+            else:
+                self.assertIn('for entry in target .tmp "$provider_target"; do', launcher)
+                self.assertIn('install -d -m 0755 -o 1001 -g 1001 "$provider_target"', launcher)
+            self.assertIn('test ! -w "$PWD"', launcher)
+            self.assertIn('test ! -w "$PWD/.git"', launcher)
+            self.assertIn('chown 0:0 "$root" "$root/.git"', launcher)
+            self.assertIn('git config --global --add safe.directory "$PWD"', launcher)
+            self.assertIn('status["NoNewPrivs"].strip()', launcher)
+            self.assertIn('setpriv --reuid 1001 --regid 1001 --groups "$gid"', launcher)
+            for capability in ('--inh-caps=-all', '--ambient-caps=-all', '--bounding-set=-all', '--no-new-privs'):
+                self.assertIn(capability, launcher)
+            for forbidden in ('chown -R', 'chmod 777', 'docker run'):
+                self.assertNotIn(forbidden, launcher)
+            source = 'a' * 40
+            authority = dict(os.environ, GITHUB_ACTIONS='true', GITHUB_REPOSITORY='nil-studio/oasis7',
+                             GITHUB_REF='refs/heads/main',
+                             GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main',
+                             GITHUB_JOB='full-regression-provider', GITHUB_SHA=source, GITHUB_WORKFLOW_SHA=source,
+                             GITHUB_EVENT_NAME='schedule', RUNNER_ENVIRONMENT='github-hosted',
+                             RUNNER_OS='Linux', RUNNER_ARCH='X64')
+            command = ['bash', '-c', 'source "$1"; verify_provider_job "$2"', 'provider-auth',
+                       str(ROOT / 'scripts/ci-full-provider-producer.sh')]
+            self.assertEqual(subprocess.run(command + [source], env=authority, check=False).returncode, 0)
+            for key, value in [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', 'refs/heads/other'),
+                               ('GITHUB_JOB', 'full-regression'), ('GITHUB_WORKFLOW_SHA', 'b' * 40)]:
+                with self.subTest(key=key):
+                    denied = subprocess.run(command + [source], env=authority | {key: value}, check=False)
+                    self.assertNotEqual(denied.returncode, 0)
+            self.assertNotEqual(subprocess.run(command + ['b' * 40], env=authority,
+                                               check=False).returncode, 0)
+            if 'full-regression-builtins' in JOBS:
+                builtin = JOBS['full-regression-builtins']
+                for token in (
+                        "timeout-minutes: 35", f'ci-rust-full-regression@sha256:{pin}',
+                        "options: --user 0:0 --init", "cache-mode: none",
+                        "needs.select.outputs.trusted_source == 'true'", "github.workflow_sha == github.sha",
+                        "needs.select.outputs.source_sha == github.sha",
+                        'run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" builtins',
+                        'path: target/full-builtins-transport', 'full-regression-builtins-${{ github.run_attempt }}'):
+                    self.assertIn(token, builtin)
+                for token in ('--privileged', '--group-add', 'docker.sock:', 'GHCR_TOKEN:'):
+                    self.assertNotIn(token, builtin)
+                self.assertIn("needs.full-regression-builtins.result == 'success'", writer)
+                self.assertIn('artifact-ids: ${{ needs.full-regression-builtins.outputs.artifact-id }}', writer)
+                self.assertLess(writer.index('Hydrate canonical builtin WASM without a daemon'),
+                                writer.index('Run full test tier'))
+                builtin_command = ['bash', '-c', 'source "$1"; verify_provider_job "$2" builtins',
+                                   'builtin-auth', command[-1]]
+                self.assertNotEqual(subprocess.run(builtin_command + [source], env=authority,
+                                                   check=False).returncode, 0)
+                builtin_authority = authority | {'GITHUB_JOB': 'full-regression-builtins'}
+                self.assertEqual(subprocess.run(builtin_command + [source], env=builtin_authority,
+                                                check=False).returncode, 0)
+                for key, value in [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', 'refs/heads/other'),
+                                   ('GITHUB_WORKFLOW_SHA', 'b' * 40), ('GITHUB_SHA', 'b' * 40)]:
+                    self.assertNotEqual(subprocess.run(builtin_command + [source],
+                                                       env=builtin_authority | {key: value},
+                                                       check=False).returncode, 0)
+                self.assertNotEqual(subprocess.run(builtin_command + ['b' * 40], env=builtin_authority,
+                                                   check=False).returncode, 0)
+        else:
+            self.assertIn('Pull the fixed image for the canonical Provider', producer)
+        self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
+        self.assertIn('shared-key: ci-shared-native-trusted-v4', candidate)
+        for job in (writer, candidate):
+            self.assertIn('save-if: false', job)
+            self.assertIn('./scripts/ci-tests.sh full-extended', job)
+            self.assertIn('./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance', job)
+            self.assertIn('name: rust-governance-report', job)
+            self.assertNotIn('cache-native', job)
+            self.assertNotIn('dependency-cache-tools', job)
+        self.assertNotIn('container:', candidate)
+        self.assertNotIn('full-regression-provider', candidate)
+        self.assertNotIn('full-regression-cache', candidate)
+        steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
+        role_steps = [step for step in steps if 'uses: ./.github/actions/full-regression-cache' in step]
+        self.assertEqual([(re.search(r'operation: (.+)', step)[1], re.search(r'role: (.+)', step)[1])
+                          for step in role_steps], [('restore', 'npm'), ('restore', 'wasm-bindgen'),
+                          ('save', 'wasm-bindgen'), ('restore', 'trunk'), ('save', 'sentinel')])
+        self.assertIn("hashFiles('crates/oasis7_viewer/package-lock.json')", role_steps[0])
+        self.assertIn('cache-hit: ${{ steps.bindgen-cache.outputs.cache-hit }}', role_steps[2])
+        self.assertIn('prepare-outcome: ${{ steps.prepare-bindgen.outcome }}', role_steps[2])
+        self.assertIn("steps.prepare-bindgen.outcome == 'success'", role_steps[2])
+        self.assertIn("hashFiles('scripts/install-ci-trunk.sh')", role_steps[3])
+        self.assertIn('key: oasis7-cache-permission-sentinel-trusted-v2', role_steps[4])
+        for before, after in [('Verify the canonical Provider selection', 'Download only the canonical Provider'),
+                              ('Download only the canonical Provider', 'Run full test tier'),
+                              ('Cache pinned Trunk release archive', 'Install verified pinned Trunk'),
+                              ('Install verified pinned Trunk', 'Run full test tier'),
+                              ('Save trusted cache sentinel', 'Run full test tier')]:
+            self.assertLess(writer.index(before), writer.index(after))
+
     def test_candidate_full_preserves_full_setup_and_execution(self):
         # Both lanes run the same full validation. Only the trusted main lane
         # additionally saves its existing tool caches and sentinel.
+        if 'full-regression-provider' in JOBS:
+            self.assert_full_container_handoff(JOBS['full-regression'], JOBS['candidate-full-regression'],
+                                               JOBS['full-regression-provider'])
+            return
         writer = selected_source_steps('full-regression')
         candidate = selected_source_steps('candidate-full-regression')
         for job in (writer, candidate):
@@ -330,7 +530,15 @@ class WorkflowCorePart9(unittest.TestCase):
                 continue
             job = JOBS[name]
             self.assertIn('source scripts/wasm-bindgen-cli-common.sh', job)
-            self.assertIn('uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', job)
+            container_writer = name == 'full-regression' and 'full-regression-provider' in JOBS
+            if container_writer:
+                restore = job.split('name: Restore exact wasm-bindgen tool cache', 1)[1].split('      - ', 1)[0]
+                for token in ('uses: ./.github/actions/full-regression-cache', 'operation: restore', 'role: wasm-bindgen',
+                              'raw-path: ${{ steps.bindgen-meta.outputs.root }}',
+                              'bindgen-version: ${{ steps.bindgen-meta.outputs.version }}'):
+                    self.assertIn(token, restore)
+            else:
+                self.assertIn('uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', job)
             self.assertIn('--ensure-cache --print-bin', job)
             self.assertIn('test -x "$bindgen_bin"', job)
             self.assertIn('test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"', job)
@@ -375,24 +583,44 @@ class WorkflowCorePart9(unittest.TestCase):
         if re.search(r'^FROM rust-build AS rust-ordinary-builder$', dockerfile, re.M):
             targets.append('rust-ordinary-builder')
             self.assertRegex(dockerfile, r'(?m)^FROM docker:[0-9]+[.][0-9]+[.][0-9]+-cli@sha256:[0-9a-f]{64} AS docker-cli-tools$')
-        if re.search(r'^FROM rust-build AS rust-custody-wasm$', dockerfile, re.M):
+        # Migration contract: the dedicated leaf may be removed only when the
+        # surviving full and release images retain the same Node22/tool contract.
+        legacy_custody_image = 'FROM rust-build AS rust-custody-wasm\n' in dockerfile
+        node_stage = 'custody-node-tools' if legacy_custody_image else 'web-node-tools'
+        node_arg = 'CUSTODY_NODE_BASE' if legacy_custody_image else 'WEB_NODE_BASE'
+        self.assertIn(f'ARG {node_arg}=node:22-bookworm-slim', dockerfile)
+        self.assertIn('FROM ${' + node_arg + '} AS ' + node_stage + '\n', dockerfile)
+        full_parent = 'rust-custody-wasm' if legacy_custody_image else 'rust-build'
+        if legacy_custody_image:
             targets.append('rust-custody-wasm')
-            self.assertIn('ARG CUSTODY_NODE_BASE=node:22-bookworm-slim', dockerfile)
-            self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', dockerfile)
+            tool_leaf = dockerfile.split('FROM rust-build AS rust-custody-wasm\n', 1)[1].split('\nFROM ', 1)[0]
+        else:
+            self.assertNotIn('rust-custody-wasm', dockerfile)
+            self.assertNotIn('rust-custody-wasm', ci_base)
+            self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
+            self.assertNotIn('custody-node-tools', dockerfile)
+            tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        for tool in ('/usr/local/bin/node /opt/oasis7-node22/bin/node',
+                     '/usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm'):
+            self.assertIn(f'COPY --from={node_stage} {tool}', tool_leaf)
+        self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node22/bin/npm', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node22/bin/npx', tool_leaf)
         if re.search(r'^FROM rust-build AS rust-viewer$', dockerfile, re.M):
             targets.append('rust-viewer')
             self.assertIn('activate --prebuilt --browser agent', (ROOT / 'docker/ci-base/build.sh').read_text())
             self.assertIn('COPY --from=viewer-browser . /opt/oasis7-viewer-browser/', dockerfile)
-        if re.search(r'^FROM rust-custody-wasm AS rust-full-regression$', dockerfile, re.M):
-            targets.append('rust-full-regression')
-            full_leaf = dockerfile.split('FROM rust-custody-wasm AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
-            self.assertIn('apt-get install -y --no-install-recommends clang llvm', full_leaf)
-            self.assertIn('COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker', full_leaf)
-            self.assertNotIn('dockerd', full_leaf)
+        self.assertIn(f'FROM {full_parent} AS rust-full-regression\n', dockerfile)
+        targets.append('rust-full-regression')
+        full_leaf = dockerfile.split(f'FROM {full_parent} AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertIn('apt-get install -y --no-install-recommends clang llvm', full_leaf)
+        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker', full_leaf)
+        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx', full_leaf)
+        self.assertNotIn('dockerd', full_leaf)
         if re.search(r'^FROM rust-viewer AS rust-release-web$', dockerfile, re.M):
             targets.append('rust-release-web')
             leaf = dockerfile.split('FROM rust-viewer AS rust-release-web\n', 1)[1].split('\nFROM ', 1)[0]
-            self.assertIn('COPY --from=custody-node-tools /usr/local/bin/node /opt/oasis7-node22/bin/node', leaf)
+            self.assertIn(f'COPY --from={node_stage} /usr/local/bin/node /opt/oasis7-node22/bin/node', leaf)
             self.assertIn('netcat-openbsd xvfb xauth', leaf)
             smoke = (ROOT / 'docker/ci-base/build.sh').read_text().split('if [[ "$target" == rust-release-web ]]; then', 1)[1]
             self.assertIn('--network none --user 1001:1001', smoke)
@@ -402,6 +630,8 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('headless: false', smoke)
             self.assertIn('--target wasm32-unknown-unknown --crate-type lib', smoke)
             self.assertNotIn('docker.sock', leaf)
+        package_leaf = ROOT / 'docker/ci-base/package-runtime/Dockerfile'
+        service_leaf = ROOT / 'docker/ci-base/workspace-support-fixture/Dockerfile'
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
@@ -414,13 +644,41 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('python3 /opt/oasis7-oss-proof/smoke.py', oss_build)
             self.assertNotIn('GHCR_TOKEN', leaf)
             self.assertIn('    permissions:\n      contents: read\n      packages: read\n', ci_base_jobs['build'])
-            self.assertIn("          GHCR_TOKEN: ${{ matrix.target == 'ecs-oss-publisher' && github.token || '' }}\n", ci_base_jobs['build'])
-            self.assertIn('''          if [[ "$TARGET" == ecs-oss-publisher ]]; then
-            ./docker/ci-base/ecs-oss/build.sh
-          else
-            ./docker/ci-base/build.sh "$TARGET"
-          fi''', ci_base_jobs['build'])
+            validate_private_image_build_routes(ci_base_jobs['build'], package_leaf.is_file(), service_leaf.is_file())
             targets.append('ecs-oss-publisher')
+        if package_leaf.is_file():
+            leaf = package_leaf.read_text()
+            package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
+            validate_package_runtime_leaf(leaf, package_build)
+            for invalid_leaf, invalid_build in (
+                    (leaf.replace('32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427', '0' * 64), package_build),
+                    (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
+                    (leaf.replace('--locked --offline', '--locked'), package_build),
+                    (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
+                    (leaf, package_build + '\n--privileged\n')):
+                with self.assertRaises(AssertionError):
+                    validate_package_runtime_leaf(invalid_leaf, invalid_build)
+            with self.assertRaises(AssertionError):
+                validate_private_image_build_routes(ci_base_jobs['build'].replace(
+                    "(matrix.target == 'ecs-oss-publisher' || matrix.target == 'rust-package-runtime') && ", ''), True)
+            targets.append('rust-package-runtime')
+        if service_leaf.is_file():
+            self.assertTrue(package_leaf.is_file())
+            leaf = service_leaf.read_text()
+            service_build = (ROOT / 'docker/ci-base/workspace-support-fixture/build.sh').read_text()
+            validate_fixture_service_leaf(leaf, service_build)
+            for invalid_leaf, invalid_build in (
+                    (leaf.replace('32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427', '0' * 64), service_build),
+                    (leaf.replace('USER 0:1001', 'USER 0:0'), service_build),
+                    (leaf, service_build.replace('--network none', '--network bridge')),
+                    (leaf, service_build.replace('--cap-drop ALL', '--privileged')),
+                    (leaf, service_build.replace("grep -Fxq 'OK'", 'true'))):
+                with self.assertRaises(AssertionError):
+                    validate_fixture_service_leaf(invalid_leaf, invalid_build)
+            with self.assertRaises(AssertionError):
+                validate_private_image_build_routes(ci_base_jobs['build'].replace(
+                    " || matrix.target == 'workspace-support-fixture'", ''), True, True)
+            targets.append('workspace-support-fixture')
         self.assertIn(f"target: [{', '.join(targets)}]\n", ci_base_jobs['build'])
         publish_job = ci_base_jobs['publish']
         publish_header = publish_job.split('    steps:', 1)[0]
@@ -429,6 +687,10 @@ class WorkflowCorePart9(unittest.TestCase):
             groups += ', release-web'
         if 'ecs-oss-publisher' in targets:
             groups += ', ecs-oss'
+        if 'rust-package-runtime' in targets:
+            groups += ', package-runtime'
+        if 'workspace-support-fixture' in targets:
+            groups += ', workspace-support-fixture'
         self.assertIn(f'    strategy:\n      matrix:\n        group: [{groups}]\n', publish_header)
         self.assertIn('timeout-minutes: 10\n', publish_header)
         self.assertIn("if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'\n", publish_header)
@@ -440,9 +702,11 @@ class WorkflowCorePart9(unittest.TestCase):
         expected_groups = (
             ('base', {'runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build'}),
             ('specialized', {'codeql-rust', 'api-runtime', 'rust-ordinary-builder', 'rust-full-regression'}),
-            ('app-wasm' if 'rust-viewer' in targets else 'specialized', {'rust-custody-wasm', 'rust-viewer'}),
+            ('app-wasm' if 'rust-viewer' in targets else 'specialized', ({'rust-custody-wasm', 'rust-viewer'} if legacy_custody_image else {'rust-viewer'})),
             ('release-web', {'rust-release-web'}),
             ('ecs-oss', {'ecs-oss-publisher'}),
+            ('package-runtime', {'rust-package-runtime'}),
+            ('workspace-support-fixture', {'workspace-support-fixture'}),
         )
         by_target = {target: group for group, members in expected_groups for target in members}
         routes = [(by_target[target], target) for target in targets]
@@ -521,11 +785,17 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertLess(net.index(compiler_step), net.index('Execute selected group'))
         self.assertLess(net.index('llvm-ar --version'), net.index('Execute selected group'))
         writer = JOBS['full-regression']
+        if 'full-regression-provider' in JOBS:
+            self.assertIn('rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown', writer)
+            self.assertIn('RUSTUP_AUTO_INSTALL: "0"', writer)
+            for tool in ('clang --print-targets | grep -w wasm32', 'llvm-ar --version'):
+                self.assertLess(writer.index(tool), writer.index('Run full test tier'))
+            return
         self.assertIn('rustup target add wasm32-unknown-unknown', writer)
         if 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in writer:
             launcher = (ROOT / 'scripts/ci-trusted-full-regression.py').read_text()
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-custody-wasm AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM (?:rust-custody-wasm|rust-build) AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             for tool in ('clang --print-targets | grep -w wasm32', 'llvm-ar --version'):
                 self.assertLess(launcher.index(tool), launcher.index("['./scripts/ci-tests.sh', 'full-extended']"))

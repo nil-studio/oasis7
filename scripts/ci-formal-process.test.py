@@ -38,6 +38,24 @@ plan = module('ci-formal-plan')
 from ci_process_runner import run, owned_processes, _Capture, READ_BYTES, SUMMARY_LINE_BYTES
 
 
+def with_ordinary_contract(plan):
+    """Project the synthetic CLI fixture into the S5 wire format."""
+    version = plan.get('ordinary_artifact_partition_version')
+    partitions = plan.get('ordinary_partitions', ['all'])
+    return dict(plan, ordinary_execution_contract=dict(
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
+        'artifact-v2' if version == 2 else 'artifact-v1',
+        supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
+        candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
+        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        partitions=list(partitions), logical_harness_aliases={},
+        required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
+        required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
+        if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
+
+
+
 def compile_rust_fixture(source, executable, *, test=False, env=None):
     environment = os.environ if env is None else env
     command = ['rustc', *(['--test'] if test else []), str(source), '-o', str(executable)]
@@ -488,6 +506,38 @@ class FastExecutionSelection(unittest.TestCase):
         non_viewer = self.selection(('oasis7_chain_runtime',))
         self.assertEqual(artifacts.snapshot_regressions(dict(execution_plan=non_viewer)), ())
 
+    def test_legacy_viewer_process_consumer_registry_is_shared_and_fail_closed(self):
+        expected = {
+            'oasis7', 'oasis7_chain_runtime', 'oasis7_launcher_backend',
+            'oasis7_simulator', 'oasis7_viewer_runtime',
+        }
+        self.assertEqual(artifacts.load_legacy_viewer_process_consumers(), expected)
+        # Legacy root remains declared for historical package-wide plans, while
+        # the current registry controls both build and bundle validation.
+        for pkg in sorted(expected - {'oasis7'}):
+            with self.subTest(package=pkg):
+                self.assertIn('viewer', [name for name, _, _ in
+                                         artifacts.build_variants('ordinary', self.selection((pkg,)))])
+        plan = self.selection(('oasis7_chain_runtime',))
+        manifest = {'execution_plan': plan, 'binaries': {}}
+        with self.assertRaisesRegex(ValueError, 'missing selected Viewer process dependency'):
+            artifacts.dependency_closure(manifest, {}, suite='ordinary')
+        manifest['binaries']['viewer'] = {'ordinary': False}
+        self.assertEqual(artifacts.dependency_closure(manifest, {}, suite='ordinary'), {'viewer'})
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'scope.json'
+            for invalid in ({}, {'legacy_viewer_process_consumers': []},
+                            {'legacy_viewer_process_consumers': ['a', 'a']},
+                            {'legacy_viewer_process_consumers': ['b', 'a']},
+                            {'legacy_viewer_process_consumers': ['bad package']},
+                            {'legacy_viewer_process_consumers': [True]}):
+                with self.subTest(invalid=invalid):
+                    config.write_text(json.dumps(invalid), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'invalid legacy_viewer_process_consumers'):
+                        artifacts.load_legacy_viewer_process_consumers(config)
+            config.write_text(json.dumps({'legacy_viewer_process_consumers': ['synthetic_pkg']}), encoding='utf-8')
+            self.assertEqual(artifacts.load_legacy_viewer_process_consumers(config), {'synthetic_pkg'})
+
     def test_old_planner_and_uncertain_scope_cannot_narrow_old_inventory(self):
         old = dict(groups=['oasis7_required'], scope='targeted')
         self.assertEqual(artifacts.build_variants('ordinary', old), artifacts.build_variants('ordinary'))
@@ -649,7 +699,7 @@ class FastTargetInventory(unittest.TestCase):
             for profile in ('pr-fast', 'main-fast'):
                 selected = self.selection()
                 selected.update(execution_profile=profile, architecture=dict(source=sha, tested=sha))
-                path.write_text(json.dumps(selected))
+                path.write_text(json.dumps(with_ordinary_contract(selected)))
                 command = [sys.executable, str(HERE / 'ci-test-artifacts.py'), 'required-args',
                            '--repo-root', str(artifacts.ROOT), '--plan', str(path)]
                 result = subprocess.run([*command, '--phase', 'native-commands'], check=True,
@@ -1111,7 +1161,7 @@ class DriverCoverage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             temporary = Path(temporary)
             log, selection = temporary / 'calls', temporary / 'selection.json'
-            selection.write_text(json.dumps(selected))
+            selection.write_text(json.dumps(with_ordinary_contract(selected)))
             cargo = temporary / 'cargo'
             cargo.write_text('''#!/usr/bin/env bash
 set -euo pipefail
@@ -1182,7 +1232,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
 ''')
             executable.chmod(0o755)
             selection = temporary / 'selection.json'
-            selection.write_text(json.dumps(selected))
+            selection.write_text(json.dumps(with_ordinary_contract(selected)))
             log = temporary / 'calls'
             environment = dict(os.environ, PATH=str(temporary) + os.pathsep + os.environ['PATH'],
                                CARGO_CALLS=str(log), SOURCE_SHA=sha,
@@ -1232,7 +1282,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             selection = root / 'selection.json'
-            selection.write_text(json.dumps(plan))
+            selection.write_text(json.dumps(with_ordinary_contract(plan)))
             for partition in ('all', 'unknown'):
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), 'required',
                     '--group', 'oasis7_required', '--plan', str(selection),
@@ -1257,8 +1307,9 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'check-rust-file-size.test.sh', 'check-rust-file-size.sh',
-                         'check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'):
+                         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'):
                 path = scripts / name
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('#!/usr/bin/env bash\nexit 0\n')
                 path.chmod(0o755)
             cargo = binary / 'cargo'
@@ -1303,7 +1354,7 @@ fi
                     del current['ordinary_clippy_group']
                 elif mode == 'unknown-version':
                     current['fast_execution_version'] = 2
-                path.write_text(json.dumps(current))
+                path.write_text(json.dumps(with_ordinary_contract(current)))
                 lint_calls = {}
                 for group in ('rust_baseline', 'oasis7_required'):
                     log.unlink(missing_ok=True)
@@ -1352,7 +1403,7 @@ fi
                      ('full', 'rust_baseline', selected, 2, '--plan requires required --group')]
             path = root / 'selection.json'
             for tier, group, plan, code, diagnostic in cases:
-                path.write_text(json.dumps(plan))
+                path.write_text(json.dumps(with_ordinary_contract(plan)))
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), tier, '--group', group,
                                          '--plan', str(path), '--repo-root', str(artifacts.ROOT)],
                                         text=True, capture_output=True,
@@ -1419,7 +1470,7 @@ if os.environ['FAILED'] == action:
                 selected.update(source_sha=sha, tested_sha=sha, architecture=dict(source=sha, tested=sha))
                 if checks is None:
                     del selected['fast_execution_version']
-                path.write_text(json.dumps(selected))
+                path.write_text(json.dumps(with_ordinary_contract(selected)))
                 script = 'set -euo pipefail\ntier=required; ci_python="$1"; driver_dir="$2"; repo_root="$3"; required_plan="$4"\n'
                 script += 'run() { printf "command:%s\\n" "$*"; }\nrun_cargo() { printf "cargo:%s\\n" "$*"; }\n'
                 script += 'run_rustsec_advisory_check() { echo advisories; }\n'
@@ -1529,11 +1580,12 @@ if os.environ['FAILED'] == action:
 
 class FormalBuildComponents(unittest.TestCase):
     def test_components_preserve_each_original_compile_context_once(self):
-        # Frozen command oracle from b3658f94, independent of the new splitter.
+        # The old umbrella emitted no Formal cases at retirement. The remaining
+        # four compile contexts still execute once while Chain owns the harness.
         required = ['test_tier_required']
         formal = ['test_tier_required', 'ci_formal_required_features']
         original = [
-            ('formal-required', ['test', '-p', 'oasis7', '-p', 'oasis7_chain_runtime',
+            ('formal-required', ['test', '-p', 'oasis7_chain_runtime',
                 '--lib', '--bins', '--features', ','.join(formal), '--no-run'], formal),
             ('runtime', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_chain_runtime',
                 '--features', 'test_tier_required'], required),

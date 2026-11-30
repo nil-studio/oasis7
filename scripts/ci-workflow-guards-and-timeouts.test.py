@@ -129,12 +129,14 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/pages.yml': {
                 'deploy': 5,
             },
+            '.github/workflows/ecs-build-metrics.yml': {
+                'build-metrics': 150,
+            },
             '.github/workflows/ecs-packages.yml': {
                 'web': 18,
                 'native': 135,
                 'native-trusted': 135,
                 'cache-maintenance': 5,
-                'build-metrics': 150,
                 'package': 20,
                 'publish-preview': 10,
             },
@@ -263,7 +265,6 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
-        '/vendor/libp2p-swarm-0.49.0': 'vendored crate patched by root Cargo.toml',
     }
     EXCLUDED_DOCKER_DIRECTORIES = {
         '/docker/ci-base': 'UBUNTU_BASE ARG is workflow-supplied with no Dockerfile default',

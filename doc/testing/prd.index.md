@@ -29,6 +29,8 @@
 - 需要重新统计时，以 `./scripts/doc-inventory-report.sh` 的 module density / hotspot 状态为准，并把正式报告结果写入具体审计任务；`find doc/testing -type f` / `rg --files doc/testing` 只可作为本地探索辅助，不能替代正式 inventory 状态。
 
 ## 热点子域导航
+
+- [可玩性测试与证据](playability/README.md)：[可玩性证据 PRD](playability/playability-evidence.prd.md)、[统一专业设计](playability/playability-evidence.design.md)、[锁定的发布前测试手册](playability/game-test.prd.md)。
 | 子域 | 适合回答的问题 |
 | --- | --- |
 | `benchmarks/` | 测试成熟度对标、单实现栈等价要求、历史缺口矩阵与 claims denylist；不维护当前网络状态 |
@@ -61,7 +63,7 @@
 - [独立试玩任务模板](templates/agent-runtime-playtester-task.template.md)与[自测报告模板](templates/agent-runtime-playtest-report.template.md)：由手册引用的可复用格式，不是独立流程入口或已执行证据。
 - `doc/testing/governance/README.md`：`governance/` 热点子域 landing page，按质量门禁、playability 证据、L4 分层、role review 与 persona 问题分流读者。
 - `doc/testing/evidence/README.md`：`evidence/` 热点子域 landing page，按 release gate、hosted access、legacy p2p network rehearsal、governance drill 与 claim/audit 分流读者。
-- `testing-manual.md`：仓库级系统测试手册，不并入下方模块 PRD 三件套长表；其分册为 [S4 分布式与 S4B Governance Registry Drill](manual/testing-manual-s4-distributed-and-governance-drills.manual.md) 与 [节点经济 planned QA、统一 seed/resource 验证计划与 Discovery 观测](manual/testing-manual-planned-and-discovery.manual.md)。
+- `testing-manual.md`：仓库级系统测试手册，不并入下方模块 PRD 三件套长表；其分册为 [发布与测试证据](manual/testing-manual-release-and-evidence.manual.md)、[长稳与分布式技术验证](manual/testing-manual-longrun-and-distributed-suites.manual.md)、[核心与 Viewer 测试套件](manual/testing-manual-core-and-viewer-suites.manual.md)、[本地验证与测试选择](manual/testing-manual-local-and-selection.manual.md)、[CI 实施与验证](ci/ci-execution-validation.manual.md)、[S4 分布式与 S4B Governance Registry Drill](manual/testing-manual-s4-distributed-and-governance-drills.manual.md) 与 [节点经济 planned QA、统一 seed/resource 验证计划与 Discovery 观测](manual/testing-manual-planned-and-discovery.manual.md)。
 - `doc/testing/manual/README.md`：`manual/` 子树 landing page，按 Web UI 页面闭环、真实 Playwright 流程、formal public-testnet attach 与模型视觉评审分流；具体 manual 保留 operator 真值，不并入下方模块 PRD 三件套长表。
 - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`：按 surface 汇总现有性能覆盖、当前缺口、建议补测和建议 tier 的速查表。
 - `doc/testing/performance/compile-metrics-v2-warm-check.design.md`：Compile Metrics V2 warm/no-op check 的技术合同、冷/暖隔离、schema/identity、阈值与 rollout；它补充性能矩阵，不承载可变任务状态。
@@ -79,7 +81,7 @@ Manual convergence note: Web UI manual 当前按 driver / evidence mode 分流�
 ## 覆盖规则
 - 纳入规则：列出 `doc/testing/**` 下专题 PRD、实际承接的设计及相关 PR、CI 与评审记录（Issue 按需）。本次 coverage 与 testcase-tiering 两份 PRD 共用 CI 分级执行设计的独立章节，不复制设计正文；下方 launcher 两个完成态专题保留既有退休例外，其历史拆解从 PR、实际验证记录与 Git 历史追溯。
 - 活跃补充：`testing-manual.md`、`*.manual.md` 与仍被当前模块 PRD / 项目态直接引用的 blocker/supporting spec，可在“活跃补充文档”区定向列出，但不并入下方三件套长表。
-- 排除规则：不纳入 `doc/devlog/**`、`doc/testing/evidence/**`、`doc/testing/templates/**` 与其他非 PRD 配对文档。
+- 排除规则：不纳入 `doc/testing/evidence/**`、`doc/testing/templates/**` 与其他非 PRD 配对文档。
 - 按需进入：evidence、template、blocker、closure 说明与历史归档继续保留可检索性；除非它们重新成为当前 operator 或 owner 的直接入口，否则不进入默认首屏。
 
 ## 专题清单（含历史完成项，按文件名精确检索）

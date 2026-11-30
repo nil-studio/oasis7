@@ -26,10 +26,11 @@ class NetworkSourceContract(unittest.TestCase):
             self.assertEqual(packages[0]["source"], f"git+{URL}?rev={REVISION}#{REVISION}")
         root = tomllib.loads((ROOT / "Cargo.toml").read_text())
         self.assertNotIn("libp2p-rendezvous", root["patch"][URL])
+        self.assertNotIn("libp2p-swarm", root["patch"][URL])
         self.assertEqual(list(ROOT.glob("vendor-*")), [])
         self.assertEqual(
             sorted(p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()),
-            ["actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "libp2p-swarm-0.49.0"],
+            ["actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"],
         )
         timers = [p for p in lock["package"] if p["name"] == "futures-timer"]
         self.assertTrue(all(tuple(map(int, p["version"].split("."))) >= (3, 0, 4) for p in timers))
@@ -43,13 +44,41 @@ class NetworkSourceContract(unittest.TestCase):
         self.assertNotIn("!Cargo.toml", context_policy)
         self.assertNotIn("!Cargo.lock", context_policy)
         paths = [root["patch"][URL][name]["path"]
-                 for name in ("libp2p-swarm", "libp2p-quic")]
+                 for name in ("libp2p-quic",)]
         paths.append(root["patch"]["crates-io"]["if-watch"]["path"])
         for patch in paths:
             self.assertTrue((ROOT / patch / "Cargo.toml").is_file())
             self.assertNotIn(f"COPY --chmod=0755 {patch} /opt/oasis7/{patch}", docker)
             self.assertNotIn(f"!{patch}/", context_policy)
             self.assertNotIn(f"!{patch}/Cargo.toml", context_policy)
+
+    def test_snow_patch_preserves_crypto_and_removes_vulnerable_curve_graph(self):
+        vendor = ROOT / "vendor/snow-0.10.0"
+        provenance = json.loads((vendor / "upstream-source-sha256.json").read_text())
+        self.assertEqual(provenance["crate_archive_sha256"],
+                         "599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82")
+        for name, expected in provenance["unchanged_files_sha256"].items():
+            self.assertEqual(hashlib.sha256((vendor / name).read_bytes()).hexdigest(), expected, name)
+        self.assertEqual(
+            {str(p.relative_to(vendor)) for p in (vendor / "src").rglob("*.rs")},
+            {name for name in provenance["unchanged_files_sha256"] if name.startswith("src/")},
+        )
+        manifest = tomllib.loads((vendor / "Cargo.toml").read_text())
+        self.assertEqual(manifest["dependencies"]["curve25519-dalek"]["version"], "5.1.0")
+        self.assertFalse(manifest["dependencies"]["curve25519-dalek"]["default-features"])
+        self.assertEqual(manifest["dev-dependencies"]["x25519-dalek"]["version"], "3")
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        self.assertEqual(root["patch"]["crates-io"]["snow"]["path"], "vendor/snow-0.10.0")
+        for lockfile in (ROOT / "Cargo.lock", vendor / "Cargo.lock",
+                         ROOT / "vendor/libp2p-quic-0.15.0/Cargo.lock",
+                         ROOT / "tools/oasis7-command-center/Cargo.lock"):
+            packages = tomllib.loads(lockfile.read_text())["package"]
+            curves = [p for p in packages if p["name"] == "curve25519-dalek"]
+            self.assertEqual([p["version"] for p in curves], ["5.1.0"], str(lockfile))
+        packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        snow = [p for p in packages if p["name"] == "snow"]
+        self.assertEqual(len(snow), 1)
+        self.assertNotIn("source", snow[0])
 
     def test_if_watch_patch_preserves_sources_and_removes_paste(self):
         vendor = ROOT / "vendor/if-watch-3.2.2"
@@ -74,24 +103,6 @@ class NetworkSourceContract(unittest.TestCase):
         self.assertFalse(any(p["name"] == "paste" for p in lock))
         core = [p for p in lock if p["name"] == "netlink-packet-core"]
         self.assertEqual([p["version"] for p in core], ["0.9.0"])
-
-    def test_swarm_snapshot_matches_upstream_sources(self):
-        vendor = ROOT / "vendor/libp2p-swarm-0.49.0"
-        hashes = json.loads((vendor / "upstream-source-sha256.json").read_text())
-        actual = {str(p.relative_to(vendor)): hashlib.sha256(p.read_bytes()).hexdigest()
-                  for p in (vendor / "src").rglob("*.rs")}
-        self.assertEqual(len(hashes), 31)
-        self.assertEqual(actual, hashes)
-        self.assertFalse((vendor / "src/transport_attempt.rs").exists())
-        self.assertFalse((vendor / "OASIS7-PATCH.md").exists())
-        manifest = tomllib.loads((vendor / "Cargo.toml").read_text())
-        self.assertIn("workspace", manifest)
-        self.assertEqual(manifest["package"]["version"], "0.49.0")
-        self.assertEqual(manifest["package"]["metadata"]["oasis7-compat"]["upstream-revision"], REVISION)
-        self.assertEqual(manifest["dependencies"]["futures-timer"]["version"], "3.0.4")
-        self.assertEqual(manifest["target"]['cfg(target_family="wasm")']["dependencies"]["wasm-bindgen-futures"]["version"], "0.4")
-        packages = tomllib.loads((vendor / "Cargo.lock").read_text())["package"]
-        self.assertFalse(any(p["name"] == "paste" for p in packages))
 
     def test_quic_patch_provenance_and_minimal_surface(self):
         vendor = ROOT / "vendor/libp2p-quic-0.15.0"

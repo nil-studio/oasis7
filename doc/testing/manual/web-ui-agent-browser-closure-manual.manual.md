@@ -8,7 +8,7 @@
 - 任务与历史执行状态以 PR、实际 CI 与评审记录（Issue 按需） 为准。
 
 ## 适用范围
-- 适用于 `oasis7_viewer_live` + `software_safe` Viewer Web 页面闭环。
+- 适用于 `oasis7_viewer_live` + canonical `viewer` Web 页面闭环。
 - 不适用于 `oasis7_web_launcher` / launcher Web 控制面产品动作；后者默认先走 GUI Agent，再用页面校验状态与字段。
 - 本手册只覆盖当前仍存在的 Web 链路，不再覆盖历史第二 Viewer 或退役视觉专项工具。
 - 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先启动通用本地 `oasis7_provider_local_bridge` 与 launcher/runtime/game/local-standalone-chain 栈；下方 live server + `run-viewer-web.sh` 步骤只作为 Viewer/debug 闭环。该入口不连接 formal/public testnet；纯本地测试不等同于“本地启动 test 环境”。
@@ -217,7 +217,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 本节只描述本次选定 surface 的最小采样。按 [S6 renderer/目的分流](../../../testing-manual.md#testing-software-renderer-scope)记录实际 renderer、renderMode 与验证目标；软件 viewer/compat DOM 通过不代签 Bevy/WASM/GPU、完整视觉、producer 或发布可玩性。真实图形 fatal 仍阻断受影响范围。
 
 - `snapshot -i` 可见交互树，主视区正常加载。
-- `state.json` 中 `renderMode=viewer`（compat 专项可接受 `software_safe` alias）。
+- `state.json` 中 `renderMode=viewer`（旧 alias 不代签）。
 - `connectionStatus=connected`，或页面显式返回可追溯 blocker。
 - 至少产出 1 张截图、1 份 console 日志、1 份状态快照。
 
@@ -227,7 +227,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 
 provider-backed 样本另外记录 provider kind、model、endpoint route 和 preflight evidence/provenance（不写 secret）。Viewer 截图或文本相似不能独自证明状态相同；缺少候选/窗口/权威 join 时标 `blocked`/`unverified`，观察到字段冲突或重复效果时保留 exact failure signature。当前底层 Viewer Debug 和 mock/plumbing 样本仍只用于相应诊断，不提升到 provider、S6 full 或 release proof。桌面+narrow 外部 headed 和 provider-backed Agent parity 的 full 要求由 S6/QA root 界定。
 
-## software_safe 专项
+## Canonical Viewer 专项
 - 若只做 formal gameplay / summary 路径，优先跑 `viewer-software-safe-step-regression.sh`。
 - 若验证 prompt/chat/rollback，优先跑 `viewer-software-safe-chat-regression.sh`。
 - 若需要稳定观测一条标准 `AgentSpoke`，可在 runtime 启动前设置：

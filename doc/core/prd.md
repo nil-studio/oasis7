@@ -160,7 +160,6 @@
 | scripts | 自动化脚本能力与执行约束 | `scripts/*`, `doc/scripts/*` |
 | site | 站点信息架构、发布内容、SEO | `site/*`, `doc/site/*` |
 | readme | 对外文档入口口径统一 | `README.md`, `doc/readme/*` |
-| playability_test_result | 可玩性反馈证据与发布引用 | `doc/playability_test_result/*`, `doc/playability_test_result/game-test.prd.md` |
 
 ### 关键端到端链路（E2E Chains）
 1. 玩家交互链路:
@@ -218,7 +217,7 @@
   - NFR-CORE-5: core 文档长度仅作编辑参考；按语义与维护成本决定是否拆分，不因超过 1000 行阻断或要求长度豁免。
   - NFR-CORE-6: P0 项的 owner / 输入 / 输出 / 验收标准 / 阻断条件覆盖率 100%。
   - NFR-CORE-7: 发布评审时 P0 证据缺失数必须为 0；P1 可存在未完成项，但必须附带风险与缓解方案。
-  - NFR-CORE-8: 明确开展的跨模块阶段/发布工作，其适用证据交接须可完整追溯到真实要求、实际负责人、候选版本和 PR/Task 中的 CI/评审与原始证据；PRD 保留长期要求及有来源的状态摘要，不复制交接过程，不要求独立 pre-PR role review 文件链。`doc/devlog` 仅作为历史归档入口。
+  - NFR-CORE-8: 明确开展的跨模块阶段/发布工作，其适用证据交接须可完整追溯到真实要求、实际负责人、候选版本和 PR/Task 中的 CI/评审与原始证据；PRD 保留长期要求及有来源的状态摘要，不复制交接过程，不要求独立 pre-PR role review 文件链。[退役日记摘要](../engineering/evidence/retired-devlog-summary.md)仅供历史追溯。
   - NFR-CORE-9: 一轮模块主项目全部收口后 1 个工作日内必须形成下一轮优先级清单。
 - Security & Privacy: core 仅维护结构与治理口径；涉及密钥、签名、隐私数据的要求由对应模块 PRD 细化并执行。
   发布收口文档仅记录工程与玩法证据，不引入额外敏感数据；若引用线上/远程环境信息，需与对应模块 owner 联审后落档。

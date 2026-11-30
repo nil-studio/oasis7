@@ -86,6 +86,10 @@ ordinary workspace 保留当前 v1 格式与宿主兼容输入的计算方式，
 
 首个并行候选拆成三个编译分区。分别运行 `formal-required`、`runtime` 加 `endpoint`、`distfs-tests` 加 `storage-libs`。分区内继续使用现有 Cargo 命令、features 及优化测试 profile，保留 opt-level 2、调试断言和溢出检查。不同分区可能重复编译依赖，验收同时记录单分区冷构建、关键路径和总 runner 时间。未取得实测前保留现有构建预算。
 
+Formal 的可信与兼容候选 Linux 组件构建、合并和分片消费使用同一固定 Rust 镜像。两个构建分别保留 35 分钟，合并保留 20 分钟，五个原分片各保留 45 分钟。可信选择仍要求实际主线源码、被测提交与 workflow 提交一致。候选镜像资格由选测核对已验证的源码祖先、实际 source/tested 祖先关系及原 Rust 工具链文件；不符合资格的历史源与优先 runner 使用原宿主路径。兼容路线的候选作业在运行仓库预备脚本前验证 UID/GID 1001 且无法连接 Docker daemon，只读匹配镜像摘要的缓存。原可信写入条件不变。两路均核对真实物理 workspace、原来源及运行、编译身份、配置和二进制摘要。镜像分片在原命令上使用作业容器的进程监督，原宿主路线沿用原验证路径。
+
+两条可信依赖缓存使用各自绑定镜像摘要的命名空间，保存仍限调度或正式 full dispatch，并由现行 archive 容量准入决定；普通 push 只读。Workspace 归档把固定镜像变量纳入现有环境指纹，与原宿主指纹隔离。旧宿主缓存保留供仍在原环境的消费者。
+
 复用 Formal 归档汇总的身份和完整性校验。各分区保留相同的源与被测提交、运行 ID、镜像 digest、Rust 工具链、target、配置和编译环境。汇总验证预期变体、二进制、测试清单和文件摘要，拒绝缺失、重复、跨提交或编译环境不一致的产物。合成的完整 Storage 归档沿用现有消费者格式。网络注入和 ENOSPC 继续保留宿主内核准备：前者需要对实际流量所在网络命名空间配置 tc，后者需要真实小容量文件系统挂载；普通目录或进程内模拟不能替代。长期维护及 attempt-release 本身不要求 host PID：其原义务是同 UID 的真实父子进程、SIGKILL/回收与文件锁，以及同一真实文件系统中的硬链接、fsync 和物理计量。容器迁移必须逐消费者验证这些能力，不能把数据改放 overlay 或 tmpfs 来规避原测量。只有完整归档验证通过，才启动验收分片。
 
 第一轮以同一提交和最小正式参数运行，核对全部分区、归档及现有分片的实际测试选择与结果。单分区失败必须使汇总失败；重跑仅复用身份匹配且已完整验证的分区。当前实施和验收证据跟踪于 [#6182](https://github.com/nil-studio/oasis7/issues/6182)。
@@ -100,19 +104,55 @@ artifact 名字及快照绑定 source、run、attempt、component 和递增序�
 
 手动输入 `diagnostics_probe` 默认 false，正式默认分片与汇总继续完整运行。显式启用时先由无 checkout 的 2 分钟准入 job 拒绝非可信来源，避免全 skipped 被误读为验证通过；仅可信 main 的 `diagnostics-probe` job 在 5 分钟内使用固定官方 Node action 调用相同 uploader 主函数，以短 Python 进程和原资源观察器代替 Cargo；不构建或合并 native component，不运行正式验收汇总。快照额外带 `probe_only: true`，正常 producer 为 false；两者始终 `diagnostic_only: true`。probe 必须取得含已完成 fixture 与真实 Linux 资源观测的快照官方 ACK，否则失败；生产 action 保持 best-effort。该短实测还须独立下载已确认 artifact，核 ZIP/成员摘要、source/run/attempt、白名单和真实观察器指标，不能凭控制台 ACK 或 workflow 绿色代签。短实测通过后，完整长构建仍需单独授权与同 source 的全新组件。
 
+### Storage 正常验收的镜像消费边界
+
+默认 verify 的九个无需准备宿主故障的分片与两个 long 消费者使用同一正式固定 digest。保持 130/360 分钟 job 预算、既有规模、同次 run/attempt 完整 bundle、编译时绝对 checkout 和原结果目录。Docker init 与 runner UID/GID 1001 保持同 PID namespace 内的原 driver 和子进程回收；预检拒绝 daemon 连接，tc 网络故障、真实 ENOSPC 和独立宿主 reference 使用原宿主准备与清理。
+
+普通消费者在 runner 已有的 workspace bind 使用私有 TMPDIR。通过实际 mountinfo 与从 workspace mount 打开的目录 FD 分别核对物理 checkout、临时目录和结果父目录的 device/inode，拒绝 overlay、tmpfs、路径别名和额外挂载。数据与结果同一设备，容量观察仍针对实际写入的 runner 文件系统。普通 TMPDIR 位于上传树之外。
+
 ### attempt-release 的镜像消费边界
 
-仅该分片在预制镜像内运行完整 Python driver 与真实子进程，使用 Docker init、runner 的同 UID/GID 和默认 PID namespace，不增加 capabilities、privileged 或 host PID。一个 mode 0700 的 runner 文件系统目录单独 bind，TMPDIR 与采样 results 都在该目录内；预检核对宿主传入的 device/inode、容器目录身份和同 device，拒绝 overlay/tmpfs，避免资源采样只观察另一个盘。case 私有根仍由原 fixture 创建，P/R、attempt 和原字节之间的文件系统关系不变。上传只保留结果与诊断，显式排除该目录下 tmp/**（同时承载 HOME）的全部文件，避免失败时残留语料、native 原字节或进程私有文件进入结果归档。
+该分片使用相同 consumer job 容器，仍在原私有目录中保存 TMPDIR 和 results。预检继续核对私有目录的 runner UID/device/inode 及原进程、native 字节和文件系统合同。case 私有根由原 fixture 创建，P/R、attempt 和原字节之间的关系保持。上传仍排除该目录下 tmp/**（含 HOME），避免上传失败残留或进程私有文件。
 
 启动原四阶段故障前，真实检查硬链接 inode/nlink、文件与目录 fsync、跨进程 flock、同 UID 的 proc marker/父子 PID namespace 和 SIGKILL/wait；再执行同一完整归档中既有 native original-loaded-bytes 测试，验证实际加载闭包及原字节。任何预检失败均拒绝进入验收，保存预检与失败 summary；不放宽 map_files/原路径的 device/inode 匹配，不通过增加 ptrace 权限绕过。原四阶段、P/R 与 pin 释放、writer kill 清理和默认 12 分片及汇总合同保持不变。
 
 proc 预检必须先等待子进程完成 exec 后发出的显式 ready 字节（最多 10 秒），再读取同 UID、原 marker、PID namespace、PPid 和 RSS；Popen 返回本身不代替 exec 后就绪。ready 缺失、EOF、超时或任何身份检查失败仍拒绝验收，并真实 kill/wait 清理子进程。
 
 
-dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源、同 run、同完整 bundle 的宿主参考分片，汇总必须额外验证该结果与其 job 成功，未启用时必须 skipped，默认 12 组不变。只增加一次宿主 case，复用原三分区 producer，不另起生产或改写归档身份。镜像冷拉取、预检、原 case 和总耗时分别记录。同源 host/image 对照必须消费各自身份校验通过的完整归档；新 workflow 提交不得冒用旧 source/run 的 bundle。capacity、full-node 与内核故障消费者的迁移仍需各自真实验收，不由本分片通过代签。
+dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源、同 run、同完整 bundle 的宿主参考分片，汇总必须额外验证该结果与其 job 成功，未启用时必须 skipped，默认 12 组不变。只增加一次宿主 case，复用原三分区 producer，不另起生产或改写归档身份。镜像冷拉取、预检、原 case 和总耗时分别记录。同源 host/image 对照必须消费各自身份校验通过的完整归档；新 workflow 提交不得冒用旧 source/run 的 bundle。capacity 和 full-node 的 1000/10000 规模与内核故障路径各自保留实际验收，不由规模 10 的结果代签。
 
 
 ### Trusted full regression
+
+可信完整回归在固定 32f 镜像中以 UID/GID 1001 执行原 210 分钟
+`full-extended`。同工作流内只有独立 Provider 与内置 WASM 生产者有原宿主
+Docker socket 访问，它运行 canonical recipe 并经官方 artifact 输出
+精确 ID、源、原产出 attempt 和 tar 摘要。consumer 在执行前拒失效
+need、跨 run 或未来 attempt，按官方精确 artifact ID 取同 run 文件，
+复用原 checker 和树哈希验证并生成原两个环境值。之前成功 producer
+的同 run artifact 可以供失败 job 重跑。消费材料不包括原 shell 文件。
+独立的 35 分钟可信生成作业与原 25 分钟 Provider 并行，将原生
+baseline checker 通过的 M1/M4/M5 当前 37 项 Runtime 批准 WASM
+单独封存并用同样的产物身份边界交接。导入端按同源批准摘要和
+完整库存校验，在首次测试前以原 DistFS hydrator 写入默认本地库。
+Storage 的活动项使用版本化 v0.2.0 清单，历史清单与 identity 继续独立，
+不把旧 Storage 摘要用于活动槽。该数据只服务测试材料，不发布或改写
+任何发布身份。原本地和候选入口保持其独立构建方式。
+
+显式提交 SHA 或 main 分支名由可信选测解析。解析结果、工作流 SHA、
+事件 SHA 与检出 HEAD 必须一致，历史源继续进入候选路径。Provider
+同样使用固定 32f job container。root 仅用于确认宿主绑定并准备
+本次的 target、临时目录和 artifact 落点。setpriv 以 UID/GID 1001、
+实际 Docker socket 组、空能力集和 no-new-privs 执行原 canonical
+构建及 checker。仅上述可信材料作业可以访问原 socket。完整回归保留现场
+cargo-deny 安装和文档治理虚拟环境的 pip 安装。
+
+npm、Trunk、wasm-bindgen 和 sentinel 的适配复用原缓存几何与
+V2 SDK。npm lock 来自同源实际 runner hashFiles，对照固定 setup-node
+原文件摘要。npm/Trunk 的 success post、bindgen/sentinel 的原 early
+保存、20 GB 容量和权限由专用 action 保持。独立数据验证与无 daemon
+抽样在整套正式运行之前，后者仍需实际完整可信全量结果。
+
 
 `rust-full-regression` extends `rust-custody-wasm` with clang, LLVM, and
 the pinned Docker and Buildx clients from `rust-ordinary-builder`. The
@@ -321,3 +361,33 @@ ECS `publish-preview` 使用正式 `ghcr.io/nil-studio/oasis7/ci-ecs-oss-publish
 原可信checkout后、下载和获取短期凭据前，预检实际main/workflowSHA/HEAD、venv路径/只读性、Node24/GH2.105、SDK版本及真实C扩展启用状态。原fresh/retained/rollback参数、下载材料和immutable/channel-last发布命令逐字保留。测试以独立原job快照校验完整序列及安全负例，不靠任意前缀裁剪放宽。
 
 正式leaf已通过真实fork PR #7531/run46136758480 的只读拉取：固定OCI revision与digest，network-none UID1001下15SDK版本、显式假STS本地签名、C扩展直接导入/实际启用和CRC向量通过。该证明不调用OSS/OIDC或发布，实际受保护的ECS业务发布仍由原合法运行验收。
+
+## Release/Mainnet runtime-sync 完整 job container
+
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用[共享产物要求声明](ci-tiered-execution.prd.md#ci-formal-process)，实施见 #7554。
+
+两条runtime-sync gate验证当前源码freshness及已批准active WASM字节，而不以当前源码重建冻结历史release identity。原默认release `--check`只适用于匹配历史source/recipe；Storage0.2.0有独立权威，不能把新源码与旧Storage0.1清单比较，也不能改写旧六文件消除拒绝。
+
+可信plan要求实际产品Git对象携带已知candidate descriptor/native检查协议及支持的active版本选择；缺失/未知历史源明确拒绝，不自动fallback冒绿。支持该协议但外层compiler ABI不符时，保host工具准备，并从产品rust-toolchain原Git对象解析有限stable pin，原安装/normalizer/缓存环境都使用该实际channel；未知compiler配置或guest recipe明确拒绝。兼容分支整个job使用固定714，沿既有trusted writer默认root Docker边界；同物理canonical checkout、默认daemon/API/Buildx、双Rust目标与rust-src均实际校验，不新增socket挂载、privileged或环境伪装。执行workflow工具在产品checkout前保存并按Git原blob再验。mold使用同固定setup.py及原SHA/smoke直接准备，镜像不再写其辅助archive；host分支原action不变。
+
+两条job复用原 `ci-m1-wasm-summary.sh --baseline-kind candidate-build`，执行全部M1=10/M4=22/M5=5真实receipt4构建，并逐组调用原native `--candidate-baseline-check`。原descriptor、完整membership、source/recipe、actual WASM/metadata/identity与legacy冻结SHA检查均保留，不能只换shell flag而略过native。报告再独立约束37实际WASM hash符合Runtime当前已批准active release bytes：目前36旧版加Storage0.2专用材料，Storage映射交叉核对共享Runtime常量、模块Cargo版本与现有Runtime selector/专用identity；未知版本、错配或选择变化拒绝。六legacy与两Storage0.2材料均不由本gate生成/更新。
+
+join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `release_identity_generated=false`。原core gate继续完整Runtime current/legacy lookup；候选身份不成为release证明或activation。历史完整重建报告not-run：旧实际image、匹配源码/recipe与历史材料不可用时不能重标新receipt代替。实际发布仍保原source plan/完整CI/其它gate与资格，不由此工程证据单独授权。
+
+原35分钟、全部37模块、pipefail、报告根与artifact身份保持；固定digest只读缓存与host v4隔离，不新增warm/writer/额度。实际日志分别核冷准备、paths/version与真实命中。原mixed sync launcher退役，独立core模式保持。真实完整验收只在本地与独审完成后按同一冻结源码执行，不盲重跑、不抬预算。
+
+## Package runtime core/support 完整容器的工具闭包
+
+本节承接 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[原共享产物要求](ci-tiered-execution.prd.md#ci-formal-process)与 #7257。旧 core/support launcher 的宿主位置是既有混合实现，不把它提升为跨 UID 夹具必须使用宿主 PID 的要求。普通业务阶段继续 UID1001，原跨 UID 夹具保持 UID1001 允许、UID1002 拒绝、私有目录不可读、时限/恢复/撤销/过期和完整进程清理。
+
+新 `rust-package-runtime` 工具叶从正式固定 `ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427` 派生，保 Rust1.96、原 nightly/两个 WASM targets、Node22、clang/LLVM、Docker28.5.2/Buildx0.29.1 与原生库。独立 Dockerfile/build 入口只补原 OpenBSD netcat、Markdown3.0.0/mdurl0.1.2 的两个锁定 wheel 只读 venv，以及两个 support 真实无条件调用的 worker-build0.7.5。Worker 源 crate 固定大小与官方 SHA；其 Cargo.lock 每个依赖必须是带 checksum 的 crates.io 包，依赖下载与 `--locked --offline` 编译分层；Python 不解析额外依赖、不执行 PEP517、不联网安装。新叶不改旧 Dockerfile/build.sh，避免让已发布 Web 镜像的完整材料检查回退。
+
+镜像构建先校验三份发行物，再网络隔离安装 Python、编译已下载的锁定 Worker。最终镜像不带构建缓存或凭据；非root/network-none smoke 实际校验 Markdown解析、Worker版本、Node22/24、双Rust目标/rust-src、LLVM、Docker CLI/Buildx、经包校验的 nc 与只读工具。生产工厂仍构建并扫描全部 target，只有可信 main 统一发布；原40分钟 builder、10分钟 publisher 和 fork 只读包拉取边界保持。当前新叶尚未发布，不使用占位 digest 切换消费者。
+
+消费者后续以同一批四个完整 job 切换，保 core40m/support25m、原 full-core/full-support 命令、第一父文档范围、原来源/完整CI资格、输出及聚合。受保护计划仍允许历史 tag 的产品 SHA 不同于执行 workflow；完整root job仅对已通过原资格且planned SHA等于可信workflow/event SHA的源码开放，PR即使相等也不新增资格，历史来源保原UID1001 host兼容。CI成功不是在持daemon外层root执行任意产品ELF或Cargo metadata的授权。四job的跨 UID fixture 复用已交付 `ci-run-isolated-game-client-fixture.py`：可信控制器将精确ELF与冻结fixture经匿名stdin送入network-none子容器，不挂宿主workspace/temp/token/daemon socket；原业务ELF不在持daemon外层root执行。候选ordinary legacy lane不持daemon，另复用同一受审夹具的Unix服务叶；不把其运输限制强加到本批已具可信daemon的四job。四job仅在正式digest和独立评审后切换。sync相同来源选路漏洞独立小修，不重复其37业务组件验证。
+
+历史工具不兼容时保明确的原host兼容合同，不将候选资格转换为root权限。新digest只读Cargo族与host v4隔离；没有兼容writer时诚实记录冷构建，不新增空warm、writer或20GB额度。验证分层记录发行物/工具smoke、真实Provider/nativeViewer、原精确ELF与跨UID隔离/清理及自然完整门禁；工具smoke不代签原测试或发布。
+
+同批 `workspace-support-fixture` 仍从同一固定32f底座派生，仅增加libseccomp2及原冻结fixture/service。它没有workspace/temp/token/daemon socket输入，默认root:GID1001，专用Unix socket namedvolume由root创建且客户端只读；原生架构/no_new_privs、AF_UNIX-only与禁io_uring拒绝root、降UID、继承及SCM_RIGHTS绕过。fixture子进程额外以Landlock只允许原/run、/tmp写入及已核字符设备1:3的/dev/null写入；IPC卷不可写、rename、truncate或删除，且不继承该卷FD，supervisor独立写root-owned0444完成receipt。完成权威不取自候选root ELF可修改的文件。factory只读、无网络smoke必须完整执行三个真实Linux回归，skip不算通过；原ordinary job的候选ELF与夹具业务验收另记。两叶属于同一底座的不同最小角色，不新增原生缓存writer。
+
+实际Ubuntu镜像按默认dpkg policy剔除netcat的文档/手册，而 `dpkg --verify` 仍报告缺失。package叶只在安装该包时精确保留其doc树与两份man页，保严格全包verify和真实nc smoke，不忽略校验输出或修改共享底座裁剪策略。

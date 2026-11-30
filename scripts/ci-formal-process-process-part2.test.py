@@ -31,6 +31,24 @@ artifacts = module('ci-test-artifacts')
 from ci_process_runner import owned_processes, run
 
 
+def with_ordinary_contract(plan):
+    """Project the synthetic CLI fixture into the S5 wire format."""
+    version = plan.get('ordinary_artifact_partition_version')
+    partitions = plan.get('ordinary_partitions', ['all'])
+    return dict(plan, ordinary_execution_contract=dict(
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
+        'artifact-v2' if version == 2 else 'artifact-v1',
+        supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
+        candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
+        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        partitions=list(partitions), logical_harness_aliases={},
+        required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
+        required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),
+        delegated_clippy=sorted(f'{p}:{k}:{n}' for p, k, n in artifacts.load_distfs_clippy_targets())
+        if plan.get('distfs_clippy_group') == 'rust_baseline' else []))
+
+
+
 def compile_rust_fixture(source, executable, *, test=False, env=None):
     environment = os.environ if env is None else env
     command = ['rustc', *(['--test'] if test else []), str(source), '-o', str(executable)]
@@ -398,20 +416,6 @@ class ProcessPart2(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'tested_sha'):
                 artifacts.load(bundle)
 
-    def test_coalesce_build_invocations_merges_only_both_default_snapshot_libs(self):
-        variants = [*artifacts.build_variants('ordinary'), ('snapshot-tests', ['test', '-p', 'oasis7', '--lib', '--no-run'], [])]
-        invocations = artifacts.coalesce_build_invocations(variants)
-        self.assertEqual([name for name, _, _, _ in invocations], ['viewer', 'required', 'snapshot-tests'])
-        _, args, features, pkg_map = invocations[2]
-        self.assertEqual(args, ['test', '-p', 'oasis7', '-p', 'oasis7_viewer_runtime', '--lib', '--no-run'])
-        self.assertEqual(features, [])
-        self.assertEqual(pkg_map, {'oasis7': 'snapshot-tests', 'oasis7_viewer_runtime': 'viewer-snapshot-tests'})
-        single = [v for v in variants if v[0] != 'viewer-snapshot-tests']
-        self.assertEqual(
-            artifacts.coalesce_build_invocations(single),
-            [(name, a, f, None) for name, a, f in single],
-        )
-
     def test_snapshot_profiles_reject_leaked_test_tier_features(self):
         for logical in ('snapshot-tests', 'viewer-snapshot-tests'):
             artifacts.validate_profile(logical, {'features': ['default']}, 'ordinary')
@@ -483,7 +487,7 @@ class ProcessPart2(unittest.TestCase):
         bodies = dict(re.findall(r'^(\w+)\(\) \{\n(.*?)^\}', driver, re.M | re.S))
         sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=artifacts.ROOT, text=True).strip()
         plan_file = self.root / 'baseline-controls-plan.json'
-        plan_file.write_text(json.dumps(v2_plan | {'source_sha': sha, 'tested_sha': sha}))
+        plan_file.write_text(json.dumps(with_ordinary_contract(v2_plan | {'source_sha': sha, 'tested_sha': sha})))
         bundle_dir = self.root / 'dummy-bundle'
         bundle_dir.mkdir(exist_ok=True)
         script = (

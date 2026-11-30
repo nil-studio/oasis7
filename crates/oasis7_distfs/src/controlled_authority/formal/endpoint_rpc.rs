@@ -1,6 +1,6 @@
 use super::super::transport::{
     Command, RESPONSE_DIGEST_DOMAIN, RESPONSE_DOMAIN, Response, ResponseBody, Value,
-    paid_response_digest,
+    paid_response_digest, verify_paid_server_custody,
 };
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
@@ -239,13 +239,23 @@ impl FileFormalEndpoint {
             let signed = guard
                 .sign_endpoint(request.clone())
                 .map_err(fencing_error)?;
-            let signature = fencing::verify_protected_endpoint_signature(
-                &signed,
-                &request,
-                self.instance(),
-                &self.signing_policy(),
-            )
-            .map_err(fencing_error)?;
+            let signature = match context.as_mut() {
+                Some(ctx) => verify_paid_server_custody(
+                    &signed,
+                    &request,
+                    self.instance(),
+                    &self.authority,
+                    ctx,
+                )?
+                .to_owned(),
+                None => fencing::verify_protected_endpoint_signature(
+                    &signed,
+                    &request,
+                    self.instance(),
+                    &self.signing_policy(),
+                )
+                .map_err(fencing_error)?,
+            };
             (signature, Some(signed))
         };
         Ok(RpcResponseOwner {

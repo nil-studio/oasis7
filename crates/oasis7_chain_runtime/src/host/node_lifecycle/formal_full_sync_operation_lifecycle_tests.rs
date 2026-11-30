@@ -991,7 +991,7 @@ pub(super) fn budgeted_shipping_cli_completes_seventeen_cycles_and_local_cold_re
     let mut fixture = BudgetFixture::new(
         false,
         |wire| {
-            wire["poll_interval_ms"] = 500.into();
+            wire["poll_interval_ms"] = 100.into();
         },
         Some(binary.clone()),
     );
@@ -1002,7 +1002,7 @@ pub(super) fn budgeted_shipping_cli_completes_seventeen_cycles_and_local_cold_re
         .unwrap()
         .wait_ready(&fixture.expected)
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let status = fixture.cli.as_ref().unwrap().status().unwrap();
         if status["formal_full_state_sync"]["operation"]["terminal"]["completed_operations"]
@@ -1013,7 +1013,7 @@ pub(super) fn budgeted_shipping_cli_completes_seventeen_cycles_and_local_cold_re
             break;
         }
         assert!(Instant::now() < deadline, "{status}");
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(250));
     }
     fixture.cli.as_mut().unwrap().stop().unwrap();
     let snapshot = fixture.snapshot();

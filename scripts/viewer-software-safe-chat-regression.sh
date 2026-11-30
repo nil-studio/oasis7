@@ -11,7 +11,7 @@ usage() {
 Usage: ./scripts/viewer-software-safe-chat-regression.sh [options] [run-launcher-stack options...]
 
 Run a Web-first QA regression for the canonical Viewer prompt/chat flow.
-The script forces `render_mode=viewer` and still accepts the `software_safe` compatibility alias, then verifies:
+The script requires canonical `render_mode=viewer`, then verifies:
 - selected agent prompt apply ack
 - prompt rollback ack + prompt textarea refresh
 - agent chat ack + outbound chatHistory entry
@@ -474,7 +474,7 @@ write_json_file "$(browser_env)" "$browser_env_json"
 
 render_mode="$(state_render_mode "$initial_state")"
 auth_ready="$(state_auth_ready "$initial_state")"
-[[ "$render_mode" == "viewer" || "$render_mode" == "software_safe" ]] || { echo "error: expected renderMode=viewer-compatible, got $render_mode" >&2; exit 1; }
+[[ "$render_mode" == "viewer" ]] || { echo "error: expected canonical renderMode=viewer, got $render_mode" >&2; exit 1; }
 [[ "$auth_ready" == "true" ]] || { echo "error: viewer auth bootstrap is unavailable in canonical viewer mode" >&2; exit 1; }
 
 ab_eval "$session" "window.__AW_TEST__.select('agent:${AGENT_ID}')" >>"$ab_log" 2>&1

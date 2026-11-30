@@ -271,6 +271,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
     use super::super::admission_input_request_v2::{
         AdmissionInputBoundContextV2, PROTOCOL_V2, VerifiedAdmissionBatchSubjectV2,
     };
+    use super::super::client::{MATERIAL_ADMISSION_BYTES, reserve_candidate};
     use oasis7_distfs::protected_bft_v3::{
         BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionAdmissionReadGrantV1,
         BftPrivateRetentionInputObjectKindV1, BftPrivateRetentionInputObjectV1,
@@ -548,16 +549,75 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // nonce and subject identity for Manifest + both exact original batches.
     authority.deny_charge.store(false, Ordering::SeqCst);
     wait_connected(|| authority.holds.load(Ordering::SeqCst) == 0);
+    // Both receivers share the Network's permit pool. Observe the actual
+    // Original RPC reservation while the decoded parts are written, not
+    // merely while a response is queued on the transport.
+    struct ObservedSink<'a> {
+        network: &'a Libp2pNetwork,
+        peer: libp2p::PeerId,
+        bytes: Vec<u8>,
+        writes: usize,
+    }
+    impl std::io::Write for ObservedSink<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            use oasis7_net::{
+                TRANSPORT_MEMORY_DIRECTION_BYTES, TransportMemoryDirection as Direction,
+            };
+            let used = self.network.transport_memory_usage();
+            assert!(used[0] >= 2 * 1024 * 1024);
+            assert!(used[1] >= 1024 * 1024);
+            // A concurrently attempted candidate request cannot get a fresh
+            // inbound RPC reservation while the shared pool is exhausted.
+            let competing = self
+                .network
+                .retain_transport_memory(
+                    Direction::Inbound,
+                    TRANSPORT_MEMORY_DIRECTION_BYTES - used[0],
+                )
+                .unwrap();
+            let error = self
+                .network
+                .request_authenticated_held_to_peer_before(
+                    super::super::wire::PROTOCOL,
+                    b"candidate",
+                    self.peer,
+                    Instant::now() + Duration::from_secs(1),
+                )
+                .unwrap_err();
+            assert_eq!(
+                error,
+                oasis7_net::WorldError::NetworkRequestFailed {
+                    code: oasis7_proto::distributed::DistributedErrorCode::ErrBusy,
+                    message: "transport memory capacity exhausted".into(),
+                    retryable: true,
+                }
+            );
+            drop(competing);
+            self.writes += 1;
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
     let staged = super::super::admission_input_client_v2::fetch_original_admission_input_v2(
         &client,
         server.peer_id(),
         &request,
         &authority.bound,
         |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
-        Vec::new(),
+        ObservedSink {
+            network: &client,
+            peer: server.peer_id(),
+            bytes: Vec::new(),
+            writes: 0,
+        },
     )
     .unwrap();
-    assert_eq!(staged, original);
+    assert_eq!(staged.bytes, original);
+    assert!(staged.writes > 0);
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert!(authority.charges.load(Ordering::SeqCst) > previous_charge);
     let archive_root = std::env::temp_dir().join(format!(
         "o7-original-noise-cas-{}-{}",
@@ -579,8 +639,71 @@ fn real_original_admission_noise_is_bound_and_charged() {
         archive_root.0.join("cas"),
     ))
     .unwrap();
+    // Exercise the actual private-descriptor publication path on rejected
+    // exact-original candidates before the real Noise attempt can publish.
+    {
+        use super::super::admission_input_client_v2::publish_verified_original_stage;
+        use super::super::staging::PrivateStage;
+        use std::io::Write;
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+        for malformed in [
+            original[..original.len() - 1].to_vec(),
+            {
+                let mut altered = original.clone();
+                altered[0] ^= 1;
+                altered
+            },
+            {
+                let mut extended = original.clone();
+                extended.push(0);
+                extended
+            },
+        ] {
+            let mut stage = PrivateStage::new(malformed.len(), deadline).unwrap();
+            stage.write_all(&malformed).unwrap();
+            assert!(publish_verified_original_stage(stage, &pinned, &archive, deadline).is_err());
+            assert!(archive.load_original_admission_input(&pinned).is_err());
+        }
+        let mut wrong = pinned.clone();
+        wrong.admission_digest = "ff".repeat(32);
+        let mut stage = PrivateStage::new(original.len(), deadline).unwrap();
+        stage.write_all(&original).unwrap();
+        assert!(publish_verified_original_stage(stage, &wrong, &archive, deadline).is_err());
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+        let mut expired = PrivateStage::new(original.len(), deadline).unwrap();
+        expired.write_all(&original).unwrap();
+        assert!(
+            publish_verified_original_stage(expired, &pinned, &archive, Instant::now()).is_err()
+        );
+        assert!(archive.load_original_admission_input(&pinned).is_err());
+    }
+    // Candidate admission and the actual Original CAS receiver contend for
+    // exactly the same Network pool; denial happens before any peer reads.
+    let candidate_count = Arc::new(AtomicUsize::new(0));
+    let competing = reserve_candidate(&client, &candidate_count).unwrap();
+    assert_eq!(candidate_count.load(Ordering::Acquire), 1);
+    let reads_before = authority.reads.load(Ordering::SeqCst);
+    assert_eq!(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
+            &client,
+            server.peer_id(),
+            &request,
+            &authority.bound,
+            |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
+            &archive,
+        )
+        .err()
+        .as_deref(),
+        Some("private receiver shared material admission exhausted")
+    );
+    assert_eq!(authority.reads.load(Ordering::SeqCst), reads_before);
+    assert!(archive.load_original_admission_input(&pinned).is_err());
+    drop(competing);
+    assert_eq!(candidate_count.load(Ordering::Acquire), 0);
     let verified_cold =
-        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas_held(
             &client,
             server.peer_id(),
             &request,
@@ -589,7 +712,12 @@ fn real_original_admission_noise_is_bound_and_charged() {
             &archive,
         )
         .unwrap();
-    assert_eq!(verified_cold, original_input);
+    assert_eq!(verified_cold.input(), &original_input);
+    wait_connected(|| client.transport_memory_usage() == [MATERIAL_ADMISSION_BYTES, 0]);
+    assert!(reserve_candidate(&client, &candidate_count).is_err());
+    assert_eq!(candidate_count.load(Ordering::Acquire), 0);
+    drop(verified_cold);
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(
         archive.load_original_admission_input(&pinned).unwrap(),
         original_input
@@ -611,6 +739,18 @@ fn real_original_admission_noise_is_bound_and_charged() {
         )
         .is_err()
     );
+    assert!(
+        super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
+            &client,
+            server.peer_id(),
+            &wrong_peer,
+            &authority.bound,
+            |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
+            &archive,
+        )
+        .is_err()
+    );
+    wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(authority.reads.load(Ordering::SeqCst), reads_after_success);
     check_one_protected_original_response_cas_and_uncertain_commit(&request, &authority.bound);
 }
@@ -791,6 +931,7 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
     });
     let token = "da".repeat(32);
     let snapshot = BftOriginalRetentionTxnSnapshotV1 {
+        current_retention: None,
         current: BftFirstReserveSnapshotV1 {
             current: BftFreshCoverageSnapshotV1 {
                 signer: BftSignerBackendSnapshotV3 {

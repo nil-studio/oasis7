@@ -581,5 +581,25 @@ class Results(unittest.TestCase):
                 result.configured_group_jobs(bad_cfg, offline_plan)
 
 
+    def test_dark_slice_enforced_plan_requires_pr_fast_and_rust_baseline(self):
+        jobs = {'baseline': 'baseline', 'rust_baseline': 'rust-baseline', 'oasis7_required': 'oasis7-required'}
+        plan = {
+            'execution_profile': 'pr-fast',
+            'groups': ['baseline', 'rust_baseline'],
+            'dark_slice_plan': {'version': 1, 'mode': 'enforced', 'tier': 'D1', 'owner_packages': ['alpha'], 'fallback_reason': None},
+        }
+        needs = {
+            'select': {'result': 'success'}, 'baseline': {'result': 'success'},
+            'rust-baseline': {'result': 'success'}, 'oasis7-required': {'result': 'skipped'},
+        }
+        self.assertTrue(result.validate(plan, needs, jobs))
+        bad_profile = {**plan, 'execution_profile': 'main-fast'}
+        with self.assertRaises(ValueError):
+            result.validate(bad_profile, needs, jobs)
+        bad_groups = {**plan, 'groups': ['baseline']}
+        with self.assertRaises(ValueError):
+            result.validate(bad_groups, {**needs, 'rust-baseline': {'result': 'skipped'}}, jobs)
+
+
 if __name__ == '__main__':
     unittest.main()

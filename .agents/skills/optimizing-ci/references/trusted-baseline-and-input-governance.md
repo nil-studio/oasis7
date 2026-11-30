@@ -34,7 +34,10 @@
 
 ## 3. 输入准入与包清单治理：同 PR 受控登记、受管目录与结构化排他守卫（`#6839`、`#6922`、`#7015`）
 
-- **偶发新增受控路径默认单 PR 收口（`#7015`）**：`ordinary_scope_config_slice_version=2` 已支持在同一 PR 内同时新增 regular 文件并向 `scripts/ci-required-scope.json` 新增受控规则（或向既有规则保序追加 `match` 超集模式，声明非 `full` 且非空有效 `groups`），**切勿再为常规新脚本惯性拆出前置路径登记微 PR**（详见 [减少 Job 数量分册 §3 模式 D](job-count-reduction.md)）。
+- **新增、搬迁重命名与受控 `[patch]` 依赖默认单 PR 收口（`#7015`、`#7678`、`#7683`）**：
+  - `ordinary_scope_config_slice_version=2` 支持在同一 PR 内新增 regular 文件并向 `scripts/ci-required-scope.json` 新增受控规则、或退役/替换在候选 `after` 树已零命中的旧 `match` 模式（且 `extract_candidate_added_rules` 已与窄化键白名单解耦，合改 `scripts/ci-tests.sh` 或其他顶层配置键回退 `scope=full` 时仍保留全新路径准入）；
+  - 根 `Cargo.toml` `[patch.*]` 与 `[workspace].exclude` 显式绑定的新 `vendor/<dir>/` 补丁包，只要保持纯 `100644` 文件树、提供匹配的 `upstream-source-sha256.json`（及可选不交叠 `local-patch-sha256.json`）并在 `100755` `scripts/ci-tests.sh` 接线 `--manifest-path` `cargo test` 驱动，Required CI 与 CodeQL 均可在同一 PR 内自动完成上游源码自举与固定元数据/嵌入向量路由；
+  - `scripts/check-ci-scope-paths.py` 与 `scripts/security/codeql-plan.test.py` 已在门禁中强制校验 `git ls-tree -rz HEAD` 全树零未登记输入，**切勿再为新脚本、测试搬迁或 `[patch]` 补丁升版惯性拆出前置路径登记微 PR**（详见 [减少 Job 数量分册 §3 模式 D](job-count-reduction.md)）。
 - **结构化根治触发阈值**：当同一类新增输入连续 **≥ 2 次**需要手工编辑路径/包枚举或触及 `plan-rust-required-scope.py` / `codeql-plan.py` 硬编码分支时，停止逐文件叠加 `match` 或 `elif path == ...`，按以下三步一次性收敛根因：
 
 1. **多处重复配置收敛至单一数据源（Single Source of Truth）**：
@@ -42,29 +45,30 @@
 2. **按职责建立受管子目录，保留根目录未知路径 fail-closed**：
    - 如 `ci-required-scope.json` 为 `scripts/{governance,ops,packaging,viewer}/**` 预登记职责组映射，新脚本归入对应受管子目录即可自动命中路由；同时保持 `scripts/` 根目录未登记文件与顶层未知目录继续抛 `UnknownInputsError`，不覆盖任何 `CONTROL` 路径。
 3. **跨语言敏感规划器使用“结构化排他守卫”（以 `scripts/security/codeql-plan.py` 为例）**：
-   - 静态测试夹具不能无条件按 `**/fixtures/**` 全仓放行（避免漏扫 JS/TS `workerd` 或 Python 共享夹具），但可通过可静态证明的三重排他条件自动归入 `rust-repo`：
-     1. **路径与后缀受限**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且区分大小写后缀精确属于 `('.json', '.cbor', '.zst')`；
-     2. **纯 Rust 包身份校验**：`base` 或 `head` 树中存在 `crates/<crate>/Cargo.toml`，且该 crate 子树下不含任何 `package.json` 或 `wrangler.toml`（自动排除 `oasis7_dev_test_worker`、`oasis7_custody_worker`、`oasis7_viewer`、`oasis7_agent_api` 等多语言包）；
-     3. **零跨语言引用校验**：仅当命中上述规则时，对 `merge_base` 与 `source_head` 执行 `git grep -I -l -z -F <basename> <oid> -- '*.js' '*.ts' '*.mjs' '*.py' ...`，确认无 JS/TS/Python 源码引用该文件名（同时天然覆盖跨 crate 搬迁夹具时的旧路径删除端与新路径新增端）；任一条件不满足立即回退 `unregistered input` **fail-closed**，符号链接审查与批次门禁原样保留。
+   - 静态测试夹具不能无条件按 `**/fixtures/**` 全仓放行（避免漏扫 JS/TS `workerd` 或 Python 共享夹具），但可通过可静态证明的排他/消费者并集条件自动归类：
+     1. **纯 Rust 夹具排他准入**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且后缀属于 `('.json', '.cbor', '.zst', '.signing')`、存在 `crates/<crate>/Cargo.toml`、crate 子树不含 `package.json`/`wrangler.toml` 且无 JS/TS/Python 源码引用文件名时直接归入 `rust-repo`；
+     2. **混合包、根 `fixtures/` 与 `scripts/tests/fixtures/` 保守并集**：`oasis7_agent_api` 等混合包及根 `fixtures/**` 按跨语言引用并入对应 `python-repo` / `javascript-repo`；`scripts/tests/fixtures/**` 结构化夹具并入 `python-repo` + `actions-repo`；
+     3. **清单绑定 `[patch]` 补丁包固定元数据**：仅对 `base`/`head` 根 `Cargo.toml` `[patch.*]` 绑定的 `vendor/<dir>/` 开放根级 `Cargo.toml.orig`/`.gitignore`/`LICENSE*`、`upstream-source-sha256.json`/`local-patch-sha256.json` 及 `include_str!`/`include_bytes!` 嵌入 `.txt` 向量路由，孤立 `vendor/` 目录、未知邻近文件与符号链接继续 **fail-closed**。
 
 ---
 
 ## 4. `FIXED_TESTS` 红线遴选、`EVOLVING_POLICY_TESTS` 扩充判据与清理“流程惯性”（`#6928`、`#6991`）
 
-### 4.1 `FIXED_TESTS` 入集与禁入标准
-`scripts/ci-python-control-contracts.py` 对 `EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅运行 `FIXED_TESTS[path]`，而在候选侧运行完整套件（`candidate_tasks[path] = None`，零 skip + completion witness）。遴选 `FIXED_TESTS` 时严格区分两类断言：
-- **必须入集（真安全与权威红线）**：未知输入/删除/重命名阻断、跨分支缓存写隔离与可信 `main` writer 身份、`ci-priority` 同仓 PR 路由限制、`required-gate` / `explicit-full-gate` / `full-gate` 回执防伪造与失败不吞没、只读预览无门禁权限、所有可执行 job 声明 `timeout-minutes`、检查定义摘要固定读取 Git revision（非工作树）、以及核心轻量/签名包无传递重依赖。
-- **严禁入集（易随优化演进的拓扑/形态细节）**：具体 job 的精确 `needs:` 数组、预构建镜像目标完整枚举、`contract_job_consolidation_version` 归并形态、`main-fast` 具体冷却参数或迁移期模块路径断言。一旦将此类断言塞入 `FIXED_TESTS`，每次合法优化都会退化回两步式前置 PR。
+### 4.1 `FIXED_TESTS` 入集禁入标准与 `<stem>-*.test.py` 分片自动继承
+`scripts/ci-python-control-contracts.py` 对 `EVOLVING_POLICY_TESTS` 及其纯测试子分片（满足 `<parent_stem>-*.test.py` 且在 `policy_sha` 与候选树中均不存在同名连字符或下划线独立实现脚本 `<shard_stem>.py` / `<shard_stem_underscore>.py`，由 `evolving_policy_owner()` 判定）在 `policy_sha` 侧仅运行所属母套件的 `FIXED_TESTS[parent]`，而在候选侧运行完整更新后的母套件与全部分片（`candidate_tasks[path] = None`，零 skip + completion witness + 禁删文件）：
+- **必须入集（真安全与权威红线，统一驻留母套件）**：未知输入/删除/重命名阻断、跨分支缓存写隔离与可信 `main` writer 身份、`ci-priority` 同仓 PR 路由限制、`required-gate` / `explicit-full-gate` / `full-gate` 回执防伪造与失败不吞没、只读预览无门禁权限、所有可执行 job 声明 `timeout-minutes`、检查定义摘要固定读取 Git revision（非工作树）、以及核心轻量/签名包无传递重依赖。
+- **严禁入集（易随优化演进的拓扑/形态细节）**：具体 job 的精确 `needs:` 数组、Dockerfile 中间层 stage 名与继承边、预构建镜像目标完整枚举、`contract_job_consolidation_version` 归并形态、`main-fast` 具体冷却参数或迁移期模块路径断言。
+- **物理拆片防退化红线**：从演进母套件（或已有演进分片）继续拆出新分片时，保持 `<parent_stem>-<topic>.test.py` 命名且避开仓内既有 `<parent_stem>-<topic>.py` / `<parent_stem>_<topic>.py` 辅助脚本名（如 `ci-local-check-command.py`），即可自动继承母套件 `FIXED_TESTS` 红线并命中 `ordinary_scope_config_slice_version=2` 定向切片，**严禁再为 `ci-workflow-core-part*.test.py`、`plan-rust-required-scope-*.test.py`、`ci-formal-process-*.test.py` 的拓扑/镜像更新拆出类似 `#7619`/`#7631`/`#7632` 的前置微 PR**。
 
 ### 4.2 何时将新套件纳入 `EVOLVING_POLICY_TESTS`
-- 当某个非 `EVOLVING_POLICY_TESTS` 控制契约套件（例如 `ci-builtin-test-resources.test.py`、`ci-contract-jobs.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
+- 当某个含同名独立 `.py` 脚本的非演进契约套件（如 `ci-apt-install.test.py`、`ci-postgres.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
   1. 盘点该套件，提取非空真安全红线列表写入 `FIXED_TESTS` 与 `ci-python-control-contracts.test.py` 的 `REQUIRED_FIXED_TESTS`；
-  2. 将该套件路径加入 `EVOLVING_POLICY_TESTS`（由于 `scripts/ci-python-control-contracts.py` 自身位于 `migration_paths` 的 `boundaries` 内，该升级 PR 在满足完整 `scope=full` 组覆盖时可单 PR 平滑自迁移）；
+  2. 将该套件路径**同时**加入 `scripts/ci-python-control-contracts.py` 的 `EVOLVING_POLICY_TESTS` 与 `scripts/plan-rust-required-scope.py` 的 `EVOLVING_GOVERNANCE_SPLIT_PARENTS`（由 `test_repository_evolving_shards_and_planner_parents_stay_synchronized` 强制锁定双处一致；由于 `ci-python-control-contracts.py` 位于 `migration_paths` 的 `boundaries` 内，该升级 PR 在满足完整 `scope=full` 组覆盖时可单 PR 平滑自迁移）；
   3. 常规使用边界与本地 `policy_sha` `FIXED_TESTS` 跨版本秒级仿真命令见 [按需选测与快速失败分册 §4](on-demand-scope-and-preflight.md#trusted-control-split-and-simulation)。
 
 ### 4.3 门禁松绑必须同步清理“流程惯性文档”（Process Inertia Guard）
-- **实证教训（`#6928` → `#6976`/`#6980` → `#6991`）**：`#6928` 在技术门禁上已允许 `ci-workflow.test.py` 随工作流单 PR 原子更新，但因先前文档仍保留“凡改 `rust.yml` 必须先拆 PR-A 再提 PR-B”的旧口诀，后续 Agent 仍机械拆出了 `#6976`、`#6980` 两个无必要的过渡微 PR，直至 `#6991` 刷新本 Skill 后才彻底归零。
-- **强制动作**：凡放宽、合并或重构 CI 门禁与信任边界的 PR，推送前必须用 `rg` 检索 `.agents/skills/`、`AGENTS.md`、`testing-manual.md` 及相关脚本头部注释，**在同一批次淘汰已过时的多步绕行指令**。
+- **实证教训（`#6928` → `#6976`/`#6980` → `#6991`；大套件拆片 → `#7619`/`#7631`/`#7632`）**：技术门禁松绑或拆片重构若漏同步演进分片归属与 `.agents/skills/` 文档口诀，会导致后续 Agent 持续惯性拆出无必要的过渡微 PR。
+- **强制动作**：凡放宽、拆片、合并或重构 CI 门禁与信任边界的 PR，推送前必须用 `rg` 检索 `.agents/skills/`、`AGENTS.md`、`testing-manual.md` 及相关脚本头部注释，**在同一批次淘汰已过时的多步绕行指令**。
 
 ---
 
@@ -80,7 +84,8 @@ python3 scripts/ci-python-control-contracts.test.py SelectionAndMigration Govern
 # 2. 验证 Scope / CodeQL 输入路由正反例（含未知路径、混合包与跨语言引用 fail-closed）
 TMPDIR=/dev/shm python3 scripts/plan-rust-required-scope.test.py
 python3 scripts/security/codeql-plan.test.py
-python3 scripts/security/codeql-rust-capacity-layout.test.py
+python3 scripts/check-ci-scope-paths.py
+python3 scripts/check-governance-hygiene.test.py
 
 # 3. 同步设计文档与 Skill 校验
 ./scripts/lint-skills.sh

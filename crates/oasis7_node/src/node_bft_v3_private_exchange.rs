@@ -30,6 +30,12 @@ pub struct NodeBftPrivateFetchRequestV3 {
 /// A bounded, cancellable operation. Polling must never wait for network I/O.
 pub trait NodeBftPrivateCandidateFetchV3: Send {
     fn poll(&mut self) -> Result<Option<NodeBftPrivateCandidatePackageV3>, String>;
+    /// Optional local reservation, not an authorization or byte-budget proof.
+    /// Acquire before polling and keep until the returned package is consumed
+    /// or dropped. Bare poll callers retain their existing behavior.
+    fn hold_for_consumption(&self) -> Option<Box<dyn Send>> {
+        None
+    }
     fn cancel(&mut self);
 }
 /// Receiving data supplies no authority. The Node independently validates the

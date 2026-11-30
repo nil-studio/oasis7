@@ -457,6 +457,7 @@ grep -Fqx -- '--worktree' "$TMPDIR/system-design.args"
 sed -i 's/(missing.test.py)/(fixture.test.py)/' "$FIXTURE/doc/testing/changed.design.md"
 
 # Directory navigation consumes real links, not a second directory inventory.
+# README-only auxiliary directories must pass once correctly linked.
 cp "$FIXTURE/doc/README.md" "$TMPDIR/navigation-base.md"
 for defect in prefix code_link wrong_entry missing_readme new_directory; do
   cp "$TMPDIR/navigation-base.md" "$FIXTURE/doc/README.md"
@@ -465,7 +466,11 @@ for defect in prefix code_link wrong_entry missing_readme new_directory; do
     code_link) sed -i.bak 's#\[Many\](many/README.md)#`[Many](many/README.md)`#' "$FIXTURE/doc/README.md" ;;
     wrong_entry) sed -i.bak 's#\[Many\](many/README.md)#[Many](many/doc-1.md)#' "$FIXTURE/doc/README.md" ;;
     missing_readme) mv "$FIXTURE/doc/many/README.md" "$FIXTURE/doc/many/entry.saved" ;;
-    new_directory) mkdir -p "$FIXTURE/doc/new-topic"; printf '# New topic\n' >"$FIXTURE/doc/new-topic/README.md" ;;
+    new_directory)
+      for auxiliary in readme scripts site; do
+        mkdir -p "$FIXTURE/doc/$auxiliary"
+        printf '# Auxiliary topic\n' >"$FIXTURE/doc/$auxiliary/README.md"
+      done ;;
   esac
   rm -f "$FIXTURE/doc/README.md.bak"
   if (
@@ -478,10 +483,12 @@ for defect in prefix code_link wrong_entry missing_readme new_directory; do
   grep -Fq 'top-level directory navigation failed' "$TMPDIR/navigation-$defect.out"
   if [[ "$defect" == missing_readme ]]; then mv "$FIXTURE/doc/many/entry.saved" "$FIXTURE/doc/many/README.md"; fi
   if [[ "$defect" == new_directory ]]; then
-    printf '\n[New topic](new-topic/README.md)\n' >>"$FIXTURE/doc/README.md"
+    for auxiliary in readme scripts site; do
+      printf '\n[%s](%s/README.md)\n' "$auxiliary" "$auxiliary" >>"$FIXTURE/doc/README.md"
+    done
     (cd "$FIXTURE"; OASIS7_TEST_PYTHON="$REAL_PYTHON" RG_INVOCATION_LOG="$TMPDIR/rg.log" REAL_RG="$REAL_RG" PATH="$TMPDIR/bin:$PATH" ./scripts/doc-governance-check.sh) >"$TMPDIR/new-directory-valid.out" 2>&1
     grep -Fxq 'doc-governance-check: OK' "$TMPDIR/new-directory-valid.out"
-    rm -rf "$FIXTURE/doc/new-topic"
+    rm -rf "$FIXTURE/doc/readme" "$FIXTURE/doc/scripts" "$FIXTURE/doc/site"
   fi
 done
 cp "$TMPDIR/navigation-base.md" "$FIXTURE/doc/README.md"
@@ -577,5 +584,30 @@ if [[ "${OASIS7_DOC_GOVERNANCE_TEST_ENV_CHILD:-}" != 1 ]]; then
   fi
   grep -Fxq 'doc-governance-check.test: OK' "$TMPDIR/foreign-ci-range.out"
 fi
+
+
+# Exercise the actual scaffold consumer in a disposable Git repository without
+# starting any game process or using credentials. The copied card must be exact.
+(
+  unset OASIS7_HARNESS_TEST_ROOT
+  scaffold_root="$TMPDIR/playability-scaffold"
+  mkdir -p "$scaffold_root/scripts" "$scaffold_root/doc/testing/templates" \
+    "$scaffold_root/doc/testing/playability"
+  cp "$ROOT_DIR/scripts/prepare-playability-l4-review.sh" \
+    "$ROOT_DIR/scripts/worktree-harness-lib.sh" "$scaffold_root/scripts/"
+  cp "$ROOT_DIR"/doc/testing/templates/playability-l4-*-template.md \
+    "$scaffold_root/doc/testing/templates/"
+  cp "$ROOT_DIR/doc/testing/playability/playability_test_card.md" \
+    "$scaffold_root/doc/testing/playability/"
+  cd "$scaffold_root"
+  git init -q
+  git -c user.name=fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false commit --allow-empty -qm fixture
+  bash scripts/prepare-playability-l4-review.sh --output-dir "$scaffold_root/result" \
+    --run-id doc-migration --role qa_engineer --persona new_player_confused \
+    >"$TMPDIR/playability-scaffold.out"
+  cmp doc/testing/playability/playability_test_card.md result/l4b-agent-playtest-card.md
+  test -s result/manifest.json
+)
 
 echo "doc-governance-check.test: OK"

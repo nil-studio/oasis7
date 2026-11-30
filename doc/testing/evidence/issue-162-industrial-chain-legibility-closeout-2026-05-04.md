@@ -23,7 +23,7 @@
 | `#162` 验收点 | 当前仓库真值 | 现行证据 / 来源 | 结论 |
 | --- | --- | --- | --- |
 | 玩家无需阅读 raw logs，也能判断产线为什么没推进 | 顶层玩法 PRD 已冻结“状态 + 停机原因 + 修复动作”口径；Viewer 主卡与玩家反馈已消费这些语义 | `doc/game/gameplay/gameplay-top-level-design.prd.md`；`crates/oasis7_viewer/src/egui_right_panel_player_guide/post_onboarding.rs`；`crates/oasis7_viewer/src/egui_right_panel_player_experience.rs` | `pass` |
-| 至少 1 个 canonical player surface 能视觉验证首个工业里程碑 | 前期工业 required-tier 卡组已把“首个制成品 / 停机恢复 / 首座工厂单元”固定为正式人工复核最小集 | `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `pass` |
+| 至少 1 个 canonical player surface 能视觉验证首个工业里程碑 | 前期工业 required-tier 卡组已把“首个制成品 / 停机恢复 / 首座工厂单元”固定为正式人工复核最小集 | `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` | `pass` |
 | 停机原因必须是人类可用分类，而不是 freeform debug text | `PostOnboarding` 与顶层玩法口径都已冻结最小 blocker taxonomy，并在 Viewer 侧落为玩家文案 | `doc/product/world-rules-core-gameplay/first-session-and-continuation.prd.md`；`doc/game/gameplay/gameplay-top-level-design.prd.md`；`crates/oasis7_viewer/src/egui_right_panel_player_guide/mod.rs` | `pass` |
 
 ## 当前 contract
@@ -47,7 +47,7 @@
 - `crates/oasis7_viewer/src/egui_right_panel_player_experience.rs` 已把停机 / 恢复反馈收口为玩家文案，而不是直接泄露原始 `RuntimeEvent`。
 
 ### 3. required-tier 证据已经覆盖 issue 关心的三个工业里程碑
-- `doc/playability_test_result/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` 已把以下场景固定为正式最小集：
+- `doc/testing/playability/topics/industrial-onboarding-required-tier-cards-2026-03-15.md` 已把以下场景固定为正式最小集：
   - `首个制成品`
   - `停机恢复`
   - `首座工厂单元`

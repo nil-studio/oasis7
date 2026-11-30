@@ -199,7 +199,7 @@ def workspace_support_image_matrix(job):
 
 
 def rust_image_cache_namespace(name, job):
-    if name not in ('node', 'consensus', 'distfs', 'rust-baseline', 'pixel-world-bridge', 'net', 'scenario-regression', 'launcher-web', 'custody-native-contracts', 'custody-native', 'custody-wasm-production', 'workspace-support-other', 'cargo-tooling-contracts') or '    container:' not in job:
+    if name not in ('node', 'consensus', 'distfs', 'rust-baseline', 'rust-architecture', 'pixel-world-bridge', 'net', 'scenario-regression', 'launcher-web', 'custody-native-contracts', 'custody-native', 'custody-wasm-production', 'workspace-support-other', 'cargo-tooling-contracts') or '    container:' not in job:
         return None
     if name == 'workspace-support-other' and (matrix := workspace_support_image_matrix(job)):
         return matrix
@@ -840,7 +840,100 @@ def viewer_cache_kind(job):
     return 'native' if inputs == native else 'web'
 
 
+def full_regression_cache_token_steps(job):
+    token = '          GH_TOKEN: ${{ github.token }}\n'
+    action = '        uses: ./.github/actions/full-regression-cache\n'
+    if 'GH_TOKEN:' not in job:
+        return []
+    header, steps = job.split('    steps:\n', 1)
+    image = ('      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
+             '@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n')
+    assert image in header and '        --user 1001:1001 --init\n' in header
+    assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
+    assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
+    assert '    cache-mode: write\n' in header and '    timeout-minutes: 210\n' in header
+    builtin_dependency = 'full-regression-builtins' in header
+    needs = 'select, full-regression-provider' + (', full-regression-builtins' if builtin_dependency else '')
+    assert f'    needs: [{needs}]\n' in header
+    builtin_condition = "needs.full-regression-builtins.result == 'success' && " if builtin_dependency else ''
+    condition = header.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
+    assert ' '.join(condition.split()) == (
+        "always() && !cancelled() && needs.select.result == 'success' && "
+        "needs.full-regression-provider.result == 'success' && " + builtin_condition +
+        "github.workflow_sha == github.sha && "
+        "needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))"
+    )
+    exact_roles = [
+        ('Restore the locked npm downloads', 'restore', 'npm'),
+        ('Save prepared wasm-bindgen tool cache', 'save', 'wasm-bindgen'),
+        ('Cache pinned Trunk release archive', 'restore', 'trunk'),
+        ('Save trusted cache sentinel', 'save', 'sentinel'),
+    ]
+    found = []
+    for step in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S):
+        if 'GH_TOKEN:' not in step:
+            continue
+        assert step.count('GH_TOKEN:') == step.count(token) == 1 and step.count(action) == 1
+        assert action + '        env:\n' + token + '        with:\n' in step
+        name = re.findall(r'^      - name: (.+)$', step, re.M)
+        operation = re.findall(r'^          operation: (.+)$', step, re.M)
+        role = re.findall(r'^          role: (.+)$', step, re.M)
+        assert len(name) == len(operation) == len(role) == 1
+        found.append(((name[0], operation[0], role[0]), step))
+    assert [entry for entry, _ in found] == exact_roles
+    assert job.count('GH_TOKEN:') == len(exact_roles)
+    return [step for _, step in found]
+
+
 class Workflow(unittest.TestCase):
+    def test_full_cache_admission_tokens_are_limited_to_original_roles(self):
+        header = """    cache-mode: write
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    needs: [select, full-regression-provider]
+    if: >-
+      always() && !cancelled() && needs.select.result == 'success' &&
+      needs.full-regression-provider.result == 'success' && github.workflow_sha == github.sha &&
+      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      options: >-
+        --user 1001:1001 --init
+    steps:
+"""
+        steps = []
+        for name, op, role in (
+            ('Restore the locked npm downloads', 'restore', 'npm'),
+            ('Save prepared wasm-bindgen tool cache', 'save', 'wasm-bindgen'),
+            ('Cache pinned Trunk release archive', 'restore', 'trunk'),
+            ('Save trusted cache sentinel', 'save', 'sentinel'),
+        ):
+            steps.append(f'      - name: {name}\n        uses: ./.github/actions/full-regression-cache\n'
+                         '        env:\n          GH_TOKEN: ${{ github.token }}\n        with:\n'
+                         f'          operation: {op}\n          role: {role}\n')
+        accepted = header + ''.join(steps)
+        self.assertEqual(full_regression_cache_token_steps(accepted), steps)
+        self.assertEqual(full_regression_cache_token_steps('    steps:\n'), [])
+        for changed in (
+            accepted.replace('actions: read', 'actions: write'),
+            accepted.replace('32f8b8cc', '02f8b8cc'),
+            accepted.replace('1001:1001', '0:0'),
+            accepted.replace('--init\n', '--init\n        --privileged\n'),
+            accepted.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'"),
+            accepted.replace('role: npm', 'role: unknown'),
+            accepted.replace('operation: save', 'operation: restore'),
+            accepted.replace('        with:', '          GH_TOKEN: other\n        with:', 1),
+            accepted + steps[0].replace('Restore the locked npm downloads', 'Restore dependencies'),
+            accepted + steps[0].replace('./.github/actions/full-regression-cache', 'Swatinem/rust-cache@fake'),
+        ):
+            with self.assertRaises(AssertionError):
+                full_regression_cache_token_steps(changed)
+
     def test_trusted_regression_image_refuses_candidate_sources_and_foreign_docker(self):
         import runpy
         Launcher = runpy.run_path(str(ROOT / 'scripts/ci-trusted-full-regression.py'))
@@ -1247,6 +1340,14 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'full-regression', 'candidate-full-regression',
             *(group.replace('_', '-') for group in CONFIG['groups']),
         } - {job for job in retired_zombie_jobs if job not in JOBS}
+        if 'rust-architecture' in JOBS or '--rust-baseline-phase checks' in JOBS['rust-baseline']:
+            self.assertIn('rust-architecture', JOBS)
+            self.assertIn('--rust-baseline-phase checks', JOBS['rust-baseline'])
+            self.assertIn('${{ steps.rust-architecture-handoff.outputs.legacy-needs }}', gate)
+            receipt = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', gate, re.M | re.S)
+                           if 'name: Validate Rust architecture handoff\n' in step)
+            self.assertNotRegex(receipt, r'(?m)^        (?:if|continue-on-error):')
+            expected.add('rust-architecture')
         self.assertEqual(set(dependencies), expected)
         self.assertEqual(len(dependencies), len(set(dependencies)))
         self.assertIn('always()', gate)
@@ -1345,7 +1446,22 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn(text, writer.split('    steps:', 1)[0])
                 self.assertIn(text, reader.split('    steps:', 1)[0])
             self.assertIn('!(', reader.split('    steps:', 1)[0])
-            self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
+            if scope.startswith('formal-') and 'RUST_FORMAL_BUILD_IMAGE:' in writer:
+                boundary = f'      - name: Identify {scope} workspace cache'
+                self.assertEqual(reader.count(boundary), 1)
+                self.assertEqual(writer.count(boundary), 1)
+                legacy = reader.split(boundary)[1]
+                image = writer.split(boundary)[1]
+                apt = re.search(r'^      - name: Install native libraries\n.*?(?=^      - |\Z)',
+                                legacy, re.M | re.S)[0]
+                self.assertEqual(legacy.replace(apt, '', 1).strip(), image.strip())
+                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
+                if 'FORMAL_CANDIDATE_IMAGE:' in reader:
+                    self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', reader)
+                    self.assertIn("if: env.FORMAL_CANDIDATE_IMAGE == ''", apt)
+                self.assertIn('Verify the trusted Formal image and workspace', writer)
+            else:
+                self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
             for job in (reader, writer):
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
@@ -1578,8 +1694,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     )
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
                     continue
-                if name == 'full-regression' and 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job:
-                    image = re.search(r'(?m)^          image=ghcr[.]io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', job)
+                if name == 'full-regression' and ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job
+                                                  or 'full-regression-provider' in JOBS):
+                    image = re.search(r'(?m)^(?:          image=|      image: )ghcr[.]io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', job)
                     self.assertIsNotNone(image)
                     keys = re.findall(r'(?m)^          shared-key: ([^\n]+)$', job)
                     self.assertEqual(keys, [f'ci-rust-full-regression-{image[1]}-native-v1'])
@@ -1588,6 +1705,16 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
+                if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
+                    image = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
+                                      JOBS['formal-debug-build-trusted'])
+                    self.assertIsNotNone(image)
+                    image_key = f'ci-formal-{component[1]}-deps-image-{image[1]}'
+                    if name.endswith('-trusted'):
+                        namespace = image_key
+                    else:
+                        self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
+                        namespace = f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_key}' || '{namespace}' }}}}"
                 self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
@@ -1641,6 +1768,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         expected = {'viewer-js-required','viewer-performance-report','site-quality','workspace-support-legacy',
                     'workspace-support-other','full-regression','candidate-full-regression'}
         expected = {name for name in expected if name in JOBS or name not in ('viewer-performance-report', 'site-quality')}
+        if 'full-regression-provider' in JOBS:
+            expected.remove('full-regression')
+            job = JOBS['full-regression']
+            self.assertIn('role: npm', job)
+            self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
+            self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
+            self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in JOBS:
             self.assertNotIn('oasis7_viewer', JOBS['launcher-web'])
@@ -1668,7 +1802,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertLess(job.index(preparation), job.index('uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2'))
         for name in (n for n in ('launcher-web', 'full-regression') if n in JOBS):
             job=JOBS[name]
-            self.assertIn('uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',job)
+            if name == 'full-regression' and 'full-regression-provider' in JOBS:
+                step = job.split('      - name: Cache pinned Trunk release archive', 1)[1].split('      - ', 1)[0]
+                for token in ('uses: ./.github/actions/full-regression-cache', 'operation: restore', 'role: trunk',
+                              'raw-path: runner-temp:ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz'):
+                    self.assertIn(token, step)
+            else:
+                self.assertIn('uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',job)
             self.assertIn("hashFiles('scripts/install-ci-trunk.sh')",job)
             self.assertNotIn('cargo install trunk',job)
             self.assertNotIn('restore-keys:',job)
@@ -1735,6 +1875,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('ref: ${{ github.workflow_sha }}', admission)
         self.assertEqual(admission.count('GH_TOKEN: ${{ github.token }}'), 1)
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
+        for step in full_regression_cache_token_steps(JOBS['full-regression']):
+            without_admitted_uploads = without_admitted_uploads.replace(
+                step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
         self.assertNotIn('GH_TOKEN:', without_admitted_uploads)
         cache_workflow, _ = self.shared_cache_workflow()
         without_admitted_uploads = cache_workflow
@@ -2130,7 +2273,7 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
             "'oasis7-priority-linux' || 'ubuntu-24.04' }}"
         )
         priority_jobs = {
-            'select', 'baseline', 'rust-baseline',
+            'select', 'baseline', 'rust-baseline', 'rust-architecture',
             'oasis7-test-build-candidate',
             'formal-debug-build', 'formal-endpoint-build', 'formal-test-build',
             'oasis7-required', 'formal-process-tests', 'formal-process',

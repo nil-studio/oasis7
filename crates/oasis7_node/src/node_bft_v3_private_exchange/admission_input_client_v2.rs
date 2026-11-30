@@ -9,13 +9,14 @@ use super::admission_input_request_v2::{
 };
 use super::admission_input_response_v2::OriginalAdmissionBatchResponseV2;
 use oasis7_distfs::protected_bft_v3::{
-    BftAdmissionInputTransferPlanV2, BftAdmissionInputV2StreamStage,
+    BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1, BftAdmissionInputTransferPlanV2,
+    BftAdmissionInputV2StreamStage, BftPrivateRetentionAdmissionInputRefV1,
     BftPrivateRetentionAdmissionInputV1, LocalBftSuccessorArchiveStoreV1,
 };
-use oasis7_net::Libp2pNetwork;
+use oasis7_net::{Libp2pNetwork, TransportMemoryHold};
 use std::{
     collections::VecDeque,
-    io::Write,
+    io::{Read, Seek, Write},
     time::{Duration, Instant},
 };
 
@@ -86,19 +87,19 @@ fn query(
     request: &AdmissionBatchRequestV2,
     recent: &mut VecDeque<Instant>,
     deadline: Instant,
-) -> Result<Vec<u8>, String> {
+) -> Result<oasis7_net::HeldBytes, String> {
     admit_peer_request(recent, deadline)?;
     let payload = request.encode()?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
+    let now = Instant::now();
+    if now >= deadline {
         return Err("original admission attempt deadline exhausted".into());
     }
     network
-        .request_authenticated_to_peer_with_timeout(
+        .request_authenticated_held_to_peer_before(
             PROTOCOL_V2,
             &payload,
             peer,
-            remaining.min(RPC_LIMIT),
+            deadline.min(now + RPC_LIMIT),
         )
         .map_err(|_| "original admission Noise request denied, lost or timed out".into())
 }
@@ -159,47 +160,149 @@ where
     )
 }
 
-/// A real authenticated Noise attempt, followed by canonical original input
-/// validation and immutable CAS exact readback. External protected 4-GiB
-/// transfer budget, independent issuer/custody, buffer holds and real Runtime
-/// acceptance must already be provided by the operator: a local CAS object
-/// does not install or authorize a BFT successor.
+/// Borrow-only original material coupled to the shared Network admission
+/// reservation. The input is dropped before its permit. This is no read or
+/// signing authority and does not certify actual heap usage.
+pub struct HeldOriginalAdmissionInputV2 {
+    input: BftPrivateRetentionAdmissionInputV1,
+    _material: TransportMemoryHold,
+}
+
+impl HeldOriginalAdmissionInputV2 {
+    pub fn input(&self) -> &BftPrivateRetentionAdmissionInputV1 {
+        &self.input
+    }
+}
+
+/// Compatibility entry: the attempt and readback are admitted, but the bare
+/// returned input is not held during subsequent caller consumption. Use the
+/// held entry for a receiver whose consumer must retain the reservation.
 pub fn fetch_original_admission_input_v2_into_cas<F>(
+    network: &Libp2pNetwork,
+    peer: libp2p::PeerId,
+    template: &AdmissionBatchRequestV2,
+    context: &AdmissionInputBoundContextV2,
+    sign_subject: F,
+    archive: &LocalBftSuccessorArchiveStoreV1,
+) -> Result<BftPrivateRetentionAdmissionInputV1, String>
+where
+    F: FnMut(&[u8]) -> Result<String, String>,
+{
+    let held = fetch_original_admission_input_v2_into_cas_held(
+        network,
+        peer,
+        template,
+        context,
+        sign_subject,
+        archive,
+    )?;
+    Ok(held.input)
+}
+
+/// Actual authenticated Noise attempt, canonical validation and immutable
+/// CAS exact readback under the shared material admission reservation.
+/// External protected transfer accounting and Runtime acceptance remain
+/// separate. The caller keeps the returned owner through consumption.
+pub fn fetch_original_admission_input_v2_into_cas_held<F>(
     network: &Libp2pNetwork,
     peer: libp2p::PeerId,
     template: &AdmissionBatchRequestV2,
     context: &AdmissionInputBoundContextV2,
     mut sign_subject: F,
     archive: &LocalBftSuccessorArchiveStoreV1,
-) -> Result<BftPrivateRetentionAdmissionInputV1, String>
+) -> Result<HeldOriginalAdmissionInputV2, String>
 where
     F: FnMut(&[u8]) -> Result<String, String>,
 {
     let deadline = Instant::now()
         .checked_add(ATTEMPT_LIMIT)
         .ok_or("original admission attempt deadline overflow")?;
-    let bytes = fetch_original_admission_input_v2_before_deadline(
+    let reference = &template.read.reference;
+    reference.validate().map_err(|error| error.to_string())?;
+    let length = usize::try_from(reference.object.bytes)
+        .map_err(|_| "original admission length conversion")?;
+    let material = super::client::reserve_material(network)?;
+    let stage = super::staging::PrivateStage::new(length, deadline)
+        .map_err(|_| "original admission private staging")?;
+    let stage = fetch_original_admission_input_v2_before_deadline(
         network,
         peer,
         template,
         context,
         &mut sign_subject,
-        Vec::new(),
+        stage,
         deadline,
     )?;
+    let input = publish_verified_original_stage(stage, reference, archive, deadline)?;
+    Ok(HeldOriginalAdmissionInputV2 {
+        input,
+        _material: material,
+    })
+}
+
+/// Accept only the private descriptor, not a public caller's assertion that
+/// some raw bytes were verified. The complete typed value is released before
+/// the single raw allocation, and that raw allocation before cold readback.
+pub(super) fn publish_verified_original_stage(
+    mut stage: super::staging::PrivateStage,
+    reference: &BftPrivateRetentionAdmissionInputRefV1,
+    archive: &LocalBftSuccessorArchiveStoreV1,
+    deadline: Instant,
+) -> Result<BftPrivateRetentionAdmissionInputV1, String> {
+    reference.validate().map_err(|error| error.to_string())?;
+    let length = usize::try_from(reference.object.bytes)
+        .map_err(|_| "original admission length conversion")?;
+    if Instant::now() >= deadline {
+        return Err("original admission attempt deadline exhausted before validation".into());
+    }
+    let decoded = BftPrivateRetentionAdmissionInputV1::from_canonical_reader(reference, &mut stage)
+        .map_err(|error| error.to_string())?;
+    drop(decoded);
+    if Instant::now() >= deadline {
+        return Err("original admission attempt deadline exhausted after validation".into());
+    }
+
+    stage
+        .rewind()
+        .map_err(|_| "original admission staging rewind")?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(length)
+        .map_err(|_| "original admission exact allocation")?;
+    bytes.resize(length, 0);
+    stage
+        .read_exact(&mut bytes)
+        .map_err(|_| "original admission staging read")?;
+    let mut extra = [0];
+    if stage
+        .read(&mut extra)
+        .map_err(|_| "original admission staging EOF")?
+        != 0
+        || blake3::hash(&bytes).to_hex().as_str() != reference.object.digest
+    {
+        return Err("original admission staged bytes differ from exact reference".into());
+    }
+    drop(stage);
     if Instant::now() >= deadline {
         return Err("original admission attempt deadline exhausted before CAS".into());
     }
-    archive
-        .persist_original_admission_input_raw(&template.read.reference, &bytes)
-        .map_err(|error| error.to_string())?;
+    // The exact descriptor and raw hash/length were just checked. Do not use
+    // persist_original_admission_input_raw: it would decode a second full
+    // owned value alongside this raw allocation. The existing immutable
+    // archive path checks exact CAS readback and publishes a bounded pin.
+    if archive
+        .persist_object(&bytes, BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1)
+        .map_err(|error| error.to_string())?
+        != reference.object
+    {
+        return Err("original admission staged CAS reference changed".into());
+    }
+    drop(bytes);
     if Instant::now() >= deadline {
         return Err("original admission attempt deadline exhausted after CAS".into());
     }
-    // Release the original staging allocation before a separate cold read.
-    drop(bytes);
     let readback = archive
-        .load_original_admission_input(&template.read.reference)
+        .load_original_admission_input(reference)
         .map_err(|error| error.to_string())?;
     if Instant::now() >= deadline {
         return Err("original admission attempt deadline exhausted after readback".into());
@@ -238,7 +341,8 @@ where
         sign_subject,
     )?;
     let raw_manifest = query(network, peer, &manifest, &mut recent, deadline)?;
-    OriginalAdmissionBatchResponseV2::decode_for(&raw_manifest, &manifest)?;
+    OriginalAdmissionBatchResponseV2::decode_for(raw_manifest.as_slice(), &manifest)?;
+    drop(raw_manifest);
     let mut staging = BftAdmissionInputV2StreamStage::new(&template.read.reference, sink)
         .map_err(|error| error.to_string())?;
 
@@ -258,7 +362,12 @@ where
             sign_subject,
         )?;
         let raw_response = query(network, peer, &request, &mut recent, deadline)?;
-        OriginalAdmissionBatchResponseV2::decode_and_stage(&raw_response, &request, &mut staging)?;
+        OriginalAdmissionBatchResponseV2::decode_and_stage(
+            raw_response.as_slice(),
+            &request,
+            &mut staging,
+        )?;
+        drop(raw_response);
     }
     finish_before_attempt_deadline(staging, deadline, Instant::now)
 }

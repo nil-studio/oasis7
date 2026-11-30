@@ -755,52 +755,98 @@ fn decide_crisis_case(
     now: u64,
     expected: Result<i64, CrisisResolutionDataRejectionV1>,
 ) {
-    let f = fixture_with_crisis(source.clone());
-    let parent_family = qualify(&f);
-    let mut tx =
-        ExecutionTransaction::begin(parent(&f), [103; 32], &f.pages, &f.memory, limits()).unwrap();
-    let live = tx.parent_fence();
-    let guard = tx.guard();
-    let mut io = io();
-    let mut keys = keys();
-    let mut ctx = context(
-        &f,
-        f.roots.state_root(StateNamespaceV1::Business),
-        &mut io,
-        &mut keys,
-        || false,
-    );
-    let before = f.memory.used();
-    let actual = decide_current_crisis_resolution_data_v1(
-        id,
-        strategy,
-        success,
-        now,
-        &parent_family,
-        &f.roots,
-        &mut tx,
-        &mut ctx,
-        &mut scan(),
-        &mut 100_000,
-        4096,
-        &guard,
-        &live,
-    )
-    .unwrap();
-    match (actual, expected) {
-        (CrisisResolutionDataOutcomeV1::Rejected(actual), Err(expected)) => {
-            assert_eq!(actual, expected);
+    let mut legacy_remaining = None;
+    for detailed in [false, true] {
+        let f = fixture_with_crisis(source.clone());
+        let parent_family = qualify(&f);
+        let mut tx =
+            ExecutionTransaction::begin(parent(&f), [103; 32], &f.pages, &f.memory, limits())
+                .unwrap();
+        let live = tx.parent_fence();
+        let guard = tx.guard();
+        let mut io = io();
+        let mut keys = keys();
+        let mut ctx = context(
+            &f,
+            f.roots.state_root(StateNamespaceV1::Business),
+            &mut io,
+            &mut keys,
+            || false,
+        );
+        let before = f.memory.used();
+        let mut budget = scan();
+        let mut cells = 100_000;
+        let (actual, expiry) = if detailed {
+            CrisisResolutionDataOutcomeV1::decide_with_expiry_v1(
+                id,
+                strategy,
+                success,
+                now,
+                &parent_family,
+                &f.roots,
+                &mut tx,
+                &mut ctx,
+                &mut budget,
+                &mut cells,
+                4096,
+                &guard,
+                &live,
+            )
+            .unwrap()
+        } else {
+            (
+                decide_current_crisis_resolution_data_v1(
+                    id,
+                    strategy,
+                    success,
+                    now,
+                    &parent_family,
+                    &f.roots,
+                    &mut tx,
+                    &mut ctx,
+                    &mut budget,
+                    &mut cells,
+                    4096,
+                    &guard,
+                    &live,
+                )
+                .unwrap(),
+                None,
+            )
+        };
+        if detailed {
+            assert_eq!(
+                expiry,
+                (expected == Err(CrisisResolutionDataRejectionV1::Expired))
+                    .then_some(source.expires_at)
+            );
         }
-        (CrisisResolutionDataOutcomeV1::Ready(result), Ok(expected)) => {
-            assert_eq!(result.current(), &source);
-            assert_eq!(result.impact(), expected);
-            assert!(result.uses_budget(&f.memory));
-            assert!(f.memory.used() > before);
+        let remaining = (
+            budget.nodes_remaining,
+            budget.read_bytes_remaining,
+            budget.leaves_remaining,
+            cells,
+        );
+        if let Some(legacy_remaining) = legacy_remaining {
+            assert_eq!(remaining, legacy_remaining);
+        } else {
+            legacy_remaining = Some(remaining);
         }
-        _ => panic!("crisis-only rule outcome differs from legacy"),
+        match (actual, expected) {
+            (CrisisResolutionDataOutcomeV1::Rejected(actual), Err(expected)) => {
+                assert_eq!(actual, expected);
+            }
+            (CrisisResolutionDataOutcomeV1::Ready(result), Ok(expected)) => {
+                assert_eq!(result.current(), &source);
+                assert_eq!(result.impact(), expected);
+                assert!(result.uses_budget(&f.memory));
+                assert!(f.memory.used() > before);
+            }
+            _ => panic!("crisis-only rule outcome differs from legacy"),
+        }
+        let guard = tx.guard();
+        tx.seal(&guard, &live, 1).unwrap();
     }
-    let guard = tx.guard();
-    tx.seal(&guard, &live, 1).unwrap();
 }
 
 fn check_current_crisis_rule_regressions() {
@@ -814,6 +860,9 @@ fn check_current_crisis_rule_regressions() {
     decide_crisis_case(crisis(), " ", "work", true, 20, Err(Why::EmptyId));
     decide_crisis_case(crisis(), "missing", "work", true, 20, Err(Why::Missing));
     decide_crisis_case(crisis(), "outer", "work", true, 21, Err(Why::Expired));
+    let mut later = crisis();
+    later.expires_at = 42;
+    decide_crisis_case(later, " outer ", " ", false, 43, Err(Why::Expired));
     decide_crisis_case(crisis(), "outer", " \t ", true, 20, Err(Why::EmptyStrategy));
     let mut resolved = crisis();
     resolved.status = CrisisStatus::Resolved;

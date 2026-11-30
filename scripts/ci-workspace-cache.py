@@ -131,10 +131,13 @@ def bounded_library_state(state, maximum, report):
     """Retain whole recorded units, never an arbitrary prefix of their files.
 
     Ordinary full runs can collect many feature variants. Prefer units used by
-    the ordinary baseline before later full-fast variants, then newest units
-    and stable paths. Old captures without baseline metadata stay newest-first.
-    This is a packing heuristic, not an assertion about compilation savings.
-    Generators, unhashed outputs and cross-unit hard links stay together.
+    the ordinary baseline before later full-fast variants, then oldest units
+    (foundation dependencies compiled first or reused fresh from prior cache),
+    smaller units, and stable paths so budget trims drop top-level crates
+    instead of invalidating the dependency graph. Old captures without baseline
+    metadata also retain oldest-first. This is a packing heuristic, not an
+    assertion about compilation savings. Generators, unhashed outputs and
+    cross-unit hard links stay together.
     """
     if (state.get('schema_version') != units.CACHE_SCHEMA or state.get('complete') is not True
             or state.get('selection') != 'libraries' or type(maximum) is not int or maximum <= 0):
@@ -247,7 +250,10 @@ def bounded_library_state(state, maximum, report):
     used = sum(groups[name]['bytes'] for name in retained)
     if used > maximum:
         raise ValueError('mandatory Cargo support units exceed bounded staging budget')
-    ordered = sorted(set(groups) - pinned, key=lambda name: (name not in baseline, -groups[name]['stamp'], name))
+    ordered = sorted(
+        set(groups) - pinned,
+        key=lambda name: (name not in baseline, groups[name]['stamp'], groups[name]['bytes'], name),
+    )
     for name in ordered:
         if used + groups[name]['bytes'] <= maximum:
             retained.add(name)
@@ -257,8 +263,9 @@ def bounded_library_state(state, maximum, report):
     if not chosen_files or not chosen_dirs:
         raise ValueError('no complete Cargo library unit fits bounded staging budget')
     omitted = sorted(set(groups) - retained)
-    selection_policy = ('whole-units-ordinary-baseline-v1' if 'ordinary_baseline_units' in state
-                        else 'whole-units-newest-v1')
+    omitted_baseline = sorted(baseline - retained)
+    selection_policy = ('whole-units-ordinary-baseline-v2' if 'ordinary_baseline_units' in state
+                        else 'whole-units-oldest-v2')
     report.update(selection_policy=selection_policy, selection_budget_bytes=maximum,
                   selection_candidate_bytes=sum(group['bytes'] for group in groups.values()),
                   selection_retained_bytes=used, retained_unit_groups=len(retained - {'support'}),
@@ -268,7 +275,9 @@ def bounded_library_state(state, maximum, report):
                   ordinary_baseline_bytes=sum(groups[name]['bytes'] for name in baseline),
                   retained_ordinary_baseline_unit_groups=len(baseline & retained),
                   retained_ordinary_baseline_bytes=sum(groups[name]['bytes'] for name in baseline & retained),
-                  omitted_ordinary_baseline_unit_groups=len(baseline - retained))
+                  omitted_ordinary_baseline_unit_groups=len(omitted_baseline),
+                  omitted_ordinary_baseline_unit_samples=omitted_baseline[:50],
+                  omitted_ordinary_baseline_unit_samples_truncated=len(omitted_baseline) > 50)
     # Preserve the complete input snapshot and ownership map. An omitted unit
     # has no restored fingerprint; Cargo remains responsible for rebuilding it
     # and propagating its invalidation to all dependent units.
@@ -426,6 +435,14 @@ def main(argv=None):
                         stream.write(f'{key}={str(value).lower() if isinstance(value, bool) else value}\n')
         except OSError:
             report['output_write_failed'] = True
+    omitted_baseline = report.get('omitted_ordinary_baseline_unit_groups', 0)
+    if omitted_baseline:
+        prefix = '::warning::' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'Warning: '
+        print(
+            f"{prefix}ordinary workspace cache omitted {omitted_baseline} baseline unit group(s) "
+            f"(baseline={report.get('ordinary_baseline_bytes')} B, "
+            f"budget={report.get('selection_budget_bytes')} B)"
+        )
     print(json.dumps(report, sort_keys=True))
     return 0
 

@@ -23,6 +23,7 @@ scan_paths = [
     "doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.design.md",
     "doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.runbook.md",
     "testing-manual.md",
+    "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md",
 ]
 pattern = r"shared_devnet|shared_network|shared-devnet|shared-network"
 boundary_files = {
@@ -50,7 +51,7 @@ boundary_markers = (
     "not mainnet",
 )
 allowed_snippets = {
-    "testing-manual.md": (
+    "doc/testing/manual/testing-manual-longrun-and-distributed-suites.manual.md": (
         "summary.json.evidence_contract.claim_readiness.shared_network_pass_blockers",
         "evidence_contract.claim_readiness.shared_network_pass_blockers",
     ),
@@ -110,9 +111,15 @@ for path in scan_files:
         continue
     snippets = allowed_snippets.get(rel, ())
     for line_no, text_line in enumerate(text.splitlines(), start=1):
+        rendered = f"{rel}:{line_no}:{text_line}"
+        # Preserve this one historical root heading URL without exempting other text on the line.
+        if rel == "testing-manual.md":
+            legacy_anchor = '<a id="network-tiers--shared-network-evidence"></a>'
+            if legacy_anchor in text_line:
+                text_line = text_line.replace(legacy_anchor, "")
+                allowed_hits.append(rendered)
         if not scan_re.search(text_line):
             continue
-        rendered = f"{rel}:{line_no}:{text_line}"
         if any(snippet in text_line for snippet in snippets):
             allowed_hits.append(rendered)
         elif rel in boundary_files and any(marker in text_line for marker in boundary_markers):
