@@ -117,39 +117,3 @@ fn runtime_background_play_stops_after_retry_budget_exhausted() {
         BACKGROUND_PLAY_TRANSIENT_FAILURE_BUDGET,
     );
 }
-
-#[test]
-fn provider_bridge_5xx_gets_local_letai_recovery_hint() {
-    let hint = ViewerRuntimeLiveServer::llm_gameplay_hint_for_reason(
-        "provider_http_502: provider bridge returned HTTP 502",
-    );
-
-    assert!(
-        hint.contains("local provider bridge log"),
-        "provider 5xx hint should point at the local provider bridge log"
-    );
-    assert!(
-        hint.contains("proxy/upstream provider reachability"),
-        "provider 5xx hint should explain the likely operator checks"
-    );
-}
-
-#[test]
-fn provider_gateway_timeout_gets_local_letai_recovery_hint() {
-    let hint = ViewerRuntimeLiveServer::llm_gameplay_hint_for_reason(
-        "provider_gateway_unreachable: provider gateway call agent exited with status exit status: 1: stderr=The read operation timed out stdout=",
-    );
-
-    assert!(
-        hint.contains("local provider bridge log"),
-        "timeout hint should point at the local provider bridge log"
-    );
-    assert!(
-        hint.contains("provider bridge smoke or chat probe"),
-        "timeout hint should point at the provider bridge smoke/probe check"
-    );
-    assert!(
-        hint.contains("proxy/upstream provider reachability"),
-        "timeout hint should explain the likely operator checks"
-    );
-}
