@@ -46,22 +46,17 @@ impl PaidRemoteFormalQueryV1 {
         Ok(())
     }
 }
-// Keep the original validators. The existing source admission still covers
-// their scratch; the actual encodings and hash outputs now have their own fees.
+// Reuse the same paid validation and digest path as the server and HOT
+// checkpoint verifier; the original caller retains both output reservations.
 pub(super) fn paid_request_identities(
     definition: &AuthorityDefinitionV1,
     instance: &fencing::EndpointInstanceBindingV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(String, String, [MemoryReservation; 2]), FormalError> {
     ctx.consume_steps(0)?;
-    definition.validate()?;
-    let (authority, authority_fee) =
-        request_auth::value_digest(Some(AUTHORITY_ID_DOMAIN_V1), definition, ctx)?;
+    let (authority, authority_fee) = request_auth::paid_authority_digest(definition, ctx)?;
     ctx.consume_steps(0)?;
-    instance
-        .validate()
-        .map_err(super::super::super::endpoint::fencing_error)?;
-    let (instance, instance_fee) = request_auth::value_digest(None, instance, ctx)?;
+    let (instance, instance_fee) = request_auth::paid_instance_digest(instance, ctx)?;
     Ok((authority, instance, [authority_fee, instance_fee]))
 }
 
@@ -379,6 +374,19 @@ mod tests {
         }
 
         let instance = &definition.primary.instance;
+        // The same real authority validator now charges its scratch before
+        // validation, even when the original trusted definition is borrowed.
+        let small = MemoryBudget::new(1024, 0).unwrap();
+        assert!(matches!(
+            paid_request_identities(
+                definition,
+                instance,
+                &mut work.bounded_context(&small, &mut || false),
+            ),
+            Err(FormalError::Invalid(reason)) if reason == "formal RPC authority validation admission"
+        ));
+        assert_eq!(small.used(), 0);
+
         let mut bad = definition.clone();
         bad.schema_version = 0;
         let error = paid_request_identities(
