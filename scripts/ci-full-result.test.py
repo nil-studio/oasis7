@@ -2004,7 +2004,6 @@ class PublicationSource(unittest.TestCase):
         for workflow_ref in (
             "nil-studio/oasis7/.github/workflows/testnet-packages.yml@refs/heads/candidate",
             "nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main",
-            "nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main",
             "nil-studio/oasis7/.github/workflows/ecs-packages.yml@refs/heads/main",
         ):
             with self.subTest(workflow_ref=workflow_ref), self.assertRaisesRegex(ValueError, "trusted main Testnet"):

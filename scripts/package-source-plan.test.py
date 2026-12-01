@@ -110,7 +110,7 @@ for path in (repo / ".github/workflows").glob("*.yml"):
     for action in re.findall(r"uses: ([^\s]+)", workflow):
         if not action.startswith("./"):
             assert re.fullmatch(r"[\w/-]+@[0-9a-f]{40}", action), (path, action)
-for name in ("mainnet-packages", "testnet-packages", "release-packages"):
+for name in ("testnet-packages", "release-packages"):
     workflow = (repo / ".github/workflows" / (name + ".yml")).read_text()
     blocks = re.split(r"(?=^  [\w-]+:\n)", workflow, flags=re.M)
     for block in blocks:
@@ -134,7 +134,7 @@ for name in ("mainnet-packages", "testnet-packages", "release-packages"):
                 assert "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}" in cache
             else:
                 assert "save-if: false" in cache
-for workflow in ("release", "testnet", "mainnet"):
+for workflow in ("release", "testnet"):
     native_yaml = (repo / ".github/workflows" / (workflow + "-packages.yml")).read_text()
     native = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
     image = re.search(r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})", native)
@@ -278,7 +278,6 @@ print("ok: Testnet SOURCEPLAN final upload selection, missing-file rejection and
 
 # Exercise the exact checksum shell used by each migrated Linux package
 # consumer, and compare the manifest bytes with the legacy Perl verifier.
-mainnet = (repo / ".github/workflows/mainnet-packages.yml").read_text()
 installer = testnet.split("  package-installers:\n", 1)[1]
 fixed_installer = "name: Verify the Linux packaging runtime" in installer
 if fixed_installer:
@@ -292,7 +291,6 @@ if fixed_installer:
     assert "volumes:" not in installer and "actions: write" not in installer
 
 for name, body, migrated in (
-    ("Mainnet", mainnet, "name: Verify the fixed Linux package toolchain" in mainnet),
     ("Testnet", installer, fixed_installer),
 ):
     if not migrated:
@@ -343,7 +341,7 @@ if soak_selector.is_file():
         output = checkout / "github-output"
         env = dict(os.environ, GITHUB_REPOSITORY="nil-studio/oasis7", GITHUB_JOB="plan",
                    GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
-                   GITHUB_WORKFLOW_REF="nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main",
+                   GITHUB_WORKFLOW_REF="nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main",
                    GITHUB_SHA=historical, GITHUB_WORKFLOW_SHA=historical, GITHUB_OUTPUT=str(output))
 
         def soak_result(source, expected, **overrides):
@@ -471,14 +469,10 @@ for profile in ("release", "mainnet"):
 for invalid in ("", "testnet", "mainnet;touch bad", "publish"):
     assert subprocess.run([sys.executable, str(platform_matrix_script), "--profile", invalid],
                           capture_output=True).returncode != 0
-mainnet_workflow = (repo / ".github/workflows/mainnet-packages.yml").read_text()
 release_workflow = (repo / ".github/workflows/release-packages.yml").read_text()
-assert "python3 scripts/package-platform-matrix.py --profile mainnet --github-output" in mainnet_workflow
 assert "python3 scripts/package-platform-matrix.py --profile release --github-output" in release_workflow
-assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in mainnet_workflow
 assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in release_workflow
 assert "matrix: ${{ steps.platforms.outputs.matrix }}" in release_workflow
-assert "matrix: ${{ steps.plan.outputs.matrix }}" in mainnet_workflow
 print("ok: shared Release/Mainnet platform matrix preserves exact native artifacts")
 
 
@@ -522,8 +516,7 @@ print("ok: Testnet scoped matrices share trusted native platform inventory")
 # execution. Invalid profiles must fail before any gate invocation.
 soak_helper = repo / "scripts/package-release-soak-gate.sh"
 release_yaml = (repo / ".github/workflows/release-packages.yml").read_text()
-mainnet_yaml = (repo / ".github/workflows/mainnet-packages.yml").read_text()
-for profile, workflow in (("release", release_yaml), ("mainnet", mainnet_yaml)):
+for profile, workflow in (("release", release_yaml),):
     expected_line = "run: bash ./scripts/package-release-soak-gate.sh " + profile
     assert workflow.count(expected_line) == 1, (profile, "missing shared soak gate caller")
     soak_job = workflow.split("  release_gate_soak:\n", 1)[1].split("  release_gate:\n", 1)[0]
@@ -561,7 +554,7 @@ print("ok: strict soak release gate exact argv is shared without widening profil
 
 # C3d: preserve Release/Mainnet strict Web gate exact argv and xvfb ownership.
 web_gate_helper = repo / "scripts/package-release-web-gate.sh"
-for profile, workflow in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+for profile, workflow in (("release", release_workflow),):
     expected_call = "run: xvfb-run -a bash ./scripts/package-release-web-gate.sh " + profile
     web_job = workflow.split("  release_gate_web:\n", 1)[1].split("  release_gate_soak:\n", 1)[0]
     assert web_job.count(expected_call) == 1, (profile, "missing xvfb shared Web gate invocation")
@@ -602,7 +595,7 @@ print("ok: strict Release/Mainnet Web gate shares argv and retains xvfb job boun
 
 # C3e real workflow-caller and executable failure-contract tests.
 aggregate_helper = repo / "scripts/package-release-gate-aggregate.sh"
-for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+for profile, yaml in (("release", release_workflow),):
     gate = yaml.split("  release_gate:\n", 1)[1].split("  build-web-dist:\n", 1)[0]
     assert gate.count("run: bash ./scripts/package-release-gate-aggregate.sh") == 1, profile
     assert gate.count("Check out executing workflow's strict gate aggregator") == 1, profile
@@ -715,7 +708,7 @@ print("ok: release-packages.yml supports explicit mainnet-readonly mode without 
 
 # C3f: immutable workflow tool staging and real shared Web dist command behavior.
 web_dist_helper = repo / "scripts/package-build-web-dists.sh"
-for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+for profile, yaml in (("release", release_workflow),):
     job = yaml.split("  build-web-dist:\n", 1)[1].split("  package-native:\n", 1)[0]
     assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
     assert job.count("Stage the executing workflow\'s Web dist builder") == 1

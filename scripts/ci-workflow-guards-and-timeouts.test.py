@@ -215,18 +215,6 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
                 'package-native-trusted': 180,
                 'package-installers': 90,
             },
-            '.github/workflows/mainnet-packages.yml': {
-                'plan': 5,
-                'release_gate_runtime_core': 40,
-                'release_gate_runtime_support': 25,
-                'release_gate_runtime_sync': 35,
-                'release_gate_web': 25,
-                'release_gate_soak': 25,
-                'release_gate': 5,
-                'build-web-dist': 20,
-                'package-native': 180,
-                'package-index': 5,
-            },
             '.github/workflows/release-packages.yml': {
                 'cache-bootstrap-maintenance': 5,
                 'cache-maintenance': 5,

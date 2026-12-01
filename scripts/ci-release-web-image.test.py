@@ -126,7 +126,7 @@ class WorkflowRouting(unittest.TestCase):
         assert 'exec ./scripts/release-gate.sh' in helper and '--web-headed' in helper
 
     def test_two_readers_keep_host_route_and_bind_readonly_image_cache(self):
-        for filename in ('release-packages.yml', 'mainnet-packages.yml'):
+        for filename in ('release-packages.yml',):
             text = (self.ROOT / '.github/workflows' / filename).read_text()
             job = self.job(text, 'release_gate_web')
             with self.subTest(filename=filename):
