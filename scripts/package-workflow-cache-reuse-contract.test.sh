@@ -79,7 +79,7 @@ def validate_testnet_canonical_web_stage(workflow):
         assert './scripts/' + name in web
     assert web.count('"${web_mode_args[@]}"') == 3
     for stage in ("package-native", "package-native-trusted", "package-installers"):
-        job = re.search(r"^  " + stage + r":\n(.*?)(?=^  [\\w-]+:\n|\\Z)", workflow, re.M | re.S)[1]
+        job = re.search(r"^  " + stage + r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)[1]
         assert "!inputs.canonical_only_web" in job
 
 
