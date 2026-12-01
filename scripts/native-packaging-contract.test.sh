@@ -28,6 +28,39 @@ done
   --bundle-dir "$bundle" >"$TMP_DIR/validate.stdout"
 grep -Fq "Release bundle entrypoints validated" "$TMP_DIR/validate.stdout"
 
+# Validate the opt-in canonical-only package independently of legacy aliases.
+canonical_bundle="$TMP_DIR/canonical-bundle"
+cp -R "$bundle" "$canonical_bundle"
+mkdir -p "$canonical_bundle/web/browser-game-client" "$canonical_bundle/web/pixel-world-bridge"
+cp "$canonical_bundle/web/index.html" "$canonical_bundle/web/viewer.html"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* canonical %s */\n' "$css" > "$canonical_bundle/web/$css"
+done
+printf 'claim\n' > "$canonical_bundle/web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' > "$canonical_bundle/web/favicon.ico"
+printf 'bridge\n' > "$canonical_bundle/web/pixel-world-bridge/pixel_world_bridge.js"
+printf 'client\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+rm -f "$canonical_bundle/web/software_safe.js"
+"$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$canonical_bundle" --canonical-only > "$TMP_DIR/canonical-ok.log"
+if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$canonical_bundle" >/dev/null 2>&1; then
+  echo "legacy platform check accepted canonical-only bundle" >&2; exit 1
+fi
+printf 'stale\n' > "$canonical_bundle/web/software_safe.js"
+if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$canonical_bundle" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only platform check accepted a legacy alias" >&2; exit 1
+fi
+rm -f "$canonical_bundle/web/software_safe.js"
+rm "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$canonical_bundle" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only platform check accepted missing client WASM" >&2; exit 1
+fi
+
 set +e
 rm "$bundle/run-game.sh"
 "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \

@@ -13,6 +13,7 @@ WEB_LAUNCHER_DIST_SOURCE=""
 DRY_RUN=0
 NATIVE_ONLY=0
 NATIVE_BINARIES=""
+CANONICAL_WEB_ONLY=0
 
 usage() {
   cat <<'USAGE'
@@ -44,6 +45,7 @@ Options:
   --dry-run              print commands only; do not execute
   --native-only          build/stage native binaries without Web assets
   --native-binaries <path> reuse verified native stage instead of compiling
+  --canonical-only       explicitly assemble Viewer web assets without legacy aliases
   -h, --help             show this help
 USAGE
 }
@@ -108,6 +110,22 @@ validate_web_dist_source() {
     echo "hint: remove --web-dist to let script run trunk build automatically," >&2
     echo "      or pass a dist directory built from crates/oasis7_viewer." >&2
     exit 1
+  fi
+  if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
+    local required
+    for required in viewer.html viewer.js viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js browser-game-client/oasis7_browser_game_client_bg.wasm; do
+      [[ -f "$web_dist/$required" ]] || {
+        echo "error: canonical-only web dist missing: $required" >&2
+        exit 1
+      }
+    done
+    local alias
+    for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+      if [[ -e "$web_dist/$alias" || -L "$web_dist/$alias" ]]; then
+        echo "error: canonical-only web dist contains retired alias: $alias" >&2
+        exit 1
+      fi
+    done
   fi
 }
 
@@ -186,6 +204,10 @@ while [[ $# -gt 0 ]]; do
       NATIVE_ONLY=1
       shift
       ;;
+    --canonical-only)
+      CANONICAL_WEB_ONLY=1
+      shift
+      ;;
     --native-binaries)
       NATIVE_BINARIES="${2:-}"
       [[ -n "$NATIVE_BINARIES" ]] || { echo "error: missing native stage" >&2; exit 1; }
@@ -203,6 +225,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$NATIVE_ONLY" == 1 && "$CANONICAL_WEB_ONLY" == 1 ]]; then
+  echo "error: --canonical-only cannot be used with --native-only" >&2
+  exit 1
+fi
 if [[ "$NATIVE_ONLY" == 1 && -n "$NATIVE_BINARIES" ]]; then
   echo "error: native-only and native-binaries are mutually exclusive" >&2
   exit 1
@@ -375,7 +401,11 @@ if [[ "$NATIVE_ONLY" == 1 ]]; then
   exit 0
 fi
 
-# 2) Prepare viewer web dist (viewer canonical static bundle, with software_safe compat alias).
+# 2) Prepare Viewer web dist. Current default continues to publish compat.
+copy_viewer_mode=()
+if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
+  copy_viewer_mode=(--canonical-only)
+fi
 if [[ -n "$WEB_DIST_SOURCE" ]]; then
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
@@ -385,7 +415,11 @@ else
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
   run "$ROOT_DIR/scripts/build-viewer-software-safe.sh"
-  run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR"
+  run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR" "${copy_viewer_mode[@]}"
+fi
+
+if [[ "$CANONICAL_WEB_ONLY" == 1 && "$DRY_RUN" != 1 ]]; then
+  validate_web_dist_source "$BUNDLE_WEB_DIR"
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
