@@ -1800,16 +1800,16 @@ def batch_ordinary_viewer_build(variants):
     return variants
 
 
-def artifact_logical_name(variant, package, target, test, plan=None):
-    """Formal aliases identify package, target kind and name, never name alone."""
+def artifact_logical_name(variant, package, target, test, plan=None, *, viewer_batched=True):
+    """Production callers bind the Viewer alias to an actual batch; keep the prior helper default for fixed policy tests."""
     name, kinds = target['name'], tuple(target['kind'])
     if variant == 'storage-libs':
         return 'storage-lib-' + name
     if variant.startswith(('required-full-fast-', 'required-risk-')):
         # Preserve both feature variants of a package/target in full bundles.
-        return variant + '-' + artifact_logical_name('required', package, target, test, plan=plan)
+        return variant + '-' + artifact_logical_name('required', package, target, test, plan=plan, viewer_batched=False)
     if variant.startswith('required-fast-'):
-        return artifact_logical_name('required', package, target, test, plan=plan)
+        return artifact_logical_name('required', package, target, test, plan=plan, viewer_batched=False)
     if variant not in ('required', 'formal-required'):
         return variant
     if test:
@@ -1819,7 +1819,8 @@ def artifact_logical_name(variant, package, target, test, plan=None):
         if kinds == ('lib',) and name == package and package in alias_map:
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
-    if variant == 'required' and kinds == ('bin',) and name == 'oasis7_viewer_live':
+    if (viewer_batched and variant == 'required' and package == 'oasis7_viewer_runtime'
+            and kinds == ('bin',) and name == 'oasis7_viewer_live'):
         return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
 
@@ -2039,9 +2040,12 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     binaries, timings = {}, []
     variants = (build_variants(scope, plan, ordinary_partition=ordinary_partition) if ordinary_partition is not None
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
+    viewer_batched = False
     if scope == 'ordinary':
         variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
+        previous_variant_count = len(variants)
         variants = batch_ordinary_viewer_build(variants)
+        viewer_batched = len(variants) < previous_variant_count
     target_specs = {}
     if scope in ('ordinary', 'all'):
         for prefix, targets in (('required-fast-', ordinary_fast_targets(plan)),
@@ -2107,7 +2111,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     if len(matching) != 1:
                         raise ValueError('unexpected test target in Cargo build: ' + variant)
                     artifact_variant = matching[0]
-                logical = artifact_logical_name(artifact_variant, package, target, test, plan=plan)
+                logical = artifact_logical_name(artifact_variant, package, target, test, plan=plan,
+                                                viewer_batched=viewer_batched)
                 if logical in binaries:
                     raise ValueError(f'duplicate executable: {logical}')
                 source = Path(executable)
@@ -2325,7 +2330,7 @@ def formal_component_targets(scope):
                 if not selected or not set(target.get('required-features', [])) <= enabled:
                     continue
                 test = args[0] == 'test'
-                logical = artifact_logical_name(variant, root, target, test)
+                logical = artifact_logical_name(variant, root, target, test, viewer_batched=False)
                 if logical in expected:
                     raise ValueError('duplicate Formal component target: ' + logical)
                 expected[logical] = dict(package=root, target=target['name'], target_kind=kinds,
