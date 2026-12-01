@@ -121,7 +121,9 @@ class WorkflowRouting(unittest.TestCase):
         assert 'save-if: false\n' in cache
         assert 'env-vars: CARGO CC CFLAGS CXX CMAKE RUST\n' in cache
         assert 'shared-key: release-packages-web-wasm-trusted-v3\n' in body
-        assert 'xvfb-run -a ./scripts/release-gate.sh' in body and '--web-headed' in body
+        assert 'xvfb-run -a bash ./scripts/package-release-web-gate.sh ' in body
+        helper = (cls.ROOT / 'scripts/package-release-web-gate.sh').read_text()
+        assert 'exec ./scripts/release-gate.sh' in helper and '--web-headed' in helper
 
     def test_two_readers_keep_host_route_and_bind_readonly_image_cache(self):
         for filename in ('release-packages.yml', 'mainnet-packages.yml'):
@@ -137,8 +139,11 @@ class WorkflowRouting(unittest.TestCase):
                     self.assertIn('shared-key: release-packages-web-wasm-trusted-v3\n', job)
                     self.assertIn('rustup toolchain install', job)
                     self.assertIn('sudo apt-get update', job)
-                    self.assertIn('xvfb-run -a ./scripts/release-gate.sh', job)
-                    self.assertIn('--web-headed', job)
+                    profile = filename.removesuffix('-packages.yml')
+                    self.assertIn('xvfb-run -a bash ./scripts/package-release-web-gate.sh ' + profile, job)
+                    helper = (self.ROOT / 'scripts/package-release-web-gate.sh').read_text()
+                    self.assertIn('exec ./scripts/release-gate.sh', helper)
+                    self.assertIn('--web-headed', helper)
                     continue
                 self.reader_contract(job)
                 for bad in (job.replace("save-if: false", "save-if: true"),
