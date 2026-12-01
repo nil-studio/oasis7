@@ -49,12 +49,24 @@ async function setupConnectedSemanticCore() {
   sentMessages.length = 0;
   core.injectSnapshot(sampleSnapshot());
   core.applySelection({ kind: "agent", id: "agent-0" });
-  cleanup = () => { for (const socket of sockets) socket.close(); };
+  // Fixture disposal must not simulate a product disconnect: its close handler
+  // intentionally reconnects using the next fixture's global WebSocket class.
+  cleanup = () => { for (const socket of sockets) { socket.listeners.clear(); socket.close(); } };
   return { core, sockets, sentMessages };
 }
 beforeEach(() => { custody.enabled=false; custody.pending=false; custody.settle=null; vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: false, status: 404, json: async () => ({ ok: false, error_code: "not_found" }) }); });
 afterEach(() => { cleanup(); cleanup = () => {}; vi.restoreAllMocks(); vi.useRealTimers(); });
 describe("signed gameplay and connection recovery faults", () => {
+  it("does not reconnect a disposed fixture into the next fixture sockets", async () => {
+    await setupConnectedSemanticCore();
+    vi.useFakeTimers();
+    cleanup();
+    const { sockets } = await setupConnectedSemanticCore();
+    const count = sockets.length;
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(sockets).toHaveLength(count);
+  });
+
   it("ignores quote and old same-action errors without canceling the current ACK timer", async () => {
     const { core, sockets, sentMessages } = await setupConnectedSemanticCore();
     const action = { protocol_action: "gameplay_action.submit", action_id: "inspect_target", target_agent_id: "agent-0" };
