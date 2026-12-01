@@ -422,5 +422,43 @@ if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-di
   echo 'viewer_web_dist_check_freshness must reject distFiles byte-size drift' >&2
   exit 1
 fi
+
+# A canonical-only delivery must remove all three stale alias outputs even
+# when they were present in a reused destination, without losing canonical assets.
+canonical_only_dir="$TMPDIR/canonical-only-dist"
+cp -R "$dist_dir" "$canonical_only_dir"
+"$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
+  --dist-dir "$canonical_only_dir" --canonical-only --optional-payload-dir "$optional_payload_dir"
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  [[ ! -e "$canonical_only_dir/$alias" && ! -L "$canonical_only_dir/$alias" ]] || {
+    echo "retired generated alias still present after canonical-only delivery: $alias" >&2
+    exit 1
+  }
+  if viewer_web_dist_required_files --canonical-only | grep -Fxq "$alias"; then
+    echo "retired generated alias remains a canonical required file: $alias" >&2
+    exit 1
+  fi
+done
+expect_cmp "$viewer_root/viewer.html" "$canonical_only_dir/viewer.html"
+expect_cmp "$viewer_root/dist/viewer.js" "$canonical_only_dir/viewer.js"
+expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
+expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
+  "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
+  echo "compatibility contract must reject a canonical-only dist" >&2
+  exit 1
+fi
+printf 'stale alias\n' > "$canonical_only_dir/software_safe.html"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only freshness must reject old generated alias reappearing" >&2
+  exit 1
+fi
+rm "$canonical_only_dir/software_safe.html"
+"$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
+  --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
+expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
+
 ((failures == 0))
 echo "copy-viewer-web-dist isolated outputs: OK"
