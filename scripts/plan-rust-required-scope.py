@@ -5504,9 +5504,9 @@ def complete_ordinary_partitions(config, plan):
                 and (not workspace_support_requires_host(plan, config)
                      or workspace_support_selects_signer_image(plan, config))
             )
-            full_eligible = profile in ('periodic-full', 'candidate-full')
+            v3_eligible = profile in ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full')
             if (direct_ver == 3
-                    and (fast_eligible or full_eligible)
+                    and v3_eligible
                     and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 3)):
                 plan['workspace_support_direct_gate_version'] = 3
             elif fast_eligible:

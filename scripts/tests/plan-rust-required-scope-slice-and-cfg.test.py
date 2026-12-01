@@ -648,6 +648,16 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         ctx_v1 = selector.select(v1_config, self.base, ctx_head, profile='pr-fast')
         self.assertEqual(ctx_v1.get('workspace_support_direct_gate_version'), 1)
 
+        # Live config (v3): pr-fast conservative full fallback and full_plan also emit v3
+        self.git('checkout', '-q', self.base)
+        self.write('.github/workflows/rust.yml', 'name: changed\n')
+        full_fallback_head = self.commit()
+        fallback_plan = selector.select(self.config, self.base, full_fallback_head, profile='pr-fast')
+        self.assertEqual(fallback_plan['scope'], 'full')
+        self.assertEqual(fallback_plan.get('workspace_support_direct_gate_version'), 3)
+        explicit_full = selector.full_plan(self.config, 'periodic-full', full_fallback_head)
+        self.assertEqual(explicit_full.get('workspace_support_direct_gate_version'), 3)
+
     def test_ordinary_scope_config_slice_v2_supports_after_zero_hit_rename_retirement_and_decoupled_candidate_rules(self):
         base_cfg = copy.deepcopy(self.config)
         base_cfg['rules'] = [
