@@ -411,7 +411,7 @@ worker-build() { echo "0.7.5"; }
         for name in ('baseline', 'oasis7-test-build-candidate', 'formal-test-build', 'formal-test-build-trusted',
                      'formal-debug-build', 'formal-debug-build-trusted',
                      'formal-endpoint-build', 'formal-endpoint-build-trusted', 'oasis7-required',
-                     'formal-process-tests', 'workspace-support', 'full-regression', 'candidate-full-regression',
+                     'formal-process-tests', 'full-regression', 'candidate-full-regression',
                      'windows-rollout', 'fleet-health'):
             if name == 'windows-rollout' and name not in JOBS:
                 continue

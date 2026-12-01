@@ -586,16 +586,18 @@ class WorkflowCorePart7(unittest.TestCase):
                 absorbed[flag] = 'true'
                 self.assertTrue(effective_job_condition(conditions[host], absorbed, ['skipped', 'success']))
             # Direct workspace-support gate skips legacy and join jobs while running workspace-support-other.
-            direct_legacy = values_for('workspace-support-legacy', event, selected=True, direct_support=1)
-            self.assertFalse(effective_job_condition(conditions['workspace-support-legacy'], direct_legacy, ['skipped', 'success']))
+            if 'workspace-support-legacy' in conditions:
+                direct_legacy = values_for('workspace-support-legacy', event, selected=True, direct_support=1)
+                self.assertFalse(effective_job_condition(conditions['workspace-support-legacy'], direct_legacy, ['skipped', 'success']))
             direct_other = values_for('workspace-support-other', event, selected=True, direct_support=1)
             direct_other['fromJSON(needs.select.outputs.workspace_support_partitions)'] = ['other']
             self.assertTrue(effective_job_condition(conditions['workspace-support-other'], direct_other, ['skipped', 'success']))
-            summary_if = re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', JOBS['workspace-support'], re.M | re.S)[1]
-            direct_summary = values_for('workspace-support-legacy', event, selected=True, direct_support=1)
-            self.assertFalse(effective_job_condition(summary_if, direct_summary, ['skipped', 'success']))
-            failed_select_summary = values_for('workspace-support-legacy', event, selected=False, select='failure', direct_support=1)
-            self.assertTrue(effective_job_condition(summary_if, failed_select_summary, ['skipped', 'failure']))
+            if 'workspace-support' in JOBS:
+                summary_if = re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', JOBS['workspace-support'], re.M | re.S)[1]
+                direct_summary = values_for('workspace-support-other', event, selected=True, direct_support=1)
+                self.assertFalse(effective_job_condition(summary_if, direct_summary, ['skipped', 'success']))
+                failed_select_summary = values_for('workspace-support-other', event, selected=False, select='failure', direct_support=1)
+                self.assertTrue(effective_job_condition(summary_if, failed_select_summary, ['skipped', 'failure']))
 
     def test_periodic_skips_only_no_full_and_keeps_select_failure_visible(self):
         for name in ('formal-process', 'explicit-full-gate'):

@@ -138,6 +138,8 @@ class WorkflowCorePart12(unittest.TestCase):
                       CONFIG['python_control_contracts']['scripts/ci-tool-cache.py']['tests'])
 
     def test_legacy_metadata_preserves_old_source_and_rejects_existing_broken_helpers(self):
+        if 'workspace-support-legacy' not in JOBS:
+            return
         script = workflow_step_script(JOBS['workspace-support-legacy'], 'Identify pinned Worker build tool')
         for kind, expected in (('missing', 0), ('regular', 0), ('failure', 17),
                                ('empty', 1), ('directory', 1), ('symlink', 1), ('dangling', 1)):

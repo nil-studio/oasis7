@@ -472,7 +472,7 @@ class WorkflowCorePart9(unittest.TestCase):
                         group.index('viewer-auth-browser-security-smoke.mjs'))
 
     def test_signed_read_codegen_runs_in_support_and_full(self):
-        job = JOBS['workspace-support-legacy']
+        job = JOBS['workspace-support-other']
         self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
         self.assertIn("node-version: '22'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()

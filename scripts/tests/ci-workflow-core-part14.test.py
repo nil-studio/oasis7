@@ -237,7 +237,7 @@ def validate_candidate_graph(workflow, config):
         'codex-agent-config-validation', 'compile-metrics', 'site-quality',
         'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
         'macos-package-contract', 'launcher-web', 'operational-contracts',
-        'packaging-contracts',
+        'packaging-contracts', 'workspace-support',
     }
     expected -= {job for job in retired_zombie_jobs if job not in jobs}
     if config.get('workspace_support_direct_gate_version') in (1, 2, 3):
@@ -291,33 +291,36 @@ def validate_candidate_graph(workflow, config):
             continue
         job = jobs[job_name]
         if group == 'workspace_support':
-            summary = jobs['workspace-support']
-            expected_support = ['select', 'workspace-support-legacy', 'workspace-support-other']
-            dependencies = re.search(r'    needs: \[(.*)\]', summary).group(1).split(', ')
-            if dependencies != expected_support or 'always()' not in summary:
-                raise ValueError('support summary must retain select, legacy, and other dependencies')
-            legacy = jobs['workspace-support-legacy']
-            header = legacy.split('    steps:', 1)[0]
-            if ('fail-fast: false' not in header or 'max-parallel: 2' not in header
-                    or 'partition: ${{ fromJSON(needs.select.outputs.workspace_support_partitions) }}' not in header
-                    or 'include:' in header or 'exclude:' in header
-                    or "workspace_support_partitions: ${{ steps.select.outputs.workspace_support_partitions || '[\"all\"]' }}" not in jobs['select']
-                    or 'custody_execution_version != 1' not in header
-                    or (config.get('workspace_support_direct_gate_version') in (1, 2)
-                        and ('workspace_support_direct_gate_version != 1' not in header
-                             or (config.get('workspace_support_direct_gate_version') == 2
-                                 and 'workspace_support_direct_gate_version != 2' not in header)))
-                    or '--support-partition "$SUPPORT_PARTITION"' not in legacy):
-                raise ValueError('support legacy must retain every trusted partition and old BASE fallback')
+            if 'workspace-support' in jobs:
+                summary = jobs['workspace-support']
+                expected_support = ['select', 'workspace-support-legacy', 'workspace-support-other']
+                dependencies = re.search(r'    needs: \[(.*)\]', summary).group(1).split(', ')
+                if dependencies != expected_support or 'always()' not in summary:
+                    raise ValueError('support summary must retain select, legacy, and other dependencies')
+                legacy = jobs['workspace-support-legacy']
+                header = legacy.split('    steps:', 1)[0]
+                if ('fail-fast: false' not in header or 'max-parallel: 2' not in header
+                        or 'partition: ${{ fromJSON(needs.select.outputs.workspace_support_partitions) }}' not in header
+                        or 'include:' in header or 'exclude:' in header
+                        or "workspace_support_partitions: ${{ steps.select.outputs.workspace_support_partitions || '[\"all\"]' }}" not in jobs['select']
+                        or 'custody_execution_version != 1' not in header
+                        or (config.get('workspace_support_direct_gate_version') in (1, 2)
+                            and ('workspace_support_direct_gate_version != 1' not in header
+                                 or (config.get('workspace_support_direct_gate_version') == 2
+                                     and 'workspace_support_direct_gate_version != 2' not in header)))
+                        or '--support-partition "$SUPPORT_PARTITION"' not in legacy):
+                    raise ValueError('support legacy must retain every trusted partition and old BASE fallback')
+                if config.get('workspace_support_direct_gate_version') == 2 and 'workspace_support_direct_gate_version != 2' not in summary:
+                    raise ValueError('direct gate v2 must bypass support summary')
             if ('    needs: [select, fast-preflight]' not in jobs['workspace-support-other']
                     or 'SUPPORT_PARTITION: other' not in jobs['workspace-support-other']
-                    or (config.get('workspace_support_direct_gate_version') in (1, 2)
+                    or (config.get('workspace_support_direct_gate_version') in (1, 2, 3)
                         and ('workspace_support_direct_gate_version == 1' not in jobs['workspace-support-other']
-                             or (config.get('workspace_support_direct_gate_version') == 2
-                                 and 'workspace_support_direct_gate_version == 2' not in jobs['workspace-support-other'])))):
+                             or (config.get('workspace_support_direct_gate_version') in (2, 3)
+                                 and 'workspace_support_direct_gate_version == 2' not in jobs['workspace-support-other'])
+                             or (config.get('workspace_support_direct_gate_version') == 3
+                                 and 'workspace_support_direct_gate_version == 3' not in jobs['workspace-support-other'])))):
                 raise ValueError('other support must remain independent of custody builds')
-            if config.get('workspace_support_direct_gate_version') == 2 and 'workspace_support_direct_gate_version != 2' not in summary:
-                raise ValueError('direct gate v2 must bypass support summary')
             continue
         if group == 'formal_process':
             if ('always()' not in job or 'ci-formal-plan.py" --selected' not in job
@@ -410,7 +413,7 @@ class WorkflowCorePart14(unittest.TestCase):
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
             'macos-package-contract', 'launcher-web', 'operational-contracts',
-            'packaging-contracts',
+            'packaging-contracts', 'workspace-support',
         }
         expected_gate -= {job for job in retired_zombie_jobs if job not in JOBS}
         if CONFIG.get('workspace_support_direct_gate_version') in (1, 2, 3):

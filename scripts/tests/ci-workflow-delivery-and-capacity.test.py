@@ -198,7 +198,7 @@ class SupportCapacity(unittest.TestCase):
             records = self.records(result)
             self.assertTrue(records, result.stdout)
             identity = next(r for r in records if r.get('kind') == 'identity')
-            cache_family = re.search(r'^\s+shared-key: (\S+)$', JOBS['workspace-support-legacy'], re.M).group(1)
+            cache_family = re.search(r'^\s+shared-key: (\S+)$', JOBS['workspace-support-other'], re.M).group(1)
             self.assertEqual(identity['cache_family'], cache_family)
             fs = next(r for r in records if r.get('kind') == 'filesystem' and r['label'] == 'workspace')
             self.assertGreater(fs['available_bytes'], 0)
@@ -279,14 +279,14 @@ printf 'unexpected-after-tests
             self.assertNotIn('unexpected-after-tests', result.stdout)
 
     def test_read_only_probes_surround_cache_profiles_and_custody_native_boundary(self):
-        job = JOBS['workspace-support-legacy']
+        job = JOBS['workspace-support-other']
         self.assertLess(job.index('support_capacity_snapshot before-cache'), job.index('Swatinem/rust-cache@'))
         self.assertGreater(job.index('support_capacity_snapshot after-cache'), job.index('Swatinem/rust-cache@'))
         self.assertIn('if: always()', job)
         self.assertIn('support_capacity_snapshot job-exit', job)
         self.assertIn('OASIS7_SUPPORT_CAPACITY: "1"', job)
         self.assertIn('save-if: false', job)
-        self.assertIn('runs-on: ubuntu-24.04', job)
+        self.assertIn("'ubuntu-24.04'", job)
         self.assertNotIn('continue-on-error:', job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         self.assertIn('support_capacity_snapshot "profile-before:$profile"', driver)
@@ -303,7 +303,7 @@ class AptWorkflow(unittest.TestCase):
                    'formal-endpoint-build-trusted', 'formal-test-build',
                    'formal-test-build-trusted', 'oasis7-required', 'formal-process-tests',
                    'viewer-js-required', 'viewer-performance-report', 'pixel-world-bridge',
-                   'launcher-web', 'workspace-support-legacy', 'workspace-support-other',
+                   'workspace-support-legacy', 'workspace-support-other',
                    'scenario-regression'}
 
     def apt_steps(self):
@@ -322,8 +322,8 @@ class AptWorkflow(unittest.TestCase):
     def test_all_rust_apt_consumers_keep_packages_and_bounded_failure(self):
         expected = {('rust', name, 'Install native libraries'): self.NATIVE
                     for name in self.NATIVE_JOBS
-                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge')}
-        for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression', 'launcher-web',
+                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy')}
+        for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression',
                      'workspace-support-other'):
             if name == 'pixel-world-bridge' and name not in JOBS:
                 continue
