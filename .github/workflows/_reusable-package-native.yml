@@ -391,9 +391,9 @@ jobs:
         shell: bash
         run: |
           canonical_args=()
-                    if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-                      canonical_args+=(--canonical-only)
-                    fi
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
           ./scripts/validate-release-platform-entrypoints.sh \
             --platform "${{ inputs.platform }}" \
             --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" "${canonical_args[@]}" \
@@ -444,9 +444,9 @@ jobs:
         shell: bash
         run: |
           canonical_args=()
-                    if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-                      canonical_args+=(--canonical-only)
-                    fi
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
           chmod +x ./scripts/package-native-installer.sh
           ./scripts/package-native-installer.sh \
             --platform "${{ inputs.platform }}" \

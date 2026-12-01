@@ -742,7 +742,10 @@ with tempfile.TemporaryDirectory() as temporary:
             assert token in content and "--canonical-only" in content
         assert reusable.count('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then') >= 3
         assert reusable.count('"${canonical_args[@]}"') >= 3
-        assert '--ops-out-dir "${OPS_BUNDLE_DIR}" \\\n  "${WEB_MODE_ARGS[@]}"' in prepare
+        assert "WEB_MODE_ARGS=()" in prepare
+        assert 'if [[ "$CANONICAL_ONLY" == 1 ]]' in prepare
+        assert '"${WEB_MODE_ARGS[@]}"' in prepare
+        assert subprocess.run(["bash", "-n", str(repo / "scripts/release-prepare-bundle.sh")]).returncode == 0
         assert "contents: write" in job("publish-release")
         assert "needs.plan.outputs.readOnly == 'true'" in job("package-index")
     verify_canonical_native_stage(release_text)
