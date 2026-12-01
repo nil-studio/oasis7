@@ -586,6 +586,7 @@ def viewer_commands(group, bindgen):
     return [('./scripts/tests/viewer-dependency-preflight.test.sh',),
             ('bash', './scripts/tests/ensure-wasm-bindgen-cli.test.sh'),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:frontend-structure'),
+            ('node', '--test', '--test-reporter=tap', 'scripts/tests/playwright-module-loader.test.mjs'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/software-safe-feedback-contract.test.mjs'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/gameplay-attraction-scenario.test.mjs'),
             ('python', 'scripts/tests/test_industrial_starter_evidence.py'),

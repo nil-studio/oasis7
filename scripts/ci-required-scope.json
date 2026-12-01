@@ -3237,7 +3237,6 @@
     {
       "match": [
         "scripts/playwright-module-loader.mjs",
-        "scripts/playwright-module-loader.test.mjs",
         "scripts/tests/playwright-module-loader*.test.mjs"
       ],
       "groups": [

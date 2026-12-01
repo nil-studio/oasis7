@@ -1407,6 +1407,7 @@ run_provider_bridge_live_gate() {
 run_oasis7_viewer_software_safe_feedback_contract_tests() {
   run ./scripts/tests/viewer-dependency-preflight.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
+  run node --test --test-reporter=tap scripts/tests/playwright-module-loader.test.mjs
   viewer_dependency_preflight "$repo_root" test
   run npm --prefix crates/oasis7_viewer run test:frontend-structure
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
