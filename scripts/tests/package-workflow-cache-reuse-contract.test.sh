@@ -900,14 +900,21 @@ assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist
 assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert not evaluate(release_condition("package-index"), base_context)
-# Canonical Web-only staging preserves release-gate qualification but may not
-# write caches, compile native installers, publish, or generate mainnet index.
+# Explicit canonical-only Release now builds actual Web + native installer
+# artifacts after release gate, but must never run cache maintenance or publish.
+# This tests the live job predicates rather than only presence of YAML words.
 only_web = base_context | {"inputs.canonical_only_web": True}
 assert evaluate(release_condition("build-web-dist"), only_web)
 assert not evaluate(release_condition("build-web-dist"), only_web | {
     "needs.release_gate.result": "failure"})
+assert evaluate(release_condition("package-native"), only_web)
+assert "!inputs.canonical_only_web" not in release_condition("package-native")
+for change in ({"needs.plan.result": "failure"},
+               {"needs.build-web-dist.result": "failure"}):
+    assert not evaluate(release_condition("package-native"), only_web | change), change
+assert not evaluate(release_condition("package-native"), only_web, cancelled=True)
 for name in ("cache-bootstrap-maintenance", "cache-maintenance",
-             "package-native", "publish-release", "package-index"):
+             "publish-release", "package-index"):
     assert not evaluate(release_condition(name), only_web), name
     assert "!inputs.canonical_only_web" in release_condition(name), name
 for name, required in (("build-web-dist", "release_gate"),

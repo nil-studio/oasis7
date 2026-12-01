@@ -702,12 +702,12 @@ with tempfile.TemporaryDirectory() as temporary:
     )
     assert bad_mode.returncode != 0, "unknown package mode must fail closed"
     release_text = (repo / ".github/workflows/release-packages.yml").read_text()
-    # No public Release/Mainnet side effect may accompany opt-in Web-only artifacts.
-    # Check the actual workflow consumers and reject independent guard bypasses.
-    def verify_web_only_stage(workflow):
+    # Canonical-only must reach BOTH Web and native artifact consumers,
+    # while publisher, index and cache writers remain independently blocked.
+    def verify_canonical_native_stage(workflow):
         dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
         assert ("      canonical_only_web:\n"
-                "        description: Stage canonical-only Web artifacts only (no native installer, release publish or index)\n"
+                "        description: Stage canonical-only Web and native installers (no public release or index)\n"
                 "        type: boolean\n"
                 "        default: false\n") in dispatch
         def job(name):
@@ -724,13 +724,31 @@ with tempfile.TemporaryDirectory() as temporary:
         assert "web_dist_artifact_name: release-web-dists" in web
         assert "web_delivery_artifact_name: release-viewer-web-delivery" in web
         for name in ("cache-bootstrap-maintenance", "cache-maintenance",
-                     "package-native", "publish-release", "package-index"):
+                     "publish-release", "package-index"):
             candidate = job(name)
             predicate = re.search(r"^    if: >-\n(.*?)(?=^    \S)", candidate, re.M | re.S)
             assert predicate and "!inputs.canonical_only_web" in predicate[1], name
+        native = job("package-native")
+        native_predicate = re.search(r"^    if: >-\n(.*?)(?=^    \S)", native, re.M | re.S)
+        assert native_predicate and "!inputs.canonical_only_web" not in native_predicate[1]
+        assert "needs.build-web-dist.result == 'success'" in native_predicate[1]
+        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in native
+        reusable = (repo / ".github/workflows/_reusable-package-native.yml").read_text()
+        assert "      canonical_only_web:\n        required: false\n        type: boolean\n        default: false" in reusable
+        prepare = (repo / "scripts/release-prepare-bundle.sh").read_text()
+        for content, token in ((reusable, "release-prepare-bundle.sh"),
+                               (reusable, "package-native-installer.sh"),
+                               (prepare, "build-game-launcher-bundle.sh")):
+            assert token in content and "--canonical-only" in content
+        assert reusable.count('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then') >= 3
+        assert reusable.count('"${canonical_args[@]}"') >= 3
+        assert "WEB_MODE_ARGS=()" in prepare
+        assert 'if [[ "$CANONICAL_ONLY" == 1 ]]' in prepare
+        assert '"${WEB_MODE_ARGS[@]}"' in prepare
+        assert subprocess.run(["bash", "-n", str(repo / "scripts/release-prepare-bundle.sh")]).returncode == 0
         assert "contents: write" in job("publish-release")
         assert "needs.plan.outputs.readOnly == 'true'" in job("package-index")
-    verify_web_only_stage(release_text)
+    verify_canonical_native_stage(release_text)
     for previous, changed in (
         ("        default: false\n\npermissions:", "        default: true\n\npermissions:"),
         ("canonical_only_web: ${{ inputs.canonical_only_web }}", "canonical_only_web: true"),
@@ -739,7 +757,7 @@ with tempfile.TemporaryDirectory() as temporary:
     ):
         assert previous in release_text, previous
         try:
-            verify_web_only_stage(release_text.replace(previous, changed, 1))
+            verify_canonical_native_stage(release_text.replace(previous, changed, 1))
         except AssertionError:
             pass
         else:

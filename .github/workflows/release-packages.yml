@@ -20,7 +20,7 @@ on:
           - release
           - mainnet-readonly
       canonical_only_web:
-        description: Stage canonical-only Web artifacts only (no native installer, release publish or index)
+        description: Stage canonical-only Web and native installers (no public release or index)
         type: boolean
         default: false
 
@@ -863,7 +863,7 @@ jobs:
   package-native:
     needs: [plan, build-web-dist]
     if: >-
-      always() && !cancelled() && !inputs.canonical_only_web && needs.plan.result == 'success' &&
+      always() && !cancelled() && needs.plan.result == 'success' &&
       needs.build-web-dist.result == 'success'
     permissions:
       contents: read
@@ -885,6 +885,7 @@ jobs:
       mode: release-package
       trusted_writer: false
       read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
+      canonical_only_web: ${{ inputs.canonical_only_web }}
       source_plan: ${{ needs.plan.outputs.sourcePlan }}
       resolved_ref: ${{ needs.plan.outputs.resolvedRef }}
       package_version: ${{ needs.plan.outputs.version }}
