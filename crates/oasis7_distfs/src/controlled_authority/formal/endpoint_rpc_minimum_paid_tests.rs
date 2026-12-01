@@ -115,6 +115,50 @@ fn protected_archive_object_uses_paid_real_store_original_and_keeps_both_fees() 
 }
 
 #[test]
+fn paid_archive_response_checksum_spends_continuing_work_on_real_wire_copy() {
+    with_minimum_history_fixture(|endpoint, _| {
+        let head_id = endpoint.store.body.head_node.as_deref().unwrap();
+        let head: HistoryNode = endpoint.store.get(head_id).unwrap();
+        let id = head.entry;
+        let (pool, work) = resources();
+        for short in [false, true] {
+            let (bytes, retention) = super::super::paid_archive_object(
+                &endpoint.store,
+                &id,
+                &mut RpcReadBudget::new(&pool, &work, &mut || false),
+            )
+            .unwrap();
+            let bytes = bytes.unwrap();
+            assert!(!bytes.is_empty());
+            let before = work.remaining_read_bytes();
+            if short {
+                let mut stop = || false;
+                work.bounded_context(&pool, &mut stop)
+                    .consume_read_bytes(before - bytes.len() as u64 + 1)
+                    .unwrap();
+            }
+            let checked = super::super::archive_object_checksum_matches(
+                &bytes,
+                &id,
+                Some(&mut RpcReadBudget::new(&pool, &work, &mut || false)),
+            );
+            if short {
+                assert_eq!(checked.unwrap_err(), invalid("bounded archive read bytes"));
+            } else {
+                assert!(checked.unwrap());
+                assert_eq!(work.remaining_read_bytes(), before - bytes.len() as u64);
+            }
+            assert!(pool.used() >= bytes.len() * 2);
+            assert!(!child_active(&work, &pool));
+            drop(bytes);
+            drop(retention);
+            assert_eq!(pool.used(), 0);
+        }
+        assert_eq!(endpoint.head().unwrap().position, 4);
+    });
+}
+
+#[test]
 fn response_ancestry_admission_and_cancel_do_not_poison_or_leak() {
     with_minimum_history_fixture(|endpoint, minimum| {
         let expected = endpoint.store.minimum_witness(minimum).unwrap();
