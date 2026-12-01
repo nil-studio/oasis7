@@ -344,12 +344,13 @@ payload = manifest["pixel_world_bridge_bindgen_bg.wasm"]
 assert payload == {"available": False, "reason": "source_missing"}, payload
 PY
 
+# Drain complete producer output: grep -q can cause SIGPIPE under pipefail.
 for css_file in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
-  if ! viewer_web_dist_contract_pairs | grep -Fxq "${css_file} ${css_file}"; then
+  if ! viewer_web_dist_contract_pairs | grep -Fx "${css_file} ${css_file}" >/dev/null; then
     echo "viewer dist contract must include ${css_file}" >&2
     failures=1
   fi
-  if ! viewer_web_dist_required_files | grep -Fxq "${css_file}"; then
+  if ! viewer_web_dist_required_files | grep -Fx "${css_file}" >/dev/null; then
     echo "viewer dist required files must include ${css_file}" >&2
     failures=1
   fi
@@ -439,7 +440,7 @@ for alias in software_safe.html software_safe.js software_safe_first_agent_claim
       exit 1
     }
   done
-  if viewer_web_dist_required_files --canonical-only | grep -Fxq "$alias"; then
+  if viewer_web_dist_required_files --canonical-only | grep -Fx "$alias" >/dev/null; then
     echo "retired generated alias remains a canonical required file: $alias" >&2
     exit 1
   fi
