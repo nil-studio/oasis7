@@ -63,6 +63,40 @@ def linux_cache_guard(workflow: str, path: Path) -> str:
 
 
 testnet = workflow_paths[0].read_text(encoding="utf-8")
+
+def validate_testnet_canonical_web_stage(workflow):
+    dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert ("      canonical_only_web:\n"
+            "        description: Stage canonical-only Viewer Web artifacts without native/installers\n"
+            "        type: boolean\n"
+            "        default: false") in dispatch
+    web = workflow.split("  build-web-dist:\n", 1)[1].split("\n  package-native:\n", 1)[0]
+    assert 'web_mode_args=()\n' in web
+    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in web
+    assert 'web_mode_args+=(--canonical-only)\n' in web
+    for name in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh",
+                 "package-viewer-web-delivery.sh"):
+        assert './scripts/' + name in web
+    assert web.count('"${web_mode_args[@]}"') == 3
+    for stage in ("package-native", "package-native-trusted", "package-installers"):
+        job = workflow.split("  " + stage + ":\n", 1)[1].split("\n  ", 1)[0]
+        assert "!inputs.canonical_only_web" in job
+
+
+validate_testnet_canonical_web_stage(testnet)
+for old, new in (
+    ("        default: false\n      package_scope:", "        default: true\n      package_scope:"),
+    ("web_mode_args+=(--canonical-only)", ":"),
+    ("!inputs.canonical_only_web", "true"),
+):
+    assert old in testnet
+    try:
+        validate_testnet_canonical_web_stage(testnet.replace(old, new, 1))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("canonical Web contract accepted mutation: " + old)
+
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer"
 assert "github.workflow_sha == github.sha" in testnet, "writer must bind trusted workflow revision"
 assert "needs.plan.outputs.checkoutSha == github.sha" in testnet, "writer must bind source to main event"
@@ -96,7 +130,7 @@ def condition(name):
 import itertools
 join = condition('package-installers')
 for plan_res, web, candidate, trusted in itertools.product(('success', 'skipped', 'failure', 'cancelled', 'unknown'), repeat=4):
-    expression = join.replace('!cancelled()', 'True')
+    expression = join.replace('!cancelled()', 'True').replace('!inputs.canonical_only_web', 'True')
     values = {'needs.plan.result': plan_res, 'needs.build-web-dist.result': web,
               'needs.package-native.result': candidate, 'needs.package-native-trusted.result': trusted}
     for key in sorted(values, key=len, reverse=True):
@@ -120,6 +154,7 @@ for ref, event, source, workflow, scope, profile, expected in (
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "packaging;false", False),
 ):
     def selected(predicate):
+        predicate = predicate.replace('!inputs.canonical_only_web', 'True')
         values = {"github.ref": ref, "github.event_name": event,
                   "needs.plan.outputs.checkoutSha": source,
                   "github.workflow_sha": workflow, "github.sha": "event",
