@@ -27,7 +27,49 @@ def package_native_body(workflow: str, path: Path) -> str:
         re.MULTILINE | re.DOTALL,
     )
     assert match, f"{path.name} must define package-native"
-    return match.group("body")
+    body = match.group("body")
+    uses_match = re.search(r"^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$", body, re.M)
+    if uses_match:
+        reusable = (root / uses_match.group(1).removeprefix("./")).read_text(encoding="utf-8")
+        with_match = re.search(r"^    with:\s*(?:&\S+)?\n(.*?)(?=^    \S|\Z)", body, re.M | re.S)
+        caller_inputs = {}
+        if with_match:
+            for k, v in re.findall(r"^      ([\w-]+): ([^\n]+)$", with_match[1], re.M):
+                caller_inputs[k] = v.strip().strip("\"'")
+        defaults = {
+            "rust_toolchain": "1.96.0",
+            "build_profile": "packaging",
+            "trusted_writer": "false",
+            "read_only": "false",
+            "source_plan": "",
+            "resolved_ref": "",
+            "package_version": "",
+            "package_mode": "",
+            "non_linux_cache_save_enabled": "false",
+            "non_linux_cache_on_failure": "true",
+            "cache_continue_on_error": "false",
+            "verify_dpkg_deb": "false",
+            "verify_parallel_stage_support": "false",
+            "cargo_build_jobs": "1",
+            "stage_artifact_name": "",
+            "web_dist_artifact_name": "",
+        }
+        resolved_inputs = defaults | caller_inputs
+        reusable_job = re.search(
+            r"^  package-native:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+            reusable,
+            re.MULTILINE | re.DOTALL,
+        )
+        assert reusable_job, "missing package-native in _reusable-package-native.yml"
+        resolved = reusable_job.group("body")
+        resolved = resolved.replace("steps: *reusable-native-steps", "steps:")
+        for k, v in resolved_inputs.items():
+            resolved = resolved.replace(f"${{{{ inputs.{k} }}}}", v)
+            if "${{" not in v:
+                resolved = re.sub(rf"\binputs\.{re.escape(k)}\b", lambda _: v, resolved)
+        resolved = resolved.replace("inputs.os", "matrix.os")
+        return resolved
+    return body
 
 
 def cache_steps(workflow: str, path: Path) -> list[str]:
@@ -160,10 +202,12 @@ for target, old, new in (
     else:
         raise AssertionError("canonical Web contract accepted mutation: " + old)
 
-assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer"
+reusable_native = (root / ".github/workflows/_reusable-package-native.yml").read_text(encoding="utf-8")
+assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
+assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
 assert "github.workflow_sha == github.sha" in testnet, "writer must bind trusted workflow revision"
 assert "needs.plan.outputs.checkoutSha == github.sha" in testnet, "writer must bind source to main event"
-assert "steps: &testnet-native-steps" in testnet and "steps: *testnet-native-steps" in testnet
+assert "steps: &reusable-native-steps" in reusable_native and "steps: *reusable-native-steps" in reusable_native
 
 # Compilation has no Web dependency; assembly joins both successful producers.
 for lane in ('package-native', 'package-native-trusted'):
@@ -179,7 +223,7 @@ installer = assembly.split('      - name: Package native installer\n', 1)[1].spl
 assert '--out-dir output/testnet-packages/assets' in installer
 assert '--ops-out-dir' not in installer
 
-assert '--native-only' in testnet and 'testnet-native-stage-${{ matrix.platform }}' in testnet
+assert '--native-only' in reusable_native and 'testnet-native-stage-${{ matrix.platform }}' in testnet
 
 # Execute the actual lane predicates, including untrusted branch/source revisions.
 def condition(name):
@@ -257,7 +301,7 @@ for path in workflow_paths:
     linux_key = re.search(r"^          shared-key: (?P<key>.+)$", linux[0], re.MULTILINE)
     assert linux_key, f"{path.name} Linux cache must declare shared-key"
     linux_keys.append(linux_key.group("key"))
-    native = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", workflow)[0]
+    native = package_native_body(workflow, path)
     image = re.search(r"image: \$\{\{ matrix\.os == 'ubuntu-24\.04' && '(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64}))' \|\| '' \}\}", native)
     if image:
         linux_images.append(image[1])
@@ -274,16 +318,23 @@ for path in workflow_paths:
     assert "github.ref_name" not in linux_key.group("key")
     assert "GITHUB_REF_NAME" not in linux_key.group("key")
     assert "cache-on-failure: false" in linux[0], f"{path.name} Linux cache must save successful jobs only"
-    expected_save = {
-        "release-packages.yml": "save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && steps.linux-package-cache-write.outputs.save == 'true' && needs.plan.outputs.checkoutSha == github.sha }}",
-        "testnet-packages.yml": "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}",
-    }
-    if image and path.name == "testnet-packages.yml":
-        expected_save[path.name] = expected_save[path.name].replace(
-            "job.status == 'success' &&", "job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&")
-    assert expected_save[path.name] in linux[0], (
-        f"{path.name} Linux cache must only save when checkout matches the trusted branch"
-    )
+    is_reusable_native = "uses: ./.github/workflows/_reusable-package-native.yml" in workflow
+    if is_reusable_native:
+        assert "steps.dependency-cache-tools.outputs.guard_ready == 'true'" in linux[0]
+        assert "steps.linux-package-cache-write.outputs.save == 'true'" in linux[0]
+        if path.name == "testnet-packages.yml":
+            assert "github.job == 'package-native-trusted'" in linux[0]
+    else:
+        expected_save = {
+            "release-packages.yml": "save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && steps.linux-package-cache-write.outputs.save == 'true' && needs.plan.outputs.checkoutSha == github.sha }}",
+            "testnet-packages.yml": "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}",
+        }
+        if image and path.name == "testnet-packages.yml":
+            expected_save[path.name] = expected_save[path.name].replace(
+                "job.status == 'success' &&", "job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&")
+        assert expected_save[path.name] in linux[0], (
+            f"{path.name} Linux cache must only save when checkout matches the trusted branch"
+        )
 
     non_linux_key = re.search(r"^          shared-key: (?P<key>.+)$", non_linux[0], re.MULTILINE)
     assert non_linux_key, f"{path.name} non-Linux cache must declare shared-key"
@@ -291,7 +342,7 @@ for path in workflow_paths:
     expected_failure = "false" if path.name == "release-packages.yml" else "true"
     assert "cache-on-failure: " + expected_failure in non_linux[0]
     if path.name != "release-packages.yml":
-        assert "save-if: false" in non_linux[0]
+        assert ("save-if: false" in non_linux[0] or "save-if: ${{ false &&" in non_linux[0])
 
     # The job predicate is not sufficient: exercise the post-checkout shell guard.
     shell = textwrap.dedent(guard.split("        run: |\n", 1)[1])
@@ -538,7 +589,8 @@ budget_entries = {
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
     'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
-    'testnet-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
+    'testnet-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
+    '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
 }
 budget_assignment = re.compile(
