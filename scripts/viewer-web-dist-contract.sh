@@ -199,6 +199,12 @@ viewer_web_dist_check_freshness() {
   local dist_dir=$2
   local mode="${3:-compat}"
   local manifest_path current_json
+  # Process substitution hides a failed required-files generator. Refuse an
+  # unknown mode before walking the manifest, never treating a typo as a pass.
+  case "$mode" in
+    compat|--canonical-only) ;;
+    *) echo "viewer dist freshness invalid mode: $mode" >&2; return 2 ;;
+  esac
   manifest_path="$dist_dir/$(viewer_web_dist_manifest_name)"
   if [[ ! -f "$manifest_path" ]]; then
     echo "viewer dist freshness manifest missing: $manifest_path" >&2
