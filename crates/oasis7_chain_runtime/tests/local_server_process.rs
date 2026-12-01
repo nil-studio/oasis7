@@ -1,5 +1,3 @@
-#![cfg(all(any(target_os = "linux", target_os = "macos"), feature = "node-libp2p"))]
-
 //! Actual local service process, persisted world and authenticated client seam.
 #![cfg(all(unix, feature = "node-libp2p"))]
 use serde_json::Value;
@@ -39,8 +37,10 @@ fn spawn(root: &Path, key: &Path) -> (Running, Value) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut line = String::new();
-        let result = BufReader::new(output).read_line(&mut line).map(|_| line);
+        let mut reader = BufReader::new(output);
+        let result = reader.read_line(&mut line).map(|_| line);
         let _ = tx.send(result);
+        let _ = std::io::copy(&mut reader, &mut std::io::sink());
     });
     let line = rx
         .recv_timeout(Duration::from_secs(30))
@@ -49,20 +49,19 @@ fn spawn(root: &Path, key: &Path) -> (Running, Value) {
     let frame = serde_json::from_str(&line).expect("first stdout line must be JSON ready frame");
     (process, frame)
 }
-fn orderly_stop(mut process: Running) {
-    drop(process.0.stdin.take());
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+fn wait_exit(process: &mut Child, timeout: Duration) -> std::process::ExitStatus {
+    let deadline = std::time::Instant::now() + timeout;
     loop {
-        if let Some(status) = process.0.try_wait().unwrap() {
-            assert!(status.success());
-            return;
+        if let Some(status) = process.try_wait().unwrap() {
+            return status;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "local child did not exit on stdin EOF"
-        );
+        assert!(std::time::Instant::now() < deadline, "bounded child exit");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+fn orderly_stop(mut process: Running) {
+    drop(process.0.stdin.take());
+    assert!(wait_exit(&mut process.0, Duration::from_secs(5)).success());
 }
 #[test]
 fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
@@ -121,25 +120,33 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         timeout: Duration::from_secs(3),
         max_response_bytes: 1024 * 1024,
     };
-    let client =
-        oasis7_game_client::remote_world_service::RemoteWorldServiceReader::<oasis7_game_client::read_projection::WorldReadProjectionV1>::new(config)
-            .unwrap();
+    let client = oasis7_game_client::remote_world_service::RemoteWorldServiceReader::<
+        oasis7_game_client::read_projection::WorldReadProjectionV1,
+    >::new(config)
+    .unwrap();
     client.describe().expect("actual signed world service read");
-    let duplicate = Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
-        .arg("--world-dir")
-        .arg(&world)
-        .args([
-            "--world-id",
-            "local-process",
-            "--node-id",
-            "local-process",
-            "--node-config",
-        ])
-        .arg(&key)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(duplicate.status.code(), Some(75));
+    let mut duplicate = Running(
+        Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
+            .arg("--world-dir")
+            .arg(&world)
+            .args([
+                "--world-id",
+                "local-process",
+                "--node-id",
+                "local-process",
+                "--node-config",
+            ])
+            .arg(&key)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(
+        wait_exit(&mut duplicate.0, Duration::from_secs(5)).code(),
+        Some(75)
+    );
     client
         .describe()
         .expect("second writer did not disturb original world");

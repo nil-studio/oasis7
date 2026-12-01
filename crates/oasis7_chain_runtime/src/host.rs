@@ -656,7 +656,10 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
     if let Some(bind_addr) = options.node_gossip_bind {
         config = config.with_gossip_optional(bind_addr, options.node_gossip_peers.clone());
     }
-    config = apply_traffic_profile_to_node_config(config, &options)?;
+    if !local {
+        // Traffic profiles enable feedback P2P and require replication storage.
+        config = apply_traffic_profile_to_node_config(config, &options)?;
+    }
     config = governance_registry::apply_world_governance_registry_overrides_with_context(
         config,
         paths.execution_world_dir.as_path(),
@@ -837,8 +840,11 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
     );
     let feedback_submit_signer = build_feedback_submit_signer(options.node_id.as_str(), &keypair)?;
     let effective_p2p_policy = build_node_network_policy(&options);
-    let (status_host, status_port) =
-        parse_host_port(options.status_bind.as_str(), "--status-bind")?;
+    let (status_host, status_port) = if local {
+        (local_address.ip().to_string(), local_address.port())
+    } else {
+        parse_host_port(options.status_bind.as_str(), "--status-bind")?
+    };
     let local_identity = if local {
         Some(execution_bridge::world_service_read::identity(
             &paths.execution_world_dir,
