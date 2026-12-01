@@ -121,7 +121,12 @@ done
 # no prebuilt Viewer dist is supplied. Dry-run retains the real argv path while
 # avoiding the full WASM build; the producer's own invoked build mode is tested
 # separately by the Viewer wrapper contract.
-TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+mkdir -p "$TMP/dry-run-bin"
+# Operational CI has no Node toolchain. Dry-run checks command presence but
+# must never actually execute npm; fail explicitly if that invariant changes.
+printf '#!/usr/bin/env bash\necho "unexpected npm execution during launcher dry-run" >&2\nexit 99\n' > "$TMP/dry-run-bin/npm"
+chmod +x "$TMP/dry-run-bin/npm"
+PATH="$TMP/dry-run-bin:$PATH" TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/canonical-dry" \
   --web-launcher-dist "$TMP/launcher" --canonical-only --dry-run >"$TMP/canonical-dry.log" 2>&1 || {
@@ -129,6 +134,7 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   }
 grep -Fq -- "+ $TMP/repo/scripts/build-viewer-software-safe.sh --canonical-only" "$TMP/canonical-dry.log"
 grep -Fq -- "+ $TMP/repo/scripts/copy-viewer-web-dist.sh --dist-dir $TMP/canonical-dry/web --canonical-only" "$TMP/canonical-dry.log"
+test ! -e "$TMP/canonical-dry"
 
 python3 "$ROOT/scripts/package-native-stage.test.py"
 echo 'build-game-launcher-bundle-dev-cache.test: OK'
