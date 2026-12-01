@@ -141,3 +141,7 @@ pub(super) fn paid_business_index_path(
         },
     ))
 }
+
+#[cfg(all(test, unix))]
+#[path = "endpoint_rpc_business_path_paid_tests.rs"]
+mod tests;
