@@ -49,6 +49,7 @@ env:
 cache-mode: read
 
 jobs:
+  # Full-tier jobs scheduled for split into rust-full.yml (#7747 WP 3.3).
   periodic-admission:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04

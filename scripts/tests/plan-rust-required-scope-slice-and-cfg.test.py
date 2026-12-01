@@ -658,13 +658,13 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         explicit_full = selector.full_plan(self.config, 'periodic-full', full_fallback_head)
         self.assertEqual(explicit_full.get('workspace_support_direct_gate_version'), 3)
 
-        # Live config (v3): targeted pr-fast plan without workspace_support also emits v3
+        # Live config (v3): targeted pr-fast plan without workspace_support omits workspace_support_direct_gate_version
         self.git('checkout', '-q', self.base)
         self.write('doc/README.md', 'doc change\n')
         targeted_head = self.commit()
         targeted_plan = selector.select(self.config, self.base, targeted_head, profile='pr-fast')
         self.assertNotIn('workspace_support', targeted_plan['groups'])
-        self.assertEqual(targeted_plan.get('workspace_support_direct_gate_version'), 3)
+        self.assertNotIn('workspace_support_direct_gate_version', targeted_plan)
 
     def test_ordinary_scope_config_slice_v2_supports_after_zero_hit_rename_retirement_and_decoupled_candidate_rules(self):
         base_cfg = copy.deepcopy(self.config)
