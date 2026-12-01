@@ -211,12 +211,14 @@ viewer_web_dist_check_freshness() {
     fi
   done < <(viewer_web_dist_required_files "$mode")
   if [[ "$mode" == --canonical-only ]]; then
-    local old_alias
+    local old_alias suffix
     for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-      if [[ -e "$dist_dir/$old_alias" || -L "$dist_dir/$old_alias" ]]; then
-        echo "viewer canonical-only dist contains retired alias: $old_alias" >&2
-        return 1
-      fi
+      for suffix in "" .gz .br; do
+        if [[ -e "$dist_dir/$old_alias$suffix" || -L "$dist_dir/$old_alias$suffix" ]]; then
+          echo "viewer canonical-only dist contains retired alias: $old_alias$suffix" >&2
+          return 1
+        fi
+      done
     done
   fi
   current_json=$(viewer_web_dist_source_metadata_json "$repo_root")
