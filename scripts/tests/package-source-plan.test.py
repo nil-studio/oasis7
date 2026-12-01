@@ -118,7 +118,8 @@ for name in ("testnet-packages", "release-packages"):
             assert "Verify planned source HEAD" in block
             assert "persist-credentials: false" in block
             assert "plan" in re.search(r"    needs:[^\n]*(?:\n      - [^\n]+)*", block)[0]
-    assert "SOURCE_PLAN: ${{ needs.plan.outputs.sourcePlan }}" in workflow
+    assert ("SOURCE_PLAN: ${{ needs.plan.outputs.sourcePlan }}" in workflow
+            or "source_plan: ${{ needs.plan.outputs.sourcePlan }}" in workflow)
     assert "trusted-v2" in workflow
     if name != "release-packages":
         assert "cache-mode: read" in workflow
@@ -137,27 +138,36 @@ for name in ("testnet-packages", "release-packages"):
 for workflow in ("release", "testnet"):
     native_yaml = (repo / ".github/workflows" / (workflow + "-packages.yml")).read_text()
     native = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
-    image = re.search(r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})", native)
+    reusable_native_caller = "uses: ./.github/workflows/_reusable-package-native.yml" in native
+    if reusable_native_caller:
+        reusable_native = (repo / ".github/workflows/_reusable-package-native.yml").read_text()
+        native_body = reusable_native.split("  package-native:\n", 1)[1].split("\n  package-native-trusted:\n", 1)[0]
+    else:
+        native_body = native
+    image = re.search(r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})", native_body)
     if image:
-        assert "image: ${{ matrix.os == 'ubuntu-24.04' && '" + image[0] + "' || '' }}" in native
-        assert native.count("options: --user 1001:1001 --init") == 1
-        assert "packages: read" in native and "timeout-minutes: 180" in native
-        assert "sudo apt-get " not in native and "        volumes:" not in native
-        assert "name: Install pinned Rust toolchain\n        if: runner.os != 'Linux'" in native
-        assert "RUST_PACKAGE_NATIVE_IMAGE: " + image[0] in native
-        assert "INPUT_SHARED-KEY" not in native
+        os_ref = "inputs.os" if reusable_native_caller else "matrix.os"
+        assert f"image: ${{{{ {os_ref} == 'ubuntu-24.04' && '" + image[0] + "' || '' }}" in native_body
+        assert native_body.count("options: --user 1001:1001 --init") == 1
+        assert "packages: read" in native_body and "timeout-minutes: 180" in native_body
+        assert "sudo apt-get " not in native_body and "        volumes:" not in native_body
+        assert "name: Install pinned Rust toolchain\n        if: runner.os != 'Linux'" in native_body
+        assert "RUST_PACKAGE_NATIVE_IMAGE: " + image[0] in native_body
+        assert "INPUT_SHARED-KEY" not in native_body
         if workflow != "mainnet":
-            assert "steps.dependency-cache-tools.outputs.guard_ready" in native
+            assert "steps.dependency-cache-tools.outputs.guard_ready" in native_body
         if workflow == "release":
-            assert f"shared-key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native
-            assert "OASIS7_DEPENDENCY_CACHE_FAMILY: release-linux-image" in native
-            assert "dpkg-deb --version" in native
+            assert (f"shared-key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native
+                    or f"linux_cache_shared_key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native)
+            assert "OASIS7_DEPENDENCY_CACHE_FAMILY: release-linux-image" in native_body or "linux_cache_family: release-linux-image" in native
+            assert "dpkg-deb --version" in native_body
         elif workflow == "testnet":
-            assert "container: &testnet-native-container" in native
-            trusted = re.search(r"(?ms)^  package-native-trusted:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
-            assert "container: *testnet-native-container" in trusted
-            assert "steps: *testnet-native-steps" in trusted
-            assert "cache-mode: write" in trusted and "timeout-minutes: 180" in trusted
+            if not reusable_native_caller:
+                assert "container: &testnet-native-container" in native
+                trusted = re.search(r"(?ms)^  package-native-trusted:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
+                assert "container: *testnet-native-container" in trusted
+                assert "steps: *testnet-native-steps" in trusted
+                assert "cache-mode: write" in trusted and "timeout-minutes: 180" in trusted
 
 release = (repo / ".github/workflows/release-packages.yml").read_text()
 assert 'test "$object" = "$PLANNED_SHA"' in release
@@ -740,6 +750,8 @@ with tempfile.TemporaryDirectory() as temporary:
     assert "needs.plan.outputs.readOnly == 'true'" in index_job
     assert "name: mainnet-package-index-${{ needs.plan.outputs.version }}" in index_job
     native_job = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:\n|\Z)", release_text)[0]
+    if "uses: ./.github/workflows/_reusable-package-native.yml" in native_job:
+        native_job = (repo / ".github/workflows/_reusable-package-native.yml").read_text()
     assert "./scripts/validate-release-platform-entrypoints.sh" in native_job
     assert "-entrypoint-validation.log" in native_job
     assert ".oasis7-bundle-manifest.json" in native_job
