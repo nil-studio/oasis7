@@ -285,7 +285,11 @@ fn physical_columns_reject_limits_cancel_foreign_pool_and_missing_page() {
         reader.read(profile()),
         Err(ValueTreeError::Cancelled)
     ));
-    assert!(Reader::new(&pages, &foreign, &root).read(profile()).is_err());
+    assert!(
+        Reader::new(&pages, &foreign, &root)
+            .read(profile())
+            .is_err()
+    );
     assert_eq!(foreign.used(), 0);
     assert_eq!(memory.used(), before);
     reader.stopped = false;
