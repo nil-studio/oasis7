@@ -1277,6 +1277,7 @@
     "scripts/ci-full-provider-producer.sh": ["workflow_governance"],
     "scripts/ci-governance-preview.py": ["workflow_governance"],
     "scripts/tests/ci-governance-preview.test.py": ["workflow_governance"],
+    "scripts/pr-review-threads.test.py": ["workflow_governance"],
     "scripts/ci-apt-install.py": ["workflow_governance"],
     "scripts/tests/ci-apt-install.test.py": ["workflow_governance"],
     "scripts/ci-apt-dns.py": ["workflow_governance"],
