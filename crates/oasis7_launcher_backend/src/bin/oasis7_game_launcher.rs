@@ -360,14 +360,17 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     if viewer_deployment_mode_from_options(options) == DeploymentMode::HostedPublicJoin {
         #[cfg(feature = "hosted-custody")]
         {
-            let issuer_private_key =
-                env::var(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV)
-                    .map_err(|_| "hosted registration issuer private key is required".to_string())?;
+            let issuer_private_key = env::var(
+                oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV,
+            )
+            .map_err(|_| "hosted registration issuer private key is required".to_string())?;
             oasis7_client_api::viewer_auth::derive_hosted_registration_issuer_public_key(
                 issuer_private_key.as_str(),
             )?;
             oasis7_hosted_access::auth_storage::preflight_hosted_registration_replay_ledger()
-                .map_err(|err| format!("hosted registration replay ledger preflight failed: {err}"))?;
+                .map_err(|err| {
+                    format!("hosted registration replay ledger preflight failed: {err}")
+                })?;
         }
         #[cfg(not(feature = "hosted-custody"))]
         {

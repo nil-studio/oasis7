@@ -667,13 +667,15 @@ mod tests {
             }
         });
         let started = Instant::now();
-        assert!(read_until(
-            &mut reader,
-            &mut Vec::new(),
-            1024,
-            started + Duration::from_millis(75)
-        )
-        .is_err());
+        assert!(
+            read_until(
+                &mut reader,
+                &mut Vec::new(),
+                1024,
+                started + Duration::from_millis(75)
+            )
+            .is_err()
+        );
         assert!(started.elapsed() < Duration::from_millis(250));
         drop(reader);
         sender.join().unwrap();

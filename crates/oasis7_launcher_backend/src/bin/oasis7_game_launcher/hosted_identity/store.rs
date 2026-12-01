@@ -346,7 +346,9 @@ impl IdentityStore {
                     for row in rows {
                         let overflow: super::custody::revocation::overflow::OverflowRecord =
                             serde_json::from_slice(&row?).map_err(|_| StoreError::Corrupt)?;
-                        super::custody::revocation::overflow::verify_checkpoint(&overflow, &metadata)?;
+                        super::custody::revocation::overflow::verify_checkpoint(
+                            &overflow, &metadata,
+                        )?;
                         closed.insert(super::custody::revocation::verify_barrier_ack(
                             &overflow.trigger,
                             &metadata,
