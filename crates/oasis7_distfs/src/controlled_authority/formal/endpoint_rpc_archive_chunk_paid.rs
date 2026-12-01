@@ -20,7 +20,13 @@ pub(super) fn paid_archive_chunk(
     offset: u64,
     limit: u32,
     budget: &mut RpcReadBudget<'_>,
-) -> Result<(Option<FormalArchiveChunkV1>, Option<PaidArchiveChunkRetention>), FormalError> {
+) -> Result<
+    (
+        Option<FormalArchiveChunkV1>,
+        Option<PaidArchiveChunkRetention>,
+    ),
+    FormalError,
+> {
     // The legacy range contract rejects invalid input. Do so before touching
     // a physical source or creating any response bytes.
     if limit == 0 || limit > FORMAL_ARCHIVE_CHUNK_LIMIT || offset > FORMAL_ARCHIVE_OBJECT_LIMIT {
@@ -32,8 +38,8 @@ pub(super) fn paid_archive_chunk(
         return Ok((None, None));
     };
     let bytes = original.as_slice();
-    let start = usize::try_from(offset)
-        .map_err(|_| invalid("formal RPC archive chunk offset layout"))?;
+    let start =
+        usize::try_from(offset).map_err(|_| invalid("formal RPC archive chunk offset layout"))?;
     if start > bytes.len() {
         return Err(invalid("formal CAS full object range request/checksum"));
     }
@@ -59,8 +65,7 @@ pub(super) fn paid_archive_chunk(
         }
         ctx.charge(
             3,
-            u64::try_from(work)
-                .map_err(|_| invalid("formal RPC archive chunk work layout"))?,
+            u64::try_from(work).map_err(|_| invalid("formal RPC archive chunk work layout"))?,
         )?;
         ctx.memory()
             .reserve(allocation, MemoryClass::Ordinary)
