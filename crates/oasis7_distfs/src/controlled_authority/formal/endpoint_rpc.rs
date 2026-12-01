@@ -5,10 +5,10 @@ use super::super::transport::{
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
-#[path = "endpoint_rpc_minimum_paid.rs"]
-mod minimum_paid;
 #[path = "endpoint_rpc_business_path_paid.rs"]
 mod business_path_paid;
+#[path = "endpoint_rpc_minimum_paid.rs"]
+mod minimum_paid;
 use business_path_paid::{PaidBusinessPathRetention, paid_business_index_path};
 use minimum_paid::MinimumSource;
 pub(crate) use minimum_paid::RpcReadBudget;
@@ -283,18 +283,15 @@ impl FileFormalEndpoint {
                 }
             }
             Command::BusinessIndexPath { root, key_digest } => match budget.as_mut() {
-                Some(budget) => match paid_business_index_path(
-                    &self.store,
-                    root,
-                    key_digest,
-                    budget,
-                ) {
-                    Ok((path, retained)) => {
-                        business_path_retention = Some(retained);
-                        Ok(Value::BusinessIndexPath(Box::new(path)))
+                Some(budget) => {
+                    match paid_business_index_path(&self.store, root, key_digest, budget) {
+                        Ok((path, retained)) => {
+                            business_path_retention = Some(retained);
+                            Ok(Value::BusinessIndexPath(Box::new(path)))
+                        }
+                        Err(error) => Err(error),
                     }
-                    Err(error) => Err(error),
-                },
+                }
                 None => root
                     .path_nodes(key_digest, &self.store)
                     .map(|path| Value::BusinessIndexPath(Box::new(path)))
