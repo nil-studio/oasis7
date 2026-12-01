@@ -20,6 +20,7 @@
   "ordinary_universal_sharding_version": 1,
   "architecture_artifact_build_policy_version": 1,
   "contract_job_consolidation_version": 6,
+  "native_domain_consolidation_version": 1,
   "ordinary_scope_config_slice_version": 2,
   "standalone_cargo_manifest_scope_version": 1,
   "workspace_support_direct_gate_version": 2,
@@ -30,7 +31,8 @@
     "macos_package_contract": "baseline",
     "doc_checker_contracts": "baseline",
     "compile_metrics": "baseline",
-    "consensus": "node",
+    "consensus": "oasis7-required",
+    "node": "oasis7-required",
     "pixel_world_bridge": "scenario-regression",
     "viewer_performance_report": "viewer-js-required",
     "site_quality": "viewer-js-required",
@@ -41,18 +43,6 @@
     "launcher_web": "baseline"
   },
   "ordinary_case_prefix_contract_version": 1,
-  "ordinary_fast_group_contract_version": 1,
-  "ordinary_fast_group_contracts": {
-    "consensus": [
-      "crates/oasis7_consensus/src/authority_commit_verifier.rs",
-      "crates/oasis7_consensus/src/authority_commit_verifier_tests.rs",
-      "crates/oasis7_consensus/src/lib.rs"
-    ],
-    "node": [
-      "crates/oasis7_node/src/node_bft_v3_worker.rs",
-      "crates/oasis7_node/src/node_bft_v3_startup.rs"
-    ]
-  },
   "formal_full_profiles_only_version": 1,
   "formal_deferred_ordinary_cases": {
     "runtime-tests": [
@@ -969,7 +959,8 @@
     "oasis7_provider_local_bridge", "oasis7_provider_tools", "oasis7_viewer_runtime",
     "oasis7_viewer_codec", "oasis7_observability", "oasis7_hosted_access",
     "oasis7_wasm_materializer",
-    "oasis7_game_client", "oasis7_browser_game_client", "oasis7_cas", "oasis7_formal_protocol"
+    "oasis7_game_client", "oasis7_browser_game_client", "oasis7_cas", "oasis7_formal_protocol",
+    "oasis7_consensus", "oasis7_node"
   ],
   "oasis7_required_wasm_packages": [
     "oasis7_agent_api", "oasis7_simulator", "oasis7_viewer_codec", "oasis7_viewer_runtime"
@@ -1188,15 +1179,11 @@
       "rust_toolchain",
       "system_deps"
     ],
-    "consensus": [
-      "rust_toolchain"
-    ],
+    "consensus": [],
     "distfs": [
       "rust_toolchain"
     ],
-    "node": [
-      "rust_toolchain"
-    ],
+    "node": [],
     "net": [
       "rust_toolchain"
     ],
@@ -2341,7 +2328,7 @@
     "oasis7_client_api": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_client_api", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_client_cli": {"ordinary_package": true},
     "oasis7_client_storage": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_client_storage", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
-    "oasis7_consensus": {"ordinary_package": false, "group_library_proof": {"group": "consensus"}},
+    "oasis7_consensus": {"ordinary_package": true},
     "oasis7_context": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_context", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_custody_core": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_custody_core", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_dev_test_worker": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_dev_test_worker", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2355,7 +2342,7 @@
     "oasis7_local_signer": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_signer", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_model_provider": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_model_provider", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_net": {"ordinary_package": false},
-    "oasis7_node": {"ordinary_package": false, "group_library_proof": {"group": "node"}},
+    "oasis7_node": {"ordinary_package": true},
     "oasis7_observability": {"ordinary_package": true},
     "oasis7_ops_tools": {"ordinary_package": true},
     "oasis7_proto": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_proto", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2404,7 +2391,7 @@
       "workspace_support"
     ],
     "oasis7_consensus": [
-      "consensus",
+      "oasis7_required",
       "formal_process"
     ],
     "oasis7_distfs": [
@@ -2412,7 +2399,7 @@
       "formal_process"
     ],
     "oasis7_node": [
-      "node",
+      "oasis7_required",
       "formal_process"
     ],
     "oasis7_net": [
@@ -2588,7 +2575,7 @@
     ]
   },
   "rules": [
-    {"match": ["vendor/snow-0.10.0/**"], "groups": ["rust_baseline", "net", "node"], "reason": "snow_crypto_patch_consumers"},
+    {"match": ["vendor/snow-0.10.0/**"], "groups": ["rust_baseline", "net", "oasis7_required"], "reason": "snow_crypto_patch_consumers"},
     {
       "match": ["vendor/actions-cache-explicit-context/index.mjs", "vendor/actions-cache-explicit-context/licenses.txt"],
       "groups": ["workflow_governance"],
@@ -2715,7 +2702,7 @@
       "match": [
         "vendor/libp2p-quic-0.15.0/**"
       ],
-      "groups": ["rust_baseline", "net", "node"],
+      "groups": ["rust_baseline", "net", "oasis7_required"],
       "reason": "quic_patch_consumers"
     },
     {
@@ -2724,14 +2711,14 @@
         "vendor/libp2p-swarm-0.49.0/LICENSE*",
         "vendor/libp2p-swarm-0.49.0/upstream-source-sha256.json*"
       ],
-      "groups": ["rust_baseline", "net", "node"],
+      "groups": ["rust_baseline", "net", "oasis7_required"],
       "reason": "swarm_patch_consumers"
     },
     {
       "match": [
         "vendor/if-watch-3.2.2/**"
       ],
-      "groups": ["rust_baseline", "net", "node"],
+      "groups": ["rust_baseline", "net", "oasis7_required"],
       "reason": "if_watch_patch_consumers"
     },
     {

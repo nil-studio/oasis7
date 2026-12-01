@@ -393,8 +393,19 @@ impl RemoteFormalEndpoint {
             &self.minimum,
             paid_context.as_deref_mut(),
         )?;
-        let pending =
-            super::super::endpoint::verify_formal_rpc_checkpoint(body, &self.authority, self.role)?;
+        let pending = match paid_context.as_deref_mut() {
+            Some(ctx) => super::super::endpoint::verify_formal_rpc_checkpoint_with_context(
+                body,
+                &self.authority,
+                self.role,
+                Some(ctx),
+            )?,
+            None => super::super::endpoint::verify_formal_rpc_checkpoint(
+                body,
+                &self.authority,
+                self.role,
+            )?,
+        };
         attestation::verify_response_checkpoint(
             body,
             &self.authority,

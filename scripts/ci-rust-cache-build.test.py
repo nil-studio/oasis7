@@ -520,7 +520,7 @@ run() {
             if context[1:3] != (('oasis7',), (('--lib', ''),))
             and context != ('test', ('oasis7',), (), True, ('test_tier_full',), 'default', '1')
         } | {fixture_world} | {
-            (context[0], tuple(sorted(p for p in (*context[1], 'oasis7_executable_image', 'oasis7_runtime_host') if p != 'oasis7')), *context[2:])
+            (context[0], tuple(sorted(p for p in (*context[1], 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node') if p != 'oasis7')), *context[2:])
             for context in whole_package}
         for verbose in ('0', '1'):
             with self.subTest(verbose=verbose):
@@ -575,7 +575,7 @@ run() {
         roots = {context[1] for context in legacy
                  if 'oasis7' in context[1] and 'oasis7_chain_runtime' in context[1]}
         self.assertEqual(len(roots), 1)
-        expected = sorted(p for p in (*roots.pop(), 'oasis7_executable_image', 'oasis7_runtime_host') if p != 'oasis7')
+        expected = sorted(p for p in (*roots.pop(), 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node') if p != 'oasis7')
         script = r'''set -euo pipefail
 source "$1"
 repo_root="$2"; driver_dir="$3"; ci_python="$4"

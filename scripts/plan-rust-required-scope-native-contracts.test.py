@@ -447,12 +447,23 @@ class NativeSupportContracts(_ScopeFixtureBase):
 
 
 class AuthorityConsumerContracts(_ScopeFixtureBase):
+    GROUP_LIBRARIES = {'consensus': 'oasis7_consensus', 'node': 'oasis7_node'}
+
     def fixture(self, *, disabled=False, harness=True):
         config = self.component_config()
         config.update(ordinary_fast_group_contract_version=1,
-                      ordinary_fast_group_contracts={}, formal_full_profiles_only_version=1)
+                      ordinary_fast_group_contracts={}, formal_full_profiles_only_version=1,
+                      package_capabilities_version=1)
+        config['package_capabilities'] = {
+            'consumer': {'ordinary_package': True},
+            'core': {'ordinary_package': True, 'required_wasm_build': True},
+        }
         dependencies = []
-        for group, package in selector.ORDINARY_GROUP_LIBRARIES.items():
+        for group, package in self.GROUP_LIBRARIES.items():
+            config['package_capabilities'][package] = {
+                'ordinary_package': False,
+                'group_library_proof': {'group': group},
+            }
             config['groups'].append(group)
             config['resources'][group] = []
             config['package_groups'][package] = [group, 'formal_process']
@@ -469,13 +480,16 @@ class AuthorityConsumerContracts(_ScopeFixtureBase):
                        f'#[cfg(feature="{gate}")] pub mod authority;\n')
             self.write(source, 'pub fn value() -> u8 { 1 }\n')
             dependencies.append(f'{package}={{path="../{package}"}}')
+        config['package_capabilities']['other'] = {'ordinary_package': True, 'required_wasm_build': True}
+        config['package_capabilities'] = {k: config['package_capabilities'][k]
+                                          for k in sorted(config['package_capabilities'])}
         manifest = Path('crates/core/Cargo.toml').read_text()
         self.write('crates/core/Cargo.toml', manifest + '[dependencies]\n' + '\n'.join(dependencies) + '\n')
         self.write('crates/core/src/lib.rs', '#[test] fn existing() {}\n')
         return config, self.commit()
 
     def change(self, group='consensus'):
-        path = f'crates/{selector.ORDINARY_GROUP_LIBRARIES[group]}/src/authority.rs'
+        path = f'crates/{self.GROUP_LIBRARIES[group]}/src/authority.rs'
         self.write(path, 'pub fn value() -> u8 { 2 }\n')
         return self.commit()
 
@@ -743,7 +757,8 @@ class ZeroPythonEditAndCrossVersionReconciliation(_ScopeFixtureBase):
         self.assertNotIn('oasis7_proto', del_plan['workspace_support_profiles'])
         self.assertNotIn('oasis7_proto', del_plan['workspace_support_execution_contract']['selected_profiles'])
         self.assertIn('oasis7_consensus', del_plan['affected_packages'])
-        self.assertIn('consensus', del_plan['groups'])
+        self.assertIn('oasis7_required', del_plan['groups'])
+        self.assertEqual(del_plan.get('native_domain_consolidation_version'), 1)
         # Case B: candidate PR introduces an unregistered workspace member crate.
         self.git('checkout', '-q', base_sha)
         self.write(
@@ -756,6 +771,21 @@ class ZeroPythonEditAndCrossVersionReconciliation(_ScopeFixtureBase):
         self.assertEqual(add_plan.get('unregistered_candidate_packages'), ['oasis7_unregistered_new'])
         self.assertFalse(add_plan['ordinary_execution_contract']['candidate_container_eligible'])
         self.assertTrue(selector.workspace_support_requires_host(add_plan, raw_cfg))
+
+    def test_native_domain_consolidation_version_validation_and_emission(self):
+        config = self.component_config()
+        for invalid in (True, 0, 2, '1'):
+            bad = copy.deepcopy(config)
+            bad['native_domain_consolidation_version'] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                selector.validate_config(bad)
+        config['native_domain_consolidation_version'] = 1
+        selector.validate_config(config)
+        base = self.git('rev-parse', 'HEAD')
+        self.write('crates/core/src/lib.rs', '#[test] fn existing() { assert_eq!(1, 1); }\n')
+        head = self.commit()
+        plan = selector.select(config, base, head, profile='pr-fast')
+        self.assertEqual(plan.get('native_domain_consolidation_version'), 1)
 
 
 if __name__ == '__main__':

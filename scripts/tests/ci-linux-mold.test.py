@@ -131,5 +131,36 @@ class LinuxMoldTests(unittest.TestCase):
         self.assertFalse(self.env_file.exists())
 
 
+
+class MoldReadOnlyCacheContract(unittest.TestCase):
+    def test_readonly_mode_disables_all_mold_archive_writebacks(self):
+        action = (ROOT / '.github/actions/setup-linux-mold/action.yml').read_text()
+        release = (ROOT / '.github/workflows/release-packages.yml').read_text()
+        reusable = (ROOT / '.github/workflows/_reusable-package-web-dist.yml').read_text()
+        writer = action.split('    - name: Cache pinned mold release archive\n', 1)[1].split(
+            '    - name: Restore pinned mold release archive without writeback\n', 1)[0]
+        reader = action.split('    - name: Restore pinned mold release archive without writeback\n', 1)[1].split(
+            '    - name: Prepare and verify cached mold archive\n', 1)[0]
+        self.assertIn("inputs.cache_read_only != 'true'", writer)
+        self.assertIn("uses: actions/cache@", writer)
+        self.assertIn("inputs.cache_read_only == 'true'", reader)
+        self.assertIn("uses: actions/cache/restore@", reader)
+        self.assertNotIn("uses: actions/cache@", reader)
+        self.assertNotIn("actions/cache/save@", reader)
+        for field in ('path:', 'key:'):
+            extract = lambda step: next(line.strip() for line in step.splitlines() if line.strip().startswith(field))
+            self.assertEqual(extract(writer), extract(reader))
+        self.assertIn('default: "false"', action.split("  cache_read_only:\n", 1)[1].split("outputs:\n", 1)[0])
+        self.assertEqual(release.count('uses: ./.github/actions/setup-linux-mold'), 6)
+        for block in release.split('uses: ./.github/actions/setup-linux-mold')[1:]:
+            self.assertIn("cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", block.split('\n      - ', 1)[0])
+        self.assertIn("mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", release)
+        self.assertIn('mold_cache_read_only:\n        required: false\n        type: boolean\n        default: false', reusable)
+        self.assertIn('cache_read_only: ${{ inputs.mold_cache_read_only }}', reusable)
+        self.assertIn('cache-mode: read', reusable)
+        self.assertIn("package_manager_cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)
+        self.assertIn("package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)
+        self.assertIn('package-manager-cache: ${{ inputs.package_manager_cache }}', reusable)
+
 if __name__ == '__main__':
     unittest.main()

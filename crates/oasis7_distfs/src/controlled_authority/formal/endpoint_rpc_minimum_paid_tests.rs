@@ -127,6 +127,21 @@ fn response_ancestry_keeps_original_and_copy_fees_until_owner_drop() {
             verify_formal_rpc_checkpoint(&response.body, &endpoint.authority, endpoint.role)
                 .unwrap();
             assert_eq!(pool.used(), retained);
+            // The signed server response belongs to the server pool. The
+            // client must traverse those same physical witnesses using an
+            // independent caller pool and continuing meter.
+            let (client_pool, client_work) = resources();
+            let client_before = client_work.remaining_read_bytes();
+            verify_formal_rpc_checkpoint_with_context(
+                &response.body,
+                &endpoint.authority,
+                endpoint.role,
+                Some(&mut client_work.bounded_context(&client_pool, &mut || false)),
+            )
+            .unwrap();
+            assert!(client_work.remaining_read_bytes() < client_before);
+            assert_eq!(client_pool.used(), 0);
+            assert_eq!(pool.used(), retained);
             assert!(work.remaining_read_bytes() < before);
             assert!(!child_active(&work, &pool));
             drop(owner);

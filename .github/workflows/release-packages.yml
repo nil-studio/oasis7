@@ -19,6 +19,10 @@ on:
         options:
           - release
           - mainnet-readonly
+      canonical_only_web:
+        description: Stage canonical-only Web artifacts only (no native installer, release publish or index)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -116,7 +120,7 @@ jobs:
       always() && !cancelled() && needs.plan.result == 'success' &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     permissions:
       contents: read
@@ -185,6 +189,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Freeze the qualified package container controls
         if: job.container.id
         run: |
@@ -325,6 +331,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Freeze the qualified package container controls
         if: job.container.id
         run: |
@@ -470,6 +478,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Save executing workflow tools before the planned source checkout
         env:
           RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}
@@ -581,6 +591,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       # Omitting sparse-checkout disables it and restores the full business source.
       - name: Configure pinned mold without writing the host auxiliary cache
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'
@@ -598,6 +610,7 @@ jobs:
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         with:
           node-version: '22'
+          package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}
       - name: Install viewer web dependencies
         run: npm ci --prefix crates/oasis7_viewer
       - name: Install pinned Rust toolchain
@@ -690,6 +703,7 @@ jobs:
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
         with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
           install-dir: ${{ job.container.id && format('{0}/oasis7-release-soak-mold', runner.temp) || '' }}
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -830,6 +844,8 @@ jobs:
       rust_toolchain: "1.96.0"
       trunk_version: "0.21.14"
       mold_install_dir_name: oasis7-release-web-mold
+      mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
+      package_manager_cache: ${{ needs.plan.outputs.readOnly != 'true' }}
       mode: package-delivery
       output_subdir: release
       web_dist_artifact_name: release-web-dists
@@ -841,11 +857,12 @@ jobs:
       allow_historical_toolchain: true
       stage_trusted_web_builder: true
       web_builder_profile: release
+      canonical_only_web: ${{ inputs.canonical_only_web }}
 
   package-native:
     needs: [plan, build-web-dist]
     if: >-
-      always() && !cancelled() && needs.plan.result == 'success' &&
+      always() && !cancelled() && !inputs.canonical_only_web && needs.plan.result == 'success' &&
       needs.build-web-dist.result == 'success'
     permissions:
       contents: read
@@ -875,6 +892,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/setup-linux-mold
         with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
           install-dir: ${{ runner.temp }}/oasis7-release-native-mold
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1183,7 +1201,7 @@ jobs:
       (needs.build-web-dist.result == 'success' || needs.package-native.result == 'success') &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     permissions:
       contents: read
@@ -1221,7 +1239,7 @@ jobs:
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       needs.package-native.result == 'success' &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1332,7 +1350,7 @@ jobs:
       always() && !cancelled() && needs.plan.result == 'success' &&
       needs.package-native.result == 'success' &&
       needs.build-web-dist.result == 'success' &&
-      needs.plan.outputs.readOnly == 'true'
+      needs.plan.outputs.readOnly == 'true' && !inputs.canonical_only_web
     cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 5

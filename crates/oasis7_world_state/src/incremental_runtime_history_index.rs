@@ -562,6 +562,12 @@ where
     }))
 }
 
+#[path = "incremental_runtime_history_domain_original.rs"]
+mod domain_original;
+pub use domain_original::{
+    RuntimeJournalDomainOriginalV1, bind_runtime_journal_domain_original_v1,
+};
+
 #[cfg(test)]
 #[path = "incremental_runtime_history_index_tests.rs"]
 mod tests;
