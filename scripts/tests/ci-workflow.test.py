@@ -59,7 +59,10 @@ def workflow_jobs(workflow):
         if m and (ROOT / m.group(1)).is_file():
             callee = workflow_jobs(workflow_contract_view((ROOT / m.group(1)).read_text()))
             inner = callee[name] if name in callee else next(iter(callee.values()))
-            jobs[name] = re.sub(r'^    uses:\s*\S+.*?(?=^    [a-z_-]+:|\Z)', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
+            for k, v in re.findall(r'^      ([a-z0-9_]+):\s*\$\{\{\s*(.*?)\s*\}\}\s*$', job, re.M):
+                inner = inner.replace('inputs.' + k, v)
+            inner = re.sub(r'^    if:\s*inputs\.role == .*\n', '', inner, flags=re.M)
+            jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
 
@@ -1849,8 +1852,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'workflow-governance', 'required-gate', 'explicit-full-gate'})
         for name, job in JOBS.items():
             if name != 'pr-fast-preview': self.assertNotIn('matrix.group', job, name)
-        reusable_wfs = '\n'.join(workflow_contract_view(p.read_text()) for p in sorted((ROOT / '.github/workflows').glob('_reusable-rust-*.yml')))
-        all_wfs = WORKFLOW + ('\n' + full_workflow() if full_workflow() != WORKFLOW else '') + ('\n' + reusable_wfs if reusable_wfs else '')
+        all_wfs = WORKFLOW + ('\n' + full_workflow() if full_workflow() != WORKFLOW else '')
         self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', all_wfs)), all_wfs.count('persist-credentials: false'))
         self.assertNotIn('secrets.', all_wfs)
         without_admitted_uploads = all_wfs

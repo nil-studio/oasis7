@@ -549,7 +549,7 @@ fn wait_all_height(nodes: &[NodeRuntime], identities: &[NodeIdentity], target: u
         }
         assert!(
             Instant::now() < deadline,
-            "timed out waiting for {label} at BFT V2 height {target}: {}; provider service errors: {provider_errors:?}",
+            "timed out waiting for {label} at BFT V2 height {target}: {}; provider service errors: {provider_errors:?}; worker status: {}",
             snapshots
                 .iter()
                 .map(|snapshot| format!(
@@ -557,7 +557,14 @@ fn wait_all_height(nodes: &[NodeRuntime], identities: &[NodeIdentity], target: u
                     snapshot.node_id, snapshot.consensus.committed_height, snapshot.last_error
                 ))
                 .collect::<Vec<_>>()
-                .join("; ")
+                .join("; "),
+            serde_json::to_string(
+                &nodes
+                    .iter()
+                    .map(NodeRuntime::bft_v2_status)
+                    .collect::<Vec<_>>()
+            )
+            .expect("serialize public test worker status")
         );
         thread::sleep(Duration::from_millis(10));
     }
