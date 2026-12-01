@@ -8,15 +8,18 @@ OPTIONAL_PAYLOAD_PUBLIC_PATH="../viewer-optional-payload/${OPTIONAL_PAYLOAD_NAME
 WEB_DIST=""
 OPTIONAL_PAYLOAD_DIR=""
 OUT_FILE=""
+CANONICAL_ONLY=0
 
 usage() {
   cat <<'USAGE'
 Usage: ./scripts/package-viewer-web-delivery.sh \
-  --web-dist <path> --optional-payload-dir <path> --out-file <path>
+  --web-dist <path> --optional-payload-dir <path> --out-file <path> [--canonical-only]
 
 Create the final split Viewer Web delivery archive. The primary web-dist
 remains payload-free; the archive serves the web-dist contents from its root
 beside viewer-optional-payload/ so optional-payloads.json resolves directly.
+With --canonical-only, require a fresh canonical dist and reject retired aliases
+(including precompressed variants) before publishing an archive.
 USAGE
 }
 
@@ -42,6 +45,14 @@ while [[ $# -gt 0 ]]; do
     --out-file)
       OUT_FILE="${2:-}"
       shift 2
+      ;;
+    --canonical-only)
+      if [[ "$CANONICAL_ONLY" == 1 ]]; then
+        echo "error: duplicate --canonical-only" >&2
+        exit 2
+      fi
+      CANONICAL_ONLY=1
+      shift
       ;;
     -h|--help)
       usage
@@ -73,6 +84,20 @@ PAYLOAD="$OPTIONAL_PAYLOAD_DIR/$OPTIONAL_PAYLOAD_NAME"
   echo "error: optional payload must remain outside primary web dist: $WEB_DIST" >&2
   exit 1
 }
+
+if [[ "$CANONICAL_ONLY" == 1 ]]; then
+  viewer_web_dist_check_freshness "$ROOT_DIR" "$WEB_DIST" --canonical-only
+  # A previous delivery may have left precompressed alias assets behind.
+  # Refuse them instead of silently publishing an old public route.
+  for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    for encoding in gz br; do
+      if [[ -e "$WEB_DIST/$old_alias.$encoding" || -L "$WEB_DIST/$old_alias.$encoding" ]]; then
+        echo "error: canonical-only delivery contains retired alias: $old_alias.$encoding" >&2
+        exit 1
+      fi
+    done
+  done
+fi
 
 python3 - "$WEB_DIST/optional-payloads.json" "$OPTIONAL_PAYLOAD_NAME" \
   "$OPTIONAL_PAYLOAD_PUBLIC_PATH" "$PAYLOAD" <<'PY'

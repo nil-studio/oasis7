@@ -449,6 +449,56 @@ if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 
   echo "compatibility contract must reject a canonical-only dist" >&2
   exit 1
 fi
+# Exercise the production archive consumer with a fresh canonical-only copy.
+canonical_archive="$TMPDIR/canonical-only-delivery.tar.gz"
+canonical_package=("$ROOT_DIR/scripts/package-viewer-web-delivery.sh" --canonical-only
+  --web-dist "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir")
+"${canonical_package[@]}" --out-file "$canonical_archive"
+python3 - "$canonical_archive" <<'PY'
+import gzip
+import hashlib
+import json
+import sys
+import tarfile
+
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    names = set(archive.getnames())
+    manifest = json.load(archive.extractfile(".oasis7-viewer-dist-manifest.json"))
+    assert set(manifest["distFiles"]) == names - {".oasis7-viewer-dist-manifest.json"}
+    assert {"index.html", "viewer.html", "viewer.js", "viewer.js.gz",
+            "viewer_base.css", "viewer_base.css.gz",
+            "viewer_first_agent_claim_evidence.html",
+            "pixel-world-bridge/pixel_world_bridge.js",
+            "browser-game-client/oasis7_browser_game_client_bg.wasm"} <= names
+    assert not any(name.startswith("software_safe") for name in names)
+    payload = json.load(archive.extractfile("optional-payloads.json"))["pixel_world_bridge_bindgen_bg.wasm"]
+    raw = archive.extractfile(payload["path"]).read()
+    assert payload["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert payload["size_bytes"] == len(raw)
+    assert gzip.decompress(archive.extractfile(payload["encodings"]["gzip"]["path"]).read()) == raw
+PY
+assert_canonical_package_rejected() {
+  local rejected_archive="$TMPDIR/rejected-canonical-delivery.tar.gz"
+  if "${canonical_package[@]}" --out-file "$rejected_archive" "$@" >/dev/null 2>&1; then
+    echo "canonical-only delivery unexpectedly accepted invalid input" >&2
+    exit 1
+  fi
+  [[ ! -e "$rejected_archive" ]]
+}
+assert_canonical_package_rejected --canonical-only
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  for suffix in "" .gz .br; do
+    printf 'retired alias\n' > "$canonical_only_dir/$alias$suffix"
+    assert_canonical_package_rejected
+    rm "$canonical_only_dir/$alias$suffix"
+  done
+done
+missing_wasm="$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
+mv "$missing_wasm" "$TMPDIR/missing-canonical.wasm"
+assert_canonical_package_rejected
+mv "$TMPDIR/missing-canonical.wasm" "$missing_wasm"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+
 printf 'stale alias\n' > "$canonical_only_dir/software_safe.html"
 if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
   echo "canonical-only freshness must reject old generated alias reappearing" >&2
