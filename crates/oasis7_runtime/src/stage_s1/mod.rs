@@ -16,8 +16,8 @@ pub mod sequencer;
 mod stage_s1_wal_recovery_tests;
 
 #[cfg(test)]
+#[path = "../tests/stage_s1_wal_backend_tests.rs"]
+mod stage_s1_wal_backend_tests;
+#[cfg(test)]
 #[path = "../tests/stage_s1_wal_codec_tests.rs"]
 mod stage_s1_wal_codec_tests;
-#[cfg(all(test, not(unix)))]
-#[path = "../tests/stage_s1_wal_unsupported_tests.rs"]
-mod stage_s1_wal_unsupported_tests;
