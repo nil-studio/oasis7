@@ -43,15 +43,23 @@ impl PaidPathReader<'_, '_, '_> {
             .and_then(|v| v.checked_add(digest.len().checked_mul(4)?))
             .and_then(|v| v.checked_add(4096))
             .ok_or_else(|| invalid("formal RPC business path copy layout"))?;
+        // The canonical path_nodes walk calls get, then path.verify calls
+        // get again on the retained path. Each read_node_with traversal
+        // hashes, decodes and reencodes the original (4 * bytes + digest).
+        // Charge both traversals *before* returning the source node, plus
+        // Recording/Ordered copies and our own wire Vec. The second legacy
+        // traversal itself cannot debit this caller's continuing Work.
         let work_bytes = size
-            .checked_mul(4)
-            .and_then(|v| v.checked_add(digest.len()))
-            .ok_or_else(|| invalid("formal RPC business path copy layout"))?;
+            .checked_mul(16)
+            .and_then(|v| v.checked_add(digest.len().checked_mul(6)?))
+            .and_then(|v| v.checked_add(1024))
+            .ok_or_else(|| invalid("formal RPC business path copy work layout"))?;
         let (fee, copy) = {
             let mut context = budget.context();
             context.charge(
-                4,
-                u64::try_from(work_bytes).map_err(|_| invalid("formal RPC business path copy work"))?,
+                12,
+                u64::try_from(work_bytes)
+                    .map_err(|_| invalid("formal RPC business path copy work"))?,
             )?;
             let fee = context
                 .memory()
