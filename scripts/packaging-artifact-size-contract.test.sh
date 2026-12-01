@@ -117,7 +117,9 @@ require(
 # the payload beside (not inside) web-dist so the relative manifest path works.
 for name, workflow in (("testnet", testnet), ("mainnet", mainnet), ("release", release)):
     require(
-        "--optional-payload-dir" in workflow,
+        ("--optional-payload-dir" in workflow if name == "testnet" else
+         f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {name}' in workflow
+         and "--optional-payload-dir" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text()),
         f"{name}: web build must stage the optional viewer payload",
     )
     require(
@@ -147,7 +149,10 @@ require(
     "player bundle must route the world repair tool only to the ops output",
 )
 require(
-    "package-viewer-web-delivery.sh" in testnet + mainnet + release,
+    "package-viewer-web-delivery.sh" in testnet and
+    "package-viewer-web-delivery.sh" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text() and
+    'oasis7-package-build-web-dists.sh" release' in release and
+    'oasis7-package-build-web-dists.sh" mainnet' in mainnet,
     "all package workflows must build the final viewer web delivery archive",
 )
 require(

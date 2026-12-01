@@ -711,3 +711,49 @@ with tempfile.TemporaryDirectory() as temporary:
     assert native_job.index("name: Stage bundle manifest") < native_job.index("name: Generate mainnet checksums")
     assert native_job.index("name: Generate mainnet checksums") < native_job.index("name: Stage mainnet upload directory")
 print("ok: release-packages.yml supports explicit mainnet-readonly mode without expanding permissions")
+
+
+# C3f: immutable workflow tool staging and real shared Web dist command behavior.
+web_dist_helper = repo / "scripts/package-build-web-dists.sh"
+for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    job = yaml.split("  build-web-dist:\n", 1)[1].split("  package-native:\n", 1)[0]
+    assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
+    assert job.count("Stage the executing workflow\'s Web dist builder") == 1
+    assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in job
+    assert 'test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"' in job
+    assert 'git show HEAD:scripts/package-build-web-dists.sh > "$helper"' in job
+    assert "persist-credentials: false" in job
+    assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ needs.plan.outputs.checkoutSha }}")
+    assert "name: " + profile + "-web-dists" in job
+    assert "name: " + profile + "-viewer-web-delivery" in job
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    (work / "scripts").mkdir()
+    helper = work / "trusted-web-builder.sh"
+    helper.write_bytes(web_dist_helper.read_bytes())
+    calls = work / "calls"
+    for name in ("build-viewer-software-safe", "copy-viewer-web-dist", "package-viewer-web-delivery"):
+        stub = work / "scripts" / (name + ".sh")
+        stub.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\0" "$0" "$@" >> "$WEB_BUILDER_CALLS"\nif [[ "$WEB_BUILDER_FAIL" == "${0##*/}" ]]; then exit 37; fi\n')
+        stub.chmod(0o755)
+    env = dict(os.environ, WEB_BUILDER_CALLS=str(calls), WEB_BUILDER_FAIL="")
+    for profile, outdir in (("release", "output/release"), ("mainnet", "output/mainnet-packages")):
+        calls.write_bytes(b"")
+        result = subprocess.run(["bash", str(helper), profile], cwd=work, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, (profile, result.stderr)
+        assert (work / outdir / "web-dist").is_dir() and (work / outdir / "viewer-optional-payload").is_dir()
+        args = calls.read_bytes().decode().split("\0")
+        assert [v for v in args if v.startswith("./scripts/")] == [
+            "./scripts/build-viewer-software-safe.sh", "./scripts/copy-viewer-web-dist.sh",
+            "./scripts/package-viewer-web-delivery.sh"], (profile, args)
+        assert "--web-dist" in args and outdir + "/web-dist" in args
+        assert "--out-file" in args and outdir + "/oasis7-viewer-web-delivery.tar.gz" in args
+    for invalid in ([], ["testnet"], ["release", "--unexpected"], ["mainnet; touch injected"]):
+        calls.write_bytes(b"")
+        result = subprocess.run(["bash", str(helper), *invalid], cwd=work, env=env, capture_output=True)
+        assert result.returncode != 0 and calls.read_bytes() == b"", (invalid, result.stderr)
+    for failing in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh", "package-viewer-web-delivery.sh"):
+        result = subprocess.run(["bash", str(helper), "mainnet"], cwd=work,
+                                env=dict(env, WEB_BUILDER_FAIL=failing), capture_output=True)
+        assert result.returncode == 37, (failing, result.stderr)
+print("ok: trusted Release/Mainnet Web dist shared builder preserves output identities")

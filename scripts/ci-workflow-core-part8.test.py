@@ -512,9 +512,23 @@ class WorkflowCorePart8(unittest.TestCase):
                             '          chmod 700 "$installer"',
                         ])
                         source_index += 1
-                        self.assertIn('ref: ${{ needs.plan.outputs.checkoutSha }}', steps[source_index])
-                        self.assertIn('persist-credentials: false', steps[source_index])
+                    # Release/Mainnet Web packaging stages one immutable workflow
+                    # helper before checking out an (optionally historical) product tag.
+                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                            and name == 'build-web-dist'):
+                        stage = steps[source_index]
+                        self.assertIn("name: Stage the executing workflow's Web dist builder", stage)
+                        self.assertIn('WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}', stage)
+                        self.assertIn('test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"', stage)
+                        self.assertIn('git show HEAD:scripts/package-build-web-dists.sh > "$helper"', stage)
+                        self.assertIn('test -s "$helper"', stage)
+                        self.assertIn('chmod 700 "$helper"', stage)
+                        self.assertIn('git config --global --add safe.directory "$GITHUB_WORKSPACE"', stage)
+                        self.assertLess(source_index, len(steps) - 1)
+                        source_index += 1
                     self.assertIn('uses: actions/checkout@', steps[source_index])
+                    if filename in ('mainnet-packages.yml', 'release-packages.yml') and name == 'build-web-dist':
+                        self.assertIn('persist-credentials: false', steps[source_index])
                     self.assertNotIn('sparse-checkout:', steps[source_index])
                     if 'runs-on: ${{ matrix.' in job:
                         self.assertIn("if: runner.os == 'Linux'", steps[setup - 1])

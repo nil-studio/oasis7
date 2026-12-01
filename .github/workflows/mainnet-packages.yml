@@ -841,6 +841,17 @@ jobs:
           git show HEAD:scripts/install-ci-trunk.sh > "$installer"
           test -s "$installer"
           chmod 700 "$installer"
+      - name: Stage the executing workflow's Web dist builder
+        env:
+          WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"
+          helper="$RUNNER_TEMP/oasis7-package-build-web-dists.sh"
+          git show HEAD:scripts/package-build-web-dists.sh > "$helper"
+          test -s "$helper"
+          chmod 700 "$helper"
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -912,18 +923,7 @@ jobs:
           set -euo pipefail
           trunk --version | grep -Fqx "trunk ${TRUNK_VERSION}"
       - name: Build web dists
-        run: |
-          mkdir -p output/mainnet-packages/web-dist output/mainnet-packages/viewer-optional-payload
-          (
-            ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/mainnet-packages/viewer-optional-payload
-            ./scripts/copy-viewer-web-dist.sh \
-              --dist-dir output/mainnet-packages/web-dist \
-              --optional-payload-dir output/mainnet-packages/viewer-optional-payload
-            ./scripts/package-viewer-web-delivery.sh \
-              --web-dist output/mainnet-packages/web-dist \
-              --optional-payload-dir output/mainnet-packages/viewer-optional-payload \
-              --out-file output/mainnet-packages/oasis7-viewer-web-delivery.tar.gz
-          )
+        run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" mainnet
       - name: Upload web dist artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
