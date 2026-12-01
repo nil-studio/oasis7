@@ -274,13 +274,7 @@ pub fn read_qualified_runtime_history_index_point_v1<
         return Err(invalid());
     }
     let fee = ctx.values.memory.reserve(POINT_CARRIER, source.class)?;
-    let row = read_runtime_history_index_point_v1(
-        source.lane,
-        &source.window,
-        ordinal,
-        ctx,
-        work,
-    )?;
+    let row = read_runtime_history_index_point_v1(source.lane, &source.window, ordinal, ctx, work)?;
     poll(ctx)?;
     Ok(fee.retain(RuntimeHistoryIndexPointV1 {
         lane: source.lane,
