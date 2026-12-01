@@ -140,6 +140,32 @@ fn paid_instance_digest(
     value_digest(None, instance, ctx)
 }
 
+// Keep one original paid validator/hash path for both Request and signed HOT.
+// An authority mismatch must not evaluate the selected instance digest.
+pub(in crate::controlled_authority::formal) fn matches_paid_pinned_identity(
+    authority_id: &str,
+    instance_digest: &str,
+    definition: &AuthorityDefinitionV1,
+    instance: &fencing::EndpointInstanceBindingV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<bool, FormalError> {
+    let (digest, fee) = paid_authority_digest(definition, ctx)?;
+    let digest = fee.retain(digest);
+    ctx.charge(1, authority_id.len().max(digest.len()) as u64)?;
+    if authority_id != digest.as_str() {
+        return Ok(false);
+    }
+    drop(digest);
+    let (digest, fee) = paid_instance_digest(instance, ctx)?;
+    let digest = fee.retain(digest);
+    ctx.charge(1, instance_digest.len().max(digest.len()) as u64)?;
+    if instance_digest != digest.as_str() {
+        return Ok(false);
+    }
+    ctx.consume_steps(0)?;
+    Ok(true)
+}
+
 // The original pre-dispatch gate, shared by paid and legacy server paths.
 // Do not compute the selected instance digest until authority matches.
 pub(super) fn verify_pinned_request(
@@ -186,23 +212,15 @@ pub(super) fn verify_pinned_request(
     }
     match paid {
         Some(ctx) => {
-            let (digest, fee) = paid_authority_digest(definition, ctx)?;
-            ctx.charge(1, body.authority_id.len().max(digest.len()) as u64)?;
-            let equal = body.authority_id == digest;
-            drop(digest);
-            drop(fee);
-            if !equal {
+            if !matches_paid_pinned_identity(
+                &body.authority_id,
+                &body.instance_digest,
+                definition,
+                instance,
+                ctx,
+            )? {
                 return Err(mismatch());
             }
-            let (digest, fee) = paid_instance_digest(instance, ctx)?;
-            ctx.charge(1, body.instance_digest.len().max(digest.len()) as u64)?;
-            let equal = body.instance_digest == digest;
-            drop(digest);
-            drop(fee);
-            if !equal {
-                return Err(mismatch());
-            }
-            ctx.consume_steps(0)?;
         }
         None => {
             if body.authority_id != definition.authority_id()?
