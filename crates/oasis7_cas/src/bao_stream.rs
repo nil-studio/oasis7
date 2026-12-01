@@ -61,7 +61,15 @@ impl BaoVerifiedStreamWriter {
                 Ok(())
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                store.get_verified(&cid).map(|_| ())
+                crate::local_blob_codec::decode_local_blob_with(
+                    crate::HashAlgorithm::Blake3,
+                    &cid,
+                    File::open(&destination)?,
+                    self.length as usize,
+                    Some(18),
+                    |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
+                )
+                .map(|_| ())
             }
             Err(error) => Err(error.into()),
         }

@@ -79,6 +79,7 @@ fn publish_is_pinned_and_compatible_with_existing_cas() {
     let hash = blake3::Hash::from(cid).to_hex().to_string();
     assert_eq!(store.get_verified(&hash).unwrap(), data);
     assert_eq!(store.put_bytes(&data).unwrap(), hash);
+    writer.publish(&store, "staging").unwrap();
     assert!(store.is_effectively_pinned(&hash).unwrap());
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
