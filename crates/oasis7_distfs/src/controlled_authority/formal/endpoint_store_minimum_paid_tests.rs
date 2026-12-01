@@ -347,6 +347,7 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
             ),
             "bounded archive read cancelled",
         );
+        // With no free Ordinary bytes the signed HOT graph must fail first.
         let gate = leave(&pool, 0);
         refused(
             Store::verify_remote_minimum_with_context(
@@ -356,9 +357,32 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
                 &witness,
                 Some(&mut work.bounded_context(&pool, &mut || false)),
             ),
-            "formal minimum clone admission",
+            "formal signed HOT graph admission",
         );
         drop(gate);
+        assert_eq!(pool.used(), 0);
+
+        // Retain the authenticated HOT fee, then exhaust the *remaining*
+        // budget. The original minimum traversal must still reject its own
+        // clone reservation, independently of the earlier HOT admission.
+        let (hot_body, hot_graph) = super::super::hot_paid::verify_public_with_context(
+            &bytes,
+            key,
+            &mut work.bounded_context(&pool, &mut || false),
+        )
+        .unwrap();
+        assert!(hot_graph.bytes() > 0);
+        let gate = leave(&pool, 0);
+        {
+            let mut ctx = work.bounded_context(&pool, &mut || false);
+            let mut ops = PaidRemoteMinimumOps::new(&witness, &mut ctx).unwrap();
+            refused(
+                Store::walk_minimum(&hot_body, min, &mut ops),
+                "formal minimum clone admission",
+            );
+        }
+        drop(gate);
+        drop(hot_graph);
         assert_eq!(pool.used(), 0);
     });
 }
