@@ -134,7 +134,7 @@ class WorkflowCorePart12(unittest.TestCase):
                            ('scripts/ci-tool-cache.py', 'scripts/tests/ci-tool-cache.test.py')):
             self.assertIn(test, CONFIG['python_control_contracts'][path]['tests'])
             self.assertIn(test, CONFIG['workflow_governance_python_tests'])
-        self.assertIn('scripts/ci-worker-build.test.py',
+        self.assertIn('scripts/tests/ci-worker-build.test.py',
                       CONFIG['python_control_contracts']['scripts/ci-tool-cache.py']['tests'])
 
     def test_legacy_metadata_preserves_old_source_and_rejects_existing_broken_helpers(self):

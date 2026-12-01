@@ -443,13 +443,13 @@ class AptWorkflow(unittest.TestCase):
         self.assertNotIn('unexpected-install', result.stderr)
 
     def test_apt_helper_has_candidate_and_future_baseline_contracts(self):
-        helper, test = 'scripts/ci-apt-install.py', 'scripts/ci-apt-install.test.py'
+        helper, test = 'scripts/ci-apt-install.py', 'scripts/tests/ci-apt-install.test.py'
         for path in (helper, test):
             self.assertEqual(CONFIG['scoped_control_paths'][path], ['workflow_governance'])
             self.assertEqual(CONFIG['python_control_contracts'][path]['group'], 'workflow_governance')
             self.assertIn(test, CONFIG['python_control_contracts'][path]['tests'])
         self.assertIn('scripts/ci-workflow.test.py', CONFIG['python_control_contracts'][helper]['tests'])
-        self.assertIn('scripts/ci-apt-install.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertIn('scripts/tests/ci-apt-install.test.py', CONFIG['workflow_governance_python_tests'])
         for path in ('scripts/ci-apt-dns.py', 'scripts/tests/ci-apt-dns.test.py'):
             self.assertEqual(CONFIG['scoped_control_paths'][path], ['workflow_governance'])
             self.assertIn('scripts/tests/ci-apt-dns.test.py', CONFIG['python_control_contracts'][path]['tests'])

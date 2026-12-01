@@ -15,7 +15,7 @@ from unittest import mock
 from urllib.error import HTTPError
 
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 HELPER = HERE / 'ci-worker-build.py'
 SPEC = importlib.util.spec_from_file_location('worker_build', HELPER)
 C = importlib.util.module_from_spec(SPEC)
