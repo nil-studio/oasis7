@@ -115,3 +115,155 @@ fn reads_real_linux_process_memory() {
 fn missing_proc_is_not_reported_as_zero() {
     assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
 }
+
+#[cfg(target_os = "linux")]
+mod supervised {
+    use super::*;
+    use std::{
+        process::{Child, Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    // Own the direct child until reaped, including every early error path.
+    struct Reap(Child);
+
+    impl Drop for Reap {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PhasePeak {
+        phase: String,
+        samples: u64,
+        elapsed_ns: u64,
+        sampled_rss_kib: u64,
+        sampled_pss_kib: u64,
+        observed_hwm_kib: u64,
+    }
+
+    fn observe(
+        command: &mut Command,
+        phase: &str,
+        timeout: Duration,
+    ) -> io::Result<PhasePeak> {
+        if timeout.is_zero() || phase.is_empty() {
+            return Err(invalid("empty phase or timeout"));
+        }
+        let start = Instant::now();
+        let mut child = Reap(
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        let proc_dir = std::path::PathBuf::from(format!("/proc/{}", child.0.id()));
+        let mut peak = PhasePeak {
+            phase: phase.to_owned(),
+            samples: 0,
+            elapsed_ns: 0,
+            sampled_rss_kib: 0,
+            sampled_pss_kib: 0,
+            observed_hwm_kib: 0,
+        };
+        loop {
+            if let Some(status) = child.0.try_wait()? {
+                if !status.success() {
+                    return Err(io::Error::other("measurement child failed"));
+                }
+                if peak.samples == 0 {
+                    return Err(invalid("child exited without a memory sample"));
+                }
+                peak.elapsed_ns = u64::try_from(start.elapsed().as_nanos())
+                    .map_err(|_| invalid("elapsed time overflow"))?;
+                return Ok(peak);
+            }
+            if start.elapsed() >= timeout {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "measurement child"));
+            }
+            match sample(&proc_dir) {
+                Ok(memory) => {
+                    peak.samples += 1;
+                    peak.sampled_rss_kib = peak.sampled_rss_kib.max(memory.rss_kib);
+                    peak.sampled_pss_kib = peak.sampled_pss_kib.max(memory.pss_kib);
+                    peak.observed_hwm_kib = peak.observed_hwm_kib.max(memory.peak_rss_kib);
+                }
+                Err(error) => {
+                    // A disappearing proc entry can race a normal exit. Never
+                    // silently accept a sampling failure for a running child.
+                    if child.0.try_wait()?.is_none() {
+                        return Err(error);
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    #[ignore = "invoked only by the supervised parent"]
+    fn observation_child() {
+        match std::env::var("O7_MEMORY_OBSERVATION_MODE").as_deref() {
+            Ok("success") => {
+                let mut bytes = vec![0_u8; 4 * 1024 * 1024];
+                for page in bytes.chunks_mut(4096) {
+                    page[0] = 1;
+                }
+                std::hint::black_box(&bytes);
+                thread::sleep(Duration::from_millis(250));
+                std::hint::black_box(bytes);
+            }
+            Ok("timeout") => thread::sleep(Duration::from_secs(30)),
+            _ => panic!("intentional child failure"),
+        }
+    }
+
+    fn child_command(mode: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--ignored", "--exact", "supervised::observation_child"])
+            .env("O7_MEMORY_OBSERVATION_MODE", mode);
+        command
+    }
+
+    #[test]
+    fn observes_independent_process_and_serializes_peak() {
+        let peak = observe(
+            &mut child_command("success"),
+            "fixture",
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(peak.samples > 0);
+        assert!(peak.sampled_rss_kib > 0);
+        assert!(peak.sampled_pss_kib > 0);
+        assert!(peak.observed_hwm_kib > 0);
+        let json = serde_json::to_string(&peak).unwrap();
+        let decoded: PhasePeak = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.samples, peak.samples);
+        assert_eq!(decoded.phase, "fixture");
+    }
+
+    #[test]
+    fn rejects_failed_and_timed_out_children() {
+        assert!(
+            observe(
+                &mut child_command("failure"),
+                "failure",
+                Duration::from_secs(10),
+            )
+            .is_err()
+        );
+        let error = observe(
+            &mut child_command("timeout"),
+            "timeout",
+            Duration::from_millis(100),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+}
