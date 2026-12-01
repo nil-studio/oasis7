@@ -479,3 +479,38 @@ assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in release_workflow
 assert "matrix: ${{ steps.platforms.outputs.matrix }}" in release_workflow
 assert "matrix: ${{ steps.plan.outputs.matrix }}" in mainnet_workflow
 print("ok: shared Release/Mainnet platform matrix preserves exact native artifacts")
+
+
+# Testnet's four original matrix scopes share the same helper but must not
+# expand the release/mainnet platform set or weaken source eligibility.
+testnet_workflow = (repo / ".github/workflows/testnet-packages.yml").read_text()
+assert 'scripts/package-platform-matrix.py --profile testnet --scope "$INPUT_SCOPE" --github-output "$GITHUB_OUTPUT"' in testnet_workflow
+expected_scopes = {
+    "linux_only": [expected_matrix["include"][0]],
+    "linux_macos_x64": expected_matrix["include"][:2],
+    "linux_macos_arm64": [
+        expected_matrix["include"][0],
+        {"os": "macos-14", "platform": "macos-arm64",
+         "asset_name": "oasis7-macos-arm64.dmg", "target_triple": "aarch64-apple-darwin"},
+    ],
+    "all_existing": expected_matrix["include"],
+}
+for scope, expected in expected_scopes.items():
+    cli = [sys.executable, str(platform_matrix_script), "--profile", "testnet", "--scope", scope]
+    proc = subprocess.run(cli, capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == {"include": expected}, (scope, proc.stdout)
+    with tempfile.TemporaryDirectory() as output_dir:
+        output = Path(output_dir) / "output"
+        subprocess.run(cli + ["--github-output", str(output)], check=True)
+        assert json.loads(output.read_text().split("=", 1)[1]) == {"include": expected}
+for invalid in ("", "unknown", "linux_macos_arm64; echo wrong"):
+    result = subprocess.run([sys.executable, str(platform_matrix_script), "--profile", "testnet",
+                             "--scope", invalid], capture_output=True)
+    assert result.returncode != 0
+for profile in ("release", "mainnet"):
+    result = subprocess.run([sys.executable, str(platform_matrix_script), "--profile", profile,
+                             "--scope", "linux_only"], capture_output=True)
+    assert result.returncode != 0
+assert "matrix: ${{ steps.plan.outputs.matrix }}" in testnet_workflow
+assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in testnet_workflow
+print("ok: Testnet scoped matrices share trusted native platform inventory")
