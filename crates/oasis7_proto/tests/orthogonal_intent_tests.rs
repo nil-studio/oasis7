@@ -66,3 +66,20 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
         Err(WireError::Oversized)
     );
 }
+
+#[test]
+fn wire_world_identity_binds_both_unambiguous_tuple_fields() {
+    assert_eq!(
+        world_wire_id("world", "genesis"),
+        world_wire_id("world", "genesis")
+    );
+    assert_ne!(world_wire_id("ab", "c"), world_wire_id("a", "bc"));
+    assert_ne!(
+        world_wire_id("world", "genesis"),
+        world_wire_id("world", "other")
+    );
+    assert_ne!(
+        world_wire_id("world", "genesis"),
+        world_wire_id("other", "genesis")
+    );
+}

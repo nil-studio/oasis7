@@ -6,6 +6,18 @@ pub const MAX_BLOB_REFS_PER_INTENT: usize = 8;
 pub const SESSION_CERT_DOMAIN: &[u8] = b"oasis7.session_delegation.v1";
 pub const INTENT_SIGN_DOMAIN: &[u8] = b"oasis7.intent_envelope.v1";
 
+/// Stable wire identity. Signed descriptors must also bind the original tuple.
+pub fn world_wire_id(world_id: &str, genesis_digest: &str) -> [u8; 16] {
+    let mut hash = blake3::Hasher::new_derive_key("oasis7.orthogonal.world-id.v1");
+    for value in [world_id.as_bytes(), genesis_digest.as_bytes()] {
+        hash.update(&(value.len() as u64).to_le_bytes());
+        hash.update(value);
+    }
+    hash.finalize().as_bytes()[..16]
+        .try_into()
+        .expect("fixed digest prefix")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireError {
     Invalid,

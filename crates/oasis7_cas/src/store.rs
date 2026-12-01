@@ -26,7 +26,7 @@ impl<W: Write> Write for CompressionOutput<W> {
     }
 }
 
-pub(super) fn open_existing_blob(path: &Path) -> std::io::Result<Option<fs::File>> {
+fn open_existing_blob(path: &Path) -> std::io::Result<Option<fs::File>> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

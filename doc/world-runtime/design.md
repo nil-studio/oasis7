@@ -521,6 +521,8 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 <a id="des-runtime-orthogonal-wire-v2"></a>
 ### 南北向正交协议、带外 CAS 预上传与跨会话恢复（目标）
 
+`world_id[16B]` 由唯一L0 `world_wire_id` 映射：BLAKE3 derive-key域 `oasis7.orthogonal.world-id.v1`，按顺序输入现有权威 `(world_id, genesis_digest)` 两字段，每字段为LE64 UTF-8字节长度后接原字节，取摘要前16B。正式签名describe同时绑定原tuple及wire ID，host与客户端重算并核对，拒绝错genesis/错世界，不接受客户端自选映射。16B空间仅提供128bit定向匹配边界（一般碰撞约64bit），不能替代原256bit genesis身份核对。
+
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
