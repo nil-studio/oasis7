@@ -1,11 +1,11 @@
 use super::*;
 use oasis7_client_api::world_service::*;
-use oasis7_world_service::{client::WorldServiceClientConfig, projection::WorldServiceProjection};
+use oasis7_game_client::remote_world_service::WorldServiceClientConfig;
 use std::{net::TcpListener, thread};
 
-fn client(endpoint: String) -> RemoteWorldServiceClient {
+fn client(endpoint: String) -> GameReadClient {
     let service = authority::sign_read_request("key", (), &hex::encode([9; 32])).unwrap();
-    RemoteWorldServiceClient::new(WorldServiceClientConfig {
+    GameReadClient::new(WorldServiceClientConfig {
         formal_read_trust: None,
         endpoint,
         trusted_service_public_key: service.subject_public_key,
@@ -20,7 +20,7 @@ fn client(endpoint: String) -> RemoteWorldServiceClient {
     })
     .unwrap()
 }
-fn proof(client: &RemoteWorldServiceClient) -> SignedReadRequest<ReadWorldViewRequest> {
+fn proof(client: &GameReadClient) -> SignedReadRequest<ReadWorldViewRequest> {
     authority::sign_read_request(
         VIEW_PATH,
         ReadWorldViewRequest {
@@ -47,35 +47,26 @@ fn request(proof: Option<&SignedReadRequest<ReadWorldViewRequest>>) -> Request {
     }
     request.body(()).unwrap()
 }
-fn response(request: &ReadWorldViewRequest) -> ReadWorldViewResponse<WorldServiceProjection> {
-    let mut state = oasis7_runtime::WorldState::default();
-    state.agents.insert(
-        "a".into(),
-        oasis7_runtime::AgentCell::new(
-            oasis7_runtime::agent_state::AgentState::new(
-                "a",
-                oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
-            ),
-            u64::MAX,
-        ),
-    );
-    let world = oasis7_runtime::World::new_with_state(state);
-    let mut view = oasis7_world_service::projection::from_world(&world, Some("a")).unwrap();
-    view.runtime_binding = None;
+fn response(request: &ReadWorldViewRequest) -> ReadWorldViewResponse<Value> {
+    let agent: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/game_read_agent.json")).unwrap();
+    let mut view = json!({"state":{"time":0,"agents":{"a":agent}},
+        "runtime_binding":null,"canonical_agent_owner":null,"agent_context":null,
+        "scheduler_wakes":[],"continuations":[],"cognition_leases":[],"continuation_contexts":{},"events":[]});
     let subject = json!({"kind":"agent","agent_id":"a","owner_binding":"owner","generation":1});
     let presenter = json!({"presenter_id":"executor","presenter_kind":"agent_client"});
     let audience =
         json!({"world_id":"world","branch_id":"branch","finality_epoch":0,"target_kind":"world"});
-    view.agent_context = Some(serde_json::from_value(json!({
+    view["agent_context"] = serde_json::to_value(serde_json::from_value::<oasis7_agent_api::world_context::WorldServiceAgentContext>(json!({
         "agent_id":"a","capability_authorization_root":"root","capability_snapshot_hash":"snapshot",
         "authority_context_hash":"authority","payer_binding":{},
         "capability_catalog":{"snapshot_id":"catalog","world_id":"world","world_head":u64::MAX,
-            "branch_id":"branch","finality_epoch":0,"logical_tick":world.state().time,
+            "branch_id":"branch","finality_epoch":0,"logical_tick":0,
             "module_registry_hash":"registry","policy_hash":"policy","revocation_epoch":0,
             "subject":subject,"presenter":presenter,"audience":audience,"entries":[],"valid_until_tick":u64::MAX},
         "capability_invocation_context":{"grant_id":"grant","subject":subject,"presenter":presenter,"audience":audience,
             "catalog_snapshot_id":"catalog","module_id":"module","module_version":"1","response_nonce":"nonce"}
-    })).unwrap());
+    })).unwrap()).unwrap();
     let commit = CommitRef {
         world: request.world.clone(),
         binding: ExecutionBinding {
@@ -101,7 +92,7 @@ fn response(request: &ReadWorldViewRequest) -> ReadWorldViewResponse<WorldServic
             projection_revision: "projection".into(),
             visibility_scope: "agent:a".into(),
         },
-        logical_tick: world.state().time,
+        logical_tick: 0,
         continuation: EventCursor {
             stream_id: "events".into(),
             scope_id: "agent:a".into(),
@@ -112,14 +103,22 @@ fn response(request: &ReadWorldViewRequest) -> ReadWorldViewResponse<WorldServic
         view,
     }
 }
-fn service(tamper: bool, rejection: bool) -> (RemoteWorldServiceClient, thread::JoinHandle<()>) {
+fn service(tamper: bool, rejection: bool) -> (GameReadClient, thread::JoinHandle<()>) {
     task_service(tamper, rejection, None)
 }
 fn task_service(
     tamper: bool,
     rejection: bool,
     control: Option<Value>,
-) -> (RemoteWorldServiceClient, thread::JoinHandle<()>) {
+) -> (GameReadClient, thread::JoinHandle<()>) {
+    task_service_with_owner(tamper, rejection, control, None)
+}
+fn task_service_with_owner(
+    tamper: bool,
+    rejection: bool,
+    control: Option<Value>,
+    owner: Option<Value>,
+) -> (GameReadClient, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = client(format!("http://{}", listener.local_addr().unwrap()));
     let expected = proof(&client);
@@ -151,8 +150,16 @@ fn task_service(
         );
         authority::verify_read_request(VIEW_PATH, &actual).unwrap();
         let mut payload = response(&actual.request);
-        payload.view.game_task_control =
-            control.map(|value| serde_json::from_value(value).unwrap());
+        payload.view["canonical_agent_owner"] = owner.unwrap_or(Value::Null);
+        payload.view["game_task_control"] = control
+            .map(|value| {
+                serde_json::to_value(
+                    serde_json::from_value::<oasis7_agent_api::game::GameTaskControlV1>(value)
+                        .unwrap(),
+                )
+                .unwrap()
+            })
+            .unwrap_or(Value::Null);
         let mut signed = authority::sign_service_response(
             VIEW_PATH,
             authority::request_digest(VIEW_PATH, &actual).unwrap(),
@@ -482,3 +489,17 @@ fn task_control_metadata_read_accepts_only_matching_bound_executor_key() {
 
 #[path = "game_read_api_protocol_fixtures_tests.rs"]
 mod protocol_fixtures;
+
+#[test]
+fn independent_reader_retains_owner_fence_for_denied_task_control() {
+    let owner = authority::sign_read_request("key", (), &hex::encode([7; 32])).unwrap();
+    let owner = json!({"agent_id":"a","player_id":"owner","public_key":owner.subject_public_key,
+        "world_id":"world","reorg_epoch":0,"canonical_authority":{"branch_id":"branch","agent_identity_generation":1},"current_intent_id":null});
+    let (client, worker) = task_service_with_owner(false, false, None, Some(owner));
+    let mut req = request(Some(&proof(&client)));
+    *req.uri_mut() = "/v1/game/worlds/world/agents/a/task-control"
+        .parse()
+        .unwrap();
+    assert_eq!(handle(&req, Some(&client)).status(), 403);
+    worker.join().unwrap();
+}

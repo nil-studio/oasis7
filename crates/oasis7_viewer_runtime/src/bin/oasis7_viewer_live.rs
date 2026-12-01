@@ -136,11 +136,14 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
     );
     let server = initialize_viewer_server(&options)?;
     let game_read_client = if options.game_api_read {
-        let config = oasis7_world_service::client::WorldServiceClientConfig::from_env()?
-            .ok_or("--game-api-read requires authenticated World Service configuration")?;
+        let config =
+            oasis7_game_client::remote_world_service::WorldServiceClientConfig::from_env()?
+                .ok_or("--game-api-read requires authenticated World Service configuration")?;
         Some(
-            oasis7_world_service::client::RemoteWorldServiceClient::new(config)
-                .map_err(|error| error.to_string())?,
+            oasis7_game_client::remote_world_service::RemoteWorldServiceReader::<
+                oasis7_game_client::read_projection::WorldReadProjectionV1,
+            >::new(config)
+            .map_err(|error| error.to_string())?,
         )
     } else {
         None

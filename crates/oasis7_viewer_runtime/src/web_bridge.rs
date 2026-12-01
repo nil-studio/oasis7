@@ -3,7 +3,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use oasis7_world_service::client::RemoteWorldServiceClient;
+use crate::game_read_api::GameReadClient;
 use tracing::Level;
 use tungstenite::error::ProtocolError;
 use tungstenite::handshake::HandshakeError;
@@ -49,7 +49,7 @@ impl From<WsError> for ViewerWebBridgeError {
 
 pub struct ViewerWebBridge {
     config: ViewerWebBridgeConfig,
-    game_read_client: Option<RemoteWorldServiceClient>,
+    game_read_client: Option<GameReadClient>,
     game_read_enabled: bool,
 }
 
@@ -62,7 +62,7 @@ impl ViewerWebBridge {
         }
     }
 
-    pub fn with_game_read_api(mut self, client: RemoteWorldServiceClient) -> Result<Self, String> {
+    pub fn with_game_read_api(mut self, client: GameReadClient) -> Result<Self, String> {
         let bind: std::net::SocketAddr = self
             .config
             .bind_addr

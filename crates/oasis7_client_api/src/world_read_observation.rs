@@ -61,6 +61,8 @@ pub struct WorldReadContinuationContextV1 {
 /// values become authenticated observations only inside a verified client view.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldReadObservationV1 {
+    #[serde(default)]
+    pub canonical_agent_owner: Option<oasis7_proto::viewer::CanonicalAgentOwnerFenceV1>,
     pub state: WorldReadStateV1,
     pub runtime_binding: Option<RuntimeBindingV1>,
     #[serde(default)]

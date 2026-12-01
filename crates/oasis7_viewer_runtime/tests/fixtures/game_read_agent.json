@@ -1,0 +1,74 @@
+{
+  "last_active": 18446744073709551615,
+  "mailbox": [],
+  "state": {
+    "agent_id": "a",
+    "body": {
+      "height_cm": 100,
+      "kind": "humanoid"
+    },
+    "body_state": {
+      "cargo_entries": [],
+      "expansion_level": 0,
+      "frame_kind": "standard_frame",
+      "slot_capacity": 7,
+      "slots": [
+        {
+          "installed_module": "m1.power.radiation_harvest",
+          "locked": false,
+          "slot_id": "slot-1",
+          "slot_type": "power"
+        },
+        {
+          "installed_module": "m1.power.storage",
+          "locked": false,
+          "slot_id": "slot-2",
+          "slot_type": "power"
+        },
+        {
+          "installed_module": "m1.sensor.basic",
+          "locked": false,
+          "slot_id": "slot-3",
+          "slot_type": "sensor"
+        },
+        {
+          "installed_module": "m1.mobility.basic",
+          "locked": false,
+          "slot_id": "slot-4",
+          "slot_type": "mobility"
+        },
+        {
+          "installed_module": "m1.memory.core",
+          "locked": false,
+          "slot_id": "slot-5",
+          "slot_type": "cognitive"
+        },
+        {
+          "installed_module": "m1.storage.cargo",
+          "locked": false,
+          "slot_id": "slot-6",
+          "slot_type": "cargo"
+        },
+        {
+          "locked": false,
+          "slot_id": "slot-7",
+          "slot_type": "universal"
+        }
+      ]
+    },
+    "body_view": {
+      "cross_section_cm2": 0,
+      "mass_kg": 0,
+      "radius_cm": 0,
+      "thrust_limit": 0
+    },
+    "pos": {
+      "x_cm": 0,
+      "y_cm": 0,
+      "z_cm": 0
+    },
+    "resources": {
+      "amounts": {}
+    }
+  }
+}
