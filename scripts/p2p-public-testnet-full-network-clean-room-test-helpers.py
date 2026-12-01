@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "scripts" / "p2p-public-testnet-full-network-clean-room.py"
 SIDECAR_PATH = ROOT / "scripts" / "p2p-public-testnet-identity-receipt-v2.py"
-SIGNING_TEST_PATH = ROOT / "scripts" / "p2p-public-testnet-identity-v2-signing-tool.test.py"
+SIGNING_TEST_PATH = ROOT / "scripts/tests" / "p2p-public-testnet-identity-v2-signing-tool.test.py"
 FIXTURE_PEERS = {
     "storage-205": "12D3KooWtriadtestnetstorage",
     "sequencer-204": "12D3KooWtriadtestnetsequencer",

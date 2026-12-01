@@ -53,9 +53,9 @@ run_workflow_governance_contract_tests
         ('legacy-complete-driver', ['bash', '-c', shell, 'legacy-governance', str(root),
                                    str(root / 'scripts'), sys.executable, str(output / 'ci-tests.sh')]),
         ('legacy-extra-contracts', ['bash', '-e', '-u', '-o', 'pipefail', '-c',
-                                   'python3 scripts/package-source-plan.test.py\n'
-                                   'python3 scripts/safe-git-archive.test.py\n'
-                                   'node scripts/cache-permission-probe.test.cjs']),
+                                   'python3 scripts/tests/package-source-plan.test.py\n'
+                                   'python3 scripts/tests/safe-git-archive.test.py\n'
+                                   'node scripts/tests/cache-permission-probe.test.cjs']),
         ('candidate-complete-owner', [sys.executable, str(root / 'scripts/ci-python-control-contracts.py'),
                                       *common, '--governance']),
     ]

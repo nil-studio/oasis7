@@ -542,6 +542,6 @@ PY
 jq -e '.readiness_verdict == "block" and .live_candidate_allowed == false and (.manifest_blockers | any(. == "manifest_declares_unsupported_required_gates:public_testnet_rehearsal_pass"))' \
   "$(latest_summary "$out_dir/legacy-manifest-gate-block")/summary.json" >/dev/null
 
-python3 scripts/network-tier-manifest-v2.test.py
+python3 scripts/tests/network-tier-manifest-v2.test.py
 
 echo "network-tier-manifest smoke passed"

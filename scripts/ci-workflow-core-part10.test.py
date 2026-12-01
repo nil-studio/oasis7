@@ -184,7 +184,7 @@ class WorkflowCorePart10(unittest.TestCase):
         self.assertNotIn('ci-apt-install.py', fleet)
         self.assertIn("if: runner.os != 'Linux'", fleet)
         self.assertIn('command -v python3 lsof ps', fleet)
-        self.assertIn('python3 ./scripts/resource-cleanup-executor.test.py --host-smoke', fleet)
+        self.assertIn('python3 ./scripts/tests/resource-cleanup-executor.test.py --host-smoke', fleet)
         self.assertIn('cargo test --locked -p oasis7_hosted_access', fleet)
 
     def test_avx_target_flags_do_not_affect_host_build_scripts(self):

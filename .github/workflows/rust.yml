@@ -1329,7 +1329,7 @@ jobs:
         shell: bash
         run: |
           file --version
-          bash ./scripts/testnet-packages-macos-arm64-contract.test.sh
+          bash ./scripts/tests/testnet-packages-macos-arm64-contract.test.sh
       - name: Verify preinstalled jq for consolidated doc and packaging contracts
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 5 ||
@@ -4961,9 +4961,9 @@ jobs:
       - name: Verify new source archive and cache permission contracts
         if: steps.control-mode.outputs.complete_governance != 'true' && (needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6))
         run: |
-          python3 scripts/package-source-plan.test.py
-          python3 scripts/safe-git-archive.test.py
-          node scripts/cache-permission-probe.test.cjs
+          python3 scripts/tests/package-source-plan.test.py
+          python3 scripts/tests/safe-git-archive.test.py
+          node scripts/tests/cache-permission-probe.test.cjs
       - name: Verify preinstalled operational contract tools
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 4 ||
@@ -5071,7 +5071,7 @@ jobs:
           fromJSON(needs.select.outputs.plan).scope == 'full' ||
           fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
         shell: bash
-        run: python3 scripts/p2p-public-testnet-fleet-health.test.py
+        run: python3 scripts/tests/p2p-public-testnet-fleet-health.test.py
 
       - name: Execute consolidated Windows rollout contract
         if: >-
@@ -5086,7 +5086,7 @@ jobs:
         shell: bash
         env:
           OASIS7_WINDOWS_POWERSHELL_BEHAVIOR_TEST: "1"
-        run: bash ./scripts/p2p-public-testnet-package-rollout.test.sh
+        run: bash ./scripts/tests/p2p-public-testnet-package-rollout.test.sh
 
       - name: Prepare native filesystem contract Rust toolchain
         if: >-
@@ -5176,7 +5176,7 @@ jobs:
            fromJSON(needs.select.outputs.plan).scope == 'full' ||
            fromJSON(needs.select.outputs.plan).scope == 'explicit-full')
         shell: bash
-        run: python3 ./scripts/resource-cleanup-executor.test.py --host-smoke
+        run: python3 ./scripts/tests/resource-cleanup-executor.test.py --host-smoke
 
   required-gate:
     name: ${{ (github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository)) && 'required-gate-label-noop' || 'required-gate' }}
