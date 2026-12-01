@@ -9,7 +9,10 @@
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::incremental_page_store::PageStoreError;
-use crate::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use crate::incremental_page_store::{
+    IncrementalPageStore, PageIoBudget,
+    objects::{IncrementalObjectStore, ObjectIo},
+};
 use oasis7_formal_protocol::controlled_authority::formal::{
     incremental::IWS_AUTHORITY_PROFILE_VERSION, verify_formal_candidate,
 };
@@ -18,7 +21,7 @@ use oasis7_formal_protocol::{
     controlled_authority::replicated_protocol::ClosedRecord,
     incremental_material::{
         CoreBudget, CoreRequest, OriginalObjectReader, WrittenValueBudget, verify_commit_core,
-        verify_state_values, verify_written_values,
+        verify_native_environment, verify_state_values, verify_written_values,
     },
     incremental_state::StateScanBudget,
     incremental_value::{ValueIoBudget, ValueReadContext},
@@ -26,7 +29,10 @@ use oasis7_formal_protocol::{
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 /// Explicit total allowances for one page-backed IWS candidate verification.
 /// State scan allowances are shared across generic closure and typed-owner
@@ -51,6 +57,11 @@ pub struct IwsEndpointVerificationBudgetsV1 {
     pub max_pending_node_bytes: usize,
     pub state_page_io: PageIoBudget,
     pub value_page_io: PageIoBudget,
+    /// Independent finite external native original allowances; physical work
+    /// is still settled against the same original caller bounded context.
+    pub native_object_page_io: PageIoBudget,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub native_object_value_io: ValueIoBudget,
 }
 
 /// Explicit endpoint capability: physical IWS pages, one shared pool and
@@ -338,6 +349,57 @@ impl FileFormalEndpoint {
             })
         })?;
         physical_core_charge?;
+        // GEN alone requires full native originals; ordinary commits must
+        // rely on a qualified parent's durability lease, never rescan them.
+        let _checked_native = if core.transition().is_none() {
+            // ClosedRecord explicitly excludes external native chunk references.
+            // Fetch the exact signed descriptor and all repeated native chunks
+            // from the real physical ObjectStore. The source has a finite physical
+            // and logical IO loan, while the original Core byte/object quota,
+            // continuing Work, and Ordinary pool are not replaced.
+            let mut native_page_io = limits.native_object_page_io.clone();
+            let mut native_value_io = limits.native_object_value_io.clone();
+            let stopped = AtomicBool::new(cancelled());
+            if stopped.load(Ordering::Acquire) {
+                return Err(invalid("IWS native original cancelled"));
+            }
+            let native_result = (|| {
+                let store = IncrementalObjectStore::open(
+                    pages,
+                    MemoryClass::Ordinary,
+                    &mut native_page_io,
+                    &stopped,
+                )
+                .map_err(page_store_formal_error)?;
+                let mut io = ObjectIo {
+                    physical: &mut native_page_io,
+                    logical: &mut native_value_io,
+                    class: MemoryClass::Ordinary,
+                    cancelled: &stopped,
+                };
+                let mut originals = store.original_reader(&mut io);
+                verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
+                    let stop = cancelled();
+                    if stop {
+                        stopped.store(true, Ordering::Release);
+                    }
+                    stop
+                })
+                .map_err(|error| invalid(format!("IWS native external original: {error}")))
+            })();
+            // Even on failure the physical reads have occurred; debit the caller
+            // once, preserve the first native source error, and never grant receipt.
+            let native_charge = charge_iws_physical_reads(
+                &limits.native_object_page_io,
+                &native_page_io,
+                bounded.as_deref_mut(),
+            );
+            let checked_native = native_result?;
+            native_charge?;
+            Some(checked_native)
+        } else {
+            None
+        };
         if core.body().roots
             != core
                 .roots()
