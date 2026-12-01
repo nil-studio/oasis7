@@ -7,6 +7,47 @@ use oasis7_formal_protocol::controlled_authority::formal::business_index::{
 use oasis7_proto::memory_budget::MemoryBudget;
 
 #[test]
+fn canonical_empty_business_path_requires_prepaid_sentinel_workspace() {
+    with_minimum_history_fixture(|endpoint, _| {
+        let root = BusinessIndexRootV1::empty().unwrap();
+        let key = "07".repeat(32);
+        let headers = paid_path_header_allocation().unwrap();
+        let work = FormalArchiveReadWorkV1::new(2_000_000, 128 << 20).unwrap();
+
+        // No physical nodes are present; nevertheless the canonical get and
+        // verify walks both allocate empty-hash tables. The caller must admit
+        // that workspace before even the first root lookup.
+        let insufficient = MemoryBudget::new(headers - 1, 0).unwrap();
+        let before = work.remaining_steps();
+        let error = paid_business_index_path(
+            &endpoint.store,
+            &root,
+            &key,
+            &mut RpcReadBudget::new(&insufficient, &work, &mut || false),
+        )
+        .err()
+        .expect("the sentinel-table workspace must be prepaid");
+        assert!(matches!(error, FormalError::Invalid(_)));
+        assert!(work.remaining_steps() < before);
+        assert_eq!(insufficient.used(), 0);
+
+        let exact = MemoryBudget::new(headers, 0).unwrap();
+        let (path, retained) = paid_business_index_path(
+            &endpoint.store,
+            &root,
+            &key,
+            &mut RpcReadBudget::new(&exact, &work, &mut || false),
+        )
+        .unwrap();
+        assert!(path.nodes.is_empty());
+        assert_eq!(exact.used(), headers);
+        drop(path);
+        drop(retained);
+        assert_eq!(exact.used(), 0);
+    });
+}
+
+#[test]
 fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
     with_minimum_history_fixture(|endpoint, minimum| {
         // Build a real immutable 257-node sparse path in the production Store.
