@@ -521,8 +521,11 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 <a id="des-runtime-orthogonal-wire-v2"></a>
 ### 南北向正交协议、带外 CAS 预上传与跨会话恢复（目标）
 
+`world_id[16B]` 由唯一L0 `world_wire_id` 映射：BLAKE3 derive-key域 `oasis7.orthogonal.world-id.v1`，按顺序输入现有权威 `(world_id, genesis_digest)` 两字段，每字段为LE64 UTF-8字节长度后接原字节，取摘要前16B。正式签名describe同时绑定原tuple及wire ID，host与客户端重算并核对，拒绝错genesis/错世界，不接受客户端自选映射。16B空间仅提供128bit定向匹配边界（一般碰撞约64bit），不能替代原256bit genesis身份核对。
+
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
+   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件幂等回原结果，同nonce异原件拒绝，撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
 
 ```rust
@@ -538,10 +541,11 @@ pub struct IntentEnvelope {
 }
 ```
 
-   - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3_bao_root(data)`（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
+   - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3::hash(raw_bytes)`（另携带 `bao_tree_root` 与 `byte_len`，逐块验证树证明，尾块后再强验标准 CID）（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
+   - **当前 S1 分块证明 profile（O7 chunk-proof v1）**：承接 #7864 的零新增依赖实施约束，逐块证明采用独立二叉 Merkle 树，不是标准 Bao wire 编码，不与外部 Bao 工具互操作。`bao_tree_root` 是本 profile 树根，不能作为 CID。叶哈希用 BLAKE3 derive-key 域 `oasis7.cas.chunk.v1`，输入为 LE64 块索引、LE64 块长及原字节；父哈希用域 `oasis7.cas.parent.v1`，输入为左右各32B哈希。块数向上补齐到2的幂，缺省叶为全零32B；证明自叶向根给出同层兄弟，索引位决定左右，深度必须恰好匹配声明长度。完整对象另按标准 `blake3::hash(raw_bytes)` 校验；标准 Bao 互操作不由本 profile 声称。
 2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
    - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
-   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对未超 `max_tick_expiry` 的剩余在途项按原签名原字节重发（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
+   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对全部剩余在途项按序按原签名原字节重发；服务端对已过期项持久记录零扣费、零状态副作用的 `OUTCOME_EXPIRED_NOOP` 墓碑并推进连续序号，再处理后继有效项（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
 
 <a id="des-runtime-resource-budget-v2"></a>
 ### 全链路确定性资源硬预算与背压矩阵（目标）
