@@ -2,7 +2,7 @@
 use super::BlobDescriptor;
 use crate::orthogonal_gateway::GatewayError;
 use std::{
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     io::{Read, Write},
     path::{Path, PathBuf},
 };

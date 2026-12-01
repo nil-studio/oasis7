@@ -124,6 +124,9 @@ impl VerifiedIndex {
         tick: u64,
     ) -> Result<(), GatewayError> {
         let expires_at_tick = tick.checked_add(600).ok_or(GatewayError::Invalid)?;
+        // Invalid/incomplete client streams have not touched retention state
+        // and must not poison the shared gateway owner.
+        writer.finish().map_err(|_| GatewayError::Invalid)?;
         let mut entries = self.entries.lock().map_err(|_| GatewayError::Invalid)?;
         self.ensure_healthy()?;
         // The writer reveals its CID only through the verified publication
@@ -131,7 +134,12 @@ impl VerifiedIndex {
         if entries.len() == MAX_VERIFIED_BLOBS {
             return Err(GatewayError::Backpressure);
         }
-        let receipt = writer.publish(&self.store, &self.scope).map_err(storage)?;
+        let receipt = writer.publish(&self.store, &self.scope).map_err(|error| {
+            // CAS may have persisted a pin before publication/cleanup failed.
+            // Stop this owner rather than accumulating untracked failed pins.
+            self.failed.store(true, Ordering::Release);
+            storage(error)
+        })?;
         if !receipt.belongs_to(&self.store, &self.scope) {
             return Err(GatewayError::Invalid);
         }
@@ -424,6 +432,39 @@ mod tests {
             store.get_verified(&hash).unwrap(),
             b"retained across sync failure"
         );
+        drop(index);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn incomplete_client_upload_does_not_disable_the_shared_index() {
+        if !cfg!(unix) {
+            return;
+        }
+        let root =
+            std::env::temp_dir().join(format!("o7-index-invalid-upload-{}", std::process::id()));
+        let index = VerifiedIndex::prepare(
+            LocalCasStore::new(&root),
+            &MemoryBudget::new(PREPARATION_BYTES, 0).unwrap(),
+            [4; 16],
+            [],
+            0,
+        )
+        .unwrap();
+        let mut writer = oasis7_cas::bao_stream::BaoVerifiedStreamWriter::new(
+            root.join("incomplete"),
+            [0; 32],
+            [0; 32],
+            1,
+        )
+        .unwrap();
+        assert!(matches!(
+            index.publish(&mut writer, 0),
+            Err(GatewayError::Invalid)
+        ));
+        assert_eq!(index.contains(&[0; 32], 1, 0), Ok(false));
+        assert!(index.has_capacity().unwrap());
+        drop(writer);
         drop(index);
         std::fs::remove_dir_all(root).unwrap();
     }
