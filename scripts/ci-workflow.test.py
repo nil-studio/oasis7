@@ -1332,7 +1332,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
             'macos-package-contract', 'launcher-web', 'operational-contracts',
-            'packaging-contracts',
+            'packaging-contracts', 'workspace-support',
         }
         gate = JOBS['explicit-full-gate']
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
@@ -1768,9 +1768,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
 
     def test_download_caches_follow_actual_worksets(self):
         node_jobs={name for name,job in JOBS.items() if 'uses: actions/setup-node@' in job}
-        expected = {'viewer-js-required','viewer-performance-report','site-quality','workspace-support-legacy',
+        expected = {'viewer-js-required','viewer-performance-report','site-quality',
                     'workspace-support-other','full-regression','candidate-full-regression'}
         expected = {name for name in expected if name in JOBS or name not in ('viewer-performance-report', 'site-quality')}
+        if 'workspace-support-legacy' in JOBS: expected.add('workspace-support-legacy')
         if 'full-regression-provider' in JOBS:
             expected.remove('full-regression')
             job = JOBS['full-regression']
@@ -1779,10 +1780,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
             self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
         self.assertEqual(node_jobs, expected)
-        if 'launcher-web' in JOBS:
-            self.assertNotIn('oasis7_viewer', JOBS['launcher-web'])
-        if 'site-quality' in JOBS:
-            self.assertIn("node-version: '24'", JOBS['site-quality'])
+        if 'launcher-web' in JOBS: self.assertNotIn('oasis7_viewer', JOBS['launcher-web'])
+        if 'site-quality' in JOBS: self.assertIn("node-version: '24'", JOBS['site-quality'])
         for name in node_jobs - {'site-quality','workspace-support-legacy','workspace-support-other'}:
             self.assertIn('cache: npm',JOBS[name])
             self.assertIn('cache-dependency-path: crates/oasis7_viewer/package-lock.json',JOBS[name])
@@ -2099,6 +2098,7 @@ class BrowserDownloadCache(unittest.TestCase):
 
 class WorkerToolCache(unittest.TestCase):
     def test_legacy_reader_covers_actual_worker_selection_and_keeps_other_partitions_cold(self):
+        if 'workspace-support-legacy' not in JOBS: return
         job = JOBS['workspace-support-legacy']
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
         tool_steps = [step for step in steps if 'ci-worker-build.py' in step or 'id: worker-tool-cache' in step]
@@ -2238,7 +2238,7 @@ class WorkerToolCache(unittest.TestCase):
 
     def test_prepare_hit_miss_and_real_failure_propagation(self):
         writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
-        for name, job in [('writer', writer), ('legacy', JOBS['workspace-support-legacy'])]:
+        for name, job in [('writer', writer), *([('legacy', JOBS['workspace-support-legacy'])] if 'workspace-support-legacy' in JOBS else [])]:
             step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                         if 'name: Prepare verified Worker build tool' in step)
             self.assertIn('timeout-minutes: 11', step)

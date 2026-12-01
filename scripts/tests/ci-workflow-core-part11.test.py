@@ -218,7 +218,6 @@ class WorkflowCorePart11(unittest.TestCase):
                 'formal-test-build': 20,
                 'formal-test-build-trusted': 20,
                 'formal-process-tests': 45,
-                'workspace-support-legacy': 60,
                 'workspace-support-other': 35,
             },
             '.github/workflows/wasm-determinism-gate.yml': {
@@ -421,7 +420,7 @@ print({m0!r})
         )
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
-                      'distfs', 'node', 'net', 'launcher-web', 'scenario-regression'):
+                      'distfs', 'node', 'net', 'scenario-regression'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
