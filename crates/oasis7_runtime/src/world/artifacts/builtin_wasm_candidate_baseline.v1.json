@@ -24,7 +24,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
+      "producer_recipe_hash": "c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -141,7 +141,7 @@
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/src/artifact_pipeline_contract_tests.rs",
-          "sha256": "3bd7962baf5a2f421ddeb1fdf6733b8631274b321bbae9840faee94e9a17abd7"
+          "sha256": "a2c67c2a50c7ad0a9eff1c3e59c0ddc7527e697c7c6f026f0a11ce7cebe46d88"
         },
         {
           "kind": "source-file",
@@ -185,260 +185,260 @@
     "m1.body.core": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.memory.core": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.mobility.basic": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.power.radiation_harvest": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.power.storage": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.rule.move": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.rule.transfer": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.rule.visibility": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.sensor.basic": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m1.storage.cargo": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:7491bedffec59fbd49055b0d1d0258b2280b4c3a21ece971b04cabf16d70737a",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:1ddda2245bb340bddc5792d187310cc94d69bde2bf829c20300f45002499d9af",
       "docker_platform": "linux/amd64"
     },
     "m4.factory.assembler.mk1": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.factory.miner.mk1": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.factory.smelter.mk1": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.component.control_chip": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.component.motor_mk1": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.component.sensor_pack": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.finished.logistics_drone": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.finished.module_rack": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.infrastructure.factory_core": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.material.alloy_plate": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.product.material.iron_ingot": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.control_chip": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.factory_core": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.gear": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.logistics_drone": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.module_rack": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.motor_mk1": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.assembler.sensor_pack": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.smelter.alloy_plate": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.smelter.copper_wire": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.smelter.iron_ingot": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m4.recipe.smelter.polymer_resin": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:9ce677310538f269108def555f1847794039cdc0c05ff5361eb43af06b1e6ce0",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:f0b8c29200ebb1093568edfa4ff23c77aab38771933cb22a87acd8cdbd806116",
       "docker_platform": "linux/amd64"
     },
     "m5.gameplay.crisis.cycle": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:d22fafc1d80aaefcaa7f75575db710cf8fa44d97f6d6bdff93440220058efcf8",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:4577cf95fa5df2bd2c47eee4eb8735c7509493477df84d9285a7a045dcbaa790",
       "docker_platform": "linux/amd64"
     },
     "m5.gameplay.economic.overlay": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:d22fafc1d80aaefcaa7f75575db710cf8fa44d97f6d6bdff93440220058efcf8",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:4577cf95fa5df2bd2c47eee4eb8735c7509493477df84d9285a7a045dcbaa790",
       "docker_platform": "linux/amd64"
     },
     "m5.gameplay.governance.council": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:d22fafc1d80aaefcaa7f75575db710cf8fa44d97f6d6bdff93440220058efcf8",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:4577cf95fa5df2bd2c47eee4eb8735c7509493477df84d9285a7a045dcbaa790",
       "docker_platform": "linux/amd64"
     },
     "m5.gameplay.meta.progression": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:d22fafc1d80aaefcaa7f75575db710cf8fa44d97f6d6bdff93440220058efcf8",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:4577cf95fa5df2bd2c47eee4eb8735c7509493477df84d9285a7a045dcbaa790",
       "docker_platform": "linux/amd64"
     },
     "m5.gameplay.war.core": {
       "execution_schema_version": 1,
       "kind": "local-docker-build",
-      "image_ref": "oasis7/wasm-builder:candidate-4ef86a847f636f01234d2c95daae82332a58b55c171d05d6e996efeb1a62940c",
-      "image_id": "sha256:d22fafc1d80aaefcaa7f75575db710cf8fa44d97f6d6bdff93440220058efcf8",
+      "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "image_id": "sha256:4577cf95fa5df2bd2c47eee4eb8735c7509493477df84d9285a7a045dcbaa790",
       "docker_platform": "linux/amd64"
     }
   },
@@ -453,27 +453,27 @@
   "module_sets": {
     "m1": {
       "identity_file": "m1_builtin_modules.source-rule2-candidate.identity.json",
-      "identity_sha256": "f5d79e4fbebb053a2bf09bd10ff2dc1972eacbe3001d91f457ea6be6178f5239",
+      "identity_sha256": "9db084e4cf0d268e0ac6daa5e75bf251e877131fc4fb0426c8d82d4288426d55",
       "hash_file": "m1_builtin_modules.source-rule2-candidate.sha256",
       "hash_sha256": "9e6aeea92080bc983bd0b54f7c3b234cc78cbb06a238b7b3511f84f6842e3b26",
       "module_count": 10,
-      "build_manifest_hash": "5468a3a07a4f9d4bca2a3fdf960fa52e553c855dcbc05d5eb9f67d24bbc72b2e"
+      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd"
     },
     "m4": {
       "identity_file": "m4_builtin_modules.source-rule2-candidate.identity.json",
-      "identity_sha256": "9ca157faeec99f56ffbe033efabba5f80d3daf433eabba60dc44d9706bc2be87",
+      "identity_sha256": "d51a33c38be26e9acb7b154b14ec2b970ff2119dd6a4d38dd32e1abbbdc17922",
       "hash_file": "m4_builtin_modules.source-rule2-candidate.sha256",
       "hash_sha256": "ceb30356b66a2a78a79effe1a7d092ccb1f51e9920a845200b0f0d2846e654c2",
       "module_count": 22,
-      "build_manifest_hash": "5468a3a07a4f9d4bca2a3fdf960fa52e553c855dcbc05d5eb9f67d24bbc72b2e"
+      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd"
     },
     "m5": {
       "identity_file": "m5_builtin_modules.source-rule2-candidate.identity.json",
-      "identity_sha256": "34eb0b2f6e7656e6ad88ffc902cf56e7252d4d7c015b48b14ff8c7266ecbe141",
+      "identity_sha256": "d2d71e76ddb091511629c98f658f6a888a46325cf4b788d7259c2d41fffddecb",
       "hash_file": "m5_builtin_modules.source-rule2-candidate.sha256",
       "hash_sha256": "e271c3168fdde0e3c836dd9339c4cb19acc52d8fa02f145f43cc9e328261f97e",
       "module_count": 5,
-      "build_manifest_hash": "5468a3a07a4f9d4bca2a3fdf960fa52e553c855dcbc05d5eb9f67d24bbc72b2e"
+      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd"
     }
   }
 }

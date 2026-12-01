@@ -1,7 +1,7 @@
 use super::super::transport::{
     Command, RESPONSE_DIGEST_DOMAIN, RESPONSE_DOMAIN, Response, ResponseBody, Value,
-    matches_paid_pinned_identity, paid_authority_digest, paid_instance_digest, paid_response_digest,
-    verify_paid_server_custody,
+    matches_paid_pinned_identity, paid_authority_digest, paid_instance_digest,
+    paid_response_digest, verify_paid_server_custody,
 };
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;

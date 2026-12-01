@@ -220,9 +220,10 @@ fn response_ancestry_keeps_original_and_copy_fees_until_owner_drop() {
             "raw element owners remain live"
         );
         drop(original);
-        let retained =
-            original_fee + copy_fee(&expected) + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
-                + 2 * (64 + size_of::<String>());
+        let retained = original_fee
+            + copy_fee(&expected)
+            + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
+            + 2 * (64 + size_of::<String>());
         for guarded in [false, true] {
             let before = work.remaining_read_bytes();
             let owner = respond(
