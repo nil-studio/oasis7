@@ -512,7 +512,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         }
         for source_test, split_target, base_cfg in (
             ('scripts/ci-postgres.test.py', 'scripts/ci-postgres-part2.test.py', self.config),
-            ('scripts/ci-local-check-plan.test.py', 'scripts/ci-local-check-plan-part2.test.py', self.config),
+            ('scripts/tests/ci-local-check-plan.test.py', 'scripts/ci-local-check-plan-part2.test.py', self.config),
             ('scripts/ci-workflow-custom.test.py', 'scripts/ci-workflow-custom-part2.test.py', snake_cfg),
         ):
             with self.subTest(source_test=source_test):

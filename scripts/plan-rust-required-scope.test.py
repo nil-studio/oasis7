@@ -1884,7 +1884,7 @@ class PythonControlContracts(unittest.TestCase):
 
     def test_local_check_adapter_selects_its_trusted_contract(self):
         config = self.trusted()
-        test = 'scripts/ci-local-check-plan.test.py'
+        test = 'scripts/tests/ci-local-check-plan.test.py'
         for path in ('scripts/ci-local-check-plan.py', test):
             with self.subTest(path=path):
                 plan = selector.select(config, self.base, self.change(path), profile='pr-fast')

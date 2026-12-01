@@ -1357,7 +1357,7 @@
     "scripts/ci-full-result.py": ["workflow_governance"],
     "scripts/tests/ci-full-result.test.py": ["workflow_governance"],
     "scripts/ci-local-check-plan.py": ["workflow_governance"],
-    "scripts/ci-local-check-plan.test.py": ["workflow_governance"],
+    "scripts/tests/ci-local-check-plan.test.py": ["workflow_governance"],
     "scripts/check-local.py": ["workflow_governance"],
     "scripts/ci-local-input.py": ["workflow_governance"],
     "scripts/ci-local-check-command.py": ["workflow_governance"],
@@ -1457,7 +1457,7 @@
     "scripts/tests/plan-rust-required-scope-selection-part4.test.py",
     "scripts/tests/plan-rust-required-scope-selection-part5.test.py",
     "scripts/tests/plan-rust-required-scope-selection-part6.test.py",
-    "scripts/ci-local-check-plan.test.py",
+    "scripts/tests/ci-local-check-plan.test.py",
     "scripts/tests/ci-local-check.test.py",
     "scripts/ci-python-control-contracts.test.py",
     "scripts/tests/ci-formal-process.test.py",
@@ -1584,13 +1584,13 @@
     "scripts/ci-local-check-plan.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-local-check-plan.test.py"
+        "scripts/tests/ci-local-check-plan.test.py"
       ]
     },
-    "scripts/ci-local-check-plan.test.py": {
+    "scripts/tests/ci-local-check-plan.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-local-check-plan.test.py"
+        "scripts/tests/ci-local-check-plan.test.py"
       ]
     },
     "scripts/tests/ci-bin-ownership.test.py": {
