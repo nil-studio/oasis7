@@ -109,7 +109,7 @@ order = (
     "Verify pinned trunk", "Build web dists",
 )
 assert [web.index(name) for name in order] == sorted(web.index(name) for name in order)
-assert "trunk build --release" in step(web, "Build web dists")
+assert run(step(web, "Build web dists")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" release'
 
 testnet_web = job(testnet, "build-web-dist")
 testnet_preflight = step(testnet_web, "Verify planned Trunk installer")
@@ -161,9 +161,13 @@ assert run(step(mainnet_web, "Install verified pinned Trunk")) == expected_insta
 assert run(step(mainnet_web, "Verify pinned trunk")) == run(verify)
 assert not re.search(r"\bcargo\s+install\s+trunk\b", mainnet_web)
 testnet_build = run(step(testnet_web, "Build web dists"))
-for package_job, outdir in ((web, "release"), (mainnet_web, "mainnet-packages")):
-    assert run(step(package_job, "Build web dists")) == testnet_build.replace(
-        "output/testnet-packages/", f"output/{outdir}/")
+assert "./scripts/build-viewer-software-safe.sh" in testnet_build
+for package_job, profile in ((web, "release"), (mainnet_web, "mainnet")):
+    assert run(step(package_job, "Build web dists")) == f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {profile}'
+    stage = step(package_job, "Stage the executing workflow\'s Web dist builder")
+    assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in stage
+    assert 'git show HEAD:scripts/package-build-web-dists.sh > "$helper"' in run(stage)
+    assert package_job.index("Stage the executing workflow\'s Web dist builder") < package_job.index("Verify planned source HEAD")
 
 legacy_name = "Keep the planned source's Rust toolchain"
 legacy_toolchain = run(step(mainnet_web, legacy_name))

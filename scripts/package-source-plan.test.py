@@ -375,11 +375,12 @@ if soak_selector.is_file():
 import re
 
 def validate_release_publisher(text):
-    job = text.split('  publish-release:\n', 1)[1]
+    job = re.split(r'\n  [a-z][a-z0-9_-]+:\n', text.split('  publish-release:\n', 1)[1], 1)[0]
     header, steps = job.split('    steps:\n', 1)
     assert 'needs: [plan, package-native]\n' in header
     assert ("if: >-\n      always() && !cancelled() && needs.plan.result == 'success' &&\n"
-            "      needs.package-native.result == 'success'\n") in header
+            "      needs.package-native.result == 'success' &&\n"
+            "      needs.plan.outputs.readOnly != 'true'\n") in header
     assert '    cache-mode: none\n' in header and '    timeout-minutes: 10\n' in header
     assert '    runs-on: ubuntu-24.04\n' in header and '    env:' not in header
     image = '    container:' in header
@@ -420,7 +421,7 @@ def validate_release_publisher(text):
     assert 'tag_name: ${{ steps.tag.outputs.value }}' in steps
     assert 'generate_release_notes: true' in steps
     assert 'continue-on-error:' not in steps
-    files = steps.split('          files: |\n',1)[1]
+    files = steps.split('          files: |\n',1)[1].rstrip('\n')
     assert files.splitlines() == ['            output/release/assets/' + name for name in (
         '*-SOURCEPLAN.json', '*-BUILDINFO', 'oasis7-linux-x64.deb', 'oasis7-macos-x64.dmg',
         'oasis7-windows-x64.exe', 'oasis7-linux-x64-ops-tools.tar.gz', 'oasis7-macos-x64-ops-tools.tar.gz',
@@ -556,3 +557,203 @@ with tempfile.TemporaryDirectory() as temporary:
                           cwd=fixture_root, env=dict(env, SOAK_EXIT="37"), capture_output=True)
     assert proc.returncode == 37 and output.exists(), "shared soak gate must propagate the real failure"
 print("ok: strict soak release gate exact argv is shared without widening profile permissions")
+
+
+# C3d: preserve Release/Mainnet strict Web gate exact argv and xvfb ownership.
+web_gate_helper = repo / "scripts/package-release-web-gate.sh"
+for profile, workflow in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    expected_call = "run: xvfb-run -a bash ./scripts/package-release-web-gate.sh " + profile
+    web_job = workflow.split("  release_gate_web:\n", 1)[1].split("  release_gate_soak:\n", 1)[0]
+    assert web_job.count(expected_call) == 1, (profile, "missing xvfb shared Web gate invocation")
+    assert "./scripts/release-gate.sh" not in web_job, (profile, "Web gate duplicated in YAML")
+    assert "Upload web gate summary" in web_job
+with tempfile.TemporaryDirectory() as temporary:
+    fixture_root = Path(temporary)
+    (fixture_root / "scripts").mkdir()
+    subprocess.run(["cp", str(web_gate_helper), str(fixture_root / "scripts/package-release-web-gate.sh")], check=True)
+    stub = fixture_root / "scripts/release-gate.sh"
+    stub.write_text("#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\0' \"$@\" > \"$WEB_GATE_ARGS_LOG\"\nexit \"$WEB_GATE_EXIT\"\n")
+    stub.chmod(0o755)
+    output = fixture_root / "argv"
+    env = dict(os.environ, WEB_GATE_ARGS_LOG=str(output), WEB_GATE_EXIT="0")
+    for profile in ("release", "mainnet"):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), profile],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, (profile, proc.stderr)
+        observed = [part.decode() for part in output.read_bytes().split(bytes([0])) if part]
+        assert observed == [
+            "--out-dir", ".tmp/release_gate_web",
+            "--skip-ci-full", "--skip-ci-full-reason", profile + "-workflow-runtime-shard-runs-ci-full",
+            "--skip-sync", "--skip-sync-reason", profile + "-workflow-sync-shards-run-wasm-sync",
+            "--skip-s9", "--skip-s9-reason", profile + "-workflow-soak-shard-runs-s9",
+            "--skip-s10", "--skip-s10-reason", profile + "-workflow-soak-shard-runs-s10",
+            "--web-headed",
+        ], (profile, observed)
+        output.unlink()
+    for invalid in ([], ["unknown"], ["release", "--skip-sync"], ["mainnet; touch marker"]):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), *invalid],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode != 0 and not output.exists(), (invalid, proc.stderr)
+    proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), "mainnet"],
+                          cwd=fixture_root, env=dict(env, WEB_GATE_EXIT="37"), capture_output=True)
+    assert proc.returncode == 37 and output.exists(), "Web gate must preserve real failure"
+print("ok: strict Release/Mainnet Web gate shares argv and retains xvfb job boundary")
+
+
+# C3e real workflow-caller and executable failure-contract tests.
+aggregate_helper = repo / "scripts/package-release-gate-aggregate.sh"
+for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    gate = yaml.split("  release_gate:\n", 1)[1].split("  build-web-dist:\n", 1)[0]
+    assert gate.count("run: bash ./scripts/package-release-gate-aggregate.sh") == 1, profile
+    assert gate.count("Check out executing workflow's strict gate aggregator") == 1, profile
+    assert "ref: ${{ github.workflow_sha }}" in gate
+    assert "persist-credentials: false" in gate
+    assert "sparse-checkout: scripts/package-release-gate-aggregate.sh" in gate
+    assert "sparse-checkout-cone-mode: false" in gate
+    assert gate.index("Check out executing workflow's strict gate aggregator") < gate.index("Assert all release gates passed")
+    for required in ("    if: always()\n", "    cache-mode: none\n",
+                     "      contents: read\n      packages: read\n",
+                     "RUNTIME_SYNC_PURPOSE:", "RUNTIME_SYNC_MODULE_COUNT:",
+                     "RUNTIME_SYNC_LEGACY_INTEGRITY:", "RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED:"):
+        assert required in gate, (profile, required)
+    for name in ("release_gate_runtime_core", "release_gate_runtime_support", "release_gate_runtime_sync",
+                 "release_gate_web", "release_gate_soak"):
+        assert "      - " + name + "\n" in gate, (profile, name)
+    assert "one or more release sub-gates failed" not in gate
+with tempfile.TemporaryDirectory() as temporary:
+    program = Path(temporary) / "aggregate.sh"
+    program.write_bytes(aggregate_helper.read_bytes())
+    clean = dict(os.environ, RUNTIME_SYNC_PURPOSE="current-source-freshness",
+        RUNTIME_SYNC_MODULE_COUNT="37", RUNTIME_SYNC_LEGACY_INTEGRITY="true",
+        RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED="false", RUNTIME_CORE_RESULT="success",
+        RUNTIME_SUPPORT_RESULT="success", RUNTIME_SYNC_RESULT="success",
+        WEB_RESULT="success", SOAK_RESULT="success")
+    def run_aggregate(env, *args):
+        return subprocess.run(["bash", str(program), *args], env=env, capture_output=True, text=True)
+    good = run_aggregate(clean)
+    assert good.returncode == 0, good.stderr
+    assert good.stdout.splitlines() == [
+        "runtime_core: success", "runtime_support: success",
+        "runtime_sync: success", "web: success", "soak: success"
+    ], good.stdout
+    assert run_aggregate(clean, "--skip-soak").returncode != 0
+    for key, value in (
+        ("RUNTIME_SYNC_PURPOSE", "bad"),
+        ("RUNTIME_SYNC_MODULE_COUNT", "36"),
+        ("RUNTIME_SYNC_LEGACY_INTEGRITY", "false"),
+        ("RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED", "true"),
+        ("RUNTIME_CORE_RESULT", "failure"),
+        ("RUNTIME_SUPPORT_RESULT", "skipped"),
+        ("RUNTIME_SYNC_RESULT", "cancelled"),
+        ("WEB_RESULT", "failure"),
+        ("SOAK_RESULT", "neutral"),
+    ):
+        assert run_aggregate(clean | {key: value}).returncode != 0, (key, value)
+    for key in ("RUNTIME_SYNC_PURPOSE", "RUNTIME_SYNC_MODULE_COUNT",
+                "RUNTIME_SYNC_LEGACY_INTEGRITY", "RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED",
+                "RUNTIME_CORE_RESULT", "RUNTIME_SUPPORT_RESULT", "RUNTIME_SYNC_RESULT",
+                "WEB_RESULT", "SOAK_RESULT"):
+        bad_env = dict(clean)
+        del bad_env[key]
+        assert run_aggregate(bad_env).returncode != 0, key
+print("ok: strict Release/Mainnet gate aggregation preserves all gate results and sync proofs")
+
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    def git(*args): return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+    git("init", "-q")
+    (root / "a").write_text("fixture")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "fixture")
+    sha = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", sha)
+    git("tag", "v1.2.3")
+    mode_env = dict(os.environ, REQUESTED_REF="v1.2.3", GITHUB_SHA=sha,
+                    GITHUB_WORKFLOW_SHA=sha, GITHUB_REPOSITORY="nil-studio/oasis7",
+                    GITHUB_EVENT_NAME="workflow_dispatch")
+    readonly_output = root / "readonly-output"
+    subprocess.run([sys.executable, str(repo / "scripts/package-source-plan.py"),
+                    "--release", "--mode", "mainnet-readonly"],
+                   cwd=root, env=mode_env | {"GITHUB_OUTPUT": str(readonly_output)}, check=True)
+    readonly_values = dict(line.split("=", 1) for line in readonly_output.read_text().splitlines())
+    assert readonly_values["packageMode"] == "mainnet-readonly"
+    assert readonly_values["readOnly"] == "true"
+    assert json.loads(readonly_values["sourcePlan"])["packageMode"] == "mainnet-readonly"
+    assert json.loads(readonly_values["sourcePlan"])["readOnly"] is True
+    push_readonly = subprocess.run(
+        [sys.executable, str(repo / "scripts/package-source-plan.py"),
+         "--release", "--mode", "mainnet-readonly"],
+        cwd=root, env=mode_env | {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": str(root / "push-out")},
+        capture_output=True, text=True,
+    )
+    assert push_readonly.returncode != 0, "push must reject mainnet-readonly mode"
+    bad_mode = subprocess.run(
+        [sys.executable, str(repo / "scripts/package-source-plan.py"),
+         "--release", "--mode", "invalid"],
+        cwd=root, env=mode_env | {"GITHUB_OUTPUT": str(root / "bad-out")},
+        capture_output=True, text=True,
+    )
+    assert bad_mode.returncode != 0, "unknown package mode must fail closed"
+    release_text = (repo / ".github/workflows/release-packages.yml").read_text()
+    assert "- mainnet-readonly" in release_text
+    assert "mode: ${{ steps.source.outputs.packageMode }}" in release_text
+    assert "readOnly: ${{ steps.source.outputs.readOnly }}" in release_text
+    index_job = re.search(r"(?ms)^  package-index:\n.*", release_text)[0]
+    assert "contents: read" in index_job and "contents: write" not in index_job
+    assert "needs.plan.outputs.readOnly == 'true'" in index_job
+    assert "name: mainnet-package-index-${{ needs.plan.outputs.version }}" in index_job
+    native_job = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:\n|\Z)", release_text)[0]
+    assert "./scripts/validate-release-platform-entrypoints.sh" in native_job
+    assert "-entrypoint-validation.log" in native_job
+    assert ".oasis7-bundle-manifest.json" in native_job
+    assert "-bundle-manifest.json" in native_job
+    assert native_job.index("name: Validate bundle entrypoints") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Stage bundle manifest") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Generate mainnet checksums") < native_job.index("name: Stage mainnet upload directory")
+print("ok: release-packages.yml supports explicit mainnet-readonly mode without expanding permissions")
+
+
+# C3f: immutable workflow tool staging and real shared Web dist command behavior.
+web_dist_helper = repo / "scripts/package-build-web-dists.sh"
+for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    job = yaml.split("  build-web-dist:\n", 1)[1].split("  package-native:\n", 1)[0]
+    assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
+    assert job.count("Stage the executing workflow\'s Web dist builder") == 1
+    assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in job
+    assert 'test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"' in job
+    assert 'git show HEAD:scripts/package-build-web-dists.sh > "$helper"' in job
+    assert "persist-credentials: false" in job
+    assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ needs.plan.outputs.checkoutSha }}")
+    assert "name: " + profile + "-web-dists" in job
+    assert "name: " + profile + "-viewer-web-delivery" in job
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    (work / "scripts").mkdir()
+    helper = work / "trusted-web-builder.sh"
+    helper.write_bytes(web_dist_helper.read_bytes())
+    calls = work / "calls"
+    for name in ("build-viewer-software-safe", "copy-viewer-web-dist", "package-viewer-web-delivery"):
+        stub = work / "scripts" / (name + ".sh")
+        stub.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\0" "$0" "$@" >> "$WEB_BUILDER_CALLS"\nif [[ "$WEB_BUILDER_FAIL" == "${0##*/}" ]]; then exit 37; fi\n')
+        stub.chmod(0o755)
+    env = dict(os.environ, WEB_BUILDER_CALLS=str(calls), WEB_BUILDER_FAIL="")
+    for profile, outdir in (("release", "output/release"), ("mainnet", "output/mainnet-packages")):
+        calls.write_bytes(b"")
+        result = subprocess.run(["bash", str(helper), profile], cwd=work, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, (profile, result.stderr)
+        assert (work / outdir / "web-dist").is_dir() and (work / outdir / "viewer-optional-payload").is_dir()
+        args = calls.read_bytes().decode().split("\0")
+        assert [v for v in args if v.startswith("./scripts/")] == [
+            "./scripts/build-viewer-software-safe.sh", "./scripts/copy-viewer-web-dist.sh",
+            "./scripts/package-viewer-web-delivery.sh"], (profile, args)
+        assert "--web-dist" in args and outdir + "/web-dist" in args
+        assert "--out-file" in args and outdir + "/oasis7-viewer-web-delivery.tar.gz" in args
+    for invalid in ([], ["testnet"], ["release", "--unexpected"], ["mainnet; touch injected"]):
+        calls.write_bytes(b"")
+        result = subprocess.run(["bash", str(helper), *invalid], cwd=work, env=env, capture_output=True)
+        assert result.returncode != 0 and calls.read_bytes() == b"", (invalid, result.stderr)
+    for failing in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh", "package-viewer-web-delivery.sh"):
+        result = subprocess.run(["bash", str(helper), "mainnet"], cwd=work,
+                                env=dict(env, WEB_BUILDER_FAIL=failing), capture_output=True)
+        assert result.returncode == 37, (failing, result.stderr)
+print("ok: trusted Release/Mainnet Web dist shared builder preserves output identities")

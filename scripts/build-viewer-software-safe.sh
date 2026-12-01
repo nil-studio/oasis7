@@ -10,14 +10,17 @@ if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
   viewer_dist_dir="$(node "$local_output_helper" dist release)"
 fi
 optional_payload_dir="${OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR:-}"
+canonical_only=0
 viewer_optional_payload_source="$viewer_dist_dir/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/build-viewer-software-safe.sh [--optional-payload-dir <path>]
+Usage: ./scripts/build-viewer-software-safe.sh [--optional-payload-dir <path>] [--canonical-only]
 
 Build the viewer software-safe dist. When an optional payload directory is
 provided, the WebGL2 bridge WASM is staged there instead of the primary dist.
+--canonical-only opts in to the Viewer-only dist contract; the default
+compatibility build and public URL deployment contract remain unchanged.
 USAGE
 }
 
@@ -26,6 +29,11 @@ while [[ $# -gt 0 ]]; do
     --optional-payload-dir)
       optional_payload_dir="${2:-}"
       shift 2
+      ;;
+    --canonical-only)
+      [[ "$canonical_only" == 0 ]] || { echo "error: duplicate --canonical-only" >&2; exit 2; }
+      canonical_only=1
+      shift
       ;;
     -h|--help)
       usage
@@ -50,6 +58,9 @@ copy_viewer_dist() {
   fi
   if [[ -n "$optional_payload_dir" ]]; then
     args+=(--optional-payload-dir "$optional_payload_dir")
+  fi
+  if [[ "$canonical_only" == 1 ]]; then
+    args+=(--canonical-only)
   fi
   "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" "${args[@]}" >/dev/null
 }

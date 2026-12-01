@@ -50,5 +50,38 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 cmp "$TMP/calls-before" "$TMP/calls"
 cmp "$TMP/native/bin/oasis7_viewer_live" "$TMP/assembled/bin/oasis7_viewer_live"
+# Existing verified native stage can assemble a canonical-only Viewer without
+# rebuilding native binaries; a compat alias in prebuilt input must fail.
+canonical_web="$TMP/canonical-web"
+cp -R "$TMP/web" "$canonical_web"
+rm -f "$canonical_web/software_safe.js"
+cp "$TMP/web/index.html" "$canonical_web/viewer.html"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* %s */\n' "$css" > "$canonical_web/$css"
+done
+mkdir -p "$canonical_web/pixel-world-bridge" "$canonical_web/browser-game-client"
+printf 'claim\n' > "$canonical_web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' > "$canonical_web/favicon.ico"
+printf 'bridge\n' > "$canonical_web/pixel-world-bridge/pixel_world_bridge.js"
+printf 'client\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/rejected-canonical" \
+  --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-canonical.log" 2>&1; then
+  echo 'canonical-only assembly accepted a legacy alias prebuilt dist' >&2; exit 1
+fi
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/canonical-assembled" \
+  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/canonical.log" 2>&1 || {
+    cat "$TMP/canonical.log" >&2; exit 1
+  }
+test ! -e "$TMP/canonical-assembled/web/software_safe.js"
+test -f "$TMP/canonical-assembled/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null
+
 python3 "$ROOT/scripts/package-native-stage.test.py"
 echo 'build-game-launcher-bundle-dev-cache.test: OK'

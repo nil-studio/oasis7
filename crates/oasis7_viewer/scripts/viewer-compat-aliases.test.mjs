@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
+import { parseViewerFinalizationArgs, writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
 
 const tempRoot = await mkdtemp(join(tmpdir(), "oasis7-viewer-compat-aliases-"));
 const viewerRoot = join(tempRoot, "viewer");
@@ -25,6 +25,33 @@ const canonicalClaimEvidence = `<!doctype html>
 `;
 
 try {
+  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["release", "--canonical-only"]), {
+    profile: "release", canonicalOnly: true,
+  });
+  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only", "visual-test"]), {
+    profile: "visual-test", canonicalOnly: true,
+  });
+  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only"]), {
+    profile: "release", canonicalOnly: true,
+  });
+  for (const invalid of [
+    ["unknown"], ["release", "visual-test"], ["--canonical-only", "--canonical-only"],
+    ["release", "--unknown"], ["--unknown", "--canonical-only"],
+  ]) {
+    assert.throws(() => parseViewerFinalizationArgs(invalid), /usage: finalize-software-safe-build/);
+  }
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(
+    packageJson.scripts["build:viewer:canonical-only"],
+    /finalize-software-safe-build\.mjs release --canonical-only$/,
+  );
+  assert.match(
+    packageJson.scripts["build:viewer"],
+    /finalize-software-safe-build\.mjs$/,
+  );
   await mkdir(viewerRoot, { recursive: true });
   await writeFile(join(viewerRoot, "viewer.html"), canonicalHtml, "utf8");
   await writeFile(join(viewerRoot, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
@@ -44,6 +71,33 @@ try {
   assert.match(compatClaimEvidence, /eligible_balance_after: 0/);
   assert.match(compatClaimEvidence, /upkeep_runway_epochs: 0/);
   assert.doesNotMatch(compatClaimEvidence, /src="\.\/viewer\.html/);
+
+
+  // Opt-in dark preparation: old generated routes are removed from a reused
+  // dist, while every canonical artifact and source input remains unchanged.
+  await writeFile(join(distDir, "viewer.js"), 'console.log("canonical");\n', "utf8");
+  await writeFile(join(distDir, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
+  for (const name of [
+    "software_safe.html",
+    "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html",
+  ]) {
+    await assert.rejects(access(join(distDir, name)), { code: "ENOENT" });
+  }
+  assert.equal(await readFile(join(distDir, "viewer.js"), "utf8"), 'console.log("canonical");\n');
+  assert.equal(await readFile(join(distDir, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
+  assert.equal(await readFile(join(viewerRoot, "viewer.html"), "utf8"), canonicalHtml);
+
+  // Cleanup must be idempotent, and today's default compatibility build
+  // must still generate the original aliases until the separate cutover.
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
+  await writeViewerCompatAliases(viewerRoot, distDir);
+  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
+  assert.match(
+    await readFile(join(distDir, "software_safe.js"), "utf8"),
+    /import "\.\/viewer\.js";/,
+  );
 
   await assert.rejects(access(join(viewerRoot, "software_safe.js")));
   await assert.rejects(access(join(viewerRoot, "software_safe.html")));

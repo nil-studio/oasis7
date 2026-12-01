@@ -422,5 +422,121 @@ if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-di
   echo 'viewer_web_dist_check_freshness must reject distFiles byte-size drift' >&2
   exit 1
 fi
+
+# A canonical-only delivery must remove all three stale alias outputs even
+# when they were present in a reused destination, without losing canonical assets.
+canonical_only_dir="$TMPDIR/canonical-only-dist"
+cp -R "$dist_dir" "$canonical_only_dir"
+"$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
+  --dist-dir "$canonical_only_dir" --canonical-only --optional-payload-dir "$optional_payload_dir"
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  [[ ! -e "$canonical_only_dir/$alias" && ! -L "$canonical_only_dir/$alias" ]] || {
+    echo "retired generated alias still present after canonical-only delivery: $alias" >&2
+    exit 1
+  }
+  if viewer_web_dist_required_files --canonical-only | grep -Fxq "$alias"; then
+    echo "retired generated alias remains a canonical required file: $alias" >&2
+    exit 1
+  fi
+done
+expect_cmp "$viewer_root/viewer.html" "$canonical_only_dir/viewer.html"
+expect_cmp "$viewer_root/dist/viewer.js" "$canonical_only_dir/viewer.js"
+expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
+expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
+  "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
+  echo "compatibility contract must reject a canonical-only dist" >&2
+  exit 1
+fi
+# Exercise the production archive consumer with a fresh canonical-only copy.
+canonical_archive="$TMPDIR/canonical-only-delivery.tar.gz"
+canonical_package=("$ROOT_DIR/scripts/package-viewer-web-delivery.sh" --canonical-only
+  --web-dist "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir")
+"${canonical_package[@]}" --out-file "$canonical_archive"
+python3 - "$canonical_archive" <<'PY'
+import gzip
+import hashlib
+import json
+import sys
+import tarfile
+
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    names = set(archive.getnames())
+    manifest = json.load(archive.extractfile(".oasis7-viewer-dist-manifest.json"))
+    assert set(manifest["distFiles"]) == names - {".oasis7-viewer-dist-manifest.json"}
+    assert {"index.html", "viewer.html", "viewer.js", "viewer.js.gz",
+            "viewer_base.css", "viewer_base.css.gz",
+            "viewer_first_agent_claim_evidence.html",
+            "pixel-world-bridge/pixel_world_bridge.js",
+            "browser-game-client/oasis7_browser_game_client_bg.wasm"} <= names
+    assert not any(name.startswith("software_safe") for name in names)
+    payload = json.load(archive.extractfile("optional-payloads.json"))["pixel_world_bridge_bindgen_bg.wasm"]
+    raw = archive.extractfile(payload["path"]).read()
+    assert payload["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert payload["size_bytes"] == len(raw)
+    assert gzip.decompress(archive.extractfile(payload["encodings"]["gzip"]["path"]).read()) == raw
+PY
+assert_canonical_package_rejected() {
+  local rejected_archive="$TMPDIR/rejected-canonical-delivery.tar.gz"
+  if "${canonical_package[@]}" --out-file "$rejected_archive" "$@" >/dev/null 2>&1; then
+    echo "canonical-only delivery unexpectedly accepted invalid input" >&2
+    exit 1
+  fi
+  [[ ! -e "$rejected_archive" ]]
+}
+assert_canonical_package_rejected --canonical-only
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  for suffix in "" .gz .br; do
+    printf 'retired alias\n' > "$canonical_only_dir/$alias$suffix"
+    assert_canonical_package_rejected
+    rm "$canonical_only_dir/$alias$suffix"
+  done
+done
+missing_wasm="$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
+mv "$missing_wasm" "$TMPDIR/missing-canonical.wasm"
+assert_canonical_package_rejected
+mv "$TMPDIR/missing-canonical.wasm" "$missing_wasm"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+
+printf 'stale alias\n' > "$canonical_only_dir/software_safe.html"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only freshness must reject old generated alias reappearing" >&2
+  exit 1
+fi
+rm "$canonical_only_dir/software_safe.html"
+"$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
+  --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
+expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
+
+# The production build wrapper must forward the opt-in mode into the already
+# tested copy contract without changing the default compatibility build.
+# Exercise the fast/fresh branch with a scoped stub, not an expensive WASM build.
+wrapper_root="$TMPDIR/viewer-wrapper-fixture"
+mkdir -p "$wrapper_root/scripts" \
+  "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
+cp "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "$wrapper_root/scripts/"
+printf 'viewer_web_dist_check_freshness() { return 0; }\n' > "$wrapper_root/scripts/viewer-web-dist-contract.sh"
+printf 'viewer_dependency_preflight() { return 0; }\n' > "$wrapper_root/scripts/viewer-dependency-preflight.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
+  > "$wrapper_root/scripts/copy-viewer-web-dist.sh"
+chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
+: > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+if grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"; then
+  echo 'default Viewer wrapper unexpectedly switched to canonical-only' >&2; exit 1
+fi
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+  --canonical-only --optional-payload-dir "$TMPDIR/optional" >/dev/null
+grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
+grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
+grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
+if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
+  >/dev/null 2>&1; then
+  echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
+fi
+
 ((failures == 0))
 echo "copy-viewer-web-dist isolated outputs: OK"

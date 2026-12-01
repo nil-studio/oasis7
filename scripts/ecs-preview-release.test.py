@@ -3,11 +3,16 @@
 import copy
 import hashlib
 import json
+import sys
 import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 from ecs_preview_release import canonical, publish, validate_channel, validate_manifest, object_key
 
 PREFIX = "preview"
@@ -26,7 +31,7 @@ def manifest(source=A, run=1):
 ORIGINAL_PUBLISHER = r'''  publish-preview:
     needs: [package, native-trusted]
     if: >-
-      always() && !cancelled() && inputs.publish_preview &&
+      always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||
@@ -132,6 +137,30 @@ def validate_publisher_image(text):
     assert checkout + PUBLISHER_PREFLIGHT + download in job
     normalized = job.replace(permission, '', 1).replace(PUBLISHER_CONTAINER, '', 1).replace(PUBLISHER_PREFLIGHT, '', 1)
     assert normalized.rstrip() == ORIGINAL_PUBLISHER.replace(OLD_OSS_INSTALL, '', 1).rstrip()
+
+
+def validate_ecs_canonical_web_stage(text):
+    dispatch = text.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert ("      canonical_only_web:\n"
+            "        description: Build canonical-only Web artifact (preview publishing remains disabled)\n"
+            "        type: boolean\n"
+            "        default: false") in dispatch
+    web = text.split("  web:\n", 1)[1].split("\n  native:\n", 1)[0]
+    stage = web.split("      - name: Build Viewer Web only\n", 1)[1].split(
+        "      - uses: actions/upload-artifact@", 1)[0]
+    assert 'canonical_args=()\n' in stage
+    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in stage
+    assert 'canonical_args+=(--canonical-only)\n' in stage
+    commands = (
+        "build-viewer-software-safe.sh --optional-payload-dir output/optional-payload",
+        "copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload",
+        "package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz",
+    )
+    for cmd in commands:
+        assert './scripts/' + cmd + ' "${canonical_args[@]}"' in stage
+    publisher = text.split("  publish-preview:\n", 1)[1]
+    # Explicit opt-in only stages artifacts; public route cutover remains separate.
+    assert "inputs.publish_preview && !inputs.canonical_only_web &&" in publisher
 
 
 class Missing(Exception):
@@ -328,6 +357,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn('measure_builds', package)
         self.assertNotIn('measurement_baseline', package)
         self.assertNotIn('  build-metrics:', package)
+
+    def test_canonical_web_stage_opt_in_cannot_publish_preview(self):
+        workflow = (Path(__file__).resolve().parent.parent / ".github/workflows/ecs-packages.yml").read_text()
+        validate_ecs_canonical_web_stage(workflow)
+        malformed = (
+            ("        default: false\n      retained_release:",
+             "        default: true\n      retained_release:"),
+            ("canonical_args+=(--canonical-only)", ":"),
+            ("build-viewer-software-safe.sh --optional-payload-dir output/optional-payload \"${canonical_args[@]}\"",
+             "build-viewer-software-safe.sh --optional-payload-dir output/optional-payload"),
+            ("copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload \"${canonical_args[@]}\"",
+             "copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload"),
+            ("package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz \"${canonical_args[@]}\"",
+             "package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz"),
+            ("inputs.publish_preview && !inputs.canonical_only_web &&",
+             "inputs.publish_preview &&"),
+        )
+        for original, damaged in malformed:
+            self.assertIn(original, workflow)
+            with self.subTest(original=original), self.assertRaises(AssertionError):
+                validate_ecs_canonical_web_stage(workflow.replace(original, damaged, 1))
 
     def test_workflow_authority_is_job_scoped(self):
         from pathlib import Path

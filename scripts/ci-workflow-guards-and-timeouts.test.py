@@ -240,6 +240,7 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
                 'build-web-dist': 20,
                 'package-native': 180,
                 'publish-release': 10,
+                'package-index': 5,
             },
         }
         for rel_path, limits in expected_limits.items():

@@ -5,14 +5,13 @@ import { access, copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
+import { parseViewerFinalizationArgs, writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
 import { viewerBuildPaths } from "./viewer-local-output.mjs";
 
 const scriptsDir = fileURLToPath(new URL(".", import.meta.url));
 const viewerRoot = resolve(scriptsDir, "..");
 const workspaceRoot = resolve(viewerRoot, "..", "..");
-const profile = process.argv[2] || "release";
-if (!["release", "visual-test"].includes(profile)) throw new Error("unknown viewer build profile");
+const { profile, canonicalOnly } = parseViewerFinalizationArgs(process.argv.slice(2));
 const visualTest = profile === "visual-test";
 const buildPaths = viewerBuildPaths(profile);
 // CI artifacts must preserve the checkout's Cargo.lock for source freshness.
@@ -209,7 +208,7 @@ const canonicalBundle = await canonicalBundleContents();
 await mkdir(viewerDistDir, { recursive: true });
 await copyFile(canonicalHtmlPath, resolve(viewerDistDir, "viewer.html"));
 await writeFile(finalDistBundlePath, canonicalBundle, "utf8");
-await writeViewerCompatAliases(viewerRoot, viewerDistDir);
+await writeViewerCompatAliases(viewerRoot, viewerDistDir, { canonicalOnly });
 await buildViewerWasmArtifacts();
 const wasmBindgenCommand = await resolveWasmBindgenCommand();
 const gameProtocolDir = resolve(viewerDistDir, "browser-game-client");

@@ -2421,5 +2421,29 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
                                       workflow_id=7, config=CONFIG, digest="definition")
 
 
+    def test_consolidation_v6_full_receipt_allows_removed_retired_jobs(self):
+        v6_cfg = copy.deepcopy(CONFIG)
+        v6_cfg["contract_job_consolidation_version"] = 6
+        v6_cfg["group_jobs"]["launcher_web"] = "baseline"
+        receipt, run, jobs = fixture()
+        receipt["plan"]["contract_job_consolidation_version"] = 6
+        receipt["plan"]["command_center_offline_version"] = CONFIG["command_center_offline_version"]
+        del receipt["needs"]["oasis7-test-build"]
+        receipt["needs"]["oasis7-test-build-candidate"] = {"result": "skipped"}
+        receipt["needs"]["oasis7-test-build-trusted"] = {"result": "success"}
+        for group in v6_cfg["group_jobs"]:
+            receipt["needs"][group.replace("_", "-")] = {"result": "skipped"}
+        for removed_job in ("launcher-web", "operational-contracts", "packaging-contracts"):
+            receipt["needs"].pop(removed_job, None)
+        verified = module.verify_receipt(receipt, run, jobs, source=A, repository="nil-studio/oasis7",
+                                         workflow_id=7, config=v6_cfg, digest="definition")
+        self.assertEqual(verified, receipt)
+        broken = copy.deepcopy(receipt)
+        broken["needs"]["workflow-governance"] = {"result": "cancelled"}
+        with self.assertRaises(ValueError):
+            module.verify_receipt(broken, run, jobs, source=A, repository="nil-studio/oasis7",
+                                  workflow_id=7, config=v6_cfg, digest="definition")
+
+
 if __name__ == "__main__":
     unittest.main()

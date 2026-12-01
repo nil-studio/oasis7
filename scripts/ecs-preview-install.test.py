@@ -13,6 +13,10 @@ from unittest.mock import patch
 import importlib.util
 from pathlib import Path
 import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 from ecs_preview_health import validate_evidence
 
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("ecs-preview-install.py"))
@@ -137,7 +141,8 @@ class SignedVerifierTests(unittest.TestCase):
 
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):
         skills = self.verifier.module("package-ecs-skills")
-        def verification(*args):
+        def verification(*args, **kwargs):
+            self.assertIs(kwargs.get("canonical_only"), False)
             # The real helper emits a success diagnostic even with no resources.
             skills.verify({}, "https://preview.invalid")
             return {"nonce": "fresh", "checks": {"skill": True}}
@@ -177,6 +182,55 @@ class SignedVerifierTests(unittest.TestCase):
             self.assertEqual(evidence["samples"], samples)
             self.assertTrue(all(evidence["checks"].values()))
             self.assertEqual(preflight.call_count, 2)
+
+
+    def test_canonical_only_preview_requires_assets_and_public_legacy_route_absence(self):
+        import urllib.error
+        with tempfile.TemporaryDirectory() as temp:
+            web = Path(temp)
+            for name in self.verifier.CANONICAL_VIEWER_ASSETS:
+                path = web / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"canonical")
+            urls = []
+            def not_found(path):
+                urls.append(path)
+                raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+
+            self.verifier.verify_canonical_only_web(web, not_found)
+            self.assertEqual(urls, ["/" + name for name in self.verifier.RETIRED_VIEWER_ROUTES])
+            for status in (200, 302, 403, 500):
+                with self.subTest(remote_status=status), self.assertRaises(ValueError):
+                    def response(path):
+                        if status == 200:
+                            return b"stale alias"
+                        raise urllib.error.HTTPError(path, status, "blocked", None, None)
+                    self.verifier.verify_canonical_only_web(web, response)
+            for name in self.verifier.RETIRED_VIEWER_ROUTES:
+                with self.subTest(local_alias=name):
+                    stale = web / name
+                    stale.write_bytes(b"stale")
+                    with self.assertRaisesRegex(ValueError, "retains local legacy route"):
+                        self.verifier.verify_canonical_only_web(web, not_found)
+                    stale.unlink()
+            missing = web / "browser-game-client/oasis7_browser_game_client_bg.wasm"
+            missing.unlink()
+            with self.assertRaisesRegex(ValueError, "missing Viewer asset"):
+                self.verifier.verify_canonical_only_web(web, not_found)
+
+    def test_canonical_only_preview_switch_is_explicit(self):
+        stdout = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device",
+                                      "--canonical-only"]),
+            patch.object(sys, "stdin", io.StringIO("{}")),
+            patch.object(self.verifier, "load_config", return_value={}),
+            patch.object(self.verifier, "verify", return_value={"checks": {"web": True}}) as verify,
+            contextlib.redirect_stdout(stdout),
+        ):
+            self.verifier.main()
+        self.assertEqual(json.loads(stdout.getvalue()), {"checks": {"web": True}})
+        self.assertTrue(verify.call_args.kwargs["canonical_only"])
 
     def test_uses_real_signed_capabilities_entry_and_requires_tick(self):
         result = subprocess.CompletedProcess([], 0, '{"api_revision":1,"logical_tick":19}')

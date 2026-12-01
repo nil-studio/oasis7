@@ -10,18 +10,22 @@ DIST_DIR=""
 OPTIONAL_PAYLOAD_DIR=""
 OPTIONAL_PAYLOAD_PUBLIC_PATH=""
 OPTIONAL_PAYLOAD_NAME="pixel_world_bridge_bindgen_bg.wasm"
+CANONICAL_ONLY=""
 
 usage() {
   cat <<'USAGE'
 Usage: ./scripts/copy-viewer-web-dist.sh --dist-dir <path> [--repo-root <path>] \
   [--viewer-root <path>] [--generated-dist-dir <path>] \
-  [--optional-payload-dir <path>] [--optional-payload-public-path <path>]
+  [--optional-payload-dir <path>] [--optional-payload-public-path <path>] \\
+  [--canonical-only]
 
 Copy the canonical viewer web dist into a prepared output directory.
 --repo-root selects the workspace root for default --viewer-root resolution and
 freshness manifest fingerprinting (defaults to this repository root).
 --generated-dist-dir reads generated bundles and WASM from an isolated build;
 static sources still come from --viewer-root.
+--canonical-only is an explicit opt-in for future retirements: omit the three
+old static aliases from a reused dist while keeping canonical files and WASM.
 
 When --optional-payload-dir is provided, the WebGL2 bridge WASM is staged in
 that directory instead of the primary viewer dist. The primary dist receives
@@ -68,6 +72,10 @@ while [[ $# -gt 0 ]]; do
     --optional-payload-public-path)
       OPTIONAL_PAYLOAD_PUBLIC_PATH="${2:-}"
       shift 2
+      ;;
+    --canonical-only)
+      CANONICAL_ONLY="--canonical-only"
+      shift
       ;;
     -h|--help)
       usage
@@ -138,9 +146,11 @@ pixel_world_webgl2_wasm="$pixel_world_bridge_dir/webgl2/pixel_world_bridge_bindg
 
 require_file "$viewer_html"
 require_file "$viewer_js"
-require_file "$compat_html"
-require_file "$compat_js"
-require_file "$compat_claim_evidence"
+if [[ -z "$CANONICAL_ONLY" ]]; then
+  require_file "$compat_html"
+  require_file "$compat_js"
+  require_file "$compat_claim_evidence"
+fi
 require_file "$pixel_world_bridge_js"
 require_file "$pixel_world_webgl2_bridge_js"
 require_file "$pixel_world_webgl2_bindgen_js"
@@ -149,12 +159,13 @@ if [[ -z "$OPTIONAL_PAYLOAD_DIR" ]]; then
 fi
 while read -r source_rel _; do
   require_file "$(viewer_source_path "$source_rel")"
-done < <(viewer_web_dist_contract_pairs)
+done < <(viewer_web_dist_contract_pairs "$CANONICAL_ONLY")
 
 if ! grep -Fq 'src="./viewer.js"' "$viewer_html"; then
   echo "error: viewer.html no longer points at canonical viewer.js" >&2
   exit 1
 fi
+if [[ -z "$CANONICAL_ONLY" ]]; then
 if ! grep -Fq 'import "./viewer.js";' "$compat_js"; then
   echo "error: software_safe.js is no longer a compat alias to viewer.js" >&2
   exit 1
@@ -174,19 +185,27 @@ if ! grep -Fq 'src="./software_safe.html?test_api=1&connect=0"' "$compat_claim_e
   echo "error: dist/software_safe_first_agent_claim_evidence.html is missing its compatibility route or current claim fields" >&2
   exit 1
 fi
+fi
 
 mkdir -p "$DIST_DIR"
+if [[ -n "$CANONICAL_ONLY" ]]; then
+  for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    rm -f "$DIST_DIR/$alias"
+  done
+fi
 while read -r source_rel dist_rel; do
   source_path="$(viewer_source_path "$source_rel")"
   dist_path="$DIST_DIR/$dist_rel"
   if [[ "$source_path" != "$dist_path" ]]; then
     cp "$source_path" "$dist_path"
   fi
-done < <(viewer_web_dist_contract_pairs)
+done < <(viewer_web_dist_contract_pairs "$CANONICAL_ONLY")
 
-if ! cmp -s "$DIST_DIR/viewer.html" "$DIST_DIR/software_safe.html"; then
-  echo "error: generated dist/software_safe.html must match canonical dist/viewer.html" >&2
-  exit 1
+if [[ -z "$CANONICAL_ONLY" ]]; then
+  if ! cmp -s "$DIST_DIR/viewer.html" "$DIST_DIR/software_safe.html"; then
+    echo "error: generated dist/software_safe.html must match canonical dist/viewer.html" >&2
+    exit 1
+  fi
 fi
 
 if [[ -d "$pixel_world_bridge_dir" ]]; then

@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 
 viewer_web_dist_contract_pairs() {
-  cat <<'EOF'
+  local mode="${1:-compat}"
+  [[ "$mode" == compat || "$mode" == --canonical-only ]] || return 2
+  while IFS= read -r line; do
+    if [[ "$mode" == --canonical-only && "$line" == *software_safe* ]]; then
+      continue
+    fi
+    printf '%s\n' "$line"
+  done <<'EOF'
 viewer.html index.html
 viewer.html viewer.html
 dist/software_safe.html software_safe.html
@@ -21,7 +28,14 @@ EOF
 }
 
 viewer_web_dist_required_files() {
-  cat <<'EOF'
+  local mode="${1:-compat}"
+  [[ "$mode" == compat || "$mode" == --canonical-only ]] || return 2
+  while IFS= read -r line; do
+    if [[ "$mode" == --canonical-only && "$line" == *software_safe* ]]; then
+      continue
+    fi
+    printf '%s\n' "$line"
+  done <<'EOF'
 index.html
 viewer.html
 software_safe.html
@@ -183,6 +197,7 @@ PY
 viewer_web_dist_check_freshness() {
   local repo_root=$1
   local dist_dir=$2
+  local mode="${3:-compat}"
   local manifest_path current_json
   manifest_path="$dist_dir/$(viewer_web_dist_manifest_name)"
   if [[ ! -f "$manifest_path" ]]; then
@@ -194,7 +209,16 @@ viewer_web_dist_check_freshness() {
       echo "viewer dist required file missing: $dist_dir/$required_file" >&2
       return 1
     fi
-  done < <(viewer_web_dist_required_files)
+  done < <(viewer_web_dist_required_files "$mode")
+  if [[ "$mode" == --canonical-only ]]; then
+    local old_alias
+    for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+      if [[ -e "$dist_dir/$old_alias" || -L "$dist_dir/$old_alias" ]]; then
+        echo "viewer canonical-only dist contains retired alias: $old_alias" >&2
+        return 1
+      fi
+    done
+  fi
   current_json=$(viewer_web_dist_source_metadata_json "$repo_root")
   python3 - "$manifest_path" "$current_json" "$dist_dir" <<'PY'
 from __future__ import annotations

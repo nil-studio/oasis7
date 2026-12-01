@@ -138,7 +138,7 @@ fi
 agent-browser --session "$AB_SESSION" console | tee "$VIEWER_EVIDENCE_DIR/console.log"
 agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-web.png"</code></pre>
         <p>Preserve a failed sampling exit code; when sampling succeeds but close fails, return the close failure. The current artifact directory retains close.log and cleanup.status for the cleanup blocker. A nonzero close result does not prove the process is still alive; close only this run’s session.</p>
-        <p>Minimum capture criteria: the release/UI page loads, <code>__AW_TEST__</code> is absent, and screenshot/console artifacts preserve the visible connection state or an explicit blocker. Visual-test additionally requires the explicit test build and opt-in, an available API, <code>getState().renderMode=viewer</code> (or the compatibility alias <code>software_safe</code>), and a state artifact. Page loading or API availability does not prove renderer readiness, real input behavior, or formal gameplay.</p>
+        <p>Minimum capture criteria: the release/UI page loads, <code>__AW_TEST__</code> is absent, and screenshot/console artifacts preserve the visible connection state or an explicit blocker. Visual-test additionally requires the explicit test build and opt-in, an available API, <code>getState().renderMode=viewer</code> (the only accepted runtime value; a legacy static alias URL cannot authorize a second mode), and a state artifact. Page loading or API availability does not prove renderer readiness, real input behavior, or formal gameplay.</p>
       </section>
 
       <section class="section" data-reveal>

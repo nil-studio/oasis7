@@ -24,6 +24,11 @@ LEGACY_V3_CONSOLIDATED_GROUPS = LEGACY_V2_CONSOLIDATED_GROUPS | frozenset({
 LEGACY_V4_CONSOLIDATED_GROUPS = LEGACY_V3_CONSOLIDATED_GROUPS | frozenset({
     'operational_contracts',
 })
+LEGACY_V5_CONSOLIDATED_GROUPS = LEGACY_V4_CONSOLIDATED_GROUPS | frozenset({
+    'command_center',
+    'doc_checker_contracts',
+    'site_quality',
+})
 DIRECT_CUSTODY_JOBS = (
     'custody-native-contracts',
     'custody-native',
@@ -42,15 +47,15 @@ def _consolidation_overrides(config, plan):
             raise ValueError('unsupported command center offline version')
         if (type(config_offline) is not int or config_offline != 1
                 or config.get('group_jobs', {}).get('command_center') != 'baseline'
-                or plan.get('contract_job_consolidation_version') != 5):
+                or plan.get('contract_job_consolidation_version') not in (5, 6)):
             raise ValueError('untrusted command center offline capability')
     if 'contract_job_consolidation_version' not in plan:
         return None
     version = plan['contract_job_consolidation_version']
     config_version = config.get('contract_job_consolidation_version')
-    if type(version) is not int or version not in (1, 2, 3, 4, 5):
+    if type(version) is not int or version not in (1, 2, 3, 4, 5, 6):
         raise ValueError('unsupported contract job consolidation version')
-    if type(config_version) is not int or config_version not in (1, 2, 3, 4, 5) or version > config_version:
+    if type(config_version) is not int or config_version not in (1, 2, 3, 4, 5, 6) or version > config_version:
         raise ValueError('untrusted contract job consolidation capability')
     overrides = config.get('group_jobs')
     if not isinstance(overrides, dict) or not overrides:
@@ -66,9 +71,10 @@ def _consolidation_overrides(config, plan):
             2: LEGACY_V2_CONSOLIDATED_GROUPS,
             3: LEGACY_V3_CONSOLIDATED_GROUPS,
             4: LEGACY_V4_CONSOLIDATED_GROUPS,
+            5: LEGACY_V5_CONSOLIDATED_GROUPS,
         }[version]
         result = {group: job for group, job in overrides.items() if group in allowed}
-        if config_version == 5:
+        if config_version in (5, 6):
             # v1..v4 routed compile_metrics (v1..v4) and packaging_contracts (v3..v4)
             # to standalone doc-checker-contracts before v5 folded them into baseline.
             if 'compile_metrics' in result:
@@ -110,6 +116,21 @@ def _direct_workspace_support_gate_version(config, plan):
     return 2
 
 
+def _native_domain_consolidation_version(config, plan):
+    if not isinstance(plan, dict) or 'native_domain_consolidation_version' not in plan:
+        return 0
+    version = plan['native_domain_consolidation_version']
+    config_version = config.get('native_domain_consolidation_version')
+    if type(version) is not int or version != 1:
+        raise ValueError('unsupported native domain consolidation version')
+    if type(config_version) is not int or config_version != 1:
+        raise ValueError('untrusted native domain consolidation capability')
+    groups = set(plan.get('groups') or ())
+    if ({'consensus', 'node'} & groups) and not {'oasis7_required', 'rust_baseline'}.issubset(groups):
+        raise ValueError('consolidated native domain groups require oasis7_required and rust_baseline')
+    return 1
+
+
 def configured_group_jobs(config, plan=None):
     jobs = {group: group.replace('_', '-') for group in config['groups']}
     overrides = _consolidation_overrides(config, plan)
@@ -121,6 +142,10 @@ def configured_group_jobs(config, plan=None):
             'custody-node' if (direct == 2 and plan.get('custody_execution_version') == 1)
             else 'workspace-support-other'
         )
+    if _native_domain_consolidation_version(config, plan) == 1:
+        for group in ('consensus', 'node'):
+            if group in jobs:
+                jobs[group] = 'oasis7-required'
     return jobs
 
 
@@ -132,6 +157,8 @@ def retired_group_jobs(config, plan=None):
         retired.update({group.replace('_', '-') for group in overrides} - active)
     if _direct_workspace_support_gate_version(config, plan):
         retired.add('workspace-support')
+    if _native_domain_consolidation_version(config, plan) == 1:
+        retired.update({'consensus', 'node'})
     return retired
 
 

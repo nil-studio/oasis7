@@ -629,18 +629,7 @@ jobs:
           save-if: false
           cache-on-failure: false
       - name: Run web strict release gate
-        run: |
-          xvfb-run -a ./scripts/release-gate.sh \
-            --out-dir .tmp/release_gate_web \
-            --skip-ci-full \
-            --skip-ci-full-reason mainnet-workflow-runtime-shard-runs-ci-full \
-            --skip-sync \
-            --skip-sync-reason mainnet-workflow-sync-shards-run-wasm-sync \
-            --skip-s9 \
-            --skip-s9-reason mainnet-workflow-soak-shard-runs-s9 \
-            --skip-s10 \
-            --skip-s10-reason mainnet-workflow-soak-shard-runs-s10 \
-            --web-headed
+        run: xvfb-run -a bash ./scripts/package-release-web-gate.sh mainnet
       - name: Upload web gate summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -789,6 +778,13 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Check out executing workflow's strict gate aggregator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/package-release-gate-aggregate.sh
+          sparse-checkout-cone-mode: false
       - name: Assert all release gates passed
         env:
           RUNTIME_CORE_RESULT: ${{ needs.release_gate_runtime_core.result }}
@@ -800,26 +796,7 @@ jobs:
           RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED: ${{ needs.release_gate_runtime_sync.outputs.release_identity_generated }}
           WEB_RESULT: ${{ needs.release_gate_web.result }}
           SOAK_RESULT: ${{ needs.release_gate_soak.result }}
-        run: |
-          test "$RUNTIME_SYNC_PURPOSE" = current-source-freshness
-          test "$RUNTIME_SYNC_MODULE_COUNT" = 37
-          test "$RUNTIME_SYNC_LEGACY_INTEGRITY" = true
-          test "$RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED" = false
-          failed=0
-          for gate in runtime_core runtime_support runtime_sync web soak; do
-            upper_name=$(printf '%s' "$gate" | tr '[:lower:]' '[:upper:]')
-            result_var="${upper_name}_RESULT"
-            result=${!result_var}
-            echo "${gate}: ${result}"
-            if [[ "$result" != "success" ]]; then
-              failed=1
-            fi
-          done
-          if [[ "$failed" -ne 0 ]]; then
-            echo "error: one or more release sub-gates failed" >&2
-            exit 1
-          fi
-
+        run: bash ./scripts/package-release-gate-aggregate.sh
   build-web-dist:
     name: build-web-dist
     needs:
@@ -864,6 +841,17 @@ jobs:
           git show HEAD:scripts/install-ci-trunk.sh > "$installer"
           test -s "$installer"
           chmod 700 "$installer"
+      - name: Stage the executing workflow's Web dist builder
+        env:
+          WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"
+          helper="$RUNNER_TEMP/oasis7-package-build-web-dists.sh"
+          git show HEAD:scripts/package-build-web-dists.sh > "$helper"
+          test -s "$helper"
+          chmod 700 "$helper"
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -935,18 +923,7 @@ jobs:
           set -euo pipefail
           trunk --version | grep -Fqx "trunk ${TRUNK_VERSION}"
       - name: Build web dists
-        run: |
-          mkdir -p output/mainnet-packages/web-dist output/mainnet-packages/viewer-optional-payload
-          (
-            ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/mainnet-packages/viewer-optional-payload
-            ./scripts/copy-viewer-web-dist.sh \
-              --dist-dir output/mainnet-packages/web-dist \
-              --optional-payload-dir output/mainnet-packages/viewer-optional-payload
-            ./scripts/package-viewer-web-delivery.sh \
-              --web-dist output/mainnet-packages/web-dist \
-              --optional-payload-dir output/mainnet-packages/viewer-optional-payload \
-              --out-file output/mainnet-packages/oasis7-viewer-web-delivery.tar.gz
-          )
+        run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" mainnet
       - name: Upload web dist artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

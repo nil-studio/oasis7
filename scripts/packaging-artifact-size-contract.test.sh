@@ -117,7 +117,9 @@ require(
 # the payload beside (not inside) web-dist so the relative manifest path works.
 for name, workflow in (("testnet", testnet), ("mainnet", mainnet), ("release", release)):
     require(
-        "--optional-payload-dir" in workflow,
+        ("--optional-payload-dir" in workflow if name == "testnet" else
+         f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {name}' in workflow
+         and "--optional-payload-dir" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text()),
         f"{name}: web build must stage the optional viewer payload",
     )
     require(
@@ -147,7 +149,10 @@ require(
     "player bundle must route the world repair tool only to the ops output",
 )
 require(
-    "package-viewer-web-delivery.sh" in testnet + mainnet + release,
+    "package-viewer-web-delivery.sh" in testnet and
+    "package-viewer-web-delivery.sh" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text() and
+    'oasis7-package-build-web-dists.sh" release' in release and
+    'oasis7-package-build-web-dists.sh" mainnet' in mainnet,
     "all package workflows must build the final viewer web delivery archive",
 )
 require(
@@ -161,6 +166,12 @@ require(
     and "name: package-index" in mainnet
     and "output/mainnet-packages/index/oasis7-viewer-web-delivery.tar.gz" in mainnet,
     "mainnet package index must carry the final viewer delivery archive",
+)
+require(
+    "name: release-viewer-web-delivery" in release
+    and "  package-index:" in release
+    and "output/release/index/oasis7-viewer-web-delivery.tar.gz" in release,
+    "release mainnet-readonly package index must carry the final viewer delivery archive",
 )
 require(
     re.search(r"(?is)ops.*?(?:SHA256SUMS|checksum)", testnet + mainnet + release + prepare),

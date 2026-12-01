@@ -385,8 +385,17 @@ resolve_viewer_static_dir_for_web_closure() {
   local repo_root=$1
   local requested_dir=$2
   local out_dir=$3
+  local dist_mode="${4:-compat}"
+  if [[ $# -gt 4 || ( "$dist_mode" != compat && "$dist_mode" != --canonical-only ) ]]; then
+    echo "error: Viewer dist mode must be compat or --canonical-only" >&2
+    return 2
+  fi
 
   if [[ "$requested_dir" != "web" ]]; then
+    if [[ "$dist_mode" == --canonical-only ]]; then
+      echo "error: --canonical-only requires the web dist" >&2
+      return 2
+    fi
     printf '%s
 ' "$requested_dir"
     return 0
@@ -409,16 +418,28 @@ resolve_viewer_static_dir_for_web_closure() {
     rebuilt_dir="$repo_root/$out_dir/web-dist"
   fi
 
+  local compat_source_ready=0
   if [[ -f "$dist_index" \
     && ! -e "$dist_dir/optional-payloads.json" \
-    && -f "$dist_dir/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm" ]] \
-    && viewer_web_dist_check_freshness "$abs_repo_root" "$dist_dir" >/dev/null 2>&1; then
-    printf '%s
-' "$dist_dir"
-    return 0
+    && -f "$dist_dir/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm" ]]; then
+    if viewer_web_dist_check_freshness "$abs_repo_root" "$dist_dir" "$dist_mode" >/dev/null 2>&1; then
+      printf '%s\n' "$dist_dir"
+      return 0
+    fi
+    # When canonical-only is requested, reuse a fresh compat source by
+    # copying into an isolated destination, never by returning that source.
+    if [[ "$dist_mode" == --canonical-only ]] \
+      && viewer_web_dist_check_freshness "$abs_repo_root" "$dist_dir" >/dev/null 2>&1; then
+      compat_source_ready=1
+    fi
   fi
 
+  if [[ "$compat_source_ready" != 1 ]]; then
   if ! command -v npm >/dev/null 2>&1; then
+    if [[ "$dist_mode" == --canonical-only ]]; then
+      echo "error: canonical-only Viewer dist requires npm to rebuild stale source" >&2
+      return 1
+    fi
     if [[ -f "$dist_index" ]]; then
       echo "warning: npm missing; falling back to committed viewer dist: $dist_dir" >&2
       printf '%s
@@ -449,6 +470,8 @@ resolve_viewer_static_dir_for_web_closure() {
     fi
   fi
 
+  fi
+
   local copy_script="$abs_repo_root/scripts/copy-viewer-web-dist.sh"
   if [[ ! -f "$copy_script" ]]; then
     copy_script="$AGENT_BROWSER_LIB_DIR/copy-viewer-web-dist.sh"
@@ -466,7 +489,11 @@ resolve_viewer_static_dir_for_web_closure() {
   if [[ ! -x "$copy_script" ]]; then
     copy_cmd=(bash "$copy_script")
   fi
-  if ! "${copy_cmd[@]}" --repo-root "$abs_repo_root" --dist-dir "$abs_rebuilt_dir" >&2; then
+  local -a copy_mode=()
+  if [[ "$dist_mode" == --canonical-only ]]; then
+    copy_mode=(--canonical-only)
+  fi
+  if ! "${copy_cmd[@]}" --repo-root "$abs_repo_root" --dist-dir "$abs_rebuilt_dir" "${copy_mode[@]}" >&2; then
     echo "error: viewer web dist copy failed" >&2
     return 1
   fi

@@ -673,7 +673,7 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         for key, bad_values in (
             ('workspace_member_cargo_manifest_scope_version', (0, 3, True, '1')),
             ('ordinary_controls_in_rust_baseline_version', (0, 2, True, '1')),
-            ('contract_job_consolidation_version', (0, 6, True, '5')),
+            ('contract_job_consolidation_version', (0, 7, True, '5')),
             ('workspace_support_direct_gate_version', (0, 3, True, '2')),
             ('ordinary_scope_config_slice_version', (0, 3, True, '2')),
             ('scoped_production_cfg_version', (0, 2, True, '1')),
@@ -685,6 +685,17 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                     cfg = copy.deepcopy(self.config)
                     cfg[key] = bad
                     selector.validate_config(cfg)
+
+    def test_v6_capability_version_validation(self):
+        cfg = copy.deepcopy(self.config)
+        cfg['contract_job_consolidation_version'] = 6
+        selector.validate_config(cfg)
+
+        for bad in (0, 7, True, '6'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bad_cfg = copy.deepcopy(self.config)
+                bad_cfg['contract_job_consolidation_version'] = bad
+                selector.validate_config(bad_cfg)
 
     def test_workspace_member_v2_scopes_linux_and_wasm_target_deps_and_preserves_v1_fallback(self):
         for cfg_pred in ('cfg(not(target_arch = "wasm32"))',

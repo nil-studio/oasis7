@@ -182,6 +182,30 @@ assert_full_dist_contract() {
 }
 assert_full_dist_contract "$expected_dir"
 
+assert_canonical_only_dist_contract() {
+  local dist_out=$1 viewer_dir="$tmp_repo/crates/oasis7_viewer"
+  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" --canonical-only >/dev/null
+  for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    if [[ -e "$dist_out/$alias" || -L "$dist_out/$alias" ]]; then
+      echo "canonical-only browser dist retains retired route: $alias" >&2
+      exit 1
+    fi
+  done
+  for rel in viewer.html viewer.js viewer_base.css viewer_terminal_shell.css \
+    viewer_first_agent_claim_evidence.html favicon.ico \
+    browser-game-client/oasis7_browser_game_client_bg.wasm \
+    pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm; do
+    local source="$viewer_dir/$rel"
+    if [[ "$rel" == viewer.js || "$rel" == browser-game-client/* || "$rel" == pixel-world-bridge/* ]]; then
+      source="$viewer_dir/dist/$rel"
+    fi
+    cmp -s "$source" "$dist_out/$rel" || {
+      echo "canonical-only browser dist lost or changed $rel" >&2
+      exit 1
+    }
+  done
+}
+
 # Non-executable copy helper in $tmp_repo/scripts still runs canonical copy contract.
 mkdir -p "$tmp_repo/scripts"
 cp "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" "$ROOT_DIR/scripts/viewer-web-dist-contract.sh" "$tmp_repo/scripts/"
@@ -209,6 +233,31 @@ refresh_canonical_dist
 fresh_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/fresh-hit"; } 2>"$tmp_repo/fresh-hit-stderr.log")"
 [[ "$fresh_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || { echo "expected fresh dist cache hit, got '$fresh_hit_dir'" >&2; exit 1; }
 ! grep -Fq 'npm --prefix' "$tmp_repo/fresh-hit-stderr.log" || { echo "unexpected rebuild on fresh dist" >&2; exit 1; }
+
+# An opt-in consumer copies a fresh compat producer into a separate
+# canonical-only output without rebuilding or mutating the active source.
+canonical_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-hit" --canonical-only; } 2>"$tmp_repo/canonical-hit-stderr.log")"
+[[ "$canonical_hit_dir" == "$tmp_repo/output/canonical-hit/web-dist" ]] || {
+  echo "unexpected canonical-only browser dist '$canonical_hit_dir'" >&2
+  exit 1
+}
+assert_canonical_only_dist_contract "$canonical_hit_dir"
+[[ -f "$tmp_repo/crates/oasis7_viewer/dist/software_safe.html" ]] || {
+  echo "canonical-only browser consumer modified its compat source" >&2
+  exit 1
+}
+! grep -Fq 'npm --prefix' "$tmp_repo/canonical-hit-stderr.log" || {
+  echo "canonical-only browser dist should reuse a fresh producer" >&2
+  exit 1
+}
+if viewer_web_dist_check_freshness "$tmp_repo" "$canonical_hit_dir" >/dev/null 2>&1; then
+  echo "canonical-only browser output passed the legacy compat contract" >&2
+  exit 1
+fi
+if PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/invalid" --invalid >/dev/null 2>&1; then
+  echo "unknown Viewer dist mode accepted" >&2
+  exit 1
+fi
 
 rm -rf "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge"
 cat > "$tmp_repo/bin/npm" <<'NPM'
@@ -243,6 +292,18 @@ if [[ "$resolved_missing_bridge_dir" != "$expected_missing_bridge_dir" ]]; then
   exit 1
 fi
 assert_full_dist_contract "$expected_missing_bridge_dir"
+# Missing protocol WASM forces a second real rebuild in opt-in mode.
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
+canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-rebuilt" --canonical-only; } 2>"$tmp_repo/canonical-rebuilt-stderr.log")"
+[[ "$canonical_rebuilt_dir" == "$tmp_repo/output/canonical-rebuilt/web-dist" ]] || {
+  echo "canonical-only stale source failed to rebuild into its own dist" >&2
+  exit 1
+}
+assert_canonical_only_dist_contract "$canonical_rebuilt_dir"
+grep -Fq 'npm --prefix' "$tmp_repo/canonical-rebuilt-stderr.log" || {
+  echo "stale canonical-only browser dist did not rebuild" >&2
+  exit 1
+}
 if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   echo "expected missing pixel bridge to trigger viewer rebuild" >&2
   cat "$tmp_repo/missing-bridge-stderr.log" >&2
