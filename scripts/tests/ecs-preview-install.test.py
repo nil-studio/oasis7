@@ -185,6 +185,53 @@ class SignedVerifierTests(unittest.TestCase):
             self.assertEqual(preflight.call_count, 2)
 
 
+    def test_canonical_only_public_root_must_be_same_selected_viewer(self):
+        import urllib.error
+        identity = {"world_id": "world", "genesis_hash": "genesis", "service_public_key": "key"}
+        runtime = {
+            "deploymentMode": "hosted_public_join",
+            "viewerWsEndpoint": "wss://preview.invalid/runtime",
+            "browserGameClient": {
+                "servicePublicKey": "key",
+                "world": {"world_id": "world", "genesis_digest": "genesis"},
+            },
+        }
+        source = b'<html><body><script src="./viewer.js"></script></body></html>'
+        node = (b'<script id="oasis7-viewer-runtime-config" type="application/json">'
+                + json.dumps(runtime).encode() + b'</script>')
+        served = source.replace(b'</body>', node + b'</body>')
+        with tempfile.TemporaryDirectory() as temp:
+            web = Path(temp)
+            (web / "index.html").write_bytes(source)
+            urls = []
+
+            def correct(url):
+                urls.append(url)
+                self.assertEqual(url, "/")
+                return served
+
+            self.verifier.verify_canonical_public_root(web, correct, identity)
+            self.assertEqual(urls, ["/"])
+
+            for name, response in (
+                ("marketing site", b"<html>marketing</html>"),
+                ("different Viewer bundle", served.replace(b"viewer.js", b"other.js")),
+                ("no runtime identity", source),
+            ):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    self.verifier.verify_canonical_public_root(web, lambda path: response, identity)
+
+            def redirect(url):
+                raise urllib.error.HTTPError(url, 302, "legacy redirect", None, None)
+
+            with self.assertRaises(urllib.error.HTTPError) as redirected:
+                self.verifier.verify_canonical_public_root(web, redirect, identity)
+            self.assertEqual(redirected.exception.code, 302)
+            (web / "index.html").unlink()
+            (web / "index.html").symlink_to(web / "missing")
+            with self.assertRaisesRegex(ValueError, "root index is not a regular file"):
+                self.verifier.verify_canonical_public_root(web, correct, identity)
+
     def test_canonical_only_preview_requires_assets_and_public_legacy_route_absence(self):
         import urllib.error
         with tempfile.TemporaryDirectory() as temp:
