@@ -17,7 +17,7 @@ const HOT: &str = "formal-checkpoint-v1.cbor";
 const DOMAIN: &str = "oasis7.formal.endpoint_checkpoint.sign.v1";
 #[path = "endpoint_store_minimum_paid.rs"]
 mod minimum_paid;
-use minimum_paid::{MinimumOps, PaidRemoteMinimumOps, RemoteMinimumOps};
+use minimum_paid::{MinimumOps, PaidRemoteHot, PaidRemoteMinimumOps, RemoteMinimumOps};
 pub(super) type PaidMinimumWitness =
     oasis7_proto::memory_budget::ReservedValue<Vec<minimum_paid::PaidRaw>>;
 #[cfg(test)]
@@ -695,16 +695,6 @@ impl Store {
         minimum: &FormalHeadRefV1,
         witness: &[Vec<u8>],
     ) -> Result<HotBody, FormalError> {
-        Self::verify_remote_minimum_with_context(bytes, key, minimum, witness, None)
-    }
-
-    pub(super) fn verify_remote_minimum_with_context(
-        bytes: &[u8],
-        key: &str,
-        minimum: &FormalHeadRefV1,
-        witness: &[Vec<u8>],
-        paid: Option<&mut FormalBoundedContextV1<'_>>,
-    ) -> Result<HotBody, FormalError> {
         if bytes.len() > 64 * 1024 || witness.len() > 64 {
             return Err(invalid("formal RPC checkpoint/ancestry bound"));
         }
@@ -712,19 +702,35 @@ impl Store {
         if body.version != 1 {
             return Err(invalid("formal RPC checkpoint version"));
         }
-        let extra = if let Some(ctx) = paid {
-            let mut ops = PaidRemoteMinimumOps::new(witness, ctx)?;
-            Self::walk_minimum(&body, minimum, &mut ops)?;
-            ops.has_remaining()
-        } else {
-            let mut ops = RemoteMinimumOps::new(witness);
-            Self::walk_minimum(&body, minimum, &mut ops)?;
-            ops.has_remaining()
-        };
-        if extra {
+        let mut ops = RemoteMinimumOps::new(witness);
+        Self::walk_minimum(&body, minimum, &mut ops)?;
+        if ops.has_remaining() {
             return Err(invalid("formal RPC extra ancestry nodes"));
         }
         Ok(body)
+    }
+
+    pub(super) fn verify_remote_minimum_with_context(
+        bytes: &[u8],
+        key: &str,
+        minimum: &FormalHeadRefV1,
+        witness: &[Vec<u8>],
+        ctx: &mut FormalBoundedContextV1<'_>,
+    ) -> Result<PaidRemoteHot, FormalError> {
+        if bytes.len() > 64 * 1024 || witness.len() > 64 {
+            return Err(invalid("formal RPC checkpoint/ancestry bound"));
+        }
+        let hot = PaidRemoteHot::verify(bytes, key, ctx)?;
+        let body = hot.body();
+        if body.version != 1 {
+            return Err(invalid("formal RPC checkpoint version"));
+        }
+        let mut ops = PaidRemoteMinimumOps::new(witness, ctx)?;
+        Self::walk_minimum(body, minimum, &mut ops)?;
+        if ops.has_remaining() {
+            return Err(invalid("formal RPC extra ancestry nodes"));
+        }
+        Ok(hot)
     }
     pub fn append_node(
         &self,

@@ -155,6 +155,86 @@ impl<'wire> MinimumOps for PaidRemoteMinimumOps<'wire, '_, '_> {
     }
 }
 
+// The signed HOT decoder retains its original typed graph through the
+// subsequent ancestry and RPC checkpoint binding checks. No detached body.
+pub(in super::super) struct PaidRemoteHot(PaidCborDataV1<Hot>);
+
+impl std::fmt::Debug for PaidRemoteHot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaidRemoteHot").finish_non_exhaustive()
+    }
+}
+
+impl PaidRemoteHot {
+    pub(in super::super) fn body(&self) -> &HotBody {
+        let hot: &Hot = self.0.borrow();
+        &hot.body
+    }
+
+    pub(super) fn verify(
+        raw: &[u8],
+        key: &str,
+        ctx: &mut FormalBoundedContextV1<'_>,
+    ) -> Result<Self, FormalError> {
+        // The closed HOT graph includes the optional canonical parent record,
+        // seal and durable binding; embedded structs are included in the root.
+        let layout = CborDataLayoutV1 {
+            root: size_of::<Hot>(),
+            sequence_element: size_of::<HistoryLink>().max(size_of::<String>()),
+            map_pair: size_of::<(
+                crate::controlled_authority::replicated_protocol::ArtifactRole,
+                String,
+            )>(),
+            set_element: 0,
+            box_pointee: 0,
+            default_heap_per_value: 0,
+            symbols_bytes: 0,
+            visits: 16,
+            missing: None,
+        };
+        let limits = CborDataLimitsV1 {
+            max_wire_bytes: 64 * 1024,
+            max_graph_bytes: usize::MAX,
+            max_depth: 128,
+        };
+        let decoded =
+            cbor::decode_closed_cbor_data_v1(raw, layout, &limits, ctx).map_err(|error| match error {
+                BoundedCborDataErrorV1::Common(source) => source,
+                BoundedCborDataErrorV1::Memory(_) => invalid("formal RPC HOT decoder admission"),
+                other => invalid(other.to_string()),
+            })?;
+        let decoded: PaidCborDataV1<Hot> = match decoded {
+            Ok(hot) => hot,
+            Err(error) => {
+                let bytes = error
+                    .message()
+                    .len()
+                    .checked_add(size_of::<String>())
+                    .ok_or_else(|| invalid("formal RPC HOT diagnostic layout"))?;
+                ctx.charge(1, bytes as u64)?;
+                let _copy = ctx
+                    .memory()
+                    .reserve(bytes, MemoryClass::Ordinary)
+                    .map_err(|_| invalid("formal RPC HOT diagnostic admission"))?;
+                return Err(invalid(error.message().to_owned()));
+            }
+        };
+        let hot: &Hot = decoded.borrow();
+        crate::controlled_authority::formal::transport::verify_paid_signature(
+            DOMAIN,
+            &hot.body,
+            &hot.signature,
+            key,
+            ctx,
+            "formal RPC HOT crypto admission",
+        )?;
+        if let Some(binding) = &hot.body.durable_set {
+            binding.validate().map_err(fencing_error)?;
+        }
+        Ok(Self(decoded))
+    }
+}
+
 fn decode_paid_history(
     raw: &[u8],
     ctx: &mut FormalBoundedContextV1<'_>,

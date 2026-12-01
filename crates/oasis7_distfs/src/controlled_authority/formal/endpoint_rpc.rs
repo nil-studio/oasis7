@@ -99,22 +99,30 @@ pub(crate) fn verify_formal_rpc_checkpoint_with_context(
     {
         return Err(invalid("formal RPC pinned genesis bridge"));
     }
+    let legacy;
+    let paid_hot;
     let body = match paid {
-        Some(ctx) => Store::verify_remote_minimum_with_context(
-            &response.checkpoint_bytes,
-            &instance.endpoint_public_key,
-            &response.minimum,
-            &response.ancestry,
-            Some(ctx),
-        )?,
-        None => Store::verify_remote_minimum(
-            &response.checkpoint_bytes,
-            &instance.endpoint_public_key,
-            &response.minimum,
-            &response.ancestry,
-        )?,
+        Some(ctx) => {
+            paid_hot = Store::verify_remote_minimum_with_context(
+                &response.checkpoint_bytes,
+                &instance.endpoint_public_key,
+                &response.minimum,
+                &response.ancestry,
+                ctx,
+            )?;
+            paid_hot.body()
+        }
+        None => {
+            legacy = Store::verify_remote_minimum(
+                &response.checkpoint_bytes,
+                &instance.endpoint_public_key,
+                &response.minimum,
+                &response.ancestry,
+            )?;
+            &legacy
+        }
     };
-    if Store::binding(&body, &response.checkpoint_bytes) != response.checkpoint
+    if Store::binding(body, &response.checkpoint_bytes) != response.checkpoint
         || body.head != response.head
         || body.authority_id != authority.authority_id()?
         || body.instance_digest != instance.digest().map_err(fencing_error)?
