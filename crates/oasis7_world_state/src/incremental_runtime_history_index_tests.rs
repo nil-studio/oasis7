@@ -671,7 +671,7 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             &mut context,
         )
         .unwrap()
-    };
+    }
     let make_point = |lane: RuntimeHistoryLaneV1,
                       row: RuntimeHistoryIndexRowV1| {
         let physical = prepare_runtime_history_index_v1(
