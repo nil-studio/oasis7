@@ -22,6 +22,70 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class StartupTests(unittest.TestCase):
 
+    def test_retention_sample_requires_canonical_viewer_and_labels_test_api_evidence(self):
+        runner = ROOT / "scripts/collect-active-llm-retention-sample.sh"
+        source = runner.read_text()
+        # Exercise the production shell predicate, without launching a browser.
+        predicate = source.split("\nrequire_canonical_viewer_state() {\n", 1)[1].split("\n}\n", 1)[0]
+        predicate = "require_canonical_viewer_state() {\n" + predicate + "\n}"
+        self.assertLess(source.index('require_canonical_viewer_state "$initial_state"'),
+                        source.index('log_note step8'))
+        for mode in ("viewer", "software_safe", "observer", None):
+            state = {} if mode is None else {"renderMode": mode}
+            run = subprocess.run(
+                ["bash", "-c", 'source "$1"; eval "$2"; require_canonical_viewer_state "$3"',
+                 "_", str(ROOT / "scripts/agent-browser-lib.sh"), predicate, json.dumps(state)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(run.returncode, 0 if mode == "viewer" else 1, run.stderr)
+        # Run the actual summary writer against a positive trust/capability
+        # fixture and against mode drift/missing mode. This is not a playtest.
+        writer = source.split('"$console_errors_log" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        state = {
+            "renderMode": "viewer", "connectionStatus": "connected",
+            "selectedKind": "agent", "selectedId": "agent-1", "logicalTime": 8,
+            "lastControlFeedback": {"stage": "completed_advanced"},
+            "gameplaySummary": {"stageId": "post_onboarding",
+                                "goalId": "post_onboarding.choose_midloop_path",
+                                "progressPercent": 50},
+        }
+        advanced = dict(state, logicalTime=12,
+                        gameplaySummary=dict(state["gameplaySummary"], progressPercent=95))
+        for mode in ("viewer", "software_safe", None):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                sample = dict(advanced)
+                if mode is None:
+                    sample.pop("renderMode")
+                else:
+                    sample["renderMode"] = mode
+                payloads = {
+                    "browser": {"state": state}, "initial": state, "step8": state,
+                    "entry": state,
+                    "timeline": {"timeline": [{"state": sample}],
+                                 "firstPostOnboardingState": state,
+                                 "prePauseState": advanced, "finalState": advanced},
+                }
+                for name, payload in payloads.items():
+                    (root / name).write_text(json.dumps(payload))
+                summary, markdown = root / "summary.json", root / "summary.md"
+                run = subprocess.run(
+                    [sys.executable, "-c", writer, str(summary), str(markdown),
+                     "http://localhost/viewer.html?test_api=1", "",
+                     *[str(root / name) for name in ("browser", "initial", "step8",
+                         "entry", "timeline", "samples", "entry-body", "final-body",
+                         "initial-shot", "entry-shot", "final-shot", "console", "errors")]],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                result = json.loads(summary.read_text())
+                expected = "pass" if mode == "viewer" else "watch"
+                self.assertEqual(result["trustGateResult"], expected)
+                self.assertEqual(result["firstCapabilityResult"], expected)
+                self.assertEqual(result["driver"], "explicit_test_api")
+                self.assertIs(result["playerL4L5Eligible"], False)
+                self.assertIn("not player L4/L5 or RC", markdown.read_text())
+
     def test_explicit_canonical_only_viewer_server_uses_real_http_404(self):
         # Only a localhost serving/route contract; not public Pages/CDN or L4.
         with tempfile.TemporaryDirectory(prefix="viewer-canonical-http-") as temp:
