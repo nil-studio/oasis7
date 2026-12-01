@@ -139,7 +139,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     uses: ./.github/workflows/_reusable-package-native.yml
-    with: &testnet-native-with
+    with:
       platform: ${{ matrix.platform }}
       os: ${{ matrix.os }}
       target_triple: ${{ matrix.target_triple }}
@@ -176,8 +176,24 @@ jobs:
     strategy: *testnet-native-strategy
     uses: ./.github/workflows/_reusable-package-native.yml
     with:
-      <<: *testnet-native-with
+      platform: ${{ matrix.platform }}
+      os: ${{ matrix.os }}
+      target_triple: ${{ matrix.target_triple }}
+      asset_name: ${{ matrix.asset_name }}
+      checkout_sha: ${{ needs.plan.outputs.checkoutSha }}
+      rust_toolchain: "1.96.0"
+      mold_install_dir_name: oasis7-testnet-native-mold
+      build_profile: ${{ inputs.build_profile }}
+      mode: testnet-stage
       trusted_writer: true
+      linux_cache_family: testnet-linux-image
+      linux_cache_shared_key: oasis7-package-native-linux-x64-${{ inputs.build_profile }}-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      non_linux_cache_shared_key_prefix: testnet-packages
+      non_linux_cache_save_enabled: false
+      non_linux_cache_on_failure: true
+      verify_parallel_stage_support: true
+      cargo_build_jobs: "1"
+      stage_artifact_name: testnet-native-stage-${{ matrix.platform }}
 
   package-installers:
     name: package-${{ matrix.platform }}
@@ -444,6 +460,72 @@ jobs:
           if [[ "${{ matrix.platform }}" == "windows-x64" ]]; then
             cp "${{ matrix.platform }}-ops-tools-SHA256SUMS" ../
           fi
+      - name: Verify staged installer upload inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          platform="${{ matrix.platform }}"
+          asset="${{ matrix.asset_name }}"
+          mode=compat
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then mode=canonical-only; fi
+          root="output/testnet-packages/assets"
+          payload="$root"
+          if [[ "$platform" == windows-x64 ]]; then payload="$root/windows-governed-closure"; fi
+          required=(
+            "$asset" "$platform-BUILDINFO" "$platform-SOURCEPLAN.json"
+            "$platform-bundle-manifest.json" "$platform-entrypoint-validation.log"
+            "$platform-SHA256SUMS" "$platform-ops-tools-SHA256SUMS"
+            "oasis7-$platform-ops-tools.tar.gz"
+          )
+          for item in "${required[@]}"; do
+            [[ -f "$payload/$item" && -s "$payload/$item" && ! -L "$payload/$item" ]] || {
+              echo "error: missing, empty or symlinked staged installer artifact $payload/$item" >&2
+              exit 1
+            }
+          done
+          info="$payload/$platform-BUILDINFO"
+          [[ "$(grep -c '^web_delivery_mode=' "$info" || true)" == 1 &&
+             "$(grep -Fxc "web_delivery_mode=$mode" "$info" || true)" == 1 &&
+             "$(grep -c '^published=' "$info" || true)" == 1 &&
+             "$(grep -Fxc 'published=false' "$info" || true)" == 1 ]] || {
+            echo "error: Testnet staged BUILDINFO mode or publication identity invalid" >&2
+            exit 1
+          }
+          [[ -d "$root" && ! -L "$root" && -d "$payload" && ! -L "$payload" ]]
+          if [[ "$platform" == windows-x64 ]]; then
+            for name in "$platform-SHA256SUMS" "$platform-ops-tools-SHA256SUMS"; do
+              [[ -f "$root/$name" && -s "$root/$name" && ! -L "$root/$name" ]]
+              cmp "$payload/$name" "$root/$name"
+            done
+          fi
+          (
+            cd "$payload"
+            checksum() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$@"
+              else
+                shasum -a 256 "$@"
+              fi
+            }
+            archive="oasis7-$platform-ops-tools.tar.gz"
+            files=("$asset" "$platform-BUILDINFO" "$platform-SOURCEPLAN.json"
+                   "$platform-bundle-manifest.json" "$platform-entrypoint-validation.log" "$archive")
+            if [[ "$platform" == windows-x64 ]]; then
+              symlinks="$(find . -type l -print -quit)"
+              [[ -z "$symlinks" ]] || { echo "error: symlink in Windows governed closure" >&2; exit 1; }
+              inventory="$(find . -type f ! -path "./$platform-SHA256SUMS" ! -path "./$platform-ops-tools-SHA256SUMS" -print | sed 's#^./##' | sort)"
+              mapfile -t files <<< "$inventory"
+            fi
+            # Recompute the producer inventory, not merely the digests named by a possibly incomplete manifest.
+            actual="$(checksum "${files[@]}")"
+            [[ "$actual" == "$(cat "$platform-SHA256SUMS")" ]] || {
+              echo "error: staged installer checksum inventory or bytes mismatch" >&2; exit 1;
+            }
+            actual_ops="$(checksum "$archive")"
+            [[ "$actual_ops" == "$(cat "$platform-ops-tools-SHA256SUMS")" ]] || {
+              echo "error: staged ops checksum inventory or bytes mismatch" >&2; exit 1;
+            }
+          )
       - name: Upload testnet package artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -458,4 +540,4 @@ jobs:
             output/testnet-packages/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz
             output/testnet-packages/assets/${{ matrix.platform }}-ops-tools-SHA256SUMS
             output/testnet-packages/assets/windows-governed-closure/**
-          if-no-files-found: warn
+          if-no-files-found: error
