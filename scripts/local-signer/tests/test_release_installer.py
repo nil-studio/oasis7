@@ -397,6 +397,11 @@ class BootstrapACLFixtureMixin:
         self.acl_queries = []
         self.acl_override = {}
         self.metadata_override = {}
+        # Model the protected staging ancestry rather than shared CI /tmp activity.
+        # Private fixture directories/files still use live metadata for race tests.
+        self.shared_ancestor_metadata = {
+            self.identity(path): path.stat() for path in self.parent.parents
+        }
         self.after_capture = None
 
     @staticmethod
@@ -422,6 +427,10 @@ class BootstrapACLFixtureMixin:
         # Pure recording fixture: model root-owned POSIX-safe metadata without
         # changing a real owner/mode/ACL or enabling privileged test execution.
         observed = {name: getattr(info, name) for name in ("st_dev", "st_ino", "st_size", "st_nlink", "st_mtime_ns", "st_ctime_ns")}
+        stable = self.shared_ancestor_metadata.get((info.st_dev, info.st_ino))
+        if stable is not None:
+            for name in ("st_size", "st_nlink", "st_mtime_ns", "st_ctime_ns"):
+                observed[name] = getattr(stable, name)
         observed.update(st_uid=0, st_gid=0, st_mode=(stat.S_IFDIR | 0o755) if stat.S_ISDIR(info.st_mode) else (stat.S_IFREG | 0o444))
         observed.update(self.metadata_override.get((info.st_dev, info.st_ino), {}))
         return SimpleNamespace(**observed)
@@ -935,6 +944,23 @@ class ProductionInlineBootstrapContract(BootstrapACLFixtureMixin, unittest.TestC
         with self.assertRaisesRegex(ValueError, "native gate bootstrap-source digest mismatch"):
             self.invoke_operator()
         self.assertEqual(self.executions, [], "the native gate independently reopens and hashes the protected bootstrap source")
+
+    def test_shared_temporary_ancestor_activity_does_not_mutate_fixture(self):
+        import os
+        from unittest.mock import patch
+        original_read = os.read
+        changed = False
+        def concurrent_temporary_activity(fd, size):
+            nonlocal changed
+            if not changed:
+                changed = True
+                with tempfile.TemporaryDirectory(dir=self.parent.parent):
+                    pass
+            return original_read(fd, size)
+        with patch.object(os, "read", concurrent_temporary_activity):
+            self.launch()
+        self.assertTrue(changed)
+        self.assertEqual(len(self.executions), 1)
 
     def test_complete_snapshot_contains_manifest_and_every_member_once(self):
         expected = {name: (self.release / name).read_bytes() for name in (*api.FILES, "manifest.json")}

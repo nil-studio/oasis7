@@ -54,6 +54,15 @@ def workflow_jobs(workflow):
                      lambda match: step_anchors.get(match[1], match[0]), job, flags=re.M | re.S)
         jobs[name] = re.sub(r'^      - \*([a-z0-9-]+)\n',
                            lambda match: step_anchors.get(match[1], match[0]), job, flags=re.M)
+    for name, job in list(jobs.items()):
+        m = re.search(r'^    uses:\s*\./(\.github/workflows/_reusable-rust-[^\s]+\.yml)\s*$', job, re.M)
+        if m and (ROOT / m.group(1)).is_file():
+            callee = workflow_jobs(workflow_contract_view((ROOT / m.group(1)).read_text()))
+            inner = callee[name] if name in callee else next(iter(callee.values()))
+            for k, v in re.findall(r'^      ([a-z0-9_]+):\s*\$\{\{\s*(.*?)\s*\}\}\s*$', job, re.M):
+                inner = inner.replace('inputs.' + k, v)
+            inner = re.sub(r'^    if:\s*inputs\.role == .*\n', '', inner, flags=re.M)
+            jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
 
@@ -1513,18 +1522,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')", preview)
         preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
         if preview_path.is_file():
-            label_workflow = preview_path.read_text()
-            label_jobs = workflow_jobs(label_workflow)
-            self.assertIn('types: [labeled]', label_workflow)
-            self.assertIn(
-                "github.event_name == 'pull_request' && !github.event.pull_request.draft && "
-                "github.event.label.name == 'ci-fast-preview'",
-                label_jobs['pr-fast-preview-plan'],
-            )
-            self.assertIn("needs.pr-fast-preview-plan.result == 'success' && needs.pr-fast-preview-plan.outputs.enabled == 'true'",
-                          label_jobs['pr-fast-preview'])
-            for name, job in label_jobs.items():
-                with self.subTest(label_workflow_job=name):
+            preview_workflow = preview_path.read_text()
+            self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
+            for name, job in preview_jobs.items():
+                with self.subTest(preview_workflow_job=name):
                     self.assertIn('contents: read', job)
                     self.assertIn('persist-credentials: false', job)
                     for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
@@ -1545,10 +1546,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"', preview)
         self.assertIn('--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"', preview)
         self.assertIn('--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"', preview)
-        if preview_path.is_file():
-            labeled_preview = label_jobs['pr-fast-preview']
-            self.assertEqual(preview.split('    runs-on:', 1)[1].strip(),
-                             labeled_preview.split('    runs-on:', 1)[1].strip())
         compiler_name = ('Verify the preinstalled WASM C compiler'
                          if '    container:' in preview else 'Install WASM C compiler')
         compiler = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', preview, re.M | re.S)
@@ -1855,9 +1852,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'workflow-governance', 'required-gate', 'explicit-full-gate'})
         for name, job in JOBS.items():
             if name != 'pr-fast-preview': self.assertNotIn('matrix.group', job, name)
-        self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', WORKFLOW)), WORKFLOW.count('persist-credentials: false'))
-        self.assertNotIn('secrets.', WORKFLOW)
-        without_admitted_uploads = WORKFLOW + ('\n' + full_workflow() if full_workflow() != WORKFLOW else '')
+        all_wfs = WORKFLOW + ('\n' + full_workflow() if full_workflow() != WORKFLOW else '')
+        self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', all_wfs)), all_wfs.count('persist-credentials: false'))
+        self.assertNotIn('secrets.', all_wfs)
+        without_admitted_uploads = all_wfs
         for family, suffix in itertools.product(('formal-debug', 'formal-endpoint'), ('', '-trusted')):
             name = family + '-build' + suffix
             dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[name], re.M | re.S)

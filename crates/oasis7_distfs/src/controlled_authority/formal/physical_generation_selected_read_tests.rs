@@ -271,12 +271,11 @@ fn fresh_current_manifest_and_catalog_corruption_are_errors_not_overlay() {
         let path = match mode {
             0 => f.0.join(CURRENT),
             1 => dir.join(MANIFEST),
-            _ => fs::read_dir(dir.join(catalog::CATALOG))
-                .unwrap()
-                .next()
-                .unwrap()
-                .unwrap()
-                .path(),
+            _ => unique_catalog_corruption_target(
+                fs::read_dir(dir.join(catalog::CATALOG))
+                    .unwrap()
+                    .map(Result::unwrap),
+            ),
         };
         fs::write(path, b"corrupt metadata").unwrap();
         let mut called = false;
@@ -368,4 +367,35 @@ fn continuous_budget_cancel_and_memory_failure_never_enter_consumer() {
     );
     assert_eq!(w.remaining_read_bytes, 0);
     assert_eq!(memory.used(), 0);
+}
+
+fn unique_catalog_corruption_target(
+    entries: impl Iterator<Item = fs::DirEntry>,
+) -> std::path::PathBuf {
+    let mut files = entries
+        .filter(|entry| entry.file_type().unwrap().is_file())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        files.len(),
+        1,
+        "single-object fixture has exactly one catalog member"
+    );
+    files.pop().unwrap().path()
+}
+#[test]
+fn catalog_corruption_target_ignores_staging_directory_regardless_of_order() {
+    let f = Fixture::new();
+    let dir = f.0.join("fixture-catalog");
+    fs::create_dir_all(dir.join(".physical-staging-v1")).unwrap();
+    let catalog = dir.join("0".repeat(64));
+    fs::write(&catalog, b"catalog").unwrap();
+    let mut entries = fs::read_dir(&dir)
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    entries.sort_by_key(|entry| !entry.file_type().unwrap().is_dir());
+    assert_eq!(
+        unique_catalog_corruption_target(entries.into_iter()),
+        catalog
+    );
 }

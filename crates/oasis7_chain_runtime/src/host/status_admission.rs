@@ -287,9 +287,9 @@ fn start_test_server_with_binding(
         port,
         prebound_listener,
         runtime,
-        Arc::new(oasis7_node::Libp2pReplicationNetwork::new(
+        Some(Arc::new(oasis7_node::Libp2pReplicationNetwork::new(
             oasis7_node::Libp2pReplicationNetworkConfig::default(),
-        )),
+        ))),
         options,
         "node-a".into(),
         "w1".into(),

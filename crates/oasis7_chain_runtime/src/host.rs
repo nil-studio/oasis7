@@ -447,7 +447,15 @@ pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[path = "host/local_server.rs"]
+mod local_server;
+pub use local_server::run_local_server;
+
 fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
+    run_chain_runtime_mode(options, false)
+}
+
+fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String> {
     if options.initialize_peer_record_publication {
         let mut initialization_options = options;
         apply_network_tier_manifest_defaults(&mut initialization_options);
@@ -493,7 +501,14 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     );
     let paths = resolve_runtime_paths(&options);
     let _world_writer_lock =
-        world_writer_lock::acquire_live_world_writer_lock(paths.execution_world_dir.as_path())?;
+        world_writer_lock::acquire_live_world_writer_lock(paths.execution_world_dir.as_path())
+            .map_err(|error| {
+                if local {
+                    format!("local world writer lock unavailable: {error}")
+                } else {
+                    error
+                }
+            })?;
     let keypair = node_keypair_config::ensure_node_keypair_in_config(Path::new(
         options.config_path.as_str(),
     ))?;
@@ -606,7 +621,10 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     if let Some(bind_addr) = options.node_gossip_bind {
         config = config.with_gossip_optional(bind_addr, options.node_gossip_peers.clone());
     }
-    config = apply_traffic_profile_to_node_config(config, &options)?;
+    if !local {
+        // Traffic profiles enable feedback P2P and require replication storage.
+        config = apply_traffic_profile_to_node_config(config, &options)?;
+    }
     config = governance_registry::apply_world_governance_registry_overrides_with_context(
         config,
         paths.execution_world_dir.as_path(),
@@ -635,16 +653,26 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     );
     let allow_any_signed_fetch_requester =
         network_tier_allows_open_observer_fetch(options.loaded_network_tier_manifest.as_ref());
-    config = config.with_replication(build_node_replication_config(
-        options.node_id.as_str(),
-        paths.replication_root.as_path(),
-        &keypair,
-        &storage_profile_config,
-        replication_remote_writer_allowlist.as_slice(),
-        replication_fetch_requester_allowlist.as_slice(),
-        allow_any_signed_fetch_requester,
-    )?);
-    let startup_reconcile_bind_guard = reserve_startup_reconcile_bind_guard(&options)?;
+    if !local {
+        config = config.with_replication(build_node_replication_config(
+            options.node_id.as_str(),
+            paths.replication_root.as_path(),
+            &keypair,
+            &storage_profile_config,
+            replication_remote_writer_allowlist.as_slice(),
+            replication_fetch_requester_allowlist.as_slice(),
+            allow_any_signed_fetch_requester,
+        )?);
+    }
+    let startup_reconcile_bind_guard = if local {
+        StartupReconcileBindGuard {
+            status_listener: TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?,
+            replication_tcp_listeners: Vec::new(),
+            udp_sockets: Vec::new(),
+        }
+    } else {
+        reserve_startup_reconcile_bind_guard(&options)?
+    };
     if let Some(report) = startup_reconcile::reconcile_startup_state_from_execution_latest(
         &paths,
         options.world_id.as_str(),
@@ -660,6 +688,7 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
         );
     }
     let status_listener = startup_reconcile_bind_guard.into_status_listener();
+    let local_address = status_listener.local_addr().map_err(|e| e.to_string())?;
 
     let publication_lifecycle_observer = publication_lifecycle::PublicationLifecycleObserver::new(
         config.node_id.clone(),
@@ -703,8 +732,13 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
         execution_driver.set_controlled_capture_enabled(options.capture_schedule_recipe_history)?;
         runtime = runtime.with_execution_hook(execution_driver);
     }
-    let (mut runtime, replication_network) =
-        attach_default_replication_network(runtime, &options, &keypair, &paths)?;
+    let (mut runtime, replication_network) = if local {
+        (runtime, None)
+    } else {
+        let (runtime, network) =
+            attach_default_replication_network(runtime, &options, &keypair, &paths)?;
+        (runtime, Some(network))
+    };
 
     runtime
         .start()
@@ -771,14 +805,26 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     );
     let feedback_submit_signer = build_feedback_submit_signer(options.node_id.as_str(), &keypair)?;
     let effective_p2p_policy = build_node_network_policy(&options);
-    let (status_host, status_port) =
-        parse_host_port(options.status_bind.as_str(), "--status-bind")?;
+    let (status_host, status_port) = if local {
+        (local_address.ip().to_string(), local_address.port())
+    } else {
+        parse_host_port(options.status_bind.as_str(), "--status-bind")?
+    };
+    let local_identity = if local {
+        Some(execution_bridge::world_service_read::identity(
+            &paths.execution_world_dir,
+            &options.world_id,
+        )?)
+    } else {
+        None
+    };
+    let service_public_key = feedback_submit_signer.public_key_hex.clone();
     let mut status_server = start_chain_status_server(
         status_host.as_str(),
         status_port,
         Some(status_listener),
         Arc::clone(&runtime),
-        Arc::clone(&replication_network),
+        replication_network.clone(),
         options.clone(),
         options.node_id.clone(),
         options.world_id.clone(),
@@ -794,17 +840,49 @@ fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
         runtime_authority_binding,
     )?;
 
-    runtime_status_util::print_runtime_ready_summary(
-        &options,
-        &paths,
-        status_host.as_str(),
-        status_port,
-    );
+    let parent_closed = if local {
+        println!(
+            "{}",
+            serde_json::json!({"type": "LocalServerReadyFrame", "endpoint": format!("http://{local_address}"), "world_id": options.world_id, "world": local_identity, "service_public_key": service_public_key})
+        );
+        use std::io::Write;
+        std::io::stdout().flush().map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            use std::io::Read;
+            let mut input = std::io::stdin().lock();
+            let mut buffer = [0; 256];
+            while matches!(input.read(&mut buffer), Ok(n) if n > 0) {}
+            let _ = tx.send(());
+        });
+        Some(rx)
+    } else {
+        None
+    };
+
+    if !local {
+        runtime_status_util::print_runtime_ready_summary(
+            &options,
+            &paths,
+            status_host.as_str(),
+            status_port,
+        );
+    }
 
     let mut last_error = String::new();
     let mut current_degraded_reason: Option<String> = None;
     let mut last_storage_metrics_degraded_reason: Option<String> = None;
     loop {
+        if parent_closed
+            .as_ref()
+            .is_some_and(|rx| rx.try_recv().is_ok())
+        {
+            stop_chain_status_server(&mut status_server);
+            stop_reward_runtime_worker(&mut reward_runtime_worker);
+            stop_storage_metrics_worker(&mut storage_metrics_worker);
+            stop_runtime(&runtime);
+            return Ok(());
+        }
         if let Some(server_err) = poll_chain_status_server_error(&mut status_server)? {
             stop_chain_status_server(&mut status_server);
             stop_reward_runtime_worker(&mut reward_runtime_worker);
