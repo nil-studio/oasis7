@@ -263,10 +263,12 @@ rm -rf "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge"
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:software-safe" ]]; then
+if [[ "$1" != "--prefix" || "$3" != "run" \
+  || ( "$4" != "build:software-safe" && "$4" != "build:viewer:canonical-only" ) ]]; then
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
+if [[ -n "${SOURCE_MODE_LOG:-}" ]]; then printf '%s\n' "$4" >> "$SOURCE_MODE_LOG"; fi
 mkdir -p crates/oasis7_viewer/dist/pixel-world-bridge/webgl2 crates/oasis7_viewer/dist/browser-game-client
 printf 'export function createPixelWorldBridge() { return "rebuilt"; }\n' \
   > crates/oasis7_viewer/dist/pixel-world-bridge/pixel_world_bridge.js
@@ -280,11 +282,16 @@ printf 'export const client = true;\n' \
   > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client.js
 printf '\0asm\n' \
   > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm
+if [[ "$4" == build:viewer:canonical-only ]]; then
+  rm -f crates/oasis7_viewer/dist/software_safe.html \
+    crates/oasis7_viewer/dist/software_safe.js \
+    crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html
+fi
 printf 'software safe rebuild missing bridge\n'
 NPM
 chmod +x "$tmp_repo/bin/npm"
 
-resolved_missing_bridge_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-bridge"; } 2>"$tmp_repo/missing-bridge-stderr.log")"
+resolved_missing_bridge_dir="$({ PATH="$tmp_repo/bin:$PATH" SOURCE_MODE_LOG="$tmp_repo/source-modes" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/missing-bridge"; } 2>"$tmp_repo/missing-bridge-stderr.log")"
 expected_missing_bridge_dir="$tmp_repo/output/missing-bridge/web-dist"
 
 if [[ "$resolved_missing_bridge_dir" != "$expected_missing_bridge_dir" ]]; then
@@ -294,12 +301,21 @@ fi
 assert_full_dist_contract "$expected_missing_bridge_dir"
 # Missing protocol WASM forces a second real rebuild in opt-in mode.
 rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
-canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-rebuilt" --canonical-only; } 2>"$tmp_repo/canonical-rebuilt-stderr.log")"
+canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" SOURCE_MODE_LOG="$tmp_repo/source-modes" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-rebuilt" --canonical-only; } 2>"$tmp_repo/canonical-rebuilt-stderr.log")"
 [[ "$canonical_rebuilt_dir" == "$tmp_repo/output/canonical-rebuilt/web-dist" ]] || {
   echo "canonical-only stale source failed to rebuild into its own dist" >&2
   exit 1
 }
 assert_canonical_only_dist_contract "$canonical_rebuilt_dir"
+diff -u <(printf '%s\n' build:software-safe build:viewer:canonical-only) "$tmp_repo/source-modes"
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  [[ ! -e "$tmp_repo/crates/oasis7_viewer/dist/$alias" ]] || {
+    echo "canonical-only cold source builder kept legacy alias: $alias" >&2; exit 1
+  }
+done
+grep -Fq 'build:viewer:canonical-only' "$tmp_repo/canonical-rebuilt-stderr.log" || {
+  echo 'canonical-only browser source rebuild used wrong script' >&2; exit 1
+}
 grep -Fq 'npm --prefix' "$tmp_repo/canonical-rebuilt-stderr.log" || {
   echo "stale canonical-only browser dist did not rebuild" >&2
   exit 1
@@ -309,6 +325,31 @@ if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   cat "$tmp_repo/missing-bridge-stderr.log" >&2
   exit 1
 fi
+
+# Also execute the production wrapper selection path, not merely the fallback
+# npm command. A stale canonical-only request must forward the same explicit
+# source mode to the existing build-viewer-software-safe.sh helper.
+mkdir -p "$tmp_repo/scripts"
+cat > "$tmp_repo/scripts/build-viewer-software-safe.sh" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 1 && "$1" == --canonical-only ]] || {
+  echo "unexpected Viewer wrapper source mode: $*" >&2; exit 43
+}
+printf '%s\n' "$@" > "$WRAPPER_MODE_LOG"
+npm --prefix crates/oasis7_viewer run build:viewer:canonical-only
+WRAPPER
+chmod +x "$tmp_repo/scripts/build-viewer-software-safe.sh"
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
+wrapper_canonical_dir="$({ PATH="$tmp_repo/bin:$PATH" WRAPPER_MODE_LOG="$tmp_repo/wrapper-mode" \
+  resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/wrapper-canonical" --canonical-only; } \
+  2>"$tmp_repo/wrapper-canonical-stderr.log")"
+[[ "$wrapper_canonical_dir" == "$tmp_repo/output/wrapper-canonical/web-dist" ]] || {
+  echo "canonical-only wrapper rebuilt unexpected dist: $wrapper_canonical_dir" >&2; exit 1
+}
+assert_canonical_only_dist_contract "$wrapper_canonical_dir"
+diff -u <(printf '%s\n' --canonical-only) "$tmp_repo/wrapper-mode"
+rm "$tmp_repo/scripts/build-viewer-software-safe.sh"
 
 for case_spec in \
   "missing-css:rm -f $tmp_repo/crates/oasis7_viewer/dist/viewer_base.css" \
