@@ -94,7 +94,7 @@ assert re.findall(r"^  TRUNK_VERSION: (.+)$", testnet, re.MULTILINE) == versions
 web = job(workflow, "build-web-dist")
 writer = job(rust, "full-regression")
 candidate = job(rust, "candidate-full-regression")
-preflight = step(web, "Verify release Trunk installer")
+preflight = step(web, "Verify planned Trunk installer")
 cache = step(web, "Restore pinned Trunk release archive")
 install = step(web, "Install verified pinned Trunk")
 verify = step(web, "Verify pinned trunk")
@@ -137,12 +137,12 @@ assert run(source) == 'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"'
 assert 'ref: ${{ needs.plan.outputs.checkoutSha }}' in web
 assert "persist-credentials: false" in web
 order = (
-    "actions/checkout@", "Verify planned source HEAD", "Verify release Trunk installer",
+    "actions/checkout@", "Verify planned source HEAD", "Verify planned Trunk installer",
     "Restore pinned Trunk release archive", "Install verified pinned Trunk",
     "Verify pinned trunk", "Build web dists",
 )
 assert [web.index(name) for name in order] == sorted(web.index(name) for name in order)
-assert run(step(web, "Build web dists")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" release'
+assert run(step(web, "Build web dists from trusted builder")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "release"'
 
 testnet_web = job(testnet, "build-web-dist")
 testnet_preflight = step(testnet_web, "Verify planned Trunk installer")
@@ -181,7 +181,7 @@ for body in (testnet_preflight, testnet_cache, testnet_install, step(testnet_web
 
 testnet_build = run(step(testnet_web, "Build web dists"))
 assert "./scripts/build-viewer-software-safe.sh" in testnet_build
-assert run(step(web, "Build web dists")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" release'
+assert run(step(web, "Build web dists from trusted builder")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "release"'
 for package_job in (web,):
     stage = step(package_job, "Stage the executing workflow's Web dist builder")
     assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in stage
