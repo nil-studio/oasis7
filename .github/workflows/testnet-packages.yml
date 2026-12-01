@@ -491,19 +491,40 @@ jobs:
             echo "error: Testnet staged BUILDINFO mode or publication identity invalid" >&2
             exit 1
           }
+          [[ -d "$root" && ! -L "$root" && -d "$payload" && ! -L "$payload" ]]
           if [[ "$platform" == windows-x64 ]]; then
-            cmp "$payload/$platform-SHA256SUMS" "$root/$platform-SHA256SUMS"
-            cmp "$payload/$platform-ops-tools-SHA256SUMS" "$root/$platform-ops-tools-SHA256SUMS"
+            for name in "$platform-SHA256SUMS" "$platform-ops-tools-SHA256SUMS"; do
+              [[ -f "$root/$name" && -s "$root/$name" && ! -L "$root/$name" ]]
+              cmp "$payload/$name" "$root/$name"
+            done
           fi
           (
             cd "$payload"
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum -c "$platform-SHA256SUMS" >/dev/null
-              sha256sum -c "$platform-ops-tools-SHA256SUMS" >/dev/null
-            else
-              shasum -a 256 -c "$platform-SHA256SUMS" >/dev/null
-              shasum -a 256 -c "$platform-ops-tools-SHA256SUMS" >/dev/null
+            checksum() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$@"
+              else
+                shasum -a 256 "$@"
+              fi
+            }
+            archive="oasis7-$platform-ops-tools.tar.gz"
+            files=("$asset" "$platform-BUILDINFO" "$platform-SOURCEPLAN.json"
+                   "$platform-bundle-manifest.json" "$platform-entrypoint-validation.log" "$archive")
+            if [[ "$platform" == windows-x64 ]]; then
+              symlinks="$(find . -type l -print -quit)"
+              [[ -z "$symlinks" ]] || { echo "error: symlink in Windows governed closure" >&2; exit 1; }
+              inventory="$(find . -type f ! -path "./$platform-SHA256SUMS" ! -path "./$platform-ops-tools-SHA256SUMS" -print | sed 's#^./##' | sort)"
+              mapfile -t files <<< "$inventory"
             fi
+            # Recompute the producer inventory, not merely the digests named by a possibly incomplete manifest.
+            actual="$(checksum "${files[@]}")"
+            [[ "$actual" == "$(cat "$platform-SHA256SUMS")" ]] || {
+              echo "error: staged installer checksum inventory or bytes mismatch" >&2; exit 1;
+            }
+            actual_ops="$(checksum "$archive")"
+            [[ "$actual_ops" == "$(cat "$platform-ops-tools-SHA256SUMS")" ]] || {
+              echo "error: staged ops checksum inventory or bytes mismatch" >&2; exit 1;
+            }
           )
       - name: Upload testnet package artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

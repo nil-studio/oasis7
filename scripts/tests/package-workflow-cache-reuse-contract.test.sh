@@ -331,6 +331,9 @@ def verify_testnet_staged_upload():
                          platform + "-entrypoint-validation.log",
                          "oasis7-" + platform + "-ops-tools.tar.gz")
                 mode = "canonical-only" if canonical else "compat"
+                if platform == "windows-x64":
+                    names = tuple(sorted((*names, "generated-world/nested.txt")))
+                    (payload / "generated-world").mkdir()
                 for name in names:
                     contents = (f"web_delivery_mode={mode}\npublished=false\n"
                                 if name.endswith("-BUILDINFO") else name + "\n")
@@ -362,11 +365,41 @@ def verify_testnet_staged_upload():
                         assert run().returncode != 0, (platform, canonical, name)
                     finally:
                         path.write_bytes(original)
+                # A nonempty, internally valid checksum subset must still fail.
+                for suffix, replacement in (
+                    ("-SHA256SUMS", checksum(names[0])),
+                    ("-SHA256SUMS", "".join(checksum(name) for name in names) + checksum(names[0])),
+                    ("-ops-tools-SHA256SUMS", checksum(asset)),
+                ):
+                    name = platform + suffix
+                    path = payload / name
+                    original = path.read_bytes()
+                    mirror = root_dir / name
+                    try:
+                        path.write_text(replacement)
+                        if platform == "windows-x64":
+                            mirror.write_bytes(path.read_bytes())
+                        assert run().returncode != 0, (platform, canonical, "checksum inventory", suffix)
+                    finally:
+                        path.write_bytes(original)
+                        if platform == "windows-x64":
+                            mirror.write_bytes(original)
                 if platform == "windows-x64":
-                    (root_dir / (platform + "-SHA256SUMS")).unlink()
+                    extra = payload / "generated-world/unlisted.txt"
+                    extra.write_text("unlisted")
+                    assert run().returncode != 0, (platform, canonical, "unlisted closure file")
+                    extra.unlink()
+                    extra.symlink_to(payload / asset)
+                    assert run().returncode != 0, (platform, canonical, "closure symlink")
+                    extra.unlink()
+                    mirror = root_dir / (platform + "-SHA256SUMS")
+                    mirror.unlink()
                     assert run().returncode != 0, (platform, canonical, "Windows checksum mirror")
-                else:
-                    assert run().returncode == 0, (platform, canonical, "restore")
+                    mirror.symlink_to(payload / mirror.name)
+                    assert run().returncode != 0, (platform, canonical, "Windows mirror symlink")
+                    mirror.unlink()
+                    mirror.write_bytes((payload / mirror.name).read_bytes())
+                assert run().returncode == 0, (platform, canonical, "restore")
 
 verify_testnet_staged_upload()
 
