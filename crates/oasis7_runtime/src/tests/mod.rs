@@ -286,3 +286,5 @@ const _: () = {
         crate::World::step_governance_fixture,
     );
 };
+
+mod stage_s1_dedup_snapshot_tests;

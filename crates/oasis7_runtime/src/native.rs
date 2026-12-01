@@ -610,3 +610,5 @@ pub use world::incremental_scheduler_recovery::{
 };
 
 pub use oasis7_world_state::incremental_cognition_history;
+
+pub mod stage_s1;
