@@ -120,7 +120,7 @@ Launcher 后端只消费启动配置、共享协议和进程控制接口，其 n
 所有生效守卫只消费同一已排序输入及可核验的政策、证据版本和世界时间。外部资料获取属于提交前准备，必须先绑定内容摘要及有权来源；不得以各节点即时 HTTP 结果、客户端时钟或模型重新生成的判定决定同一历史操作的效果。相同 canonical 输入的重放必须一致；不同合法提交顺序可以产生不同结果，仍须满足权限、守恒和单次消费不变量。
 
 <a id="des-runtime-layered-topology-v2"></a>
-## 3. 目标设计结构（四大第一性公理与 L0–L3 无环拓扑）
+## 3. 目标设计结构
 
 ### 3.1 四大架构第一性公理
 1. **极薄客户端零权威（Zero-Authority Thin Client）**：所有玩家与外部 Agent 客户端仅承担“裁剪投影渲染 + 本地委托密钥签名 + 离线待发队列（Outbox）按序重试”，编译期与运行期 100% 物理隔绝 `oasis7_runtime`、`oasis7_world_state`、`oasis7_node`、`oasis7_distfs` 及任何服务端数据库或硬件加密库。
@@ -148,7 +148,7 @@ Launcher 后端只消费启动配置、共享协议和进程控制接口，其 n
 <a id="des-runtime-sequencer-seam-v2"></a>
 ### 4.1 Authority-profile commit and recovery seam（目标契约）
 
-运行时内核通过以下纯确定性窄接口与定序及持久化载体解耦（承接 [`prd.md#runtime-authority-profile-commit`](prd.md#runtime-authority-profile-commit)、[`prd.md` `PRD-WORLD_RUNTIME-014`/`024`](prd.md#2-user-experience-functionality) 并对接 [`P2P authority profiles`](../p2p/prd.md#p2p-authority-profiles)）：
+运行时内核通过以下纯确定性窄接口与定序及持久化载体解耦（承接 [`prd.md#runtime-authority-profile-commit`](prd.md#runtime-authority-profile-commit)、[`PRD-WORLD_RUNTIME-014`](prd.md#prd-world-runtime-014) 并对接 [`P2P authority profiles`](../p2p/prd.md#p2p-authority-profiles)）：
 
 ```rust
 pub struct OrderedBatch {
@@ -541,7 +541,7 @@ pub struct IntentEnvelope {
    - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3_bao_root(data)`（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
 2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
    - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
-   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对未超 `max_tick_expiry` 的剩余在途项按原签名原字节重发（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`prd.md` `PRD-WORLD_RUNTIME-019`](prd.md#2-user-experience-functionality)）与玩家进度精确接续。
+   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对未超 `max_tick_expiry` 的剩余在途项按原签名原字节重发（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
 
 <a id="des-runtime-resource-budget-v2"></a>
 ### 全链路确定性资源硬预算与背压矩阵（目标）
