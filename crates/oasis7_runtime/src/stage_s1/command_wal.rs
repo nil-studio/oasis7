@@ -23,13 +23,14 @@ impl WalFrame {
             return Err(invalid("WAL payload bound"));
         }
         let mut out = vec![0; HEADER_BYTES];
-        out[..4].copy_from_slice(b"O7WL");
+        out[..4].copy_from_slice(b"O7W1");
         out[4..8].copy_from_slice(&(self.payload.len() as u32).to_le_bytes());
-        out[12..16].copy_from_slice(&1u32.to_le_bytes());
         out[16..24].copy_from_slice(&self.epoch.to_le_bytes());
         out[24..32].copy_from_slice(&self.tick.to_le_bytes());
-        let crc = crc32c(&[&out[12..], &self.payload]);
+        let crc = crc32c(&[&self.payload]);
         out[8..12].copy_from_slice(&crc.to_le_bytes());
+        let header_crc = crc32c(&[&out[..12], &out[16..32]]);
+        out[12..16].copy_from_slice(&header_crc.to_le_bytes());
         out.extend_from_slice(&self.payload);
         Ok(out)
     }
@@ -125,7 +126,9 @@ pub fn recover_segment(
         }
         let mut h = [0; HEADER_BYTES];
         file.read_exact(&mut h)?;
-        if &h[..4] != b"O7WL" || u32::from_le_bytes(h[12..16].try_into().unwrap()) != 1 {
+        if &h[..4] != b"O7W1"
+            || u32::from_le_bytes(h[12..16].try_into().unwrap()) != crc32c(&[&h[..12], &h[16..32]])
+        {
             return Err(invalid("WAL magic/version"));
         }
         let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as usize;
@@ -143,7 +146,7 @@ pub fn recover_segment(
         }
         let mut payload = vec![0; size];
         file.read_exact(&mut payload)?;
-        if crc32c(&[&h[12..], &payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
+        if crc32c(&[&payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
             return Err(invalid("CorruptCommittedTailFrame"));
         }
         apply(WalFrame {
