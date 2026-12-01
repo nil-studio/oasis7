@@ -121,7 +121,7 @@ done
 # canonical source/copy validation, even if its target exists in the bundle.
 for link_target in viewer.js missing-target; do
   ln -s "$link_target" "$TMP/canonical-assembled/web/unlisted-link"
-  if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \\
+  if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
     --bundle-dir "$TMP/canonical-assembled" --canonical-only >"$TMP/symlink.log" 2>&1; then
     echo "release validator accepted unlisted Web symlink: $link_target" >&2; exit 1
   fi
@@ -131,14 +131,14 @@ done
 # Also reject a replaced canonical asset that resolves to an existing file.
 mv "$TMP/canonical-assembled/web/viewer.js" "$TMP/canonical-assembled/web/.viewer.js-real"
 ln -s .viewer.js-real "$TMP/canonical-assembled/web/viewer.js"
-if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \\
+if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
   --bundle-dir "$TMP/canonical-assembled" --canonical-only >"$TMP/canonical-symlink.log" 2>&1; then
   echo 'release validator accepted symlinked canonical viewer.js' >&2; exit 1
 fi
 grep -Fq 'canonical-only release bundle contains Web symlink' "$TMP/canonical-symlink.log"
 rm "$TMP/canonical-assembled/web/viewer.js"
 mv "$TMP/canonical-assembled/web/.viewer.js-real" "$TMP/canonical-assembled/web/viewer.js"
-bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \\
+bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
   --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null
 # The actual launcher assembler must select the canonical source producer when
 # no prebuilt Viewer dist is supplied. Dry-run retains the real argv path while
