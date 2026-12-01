@@ -11,7 +11,7 @@ use oasis7_runtime::{
     incremental_fixed_economy_records::*,
 };
 #[allow(dead_code)]
-#[path = "support/incremental_inventory_fixture.rs"]
+#[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
 fn physical() -> PageIoBudget {
@@ -403,17 +403,17 @@ fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles() {
     }
 }
 
-#[path = "support/incremental_fixed_economy_operations.rs"]
+#[path = "../support/incremental_fixed_economy_operations.rs"]
 mod operations;
 
-#[path = "support/incremental_fixed_economy_faults.rs"]
+#[path = "../support/incremental_fixed_economy_faults.rs"]
 mod faults;
 
-#[path = "support/incremental_fixed_economy_pages.rs"]
+#[path = "../support/incremental_fixed_economy_pages.rs"]
 mod pages;
 
-#[path = "support/incremental_fixed_economy_schema.rs"]
+#[path = "../support/incremental_fixed_economy_schema.rs"]
 mod schema;
 
-#[path = "support/incremental_fixed_economy_genesis.rs"]
+#[path = "../support/incremental_fixed_economy_genesis.rs"]
 mod genesis;

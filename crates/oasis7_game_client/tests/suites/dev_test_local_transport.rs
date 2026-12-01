@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use oasis7_game_client::dev_test_local_adapter as transport;
 #[cfg(target_os = "linux")]
 use std::{io::Write, os::unix::net::UnixStream, time::Duration};

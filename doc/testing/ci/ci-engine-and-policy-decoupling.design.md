@@ -196,6 +196,7 @@ flowchart TD
 | `ci-test-artifacts.py` | `VIEWER_REQUIRED_CONSUMERS` | `ci-required-scope.json` 的 `legacy_viewer_process_consumers`（保留历史根包名；不扩张当前 workspace 成员） | 仅在旧版 package-wide 计划（无精确 fast target 库存）下由构建选择与普通产物依赖闭包共同读取，缺失或非法名单拒绝执行；精确目标计划、引擎隔离及可信 planner 不变 |
 | `rust.yml` (`workflow-plan`)、`plan-rust-required-scope.py`、`ci-test-artifacts.py` | `oasis7_runtime` / `oasis7_chain_runtime` / `local_test_provider` 容器准入与 `BuiltinTestArtifact` / `ProviderArtifact` | `full_tier_requires_host_docker`、`host_docker_wasm_fixtures` 及目标级 `requires_host_docker_material` | 规划器一次性裁定 `candidate_container_eligible` 与 `required_host_docker_wasm_fixtures`；`rust.yml` 作业容器路由与 `ci-test-artifacts.py` 预检/夹具物化 100% 同源 |
 | `plan-rust-required-scope.py` & `ci-test-artifacts.py` | `runtime-tests` 别名、`oasis7_world_state` 紧凑分片排除及平台 `cfg` 特例 | `splittable_lib_harness`、`compact_non_runtime_excluded`、`platform_cfg_assumptions` | 规划期物化 `artifact_partitions`、`supports_universal_v2`、`logical_harness_aliases`；`rust_source_graph` 按闭合平台枚举求值 `cfg` |
+| `plan-rust-required-scope.py` & `ci-test-artifacts.py` | 其余包级路由、独立 manifest 范围、snapshot 归属与构建变体硬编码 | `native_default_test_packages`、`distfs_industry_target`、`fleet_health_subcontract_packages`、`workspace_support_signer_image_profile_sets`、`standalone_cargo_manifest_scopes`、`pixel_platform_package`、`artifact_consumer_extra_groups`、`targeted_policy_required_packages`、`provider_artifact_checker`、`snapshot_regression_owners`、`artifact_build_contracts` | 规划器与执行器直读声明式 JSON 合同，`AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 双端清零至 `0` |
 
 <a id="explicit-execution-contract"></a>
 
@@ -223,7 +224,7 @@ flowchart TD
 3. **独立的旧算法基准对照与完整计划防回退探针**：
    - **避免同源错误自证**：`PR 3/5` 双写期的等价校验不能只比对同一新算法产出的两份序列化字段，必须在过渡模块中保留未改动的旧版过程式参考计算（配合固定历史提交 `5173a13`、`506202b` 等黄金快照），逐项比对选测集合、分区、双域 `game_client` 交接、`candidate_container_eligible`、Clippy 委派与 WASM/Docker 夹具归属 100% 一致；
    - **完整路由场景探针**：在保留既有 `check_ci_fast_path_health()` 活体探针基础上，补充覆盖**单包 inline、双包并行 inline、重型库拆批、宿主 Docker 风险目标回退与严格 Clippy 委派**五类完整计划端到端路由断言，补齐原探针只测 `changed_test_policy()` 的盲区。
-4. **L3 协调/执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 同时强制两项约束：（a）`ci-tests.sh`、`ci-test-artifacts.py` 与 `plan-rust-required-scope.py` 中过渡垫片符号与普通分片/容器/support 路由硬编码集合严格为 **`0`**；（b）通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 对 `plan-rust-required-scope.py` 与 `ci-test-artifacts.py` 中受审保留的结构常量（如快速组件库存表）所含活跃工作区包名字面量实施单调不增的零松弛上限棘轮，禁止新增未入 `package_capabilities` 的硬编码包名分支。
+4. **L3 协调/执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 同时强制两项约束：（a）`ci-tests.sh`、`ci-test-artifacts.py` 与 `plan-rust-required-scope.py` 中过渡垫片符号与普通分片/容器/support 路由硬编码集合严格为 **`0`**；（b）通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 对 `plan-rust-required-scope.py` 与 `ci-test-artifacts.py` 所含活跃工作区包名字面量实施 **`0`** 上限门禁（已从 `34/34` 收口至 `0/0`），禁止在规划器与执行器脚本中硬编码包名分支，全部包级路由、构建与能力声明收敛至 `scripts/ci-required-scope.json`。
 
 ### 7.2 五切片演进、跨版本支持矩阵与阶段受限回滚契约
 

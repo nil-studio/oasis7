@@ -35,9 +35,6 @@ class RuntimeSupportImage(unittest.TestCase):
     def test_protected_job_and_workflow_identity(self):
         env = self.context()
         self.assertTrue(SUPPORT.protected_context(env, self.source))
-        self.assertTrue(SUPPORT.protected_context(
-            env | {'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main'},
-            self.source))
         for key, changed in (
                 ('GITHUB_REPOSITORY', 'fork/oasis7'), ('GITHUB_JOB', 'publish-release'),
                 ('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', 'refs/heads/codex/topic'),

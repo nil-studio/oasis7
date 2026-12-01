@@ -51,16 +51,21 @@ def _load_sibling_ci_engine():
     _CACHED_CI_ENGINE = module
     return module
 
-def _load_default_capabilities():
+def _load_default_scope_config():
     scope_path = Path(__file__).with_name('ci-required-scope.json')
     if scope_path.is_file() and not scope_path.is_symlink():
         try:
-            caps = json.loads(scope_path.read_text(encoding='utf-8')).get('package_capabilities')
-            if isinstance(caps, dict):
-                return caps
+            loaded = json.loads(scope_path.read_text(encoding='utf-8'))
+            if isinstance(loaded, dict):
+                return loaded
         except (OSError, ValueError, UnicodeError):
             pass
-    return None
+    return {}
+
+
+def _load_default_capabilities():
+    caps = _DEFAULT_SCOPE_CONFIG.get('package_capabilities')
+    return caps if isinstance(caps, dict) else None
 
 
 def _caps_of(config):
@@ -108,8 +113,12 @@ def _group_libraries(config):
     return _load_sibling_ci_engine().derive_group_library_map(caps) if caps is not None else ORDINARY_GROUP_LIBRARIES
 
 
+_DEFAULT_SCOPE_CONFIG = _load_default_scope_config()
 _DEFAULT_CAPS = _load_default_capabilities()
 _BOOT_ENGINE = _load_sibling_ci_engine() if _DEFAULT_CAPS is not None else None
+_PIXEL_PLATFORM_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('pixel_platform_package')
+_ARTIFACT_CONSUMER_EXTRA_GROUPS = frozenset(_DEFAULT_SCOPE_CONFIG.get('artifact_consumer_extra_groups', ()))
+_TARGETED_POLICY_REQUIRED_PACKAGES = _DEFAULT_SCOPE_CONFIG.get('targeted_policy_required_packages', {})
 
 PLATFORM_GROUPS = ('windows_rollout', 'macos_package_contract', 'fleet_health')
 EXECUTION_PROFILES = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full')
@@ -186,12 +195,9 @@ FLEET_HEALTH_PATH_SUBCONTRACTS = {
         'scripts/new-task-worktree*',
     ),
 }
-FLEET_HEALTH_SIGNER_PACKAGES = frozenset((
-    'oasis7_local_signer',
-    'oasis7_signer_protocol',
-    'oasis7_context',
-    'oasis7_secure_envelope',
-))
+FLEET_HEALTH_SIGNER_PACKAGES = frozenset(
+    _DEFAULT_SCOPE_CONFIG.get('fleet_health_subcontract_packages', {}).get('macos_signer', ())
+)
 ORDINARY_SCOPE_SLICE_KEYS = frozenset((
     'ordinary_harness_costs',
     'ordinary_fast_targets',
@@ -227,9 +233,9 @@ SUPPORT_PROFILES = tuple(sorted(_BOOT_ENGINE.derive_support_profiles(_DEFAULT_CA
 # Keep synchronized with run_oasis7_distfs_tests/run_oasis7_net_tests/
 # run_oasis7_node_tests and their
 # rust.yml runners; this does not authorize package bins or optional features.
-NATIVE_DEFAULT_TEST_PACKAGES = frozenset((
-    'oasis7_cas', 'oasis7_formal_protocol', 'oasis7_distfs', 'oasis7_net', 'oasis7_node',
-))
+NATIVE_DEFAULT_TEST_PACKAGES = frozenset(
+    _DEFAULT_SCOPE_CONFIG.get('native_default_test_packages', ())
+)
 CONTROL = ('Cargo.toml', 'Cargo.lock', '**/Cargo.toml', '**/Cargo.lock', '**/build.rs',
            '.cargo/**', 'rust-toolchain*', '.github/**', 'scripts/ci-*', 'scripts/build-*', '**/world/artifacts/**',
            'scripts/check-local.py', 'scripts/ci_engine/**', 'scripts/run-ci-authority-python.py',
@@ -870,11 +876,12 @@ def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
         return ()
 
 
-def _classify_standalone_cargo_path(path):
+def _classify_standalone_cargo_path(path, config=None):
     if (not isinstance(path, str) or posixpath.normpath(path) != path
             or path.startswith('/') or '..' in path.split('/')
             or any(ch in path for ch in ('\\', '*', '?', '[', ']'))):
         return None
+    scopes = (config.get('standalone_cargo_manifest_scopes') if isinstance(config, dict) else None) or _DEFAULT_SCOPE_CONFIG.get('standalone_cargo_manifest_scopes', {})
     parts = path.split('/')
     if parts[-1] not in ('Cargo.toml', 'Cargo.lock'):
         return None
@@ -882,7 +889,7 @@ def _classify_standalone_cargo_path(path):
         groups = {'rust_baseline', 'cargo_tooling_contracts', 'distfs', 'oasis7_required', 'workspace_support'}
         if parts[2] == 'm1_power_storage':
             groups.add('launcher_web')
-        return groups, {'oasis7_wasm_build', 'wasm_build_suite'}
+        return groups, set(scopes.get('builtin_wasm_module_packages', ()))
     if path in {
         'tools/oasis7-command-center/Cargo.toml',
         'tools/oasis7-command-center/Cargo.lock',
@@ -894,7 +901,7 @@ def _classify_standalone_cargo_path(path):
         'tools/wasm_build_suite/templates/minimal_module/Cargo.toml',
         'tools/wasm_build_suite/templates/minimal_module/Cargo.lock',
     }:
-        return {'rust_baseline', 'cargo_tooling_contracts', 'workspace_support'}, {'wasm_build_suite'}
+        return {'rust_baseline', 'cargo_tooling_contracts', 'workspace_support'}, set(scopes.get('minimal_module_template_packages', ()))
     return None
 
 
@@ -908,7 +915,7 @@ def standalone_cargo_manifest_selection(config, graphs, graph_refs, comparisons,
     classified = {}
     for path in paths:
         if posixpath.basename(path) in ('Cargo.toml', 'Cargo.lock'):
-            entry = _classify_standalone_cargo_path(path)
+            entry = _classify_standalone_cargo_path(path, config)
             if entry is not None:
                 classified[path] = entry
     if not classified:
@@ -4651,7 +4658,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # The trusted pixel group executes default-feature native lib tests AND
         # a wasm32 production check. This witnesses only new direct free-function
         # statements, never a test or a change to an existing function's gates.
-        package = 'pixel_world_bridge'
+        package = pixel_platform_driver if isinstance(pixel_platform_driver, str) else _PIXEL_PLATFORM_PACKAGE
         predicates = {
             ('cfg', '(', 'target_arch', '=', '"wasm32"', ')'),
             ('cfg', '(', 'not', '(', 'target_arch', '=', '"wasm32"', ')', ')'),
@@ -5287,6 +5294,10 @@ def complete_ordinary_partitions(config, plan):
     # The unchanged producer already supplies both default snapshots and the
     # runtime/component libraries. Actual nonempty inventories remain checked
     # at build and consumption; smaller policy migrations keep the all owner.
+    policy_req = config.get('targeted_policy_required_packages') or _TARGETED_POLICY_REQUIRED_PACKAGES
+    host_pkgs = policy_req.get('runtime_host_packages', ())
+    anchor_pkgs = policy_req.get('anchor_packages', ())
+    viewer_pkg = policy_req.get('viewer_runtime_package')
     targeted_policy = (
         plan['scope'] == 'targeted'
         and plan.get('execution_profile') in ('pr-fast', 'main-fast')
@@ -5294,9 +5305,9 @@ def complete_ordinary_partitions(config, plan):
         and not {'fast_execution_version', 'ordinary_partition_version',
                  'ordinary_fast_targets', 'ordinary_full_fast_targets'}.intersection(plan)
         and isinstance(plan.get('oasis7_required_packages'), list)
-        and ('oasis7_runtime_host' in plan['oasis7_required_packages'] or 'oasis7' in plan['oasis7_required_packages'])
-        and all(package in plan['oasis7_required_packages'] for package in (
-            'oasis7_chain_runtime', 'oasis7_viewer_runtime'))
+        and bool(host_pkgs) and bool(anchor_pkgs) and bool(viewer_pkg)
+        and any(pkg in plan['oasis7_required_packages'] for pkg in host_pkgs)
+        and all(package in plan['oasis7_required_packages'] for package in (*anchor_pkgs, viewer_pkg))
     )
     runtime_full_requires_docker = _ordinary_runtime_full_requires_host_docker(plan, config)
     universal_v2 = (
@@ -5373,7 +5384,7 @@ def complete_ordinary_partitions(config, plan):
                 and plan.get('execution_profile') in ('pr-fast', 'main-fast')
                 and plan.get('workspace_support_partitions') == ['other']
                 and (not workspace_support_requires_host(plan, config)
-                     or workspace_support_selects_signer_image(plan))):
+                     or workspace_support_selects_signer_image(plan, config))):
             direct_ver = config['workspace_support_direct_gate_version']
             if direct_ver == 2 and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2):
                 plan['workspace_support_direct_gate_version'] = 2
@@ -5437,17 +5448,17 @@ def workspace_support_requires_host(plan, config=None):
     return bool(_support_host_profiles(config).intersection(plan.get('workspace_support_profiles', ())))
 
 
-def workspace_support_selects_signer_image(plan):
+def workspace_support_selects_signer_image(plan, config=None):
     """Replace the host provisioner only for the supported signer profile combinations."""
+    profile_sets = (
+        (config.get('workspace_support_signer_image_profile_sets') if isinstance(config, dict) else None)
+        or _DEFAULT_SCOPE_CONFIG.get('workspace_support_signer_image_profile_sets', ())
+    )
     return (plan.get('scope') == 'targeted'
             and plan.get('test_policy_changed') is False
             and type(plan.get('workspace_support_profile_version')) is int
             and plan['workspace_support_profile_version'] == 1
-            and plan.get('workspace_support_profiles') in (
-                ['oasis7_local_signer'],
-                ['oasis7_context', 'oasis7_local_signer'],
-                ['oasis7_local_signer', 'oasis7_signer_protocol'],
-                ['oasis7_context', 'oasis7_local_signer', 'oasis7_signer_protocol']))
+            and plan.get('workspace_support_profiles') in tuple(profile_sets))
 
 
 def support_partitions(profiles):
@@ -5463,15 +5474,18 @@ def fleet_health_subcontracts(config, chosen, affected, path_rules, *, full=Fals
         and config.get('group_jobs', {}).get('windows_rollout') == 'fleet-health'
         and 'windows_rollout' in chosen
     )
+    subcontract_pkgs = config.get('fleet_health_subcontract_packages') or _DEFAULT_SCOPE_CONFIG.get('fleet_health_subcontract_packages', {})
+    hosted_pkgs = set(subcontract_pkgs.get('hosted_access', ()))
+    signer_pkgs = set(subcontract_pkgs.get('macos_signer', ())) or set(FLEET_HEALTH_SIGNER_PACKAGES)
     checks = set()
     unmapped = False
     if 'fleet_health' in chosen:
-        if 'oasis7_hosted_access' in affected:
+        if hosted_pkgs.intersection(affected):
             checks.add('hosted_access')
-        if FLEET_HEALTH_SIGNER_PACKAGES.intersection(affected):
+        if signer_pkgs.intersection(affected):
             checks.add('macos_signer')
         if any('fleet_health' in config['package_groups'].get(package, ())
-               and package != 'oasis7_hosted_access' for package in affected):
+               and package not in hosted_pkgs for package in affected):
             unmapped = True
         for path, rule_groups in path_rules.items():
             if 'fleet_health' not in rule_groups:
@@ -5733,8 +5747,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             worker_wasm_compile=(conservative or 'oasis7_custody_worker'
                                  in plan.get('workspace_support_profiles', ())),
             native_root_deltas=comparison_native_roots,
-            pixel_platform_driver=('pixel_world_bridge' in chosen
-                                   and 'pixel_world_bridge' in config['package_groups'].get('pixel_world_bridge', ())),
+            pixel_platform_driver=(pixel_pkg if (pixel_pkg := config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE)
+                                   and pixel_pkg in chosen
+                                   and pixel_pkg in config['package_groups'].get(pixel_pkg, ()) else False),
             required_group_source_targets=group_source_targets,
             registered_ignored=(postgres_test_contract(config)
                                 if 'distfs' in chosen else None))
@@ -6087,10 +6102,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                       if group in config['package_groups'].get(package, ()))
         for group in sorted(actual_extra_groups)
     }
-    artifact_consumer_extra_groups = {
-        'consensus', 'distfs', 'net', 'node',
-        'viewer_js_required', 'pixel_world_bridge', 'fleet_health',
-    }
+    artifact_consumer_extra_groups = (
+        set(config.get('artifact_consumer_extra_groups', ())) or set(_ARTIFACT_CONSUMER_EXTRA_GROUPS)
+    )
     actual_native_consumers = (
         actual_extra_groups <= {'consensus', 'distfs', 'net', 'node'}
         and all(actual_consumer_groups.values())
@@ -6725,20 +6739,27 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         for package, (_, manifest) in graph[0].items()}
                     integration_targets = {package: integration_test_targets(sources, directory, manifest)
                                            for package, (directory, manifest) in graph[0].items()}
+                    industry_target = config.get('distfs_industry_target') or _DEFAULT_SCOPE_CONFIG.get('distfs_industry_target', {})
+                    industry_pkg = industry_target.get('package')
+                    industry_name = industry_target.get('target_name')
+                    pixel_pkg = config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE
+                    native_default_pkgs = (
+                        set(config.get('native_default_test_packages', ())) or set(NATIVE_DEFAULT_TEST_PACKAGES)
+                    )
                     test_target_roots[resolve_commit(ref)] = {
                         path for path in sources for package, (directory, manifest) in graph[0].items()
                         if known_test_target_root(path, directory, manifest, integration_targets[package])
                         and (package in ord_pkg_set
-                             or (package == 'oasis7_distfs'
+                             or (industry_pkg and package == industry_pkg
                                  and 'distfs' in config['package_groups'].get(package, ()) and any(
-                                 name == 'incremental_industry_jobs' and path == root
-                                 and posixpath.relpath(path, directory or '.') == 'tests/incremental_industry_jobs.rs'
+                                 name == industry_name and path == root
+                                 and posixpath.relpath(path, directory or '.') == f'tests/{industry_name}.rs'
                                  and declaration.get('test', True) and declaration.get('harness', True)
                                  and not declaration.get('required-features')
                                  for name, (root, declaration) in integration_targets[package].items()))
                              or (set(config['package_groups'].get(package, ()))
                                  & ({'consensus', 'distfs', 'node', 'net'}
-                                    | ({'pixel_world_bridge'} if package == 'pixel_world_bridge' else set()))
+                                    | ({pixel_pkg} if pixel_pkg and package == pixel_pkg else set()))
                                  and posixpath.relpath(path, directory or '.')
                                  == manifest.get('lib', {}).get('path', 'src/lib.rs')))}
                     source_inputs[resolve_commit(ref)] = {
@@ -6749,8 +6770,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         'default_features': {package: default_feature_closure(manifest)
                                              for package, (_, manifest) in graph[0].items()
                                              if package in ord_pkg_set
-                                             or package in NATIVE_DEFAULT_TEST_PACKAGES
-                                             or package == 'pixel_world_bridge'},
+                                             or package in native_default_pkgs
+                                             or (pixel_pkg and package == pixel_pkg)},
                         'library_readers': graph[2].get('__library_readers__', {}),
                         'includes': graph[2].get('__rust_include_targets__', ()),
                         'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),

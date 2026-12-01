@@ -1,4 +1,3 @@
-#![cfg(all(unix, not(target_arch = "wasm32")))]
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
@@ -23,7 +22,7 @@ use oasis7_world_state::{
     world_rules::{SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, WorldRulesStateV1},
 };
 #[allow(dead_code)]
-#[path = "support/incremental_inventory_fixture.rs"]
+#[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
 fn physical() -> PageIoBudget {
@@ -33,15 +32,15 @@ fn physical() -> PageIoBudget {
     }
 }
 #[allow(dead_code)]
-#[path = "support/incremental_world_rules_fixture.rs"]
+#[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
 const KEY: &str = "outer-record\0é";
 const OLD: &str = "old-member\0é";
-#[path = "support/incremental_world_rule_supply_fixture.rs"]
+#[path = "../support/incremental_world_rule_supply_fixture.rs"]
 mod supply_fixture;
 use supply_fixture::{authorization, batch};
-#[path = "support/incremental_world_rule_supply_semantic_oracle.rs"]
+#[path = "../support/incremental_world_rule_supply_semantic_oracle.rs"]
 mod semantic_oracle;
 use oasis7_formal_protocol::{
     incremental_execution::TransitionVerifier, incremental_value::ValueNodeWriter,
@@ -725,29 +724,3 @@ fn recovery_family_qualification_cannot_be_used_by_an_ordinary_context() {
         Some(SupplyMemberValueV1::I64(i64::MIN))
     );
 }
-
-// Consolidated sibling incremental integration suites (4-shard LPT balanced).
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_authorization_mapsets.rs"]
-mod incremental_authorization_mapsets;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_field_member.rs"]
-mod incremental_field_member;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_json_records.rs"]
-mod incremental_json_records;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_number_maps.rs"]
-mod incremental_world_number_maps;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_organization_root_closure.rs"]
-mod incremental_world_rule_organization_root_closure;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_supply_cold_point.rs"]
-mod incremental_world_rule_supply_cold_point;

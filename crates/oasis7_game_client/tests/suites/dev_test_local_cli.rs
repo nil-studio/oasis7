@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use std::{
     fs::{self, File},
     os::unix::fs::DirBuilderExt,

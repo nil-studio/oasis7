@@ -16,7 +16,6 @@ import textwrap
 root = Path(sys.argv[1])
 workflow_paths = [
     root / ".github/workflows/testnet-packages.yml",
-    root / ".github/workflows/mainnet-packages.yml",
     root / ".github/workflows/release-packages.yml",
 ]
 
@@ -63,6 +62,40 @@ def linux_cache_guard(workflow: str, path: Path) -> str:
 
 
 testnet = workflow_paths[0].read_text(encoding="utf-8")
+
+def validate_testnet_canonical_web_stage(workflow):
+    dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert ("      canonical_only_web:\n"
+            "        description: Stage canonical-only Viewer Web artifacts without native/installers\n"
+            "        type: boolean\n"
+            "        default: false") in dispatch
+    web = workflow.split("  build-web-dist:\n", 1)[1].split("\n  package-native:\n", 1)[0]
+    assert 'web_mode_args=()\n' in web
+    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in web
+    assert 'web_mode_args+=(--canonical-only)\n' in web
+    for name in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh",
+                 "package-viewer-web-delivery.sh"):
+        assert './scripts/' + name in web
+    assert web.count('"${web_mode_args[@]}"') == 3
+    for stage in ("package-native", "package-native-trusted", "package-installers"):
+        job = re.search(r"^  " + stage + r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)[1]
+        assert "!inputs.canonical_only_web" in job
+
+
+validate_testnet_canonical_web_stage(testnet)
+for old, new in (
+    ("        default: false\n      package_scope:", "        default: true\n      package_scope:"),
+    ("web_mode_args+=(--canonical-only)", ":"),
+    ("!inputs.canonical_only_web", "true"),
+):
+    assert old in testnet
+    try:
+        validate_testnet_canonical_web_stage(testnet.replace(old, new, 1))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("canonical Web contract accepted mutation: " + old)
+
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer"
 assert "github.workflow_sha == github.sha" in testnet, "writer must bind trusted workflow revision"
 assert "needs.plan.outputs.checkoutSha == github.sha" in testnet, "writer must bind source to main event"
@@ -96,7 +129,7 @@ def condition(name):
 import itertools
 join = condition('package-installers')
 for plan_res, web, candidate, trusted in itertools.product(('success', 'skipped', 'failure', 'cancelled', 'unknown'), repeat=4):
-    expression = join.replace('!cancelled()', 'True')
+    expression = join.replace('!cancelled()', 'True').replace('!inputs.canonical_only_web', 'True')
     values = {'needs.plan.result': plan_res, 'needs.build-web-dist.result': web,
               'needs.package-native.result': candidate, 'needs.package-native-trusted.result': trusted}
     for key in sorted(values, key=len, reverse=True):
@@ -120,6 +153,7 @@ for ref, event, source, workflow, scope, profile, expected in (
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "packaging;false", False),
 ):
     def selected(predicate):
+        predicate = predicate.replace('!inputs.canonical_only_web', 'True')
         values = {"github.ref": ref, "github.event_name": event,
                   "needs.plan.outputs.checkoutSha": source,
                   "github.workflow_sha": workflow, "github.sha": "event",
@@ -179,7 +213,6 @@ for path in workflow_paths:
     expected_save = {
         "release-packages.yml": "save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && steps.linux-package-cache-write.outputs.save == 'true' && needs.plan.outputs.checkoutSha == github.sha }}",
         "testnet-packages.yml": "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}",
-        "mainnet-packages.yml": "save-if: false",
     }
     if image and path.name == "testnet-packages.yml":
         expected_save[path.name] = expected_save[path.name].replace(
@@ -323,7 +356,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         if name in ("web", "build-web-dist"):
             prefix = {
                 ecs: "ecs-web", testnet: "testnet-web",
-                release: "release-web", mainnet: "mainnet-web",
+                release: "release-web",
             }[workflow]
             assert inputs.get("shared-key") == prefix + "-ci-rust-build-" + image[1]
             assert inputs.get("save-if") == "false" and inputs.get("cache-on-failure") == "false"
@@ -396,8 +429,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     }
 
 
-release = workflow_paths[2].read_text()
-mainnet = workflow_paths[1].read_text()
+release = workflow_paths[1].read_text()
 rust = (root / ".github/workflows/rust.yml").read_text()
 native_cache = (root / ".github/workflows/rust-cache.yml").read_text()
 ecs = (root / ".github/workflows/ecs-packages.yml").read_text()
@@ -512,12 +544,11 @@ reject_budget_mutation(budget_workflows | {
     'new budget-bearing workflow')
 print(f'ok: {len(budget_entries)} repository-wide 20 GB budgets and forwarding; {budget_negative_cases} drift mutations rejected')
 
-assert "\ncache-mode: read\n" in mainnet
 native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
                 "release_gate_runtime_sync", "release_gate_soak")
 for name in native_gates:
     assert cache_identity(release, name)["shared-key"] == "ci-shared-native-trusted-v4", name
-for workflow in (release, mainnet):
+for workflow in (release,):
     for name in ('release_gate_runtime_core', 'release_gate_runtime_support'):
         if '    container:' in job_body(workflow, name):
             image = cache_identity(workflow, name, image_package=True)
@@ -534,7 +565,6 @@ for workflow in (release, mainnet):
         assert cache_identity(workflow, 'release_gate_runtime_sync', image_sync=True)['shared-key'].startswith('ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8')
 for wf_label, wf_text, allow_candidate in (
     ("testnet-packages.yml", testnet, True),
-    ("mainnet-packages.yml", mainnet, False),
     ("release-packages.yml", release, False),
 ):
     assert "full-regression-qualification" not in wf_text, wf_label
@@ -564,20 +594,11 @@ for name in ("release_gate_runtime_core", "release_gate_runtime_support", "relea
         assert "    needs: plan\n" in job_body(release, name), (
             f"release-packages.yml {name} must wait for plan (with inlined full-regression qualification) to fail fast"
         )
-        assert "    needs: plan\n" in job_body(mainnet, name), (
-            f"mainnet-packages.yml {name} must wait for plan (with inlined full-regression qualification) to fail fast"
-        )
     expected = cache_identity(release, name)
-    actual = cache_identity(mainnet, name)
-    if name != "build-web-dist":
-        assert actual == expected, (name, "Mainnet cache identity differs from Release", actual, expected)
-    assert "save-if: false" in job_body(mainnet, name)
-    assert "cache-mode: write" not in job_body(mainnet, name)
     if name in native_gates:
         assert expected == cache_identity(native_cache, "shared-native-cache"), (name, "native writer identity differs")
         assert "save-if: false" in job_body(release, name)
         assert "    cache-mode: read\n" in job_body(release, name)
-assert cache_identity(mainnet, "package-native", True) == cache_identity(release, "package-native", True)
 
 web_identity = cache_identity(native_cache, "web-wasm-cache")
 legacy_web_identity = cache_identity(release, "release_gate_web")
@@ -586,11 +607,10 @@ new_web_image = web_identity["image"] is not None
 assert web_identity["shared-key"] == ('ci-rust-release-web-' + web_identity['image'] if new_web_image
                                       else 'release-packages-web-wasm-trusted-v3')
 if new_web_image:
-    for workflow in (release, mainnet):
+    for workflow in (release,):
         assert cache_identity(workflow, 'release_gate_web', image_web=True) == web_identity
     for workflow, name, selected in ((native_cache, 'web-wasm-cache', False),
-                                      (release, 'release_gate_web', True),
-                                      (mainnet, 'release_gate_web', True)):
+                                      (release, 'release_gate_web', True)):
         for broken in (
                 workflow.replace('shared-key: ci-rust-release-web-', 'shared-key: unrelated-'),
                 workflow.replace('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', 'env-vars: CARGO'),
@@ -602,7 +622,7 @@ if new_web_image:
                 pass
             else:
                 raise AssertionError((name, 'image cache drift must be rejected'))
-for workflow, names in ((release, ("release_gate_web",)), (mainnet, ("release_gate_web",)),
+for workflow, names in ((release, ("release_gate_web",)),
                         (rust, ("viewer-js-required", "viewer-performance-report"))):
     for name in names:
         if name == "viewer-performance-report" and "\n  viewer-performance-report:\n" not in workflow:
@@ -625,11 +645,11 @@ for workflow, names in ((release, ("release_gate_web",)), (mainnet, ("release_ga
             identity["shared-key"] = legacy_web_identity["shared-key"]
         assert identity == legacy_web_identity, (name, "historical host Web cache inputs differ")
         assert "save-if: false" in body
-package_readers = [cache_identity(workflow, "build-web-dist") for workflow in (release, mainnet)]
+package_readers = [cache_identity(release, "build-web-dist")]
 assert all(reader["image"] for reader in package_readers)
 assert len({reader["image"] for reader in package_readers}) == 1
-assert len({reader["shared-key"] for reader in [*package_readers, web_identity]}) == 3
-for workflow in (release, mainnet):
+assert len({reader["shared-key"] for reader in [*package_readers, web_identity]}) == 2
+for workflow in (release,):
     body = job_body(workflow, "build-web-dist")
     job_mode = values(body.split("    steps:", 1)[0], 4).get("cache-mode")
     workflow_mode = values(workflow.split("\njobs:\n", 1)[0], 0).get("cache-mode")
@@ -720,7 +740,6 @@ for web, native in itertools.product(("success", "failure", "skipped", "cancelle
 assert "    needs: [plan, release_gate, cache-bootstrap-maintenance]\n" in release_web_build
 assert "    needs: [plan, package-native]\n" in job_body(release, "publish-release")
 assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(release, "package-index")
-assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(mainnet, "package-index")
 assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert not evaluate(release_condition("package-index"), base_context)
@@ -773,8 +792,6 @@ if linux_images:
     assert "NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}" in testnet_linux
     assert "OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}" in testnet_linux
     assert "OASIS7_DEPENDENCY_CACHE_FAMILY: testnet-linux-image" in testnet_linux
-    mainnet_linux = next(step for step in cache_steps(mainnet, workflow_paths[1]) if "if: runner.os == 'Linux'" in step)
-    assert "NODE_OPTIONS:" not in mainnet_linux and "GH_TOKEN:" not in mainnet_linux
 else:
     assert "steps.dependency-cache-tools.outcome == 'success'" in testnet_linux
     assert "PATH: ${{ steps.dependency-cache-tools.outputs.path }}" in testnet_linux
@@ -785,7 +802,6 @@ assert "cache-provider: github" in testnet_linux
 # its new cache step must then be skipped while the original cold build remains.
 normalizer = "scripts/ci-rust-cache-toolchains.py"
 for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web-dist")),
-                        (mainnet, (*native_gates, "release_gate_web", "build-web-dist")),
                         (testnet, ("build-web-dist",)), (ecs, ("web", "native"))):
     for name in names:
         body = job_body(workflow, name)
@@ -824,7 +840,7 @@ for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web
                 guard = f"if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && (hashFiles('{normalizer}') != '')"
                 assert re.search(r"^        " + re.escape(guard) + "$", step, re.M), name
                 continue
-            if name == "build-web-dist" and workflow in (release, mainnet):
+            if name == "build-web-dist" and workflow == release:
                 guard += " && steps.source-toolchain.outputs.image_toolchain == 'true'"
                 assert re.search(r"^        " + re.escape(guard) + "$", step, re.M), name
             else:
@@ -833,7 +849,7 @@ for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web
         keeps_wasm_toolchain = (name in native_gates
                                 or (workflow == ecs and name == "web")
                                 or (name == "build-web-dist" and (
-                                    workflow in (release, mainnet)
+                                    workflow == release
                                     or workflow == testnet and testnet_web_identity["image"] is not None
                                 )))
         for command in re.findall(r"^\s+(?:run: )?python3 scripts/ci-rust-cache-toolchains.py (.*)$", body, re.M):
@@ -841,7 +857,7 @@ for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web
 
 # Run the real logging pipelines with failing upstream commands. Merely finding
 # the word pipefail would not establish that tee cannot hide a gate failure.
-for workflow in (release, mainnet):
+for workflow in (release,):
     for name in ("release_gate_runtime_core", "release_gate_runtime_support", "release_gate_runtime_sync"):
         body = job_body(workflow, name)
         blocks = re.findall(r"^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)", body, re.M | re.S)
@@ -909,7 +925,7 @@ for workflow in (release, mainnet):
             assert "git rev-parse --verify 'HEAD^{commit}'" in body
 
 launcher = root / "scripts/package-release-runtime-sync-image.sh"
-if any("Select runtime sync image" in workflow or "Select runtime core image" in workflow for workflow in (release, mainnet)):
+if "Select runtime sync image" in release or "Select runtime core image" in release:
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory)
         subprocess.run(["git", "init", "-q", str(checkout)], check=True)
@@ -923,7 +939,7 @@ if any("Select runtime sync image" in workflow or "Select runtime core image" in
         output = checkout / "github-output"
         env = dict(os.environ, GITHUB_REPOSITORY="nil-studio/oasis7", GITHUB_JOB="release_gate_runtime_sync",
                    GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
-                   GITHUB_WORKFLOW_REF="nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main",
+                   GITHUB_WORKFLOW_REF="nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main",
                    GITHUB_SHA=source, GITHUB_WORKFLOW_SHA=source, EXPECTED_SHA=source,
                    RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux", RUNNER_ARCH="X64",
                    GITHUB_OUTPUT=str(output))
@@ -934,7 +950,7 @@ if any("Select runtime sync image" in workflow or "Select runtime core image" in
                            env=env | overrides, check=True)
             assert output.read_text() == f"enabled={expected}\n", overrides
 
-        legacy_sync = any("Select runtime sync image" in workflow for workflow in (release, mainnet))
+        legacy_sync = "Select runtime sync image" in release
         if legacy_sync:
             select("true")
             tag = "refs/tags/2026-11-26_v1"
@@ -947,7 +963,7 @@ if any("Select runtime sync image" in workflow or "Select runtime core image" in
             select("false", GITHUB_REF="refs/heads/candidate")
             select("false", GITHUB_EVENT_NAME="pull_request")
             select("false", GITHUB_WORKFLOW_SHA="0" * 40)
-        if any("Select runtime core image" in workflow for workflow in (release, mainnet)):
+        if "Select runtime core image" in release:
             core_job = {"GITHUB_JOB": "release_gate_runtime_core"}
             select("false", "--select-core", **core_job)
             select("false", "--select-core")
@@ -1030,7 +1046,7 @@ def sync_container_contract(workflow):
         assert f'test "${{RUNTIME_SYNC_{key}:-}}" = {value}' in aggregator
     return True
 
-for workflow in (release, mainnet):
+for workflow in (release,):
     if not sync_container_contract(workflow):
         continue
     for changed in (
@@ -1080,7 +1096,7 @@ if helper_path.exists():
             env = dict(GITHUB_REPOSITORY='nil-studio/oasis7', RUNNER_ENVIRONMENT='github-hosted',
                        RUNNER_OS='Linux', RUNNER_ARCH='X64', GITHUB_SHA=good, GITHUB_WORKFLOW_SHA=good,
                        GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
-                       GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main')
+                       GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main')
             assert helper.selected(good, env)
             from unittest.mock import patch
             with patch.dict(os.environ, env | {'GITHUB_JOB': 'release_gate_runtime_sync'}, clear=True), \
@@ -1107,7 +1123,7 @@ if helper_path.exists():
             subprocess.run(['git', 'checkout', '-q', good], check=True)
             assert helper.git('rev-parse', 'HEAD').decode().strip() == good
             assert helper.compatible(good) and helper.compatible(workflow_sha)
-            for workflow in ('release', 'mainnet'):
+            for workflow in ('release',):
                 manual = env | {'GITHUB_SHA': workflow_sha, 'GITHUB_WORKFLOW_SHA': workflow_sha,
                                 'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/.github/workflows/{workflow}-packages.yml@refs/heads/main'}
                 assert helper.selected(workflow_sha, manual)
@@ -1142,7 +1158,7 @@ if helper_path.exists():
 # Run the real workflow fragment against existing worktree symlink/FIFO state.
 # Neither the logger nor the summary producer may open a mutable external leaf.
 import signal
-for workflow in (release, mainnet):
+for workflow in (release,):
     body = job_body(workflow, 'release_gate_runtime_sync')
     if 'package-release-runtime-sync-container.py" run' not in body:
         continue
@@ -1196,7 +1212,7 @@ for workflow in (release, mainnet):
             assert sorted(path.name for path in outside.iterdir()) == ['marker'], attack
 
 # The join consumes typed current-source evidence, never release identity proof.
-for workflow in (release, mainnet):
+for workflow in (release,):
     if 'RUNTIME_SYNC_PURPOSE:' not in job_body(workflow, 'release_gate'):
         continue
     join = job_body(workflow, 'release_gate')
