@@ -74,13 +74,23 @@ def validate_testnet_canonical_web_stage(workflow, web_workflow=None):
         assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in web
         web = (web_workflow if web_workflow is not None else
                (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8"))
-    assert 'web_mode_args=()\n' in web
-    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in web
-    assert 'web_mode_args+=(--canonical-only)\n' in web
+    # Count the three real distribution consumers only within the ordinary
+    # build branch. The independent trusted helper forwards the flag once to
+    # its own 3 real consumers; combining both YAML blocks masks regressions.
+    ordinary = web.split("      - name: Build web dists from trusted builder\n", 1)[0]
+    assert 'web_mode_args=()\n' in ordinary
+    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in ordinary
+    assert 'web_mode_args+=(--canonical-only)\n' in ordinary
     for name in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh",
                  "package-viewer-web-delivery.sh"):
-        assert './scripts/' + name in web
-    assert web.count('"${web_mode_args[@]}"') == 3
+        assert './scripts/' + name in ordinary
+    assert ordinary.count('"${web_mode_args[@]}"') == 3
+    if "      - name: Build web dists from trusted builder\n" in web:
+        trusted = web.split("      - name: Build web dists from trusted builder\n", 1)[1]
+        assert 'web_mode_args=()\n' in trusted
+        assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in trusted
+        assert 'web_mode_args+=(--canonical-only)\n' in trusted
+        assert trusted.count('"${web_mode_args[@]}"') == 1
     for stage in ("package-native", "package-native-trusted", "package-installers"):
         job = re.search(r"^  " + stage + r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)[1]
         assert "!inputs.canonical_only_web" in job
@@ -91,6 +101,7 @@ validate_testnet_canonical_web_stage(testnet, reusable_web_text)
 for target, old, new in (
     ("testnet", "        default: false\n      package_scope:", "        default: true\n      package_scope:"),
     ("reusable", "web_mode_args+=(--canonical-only)", ":"),
+    ("reusable", 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"', 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"'),
     ("testnet", "!inputs.canonical_only_web", "true"),
 ):
     src = testnet if target == "testnet" else reusable_web_text
