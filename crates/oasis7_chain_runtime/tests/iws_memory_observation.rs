@@ -101,16 +101,18 @@ fn phase_report_preserves_unmeasured_counters() {
     assert!(json.contains("\"live_heap_bytes\":null"));
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn reads_real_linux_process_memory() {
+    if std::env::consts::OS != "linux" {
+        assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
+        return;
+    }
     let observed = sample(Path::new("/proc/self")).unwrap();
     assert!(observed.rss_kib > 0);
     assert!(observed.pss_kib > 0);
     assert!(observed.peak_rss_kib > 0);
 }
 
-#[cfg(not(target_os = "linux"))]
 #[test]
 fn missing_proc_is_not_reported_as_zero() {
     assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
@@ -202,6 +204,9 @@ mod supervised {
 
     #[test]
     fn observation_child() {
+        if std::env::consts::OS != "linux" {
+            return;
+        }
         match std::env::var("O7_MEMORY_OBSERVATION_MODE").as_deref() {
             Ok("success") => {
                 let mut bytes = vec![0_u8; 4 * 1024 * 1024];
@@ -233,6 +238,9 @@ mod supervised {
 
     #[test]
     fn observes_independent_process_and_serializes_peak() {
+        if std::env::consts::OS != "linux" {
+            return;
+        }
         let peak = observe(
             &mut child_command("success"),
             "fixture",
@@ -251,6 +259,9 @@ mod supervised {
 
     #[test]
     fn rejects_failed_and_timed_out_children() {
+        if std::env::consts::OS != "linux" {
+            return;
+        }
         assert!(
             observe(
                 &mut child_command("failure"),
