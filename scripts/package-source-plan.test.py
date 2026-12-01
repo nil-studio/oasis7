@@ -702,4 +702,12 @@ with tempfile.TemporaryDirectory() as temporary:
     assert "contents: read" in index_job and "contents: write" not in index_job
     assert "needs.plan.outputs.readOnly == 'true'" in index_job
     assert "name: mainnet-package-index-${{ needs.plan.outputs.version }}" in index_job
+    native_job = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:\n|\Z)", release_text)[0]
+    assert "./scripts/validate-release-platform-entrypoints.sh" in native_job
+    assert "-entrypoint-validation.log" in native_job
+    assert ".oasis7-bundle-manifest.json" in native_job
+    assert "-bundle-manifest.json" in native_job
+    assert native_job.index("name: Validate bundle entrypoints") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Stage bundle manifest") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Generate mainnet checksums") < native_job.index("name: Stage mainnet upload directory")
 print("ok: release-packages.yml supports explicit mainnet-readonly mode without expanding permissions")

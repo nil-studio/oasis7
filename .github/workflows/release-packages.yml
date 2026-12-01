@@ -1159,6 +1159,21 @@ jobs:
             --web-dist output/release/web-dist \
             --out-dir output/release/assets \
             --profile packaging
+      - name: Validate bundle entrypoints
+        if: needs.plan.outputs.readOnly == 'true'
+        shell: bash
+        run: |
+          ./scripts/validate-release-platform-entrypoints.sh \
+            --platform "${{ matrix.platform }}" \
+            --bundle-dir "output/release/assets/oasis7-${{ matrix.platform }}" \
+            | tee "output/release/assets/${{ matrix.platform }}-entrypoint-validation.log"
+      - name: Stage bundle manifest
+        if: needs.plan.outputs.readOnly == 'true'
+        shell: bash
+        run: |
+          cp \
+            "output/release/assets/oasis7-${{ matrix.platform }}/.oasis7-bundle-manifest.json" \
+            "output/release/assets/${{ matrix.platform }}-bundle-manifest.json"
       - name: Write BUILDINFO into Linux bundle
         shell: bash
         env:
