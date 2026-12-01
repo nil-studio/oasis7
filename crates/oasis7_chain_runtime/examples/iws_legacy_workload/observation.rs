@@ -91,8 +91,11 @@ pub(crate) struct PhasePeak {
 pub(crate) fn complete_observation(
     mut peak: PhasePeak,
     elapsed: Duration,
-    _timeout: Duration,
+    timeout: Duration,
 ) -> io::Result<PhasePeak> {
+    if elapsed >= timeout {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "measurement child"));
+    }
     if peak.samples == 0 {
         return Err(invalid("child exited without a memory sample"));
     }
