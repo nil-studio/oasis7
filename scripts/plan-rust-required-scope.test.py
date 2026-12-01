@@ -2334,6 +2334,9 @@ class DarkSliceContractTests(unittest.TestCase):
             'beta_rdep': {'ordinary_package': True},
             'wasm_pkg': {'ordinary_package': True, 'required_wasm_build': True},
         }
+        # This synthetic workspace replaces the real package inventory and has
+        # no required integration that prepares canonical Docker WASM.
+        cfg['ordinary_host_docker_targets'] = []
         return cfg
 
     def _base_plan(self, profile='pr-fast'):
