@@ -1981,7 +1981,7 @@ class PythonControlContracts(unittest.TestCase):
                          'rust_baseline', 'oasis7_required', 'node'}.issubset(plan['groups']))
         self.assertEqual(plan['python_control_paths'], sorted([document_test, cache_source]))
         self.assertIn(document_test, plan['python_control_tests']['doc_checker_contracts'])
-        self.assertIn('scripts/ci-ecs-cache.test.py', plan['python_control_tests']['compile_metrics'])
+        self.assertIn('scripts/tests/ci-ecs-cache.test.py', plan['python_control_tests']['compile_metrics'])
         self.write('Cargo.lock', '# shared dependency change\n')
         full = selector.select(config, self.base, self.commit())
         self.assertEqual(full['scope'], 'full')
@@ -2165,11 +2165,11 @@ class PythonControlContracts(unittest.TestCase):
                     self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
                     self.assertEqual(plan['python_control_paths'], [path])
                     self.assertEqual(plan['python_control_tests'], {'workflow_governance': [
-                        'scripts/tests/ci-worker-build.test.py',
                         'scripts/tests/ci-formal-process.test.py',
                         'scripts/tests/ci-local-check.test.py',
                         'scripts/tests/ci-storage-acceptance.test.py',
                         'scripts/tests/ci-support-profiles.test.py',
+                        'scripts/tests/ci-worker-build.test.py',
                     ]})
                     older = copy.deepcopy(config)
                     del older['scoped_control_paths'][path]

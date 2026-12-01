@@ -1334,9 +1334,9 @@
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
     "scripts/tests/ci-hosted-login-package.test.py": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-ecs-build-metrics.py": ["compile_metrics"],
-    "scripts/ci-ecs-build-metrics.test.py": ["compile_metrics"],
+    "scripts/tests/ci-ecs-build-metrics.test.py": ["compile_metrics"],
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
-    "scripts/ci-ecs-cache.test.py": ["compile_metrics"],
+    "scripts/tests/ci-ecs-cache.test.py": ["compile_metrics"],
     "scripts/ci-fast-preview.py": ["workflow_governance"],
     "scripts/tests/ci-fast-preview.test.py": ["workflow_governance"],
     "scripts/ci-formal-plan.py": ["workflow_governance"],
@@ -1601,7 +1601,7 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-cache-archive.test.py",
-        "scripts/ci-ecs-cache.test.py",
+        "scripts/tests/ci-ecs-cache.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
     },
@@ -1616,7 +1616,7 @@
       "tests": [
         "scripts/ci-cache-maintenance.test.py",
         "scripts/ci-cache-policy.test.py",
-        "scripts/ci-ecs-cache.test.py",
+        "scripts/tests/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
         "scripts/ci-workflow.test.py",
@@ -1634,7 +1634,7 @@
       "tests": [
         "scripts/ci-cache-maintenance.test.py",
         "scripts/ci-cache-policy.test.py",
-        "scripts/ci-ecs-cache.test.py",
+        "scripts/tests/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
@@ -1690,25 +1690,25 @@
     "scripts/ci-ecs-build-metrics.py": {
       "group": "compile_metrics",
       "tests": [
-        "scripts/ci-ecs-build-metrics.test.py"
+        "scripts/tests/ci-ecs-build-metrics.test.py"
       ]
     },
-    "scripts/ci-ecs-build-metrics.test.py": {
+    "scripts/tests/ci-ecs-build-metrics.test.py": {
       "group": "compile_metrics",
       "tests": [
-        "scripts/ci-ecs-build-metrics.test.py"
+        "scripts/tests/ci-ecs-build-metrics.test.py"
       ]
     },
     "scripts/ci-ecs-cache.py": {
       "group": "compile_metrics",
       "tests": [
-        "scripts/ci-ecs-cache.test.py"
+        "scripts/tests/ci-ecs-cache.test.py"
       ]
     },
-    "scripts/ci-ecs-cache.test.py": {
+    "scripts/tests/ci-ecs-cache.test.py": {
       "group": "compile_metrics",
       "tests": [
-        "scripts/ci-ecs-cache.test.py"
+        "scripts/tests/ci-ecs-cache.test.py"
       ]
     },
     "scripts/ci-fast-preview.py": {
@@ -1953,7 +1953,7 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/ci-cache-policy.test.py",
-        "scripts/ci-ecs-cache.test.py",
+        "scripts/tests/ci-ecs-cache.test.py",
         "scripts/tests/ci-formal-process.test.py",
         "scripts/tests/ci-formal-process-build-bundles.test.py",
         "scripts/tests/ci-formal-process-workspace-cache.test.py",
@@ -1970,7 +1970,7 @@
         "scripts/tests/ci-storage-acceptance.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/tests/ci-workspace-cache.test.py",
-        "scripts/package-ecs-resource-monitor.test.py"
+        "scripts/tests/package-ecs-resource-monitor.test.py"
       ]
     },
     "scripts/tests/ci-workflow-cache-and-local-check.test.py": {

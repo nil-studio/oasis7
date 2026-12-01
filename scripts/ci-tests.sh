@@ -1221,8 +1221,8 @@ run_packaging_artifact_contract_tests() {
   run python3 ./scripts/tests/ecs-preview-update.test.py
   run python3 ./scripts/tests/ecs-preview-install.test.py
   run python3 ./scripts/tests/ecs-preview-compatibility.test.py
-  run python3 ./scripts/ci-ecs-cache.test.py
-  run python3 ./scripts/package-ecs-resource-monitor.test.py
+  run python3 ./scripts/tests/ci-ecs-cache.test.py
+  run python3 ./scripts/tests/package-ecs-resource-monitor.test.py
   run bash ./scripts/tests/copy-viewer-web-dist.test.sh
 }
 
@@ -1537,8 +1537,8 @@ run_compile_metrics_contract_tests() {
     return $?
   fi
   run bash ./scripts/tests/ci-compile-metrics-contract.test.sh
-  run python3 ./scripts/ci-ecs-build-metrics.test.py
-  run python3 ./scripts/ci-ecs-cache.test.py
+  run python3 ./scripts/tests/ci-ecs-build-metrics.test.py
+  run python3 ./scripts/tests/ci-ecs-cache.test.py
 }
 
 run_oasis7_client_launcher_web_build() {
