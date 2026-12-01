@@ -86,4 +86,12 @@ pub mod ordinary_starter;
 mod task_cleanup_v2_formal_projection_tests;
 pub mod task_cleanup_v2_observation;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod orthogonal_gateway;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod orthogonal_verified_index;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod orthogonal_host_gateway;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod orthogonal_http;

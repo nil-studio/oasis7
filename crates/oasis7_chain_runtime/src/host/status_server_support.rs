@@ -358,7 +358,11 @@ fn handle_chain_status_connection(
         return Ok(());
     }
 
-    let request = String::from_utf8_lossy(request_bytes.as_slice());
+    let header_end = request_bytes
+        .windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .unwrap_or(request_bytes.len());
+    let request = String::from_utf8_lossy(&request_bytes[..header_end]);
     let Some(line) = request.lines().next() else {
         write_json_response(&mut stream, 400, b"{\"error\":\"bad request\"}", false)
             .map_err(|err| format!("failed to write 400 response: {err}"))?;
@@ -711,23 +715,22 @@ fn orthogonal_http_body_budget(request: &[u8]) -> Result<Option<(usize, usize)>,
     else {
         return Ok(None);
     };
-    let header = std::str::from_utf8(&request[..end]).map_err(|e| e.to_string())?;
-    let target = header
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("");
-    let path = target.split('?').next().unwrap_or(target);
-    let limit = match path {
-        "/v1/intents" | "/v1/blobs/presign" | "/v1/sessions/delegate" => 4096,
-        "/v1/sessions/resume" => 0,
-        path if path.starts_with("/v1/blobs/upload/") => 262144 + 512,
-        _ => return Ok(None),
+    let header = std::str::from_utf8(&request[..end - 4]).map_err(|e| e.to_string())?;
+    let mut line = header.split("\r\n").next().unwrap_or("").split(' ');
+    let method = line.next().unwrap_or("");
+    let target = line.next().unwrap_or("");
+    let Some(route) = oasis7_world_service::orthogonal_http::route(method, target)
+        .map_err(|_| "invalid orthogonal HTTP method".to_owned())?
+    else {
+        return Ok(None);
     };
-    let length = status_http_content_length(header)?.unwrap_or(0);
-    if length > limit {
-        return Err("orthogonal body Content-Length exceeds byte limit".into());
-    }
+    let limit = oasis7_world_service::orthogonal_http::declared_body_length(header, route)
+        .map_err(|error| match error {
+            oasis7_world_service::orthogonal_http::FramingError::TooLarge => {
+                "orthogonal Content-Length exceeds byte limit".to_owned()
+            }
+            _ => "invalid orthogonal HTTP framing".to_owned(),
+        })?;
     Ok(Some((end, limit)))
 }
 
