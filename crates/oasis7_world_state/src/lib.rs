@@ -278,6 +278,8 @@ pub mod incremental_logistics_records;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_material_records;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod incremental_record_columns_read;
+#[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_key_read;
