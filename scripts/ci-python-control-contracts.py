@@ -1011,6 +1011,19 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             renames = validated_governance_renames(
                 root, policy_sha, config, candidate_config, migration)
         all_tests.update(set(governance_tests(config)))
+    candidate_scope_file = root / 'scripts/ci-required-scope.json'
+    if candidate_scope_file.is_file():
+        candidate_cfg = json.loads(candidate_scope_file.read_text())
+        candidate_registered = {
+            test
+            for spec in candidate_cfg.get('python_control_contracts', {}).values()
+            for test in spec.get('tests', ())
+        }
+        for old in sorted((all_tests | set(FIXED_TESTS)) - set(renames)):
+            if old.startswith('scripts/') and old.count('/') == 1:
+                moved = 'scripts/tests/' + old.removeprefix('scripts/')
+                if not (root / old).exists() and (root / moved).is_file() and moved in candidate_registered:
+                    renames[old] = moved
     with tempfile.TemporaryDirectory(prefix='ci-python-baseline-') as directory:
         snapshot = Path(directory)
         for path in sorted(all_tests):
@@ -1018,7 +1031,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(git_source(root, policy_sha, path, governance=governance))
         candidate_snapshot = snapshot / 'candidate'
-        for path in all_tests | governed:
+        for path in all_tests | governed | set(renames.values()):
             destination = candidate_snapshot / path
             destination.parent.mkdir(parents=True, exist_ok=True)
             if (root / path).is_file():

@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
+ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('ecs', Path(__file__).with_name('ci-ecs-cache.py'))
 ecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ecs)
@@ -521,7 +522,7 @@ class RealCargoArchiveTests(unittest.TestCase):
                 path = checkout / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content)
-            toolchain_file = Path(__file__).resolve().parents[1] / 'rust-toolchain.toml'
+            toolchain_file = ROOT / 'rust-toolchain.toml'
             toolchain = tomllib.loads(toolchain_file.read_text())['toolchain']['channel']
             env = dict(os.environ, CARGO_INCREMENTAL='0', RUSTUP_TOOLCHAIN=toolchain)
             cargo_version = subprocess.check_output(['cargo', '--version'],

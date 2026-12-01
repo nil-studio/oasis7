@@ -1920,7 +1920,7 @@ class PythonControlContracts(unittest.TestCase):
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
         self.assertEqual(plan['python_control_contract_version'], 1)
         self.assertEqual(plan['python_control_paths'], [path])
-        self.assertIn('scripts/plan-rust-required-scope.test.py',
+        self.assertIn(Path(__file__).resolve().relative_to(HERE.parent).as_posix(),
                       plan['python_control_tests']['workflow_governance'])
         self.assertIn('rust_toolchain', plan['resources'])
         self.assertEqual(plan['oasis7_required_packages'], [])

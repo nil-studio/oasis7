@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
+HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('maintenance', Path(__file__).with_name('ci-cache-maintenance.py'))
 maintenance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(maintenance)
@@ -893,7 +894,7 @@ class RecoveryTests(unittest.TestCase):
         # Exercise the unchanged final-archive admission with a sparse fixture:
         # only its actual file length matters at this checkpoint, not old sizes.
         spec = importlib.util.spec_from_file_location('rotation_admission',
-            Path(__file__).with_name('ci-rust-cache-admission.py'))
+            HERE / 'ci-rust-cache-admission.py')
         admission = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(admission)
         env = dict(GITHUB_ACTIONS='true', RUNNER_OS='Linux', RUNNER_ARCH='X64',
