@@ -276,7 +276,7 @@ impl FileFormalEndpoint {
                     }
                     Err(error) => Err(error),
                 }
-            },
+            }
             Command::BusinessIndexPath { root, key_digest } => root
                 .path_nodes(key_digest, &self.store)
                 .map(|path| Value::BusinessIndexPath(Box::new(path)))
