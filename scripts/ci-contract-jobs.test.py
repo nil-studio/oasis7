@@ -307,6 +307,35 @@ class TestContractJobs(unittest.TestCase):
                 contract_jobs.main(["--check", "--repo-root", str(ROOT)])
             self.assertEqual(cm.exception.code, 0)
 
+    def test_v6_consolidation_renders_empty_managed_block_and_checks_cleanly(self):
+        self.scope_file.write_text(
+            json.dumps({
+                "groups": list(contract_jobs.MANAGED_GROUPS),
+                "contract_job_consolidation_version": 6,
+            }),
+            encoding="utf-8",
+        )
+        expected_empty = "\n".join([
+            contract_jobs.BEGIN_MARKER,
+            contract_jobs.HEADER_COMMENT,
+            contract_jobs.END_MARKER,
+        ])
+        self.assertEqual(contract_jobs.render_managed_block(groups=()), expected_empty)
+
+        with patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaises(SystemExit) as cm:
+                contract_jobs.main(["--write", "--repo-root", str(self.repo_root)])
+            self.assertEqual(cm.exception.code, 0)
+
+        self.assertIn(expected_empty, self.workflow_file.read_text(encoding="utf-8"))
+        self.assertNotIn("operational-contracts:", self.workflow_file.read_text(encoding="utf-8"))
+        self.assertNotIn("packaging-contracts:", self.workflow_file.read_text(encoding="utf-8"))
+
+        with patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaises(SystemExit) as cm:
+                contract_jobs.main(["--check", "--repo-root", str(self.repo_root)])
+            self.assertEqual(cm.exception.code, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

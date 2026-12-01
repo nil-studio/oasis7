@@ -89,7 +89,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'codex-agent-config-validation': 5,
                 'macos-package-contract': 5,
                 'site-quality': 5,
-                'packaging-contracts': 5,
                 'scenario-regression': 11,
                 'compile-metrics': 5,
                 'cargo-tooling-contracts': 5,

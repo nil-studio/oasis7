@@ -248,7 +248,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 continue
             jobs = workflow_jobs(wf_path.read_text())
             for name in names:
-                if filename == 'rust.yml' and name in ('viewer-performance-report', 'doc-checker-contracts') and name not in jobs:
+                if filename == 'rust.yml' and name in ('viewer-performance-report', 'doc-checker-contracts', 'launcher-web', 'packaging-contracts') and name not in jobs:
                     continue
                 with self.subTest(workflow=filename, job=name):
                     steps = jobs[name].split('    steps:', 1)[1]
