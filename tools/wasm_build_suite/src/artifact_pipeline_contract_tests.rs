@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const SCOPE: &str = include_str!("../../../scripts/plan-wasm-determinism-scope.sh");
 const SCOPE_TEST: &str = include_str!("../../../scripts/tests/plan-wasm-determinism-scope.test.sh");
 const SYNC_M1: &str = include_str!("../../../scripts/sync-m1-builtin-wasm-artifacts.sh");
-const SYNC_TEST: &str = include_str!("../../../scripts/tests/sync-m1-builtin-wasm-artifacts.test.sh");
+const SYNC_TEST: &str =
+    include_str!("../../../scripts/tests/sync-m1-builtin-wasm-artifacts.test.sh");
 const SYNC_M4: &str = include_str!("../../../scripts/sync-m4-builtin-wasm-artifacts.sh");
 const SYNC_M5: &str = include_str!("../../../scripts/sync-m5-builtin-wasm-artifacts.sh");
 const PACKAGE_SUMMARY: &str = include_str!("../../../scripts/package-wasm-summary-bundle.sh");
@@ -250,7 +251,10 @@ fn assert_success(output: Output) -> String {
 #[test]
 fn artifact_scope_executes_fail_closed_and_owner_path_contracts() {
     assert_compiled_input("scripts/plan-wasm-determinism-scope.sh", SCOPE);
-    assert_compiled_input("scripts/tests/plan-wasm-determinism-scope.test.sh", SCOPE_TEST);
+    assert_compiled_input(
+        "scripts/tests/plan-wasm-determinism-scope.test.sh",
+        SCOPE_TEST,
+    );
     let stdout = assert_success(
         Command::new("bash")
             .arg(repo_root().join("scripts/tests/plan-wasm-determinism-scope.test.sh"))
@@ -264,7 +268,10 @@ fn artifact_scope_executes_fail_closed_and_owner_path_contracts() {
 #[test]
 fn artifact_sync_executes_cli_no_write_and_distfs_layout_contracts() {
     assert_compiled_input("scripts/sync-m1-builtin-wasm-artifacts.sh", SYNC_M1);
-    assert_compiled_input("scripts/tests/sync-m1-builtin-wasm-artifacts.test.sh", SYNC_TEST);
+    assert_compiled_input(
+        "scripts/tests/sync-m1-builtin-wasm-artifacts.test.sh",
+        SYNC_TEST,
+    );
     assert_success(
         Command::new("bash")
             .arg(repo_root().join("scripts/tests/sync-m1-builtin-wasm-artifacts.test.sh"))
