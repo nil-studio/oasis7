@@ -10,7 +10,7 @@ import type {
 // Source locations are relative to this package, including when executed from .build.
 const here = fileURLToPath(new URL("../../", import.meta.url));
 const schema = JSON.parse(readFileSync(`${here}../protocol_codegen/generated/schema.json`, "utf8"));
-const fixtures = JSON.parse(readFileSync(`${here}../../oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json`, "utf8")) as {
+const fixtures = JSON.parse(readFileSync(`${here}../../oasis7_game_client/tests/fixtures/signed_read_bootstrap.json`, "utf8")) as {
   cases: { name: string; path: string; status: number; body: unknown; request?: unknown }[];
 };
 const ajv = new Ajv2020({ strict: false, allErrors: true });
