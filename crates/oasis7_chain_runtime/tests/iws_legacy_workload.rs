@@ -117,10 +117,7 @@ fn real_legacy_cli_observation() -> support::Result<()> {
     assert!(observation["process"]["samples"].as_u64().unwrap() > 0);
     assert!(observation["process"]["sampled_rss_kib"].as_u64().unwrap() > 0);
     assert!(observation["process"]["live_heap_bytes"].is_null());
-    assert_eq!(
-        observation["elf_sha256"],
-        support::file_digest(cli)?
-    );
+    assert_eq!(observation["elf_sha256"], support::file_digest(cli)?);
     for (key, path) in [
         ("input_json_sha256", bundle.join("input.json")),
         ("report_json_sha256", output.join("run/report.json")),
