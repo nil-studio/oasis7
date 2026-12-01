@@ -778,6 +778,13 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Check out executing workflow's strict gate aggregator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/package-release-gate-aggregate.sh
+          sparse-checkout-cone-mode: false
       - name: Assert all release gates passed
         env:
           RUNTIME_CORE_RESULT: ${{ needs.release_gate_runtime_core.result }}
@@ -789,26 +796,7 @@ jobs:
           RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED: ${{ needs.release_gate_runtime_sync.outputs.release_identity_generated }}
           WEB_RESULT: ${{ needs.release_gate_web.result }}
           SOAK_RESULT: ${{ needs.release_gate_soak.result }}
-        run: |
-          test "$RUNTIME_SYNC_PURPOSE" = current-source-freshness
-          test "$RUNTIME_SYNC_MODULE_COUNT" = 37
-          test "$RUNTIME_SYNC_LEGACY_INTEGRITY" = true
-          test "$RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED" = false
-          failed=0
-          for gate in runtime_core runtime_support runtime_sync web soak; do
-            upper_name=$(printf '%s' "$gate" | tr '[:lower:]' '[:upper:]')
-            result_var="${upper_name}_RESULT"
-            result=${!result_var}
-            echo "${gate}: ${result}"
-            if [[ "$result" != "success" ]]; then
-              failed=1
-            fi
-          done
-          if [[ "$failed" -ne 0 ]]; then
-            echo "error: one or more release sub-gates failed" >&2
-            exit 1
-          fi
-
+        run: bash ./scripts/package-release-gate-aggregate.sh
   build-web-dist:
     name: build-web-dist
     needs:

@@ -597,3 +597,62 @@ with tempfile.TemporaryDirectory() as temporary:
                           cwd=fixture_root, env=dict(env, WEB_GATE_EXIT="37"), capture_output=True)
     assert proc.returncode == 37 and output.exists(), "Web gate must preserve real failure"
 print("ok: strict Release/Mainnet Web gate shares argv and retains xvfb job boundary")
+
+
+# C3e real workflow-caller and executable failure-contract tests.
+aggregate_helper = repo / "scripts/package-release-gate-aggregate.sh"
+for profile, yaml in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    gate = yaml.split("  release_gate:\n", 1)[1].split("  build-web-dist:\n", 1)[0]
+    assert gate.count("run: bash ./scripts/package-release-gate-aggregate.sh") == 1, profile
+    assert gate.count("Check out executing workflow's strict gate aggregator") == 1, profile
+    assert "ref: ${{ github.workflow_sha }}" in gate
+    assert "persist-credentials: false" in gate
+    assert "sparse-checkout: scripts/package-release-gate-aggregate.sh" in gate
+    assert "sparse-checkout-cone-mode: false" in gate
+    assert gate.index("Check out executing workflow's strict gate aggregator") < gate.index("Assert all release gates passed")
+    for required in ("    if: always()\n", "    cache-mode: none\n",
+                     "      contents: read\n      packages: read\n",
+                     "RUNTIME_SYNC_PURPOSE:", "RUNTIME_SYNC_MODULE_COUNT:",
+                     "RUNTIME_SYNC_LEGACY_INTEGRITY:", "RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED:"):
+        assert required in gate, (profile, required)
+    for name in ("release_gate_runtime_core", "release_gate_runtime_support", "release_gate_runtime_sync",
+                 "release_gate_web", "release_gate_soak"):
+        assert "      - " + name + "\n" in gate, (profile, name)
+    assert "one or more release sub-gates failed" not in gate
+with tempfile.TemporaryDirectory() as temporary:
+    program = Path(temporary) / "aggregate.sh"
+    program.write_bytes(aggregate_helper.read_bytes())
+    clean = dict(os.environ, RUNTIME_SYNC_PURPOSE="current-source-freshness",
+        RUNTIME_SYNC_MODULE_COUNT="37", RUNTIME_SYNC_LEGACY_INTEGRITY="true",
+        RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED="false", RUNTIME_CORE_RESULT="success",
+        RUNTIME_SUPPORT_RESULT="success", RUNTIME_SYNC_RESULT="success",
+        WEB_RESULT="success", SOAK_RESULT="success")
+    def run_aggregate(env, *args):
+        return subprocess.run(["bash", str(program), *args], env=env, capture_output=True, text=True)
+    good = run_aggregate(clean)
+    assert good.returncode == 0, good.stderr
+    assert good.stdout.splitlines() == [
+        "runtime_core: success", "runtime_support: success",
+        "runtime_sync: success", "web: success", "soak: success"
+    ], good.stdout
+    assert run_aggregate(clean, "--skip-soak").returncode != 0
+    for key, value in (
+        ("RUNTIME_SYNC_PURPOSE", "bad"),
+        ("RUNTIME_SYNC_MODULE_COUNT", "36"),
+        ("RUNTIME_SYNC_LEGACY_INTEGRITY", "false"),
+        ("RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED", "true"),
+        ("RUNTIME_CORE_RESULT", "failure"),
+        ("RUNTIME_SUPPORT_RESULT", "skipped"),
+        ("RUNTIME_SYNC_RESULT", "cancelled"),
+        ("WEB_RESULT", "failure"),
+        ("SOAK_RESULT", "neutral"),
+    ):
+        assert run_aggregate(clean | {key: value}).returncode != 0, (key, value)
+    for key in ("RUNTIME_SYNC_PURPOSE", "RUNTIME_SYNC_MODULE_COUNT",
+                "RUNTIME_SYNC_LEGACY_INTEGRITY", "RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED",
+                "RUNTIME_CORE_RESULT", "RUNTIME_SUPPORT_RESULT", "RUNTIME_SYNC_RESULT",
+                "WEB_RESULT", "SOAK_RESULT"):
+        bad_env = dict(clean)
+        del bad_env[key]
+        assert run_aggregate(bad_env).returncode != 0, key
+print("ok: strict Release/Mainnet gate aggregation preserves all gate results and sync proofs")
