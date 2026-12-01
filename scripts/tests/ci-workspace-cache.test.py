@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-spec = importlib.util.spec_from_file_location('workspace_cache', Path(__file__).with_name('ci-workspace-cache.py'))
+spec = importlib.util.spec_from_file_location('workspace_cache', Path(__file__).resolve().parents[1] / 'ci-workspace-cache.py')
 cache = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cache)
 

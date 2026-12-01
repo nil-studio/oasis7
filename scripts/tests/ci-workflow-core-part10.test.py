@@ -468,7 +468,7 @@ worker-build() { echo "0.7.5"; }
             self.assertIn('./scripts/ci-tests.sh full-extended', JOBS['full-regression'])
         mapping = next(rule for rule in CONFIG['rules'] if entry in rule['match'])
         self.assertIn('workflow_governance', mapping['groups'])
-        self.assertIn('scripts/ci-local-check.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertIn('scripts/tests/ci-local-check.test.py', CONFIG['workflow_governance_python_tests'])
         for tier, group, status, selected in (
                 ('full', '', 0, True), ('full-standard', '', 0, True), ('full-extended', '', 0, True),
                 ('full-extended', '', 7, True), ('required', '', 7, False),

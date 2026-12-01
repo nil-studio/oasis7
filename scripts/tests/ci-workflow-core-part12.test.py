@@ -130,8 +130,8 @@ class WorkflowCorePart12(unittest.TestCase):
         for path in ('scripts/ci-browser-deps.py', '.github/actions/setup-ci-browser/action.yml'):
             self.assertEqual(set(CONFIG['scoped_control_paths'][path]),
                              {'workflow_governance', 'viewer_js_required', 'viewer_performance_report', 'site_quality'})
-        for path, test in (('scripts/ci-browser-deps.py', 'scripts/ci-browser-deps.test.py'),
-                           ('scripts/ci-tool-cache.py', 'scripts/ci-tool-cache.test.py')):
+        for path, test in (('scripts/ci-browser-deps.py', 'scripts/tests/ci-browser-deps.test.py'),
+                           ('scripts/ci-tool-cache.py', 'scripts/tests/ci-tool-cache.test.py')):
             self.assertIn(test, CONFIG['python_control_contracts'][path]['tests'])
             self.assertIn(test, CONFIG['workflow_governance_python_tests'])
         self.assertIn('scripts/ci-worker-build.test.py',

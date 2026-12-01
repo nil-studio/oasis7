@@ -15,7 +15,7 @@ import subprocess
 from unittest.mock import patch, Mock
 import unittest
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('storage_acceptance', HERE / 'ci-storage-acceptance.py')
 acceptance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(acceptance)

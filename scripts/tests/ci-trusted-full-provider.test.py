@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 # Direct/local runs must resolve the same sibling Python modules as CI authority.
 sys.path.insert(0, str(ROOT / 'scripts'))
 handoff = import_module('ci-trusted-full-provider')

@@ -22,8 +22,8 @@ class GovernancePreview(unittest.TestCase):
         self.assertEqual({plan[field] for field in ('source_sha', 'tested_sha', 'policy_sha')}, {sha})
         self.assertEqual(plan['python_control_paths'], ['scripts/ci-workflow.test.py'])
         selected = plan['python_control_tests']['workflow_governance']
-        for path in ('scripts/ci-workflow.test.py', 'scripts/ci-formal-process.test.py',
-                     'scripts/ci-full-result.test.py', 'scripts/tests/ci-rust-cache-build.test.py'):
+        for path in ('scripts/ci-workflow.test.py', 'scripts/tests/ci-formal-process.test.py',
+                     'scripts/tests/ci-full-result.test.py', 'scripts/tests/ci-rust-cache-build.test.py'):
             self.assertIn(path, selected)
         # While the real CI registry moves from scripts/ to scripts/tests/,
         # exactly one of the old/new canonical test identities must execute.
