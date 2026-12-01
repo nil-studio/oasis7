@@ -666,6 +666,9 @@ pub mod dev_test_sessions;
 
 #[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_operations;
+#[cfg(all(unix, not(feature = "hosted-custody")))]
+#[path = "dev_test_operations_stub.rs"]
+pub mod dev_test_operations;
 
 #[cfg(unix)]
 pub mod dev_test_accounts_remote;

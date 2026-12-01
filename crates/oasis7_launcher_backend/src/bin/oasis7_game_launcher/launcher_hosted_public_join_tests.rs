@@ -5,7 +5,6 @@ use super::{
     LLM_TIMEOUT_MS_ENV, build_oasis7_viewer_live_command, parse_options,
 };
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_viewer_live_command_keeps_explicit_chain_status_bind_for_hosted_public_join() {
     if !crate::hosted_test_env::with_issuer(None) {
@@ -42,7 +41,6 @@ fn build_viewer_live_command_keeps_explicit_chain_status_bind_for_hosted_public_
     assert!(args.contains(&"enforcing".to_string()));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_viewer_live_command_omits_chain_status_bind_when_hosted_chain_is_disabled() {
     if !crate::hosted_test_env::with_issuer(None) {
@@ -63,7 +61,6 @@ fn build_viewer_live_command_omits_chain_status_bind_when_hosted_chain_is_disabl
     assert!(!args.contains(&"--chain-link-policy".to_string()));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_viewer_live_command_derives_trusted_registration_issuer_key() {
     if !crate::hosted_test_env::with_issuer(Some(81)) {

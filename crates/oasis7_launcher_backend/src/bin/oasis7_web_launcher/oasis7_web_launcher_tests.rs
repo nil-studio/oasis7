@@ -24,7 +24,6 @@ fn contains_issue(issues: &[String], text: &str) -> bool {
     issues.iter().any(|item| item.contains(text))
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_defaults() {
     let options = parse_options(std::iter::empty()).expect("parse options");
@@ -71,7 +70,6 @@ fn parse_options_defaults() {
     );
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_accepts_overrides() {
     let options = parse_options([
@@ -170,7 +168,6 @@ fn parse_options_accepts_overrides() {
     assert!(options.initial_config.auto_open_browser);
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_forces_chain_disable_for_hosted_public_join() {
     let options = parse_options(["--deployment-mode", "hosted_public_join", "--chain-enable"])
@@ -217,7 +214,6 @@ fn parse_options_rejects_unknown_option() {
     assert!(err.contains("unknown option"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_rejects_unknown_deployment_mode() {
     let err = parse_options(["--deployment-mode", "invalid"])
@@ -225,7 +221,6 @@ fn parse_options_rejects_unknown_deployment_mode() {
     assert!(err.contains("hosted_public_join"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_ignores_chain_tuning_when_hosted_public_join_disables_chain() {
     let options = parse_options([
@@ -273,7 +268,6 @@ fn parse_chain_replication_bootstrap_peers_rejects_non_multiaddr_text() {
     assert!(err.contains("multiaddr"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_launcher_args_includes_chain_disable_when_off() {
     let config = LauncherConfig {
@@ -290,7 +284,6 @@ fn build_launcher_args_includes_chain_disable_when_off() {
     assert!(args.contains(&"--no-open-browser".to_string()));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_launcher_args_keeps_chain_disabled_even_when_chain_config_is_on() {
     let config = LauncherConfig {
@@ -432,7 +425,6 @@ fn build_chain_runtime_args_resolves_public_testnet_tier_manifest() {
     assert!(!args.contains(&"--storage-profile".to_string()));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_chain_runtime_args_rejects_hosted_public_join() {
     let err = build_chain_runtime_args(&LauncherConfig {
@@ -490,7 +482,6 @@ fn build_chain_runtime_args_requires_public_entry_confirmation() {
     assert!(err.contains("explicit confirmation"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_game_url_uses_request_host_for_wildcard_bindings() {
     let config = LauncherConfig {

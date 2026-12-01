@@ -625,7 +625,7 @@ pub(crate) fn connect_until(
     Ok(stream)
 }
 
-#[cfg(all(test, feature = "hosted-custody"))]
+#[cfg(test)]
 #[path = "dev_test_service_reload_tests.rs"]
 mod reload_tests;
 
@@ -667,20 +667,17 @@ mod tests {
             }
         });
         let started = Instant::now();
-        assert!(
-            read_until(
-                &mut reader,
-                &mut Vec::new(),
-                1024,
-                started + Duration::from_millis(75)
-            )
-            .is_err()
-        );
+        assert!(read_until(
+            &mut reader,
+            &mut Vec::new(),
+            1024,
+            started + Duration::from_millis(75)
+        )
+        .is_err());
         assert!(started.elapsed() < Duration::from_millis(250));
         drop(reader);
         sender.join().unwrap();
     }
-    #[cfg(feature = "hosted-custody")]
     #[test]
     fn capabilities_enforce_credential_and_closed_methods() {
         use std::os::unix::fs::PermissionsExt;

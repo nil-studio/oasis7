@@ -515,7 +515,7 @@ fn tool_polling_never_starts_a_retry_after_deadline() {
     assert!(probe.lookups.load(Ordering::SeqCst) <= 1);
 }
 
-#[cfg(all(unix, feature = "hosted-custody"))]
+#[cfg(unix)]
 #[test]
 fn review_replayed_move_rejects_native_body_mismatch() {
     let probe = Probe::new_kind(Fault::ImmediateCommitted, OriginalKind::Action);
@@ -655,7 +655,7 @@ fn trusted_new_action_refuses_existing_cache_before_context_read_or_send() {
     );
 }
 
-#[cfg(all(unix, feature = "hosted-custody"))]
+#[cfg(unix)]
 #[test]
 fn trusted_fresh_journal_with_durable_action_is_query_only_even_after_crash() {
     use crate::dev_test_operations::{Arguments, Original, Scope};
@@ -777,7 +777,7 @@ fn trusted_fresh_journal_with_durable_action_is_query_only_even_after_crash() {
     );
 }
 
-#[cfg(all(unix, feature = "hosted-custody"))]
+#[cfg(unix)]
 #[test]
 fn committed_original_prefix_survives_expired_private_context_read_without_new_write() {
     use crate::dev_test_operations::{Arguments, Original, Scope};

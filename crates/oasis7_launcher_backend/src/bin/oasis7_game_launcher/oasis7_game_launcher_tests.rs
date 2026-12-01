@@ -67,7 +67,6 @@ fn make_generated_world_fixture(label: &str) -> std::path::PathBuf {
     root
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_defaults() {
     let options = parse_options(std::iter::empty()).expect("parse should succeed");
@@ -224,7 +223,6 @@ fn parse_options_accepts_llm_bootstrap_with_debug_opt_in() {
     }
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_accepts_overrides() {
     let options = parse_options(
@@ -759,7 +757,7 @@ fn hosted_local_mock_provider_args() -> Vec<String> {
     ]
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_accepts_hosted_local_mock_funding_admission() {
     let args = hosted_local_mock_provider_args();
@@ -787,16 +785,13 @@ fn parse_options_accepts_hosted_local_mock_funding_admission() {
 #[cfg(not(feature = "test_tier_required"))]
 #[test]
 fn parse_options_rejects_hosted_local_mock_funding_without_test_tier() {
-    #[cfg(feature = "hosted-custody")]
-    {
-        let args = hosted_local_mock_provider_args();
-        let error = parse_options(args.iter().map(String::as_str))
-            .expect_err("production binary must reject Hosted local-mock funding");
-        assert!(error.contains("test_tier_required"), "{error}");
-    }
+    let args = hosted_local_mock_provider_args();
+    let error = parse_options(args.iter().map(String::as_str))
+        .expect_err("production binary must reject Hosted local-mock funding");
+    assert!(error.contains("test_tier_required"), "{error}");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_rejects_hosted_local_mock_funding_with_non_loopback_transport() {
     let mut args = hosted_local_mock_provider_args();
@@ -810,7 +805,7 @@ fn parse_options_rejects_hosted_local_mock_funding_with_non_loopback_transport()
     assert!(error.contains("loopback_http"), "{error}");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_rejects_hosted_local_mock_url_userinfo_host_spoof() {
     let mut args = hosted_local_mock_provider_args();
@@ -824,7 +819,7 @@ fn parse_options_rejects_hosted_local_mock_url_userinfo_host_spoof() {
     assert!(error.contains("loopback_http"), "{error}");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_rejects_hosted_local_mock_url_malformed_port() {
     let mut args = hosted_local_mock_provider_args();
@@ -838,7 +833,7 @@ fn parse_options_rejects_hosted_local_mock_url_malformed_port() {
     assert!(error.contains("loopback_http"), "{error}");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_rejects_hosted_local_mock_url_malformed_authority_path() {
     let mut args = hosted_local_mock_provider_args();
@@ -852,7 +847,7 @@ fn parse_options_rejects_hosted_local_mock_url_malformed_authority_path() {
     assert!(error.contains("loopback_http"), "{error}");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_accepts_hosted_local_mock_url_with_valid_loopback_path() {
     let mut args = hosted_local_mock_provider_args();
@@ -865,7 +860,7 @@ fn parse_options_accepts_hosted_local_mock_url_with_valid_loopback_path() {
         .expect("a valid loopback host, port, and path should be admitted");
 }
 
-#[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
+#[cfg(feature = "test_tier_required")]
 #[test]
 fn parse_options_rejects_hosted_local_mock_funding_without_standalone_chain() {
     let mut args = hosted_local_mock_provider_args();
@@ -897,7 +892,6 @@ fn parse_options_preserves_builtin_llm_local_funding_admission() {
     assert_eq!(options.agent_decision_source, BUILTIN_LLM_DECISION_SOURCE);
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_rejects_hosted_builtin_llm_local_funding() {
     let mut args = hosted_local_mock_provider_args();
@@ -1013,7 +1007,6 @@ fn build_viewer_live_command_skips_default_llm_timeout_when_repo_config_exists()
     assert_eq!(command_env_value(&command, LLM_TIMEOUT_MS_ENV), None);
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_rejects_unknown_deployment_mode() {
     let err = parse_options(["--deployment-mode", "invalid"].into_iter())
@@ -1021,7 +1014,6 @@ fn parse_options_rejects_unknown_deployment_mode() {
     assert!(err.contains("hosted_public_join"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_rejects_trusted_local_playtest_without_explicit_allow() {
     let err = parse_options(["--deployment-mode", "trusted_local_only"].into_iter())
@@ -1073,7 +1065,6 @@ fn parse_options_rejects_invalid_chain_replication_network_peer() {
     assert!(err.contains("multiaddr"));
 }
 
-#[cfg(feature = "hosted-custody")]
 #[test]
 fn parse_options_ignores_chain_tuning_when_hosted_public_join_disables_chain() {
     let options = parse_options(
