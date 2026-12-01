@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-spec = importlib.util.spec_from_file_location('result', Path(__file__).with_name('ci-required-result.py'))
+spec = importlib.util.spec_from_file_location('result', Path(__file__).resolve().parents[1] / 'ci-required-result.py')
 result = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(result)
 

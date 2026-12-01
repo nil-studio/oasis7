@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("full_result_subject", ROOT / "scripts/ci-full-result.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)

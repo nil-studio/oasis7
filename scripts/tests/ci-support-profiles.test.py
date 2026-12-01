@@ -14,7 +14,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 DRIVER = (ROOT / 'scripts/ci-tests.sh').read_text()
 DRIVER_LIBRARY = '# ci-driver-library: functions-v1' in DRIVER.splitlines()
 

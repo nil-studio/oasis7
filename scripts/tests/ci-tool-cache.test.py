@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 # Direct/local runs must resolve the same sibling Python modules as CI authority.
 sys.path.insert(0, str(ROOT / 'scripts'))
 SPEC = importlib.util.spec_from_file_location('tool_cache', ROOT / 'scripts' / 'ci-tool-cache.py')

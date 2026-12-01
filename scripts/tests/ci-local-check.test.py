@@ -20,7 +20,7 @@ import unittest
 from unittest import mock
 from types import SimpleNamespace
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 
 
 def module(name):
