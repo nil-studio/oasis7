@@ -66,7 +66,7 @@ $$\text{内层脚本监督器 deadline} < \text{Step } \texttt{timeout-minutes} 
 为兼顾“`policy_sha` 安全底线不可退化”与“单 PR 灵活校准具体数值”，超时契约采用双层守护：
 
 1. **`policy_sha` 固定红线层（存在性守卫）**：
-   - `scripts/ci-workflow.test.py` 中的 `AllWorkflowJobsTimeoutGuardTests.test_every_executable_workflow_job_declares_timeout_minutes` 位于 `FIXED_TESTS`：强制 `.github/workflows/*.yml` 中每个非 `uses:` 可执行 Job 都显式声明合法 `timeout-minutes`（彻底封堵 GitHub 默认 `360m` 无界敞口），但不硬编码具体分钟数，允许校准 PR 单步合入。
+   - `scripts/tests/ci-workflow.test.py` 中的 `AllWorkflowJobsTimeoutGuardTests.test_every_executable_workflow_job_declares_timeout_minutes` 位于 `FIXED_TESTS`：强制 `.github/workflows/*.yml` 中每个非 `uses:` 可执行 Job 都显式声明合法 `timeout-minutes`（彻底封堵 GitHub 默认 `360m` 无界敞口），但不硬编码具体分钟数，允许校准 PR 单步合入。
 2. **候选演进棘轮层（数值上限与倒挂守卫）**：
    - `StablePrJobTimeoutContractTests` 与 `ReleasePackagingJobTimeoutContractTests`（演进侧执行）逐工作流、逐 Job 锁定允许的最大上限 `max_minutes`，新增工作流或可执行 Job 时必须同步纳入棘轮字典，防止无意回退到宽泛值；
    - 解析 `timeout-minutes` 时同时支持整数字面量与 `${{ ... }}` 条件表达式（提取表达式中所有整数字面量分支，断言分支非空、`min(values) > 0` 且 `max(values) <= max_minutes`），并校验同 Job 内所有 Step `timeout-minutes` 均小于 `min(values)`。
@@ -79,7 +79,7 @@ $$\text{内层脚本监督器 deadline} < \text{Step } \texttt{timeout-minutes} 
 
 ```bash
 # 1. 验证全仓超时存在性红线、数值棘轮上限与 Step/Job 非倒挂契约
-TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py \
+TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py \
   AllWorkflowJobsTimeoutGuardTests \
   StablePrJobTimeoutContractTests \
   ReleasePackagingJobTimeoutContractTests -v
@@ -90,7 +90,7 @@ python3 scripts/ci-storage-acceptance.test.py
 python3 scripts/tests/ci-ecs-build-metrics.test.py
 
 # 3. 完整工作流图回归与 PR 边界检查
-TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py
+TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 ./scripts/check-pr-boundaries.sh --slice Chore --allowed-crates none
 git diff --check
 ```

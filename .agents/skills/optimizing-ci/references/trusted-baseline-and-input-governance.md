@@ -79,10 +79,10 @@
 ```bash
 # 1. 验证控制契约分层、新增 FIXED_TESTS 真实 worker 见证与所有权契约
 python3 -W error scripts/tests/ci-bin-ownership.test.py
-python3 scripts/ci-python-control-contracts.test.py SelectionAndMigration GovernanceOwnership TrustedContracts.test_fixed_safety_inventory_exists_in_current_repository RealRustControlFixture -v
+python3 scripts/tests/ci-python-control-contracts.test.py SelectionAndMigration GovernanceOwnership TrustedContracts.test_fixed_safety_inventory_exists_in_current_repository RealRustControlFixture -v
 
 # 2. 验证 Scope / CodeQL 输入路由正反例（含未知路径、混合包与跨语言引用 fail-closed）
-TMPDIR=/dev/shm python3 scripts/plan-rust-required-scope.test.py
+TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py
 python3 scripts/security/codeql-plan.test.py
 python3 scripts/check-ci-scope-paths.py
 python3 scripts/check-governance-hygiene.test.py

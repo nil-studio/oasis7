@@ -21,7 +21,7 @@
 | `scripts/ci-image-cache.py` | 定义 `rust-cache.yml` 各容器组件编译上下文的精确预热命令集合 | `scripts/ci-image-cache.test.py` |
 | `scripts/ci-test-artifacts.py` | 构建普通/Formal 测试产物、暂存 `ordinary` ELF 符号剥离、按需门控 `BuiltinTestArtifact`、并发打包分片产物及 `cache_restore()` 增量 mtime 刷新 | `scripts/ci-formal-process.test.py`、`scripts/ci-builtin-test-resources.test.py` |
 | `scripts/ci-custody-platform.py` | Custody 原生产物副本 `strip`、流式 `zlib` 双摘要压缩打包与原子校验恢复 | `scripts/ci-custody-platform.test.py` |
-| `.github/workflows/ci-base-images.yml`、`docker/ci-base/` | 构建、离线自检、Trivy 扫描并发布分层预制 CI 镜像及不可变 `@sha256` 摘要 | `scripts/ci-workflow.test.py` 及镜像目标烟测 |
+| `.github/workflows/ci-base-images.yml`、`docker/ci-base/` | 构建、离线自检、Trivy 扫描并发布分层预制 CI 镜像及不可变 `@sha256` 摘要 | `scripts/tests/ci-workflow.test.py` 及镜像目标烟测 |
 
 ---
 
@@ -97,7 +97,7 @@ python3 scripts/ci-custody-platform.test.py
 python3 crates/oasis7_custody_worker/scripts/verify-stages.test.py
 
 # 3. 工作流契约、控制面回归与切片边界检查
-TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py
+TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 python3 scripts/ci-python-control-contracts.py local-governance
 ./scripts/check-pr-boundaries.sh --slice Chore --allowed-crates none
 python3 scripts/check-local.py --profile quick --base-ref origin/main

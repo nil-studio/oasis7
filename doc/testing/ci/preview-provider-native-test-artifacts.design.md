@@ -41,4 +41,4 @@ pack／load 验证完整材料、当前 source-input v2 和身份后，才向实
 | 上游要求 | 本设计 | 验收内容 | 验证来源 | 实际记录 | 限制 |
 | --- | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[共享原生产物](ci-tiered-execution.prd.md#ci-formal-process) | [产物合同](#preview-provider-native-design) | 来源、完整性、路径拒绝与环境导出 | [原生归档合同](../../../scripts/tests/ci-formal-process.test.py) | 当前 PR 固定候选的官方构建、checker、pack/load 与测试记录 | mock 不代替真实 consumer |
-| Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；[完整分层验收](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [产物合同](#preview-provider-native-design) | full-tier CLI 接线和失败传播 | [工作流合同](../../../scripts/ci-workflow.test.py) | 当前 PR 的 Linux 合同与 required CI | 本地合同不代签 hosted 完整覆盖和业务结果 |
+| Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；[完整分层验收](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [产物合同](#preview-provider-native-design) | full-tier CLI 接线和失败传播 | [工作流合同](../../../scripts/tests/ci-workflow.test.py) | 当前 PR 的 Linux 合同与 required CI | 本地合同不代签 hosted 完整覆盖和业务结果 |
