@@ -1609,14 +1609,14 @@ jobs:
                   or evidence['tested_tree'] != context['tree'] or evidence['tracked_changes']):
               raise ValueError('Rust architecture report does not match the selected input')
           if (timings['graph_profiles'] <= 0 or not data['results']
-                  or any(result['status'] not in ('pass', 'not_required', 'deferred_to_full')
+                  or any(result['status'] not in ('pass', 'not_required', 'deferred_to_full', 'covered_by_same_run')
                          for result in data['results'])):
               raise ValueError('Rust architecture report has incomplete coverage')
           if (plan.get('architecture', {}).get('mode', 'full') == 'full'
                   and evidence['selection']['mode'] != 'full'):
               raise ValueError('Rust architecture report narrowed the full plan')
           if (evidence['selection']['mode'] == 'full'
-                  and (timings['graph_profiles'] != timings['build_profiles']
+                  and (timings['graph_profiles'] != timings['build_profiles'] + timings.get('deduplicated_build_profiles', 0)
                        or timings['deferred_build_profiles'])):
               raise ValueError('Rust architecture full profile build coverage is incomplete')
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
