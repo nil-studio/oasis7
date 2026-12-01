@@ -8,19 +8,19 @@
 - 系统级测试分层与 suite 选择仍以 `testing-manual.md` 为权威总入口。
 
 ## 目标
-- 提供 `viewer` Viewer Web 主入口的统一操作手册，并说明 `software_safe` 兼容 alias。
+- 提供唯一正式 `viewer` Viewer Web 主入口的统一操作手册，并说明当前兼容产物与正式入口的边界。
 - 统一 live server、Web 静态入口、agent-browser 闭环与常见排查步骤。
 - 明确当前仓库不再提供退役的第二 Viewer 工具链。
 
 ## 适用范围
 - live server：`crates/oasis7_viewer_runtime --bin oasis7_viewer_live`
-- Web 静态入口：源码只保留 canonical `crates/oasis7_viewer/viewer.html`；build 将其复制到 dist 并生成 compat `software_safe.html`、`software_safe.js` 与 claim evidence route
+- Web 静态入口：源码只保留 canonical `crates/oasis7_viewer/viewer.html`；默认兼容构建仍生成 compat `software_safe.html`、`software_safe.js` 与 claim evidence route；显式 `npm --prefix crates/oasis7_viewer run build:viewer:canonical-only` 不生成这些旧路由。
 - Web 启动脚本：`scripts/run-viewer-web.sh`
 - Web 回归脚本：
   - `scripts/viewer-primary-web-entry-regression.sh`
   - `scripts/viewer-software-safe-step-regression.sh`
   - `scripts/viewer-software-safe-chat-regression.sh`
-- 边界说明：本手册只适用于 `viewer` Viewer Web 页面（兼容 `software_safe` alias），不适用于 `oasis7_web_launcher` / launcher Web 控制面；后者默认先走 GUI Agent。
+- 边界说明：本手册只适用于 canonical `viewer` Viewer Web 页面，不适用于 `oasis7_web_launcher` / launcher Web 控制面；后者默认先走 GUI Agent。
 
 ## 本地真实 LLM 游戏测试
 
@@ -55,7 +55,7 @@ env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173
 ```
 
 - 默认访问地址：`http://127.0.0.1:4173/?ws=ws://127.0.0.1:5011`
-- 当前仓库只提供 `viewer` 单一 Web / UI 入口；`software_safe` 只保留为兼容 alias，不再作为正式模式名。
+- 请只使用 `viewer` 单一正式 Web / UI 入口；旧发行与默认兼容构建可能仍包含别名，不作为当前入口或试玩证据。新候选切流与旧公开地址退役须由实际部署独立验证。
 
 ### 3）前置依赖
 - Node.js / npm
