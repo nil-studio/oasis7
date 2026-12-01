@@ -1331,7 +1331,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-            'macos-package-contract',
+            'macos-package-contract', 'launcher-web', 'operational-contracts',
+            'packaging-contracts',
         }
         gate = JOBS['explicit-full-gate']
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
@@ -1374,7 +1375,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 repo = Path(directory) / 'repo'
                 subprocess.run(['git', '-C', str(repo), 'checkout', '-q', policy], check=True)
                 retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})}
-                           if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5) else set())
+                           if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set())
                 needs = {group.replace('_', '-'): {'result': 'skipped' if group.replace('_', '-') in retired else 'success'}
                          for group in CONFIG['groups']}
                 trusted = source == policy
@@ -2309,7 +2310,7 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         for name in priority_jobs:
             with self.subTest(priority_job=name):
                 self.assertIn(expected_expr, JOBS[name])
-        for name in excluded_jobs:
+        for name in excluded_jobs & set(JOBS):
             with self.subTest(excluded_job=name):
                 self.assertNotIn('oasis7-priority-linux', JOBS[name])
 
