@@ -16,8 +16,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location('ecs', Path(__file__).with_name('ci-ecs-cache.py'))
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location('ecs', ROOT / 'scripts/ci-ecs-cache.py')
 ecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ecs)
 maintenance = ecs.load('ecs_test_maintenance', 'ci-cache-maintenance.py')

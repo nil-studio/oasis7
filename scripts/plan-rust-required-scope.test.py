@@ -1981,7 +1981,7 @@ class PythonControlContracts(unittest.TestCase):
                          'rust_baseline', 'oasis7_required', 'node'}.issubset(plan['groups']))
         self.assertEqual(plan['python_control_paths'], sorted([document_test, cache_source]))
         self.assertIn(document_test, plan['python_control_tests']['doc_checker_contracts'])
-        self.assertIn('scripts/ci-ecs-cache.test.py', plan['python_control_tests']['compile_metrics'])
+        self.assertIn('scripts/tests/ci-ecs-cache.test.py', plan['python_control_tests']['compile_metrics'])
         self.write('Cargo.lock', '# shared dependency change\n')
         full = selector.select(config, self.base, self.commit())
         self.assertEqual(full['scope'], 'full')
