@@ -75,3 +75,5 @@ pub mod legacy_task_results;
 pub mod safe_alternative;
 
 pub mod consensus_action_wire;
+
+pub mod orthogonal_control;
