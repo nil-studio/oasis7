@@ -94,7 +94,10 @@ fn protected_archive_object_uses_paid_real_store_original_and_keeps_both_fees() 
         )
         .err()
         .expect("physical archive original must charge the caller Work");
-        assert!(matches!(error, FormalError::Invalid(_) | FormalError::Io(_)), "{error:?}");
+        assert!(
+            matches!(&error, FormalError::Invalid(_) | FormalError::Io(_)),
+            "{error:?}"
+        );
         assert!(limited.remaining_steps() < 10);
         assert_eq!(pool.used(), 0);
 
