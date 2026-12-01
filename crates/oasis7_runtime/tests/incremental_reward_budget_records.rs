@@ -7,13 +7,13 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_runtime::{
-    NodeRewardMintRecord, SystemOrderPoolBudget, WorldState, incremental_field_member::*,
-    incremental_field_read::*, incremental_reward_budget_records::*,
+    incremental_field_member::*, incremental_field_read::*, incremental_reward_budget_records::*,
+    NodeRewardMintRecord, SystemOrderPoolBudget, WorldState,
 };
 #[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
-use fixture::{Directory, logical};
+use fixture::{logical, Directory};
 fn physical() -> PageIoBudget {
     PageIoBudget {
         reads_remaining: 2_000_000,
@@ -374,6 +374,9 @@ mod incremental_agent_genesis;
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/incremental_factory_record_closure.rs"]
 mod incremental_factory_record_closure;
+#[allow(clippy::duplicate_mod)]
+#[path = "suites/incremental_fixed_economy_records.rs"]
+mod incremental_fixed_economy_records;
 #[cfg(feature = "test_tier_full")]
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/incremental_module_marketplace_physical.rs"]
@@ -386,9 +389,6 @@ mod incremental_runtime_governance_controls;
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/incremental_runtime_scheduler_controls.rs"]
 mod incremental_runtime_scheduler_controls;
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_fixed_economy_records.rs"]
-mod incremental_fixed_economy_records;
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/module_input_cbor.rs"]
 mod module_input_cbor;
