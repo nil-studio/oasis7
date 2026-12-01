@@ -97,8 +97,11 @@ def _direct_workspace_support_gate_version(config, plan):
         raise ValueError('unsupported direct workspace support gate version')
     if type(config_version) is not int or config_version not in (1, 2, 3) or version > config_version:
         raise ValueError('untrusted direct workspace support gate capability')
-    if ('workspace_support' not in plan.get('groups', ())
-            or (plan.get('scope') == 'explicit-full' and version != 3)
+    if 'workspace_support' not in plan.get('groups', ()):
+        if version == 3 and plan.get('scope') != 'explicit-full':
+            return 3
+        raise ValueError('invalid direct workspace support gate plan')
+    if ((plan.get('scope') == 'explicit-full' and version != 3)
             or plan.get('workspace_support_partition_version') != 1):
         raise ValueError('invalid direct workspace support gate plan')
     if version == 1:
@@ -147,6 +150,9 @@ def configured_group_jobs(config, plan=None):
             'custody-node' if (direct == 2 and plan.get('custody_execution_version') == 1)
             else 'workspace-support-other'
         )
+    elif (config.get('workspace_support_direct_gate_version') == 3
+          and 'workspace_support' not in (plan or {}).get('groups', ())):
+        jobs['workspace_support'] = 'workspace-support-other'
     if _native_domain_consolidation_version(config, plan) == 1:
         for group in ('consensus', 'node'):
             if group in jobs:

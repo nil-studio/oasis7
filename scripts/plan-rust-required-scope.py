@@ -5510,6 +5510,12 @@ def complete_ordinary_partitions(config, plan):
                     plan['workspace_support_direct_gate_version'] = 2
                 elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
                     plan['workspace_support_direct_gate_version'] = 1
+    elif (config.get('workspace_support_direct_gate_version') == 3
+            and 'workspace_support' not in plan['groups']
+            and plan.get('fast_plan_version') == FAST_PLAN_VERSION
+            and plan.get('execution_profile') in ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full')
+            and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 3)):
+        plan['workspace_support_direct_gate_version'] = 3
     if (type(config.get('ordinary_controls_in_rust_baseline_version')) is int
             and config['ordinary_controls_in_rust_baseline_version'] == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
             and plan.get('fast_plan_version') == FAST_PLAN_VERSION
