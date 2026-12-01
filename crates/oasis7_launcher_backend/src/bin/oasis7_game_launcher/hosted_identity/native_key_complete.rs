@@ -61,12 +61,19 @@ impl IdentityService {
         }
         let key = public_key(state)?;
         let pin_fingerprint = if ceremony.kind == "native_managed_login" {
-            super::super::custody::managed_binding::owner_pin::configured_fingerprint(
-                self.custody
-                    .as_ref()
-                    .ok_or_else(|| reject("custody_disabled"))?,
-                &self.config,
-            )?
+            #[cfg(feature = "hosted-custody")]
+            {
+                super::super::custody::managed_binding::owner_pin::configured_fingerprint(
+                    self.custody
+                        .as_ref()
+                        .ok_or_else(|| reject("custody_disabled"))?,
+                    &self.config,
+                )?
+            }
+            #[cfg(not(feature = "hosted-custody"))]
+            {
+                return Err(reject("custody_disabled"));
+            }
         } else {
             String::new()
         };
@@ -98,6 +105,7 @@ impl IdentityService {
             return Err(error);
         }
         let config = &self.config;
+        #[cfg(feature = "hosted-custody")]
         let root = self.custody.as_ref();
         let token = random_token();
         let skey = sid.map(|s| session_key(&config.session_key, s));
@@ -108,7 +116,14 @@ impl IdentityService {
             // The entire verified challenge must still be the stored challenge.
             if c.value.server_state != ceremony.server_state || c.value.kind != ceremony.kind || c.value.namespace != config.namespace || c.value.rp_config_version != config.rp.version { return Err(reject("state_changed")); }
             let pin_fingerprint = if c.value.kind == "native_managed_login" {
-                super::super::custody::managed_binding::owner_pin::guard_login(tx, root.ok_or_else(|| reject("custody_disabled"))?, config, &key, now)?
+                #[cfg(feature = "hosted-custody")]
+                {
+                    super::super::custody::managed_binding::owner_pin::guard_login(tx, root.ok_or_else(|| reject("custody_disabled"))?, config, &key, now)?
+                }
+                #[cfg(not(feature = "hosted-custody"))]
+                {
+                    return Err(reject("custody_disabled"));
+                }
             } else { String::new() };
             managed::validate_pending(config, &c.value, owner, origin, &key, &pin_fingerprint)?;
             let purpose = state["purpose"].as_str().ok_or(StoreError::Corrupt)?;

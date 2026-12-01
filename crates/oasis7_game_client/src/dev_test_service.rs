@@ -185,7 +185,15 @@ fn dispatch_with(
 }
 
 fn admit(config: &Config, caller: &str) -> Result<(), &'static str> {
-    crate::dev_test_operations::admit_read(config, caller)
+    #[cfg(feature = "hosted-custody")]
+    {
+        crate::dev_test_operations::admit_read(config, caller)
+    }
+    #[cfg(not(feature = "hosted-custody"))]
+    {
+        let _ = (config, caller);
+        Err("hosted_custody_disabled")
+    }
 }
 
 // Security-sensitive input validation stays outside the bounded CLI adapter.
@@ -332,24 +340,32 @@ fn dispatch_reloading(
     };
     let _scope = crate::request_deadline::Scope::enter(*deadline);
     dispatch_with(received, request, now, |caller| {
-        // The shared ledger lock may block behind another adapter.
-        // Reload and reauthenticate inside that lock, immediately
-        // before changing usage, not only before waiting for it.
-        crate::dev_test_operations::admit_read_checked(initial, caller, || {
-            let current = current_config(initial, load())?;
-            *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
-            if Instant::now() >= *deadline {
-                return Err("admission_deadline_exceeded");
-            }
-            if body_size > current.max_request_bytes {
-                return Err("request_too_large");
-            }
-            let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
-            if authenticated.caller_id != caller {
-                return Err("unauthorized");
-            }
-            Ok(current.max_calls)
-        })
+        #[cfg(feature = "hosted-custody")]
+        {
+            // The shared ledger lock may block behind another adapter.
+            // Reload and reauthenticate inside that lock, immediately
+            // before changing usage, not only before waiting for it.
+            crate::dev_test_operations::admit_read_checked(initial, caller, || {
+                let current = current_config(initial, load())?;
+                *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
+                if Instant::now() >= *deadline {
+                    return Err("admission_deadline_exceeded");
+                }
+                if body_size > current.max_request_bytes {
+                    return Err("request_too_large");
+                }
+                let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
+                if authenticated.caller_id != caller {
+                    return Err("unauthorized");
+                }
+                Ok(current.max_calls)
+            })
+        }
+        #[cfg(not(feature = "hosted-custody"))]
+        {
+            let _ = (initial, &load, started, deadline, body_size, caller);
+            Err("hosted_custody_disabled")
+        }
     })
 }
 
@@ -593,7 +609,7 @@ pub(crate) fn connect_until(
     Ok(stream)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "hosted-custody"))]
 #[path = "dev_test_service_reload_tests.rs"]
 mod reload_tests;
 
@@ -648,6 +664,7 @@ mod tests {
         drop(reader);
         sender.join().unwrap();
     }
+    #[cfg(feature = "hosted-custody")]
     #[test]
     fn capabilities_enforce_credential_and_closed_methods() {
         use std::os::unix::fs::PermissionsExt;
@@ -657,6 +674,7 @@ mod tests {
             .join(format!("oasis7-service-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        #[cfg(feature = "hosted-custody")]
         assert_ne!(
             crate::dev_test_operations::usage_key("a", "b\0c"),
             crate::dev_test_operations::usage_key("a\0b", "c")

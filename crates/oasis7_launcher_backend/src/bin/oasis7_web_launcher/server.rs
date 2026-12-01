@@ -555,13 +555,15 @@ fn normalize_host_header(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        LauncherConfig, ServiceState, deployment_mode_from_config,
-        hosted_access::hosted_strong_auth_test_env_lock, public_snapshot_from_state,
+        LauncherConfig, ServiceState, deployment_mode_from_config, public_snapshot_from_state,
     };
+    #[cfg(feature = "hosted-custody")]
+    use super::super::hosted_access::hosted_strong_auth_test_env_lock;
     use super::{is_loopback_peer, path_requires_private_control_plane, private_plane_rejection};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::sync::{Arc, Mutex};
 
+    #[cfg(feature = "hosted-custody")]
     fn clear_hosted_strong_auth_env() {
         for name in [
             "OASIS7_HOSTED_STRONG_AUTH_PUBLIC_KEY",
@@ -597,6 +599,7 @@ mod tests {
         ))));
     }
 
+    #[cfg(feature = "hosted-custody")]
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -630,6 +633,7 @@ mod tests {
         assert!(response.public_state.is_some());
     }
 
+    #[cfg(feature = "hosted-custody")]
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -692,6 +696,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "hosted-custody")]
     #[test]
     #[expect(
         clippy::field_reassign_with_default,
@@ -730,6 +735,7 @@ mod tests {
         }));
     }
 
+    #[cfg(feature = "hosted-custody")]
     #[test]
     #[expect(
         clippy::field_reassign_with_default,

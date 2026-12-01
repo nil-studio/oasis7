@@ -24,7 +24,11 @@ mod chain_command;
 mod cli;
 #[path = "oasis7_game_launcher/director_capability.rs"]
 mod director_capability;
+#[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
+#[cfg(not(feature = "hosted-custody"))]
+#[path = "../hosted_access_stub.rs"]
+mod hosted_access;
 #[path = "oasis7_game_launcher/hosted_account_identity.rs"]
 mod hosted_account_identity;
 #[path = "oasis7_game_launcher/hosted_account_store_backend.rs"]
@@ -354,14 +358,21 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         );
     }
     if viewer_deployment_mode_from_options(options) == DeploymentMode::HostedPublicJoin {
-        let issuer_private_key =
-            env::var(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV)
-                .map_err(|_| "hosted registration issuer private key is required".to_string())?;
-        oasis7_client_api::viewer_auth::derive_hosted_registration_issuer_public_key(
-            issuer_private_key.as_str(),
-        )?;
-        oasis7_hosted_access::auth_storage::preflight_hosted_registration_replay_ledger()
-            .map_err(|err| format!("hosted registration replay ledger preflight failed: {err}"))?;
+        #[cfg(feature = "hosted-custody")]
+        {
+            let issuer_private_key =
+                env::var(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV)
+                    .map_err(|_| "hosted registration issuer private key is required".to_string())?;
+            oasis7_client_api::viewer_auth::derive_hosted_registration_issuer_public_key(
+                issuer_private_key.as_str(),
+            )?;
+            oasis7_hosted_access::auth_storage::preflight_hosted_registration_replay_ledger()
+                .map_err(|err| format!("hosted registration replay ledger preflight failed: {err}"))?;
+        }
+        #[cfg(not(feature = "hosted-custody"))]
+        {
+            return Err("hosted_public_join requires the hosted-custody feature".to_string());
+        }
     }
 
     let oasis7_viewer_live_bin = resolve_oasis7_viewer_live_binary()?;
@@ -1145,7 +1156,7 @@ fn open_browser(url: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-use hosted_access::hosted_test_env;
+use oasis7_hosted_access::hosted_test_env;
 #[cfg(test)]
 #[path = "oasis7_game_launcher/launcher_visibility_policy_tests.rs"]
 mod launcher_visibility_policy_tests;

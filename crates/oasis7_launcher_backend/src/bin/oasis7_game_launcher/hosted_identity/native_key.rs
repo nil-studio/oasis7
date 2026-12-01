@@ -167,7 +167,9 @@ impl IdentityService {
         let account = session.as_ref().map(|(a, _)| a.account_id.clone());
         let managed_id = managed::requested(self, p, purpose)?.map(str::to_owned);
         let native_config = &self.config;
+        #[cfg(feature = "hosted-custody")]
         let root = self.custody.as_ref();
+        #[cfg(feature = "hosted-custody")]
         let managed_scope = managed_id
             .as_ref()
             .map(|_| {
@@ -186,6 +188,13 @@ impl IdentityService {
                 ))
             })
             .transpose()?;
+        #[cfg(not(feature = "hosted-custody"))]
+        let managed_scope: Option<String> = if managed_id.is_some() {
+            return Err(reject("custody_disabled"));
+        } else {
+            None
+        };
+        #[cfg(feature = "hosted-custody")]
         if let (Some(id), Some(scope)) = (&managed_id, &managed_scope)
             && let Some(original) = self.store.transaction(|tx| {
                 super::custody::managed_binding::owner_pin::guard_login(
@@ -238,6 +247,7 @@ impl IdentityService {
         let secret = self.config.session_key;
         let existing = self.store.transaction(|tx| {
             if managed_id.is_some() {
+                #[cfg(feature = "hosted-custody")]
                 super::custody::managed_binding::owner_pin::guard_login(
                     tx,
                     root.ok_or_else(|| reject("custody_disabled"))?,
@@ -245,6 +255,8 @@ impl IdentityService {
                     &key,
                     now,
                 )?;
+                #[cfg(not(feature = "hosted-custody"))]
+                return Err(reject("custody_disabled"));
             }
             consume_quota(
                 tx,
