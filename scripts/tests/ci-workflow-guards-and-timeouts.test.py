@@ -184,7 +184,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-            'macos-package-contract',
+            'macos-package-contract', 'pr-fast-preview-plan', 'pr-fast-preview',
         }
         for rel_path, limits in expected_limits.items():
             if rel_path in retiring and not (ROOT / rel_path).is_file():

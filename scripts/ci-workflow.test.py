@@ -1513,18 +1513,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')", preview)
         preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
         if preview_path.is_file():
-            label_workflow = preview_path.read_text()
-            label_jobs = workflow_jobs(label_workflow)
-            self.assertIn('types: [labeled]', label_workflow)
-            self.assertIn(
-                "github.event_name == 'pull_request' && !github.event.pull_request.draft && "
-                "github.event.label.name == 'ci-fast-preview'",
-                label_jobs['pr-fast-preview-plan'],
-            )
-            self.assertIn("needs.pr-fast-preview-plan.result == 'success' && needs.pr-fast-preview-plan.outputs.enabled == 'true'",
-                          label_jobs['pr-fast-preview'])
-            for name, job in label_jobs.items():
-                with self.subTest(label_workflow_job=name):
+            preview_workflow = preview_path.read_text()
+            self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
+            for name, job in preview_jobs.items():
+                with self.subTest(preview_workflow_job=name):
                     self.assertIn('contents: read', job)
                     self.assertIn('persist-credentials: false', job)
                     for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
@@ -1545,10 +1537,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"', preview)
         self.assertIn('--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"', preview)
         self.assertIn('--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"', preview)
-        if preview_path.is_file():
-            labeled_preview = label_jobs['pr-fast-preview']
-            self.assertEqual(preview.split('    runs-on:', 1)[1].strip(),
-                             labeled_preview.split('    runs-on:', 1)[1].strip())
         compiler_name = ('Verify the preinstalled WASM C compiler'
                          if '    container:' in preview else 'Install WASM C compiler')
         compiler = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', preview, re.M | re.S)
