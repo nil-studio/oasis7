@@ -9,6 +9,7 @@ mod stage_s1_dedup_snapshot_tests;
 pub mod command_wal;
 pub mod commit_record;
 pub mod crc32c;
+pub mod host;
 pub mod host_contract;
 pub mod recovery;
 pub mod sequencer;

@@ -76,6 +76,14 @@ impl DedupTable {
             bucket = (bucket + 1) & (BUCKETS - 1);
         }
     }
+    pub fn latest(&self, key: &[u8; 16], epoch: u32) -> Option<DedupSlot64> {
+        let index = self.buckets[self.bucket(key, epoch)];
+        if index == 0 {
+            None
+        } else {
+            Some(self.slots[index as usize - 1])
+        }
+    }
     pub fn classify(&self, key: &[u8; 16], epoch: u32, seq: u64) -> SequenceDecision {
         let index = self.buckets[self.bucket(key, epoch)];
         let last = if index == 0 {
