@@ -427,13 +427,18 @@ fi
 # when they were present in a reused destination, without losing canonical assets.
 canonical_only_dir="$TMPDIR/canonical-only-dist"
 cp -R "$dist_dir" "$canonical_only_dir"
+# Old precompressed artifacts may survive a prior copy into the same directory.
+printf 'stale gzip alias\n' > "$canonical_only_dir/software_safe.js.gz"
+printf 'stale brotli alias\n' > "$canonical_only_dir/software_safe_first_agent_claim_evidence.html.br"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --canonical-only --optional-payload-dir "$optional_payload_dir"
 for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-  [[ ! -e "$canonical_only_dir/$alias" && ! -L "$canonical_only_dir/$alias" ]] || {
-    echo "retired generated alias still present after canonical-only delivery: $alias" >&2
-    exit 1
-  }
+  for suffix in "" .gz .br; do
+    [[ ! -e "$canonical_only_dir/$alias$suffix" && ! -L "$canonical_only_dir/$alias$suffix" ]] || {
+      echo "retired generated alias still present after canonical-only delivery: $alias$suffix" >&2
+      exit 1
+    }
+  done
   if viewer_web_dist_required_files --canonical-only | grep -Fxq "$alias"; then
     echo "retired generated alias remains a canonical required file: $alias" >&2
     exit 1
@@ -505,6 +510,21 @@ if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical
   exit 1
 fi
 rm "$canonical_only_dir/software_safe.html"
+for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent_claim_evidence.html.gz; do
+  printf 'stale compressed alias\n' > "$canonical_only_dir/$stale"
+  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+    echo "canonical-only freshness accepted old compressed alias: $stale" >&2
+    exit 1
+  fi
+  rm "$canonical_only_dir/$stale"
+done
+# Even a broken legacy link must not be treated as an absent old route.
+ln -s missing-legacy-source "$canonical_only_dir/software_safe.js.br"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only freshness accepted broken alias symlink" >&2
+  exit 1
+fi
+rm "$canonical_only_dir/software_safe.js.br"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
 expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"

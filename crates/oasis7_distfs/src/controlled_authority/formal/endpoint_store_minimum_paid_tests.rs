@@ -379,3 +379,38 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
         assert_eq!(pool.used(), 0);
     });
 }
+
+#[test]
+fn paid_remote_hot_without_ancestry_retains_owner() {
+    with_minimum_history_fixture(|ep, minimum| {
+        let bytes = ep.store.checkpoint_bytes().unwrap();
+        let key = &ep.instance().endpoint_public_key;
+        let mut zero = minimum.clone();
+        zero.position = 0;
+        let expected = Store::verify_remote_minimum(&bytes, key, &zero, &[]).unwrap();
+        let (pool, work) = resources();
+        let before = work.remaining_read_bytes();
+        let paid = Store::verify_remote_minimum_with_context(
+            &bytes,
+            key,
+            &zero,
+            &[],
+            &mut work.bounded_context(&pool, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(paid.body(), &expected);
+        assert!(before - work.remaining_read_bytes() >= bytes.len() as u64);
+        assert!(pool.used() > 0);
+        {
+            let gate = leave(&pool, 0);
+            let mut stop = || false;
+            let mut ctx = work.bounded_context(&pool, &mut stop);
+            let mut ops = PaidRemoteMinimumOps::new(&[], &mut ctx).unwrap();
+            refused(ops.begin(paid.body()), "formal minimum clone admission");
+            drop(gate);
+        }
+        drop(paid);
+        assert_eq!(pool.used(), 0);
+        assert!(!child_active(&work, &pool));
+    });
+}

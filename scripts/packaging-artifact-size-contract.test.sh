@@ -188,6 +188,40 @@ require(
     "ops package must publish a manifest/checksum alongside its payload",
 )
 
+# C2 Web artifact identity: keep exact pre-retirement Mainnet artifact names,
+# but ONLY in explicit, qualified read-only Release package mode.
+require(
+    "legacy_mainnet_web_artifacts: ${{ needs.plan.outputs.readOnly == 'true' }}" in release,
+    "Release Mainnet read-only plan must explicitly request compatibility artifacts",
+)
+require(
+    "legacy_mainnet_web_artifacts:\n        required: false\n        type: boolean\n        default: false" in reusable_web,
+    "Reusable alias producer must be opt-in by default",
+)
+for label, path in (
+    ("mainnet-web-dists", "output/${{ inputs.output_subdir }}/web-dist"),
+    ("mainnet-viewer-web-delivery",
+     "output/${{ inputs.output_subdir }}/oasis7-viewer-web-delivery.tar.gz"),
+):
+    title = "Upload legacy Mainnet " + (
+        "web dist artifacts" if label == "mainnet-web-dists" else "viewer web delivery"
+    )
+    block = re.search(r"(?ms)^      - name: " + re.escape(title) +
+                      r"\n(?P<body>.*?)(?=^      - name:|\Z)", reusable_web)
+    require(block is not None, f"missing real legacy Mainnet artifact step: {label}")
+    if block:
+        body = block.group("body")
+        require("if: inputs.mode == 'package-delivery' && inputs.legacy_mainnet_web_artifacts"
+                in body, f"legacy {label} not fail-closed")
+        require("uses: actions/upload-artifact@" in body, f"legacy {label} has no producer")
+        require(f"name: {label}" in body, f"legacy {label} artifact name mismatch")
+        require(f"path: {path}" in body, f"legacy {label} payload drift")
+        require("if-no-files-found: error" in body, f"legacy {label} does not reject missing output")
+require(
+    "legacy_mainnet_web_artifacts:" not in testnet,
+    "Testnet must never request legacy Mainnet artifact aliases",
+)
+
 # 3. Native packaging gets size tuning through a dedicated profile inherited
 # from release. Keep those settings off the workspace release profile: Trunk's
 # launcher build uses standard release so wasm-opt validates the expected wasm
