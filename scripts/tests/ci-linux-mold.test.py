@@ -158,6 +158,9 @@ class MoldReadOnlyCacheContract(unittest.TestCase):
         self.assertIn('mold_cache_read_only:\n        required: false\n        type: boolean\n        default: false', reusable)
         self.assertIn('cache_read_only: ${{ inputs.mold_cache_read_only }}', reusable)
         self.assertIn('cache-mode: read', reusable)
+        self.assertIn("package_manager_cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)
+        self.assertIn("package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)
+        self.assertIn('package-manager-cache: ${{ inputs.package_manager_cache }}', reusable)
 
 if __name__ == '__main__':
     unittest.main()

@@ -606,6 +606,7 @@ jobs:
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         with:
           node-version: '22'
+          package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}
       - name: Install viewer web dependencies
         run: npm ci --prefix crates/oasis7_viewer
       - name: Install pinned Rust toolchain
@@ -840,6 +841,7 @@ jobs:
       trunk_version: "0.21.14"
       mold_install_dir_name: oasis7-release-web-mold
       mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
+      package_manager_cache: ${{ needs.plan.outputs.readOnly != 'true' }}
       mode: package-delivery
       output_subdir: release
       web_dist_artifact_name: release-web-dists
