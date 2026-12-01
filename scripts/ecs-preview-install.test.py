@@ -137,7 +137,8 @@ class SignedVerifierTests(unittest.TestCase):
 
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):
         skills = self.verifier.module("package-ecs-skills")
-        def verification(*args):
+        def verification(*args, **kwargs):
+            self.assertIs(kwargs.get("canonical_only"), False)
             # The real helper emits a success diagnostic even with no resources.
             skills.verify({}, "https://preview.invalid")
             return {"nonce": "fresh", "checks": {"skill": True}}
