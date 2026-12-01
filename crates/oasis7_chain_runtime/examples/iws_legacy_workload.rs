@@ -27,14 +27,21 @@ fn main() -> support::Result<()> {
             let output = std::path::Path::new(&args[3]);
             std::fs::create_dir(output)?;
             let (input, wasm) = support::load(std::path::Path::new(&args[2]))?;
-            std::fs::write(output.join("input.json"), serde_json::to_vec_pretty(&input)?)?;
+            std::fs::write(
+                output.join("input.json"),
+                serde_json::to_vec_pretty(&input)?,
+            )?;
             let mut workload = workload::Workload::bootstrap(&input, wasm)?;
-            workload.world.save_to_dir_with_modules(output.join("initial"))?;
+            workload
+                .world
+                .save_to_dir_with_modules(output.join("initial"))?;
             for _ in 0..input.horizon {
                 workload.tick()?;
             }
             let report = workload.report()?;
-            workload.world.save_to_dir_with_modules(output.join("final"))?;
+            workload
+                .world
+                .save_to_dir_with_modules(output.join("final"))?;
             std::fs::write(
                 output.join("report.json"),
                 serde_json::to_vec_pretty(&report)?,

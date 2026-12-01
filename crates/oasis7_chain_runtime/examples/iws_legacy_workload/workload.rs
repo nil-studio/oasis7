@@ -2,8 +2,8 @@
 use crate::support::{Failure, Input, Result, validate};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_runtime::{
-    Action, CausedBy, DomainEvent, Manifest, ModuleActivation, ModuleChangeSet, ProposalDecision, World,
-    WorldEventBody, WorldRuntimeMemoryLimits,
+    Action, CausedBy, DomainEvent, Manifest, ModuleActivation, ModuleChangeSet, ProposalDecision,
+    World, WorldEventBody, WorldRuntimeMemoryLimits,
 };
 use oasis7_wasm_executor::{WasmEngineKind, WasmExecutor, WasmExecutorConfig};
 use serde::Serialize;
@@ -224,14 +224,18 @@ impl Workload {
             .into_iter()
             .enumerate()
         {
-            baseline.bootstrap_publisher[i] = baseline.world.agent_resource_balance(PUBLISHER, kind)?;
+            baseline.bootstrap_publisher[i] =
+                baseline.world.agent_resource_balance(PUBLISHER, kind)?;
             baseline.bootstrap_treasury[i] = baseline.world.resource_balance(kind);
         }
         Ok(baseline)
     }
 
     pub(crate) fn tick(&mut self) -> Result<()> {
-        require(self.completed < self.input.horizon, "horizon already complete")?;
+        require(
+            self.completed < self.input.horizon,
+            "horizon already complete",
+        )?;
         let (from, to) = if self.completed % 2 == 0 {
             ("A", "B")
         } else {
@@ -247,7 +251,10 @@ impl Workload {
         let previous_id = self.world.journal().events.last().map(|e| e.id);
         self.world.step_with_modules(&mut self.sandbox)?;
         require(
-            self.world.runtime_backpressure_stats().journal_events_evicted == 0,
+            self.world
+                .runtime_backpressure_stats()
+                .journal_events_evicted
+                == 0,
             "history evicted",
         )?;
         let mut transfers = 0;
@@ -343,8 +350,13 @@ impl Workload {
             0
         };
         require(
-            self.world.agent_resource_balance("A", ResourceKind::Electricity)? == BALANCE - delta
-                && self.world.agent_resource_balance("B", ResourceKind::Electricity)? == BALANCE + delta,
+            self.world
+                .agent_resource_balance("A", ResourceKind::Electricity)?
+                == BALANCE - delta
+                && self
+                    .world
+                    .agent_resource_balance("B", ResourceKind::Electricity)?
+                    == BALANCE + delta,
             "actor transfer balances mismatch",
         )?;
         for (i, kind) in [ResourceKind::Data, ResourceKind::Electricity]
@@ -354,7 +366,8 @@ impl Workload {
             require(
                 self.world.agent_resource_balance(PUBLISHER, kind)?
                     == self.bootstrap_publisher[i] - self.fees[i]
-                    && self.world.resource_balance(kind) == self.bootstrap_treasury[i] + self.fees[i],
+                    && self.world.resource_balance(kind)
+                        == self.bootstrap_treasury[i] + self.fees[i],
                 "publisher/treasury fee conservation mismatch",
             )?;
         }
@@ -365,7 +378,8 @@ impl Workload {
         )?;
         require(
             self.world.state().time - self.bootstrap_tick == self.completed
-                && self.world.tick_consensus_record_count() - self.bootstrap_records == self.completed,
+                && self.world.tick_consensus_record_count() - self.bootstrap_records
+                    == self.completed,
             "H/tick consensus record mismatch",
         )
     }
@@ -373,7 +387,10 @@ impl Workload {
     pub(crate) fn report(&self) -> Result<Report> {
         require(self.completed == self.input.horizon, "incomplete workload")?;
         self.check_balances()?;
-        let evicted = self.world.runtime_backpressure_stats().journal_events_evicted;
+        let evicted = self
+            .world
+            .runtime_backpressure_stats()
+            .journal_events_evicted;
         require(evicted == 0, "history evicted")?;
         Ok(Report {
             completed_ticks: self.completed,
