@@ -16,6 +16,10 @@ on:
         options:
           - packaging
           - dev
+      canonical_only_web:
+        description: Stage canonical-only Viewer Web artifacts without native/installers
+        type: boolean
+        default: false
       package_scope:
         description: "Platform package set"
         required: true
@@ -190,14 +194,18 @@ jobs:
         run: |
           mkdir -p output/testnet-packages/web-dist output/testnet-packages/viewer-optional-payload
           (
-            ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/testnet-packages/viewer-optional-payload
+            web_mode_args=()
+            if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+              web_mode_args+=(--canonical-only)
+            fi
+            ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/testnet-packages/viewer-optional-payload "${web_mode_args[@]}"
             ./scripts/copy-viewer-web-dist.sh \
               --dist-dir output/testnet-packages/web-dist \
-              --optional-payload-dir output/testnet-packages/viewer-optional-payload
+              --optional-payload-dir output/testnet-packages/viewer-optional-payload "${web_mode_args[@]}"
             ./scripts/package-viewer-web-delivery.sh \
               --web-dist output/testnet-packages/web-dist \
               --optional-payload-dir output/testnet-packages/viewer-optional-payload \
-              --out-file output/testnet-packages/oasis7-viewer-web-delivery.tar.gz
+              --out-file output/testnet-packages/oasis7-viewer-web-delivery.tar.gz "${web_mode_args[@]}"
           )
       - name: Upload web dist artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -217,9 +225,10 @@ jobs:
     needs:
       - plan
     if: >-
-      github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' ||
-      needs.plan.outputs.checkoutSha != github.sha || github.workflow_sha != github.sha ||
-      inputs.package_scope != 'linux_only' || inputs.build_profile != 'packaging'
+      !inputs.canonical_only_web &&
+      (github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' ||
+       needs.plan.outputs.checkoutSha != github.sha || github.workflow_sha != github.sha ||
+       inputs.package_scope != 'linux_only' || inputs.build_profile != 'packaging')
     permissions:
       contents: read
       packages: read
@@ -396,6 +405,7 @@ jobs:
     needs:
       - plan
     if: >-
+      !inputs.canonical_only_web &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
       inputs.package_scope == 'linux_only' && inputs.build_profile == 'packaging'
@@ -413,7 +423,8 @@ jobs:
       - package-native
       - package-native-trusted
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.build-web-dist.result == 'success' &&
+      !cancelled() && !inputs.canonical_only_web &&
+      needs.plan.result == 'success' && needs.build-web-dist.result == 'success' &&
       ((needs.package-native.result == 'success' && needs.package-native-trusted.result == 'skipped') ||
        (needs.package-native.result == 'skipped' && needs.package-native-trusted.result == 'success'))
     permissions:
