@@ -97,6 +97,10 @@ on:
         required: false
         type: string
         default: ""
+      canonical_only_web:
+        required: false
+        type: boolean
+        default: false
       mold_cache_read_only:
         required: false
         type: boolean
@@ -372,19 +376,27 @@ jobs:
             resource_monitor=$!
             trap 'kill "${resource_monitor}" 2>/dev/null || true; wait "${resource_monitor}" 2>/dev/null || true' EXIT
           fi
+          canonical_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
           ./scripts/release-prepare-bundle.sh \
             --platform "${{ inputs.platform }}" \
             --target-triple "${{ inputs.target_triple }}" \
             --web-dist output/release/web-dist \
             --out-dir output/release/assets \
-            --profile "${{ inputs.build_profile }}"
+            --profile "${{ inputs.build_profile }}" "${canonical_args[@]}"
       - name: Validate bundle entrypoints
         if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
+          canonical_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
           ./scripts/validate-release-platform-entrypoints.sh \
             --platform "${{ inputs.platform }}" \
-            --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" \
+            --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" "${canonical_args[@]}" \
             | tee "output/release/assets/${{ inputs.platform }}-entrypoint-validation.log"
       - name: Stage bundle manifest
         if: inputs.mode == 'release-package' && inputs.read_only
@@ -431,13 +443,17 @@ jobs:
         if: inputs.mode == 'release-package'
         shell: bash
         run: |
+          canonical_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
           chmod +x ./scripts/package-native-installer.sh
           ./scripts/package-native-installer.sh \
             --platform "${{ inputs.platform }}" \
             --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" \
             --out-dir output/release/assets \
             --asset-name "${{ inputs.asset_name }}" \
-            --version "${{ steps.release_version.outputs.value }}"
+            --version "${{ steps.release_version.outputs.value }}" "${canonical_args[@]}"
       - name: Generate mainnet checksums
         if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
