@@ -56,12 +56,14 @@ pub struct IdentityStore {
     connection: Option<Connection>,
     remote: Option<tablestore::TablestoreStore>,
     namespace: String,
+    #[cfg(feature = "hosted-custody")]
     source_revocations: Option<super::custody::revocation::RevocationSigner>,
 }
 pub struct IdentityTransaction<'a> {
     transaction: Option<Transaction<'a>>,
     remote: Option<tablestore::RemoteTransaction>,
     namespace: String,
+    #[cfg(feature = "hosted-custody")]
     source_revocations: Option<super::custody::revocation::RevocationSigner>,
 }
 const SCHEMA: i64 = 2;
@@ -78,6 +80,7 @@ fn sql_integer(value: u64) -> Result<i64, StoreError> {
     i64::try_from(value).map_err(|_| StoreError::Rejected("integer_out_of_range".into()))
 }
 impl IdentityStore {
+    #[cfg(feature = "hosted-custody")]
     pub(super) fn enable_source_revocations(
         &mut self,
         signer: super::custody::revocation::RevocationSigner,
@@ -149,7 +152,11 @@ impl IdentityStore {
     pub(super) fn require_revocation_configuration_if_registered(
         &mut self,
     ) -> Result<(), StoreError> {
-        if self.source_revocations.is_none()
+        #[cfg(feature = "hosted-custody")]
+        let unconfigured = self.source_revocations.is_none();
+        #[cfg(not(feature = "hosted-custody"))]
+        let unconfigured = true;
+        if unconfigured
             && self.transaction(|tx| {
                 Ok(tx
                     .get::<serde_json::Value>("custody_revocation_bridge_meta")?
@@ -260,6 +267,7 @@ impl IdentityStore {
             connection: Some(connection),
             remote: None,
             namespace: key,
+            #[cfg(feature = "hosted-custody")]
             source_revocations: None,
         })
     }
@@ -303,55 +311,65 @@ impl IdentityStore {
             ));
         }
         if let Some(metadata_bytes) = metadata_bytes {
-            let mut metadata: super::custody::revocation::BridgeMetadata =
-                serde_json::from_slice(&metadata_bytes).map_err(|_| StoreError::Corrupt)?;
-            if metadata.epoch != old.identity_instance_epoch
-                || metadata.namespace != namespace.key()
+            #[cfg(feature = "hosted-custody")]
             {
-                return Err(StoreError::Corrupt);
+                let mut metadata: super::custody::revocation::BridgeMetadata =
+                    serde_json::from_slice(&metadata_bytes).map_err(|_| StoreError::Corrupt)?;
+                if metadata.epoch != old.identity_instance_epoch
+                    || metadata.namespace != namespace.key()
+                {
+                    return Err(StoreError::Corrupt);
+                }
+                oasis7_custody_core::source_revocation::participant_registry_digest(
+                    &metadata.namespace,
+                    oasis7_custody_core::DecimalU64(metadata.epoch),
+                    &metadata.participants,
+                )
+                .map_err(|_| StoreError::Corrupt)?;
+                let mut closed = std::collections::BTreeSet::new();
+                {
+                    let mut statement=tx.prepare("SELECT payload FROM identity_records WHERE namespace=?1 AND kind='custody_source_revocation'")?;
+                    let rows = statement
+                        .query_map(params![namespace.key()], |row| row.get::<_, Vec<u8>>(0))?;
+                    for row in rows {
+                        let event: super::custody::revocation::SourceOutbox =
+                            serde_json::from_slice(&row?).map_err(|_| StoreError::Corrupt)?;
+                        closed.insert(super::custody::revocation::verify_barrier_ack(
+                            &event, &metadata,
+                        )?);
+                    }
+                }
+                {
+                    let mut statement=tx.prepare("SELECT payload FROM identity_records WHERE namespace=?1 AND kind='custody_source_overflow'")?;
+                    let rows = statement
+                        .query_map(params![namespace.key()], |row| row.get::<_, Vec<u8>>(0))?;
+                    for row in rows {
+                        let overflow: super::custody::revocation::overflow::OverflowRecord =
+                            serde_json::from_slice(&row?).map_err(|_| StoreError::Corrupt)?;
+                        super::custody::revocation::overflow::verify_checkpoint(
+                            &overflow, &metadata,
+                        )?;
+                        closed.insert(super::custody::revocation::verify_barrier_ack(
+                            &overflow.trigger,
+                            &metadata,
+                        )?);
+                    }
+                }
+                for account in &metadata.participants {
+                    if !closed.contains(account) {
+                        return Err(StoreError::Rejected(
+                            "custody_revocation_account_barrier_pending".into(),
+                        ));
+                    }
+                }
+                metadata.epoch = new_rp.identity_instance_epoch;
+                tx.execute("UPDATE identity_records SET payload=?1,row_version=row_version+1 WHERE namespace=?2 AND record_key='custody_revocation_bridge_meta'",params![serde_json::to_vec(&metadata).map_err(|_|StoreError::Corrupt)?,namespace.key()])?;
             }
-            oasis7_custody_core::source_revocation::participant_registry_digest(
-                &metadata.namespace,
-                oasis7_custody_core::DecimalU64(metadata.epoch),
-                &metadata.participants,
-            )
-            .map_err(|_| StoreError::Corrupt)?;
-            let mut closed = std::collections::BTreeSet::new();
+            #[cfg(not(feature = "hosted-custody"))]
             {
-                let mut statement=tx.prepare("SELECT payload FROM identity_records WHERE namespace=?1 AND kind='custody_source_revocation'")?;
-                let rows = statement
-                    .query_map(params![namespace.key()], |row| row.get::<_, Vec<u8>>(0))?;
-                for row in rows {
-                    let event: super::custody::revocation::SourceOutbox =
-                        serde_json::from_slice(&row?).map_err(|_| StoreError::Corrupt)?;
-                    closed.insert(super::custody::revocation::verify_barrier_ack(
-                        &event, &metadata,
-                    )?);
-                }
+                let _ = metadata_bytes;
+                return Err(StoreError::Rejected("custody_disabled".into()));
             }
-            {
-                let mut statement=tx.prepare("SELECT payload FROM identity_records WHERE namespace=?1 AND kind='custody_source_overflow'")?;
-                let rows = statement
-                    .query_map(params![namespace.key()], |row| row.get::<_, Vec<u8>>(0))?;
-                for row in rows {
-                    let overflow: super::custody::revocation::overflow::OverflowRecord =
-                        serde_json::from_slice(&row?).map_err(|_| StoreError::Corrupt)?;
-                    super::custody::revocation::overflow::verify_checkpoint(&overflow, &metadata)?;
-                    closed.insert(super::custody::revocation::verify_barrier_ack(
-                        &overflow.trigger,
-                        &metadata,
-                    )?);
-                }
-            }
-            for account in &metadata.participants {
-                if !closed.contains(account) {
-                    return Err(StoreError::Rejected(
-                        "custody_revocation_account_barrier_pending".into(),
-                    ));
-                }
-            }
-            metadata.epoch = new_rp.identity_instance_epoch;
-            tx.execute("UPDATE identity_records SET payload=?1,row_version=row_version+1 WHERE namespace=?2 AND record_key='custody_revocation_bridge_meta'",params![serde_json::to_vec(&metadata).map_err(|_|StoreError::Corrupt)?,namespace.key()])?;
         }
         old.identity_instance_epoch = new_rp.identity_instance_epoch;
         if &old != new_rp {
@@ -375,6 +393,7 @@ impl IdentityStore {
                 transaction: None,
                 remote: Some(remote.begin()?),
                 namespace: self.namespace.clone(),
+                #[cfg(feature = "hosted-custody")]
                 source_revocations: self.source_revocations.clone(),
             }
         } else {
@@ -387,6 +406,7 @@ impl IdentityStore {
                 transaction: Some(transaction),
                 remote: None,
                 namespace: self.namespace.clone(),
+                #[cfg(feature = "hosted-custody")]
                 source_revocations: self.source_revocations.clone(),
             }
         };
@@ -416,13 +436,17 @@ impl IdentityStore {
             connection: None,
             remote: Some(remote),
             namespace: key,
+            #[cfg(feature = "hosted-custody")]
             source_revocations: None,
         })
     }
     pub fn cleanup_expired(&mut self, now: u64) -> Result<usize, StoreError> {
         self.transaction(|tx| {
             let rows = if let Some(remote)=&tx.remote {remote.expired(now,10)?} else {
+                #[cfg(feature = "hosted-custody")]
                 let participants = tx.source_revocations.as_ref().map(|s| s.metadata.participants.as_slice()).unwrap_or(&[]);
+                #[cfg(not(feature = "hosted-custody"))]
+                let participants: &[String] = &[];
                 let mut bindings = vec![rusqlite::types::Value::Text(tx.namespace.clone()), rusqlite::types::Value::Integer(sql_integer(now)?)];
                 let exclusion = if participants.is_empty() { String::new() } else {
                     bindings.extend(participants.iter().cloned().map(rusqlite::types::Value::Text));
@@ -483,10 +507,15 @@ impl IdentityTransaction<'_> {
         expires: Option<u64>,
         payload: &T,
     ) -> Result<(), StoreError> {
+        #[cfg(feature = "hosted-custody")]
         if kind == "custody_source_revocation"
             && self.count_kind(kind)? >= super::custody::revocation::MAX_SOURCE_EVENTS
         {
             return Err(StoreError::Rejected("custody_source_event_capacity".into()));
+        }
+        #[cfg(not(feature = "hosted-custody"))]
+        if kind == "custody_source_revocation" {
+            return Err(StoreError::Rejected("custody_disabled".into()));
         }
         if let Some(remote) = &mut self.remote {
             return remote.create(key, kind, account_id, expires, payload);
@@ -539,6 +568,7 @@ impl IdentityTransaction<'_> {
         payload: &T,
     ) -> Result<(), StoreError> {
         let bytes = serde_json::to_vec(payload).map_err(|_| StoreError::Corrupt)?;
+        #[cfg(feature = "hosted-custody")]
         let signer = self.source_revocations.clone();
         let old_kind = self.record_kind(key)?;
         if old_kind.as_deref() == Some("custody_managed_binding") {
@@ -546,7 +576,9 @@ impl IdentityTransaction<'_> {
                 "custody_managed_binding_immutable".into(),
             ));
         }
+        #[cfg(feature = "hosted-custody")]
         let sensitive = |kind: &str| matches!(kind, "account" | "credential" | "session");
+        #[cfg(feature = "hosted-custody")]
         let participant = if let Some(signer) = &signer {
             let old = self.get::<serde_json::Value>(key)?.map(|v| v.value);
             old.as_ref()
@@ -556,7 +588,13 @@ impl IdentityTransaction<'_> {
         } else {
             false
         };
+        #[cfg(not(feature = "hosted-custody"))]
+        let participant = {
+            let _ = account_id;
+            false
+        };
 
+        #[cfg(feature = "hosted-custody")]
         if participant
             && (old_kind.as_deref().is_some_and(sensitive) || sensitive(kind))
             && old_kind.as_deref() != Some(kind)
@@ -565,6 +603,9 @@ impl IdentityTransaction<'_> {
                 "custody_security_kind_immutable".into(),
             ));
         }
+        #[cfg(not(feature = "hosted-custody"))]
+        let _ = participant;
+        #[cfg(feature = "hosted-custody")]
         if participant
             && ["account:", "credential:", "session:"]
                 .iter()
@@ -573,11 +614,13 @@ impl IdentityTransaction<'_> {
         {
             return Err(StoreError::Corrupt);
         }
+        #[cfg(feature = "hosted-custody")]
         let previous = if old_kind.as_deref().is_some_and(sensitive) {
             self.get::<serde_json::Value>(key)?.map(|v| v.value)
         } else {
             None
         };
+        #[cfg(feature = "hosted-custody")]
         if let Some(previous) = &previous {
             super::custody::managed_binding::record_change(
                 self,
@@ -595,6 +638,7 @@ impl IdentityTransaction<'_> {
                 return Err(StoreError::Conflict);
             }
         }
+        #[cfg(feature = "hosted-custody")]
         if let (Some(signer), Some(previous)) = (signer, previous) {
             signer.record(
                 self,
@@ -622,6 +666,7 @@ impl IdentityTransaction<'_> {
                 "custody_managed_security_delete_forbidden".into(),
             ));
         }
+        #[cfg(feature = "hosted-custody")]
         if kind
             .as_deref()
             .is_some_and(|k| matches!(k, "account" | "credential" | "session"))
@@ -635,6 +680,7 @@ impl IdentityTransaction<'_> {
                 None,
             )?;
         }
+        #[cfg(feature = "hosted-custody")]
         let participant = if let Some(signer) = &self.source_revocations {
             self.get::<serde_json::Value>(key)?
                 .as_ref()
@@ -643,6 +689,8 @@ impl IdentityTransaction<'_> {
         } else {
             false
         };
+        #[cfg(not(feature = "hosted-custody"))]
+        let participant = false;
         if participant
             && (self
                 .record_kind(key)?

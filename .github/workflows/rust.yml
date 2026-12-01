@@ -350,8 +350,6 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REF: ${{ inputs.source_ref }}
           EVENT_NAME: ${{ github.event_name }}
-          PR_TITLE: ${{ github.event.pull_request.title || '' }}
-          PR_BODY: ${{ github.event.pull_request.body || '' }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
         shell: bash
@@ -454,18 +452,6 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
-            if [[ "$EVENT_NAME" == pull_request && "$profile" == pr-fast ]] && run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--pr-slice-type'; then
-              slice_type="$(python3 - <<'PY'
-          import os, re
-          valid = {'dark': 'Dark', 'adapter': 'Adapter', 'cutover': 'Cutover', 'bugfix': 'Bugfix', 'docs': 'Docs', 'chore': 'Chore'}
-          m = re.search(r'\[slice:\s*(dark|adapter|cutover|bugfix|docs|chore)\]', os.environ.get('PR_TITLE', ''), re.I)
-          if not m:
-              m = re.search(r'(?im)^[-\s*]*slice-type[*]*:\s*`?(dark|adapter|cutover|bugfix|docs|chore)\b', os.environ.get('PR_BODY', ''))
-          print(valid[m.group(1).lower()] if m else '')
-          PY
-          )"
-              [[ -z "$slice_type" ]] || args+=(--pr-slice-type "$slice_type")
-            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
@@ -543,12 +529,13 @@ jobs:
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
-              if (type(direct_ver) is not int or direct_ver not in (1, 2)
+              allowed_profiles = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full') if direct_ver == 3 else ('pr-fast', 'main-fast')
+              if (type(direct_ver) is not int or direct_ver not in (1, 2, 3)
                       or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-                      or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+                      or plan.get('execution_profile') not in allowed_profiles
                       or type(plan.get('workspace_support_partition_version')) is not int or plan['workspace_support_partition_version'] != 1):
                   raise ValueError('invalid direct workspace support gate capability')
-              if direct_ver == 1 and (plan.get('custody_execution_version') == 1
+              if direct_ver in (1, 3) and (plan.get('custody_execution_version') == 1
                       or plan.get('workspace_support_partitions') != ['other']):
                   raise ValueError('invalid direct workspace support gate capability')
               if direct_ver == 2:
@@ -605,7 +592,7 @@ jobs:
                   and plan.get('execution_profile') in ('pr-fast', 'main-fast')
                   and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
                   and type(plan.get('workspace_support_direct_gate_version')) is int
-                  and plan['workspace_support_direct_gate_version'] in (1, 2)
+                  and plan['workspace_support_direct_gate_version'] in (1, 2, 3)
                   and plan.get('test_policy_changed') is False
                   and type(plan.get('workspace_support_profile_version')) is int
                   and plan['workspace_support_profile_version'] == 1
@@ -725,7 +712,7 @@ jobs:
               raise ValueError('invalid workspace support plan groups')
           profiles = []
           legacy = (plan.get('custody_execution_version') != 1
-                    and plan.get('workspace_support_direct_gate_version') not in (1, 2))
+                    and plan.get('workspace_support_direct_gate_version') not in (1, 2, 3))
           if legacy and plan['scope'] == 'full':
               raw = subprocess.check_output(['git', 'show', sys.argv[1] + ':scripts/ci-required-scope.json'])
               config = json.loads(raw)
@@ -1329,7 +1316,7 @@ jobs:
         shell: bash
         run: |
           file --version
-          bash ./scripts/testnet-packages-macos-arm64-contract.test.sh
+          bash ./scripts/tests/testnet-packages-macos-arm64-contract.test.sh
       - name: Verify preinstalled jq for consolidated doc and packaging contracts
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 5 ||
@@ -1609,14 +1596,14 @@ jobs:
                   or evidence['tested_tree'] != context['tree'] or evidence['tracked_changes']):
               raise ValueError('Rust architecture report does not match the selected input')
           if (timings['graph_profiles'] <= 0 or not data['results']
-                  or any(result['status'] not in ('pass', 'not_required', 'deferred_to_full')
+                  or any(result['status'] not in ('pass', 'not_required', 'deferred_to_full', 'covered_by_same_run')
                          for result in data['results'])):
               raise ValueError('Rust architecture report has incomplete coverage')
           if (plan.get('architecture', {}).get('mode', 'full') == 'full'
                   and evidence['selection']['mode'] != 'full'):
               raise ValueError('Rust architecture report narrowed the full plan')
           if (evidence['selection']['mode'] == 'full'
-                  and (timings['graph_profiles'] != timings['build_profiles']
+                  and (timings['graph_profiles'] != timings['build_profiles'] + timings.get('deduplicated_build_profiles', 0)
                        or timings['deferred_build_profiles'])):
               raise ValueError('Rust architecture full profile build coverage is incomplete')
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
@@ -3145,7 +3132,8 @@ jobs:
       packages: read
     container:
       image: >-
-        ${{ fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
+        ${{ needs.select.outputs.ordinary_candidate_image == 'true' &&
+            fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
             contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
@@ -4140,6 +4128,7 @@ jobs:
       fromJSON(needs.select.outputs.plan).custody_execution_version != 1 &&
       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 1 &&
       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 2 &&
+      fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 3 &&
       (needs.select.outputs.run_workspace_support == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ubuntu-24.04
@@ -4397,7 +4386,8 @@ jobs:
       (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
       (fromJSON(needs.select.outputs.plan).custody_execution_version == 1 ||
        fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 1 ||
-       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 2) &&
+       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 2 ||
+       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 3) &&
       contains(fromJSON(needs.select.outputs.workspace_support_partitions), 'other')
     strategy:
       fail-fast: false
@@ -4683,6 +4673,7 @@ jobs:
       (needs.select.result != 'success' ||
        (fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 1 &&
         fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 2 &&
+        fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 3 &&
         (needs.select.outputs.run_workspace_support == 'true' ||
          fromJSON(needs.select.outputs.plan).scope == 'full')))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
@@ -4961,9 +4952,9 @@ jobs:
       - name: Verify new source archive and cache permission contracts
         if: steps.control-mode.outputs.complete_governance != 'true' && (needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6))
         run: |
-          python3 scripts/package-source-plan.test.py
-          python3 scripts/safe-git-archive.test.py
-          node scripts/cache-permission-probe.test.cjs
+          python3 scripts/tests/package-source-plan.test.py
+          python3 scripts/tests/safe-git-archive.test.py
+          node scripts/tests/cache-permission-probe.test.cjs
       - name: Verify preinstalled operational contract tools
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 4 ||
@@ -5071,7 +5062,7 @@ jobs:
           fromJSON(needs.select.outputs.plan).scope == 'full' ||
           fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
         shell: bash
-        run: python3 scripts/p2p-public-testnet-fleet-health.test.py
+        run: python3 scripts/tests/p2p-public-testnet-fleet-health.test.py
 
       - name: Execute consolidated Windows rollout contract
         if: >-
@@ -5086,7 +5077,7 @@ jobs:
         shell: bash
         env:
           OASIS7_WINDOWS_POWERSHELL_BEHAVIOR_TEST: "1"
-        run: bash ./scripts/p2p-public-testnet-package-rollout.test.sh
+        run: bash ./scripts/tests/p2p-public-testnet-package-rollout.test.sh
 
       - name: Prepare native filesystem contract Rust toolchain
         if: >-
@@ -5176,7 +5167,7 @@ jobs:
            fromJSON(needs.select.outputs.plan).scope == 'full' ||
            fromJSON(needs.select.outputs.plan).scope == 'explicit-full')
         shell: bash
-        run: python3 ./scripts/resource-cleanup-executor.test.py --host-smoke
+        run: python3 ./scripts/tests/resource-cleanup-executor.test.py --host-smoke
 
   required-gate:
     name: ${{ (github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository)) && 'required-gate-label-noop' || 'required-gate' }}
@@ -5278,12 +5269,13 @@ jobs:
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
-              if (type(direct_ver) is not int or direct_ver not in (1, 2)
+              allowed_profiles = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full') if direct_ver == 3 else ('pr-fast', 'main-fast')
+              if (type(direct_ver) is not int or direct_ver not in (1, 2, 3)
                       or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-                      or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+                      or plan.get('execution_profile') not in allowed_profiles
                       or type(plan.get('workspace_support_partition_version')) is not int or plan['workspace_support_partition_version'] != 1):
                   raise ValueError('invalid direct workspace support gate capability')
-              if direct_ver == 1 and (plan.get('custody_execution_version') == 1
+              if direct_ver in (1, 3) and (plan.get('custody_execution_version') == 1
                       or plan.get('workspace_support_partitions') != ['other']):
                   raise ValueError('invalid direct workspace support gate capability')
               if direct_ver == 2:
@@ -5439,7 +5431,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -5487,7 +5479,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -5536,7 +5528,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -5657,7 +5649,7 @@ jobs:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-rust-full-regression-32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427-native-v1
+          shared-key: ci-rust-full-regression-b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e-native-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           save-if: false
@@ -5986,7 +5978,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    needs: [select, baseline, rust-baseline, rust-architecture, oasis7-required, formal-process, distfs, node, net, viewer-js-required, launcher-web, workspace-support, scenario-regression, workflow-governance, fleet-health, oasis7-test-build-candidate, oasis7-test-build-trusted, full-regression, candidate-full-regression]
+    needs: [select, baseline, rust-baseline, rust-architecture, oasis7-required, formal-process, distfs, node, net, viewer-js-required, launcher-web, workspace-support, workspace-support-other, scenario-regression, workflow-governance, fleet-health, oasis7-test-build-candidate, oasis7-test-build-trusted, full-regression, candidate-full-regression]
     steps:
       - name: Require successful full planning
         env:

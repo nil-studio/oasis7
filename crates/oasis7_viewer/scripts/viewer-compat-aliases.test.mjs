@@ -34,6 +34,9 @@ try {
   assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only", "visual-test"]), {
     profile: "visual-test", canonicalOnly: true,
   });
+  assert.deepEqual(parseViewerFinalizationArgs(["visual-test", "--canonical-only"]), {
+    profile: "visual-test", canonicalOnly: true,
+  });
   assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only"]), {
     profile: "release", canonicalOnly: true,
   });
@@ -51,6 +54,13 @@ try {
   assert.match(
     packageJson.scripts["build:viewer"],
     /finalize-software-safe-build\.mjs$/,
+  );
+  assert.match(packageJson.scripts["build:viewer:visual-test"],
+    /^vite build --mode visual-test --config vite\.software-safe\.config\.mjs && node \.\/scripts\/finalize-software-safe-build\.mjs visual-test$/);
+  assert.equal(
+    packageJson.scripts["build:viewer:visual-test:canonical-only"],
+    packageJson.scripts["build:viewer:visual-test"] + " --canonical-only",
+    "visual-test canonical-only must preserve the same Vite test profile and only change emitted aliases",
   );
   await mkdir(viewerRoot, { recursive: true });
   await writeFile(join(viewerRoot, "viewer.html"), canonicalHtml, "utf8");
@@ -72,18 +82,53 @@ try {
   assert.match(compatClaimEvidence, /upkeep_runway_epochs: 0/);
   assert.doesNotMatch(compatClaimEvidence, /src="\.\/viewer\.html/);
 
+  // Opt-in visual-test profile has an independently owned output directory:
+  // no old static routes there, while the default release compat dist remains.
+  const visualTestDist = join(viewerRoot, ".viewer-test-dist");
+  await mkdir(visualTestDist, { recursive: true });
+  await writeFile(join(visualTestDist, "viewer.js"), "visual-test canonical JS\n", "utf8");
+  await writeFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence);
+  for (const name of ["software_safe.html", "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      await writeFile(join(visualTestDist, name + suffix), "stale visual-test alias");
+    }
+  }
+  await writeViewerCompatAliases(viewerRoot, visualTestDist, { canonicalOnly: true });
+  for (const name of ["software_safe.html", "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      await assert.rejects(access(join(visualTestDist, name + suffix)), { code: "ENOENT" });
+    }
+  }
+  assert.equal(await readFile(join(visualTestDist, "viewer.js"), "utf8"), "visual-test canonical JS\n");
+  assert.equal(await readFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
+  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
+
 
   // Opt-in dark preparation: old generated routes are removed from a reused
   // dist, while every canonical artifact and source input remains unchanged.
   await writeFile(join(distDir, "viewer.js"), 'console.log("canonical");\n', "utf8");
   await writeFile(join(distDir, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
+  // Reused source dist can contain separately precompressed legacy routes.
+  for (const name of [
+    "software_safe.html",
+    "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html",
+  ]) {
+    for (const suffix of [".gz", ".br"]) {
+      await writeFile(join(distDir, name + suffix), "stale compressed alias");
+    }
+  }
   await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
   for (const name of [
     "software_safe.html",
     "software_safe.js",
     "software_safe_first_agent_claim_evidence.html",
   ]) {
-    await assert.rejects(access(join(distDir, name)), { code: "ENOENT" });
+    for (const suffix of ["", ".gz", ".br"]) {
+      await assert.rejects(access(join(distDir, name + suffix)), { code: "ENOENT" });
+    }
   }
   assert.equal(await readFile(join(distDir, "viewer.js"), "utf8"), 'console.log("canonical");\n');
   assert.equal(await readFile(join(distDir, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);

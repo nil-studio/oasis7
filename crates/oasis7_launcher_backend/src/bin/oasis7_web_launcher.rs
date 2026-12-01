@@ -15,7 +15,11 @@ use tracing::{error, info};
 mod control_plane;
 #[path = "oasis7_web_launcher/gui_agent_api.rs"]
 mod gui_agent_api;
+#[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
+#[cfg(not(feature = "hosted-custody"))]
+#[path = "../hosted_access_stub.rs"]
+mod hosted_access;
 #[path = "oasis7_web_launcher/http_codec.rs"]
 mod http_codec;
 #[path = "oasis7_web_launcher/parse_utils.rs"]
@@ -985,8 +989,11 @@ fn parse_chain_p2p_user_mode(raw: &str) -> Result<String, String> {
 }
 
 fn deployment_mode_from_config(config: &LauncherConfig) -> DeploymentMode {
-    DeploymentMode::parse(config.deployment_mode.as_str(), "deployment_mode")
-        .unwrap_or(DeploymentMode::HostedPublicJoin)
+    #[cfg(feature = "hosted-custody")]
+    let fallback = DeploymentMode::HostedPublicJoin;
+    #[cfg(not(feature = "hosted-custody"))]
+    let fallback = DeploymentMode::TrustedLocalOnly;
+    DeploymentMode::parse(config.deployment_mode.as_str(), "deployment_mode").unwrap_or(fallback)
 }
 
 fn public_snapshot_from_state(

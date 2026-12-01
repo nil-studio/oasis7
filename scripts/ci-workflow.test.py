@@ -847,7 +847,7 @@ def full_regression_cache_token_steps(job):
         return []
     header, steps = job.split('    steps:\n', 1)
     image = ('      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-             '@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n')
+             '@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n')
     assert image in header and '        --user 1001:1001 --init\n' in header
     assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
     assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
@@ -901,7 +901,7 @@ class Workflow(unittest.TestCase):
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: >-
         --user 1001:1001 --init
     steps:
@@ -921,7 +921,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(full_regression_cache_token_steps('    steps:\n'), [])
         for changed in (
             accepted.replace('actions: read', 'actions: write'),
-            accepted.replace('32f8b8cc', '02f8b8cc'),
+            accepted.replace('b6bf45ef', '06bf45ef'),
             accepted.replace('1001:1001', '0:0'),
             accepted.replace('--init\n', '--init\n        --privileged\n'),
             accepted.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'"),
@@ -1338,7 +1338,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
         expected = {
             'select', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
-            'full-regression', 'candidate-full-regression',
+            'full-regression', 'candidate-full-regression', 'workspace-support-other',
             *(group.replace('_', '-') for group in CONFIG['groups']),
         } - {job for job in retired_zombie_jobs if job not in JOBS}
         if 'rust-architecture' in JOBS or '--rust-baseline-phase checks' in JOBS['rust-baseline']:
@@ -1374,13 +1374,14 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertGreater((Path(directory) / 'selection.json').stat().st_size, 128 * 1024)
                 repo = Path(directory) / 'repo'
                 subprocess.run(['git', '-C', str(repo), 'checkout', '-q', policy], check=True)
-                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})} if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set()) | ({'consensus', 'node'} if plan.get('native_domain_consolidation_version') == 1 else set())
+                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})} if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set()) | ({'consensus', 'node'} if plan.get('native_domain_consolidation_version') == 1 else set()) | ({'workspace-support'} if plan.get('workspace_support_direct_gate_version') == 3 else set())
                 needs = {group.replace('_', '-'): {'result': 'skipped' if group.replace('_', '-') in retired else 'success'}
                          for group in CONFIG['groups']}
                 trusted = source == policy
                 needs.update(select={'result': 'success', 'outputs': {'plan': json.dumps(projected)}}, **{
                     'oasis7-test-build-candidate': {'result': 'skipped' if trusted else 'success'},
                     'oasis7-test-build-trusted': {'result': 'success' if trusted else 'skipped'},
+                    **({'workspace-support-other': {'result': 'success'}} if plan.get('workspace_support_direct_gate_version') == 3 else {}),
                 })
                 needs['full-regression'] = {'result': 'success' if trusted else 'skipped'}
                 needs['candidate-full-regression'] = {'result': 'skipped' if trusted else 'success'}

@@ -41,18 +41,18 @@ SAFE_GROUPS = frozenset(('baseline', 'codex_agent_config_validation',
 RUST_GROUPS = frozenset(('rust_baseline', 'consensus', 'distfs', 'node', 'net',
                          'pixel_world_bridge', 'oasis7_required', 'workspace_support'))
 ENGINEERING_CHECKS = {
-    'doc_checker_contracts': ('resolve-product-doc-ci-range.test.py', 'doc-governance-scope.test.py',
-        'document-corpus-inventory-check.test.py', 'product-doc-governance-check.test.py',
-        'product-doc-content-check.test.py', 'doc-core-content-check.test.py', 'doc-content-warnings.test.py',
-        'system-design-traceability-check.test.py', 'product-doc-content-callers.test.sh',
-        'doc-governance-check.test.sh', 'tests/find-python-with-module.test.sh',
-        'testing-manual-active-contract.test.sh'),
+    'doc_checker_contracts': ('tests/resolve-product-doc-ci-range.test.py', 'tests/doc-governance-scope.test.py',
+        'tests/document-corpus-inventory-check.test.py', 'tests/product-doc-governance-check.test.py',
+        'tests/product-doc-content-check.test.py', 'tests/doc-core-content-check.test.py', 'tests/doc-content-warnings.test.py',
+        'tests/system-design-traceability-check.test.py', 'tests/product-doc-content-callers.test.sh',
+        'tests/doc-governance-check.test.sh', 'tests/find-python-with-module.test.sh',
+        'tests/testing-manual-active-contract.test.sh'),
     'cargo_tooling_contracts': ('ci-bin-ownership.test.py', 'tests/cargo-dev-windows-toolchain.test.sh',
-        'cargo-dev-worktree-isolation.test.sh', 'new-task-worktree.test.sh',
-        'check-launcher-p2p-dependency-surface.test.sh', 'cargo-dev-architecture.test.py',
-        'runtime-module-routing-perf-harness.test.py', 'cargo-dev-lib.test.sh',
+        'tests/cargo-dev-worktree-isolation.test.sh', 'tests/new-task-worktree.test.sh',
+        'tests/check-launcher-p2p-dependency-surface.test.sh', 'tests/cargo-dev-architecture.test.py',
+        'tests/runtime-module-routing-perf-harness.test.py', 'tests/cargo-dev-lib.test.sh',
         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
-    'compile_metrics': ('ci-compile-metrics-contract.test.sh', 'ci-ecs-build-metrics.test.py', 'ci-ecs-cache.test.py'),
+    'compile_metrics': ('tests/ci-compile-metrics-contract.test.sh', 'ci-ecs-build-metrics.test.py', 'ci-ecs-cache.test.py'),
 }
 VIEWER_GROUPS = frozenset(('viewer_js_required', 'viewer_performance_report'))
 CARGO_GROUPS = RUST_GROUPS | VIEWER_GROUPS
@@ -71,7 +71,7 @@ UNSUPPORTED = {
 SUPPORT_PROFILES = frozenset((
     'oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_api',
     'oasis7_model_provider', 'oasis7_client_storage', 'oasis7_signer_protocol',
-    'oasis7_custody_core', 'oasis7_proto',
+    'oasis7_proto',
     'oasis7_wasm_build', 'oasis7_wasm_sdk', 'oasis7_wasm_store',
     'pixel_world_bridge', 'oasis7_secure_envelope', 'oasis7_context',
 ))
@@ -580,7 +580,7 @@ def viewer_commands(group, bindgen):
     """The complete existing driver calls, independent of its result counts."""
     build = ('./scripts/build-viewer-software-safe.sh',)
     if group == 'viewer_performance_report':
-        return [('bash', './scripts/viewer-performance-report-only-contract.test.sh'), build,
+        return [('bash', './scripts/tests/viewer-performance-report-only-contract.test.sh'), build,
                 ('env', 'WASM_BINDGEN_BIN=' + bindgen, 'npm', '--prefix', 'crates/oasis7_viewer',
                  'run', 'build:viewer:visual-test'), ('./scripts/viewer-performance-report-only.sh',)]
     return [('./scripts/tests/viewer-dependency-preflight.test.sh',),
@@ -589,18 +589,21 @@ def viewer_commands(group, bindgen):
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/software-safe-feedback-contract.test.mjs'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/gameplay-attraction-scenario.test.mjs'),
             ('python', 'scripts/tests/test_industrial_starter_evidence.py'),
-            ('./scripts/copy-viewer-web-dist.test.sh',),
+            ('./scripts/tests/copy-viewer-web-dist.test.sh',),
             ('./scripts/agent-browser-viewer-dist-freshness-test.sh',),
-            ('bash', './scripts/agent-browser-lifecycle-contract.test.sh'),
-            ('bash', './scripts/viewer-prompt-control-regression.test.sh'),
-            ('bash', './scripts/viewer-prompt-control-race.test.sh'),
-            ('bash', './scripts/viewer-prompt-control-race-identity.test.sh'),
+            ('bash', './scripts/tests/agent-browser-lifecycle-contract.test.sh'),
+            ('bash', './scripts/tests/viewer-prompt-control-regression.test.sh'),
+            ('bash', './scripts/tests/viewer-prompt-control-race.test.sh'),
+            ('bash', './scripts/tests/viewer-prompt-control-race-identity.test.sh'),
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/agent-browser-visual-runner-lifecycle.test.mjs'),
-            ('./scripts/bundle-freshness-lib.test.sh',),
+            ('./scripts/tests/bundle-freshness-lib.test.sh',),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:ui', '--', '--reporter=tap-flat'), build,
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'build:viewer:bundle', '--', '--mode', 'visual-test'),
             ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build'),
-            ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs')]
+            ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'),
+            ('./scripts/build-viewer-software-safe.sh', '--canonical-only'),
+            ('python', 'scripts/tests/release-web-startup.test.py',
+             '--compiled-viewer-dist', '<owned-release-dist>')]
 
 
 def viewer_complete(commands, group, bindgen):
@@ -609,6 +612,18 @@ def viewer_complete(commands, group, bindgen):
         argv = list(item['argv'])
         if argv and Path(argv[0]).name.startswith('python'):
             argv[0] = 'python'
+        if len(argv) == 4 and argv[:3] == [
+                'python', 'scripts/tests/release-web-startup.test.py',
+                '--compiled-viewer-dist']:
+            # The release path is owned by the actual source checkout (CI)
+            # or the checked local output root (local). Never normalize an
+            # arbitrary path to a passing inventory entry.
+            path = Path(argv[3])
+            if not path.is_absolute() or not (
+                    str(path).endswith('/crates/oasis7_viewer/dist')
+                    or str(path).endswith('/dist/release')):
+                return False
+            argv[3] = '<owned-release-dist>'
         actual.append(tuple(argv))
     return Counter(actual) == Counter(viewer_commands(group, bindgen))
 

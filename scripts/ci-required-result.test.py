@@ -580,26 +580,6 @@ class Results(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result.configured_group_jobs(bad_cfg, offline_plan)
 
-
-    def test_dark_slice_enforced_plan_requires_pr_fast_and_rust_baseline(self):
-        jobs = {'baseline': 'baseline', 'rust_baseline': 'rust-baseline', 'oasis7_required': 'oasis7-required'}
-        plan = {
-            'execution_profile': 'pr-fast',
-            'groups': ['baseline', 'rust_baseline'],
-            'dark_slice_plan': {'version': 1, 'mode': 'enforced', 'tier': 'D1', 'owner_packages': ['alpha'], 'fallback_reason': None},
-        }
-        needs = {
-            'select': {'result': 'success'}, 'baseline': {'result': 'success'},
-            'rust-baseline': {'result': 'success'}, 'oasis7-required': {'result': 'skipped'},
-        }
-        self.assertTrue(result.validate(plan, needs, jobs))
-        bad_profile = {**plan, 'execution_profile': 'main-fast'}
-        with self.assertRaises(ValueError):
-            result.validate(bad_profile, needs, jobs)
-        bad_groups = {**plan, 'groups': ['baseline']}
-        with self.assertRaises(ValueError):
-            result.validate(bad_groups, {**needs, 'rust-baseline': {'result': 'skipped'}}, jobs)
-
     def test_native_domain_consolidation_routes_consensus_and_node_to_oasis7_required(self):
         config = {
             'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'consensus', 'node', 'distfs', 'net'],
@@ -700,6 +680,36 @@ class Results(unittest.TestCase):
         v5_jobs = result.configured_group_jobs(config, v5_plan)
         self.assertEqual(v5_jobs['launcher_web'], 'launcher-web')
         self.assertNotIn('launcher-web', result.retired_group_jobs(config, v5_plan))
+
+    def test_direct_workspace_support_gate_v3_allows_explicit_full_and_retires_workspace_support(self):
+        config = {
+            'groups': ['baseline', 'workspace_support'],
+            'workspace_support_direct_gate_version': 3,
+        }
+        plan = {
+            'scope': 'explicit-full',
+            'groups': ['baseline', 'workspace_support'],
+            'workspace_support_direct_gate_version': 3,
+            'workspace_support_partition_version': 1,
+            'workspace_support_partitions': ['other'],
+        }
+        jobs = result.configured_group_jobs(config, plan)
+        retired = result.retired_group_jobs(config, plan)
+        self.assertEqual(jobs['workspace_support'], 'workspace-support-other')
+        self.assertEqual(retired, {'workspace-support'})
+        needs = {
+            'select': {'result': 'success'},
+            'baseline': {'result': 'success'},
+            'workspace-support-other': {'result': 'success'},
+            'workspace-support': {'result': 'skipped'},
+        }
+        self.assertTrue(result.validate(plan, needs, jobs, retired_jobs=retired))
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'custody_execution_version': 1})
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'workspace_support_partitions': ['custody', 'other']})
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'workspace_support_direct_gate_version': 2})
 
 
 if __name__ == '__main__':

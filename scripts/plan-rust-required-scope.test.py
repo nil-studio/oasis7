@@ -168,7 +168,7 @@ class Selection(unittest.TestCase):
 
     def test_rendezvous_patch_inputs_select_network_consumers(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        for path in ('scripts/libp2p-security-source.test.py',
+        for path in ('scripts/tests/libp2p-security-source.test.py',
                      '.dockerignore', 'docker/wasm-builder/Dockerfile'):
             with self.subTest(path=path):
                 case_base = self.git('rev-parse', 'HEAD')
@@ -586,7 +586,7 @@ class Selection(unittest.TestCase):
 
     def test_component_architecture_policy_preserves_mixed_support_owner_compilation(self):
         config = self.component_config()
-        support = 'oasis7_custody_core'
+        support = 'oasis7_proto'
         self.write('crates/other/Cargo.toml',
                    f'[package]\nname="{support}"\nversion="0.1.0"\n')
         self.write('crates/other/src/lib.rs', 'pub fn capability() -> u8 { 1 }\n')
@@ -1920,7 +1920,7 @@ class PythonControlContracts(unittest.TestCase):
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
         self.assertEqual(plan['python_control_contract_version'], 1)
         self.assertEqual(plan['python_control_paths'], [path])
-        self.assertIn('scripts/plan-rust-required-scope.test.py',
+        self.assertIn(Path(__file__).resolve().relative_to(HERE.parent).as_posix(),
                       plan['python_control_tests']['workflow_governance'])
         self.assertIn('rust_toolchain', plan['resources'])
         self.assertEqual(plan['oasis7_required_packages'], [])
@@ -2052,23 +2052,21 @@ class PythonControlContracts(unittest.TestCase):
 
     def test_dark_full_cache_roles_use_the_trusted_exact_control_paths(self):
         config = self.trusted()
-        paths = ('scripts/ci-trusted-full-regression-cache-roles.mjs',
-                 'scripts/ci-trusted-full-regression-cache-roles.test.mjs')
+        control_path = 'scripts/ci-trusted-full-regression-cache-roles.mjs'
+        test_path = 'scripts/tests/ci-trusted-full-regression-cache-roles.test.mjs'
         old = json.loads(json.dumps(config))
-        for path in paths:
-            del old['scoped_control_paths'][path]
-            self.write(path, 'export {};\n')
+        del old['scoped_control_paths'][control_path]
+        self.write(control_path, 'export {};\n')
+        self.write(test_path, 'export {};\n')
         self.write('scripts/tests/ci-cache-sdk.test.py', '# SDK executes its Node fixture\n')
         head = self.commit()
         plan = selector.select(old, self.base, head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'full')
-        for path in paths:
-            self.assertIn('shared build or CI control changed: ' + path, plan['reasons'])
+        self.assertIn('shared build or CI control changed: ' + control_path, plan['reasons'])
         plan = selector.select(config, self.base, head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'targeted')
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
-        for path in paths:
-            self.assertIn('scoped CI control changed: ' + path, plan['reasons'])
+        self.assertIn('scoped CI control changed: ' + control_path, plan['reasons'])
         self.assertIn('scripts/tests/ci-cache-sdk.test.py', plan['python_control_tests']['workflow_governance'])
 
         for path in ('scripts/ci-trusted-full-regression-cache-roles-other.mjs',
@@ -2150,11 +2148,11 @@ class PythonControlContracts(unittest.TestCase):
             'scripts/doc_content_warnings.py': {'doc_checker_contracts'},
             'scripts/pr-review-threads.py': {'workflow_governance'},
             'scripts/pr-review-threads.test.py': {'workflow_governance'},
-            'scripts/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
+            'scripts/tests/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
             'scripts/safe_git_archive.py': {'workflow_governance', 'packaging_contracts'},
-            'scripts/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
+            'scripts/tests/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
             'scripts/release-web-fixture-process.py': {'operational_contracts'},
-            'scripts/release-web-startup.test.py': {'operational_contracts'},
+            'scripts/tests/release-web-startup.test.py': {'operational_contracts'},
         }
         for path, groups in cases.items():
             with self.subTest(path=path):
@@ -2321,179 +2319,6 @@ class EnclosingFunctionCfgOwners(unittest.TestCase):
         for before in variants:
             with self.subTest(before=before):
                 self.assert_expanded(before, 'mod unrelated;\n' + before)
-
-
-class DarkSliceContractTests(unittest.TestCase):
-    def _base_config(self, mode='shadow'):
-        cfg = json.loads(Path(__file__).with_name('ci-required-scope.json').read_text())
-        cfg['dark_slice_contract'] = {
-            'version': 1, 'mode': mode, 'max_owner_packages': 3,
-            'allow_d2_public_additive': True,
-            'excluded_capabilities': ['required_wasm_build', 'required_host_docker_wasm_fixtures'],
-        }
-        cfg['package_capabilities'] = {
-            'alpha_core': {'ordinary_package': True},
-            'beta_rdep': {'ordinary_package': True},
-            'wasm_pkg': {'ordinary_package': True, 'required_wasm_build': True},
-        }
-        return cfg
-
-    def _base_plan(self, profile='pr-fast'):
-        return {
-            'scope': 'targeted', 'execution_profile': profile, 'fast_plan_version': 1,
-            'test_policy_changed': False, 'fast_plan_exceptions': [],
-            'groups': ['baseline', 'distfs', 'oasis7_required', 'rust_baseline'],
-            'resources': ['rust'], 'oasis7_required_packages': ['alpha_core', 'beta_rdep'],
-            'oasis7_required_wasm_packages': [], 'workspace_support_profiles': [],
-            'formal_suites': [], 'formal_shards': [], 'reasons': [],
-        }
-
-    def _source_inputs(self):
-        return {
-            'head_oid': {
-                'directories': {'alpha_core': 'crates/alpha_core', 'beta_rdep': 'crates/beta_rdep', 'wasm_pkg': 'crates/wasm_pkg'},
-                'manifests': {'alpha_core': {}, 'beta_rdep': {}, 'wasm_pkg': {}},
-                'reverse': {'alpha_core': ['beta_rdep']},
-            },
-        }
-
-    def _run_dark(self, blobs_by_ref, paths, *, mode='shadow', profile='pr-fast', slice_type='Dark', extra_plan=None):
-        cfg = self._base_config(mode=mode)
-        plan = self._base_plan(profile=profile)
-        if extra_plan:
-            plan.update(extra_plan)
-        with patch.object(selector, 'resolve_commit', return_value='head_oid'), \
-             patch.object(selector, '_git_regular_blob_bytes',
-                          side_effect=lambda ref, p: None if blobs_by_ref[ref].get(p) is None else blobs_by_ref[ref][p].encode('utf-8')):
-            selector.apply_dark_slice_contract(
-                cfg, plan, 'base_oid', 'head_oid', 'head_oid', paths,
-                [('base_oid', 'head_oid')], self._source_inputs(), pr_slice_type=slice_type,
-            )
-            with patch.object(selector, '_caps_of', return_value=None):
-                return selector.materialize_execution_contracts(cfg, plan)
-
-    def test_validate_config_dark_slice_contract_schema(self):
-        real_cfg = json.loads(Path(__file__).with_name('ci-required-scope.json').read_text())
-        self.assertEqual(real_cfg['dark_slice_contract']['mode'], 'enforced')
-        selector.validate_config(real_cfg)
-        for mutation in (
-            {'mode': 'invalid'}, {'version': 3}, {'max_owner_packages': 4},
-            {'allow_d2_public_additive': 'yes'}, {'excluded_capabilities': ['unknown_cap']},
-        ):
-            bad = json.loads(json.dumps(real_cfg))
-            bad['dark_slice_contract'].update(mutation)
-            with self.assertRaises(ValueError):
-                selector.validate_config(bad)
-
-    def test_shadow_and_enforced_d1_pr7415_shape_and_forged_live_edit_fallback(self):
-        paths = [
-            'crates/alpha_core/src/world/mod.rs',
-            'crates/alpha_core/src/world/step_staged_clock.rs',
-            'crates/alpha_core/src/world/step_staged_shared.rs',
-        ]
-        blobs_d1 = {
-            'base_oid': {'crates/alpha_core/src/world/mod.rs': 'pub fn existing() -> u8 { 1 }\n'},
-            'head_oid': {
-                'crates/alpha_core/src/world/mod.rs': 'pub fn existing() -> u8 { 1 }\nmod step_staged_clock;\nmod step_staged_shared;\n',
-                'crates/alpha_core/src/world/step_staged_clock.rs': 'pub struct StagedClock;\n#[test]\nfn clock_ok() {}\n',
-                'crates/alpha_core/src/world/step_staged_shared.rs': 'pub struct StagedShared;\n',
-            },
-        }
-        shadow_plan = self._run_dark(blobs_d1, paths, mode='shadow')
-        self.assertEqual(shadow_plan['dark_slice_plan'], {
-            'version': 1, 'mode': 'shadow', 'tier': 'D1',
-            'owner_packages': ['alpha_core'], 'fallback_reason': None,
-        })
-        self.assertIn('oasis7_required', shadow_plan['groups'])
-        self.assertNotEqual(shadow_plan['ordinary_execution_contract']['mode'], 'dark-inline-v1')
-
-        enforced = self._run_dark(blobs_d1, paths, mode='enforced')
-        self.assertEqual(enforced['groups'], ['baseline', 'rust_baseline'])
-        self.assertEqual(enforced['oasis7_required_packages'], [])
-        self.assertEqual(enforced['ordinary_execution_contract']['mode'], 'dark-inline-v1')
-        self.assertEqual(enforced['ordinary_execution_contract']['dark_targets'], {
-            'tier': 'D1',
-            'clippy_packages': ['alpha_core'],
-            'direct_rdeps_check_packages': [],
-            'lib_test_filters': {'alpha_core': ['world::step_staged_clock::', 'world::step_staged_shared::']},
-            'integration_test_targets': {},
-            'require_nonempty_lib_tests': {'alpha_core': True},
-        })
-        diag = selector.explain_plan_fallbacks(enforced)
-        self.assertEqual(diag['execution_tier'], 'targeted-dark-inline')
-        self.assertEqual(diag['dark_slice_plan']['tier'], 'D1')
-
-        # Forged [Slice: Dark] modifying an existing live function -> 100% fallback
-        blobs_forged = {
-            'base_oid': {'crates/alpha_core/src/world/mod.rs': 'pub fn existing() -> u8 { 1 }\n'},
-            'head_oid': {'crates/alpha_core/src/world/mod.rs': 'pub fn existing() -> u8 { 2 }\n'},
-        }
-        fb = self._run_dark(blobs_forged, ['crates/alpha_core/src/world/mod.rs'], mode='enforced')
-        self.assertEqual(fb['dark_slice_plan']['tier'], 'fallback')
-        self.assertEqual(fb['dark_slice_plan']['fallback_reason'], 'existing_live_item_modified')
-        self.assertIn('oasis7_required', fb['groups'])
-        self.assertNotEqual(fb['ordinary_execution_contract']['mode'], 'dark-inline-v1')
-
-    def test_d2_direct_rdeps_excluded_capability_and_profile_gating(self):
-        paths = ['crates/alpha_core/src/lib.rs', 'crates/alpha_core/src/fresh.rs']
-        blobs_d2 = {
-            'base_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\n'},
-            'head_oid': {
-                'crates/alpha_core/src/lib.rs': 'pub fn f() {}\npub mod fresh;\n',
-                'crates/alpha_core/src/fresh.rs': 'pub struct Fresh;\n',
-            },
-        }
-        d2 = self._run_dark(blobs_d2, paths, mode='enforced')
-        self.assertEqual(d2['dark_slice_plan']['tier'], 'D2')
-        self.assertEqual(d2['ordinary_execution_contract']['dark_targets']['direct_rdeps_check_packages'], ['beta_rdep'])
-
-        # Excluded capability falls back
-        wasm_blobs = {
-            'base_oid': {'crates/wasm_pkg/src/lib.rs': 'pub fn f() {}\n'},
-            'head_oid': {
-                'crates/wasm_pkg/src/lib.rs': 'pub fn f() {}\nmod d;\n',
-                'crates/wasm_pkg/src/d.rs': 'struct D;\n',
-            },
-        }
-        w_fb = self._run_dark(wasm_blobs, ['crates/wasm_pkg/src/lib.rs', 'crates/wasm_pkg/src/d.rs'], mode='enforced')
-        self.assertEqual((w_fb['dark_slice_plan']['tier'], w_fb['dark_slice_plan']['fallback_reason']), ('fallback', 'excluded_capability'))
-
-        # main-fast and Adapter do not activate dark slice plan
-        mf = self._run_dark(blobs_d2, paths, mode='enforced', profile='main-fast')
-        self.assertNotIn('dark_slice_plan', mf)
-        ad = self._run_dark(blobs_d2, paths, mode='enforced', slice_type='Adapter')
-        self.assertNotIn('dark_slice_plan', ad)
-
-    def test_enforced_dark_plan_compatible_with_baseline_checks_and_architecture(self):
-        blobs = {'base_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\n'},
-                 'head_oid': {'crates/alpha_core/src/lib.rs': 'pub fn f() {}\nmod d;\n', 'crates/alpha_core/src/d.rs': 'struct D;\n#[test]\nfn ok() {}\n'}}
-        repo_root = Path(__file__).resolve().parent.parent
-        head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo_root, text=True).strip()
-        plan = self._run_dark(
-            blobs, ['crates/alpha_core/src/lib.rs', 'crates/alpha_core/src/d.rs'], mode='enforced',
-            extra_plan={
-                'fast_plan_version': 1, 'fast_execution_version': 1, 'ordinary_execution': 'inline',
-                'ordinary_fast_targets': [{'package': 'alpha_core'}], 'ordinary_partitions': ['all'],
-                'ordinary_clippy_group': 'rust_baseline', 'test_policy_changed': False,
-                'workspace_support_partition_version': 1, 'workspace_support_partitions': ['other'],
-                'workspace_support_direct_gate_version': 2, 'custody_execution_version': 1,
-                'tested_sha': head_sha, 'source_sha': head_sha,
-                'architecture': {'version': 1, 'mode': 'targeted', 'build_policy_version': 1, 'build_policy': 'ordinary-targets'},
-            },
-        )
-        self.assertFalse({'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_partitions',
-                          'ordinary_clippy_group', 'workspace_support_direct_gate_version', 'custody_execution_version'} & set(plan))
-        self.assertNotIn('build_policy_version', plan['architecture'])
-        with tempfile.TemporaryDirectory() as tmp:
-            pfile = Path(tmp) / 'selection.json'
-            pfile.write_text(json.dumps(plan), encoding='utf-8')
-            res = subprocess.run(
-                [sys.executable, str(Path(__file__).with_name('ci-test-artifacts.py')), 'required-args',
-                 '--repo-root', str(repo_root), '--plan', str(pfile), '--phase', 'baseline-checks'],
-                capture_output=True, text=True, check=False, env={k: v for k, v in os.environ.items() if k != 'SOURCE_SHA'},
-            )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('standalone_tool_lockfiles', res.stdout)
 
 
 if __name__ == '__main__':

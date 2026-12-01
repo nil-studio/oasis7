@@ -40,6 +40,7 @@ EVOLVING_POLICY_TESTS = frozenset({
     'scripts/ci-local-check.test.py',
     'scripts/ci-portable-cache-container-contract.test.py',
     'scripts/ci-release-web-image.test.py',
+    'scripts/ci-required-result.test.py',
     'scripts/ci-rust-cache-admission.test.py',
     'scripts/ci-storage-acceptance.test.py',
     'scripts/ci-support-profiles.test.py',
@@ -166,7 +167,22 @@ FIXED_TESTS = {
         'SourceCompatibility.test_each_tool_change_and_missing_source_reject',
         'SourceCompatibility.test_matching_symlinks_or_missing_material_do_not_admit',
     ],
-    'scripts/ci-required-result.test.py': None,
+    'scripts/ci-required-result.test.py': [
+        'Results.test_command_center_failure_cannot_pass_gate',
+        'Results.test_expected_success',
+        'Results.test_selected_failure_cancelled_missing_skipped_unknown',
+        'Results.test_selected_workspace_support_failure_or_missing_result_fails_gate',
+        'Results.test_select_failure_or_skip',
+        'Results.test_unselected_failure_is_not_hidden',
+        'Results.test_added_workflow_dependency_must_explicitly_succeed',
+        'Results.test_invalid_groups_fail_closed',
+        'Results.test_extra_legacy_plan_fields_do_not_change_results',
+        'Results.test_full_main_and_exact_manual_candidate',
+        'Results.test_full_rejects_every_missing_or_unsuccessful_required_job',
+        'Results.test_full_cannot_hide_platform_by_omitting_inventory',
+        'Results.test_full_checks_exact_identity_profile_and_inventory_version',
+        'Results.test_full_candidate_requires_read_only_full_lane_not_main_success',
+    ],
     'scripts/ci-rust-cache-admission.test.py': [
         'AdmissionTests.test_archive_growth_during_inventory_cannot_reuse_admission',
         'AdmissionTests.test_candidate_stale_workflow_wrong_job_and_wrong_family_cannot_upload',
@@ -258,10 +274,12 @@ def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, s
     """Resolve an evolving suite or its pure `<stem>-*.test.py` shard to its fixed-redline parent."""
     if not isinstance(path, str) or not path.endswith('.test.py'):
         return None
-    if path in EVOLVING_POLICY_TESTS and FIXED_TESTS.get(path):
-        return path
-    if path in FIXED_TESTS:
-        return None
+    candidates = (path, 'scripts/' + path.removeprefix('scripts/tests/')) if path.startswith('scripts/tests/') else (path,)
+    for candidate_path in candidates:
+        if candidate_path in EVOLVING_POLICY_TESTS and FIXED_TESTS.get(candidate_path):
+            return candidate_path
+        if candidate_path in FIXED_TESTS:
+            return None
     for own_impl in _sibling_python_impl_candidates(path):
         if isinstance(contracts, dict) and own_impl in contracts:
             return None
@@ -276,8 +294,10 @@ def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, s
             ).strip():
                 return None
     for parent in sorted(EVOLVING_POLICY_TESTS, key=len, reverse=True):
-        if FIXED_TESTS.get(parent) and path.startswith(parent.removesuffix('.test.py') + '-'):
-            return parent
+        if FIXED_TESTS.get(parent):
+            parent_stem = parent.removesuffix('.test.py') + '-'
+            if any(candidate_path.startswith(parent_stem) for candidate_path in candidates):
+                return parent
     return None
 
 
@@ -868,7 +888,7 @@ def validated_governance_renames(root, policy_sha, baseline, candidate, migratio
         raise ValueError('candidate retired complete governance test files')
     renames = {}
     for old in sorted(dropped):
-        if not old.startswith('scripts/') or old.count('/') != 1 or old in FIXED_TESTS:
+        if not old.startswith('scripts/') or old.count('/') != 1:
             raise ValueError('untrusted governance test move source')
         new = 'scripts/tests/' + old.removeprefix('scripts/')
         renames[old] = new
@@ -981,16 +1001,29 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         )
         if not (root / path).exists()
     }
+    renames = {}
     if governance:
         retired_governance_tests = {'scripts/ci-cache-diagnostic.test.py'}
         baseline_governed = set(governance_tests(config)) - retired_custody_governance - retired_governance_tests
         candidate_config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
         governed = set(governance_tests(candidate_config))
-        renames = {}
         if not baseline_governed <= governed:
             renames = validated_governance_renames(
                 root, policy_sha, config, candidate_config, migration)
         all_tests.update(set(governance_tests(config)))
+    candidate_scope_file = root / 'scripts/ci-required-scope.json'
+    if candidate_scope_file.is_file():
+        candidate_cfg = json.loads(candidate_scope_file.read_text())
+        candidate_registered = {
+            test
+            for spec in candidate_cfg.get('python_control_contracts', {}).values()
+            for test in spec.get('tests', ())
+        }
+        for old in sorted((all_tests | set(FIXED_TESTS)) - set(renames)):
+            if old.startswith('scripts/') and old.count('/') == 1:
+                moved = 'scripts/tests/' + old.removeprefix('scripts/')
+                if not (root / old).exists() and (root / moved).is_file() and moved in candidate_registered:
+                    renames[old] = moved
     with tempfile.TemporaryDirectory(prefix='ci-python-baseline-') as directory:
         snapshot = Path(directory)
         for path in sorted(all_tests):
@@ -998,7 +1031,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(git_source(root, policy_sha, path, governance=governance))
         candidate_snapshot = snapshot / 'candidate'
-        for path in all_tests | governed:
+        for path in all_tests | governed | set(renames.values()):
             destination = candidate_snapshot / path
             destination.parent.mkdir(parents=True, exist_ok=True)
             if (root / path).is_file():
@@ -1009,9 +1042,10 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         for path, identifiers in FIXED_TESTS.items():
             baseline_tasks[path] = identifiers
             required = identifiers or test_inventory((snapshot / path).read_text())[1]
-            if not set(required) <= set(test_inventory((root / path).read_text())[1]):
+            candidate_path = renames.get(path, path)
+            if not set(required) <= set(test_inventory((root / candidate_path).read_text())[1]):
                 raise ValueError('candidate retired fixed safety tests: ' + path)
-            candidate_tasks[path] = required
+            candidate_tasks[candidate_path] = required
         if migration:
             print('python_control_policy_migration=' + json.dumps(dict(
                 changed_paths=migration, retained='fixed baseline safety tests and real Rust fixture',
@@ -1021,6 +1055,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             # shards are guarded by their immutable baseline safety subset in
             # FIXED_TESTS while the complete updated candidate suite runs
             # against the candidate checkout.
+            candidate_path = renames.get(path, path)
             if evolving_policy_owner(
                 path,
                 config['python_control_contracts'],
@@ -1028,22 +1063,22 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
                 policy_sha=policy_sha,
                 scoped_control_paths=config.get('scoped_control_paths'),
             ):
-                if not migration and not (root / path).is_file():
+                if not migration and not (root / candidate_path).is_file():
                     raise ValueError('candidate removed registered Python tests: ' + path)
-                candidate_tasks[path] = None
+                candidate_tasks[candidate_path] = None
                 continue
             if not migration:
                 # A complete suite subsumes its fixed subset without losing the
                 # original requirement to preserve every baseline identity.
                 baseline_tasks[path] = None
                 retain.add(path)
-            candidate_tasks[path] = None
+            candidate_tasks[candidate_path] = None
         if governance:
             # One owner executes the complete candidate suite, including fixed
             # safety, selected non-governance contracts, and newly added cases.
             candidate_tasks = {
                 path: None
-                for path in sorted((governed | {renames.get(path, path) for path in selected} | set(FIXED_TESTS)) - retired_custody_governance - retired_governance_tests)
+                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(path, path) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
             }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)

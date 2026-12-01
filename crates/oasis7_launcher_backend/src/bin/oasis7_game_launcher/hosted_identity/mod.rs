@@ -1,6 +1,7 @@
 //! Hosted account authority. Account authentication never allocates a world slot.
 mod config;
 mod credentials;
+#[cfg(feature = "hosted-custody")]
 mod custody;
 mod email;
 mod entry_executor_control;

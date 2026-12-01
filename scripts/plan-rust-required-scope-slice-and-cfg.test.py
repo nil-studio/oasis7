@@ -462,12 +462,23 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         reordered_head = self.commit()
         self.assertEqual(selector.select(self.config, split_base, reordered_head, profile='pr-fast')['scope'], 'full')
 
-        # 6) Re-splitting an existing pure evolving shard (e.g. ci-workflow-core-part9.test.py) also narrows to targeted
-        self.write('scripts/ci-workflow-core-part9.test.py', '# existing shard\n')
-        self.write('scripts/ci-required-scope.json', json.dumps(self.config))
+        # 6) Re-splitting an existing pure evolving shard also narrows to targeted
+        reshard_old = 'scripts/ci-workflow-core-part97.test.py'
+        reshard_base_cfg = copy.deepcopy(self.config)
+        reshard_base_cfg['scoped_control_paths'][reshard_old] = ['workflow_governance']
+        reshard_base_cfg['workflow_governance_python_tests'] = [
+            *reshard_base_cfg['workflow_governance_python_tests'],
+            reshard_old,
+        ]
+        reshard_base_cfg['python_control_contracts'][reshard_old] = {
+            'group': 'workflow_governance',
+            'tests': [reshard_old],
+        }
+        self.write(reshard_old, '# existing shard\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(reshard_base_cfg))
         reshard_base = self.commit()
         reshard_new = 'scripts/ci-workflow-core-part98.test.py'
-        reshard_cfg = copy.deepcopy(self.config)
+        reshard_cfg = copy.deepcopy(reshard_base_cfg)
         reshard_cfg['scoped_control_paths'][reshard_new] = ['workflow_governance']
         reshard_cfg['workflow_governance_python_tests'] = [
             *reshard_cfg['workflow_governance_python_tests'],
@@ -477,11 +488,11 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
             'group': 'workflow_governance',
             'tests': [reshard_new],
         }
-        self.write('scripts/ci-workflow-core-part9.test.py', '# split out part98\n')
+        self.write(reshard_old, '# split out part98\n')
         self.write(reshard_new, '# split shard part98\n')
         self.write('scripts/ci-required-scope.json', json.dumps(reshard_cfg))
         reshard_head = self.commit()
-        reshard_plan = selector.select(self.config, reshard_base, reshard_head, profile='pr-fast')
+        reshard_plan = selector.select(reshard_base_cfg, reshard_base, reshard_head, profile='pr-fast')
         self.assertEqual(reshard_plan['scope'], 'targeted', reshard_plan['reasons'])
         self.assertEqual(set(reshard_plan['groups']), {'baseline', 'workflow_governance'})
 
@@ -598,12 +609,12 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
                 selector.validate_config(bad)
 
     def test_workspace_support_direct_gate_capability_emits_only_for_non_custody_image_profiles(self):
-        # Live config (v2): image-only non-custody support crate (oasis7_context) -> direct gate v2 emitted
+        # Live config (v3): image-only non-custody support crate (oasis7_context) -> direct gate v3 emitted
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn changed() {}\n')
         ctx_head = self.commit()
         plan = selector.select(self.config, self.base, ctx_head, profile='pr-fast')
         self.assertEqual(plan['workspace_support_partitions'], ['other'])
-        self.assertEqual(plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(plan.get('workspace_support_direct_gate_version'), 3)
         self.assertNotIn('custody_execution_version', plan)
 
         # Exact targeted signer support can execute directly in the non-root image.
@@ -612,7 +623,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         signer_head = self.commit()
         signer_plan = selector.select(self.config, self.base, signer_head, profile='pr-fast')
         self.assertEqual(signer_plan['workspace_support_profiles'], ['oasis7_local_signer'])
-        self.assertEqual(signer_plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(signer_plan.get('workspace_support_direct_gate_version'), 3)
         self.assertTrue(selector.workspace_support_selects_signer_image(signer_plan))
 
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn changed_context() {}\n')
@@ -620,7 +631,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         mixed_plan = selector.select(self.config, self.base, mixed_head, profile='pr-fast')
         self.assertEqual(mixed_plan['workspace_support_profiles'], ['oasis7_context', 'oasis7_local_signer'])
         self.assertTrue(selector.workspace_support_selects_signer_image(mixed_plan))
-        self.assertEqual(mixed_plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(mixed_plan.get('workspace_support_direct_gate_version'), 3)
         for profiles in (['oasis7_local_signer', 'oasis7_signer_protocol'],
                          ['oasis7_context', 'oasis7_local_signer', 'oasis7_signer_protocol']):
             with self.subTest(profiles=profiles):

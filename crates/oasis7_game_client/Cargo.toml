@@ -28,10 +28,30 @@ oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_proto = { path = "../oasis7_proto" }
 
 [target.'cfg(unix)'.dependencies]
-oasis7_custody_core = { path = "../oasis7_custody_core" }
+oasis7_custody_core = { path = "../oasis7_custody_core", optional = true }
 cap-std = "4"
 cap-fs-ext = "4"
 libc = "0.2"
+
+[features]
+default = ["hosted-custody"]
+hosted-custody = ["dep:oasis7_custody_core"]
+
+[[bin]]
+name = "oasis7_dev_test_sessions"
+required-features = ["hosted-custody"]
+
+[[bin]]
+name = "oasis7_dev_test_remote_tools"
+required-features = ["hosted-custody"]
+
+[[bin]]
+name = "oasis7_dev_test_local_tools"
+required-features = ["hosted-custody"]
+
+[[bin]]
+name = "oasis7_dev_test_recovery"
+required-features = ["hosted-custody"]
 
 [lints]
 workspace = true

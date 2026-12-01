@@ -11,6 +11,7 @@ import tempfile
 import time
 from unittest.mock import Mock, patch
 
+ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('ci_apt_dns', Path(__file__).with_name('ci-apt-dns.py'))
 dns = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dns)
@@ -301,7 +302,7 @@ with patch.object(Path, 'read_text', read):
                     self.assertFalse(dns.default_mirror_allowed())
 
     def test_prepared_mirror_remains_eligible_and_custom_variants_are_rejected(self):
-        spec = importlib.util.spec_from_file_location('apt_preparation', Path(__file__).with_name('ci-apt-install.py'))
+        spec = importlib.util.spec_from_file_location('apt_preparation', ROOT / 'scripts/ci-apt-install.py')
         apt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(apt)
         with tempfile.TemporaryDirectory() as root:

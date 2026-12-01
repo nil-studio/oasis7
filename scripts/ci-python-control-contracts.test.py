@@ -646,19 +646,27 @@ def main():
     def test_fixed_safety_inventory_exists_in_current_repository(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         registered = {test for entry in config['python_control_contracts'].values() for test in entry['tests']}
-        self.assertLessEqual(set(controls.FIXED_TESTS), registered)
+        def resolve_current_path(path):
+            if (HERE.parent / path).is_file():
+                return path
+            if path.startswith('scripts/') and path.count('/') == 1:
+                moved = 'scripts/tests/' + path.removeprefix('scripts/')
+                if (HERE.parent / moved).is_file():
+                    return moved
+            return path
+        self.assertTrue(all(path in registered or resolve_current_path(path) in registered for path in controls.FIXED_TESTS))
         for path, required in REQUIRED_FIXED_TESTS.items():
             self.assertIn(path, controls.FIXED_TESTS)
             actual = controls.FIXED_TESTS[path]
             if actual is None:
-                actual = controls.test_inventory((HERE.parent / path).read_text())[1]
+                actual = controls.test_inventory((HERE.parent / resolve_current_path(path)).read_text())[1]
             self.assertLessEqual(set(required), set(actual), path)
         self.assertLessEqual(set(controls.EVOLVING_POLICY_TESTS), set(controls.FIXED_TESTS))
         for path in controls.EVOLVING_POLICY_TESTS:
             self.assertTrue(controls.FIXED_TESTS[path], f'{path} requires explicit non-empty FIXED_TESTS')
         for path, identifiers in controls.FIXED_TESTS.items():
             with self.subTest(path=path):
-                kind, inventory = controls.test_inventory((HERE.parent / path).read_text())
+                kind, inventory = controls.test_inventory((HERE.parent / resolve_current_path(path)).read_text())
                 self.assertEqual(kind, 'unittest')
                 self.assertTrue(inventory)
                 self.assertLessEqual(set(identifiers or inventory), set(inventory))
@@ -1344,7 +1352,7 @@ class GovernanceOwnership(unittest.TestCase):
         lines = trace_file.read_text().splitlines()
         self.assertEqual(lines[0], 'telemetry')
         self.assertIn('python3 ./scripts/security/codeql-plan.test.py', lines)
-        self.assertIn('python3 ./scripts/safe-git-archive.test.py', lines)
+        self.assertIn('python3 ./scripts/tests/safe-git-archive.test.py', lines)
         self.assertEqual(len(lines), 16)
 
         bad_jobs = subprocess.run(

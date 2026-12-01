@@ -857,6 +857,7 @@ jobs:
       allow_historical_toolchain: true
       stage_trusted_web_builder: true
       web_builder_profile: release
+      legacy_mainnet_web_artifacts: ${{ needs.plan.outputs.readOnly == 'true' }}
       canonical_only_web: ${{ inputs.canonical_only_web }}
 
   package-native:
@@ -871,328 +872,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
-    container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
-      options: --user 1001:1001 --init
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    steps:
-      # Use the executing workflow tools before restoring the complete source checkout.
-      - name: Check out workflow linker setup
-        if: runner.os == 'Linux'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: .github/actions/setup-linux-mold
-      - name: Configure mold for Linux host linking
-        if: runner.os == 'Linux'
-        uses: ./.github/actions/setup-linux-mold
-        with:
-          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
-          install-dir: ${{ runner.temp }}/oasis7-release-native-mold
-      # Omitting sparse-checkout disables it and restores the full business source.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.checkoutSha }}
-          persist-credentials: false
-      - name: Trust the checked-out Linux workspace path
-        if: runner.os == 'Linux'
-        shell: bash
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Verify planned source HEAD
-        shell: bash
-        env:
-          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-      - name: Compute Linux package cache save eligibility
-        id: linux-package-cache-write
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          PACKAGE_READ_ONLY: ${{ needs.plan.outputs.readOnly }}
-        run: |
-          set -euo pipefail
-          cache_write=false
-          live_head="$(git rev-parse HEAD)"
-          if [[ "${GITHUB_REF}" == "refs/heads/main" && "${live_head}" == "${GITHUB_SHA}" &&
-                "${GITHUB_WORKFLOW_SHA}" == "${GITHUB_SHA}" && "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
-                "${PACKAGE_READ_ONLY:-false}" != "true" ]]; then
-            cache_write=true
-          fi
-          echo "save=${cache_write}" >> "${GITHUB_OUTPUT}"
-      - name: Install pinned Rust toolchain
-        if: runner.os != 'Linux'
-        shell: bash
-        run: |
-          rustup toolchain install "${RUST_TOOLCHAIN}" --profile default
-          rustup default "${RUST_TOOLCHAIN}"
-          if [[ "${{ matrix.target_triple }}" != "native" ]]; then
-            rustup target add "${{ matrix.target_triple }}" --toolchain "${RUST_TOOLCHAIN}"
-          fi
-      - name: Verify the fixed Linux package toolchain
-        id: source-toolchain
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(id -u):$(id -g)" = 1001:1001
-          test -x "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER:?verified mold wrapper is required}"
-          RUSTUP_AUTO_INSTALL=0 cargo +"$RUST_TOOLCHAIN" --version
-          pkg-config --exists wayland-client wayland-protocols xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
-          dpkg-deb --version
-          if RUSTUP_AUTO_INSTALL=0 rustup show active-toolchain; then
-            echo "image_toolchain=true" >> "$GITHUB_OUTPUT"
-          else
-            # A historical source pin may be absent from the image.
-            image_rustup_home="$RUSTUP_HOME"
-            RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oasis7-native-rustup.XXXXXX")"
-            export RUSTUP_HOME
-            mkdir "$RUSTUP_HOME/toolchains"
-            cp "$image_rustup_home/settings.toml" "$RUSTUP_HOME/settings.toml"
-            for toolchain in "$image_rustup_home"/toolchains/*; do
-              ln -s "$toolchain" "$RUSTUP_HOME/toolchains/"
-            done
-            rustup toolchain install --no-self-update --no-update --profile default
-            rustup show active-toolchain
-            printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
-          fi
-      - name: Install Release cache admission
-        id: dependency-cache-tools
-        if: hashFiles('scripts/ci-rust-cache-admission.cjs') != '' && needs.plan.outputs.readOnly != 'true' && (runner.os != 'Linux' || (steps.source-toolchain.outputs.image_toolchain == 'true' && steps.linux-package-cache-write.outputs.save == 'true'))
-        continue-on-error: true
-        shell: bash
-        run: python3 scripts/ci-rust-cache-admission.py install-release
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.os == 'Linux' && steps.source-toolchain.outputs.image_toolchain == 'true'
-        continue-on-error: true
-        env:
-          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
-          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: release-linux-image
-          RUST_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
-          OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ needs.plan.outputs.checkoutSha }}
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
-          cache-on-failure: false
-          cache-provider: github
-          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && steps.linux-package-cache-write.outputs.save == 'true' && needs.plan.outputs.checkoutSha == github.sha }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.os != 'Linux'
-        continue-on-error: true
-        env:
-          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
-          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: ${{ runner.os == 'Windows' && 'release-windows' || 'release-macos' }}
-          OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ needs.plan.outputs.checkoutSha }}
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: release-packages-package-native-${{ runner.os }}-${{ matrix.target_triple }}-trusted-v2
-          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha && needs.plan.outputs.readOnly != 'true' }}
-          cache-provider: github
-          cache-on-failure: false
-      - name: Download web dist artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-web-dists
-          path: output/release
-      - name: Ensure Windows packaging dependencies
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $missing = @()
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            $missing += "nsis"
-          }
-          if ($missing.Count -eq 0) {
-            exit 0
-          }
-          choco install $missing -y --no-progress
-      - name: Resolve release version
-        id: release_version
-        shell: bash
-        env:
-          PACKAGE_VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          set -euo pipefail
-          : "${PACKAGE_VERSION:?release package version is required}"
-          printf 'value=%s\n' "$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
-      - name: Build launcher bundle
-        shell: bash
-        env:
-          # Bound concurrent Thin LTO builds on hosted native runners.
-          CARGO_BUILD_JOBS: "2"
-        run: |
-          if [[ "${RUNNER_OS}" == "Linux" ]]; then
-            python3 -u - <<'PY' &
-          import datetime
-          import os
-          from pathlib import Path
-          import subprocess
-          import time
-
-          while True:
-              print("native build resources", datetime.datetime.now(datetime.timezone.utc).isoformat())
-              subprocess.run(["free", "-m"], check=False)
-              subprocess.run(["df", "-h", os.environ["GITHUB_WORKSPACE"]], check=False)
-              for metric in ("memory.current", "memory.max", "memory.events"):
-                  path = Path("/sys/fs/cgroup") / metric
-                  if path.is_file():
-                      print(metric, path.read_text().strip())
-              time.sleep(60)
-          PY
-            resource_monitor=$!
-            trap 'kill "${resource_monitor}" 2>/dev/null || true; wait "${resource_monitor}" 2>/dev/null || true' EXIT
-          fi
-          ./scripts/release-prepare-bundle.sh \
-            --platform "${{ matrix.platform }}" \
-            --target-triple "${{ matrix.target_triple }}" \
-            --web-dist output/release/web-dist \
-            --out-dir output/release/assets \
-            --profile packaging
-      - name: Validate bundle entrypoints
-        if: needs.plan.outputs.readOnly == 'true'
-        shell: bash
-        run: |
-          ./scripts/validate-release-platform-entrypoints.sh \
-            --platform "${{ matrix.platform }}" \
-            --bundle-dir "output/release/assets/oasis7-${{ matrix.platform }}" \
-            | tee "output/release/assets/${{ matrix.platform }}-entrypoint-validation.log"
-      - name: Stage bundle manifest
-        if: needs.plan.outputs.readOnly == 'true'
-        shell: bash
-        run: |
-          cp \
-            "output/release/assets/oasis7-${{ matrix.platform }}/.oasis7-bundle-manifest.json" \
-            "output/release/assets/${{ matrix.platform }}-bundle-manifest.json"
-      - name: Write BUILDINFO into Linux bundle
-        shell: bash
-        env:
-          SOURCE_PLAN: ${{ needs.plan.outputs.sourcePlan }}
-        run: |
-          set -euo pipefail
-          assets="output/release/assets"
-          bundle="${assets}/oasis7-${{ matrix.platform }}"
-          buildinfo="${assets}/${{ matrix.platform }}-BUILDINFO"
-          printf '%s\n' "$SOURCE_PLAN" > "${assets}/${{ matrix.platform }}-SOURCEPLAN.json"
-          {
-            echo "workflow=Release Packages"
-            echo "run_id=${GITHUB_RUN_ID}"
-            echo "repository=${GITHUB_REPOSITORY}"
-            echo "release_tag=${{ needs.plan.outputs.resolvedRef }}"
-            echo "commit=$(git rev-parse HEAD)"
-            echo "build_profile=packaging"
-            echo "platform=${{ matrix.platform }}"
-            echo "target_triple=${{ matrix.target_triple }}"
-            echo "runner_os=${RUNNER_OS}"
-            echo "package_version=${{ steps.release_version.outputs.value }}"
-            echo "package_mode=${{ needs.plan.outputs.mode }}"
-            echo "published=false"
-          } > "${buildinfo}"
-
-          if [[ "${{ matrix.platform }}" == "linux-x64" ]]; then
-            cp "${buildinfo}" "${bundle}/BUILDINFO"
-            cd "${bundle}"
-            mapfile -t files < <(find . -type f ! -name SHA256SUMS -print | sed 's#^./##' | sort)
-            ((${#files[@]} > 0)) || { echo "error: Linux bundle has no files to checksum" >&2; exit 1; }
-            sha256sum "${files[@]}" > SHA256SUMS
-            sha256sum -c SHA256SUMS >/dev/null
-          fi
-      - name: Package native installer
-        shell: bash
-        run: |
-          chmod +x ./scripts/package-native-installer.sh
-          ./scripts/package-native-installer.sh \
-            --platform "${{ matrix.platform }}" \
-            --bundle-dir "output/release/assets/oasis7-${{ matrix.platform }}" \
-            --out-dir output/release/assets \
-            --asset-name "${{ matrix.asset_name }}" \
-            --version "${{ steps.release_version.outputs.value }}"
-      - name: Generate mainnet checksums
-        if: needs.plan.outputs.readOnly == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd output/release/assets
-
-          checksum() {
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum "$@"
-            else
-              shasum -a 256 "$@"
-            fi
-          }
-
-          files=(
-            "${{ matrix.asset_name }}"
-            "${{ matrix.platform }}-BUILDINFO"
-            "${{ matrix.platform }}-bundle-manifest.json"
-            "${{ matrix.platform }}-entrypoint-validation.log"
-            "oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
-          )
-
-          for file in "${files[@]}"; do
-            [[ -f "${file}" ]] || { echo "error: missing mainnet package artifact ${file}" >&2; exit 1; }
-          done
-          checksum "${files[@]}" > "${{ matrix.platform }}-SHA256SUMS"
-      - name: Generate mainnet ops package checksum
-        if: needs.plan.outputs.readOnly == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd output/release/assets
-          archive="oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
-          [[ -f "${archive}" ]] || { echo "error: missing ops-tools archive ${archive}" >&2; exit 1; }
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${archive}" > "${{ matrix.platform }}-ops-tools-SHA256SUMS"
-          else
-            shasum -a 256 "${archive}" > "${{ matrix.platform }}-ops-tools-SHA256SUMS"
-          fi
-      - name: Stage mainnet upload directory
-        if: needs.plan.outputs.readOnly == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          upload_dir="output/release/upload/${{ matrix.platform }}"
-          mkdir -p "${upload_dir}"
-          cp "output/release/assets/${{ matrix.asset_name }}" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-BUILDINFO" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-SOURCEPLAN.json" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-SHA256SUMS" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-bundle-manifest.json" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-entrypoint-validation.log" "${upload_dir}/"
-          cp "output/release/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz" "${upload_dir}/"
-          cp "output/release/assets/${{ matrix.platform }}-ops-tools-SHA256SUMS" "${upload_dir}/"
-      - name: Upload mainnet package artifacts
-        if: needs.plan.outputs.readOnly == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mainnet-package-${{ matrix.platform }}-${{ needs.plan.outputs.version }}
-          path: output/release/upload/${{ matrix.platform }}
-          if-no-files-found: error
-      - name: Upload platform asset
-        if: needs.plan.outputs.readOnly != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-asset-${{ matrix.platform }}
-          path: |
-            output/release/assets/${{ matrix.asset_name }}
-            output/release/assets/${{ matrix.platform }}-BUILDINFO
-            output/release/assets/${{ matrix.platform }}-SOURCEPLAN.json
-          if-no-files-found: error
-      - name: Upload ops-tools asset
-        if: needs.plan.outputs.readOnly != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-asset-${{ matrix.platform }}-ops-tools
-          path: output/release/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz
-          if-no-files-found: error
+    uses: ./.github/workflows/_reusable-package-native.yml
+    with:
+      platform: ${{ matrix.platform }}
+      os: ${{ matrix.os }}
+      target_triple: ${{ matrix.target_triple }}
+      asset_name: ${{ matrix.asset_name }}
+      checkout_sha: ${{ needs.plan.outputs.checkoutSha }}
+      rust_toolchain: "1.96.0"
+      mold_install_dir_name: oasis7-release-native-mold
+      build_profile: packaging
+      mode: release-package
+      trusted_writer: false
+      read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
+      source_plan: ${{ needs.plan.outputs.sourcePlan }}
+      resolved_ref: ${{ needs.plan.outputs.resolvedRef }}
+      package_version: ${{ needs.plan.outputs.version }}
+      package_mode: ${{ needs.plan.outputs.mode }}
+      linux_cache_family: release-linux-image
+      linux_cache_shared_key: oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      non_linux_cache_shared_key_prefix: release-packages-package-native
+      non_linux_cache_save_enabled: true
+      non_linux_cache_on_failure: false
+      cache_continue_on_error: true
+      verify_dpkg_deb: true
+      cargo_build_jobs: "2"
+      web_dist_artifact_name: release-web-dists
+      mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
 
   cache-maintenance:
     needs: [plan, build-web-dist, package-native]

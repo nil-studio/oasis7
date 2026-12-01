@@ -102,7 +102,7 @@ Trace ID: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff
 - 系统设计状态：部分覆盖
 - 系统设计依据：[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)已承接：runtime_capture 绑定版本/场景/证据窗口与可公开来源；来源不足不背书运行事实；同 Trace 五列承接与六列验证限定网站子范围。 [测试 benchmark 局部边界](../../testing/benchmarks/mainstream-public-chain-testing-benchmark.design.md#des-bench-public-window)仅承接历史/局部 green 不得生成当前公开事实；不覆盖全渠道发布、撤回、LiveOps 审核或四层全域验收，不改变本卡实现状态和既有证据。
 - 实现状态：部分实现
-- 实现与验证依据：官网 release-candidate 快照将版本和下载资产绑定同一 tag，缺 checksum/platform 时阻断推荐；首页 claim 检查保留公开 preview 边界。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/site/assets/release-candidate.js)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-release-candidate.test.cjs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-homepage-claim-check.sh)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。 网站交付及原候选局部检查见[PR #4697](https://github.com/eng-cc/oasis7/pull/4697)，不延伸为全部渠道验收。
+- 实现与验证依据：官网 release-candidate 快照将版本和下载资产绑定同一 tag，缺 checksum/platform 时阻断推荐；首页 claim 检查保留公开 preview 边界。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/site/assets/release-candidate.js)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/tests/site-release-candidate.test.cjs)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-homepage-claim-check.sh)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。 网站交付及原候选局部检查见[PR #4697](https://github.com/eng-cc/oasis7/pull/4697)，不延伸为全部渠道验收。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，该实现仅网站版本/资产及静态文案子范围；所有公开 claim 的 primary mode、专业事实、QA窗口与LiveOps审核记录仍未核清。
 
@@ -129,7 +129,7 @@ Trace ID: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c
 - 系统设计状态：部分覆盖
 - 系统设计依据：[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)已承接：同 URL 纠正/撤回同步 CN/EN、详情/摘要/RSS，回滚不复活错误正文；同 Trace 五列承接与六列验证限定网站子范围。
 - 实现状态：部分实现
-- 实现与验证依据：官网发布检查把撤回正文、列表/首页/RSS 派生、稳定ID和双语言状态一起核对；对应回归包含单语言撤回拒绝与双语纠正。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-discovery-check.py)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-discovery-check.test.py)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。 网站交付及原候选局部检查见[PR #4697](https://github.com/eng-cc/oasis7/pull/4697)，不延伸为全部渠道验收。
+- 实现与验证依据：官网发布检查把撤回正文、列表/首页/RSS 派生、稳定ID和双语言状态一起核对；对应回归包含单语言撤回拒绝与双语纠正。 [源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/site-discovery-check.py)、[源码/回归定义](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/tests/site-discovery-check.test.py)；[核验任务](https://github.com/eng-cc/oasis7/issues/4696)。本轮为固定源码审读，回归定义不等于实际通过。 网站交付及原候选局部检查见[PR #4697](https://github.com/eng-cc/oasis7/pull/4697)，不延伸为全部渠道验收。
 - 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；GitHub 固定源码审读；入口与已核对范围见上，未执行运行、浏览器、部署或真人验收；本条原验收条件与层级不变。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，仅覆盖网站观察/开发日志静态内容；所有 active public surfaces 的漂移检测、实际纠正/撤回同步和发布验证未核清。
 

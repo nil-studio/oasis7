@@ -15,7 +15,10 @@ pub(crate) struct IdentityReply {
     pub cookies: Vec<String>,
 }
 pub(crate) struct IdentityService {
+    #[cfg(feature = "hosted-custody")]
     pub(super) custody: Option<super::custody::CustodyConfig>,
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(super) custody: Option<()>,
     pub(super) custody_management_enabled: bool,
     pub config: IdentityConfig,
     pub store: IdentityStore,
@@ -142,6 +145,7 @@ pub(super) fn credential_key(id: &str) -> String {
 }
 
 impl IdentityService {
+    #[cfg(feature = "hosted-custody")]
     fn custody_management_capability(
         &self,
     ) -> oasis7_custody_core::management_metadata::CustodyManagementCapabilityV1 {
@@ -155,6 +159,24 @@ impl IdentityService {
             &self.config.namespace.environment_id,
         )
     }
+
+    #[cfg(not(feature = "hosted-custody"))]
+    fn custody_management_capability(&self) -> Value {
+        json!({"available": false, "management_audience": Value::Null, "environment_id": self.config.namespace.environment_id})
+    }
+
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(super) fn managed_adapter_configuration_error(&self) -> Option<&'static str> {
+        None
+    }
+
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(super) fn managed_login_adapter_enabled(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(crate) fn enable_managed_login_test_adapter(&mut self) {}
 
     pub fn new(mut config: IdentityConfig) -> Result<Self, String> {
         let webauthn = WebAuthnAdapter::new(&config.rp.rp_id, &config.rp.allowed_origins)
@@ -194,7 +216,11 @@ impl IdentityService {
                 "existing account store requires an explicit fenced migration snapshot".into(),
             );
         }
+        #[cfg(feature = "hosted-custody")]
         let custody = super::custody::CustodyConfig::from_env(&config.session_key)?;
+        #[cfg(not(feature = "hosted-custody"))]
+        let custody: Option<()> = None;
+        #[cfg(feature = "hosted-custody")]
         if let Some(custody) = &custody {
             custody
                 .attach_revocation(
@@ -210,10 +236,11 @@ impl IdentityService {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             custody,
-            custody_management_enabled: std::env::var("OASIS7_CUSTODY_MANAGEMENT_UI_ENABLED")
-                .ok()
-                .as_deref()
-                == Some("true"),
+            custody_management_enabled: cfg!(feature = "hosted-custody")
+                && std::env::var("OASIS7_CUSTODY_MANAGEMENT_UI_ENABLED")
+                    .ok()
+                    .as_deref()
+                    == Some("true"),
             participant_entry: super::participant_entry::ParticipantEntry::from_env()?,
             config,
             store,
@@ -249,12 +276,14 @@ impl IdentityService {
         let relative = path.strip_prefix(PREFIX).unwrap_or("");
         // Dedicated service-auth route, never a browser Cookie/CSRF exemption for
         // other endpoints. It exposes only original approval source verification.
+        #[cfg(feature = "hosted-custody")]
         if relative.starts_with("/custody/revocations/") {
             return match self.custody_revocation_route(method, relative, headers, &payload, now) {
                 Ok(value) => IdentityReply::ok(value),
                 Err(error) => IdentityReply::error(error),
             };
         }
+        #[cfg(feature = "hosted-custody")]
         if relative == "/custody/approvals/verify" {
             return match self.custody_verify_route(method, headers, &payload, source, now) {
                 Ok(value) => IdentityReply::ok(value),
@@ -273,6 +302,7 @@ impl IdentityService {
         if writing && let Err(error) = self.validate_json_write(headers, &csrf) {
             return IdentityReply::error(error);
         }
+        #[cfg(feature = "hosted-custody")]
         if relative.starts_with("/custody/managed-bindings/") {
             let origin = header(headers, "origin").unwrap_or("");
             let result = match (method, relative) {
@@ -299,6 +329,7 @@ impl IdentityService {
                 Err(error) => IdentityReply::error(error),
             };
         }
+        #[cfg(feature = "hosted-custody")]
         if relative.starts_with("/custody/") {
             return match self.custody_browser_route(
                 method,
@@ -311,6 +342,10 @@ impl IdentityService {
                 Ok(value) => IdentityReply::ok(value),
                 Err(error) => IdentityReply::error(error),
             };
+        }
+        #[cfg(not(feature = "hosted-custody"))]
+        if relative.starts_with("/custody/") {
+            return IdentityReply::error(reject("custody_disabled"));
         }
         if relative == "/entry/discovery" {
             return match if method == "GET" {

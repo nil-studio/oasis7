@@ -15,7 +15,7 @@ required-features = ["wasmtime"]
 
 [[test]]
 name = "iws_legacy_workload"
-required-features = ["wasmtime"]
+required-features = ["wasmtime", "test_tier_full"]
 
 [dependencies]
 oasis7_world_state = { path = "../oasis7_world_state" }

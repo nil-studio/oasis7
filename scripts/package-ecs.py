@@ -44,7 +44,10 @@ def main():
     parser.add_argument("--cache-state", type=Path, help="optional complete workspace Cargo unit state outside checkout")
     parser.add_argument("--native", type=Path)
     parser.add_argument("--web", type=Path)
+    parser.add_argument("--canonical-only", action="store_true", help="validate canonical-only Web delivery before assembly")
     args = parser.parse_args()
+    if args.canonical_only and args.mode != "assemble":
+        parser.error("--canonical-only requires assemble")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     identity = {"schema": 1, "source": sha, "profile": "ecs", "platform": "linux-x64", "binaries": list(BINS)}
     # Never merge a new package with stale output from another source.
@@ -88,6 +91,14 @@ def main():
         for path in args.web.rglob("*"):
             if path.is_symlink() or not (path.is_file() or path.is_dir()):
                 raise ValueError("unsupported Web payload file")
+        if args.canonical_only:
+            # Validate the extracted delivery inventory before adding ECS-owned skills.
+            # The shared contract checks source fingerprint, required assets, retired
+            # routes, symlinks and exact manifest membership, including compressed files.
+            subprocess.check_call([
+                "bash", "-c", 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" --canonical-only',
+                "ecs-web-contract", str(ROOT), str(args.web.resolve()),
+            ], cwd=ROOT)
         shutil.copytree(args.web, args.out / "web-dist")
         skills.package(ROOT, sha, args.out / "web-dist")
         (args.out / "deployment").mkdir()

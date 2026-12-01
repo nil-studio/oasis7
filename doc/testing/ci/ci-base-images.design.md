@@ -380,7 +380,7 @@ join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `
 
 本节承接 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[原共享产物要求](ci-tiered-execution.prd.md#ci-formal-process)与 #7257。旧 core/support launcher 的宿主位置是既有混合实现，不把它提升为跨 UID 夹具必须使用宿主 PID 的要求。普通业务阶段继续 UID1001，原跨 UID 夹具保持 UID1001 允许、UID1002 拒绝、私有目录不可读、时限/恢复/撤销/过期和完整进程清理。
 
-新 `rust-package-runtime` 工具叶从正式固定 `ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427` 派生，保 Rust1.96、原 nightly/两个 WASM targets、Node22、clang/LLVM、Docker28.5.2/Buildx0.29.1 与原生库。独立 Dockerfile/build 入口只补原 OpenBSD netcat、Markdown3.0.0/mdurl0.1.2 的两个锁定 wheel 只读 venv，以及两个 support 真实无条件调用的 worker-build0.7.5。Worker 源 crate 固定大小与官方 SHA；其 Cargo.lock 每个依赖必须是带 checksum 的 crates.io 包，依赖下载与 `--locked --offline` 编译分层；Python 不解析额外依赖、不执行 PEP517、不联网安装。新叶不改旧 Dockerfile/build.sh，避免让已发布 Web 镜像的完整材料检查回退。
+新 `rust-package-runtime` 工具叶从正式固定 `ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e` 派生，保 Rust1.96、原 nightly/两个 WASM targets、Node22、clang/LLVM、Docker28.5.2/Buildx0.29.1 与原生库。独立 Dockerfile/build 入口只补原 OpenBSD netcat、Markdown3.0.0/mdurl0.1.2 的两个锁定 wheel 只读 venv，以及两个 support 真实无条件调用的 worker-build0.7.5。Worker 源 crate 固定大小与官方 SHA；其 Cargo.lock 每个依赖必须是带 checksum 的 crates.io 包，依赖下载与 `--locked --offline` 编译分层；Python 不解析额外依赖、不执行 PEP517、不联网安装。新叶不改旧 Dockerfile/build.sh，避免让已发布 Web 镜像的完整材料检查回退。
 
 镜像构建先校验三份发行物，再网络隔离安装 Python、编译已下载的锁定 Worker。最终镜像不带构建缓存或凭据；非root/network-none smoke 实际校验 Markdown解析、Worker版本、Node22/24、双Rust目标/rust-src、LLVM、Docker CLI/Buildx、经包校验的 nc 与只读工具。生产工厂仍构建并扫描全部 target，只有可信 main 统一发布；原40分钟 builder、10分钟 publisher 和 fork 只读包拉取边界保持。当前新叶尚未发布，不使用占位 digest 切换消费者。
 

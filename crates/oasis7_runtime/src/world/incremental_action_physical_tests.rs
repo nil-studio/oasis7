@@ -1,0 +1,145 @@
+use super::*;
+use oasis7_agent_api::world_action::Action;
+use oasis7_distfs::incremental_page_store::{
+    IncrementalPageStore, PageCompression, PageIoBudget,
+    objects::{IncrementalObjectStore, ObjectIo},
+};
+use oasis7_formal_protocol::incremental_material::OriginalObjectStreamReader;
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+struct Directory(std::path::PathBuf);
+impl Directory {
+    fn new() -> Self {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "oasis7-action-physical-{}-{stamp}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+fn physical() -> PageIoBudget {
+    PageIoBudget {
+        reads_remaining: 200_000,
+        read_bytes_remaining: 512 << 20,
+        writes_remaining: 200_000,
+        write_bytes_remaining: 512 << 20,
+    }
+}
+fn logical() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 200_000,
+        read_bytes_remaining: 512 << 20,
+        write_bytes_remaining: 512 << 20,
+    }
+}
+fn work() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 1 << 20,
+        max_depth: 64,
+        max_map_keys: 64,
+        max_key_bytes: 4096,
+    }
+}
+fn action() -> ActionEnvelope {
+    ActionEnvelope {
+        governance_authorization: None,
+        committed_recipe_origin: None,
+        id: 11,
+        action: Action::QueryObservation { agent_id: "alice".into() },
+    }
+}
+
+#[test]
+fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_cannot_write() {
+    let dir = Directory::new();
+    let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
+    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut physical = physical();
+    let mut logical = logical();
+    let store = IncrementalObjectStore::create(&pages, &mut physical, &cancelled).unwrap();
+    let mut io = ObjectIo {
+        physical: &mut physical,
+        logical: &mut logical,
+        class: MemoryClass::Ordinary,
+        cancelled: &cancelled,
+    };
+    let input = action();
+    let expected = oasis7_wasm_abi::encode_canonical_cbor(&input).unwrap();
+    {
+        let mut read_only = store.original_reader(&mut io);
+        assert!(persist_action_original_to_physical_v1(
+            &input, &memory, &mut work(), &mut || false, 1024, &mut read_only,
+        ).is_err());
+    }
+    let before = memory.used();
+    let reference = {
+        let mut session = store.provisional_read_write_session(&mut io).unwrap();
+        let current = memory.used();
+        let previous_work = work().bytes_remaining;
+        let mut budget = work();
+        let refid = persist_action_original_to_physical_v1(
+            &input, &memory, &mut budget, &mut || false, 1024, &mut session,
+        ).unwrap();
+        assert!(budget.bytes_remaining < previous_work);
+        assert_eq!(refid.original_id(), *blake3::hash(&expected).as_bytes());
+        assert_eq!(refid.original_bytes(), expected.len() as u64);
+        assert_eq!(memory.used(), current, "all transient readback charges released");
+        let mut output = Vec::new();
+        assert_eq!(
+            session.stream_original(&refid.original_id(), refid.original_bytes(), &memory, &mut output).unwrap(),
+            refid.original_bytes()
+        );
+        assert_eq!(output, expected);
+        refid
+    };
+    assert_eq!(memory.used(), before);
+    let mut reread = store.original_reader(&mut io);
+    let mut output = Vec::new();
+    reread.stream_original(&reference.original_id(), reference.original_bytes(), &memory, &mut output).unwrap();
+    assert_eq!(output, expected);
+}
+
+#[test]
+fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication() {
+    let dir = Directory::new();
+    let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
+    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut physical = physical();
+    let mut logical = logical();
+    let store = IncrementalObjectStore::create(&pages, &mut physical, &cancelled).unwrap();
+    let mut io = ObjectIo {
+        physical: &mut physical,
+        logical: &mut logical,
+        class: MemoryClass::Ordinary,
+        cancelled: &cancelled,
+    };
+    let mut session = store.provisional_read_write_session(&mut io).unwrap();
+    let before = memory.used();
+    let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
+    assert!(persist_action_original_to_physical_v1(
+        &action(), &foreign, &mut work(), &mut || false, 1024, &mut session,
+    ).is_err());
+    assert!(persist_action_original_to_physical_v1(
+        &action(), &memory, &mut work(), &mut || true, 1024, &mut session,
+    ).is_err());
+    assert!(persist_action_original_to_physical_v1(
+        &action(), &memory, &mut work(), &mut || false, 1, &mut session,
+    ).is_err());
+    assert_eq!(memory.used(), before);
+}

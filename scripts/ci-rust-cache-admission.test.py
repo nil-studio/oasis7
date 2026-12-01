@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
 spec = importlib.util.spec_from_file_location('admission', Path(__file__).with_name('ci-rust-cache-admission.py'))
 admission = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(admission)
@@ -258,7 +260,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_hosted_login_writer_requires_its_release_only_dispatch_and_matching_consumer(self):
         namespace, workflow, job = admission.FAMILIES['hosted-login-release']
-        definition = (Path(__file__).resolve().parent.parent / workflow).read_text()
+        definition = (ROOT / workflow).read_text()
         reader, writer = definition.split(f'\n  {job}:\n', 1)
         native_job = reader.split('\n  build-linux-x86-64:\n', 1)[1].split('\n  build-viewer:\n', 1)[0]
         timeout_match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', native_job, re.M)
@@ -669,7 +671,7 @@ class AdmissionTests(unittest.TestCase):
                 self.assertFalse(admission.check_archive(self.archive, environment, self.api)['allowed'])
 
     def test_node_preload_uses_the_reviewed_upstream_revision(self):
-        hook = Path(__file__).with_name('ci-rust-cache-admission-hook.cjs')
+        hook = HERE / 'ci-rust-cache-admission-hook.cjs'
         result = subprocess.run(['node', '-e',
                                  "process.stdout.write(require(process.argv[1]).ACTION_REVISION || '')",
                                  str(hook)], capture_output=True, text=True, timeout=30)
@@ -678,7 +680,7 @@ class AdmissionTests(unittest.TestCase):
                          'upstream pin and reviewed Node bundle manifest must be upgraded together')
 
     def test_node_preload_checkpoint_contract(self):
-        result = subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
+        result = subprocess.run(['node', str(HERE / 'tests' / 'ci-rust-cache-admission.test.cjs')],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

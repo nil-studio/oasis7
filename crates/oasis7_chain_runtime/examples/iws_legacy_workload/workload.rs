@@ -2,8 +2,8 @@
 use crate::support::{Failure, Input, Result, validate};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_runtime::{
-    Action, CausedBy, DomainEvent, Manifest, ModuleActivation, ModuleChangeSet, ProposalDecision, World,
-    WorldEventBody, WorldRuntimeMemoryLimits,
+    Action, CausedBy, DomainEvent, Manifest, ModuleActivation, ModuleChangeSet, ProposalDecision,
+    World, WorldEventBody, WorldRuntimeMemoryLimits,
 };
 use oasis7_wasm_executor::{WasmEngineKind, WasmExecutor, WasmExecutorConfig};
 use serde::Serialize;
@@ -32,6 +32,7 @@ fn require(ok: bool, reason: &str) -> Result<()> {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Report {
+    pub compilation_policy: &'static str,
     pub completed_ticks: u64,
     pub bootstrap_tick: u64,
     pub bootstrap_events: usize,
@@ -93,6 +94,11 @@ impl Workload {
             max_cache_entries: 32,
             compiled_cache_dir: None,
         })?;
+        // Keep cold compilation before the first bounded guest call. Whole-process
+        // observation still includes preparation; the call deadline is unchanged.
+        sandbox
+            .prepare_module(&input.wasm_sha256, &wasm)
+            .map_err(|error| Failure::from(format!("WASM preparation: {error:?}")))?;
         register(&mut world, PUBLISHER);
         world.step_with_modules(&mut sandbox)?;
         // Explicit finite legacy fixture setup, not a journaled funding grant.
@@ -224,15 +230,19 @@ impl Workload {
             .into_iter()
             .enumerate()
         {
-            baseline.bootstrap_publisher[i] = baseline.world.agent_resource_balance(PUBLISHER, kind)?;
+            baseline.bootstrap_publisher[i] =
+                baseline.world.agent_resource_balance(PUBLISHER, kind)?;
             baseline.bootstrap_treasury[i] = baseline.world.resource_balance(kind);
         }
         Ok(baseline)
     }
 
     pub(crate) fn tick(&mut self) -> Result<()> {
-        require(self.completed < self.input.horizon, "horizon already complete")?;
-        let (from, to) = if self.completed % 2 == 0 {
+        require(
+            self.completed < self.input.horizon,
+            "horizon already complete",
+        )?;
+        let (from, to) = if self.completed.is_multiple_of(2) {
             ("A", "B")
         } else {
             ("B", "A")
@@ -247,7 +257,10 @@ impl Workload {
         let previous_id = self.world.journal().events.last().map(|e| e.id);
         self.world.step_with_modules(&mut self.sandbox)?;
         require(
-            self.world.runtime_backpressure_stats().journal_events_evicted == 0,
+            self.world
+                .runtime_backpressure_stats()
+                .journal_events_evicted
+                == 0,
             "history evicted",
         )?;
         let mut transfers = 0;
@@ -343,8 +356,13 @@ impl Workload {
             0
         };
         require(
-            self.world.agent_resource_balance("A", ResourceKind::Electricity)? == BALANCE - delta
-                && self.world.agent_resource_balance("B", ResourceKind::Electricity)? == BALANCE + delta,
+            self.world
+                .agent_resource_balance("A", ResourceKind::Electricity)?
+                == BALANCE - delta
+                && self
+                    .world
+                    .agent_resource_balance("B", ResourceKind::Electricity)?
+                    == BALANCE + delta,
             "actor transfer balances mismatch",
         )?;
         for (i, kind) in [ResourceKind::Data, ResourceKind::Electricity]
@@ -354,7 +372,8 @@ impl Workload {
             require(
                 self.world.agent_resource_balance(PUBLISHER, kind)?
                     == self.bootstrap_publisher[i] - self.fees[i]
-                    && self.world.resource_balance(kind) == self.bootstrap_treasury[i] + self.fees[i],
+                    && self.world.resource_balance(kind)
+                        == self.bootstrap_treasury[i] + self.fees[i],
                 "publisher/treasury fee conservation mismatch",
             )?;
         }
@@ -365,7 +384,8 @@ impl Workload {
         )?;
         require(
             self.world.state().time - self.bootstrap_tick == self.completed
-                && self.world.tick_consensus_record_count() - self.bootstrap_records == self.completed,
+                && self.world.tick_consensus_record_count() - self.bootstrap_records
+                    == self.completed,
             "H/tick consensus record mismatch",
         )
     }
@@ -373,9 +393,13 @@ impl Workload {
     pub(crate) fn report(&self) -> Result<Report> {
         require(self.completed == self.input.horizon, "incomplete workload")?;
         self.check_balances()?;
-        let evicted = self.world.runtime_backpressure_stats().journal_events_evicted;
+        let evicted = self
+            .world
+            .runtime_backpressure_stats()
+            .journal_events_evicted;
         require(evicted == 0, "history evicted")?;
         Ok(Report {
+            compilation_policy: "verified module precompiled before bootstrap guest calls; included in whole-process observation",
             completed_ticks: self.completed,
             bootstrap_tick: self.bootstrap_tick,
             bootstrap_events: self.bootstrap_events,

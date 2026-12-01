@@ -23,7 +23,7 @@ class GovernancePreview(unittest.TestCase):
         self.assertEqual(plan['python_control_paths'], ['scripts/ci-workflow.test.py'])
         selected = plan['python_control_tests']['workflow_governance']
         for path in ('scripts/ci-workflow.test.py', 'scripts/ci-formal-process.test.py',
-                     'scripts/ci-full-result.test.py', 'scripts/ci-rust-cache-build.test.py'):
+                     'scripts/ci-full-result.test.py', 'scripts/tests/ci-rust-cache-build.test.py'):
             self.assertIn(path, selected)
         # While the real CI registry moves from scripts/ to scripts/tests/,
         # exactly one of the old/new canonical test identities must execute.
@@ -48,9 +48,9 @@ class GovernancePreview(unittest.TestCase):
         self.assertNotIn('if run_workflow', shell)
         self.assertNotIn('run_workflow_governance_contract_tests ||', shell)
         self.assertEqual(commands[2][1][-1].splitlines(),
-                         ['python3 scripts/package-source-plan.test.py',
-                          'python3 scripts/safe-git-archive.test.py',
-                          'node scripts/cache-permission-probe.test.cjs'])
+                         ['python3 scripts/tests/package-source-plan.test.py',
+                          'python3 scripts/tests/safe-git-archive.test.py',
+                          'node scripts/tests/cache-permission-probe.test.cjs'])
 
     def test_failure_stops_later_stages_and_never_produces_a_speedup(self):
         names = ['legacy-controls', 'legacy-complete-driver',

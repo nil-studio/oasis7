@@ -256,6 +256,8 @@ This matrix is per frozen object, not a whole-file rewrite list. It preserves th
 
 #7611 2g 的 [静态 alias 退役门禁](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md#entry-alias-retirement-gate) 尚未实施；当前 L4-C05 的 canonical/compat 四格继续按现行版本执行。切流时必须保留 release/test 编译身份与 API opt-in 正反例，把兼容入口正例替换为 **新发布产物 alias 缺席及 stale-dist 不回流** 负例，并分别留下真实 build、copy、freshness 与浏览器证据。文档计划不能代签当前候选的 L4/L5。
 
+**#7611 2h 旧名称验收分类**：以 [DEC-WS-039-3](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md#entry-alias-reference-classification) 为准，保留 `software_safe_src` 真实代码路径、`doc/**/evidence/**` 历史候选原记录及当前脚本对旧 raw/.gz/.br URL 的拒绝负例；这些命中是需要说明来源的审计项，不是新的正式入口，也不能为了满足全量字面零匹配而删掉。QA 将旧名称匹配结果逐类标注为源码/历史证据/受信拒绝测试/活跃产品与站点：**只有活跃正向别名作为正式玩家验收或新候选发行路由才属于必须消除的违规项**。最终仍需真实新候选的 build、copy、release/test 模式隔离、公开 HTTP 404/410 与 L4/RC；未取得这些输入时拒绝勾选 2h，保留当前兼容交付事实直到正式切流。
+
 
 <a id="l4-scaffold-serialization"></a>
 ### 6.6 Scaffold 序列化

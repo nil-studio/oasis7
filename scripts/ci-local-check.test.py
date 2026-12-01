@@ -485,12 +485,12 @@ class Entry(GitFixture):
         self.write('scripts/ci-tests.sh', (HERE / 'ci-tests.sh').read_text(), True)
         self.write('scripts/viewer-dependency-preflight.sh', (HERE / 'viewer-dependency-preflight.sh').read_text(), True)
         self.write('scripts/find-python-with-module.sh', f'#!/bin/sh\nprintf "%s\\n" "{sys.executable}"\n', True)
-        for name in ('unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh', 'lint-skills.sh',
+        for name in ('tests/unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh', 'lint-skills.sh',
                      'check-windows-paths.sh', 'check-script-executable-bits.sh'):
             self.write('scripts/' + name, '#!/bin/sh\necho fixture-check-completed\n', True)
         self.write('scripts/validate-codex-agent-config.py', 'assert 2 + 2 == 4\nprint("fixture checked")\n')
         self.write('scripts/check-ci-scope-paths.py', 'print("fixture checked")\n')
-        self.write('scripts/check-governance-hygiene.test.py', 'print("fixture checked")\n')
+        self.write('scripts/tests/check-governance-hygiene.test.py', 'print("fixture checked")\n')
         self.install_policy()
 
     def invoke(self, *args, env=None, timeout=30):
@@ -607,7 +607,7 @@ class Entry(GitFixture):
         self.assertIn('one Python with tomllib and markdown_it', report['reason'])
 
     def test_compile_metrics_fixture_worktrees_never_register_in_the_callers_git(self):
-        source = (HERE / 'ci-compile-metrics-contract.test.sh').read_text()
+        source = (HERE / 'tests/ci-compile-metrics-contract.test.sh').read_text()
         setup = source[source.index('fixture_git='):source.index('mutation_fake_bin=')]
         add = next(line for line in source.splitlines() if 'worktree add --detach "$mutation_worktree"' in line)
         remove = next(line for line in source.splitlines() if 'worktree remove --force "$mutation_worktree"' in line)
@@ -633,8 +633,8 @@ class Entry(GitFixture):
                    '#!/bin/sh\nprintf "%s\\n" "' + document_python + '"\n', True)
         self.write('scripts/ci-python-control-contracts.py', (HERE / 'ci-python-control-contracts.py').read_text())
         for name in entry.ENGINEERING_CHECKS['doc_checker_contracts']:
-            if name in ('product-doc-governance-check.test.py', 'product-doc-content-check.test.py',
-                        'system-design-traceability-check.test.py'):
+            if name in ('tests/product-doc-governance-check.test.py', 'tests/product-doc-content-check.test.py',
+                        'tests/system-design-traceability-check.test.py'):
                 source = 'def main():\n    assert 2 + 2 == 4\n\nif __name__ == "__main__":\n    main()\n'
             elif name.endswith('.py'):
                 source = ('import unittest\nclass Test(unittest.TestCase):\n'
@@ -656,7 +656,7 @@ class Entry(GitFixture):
         self.assertEqual(self.state(), before)
         # One missing stage cannot turn a partial driver into a successful group.
         driver = self.root / 'scripts/ci-tests.sh'
-        driver.write_text(driver.read_text().replace('  run bash ./scripts/testing-manual-active-contract.test.sh\n', ''))
+        driver.write_text(driver.read_text().replace('  run bash ./scripts/tests/testing-manual-active-contract.test.sh\n', ''))
         self.commit()
         report = self.assert_result(self.invoke('--profile', 'affected'), 'incomplete', 1)
         self.assertIn('inventory', report['reason'])
@@ -881,7 +881,7 @@ fi
     def test_native_profiles_keep_the_complete_canonical_command_chain(self):
         profiles = ('oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_api',
                     'oasis7_model_provider', 'oasis7_client_storage', 'oasis7_signer_protocol',
-                    'oasis7_custody_core', 'oasis7_proto', 'oasis7_wasm_build',
+                    'oasis7_proto', 'oasis7_wasm_build',
                     'oasis7_wasm_sdk', 'oasis7_wasm_store', 'pixel_world_bridge',
                     'oasis7_secure_envelope', 'oasis7_context')
         before = self.state()
@@ -890,8 +890,8 @@ fi
         group = result['groups'][0]
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(group['profiles'], list(profiles))
-        self.assertEqual(group['tests_executed'], 14)
-        self.assertEqual(len(group['commands']), 19)
+        self.assertEqual(group['tests_executed'], 13)
+        self.assertEqual(len(group['commands']), 18)
         self.assertIn('--support-plan-file', group['argv'])
         self.assertNotIn('--plan', group['argv'])
         calls = self.recorded_calls()
@@ -903,7 +903,7 @@ fi
                           'oasis7_client_storage', 'oasis7_model_provider', 'oasis7_signer_protocol'])
         for args in tests + clippy:
             self.assertIn('--locked', args)
-        for profile in ('oasis7_custody_core', 'oasis7_model_provider',
+        for profile in ('oasis7_model_provider',
                         'oasis7_secure_envelope', 'oasis7_context'):
             selected = next(args for args in tests if args[args.index('-p') + 1] == profile)
             self.assertIn('--all-targets', selected)
@@ -1046,6 +1046,9 @@ if role=='rustup' and args==['target','list','--installed']:
 if role=='cargo' and args==['metadata','--no-deps','--format-version','1','--locked','--offline']:
  print(json.dumps({{'target_directory':str(root/'target')}}));sys.exit(0)
 def tap(n):print('TAP version 13\\n1..'+str(n)+'\\n'+'\\n'.join('ok '+str(i)+' fixture assertion' for i in range(1,n+1))+'\\n# tests '+str(n)+'\\n# pass '+str(n))
+if role=='node' and args and args[0].endswith('viewer-local-output.mjs'):
+ assert args[1:]==['dist','release']
+ print(str(pathlib.Path(os.environ['OASIS7_VIEWER_LOCAL_OUTPUT_ROOT'])/'dist'/'release'));sys.exit(0)
 if role=='npm' and 'test:frontend-structure' in args:
  assert 'OASIS7_LOCAL_CHECK' not in os.environ;tap(2);sys.exit(0)
 if role=='npm' and 'test:ui' in args:
@@ -1071,14 +1074,21 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
             path.write_text(fixture_tool)
             path.chmod(0o755)
         for name in ('tests/viewer-dependency-preflight.test.sh', 'tests/ensure-wasm-bindgen-cli.test.sh',
-                     'copy-viewer-web-dist.test.sh', 'agent-browser-viewer-dist-freshness-test.sh',
-                     'agent-browser-lifecycle-contract.test.sh', 'viewer-prompt-control-regression.test.sh',
-                     'viewer-prompt-control-race.test.sh', 'viewer-prompt-control-race-identity.test.sh',
-                     'bundle-freshness-lib.test.sh', 'viewer-performance-report-only-contract.test.sh'):
+                     'tests/copy-viewer-web-dist.test.sh', 'agent-browser-viewer-dist-freshness-test.sh',
+                     'tests/agent-browser-lifecycle-contract.test.sh', 'tests/viewer-prompt-control-regression.test.sh',
+                     'tests/viewer-prompt-control-race.test.sh', 'tests/viewer-prompt-control-race-identity.test.sh',
+                     'tests/bundle-freshness-lib.test.sh', 'tests/viewer-performance-report-only-contract.test.sh'):
             self.write('scripts/' + name, '#!/bin/sh\n[ -z "${OASIS7_LOCAL_CHECK:-}" ] || exit 71\necho fixture-contract-completed\n',
                        os.access(HERE / name, os.X_OK))
         self.write('scripts/tests/test_industrial_starter_evidence.py',
                    'import unittest\nclass Fixture(unittest.TestCase):\n def test_assertion(self): self.assertEqual(2+2,4)\nunittest.main()\n')
+        # The local fixture checks runner command selection and proof receipts.
+        # Real compiled bytes and HTTP checks remain in the trusted startup suite.
+        self.write('scripts/tests/release-web-startup.test.py',
+                   'import json,sys\nfrom pathlib import Path\n'
+                   'assert sys.argv[1] == "--compiled-viewer-dist"\n'
+                   'assert Path(sys.argv[2]).is_absolute() and sys.argv[2].endswith("/dist/release")\n'
+                   'print(json.dumps({"expected_count":21,"count_ok":True,"passed":True}))\n')
         self.write('scripts/build-viewer-software-safe.sh', '#!/bin/sh\n'
                    '[ "${OASIS7_LOCAL_CHECK:-}" = 1 ] || exit 72\n'
                    '[ -d "$OASIS7_VIEWER_LOCAL_OUTPUT_ROOT" ] || exit 73\n'
@@ -1142,8 +1152,8 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 23)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [19, 4])
+        self.assertEqual(result['checks_executed'], 25)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [21, 4])
         self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())

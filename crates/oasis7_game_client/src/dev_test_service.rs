@@ -184,8 +184,14 @@ fn dispatch_with(
     }
 }
 
+#[cfg(feature = "hosted-custody")]
 fn admit(config: &Config, caller: &str) -> Result<(), &'static str> {
     crate::dev_test_operations::admit_read(config, caller)
+}
+
+#[cfg(not(feature = "hosted-custody"))]
+fn admit(_config: &Config, _caller: &str) -> Result<(), &'static str> {
+    Err("hosted_custody_disabled")
 }
 
 // Security-sensitive input validation stays outside the bounded CLI adapter.
@@ -316,6 +322,50 @@ fn serve_reloading(
     Err("service_listener_closed".into())
 }
 
+#[cfg(feature = "hosted-custody")]
+fn admit_reloading(
+    initial: &Config,
+    load: &impl Fn() -> Result<Config, String>,
+    request: &Request,
+    started: std::time::Instant,
+    deadline: &mut std::time::Instant,
+    body_size: usize,
+    caller: &str,
+) -> Result<(), &'static str> {
+    use std::time::{Duration, Instant};
+    // The shared ledger lock may block behind another adapter.
+    // Reload and reauthenticate inside that lock, immediately
+    // before changing usage, not only before waiting for it.
+    crate::dev_test_operations::admit_read_checked(initial, caller, || {
+        let current = current_config(initial, load())?;
+        *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
+        if Instant::now() >= *deadline {
+            return Err("admission_deadline_exceeded");
+        }
+        if body_size > current.max_request_bytes {
+            return Err("request_too_large");
+        }
+        let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
+        if authenticated.caller_id != caller {
+            return Err("unauthorized");
+        }
+        Ok(current.max_calls)
+    })
+}
+
+#[cfg(not(feature = "hosted-custody"))]
+fn admit_reloading(
+    _initial: &Config,
+    _load: &impl Fn() -> Result<Config, String>,
+    _request: &Request,
+    _started: std::time::Instant,
+    _deadline: &mut std::time::Instant,
+    _body_size: usize,
+    _caller: &str,
+) -> Result<(), &'static str> {
+    Err("hosted_custody_disabled")
+}
+
 fn dispatch_reloading(
     initial: &Config,
     received: &Config,
@@ -325,31 +375,13 @@ fn dispatch_reloading(
     deadline: &mut std::time::Instant,
     body_size: usize,
 ) -> Response {
-    use std::time::{Duration, Instant};
     let now = match unix_now() {
         Ok(now) => now,
         Err(status) => return response(status, None),
     };
     let _scope = crate::request_deadline::Scope::enter(*deadline);
     dispatch_with(received, request, now, |caller| {
-        // The shared ledger lock may block behind another adapter.
-        // Reload and reauthenticate inside that lock, immediately
-        // before changing usage, not only before waiting for it.
-        crate::dev_test_operations::admit_read_checked(initial, caller, || {
-            let current = current_config(initial, load())?;
-            *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
-            if Instant::now() >= *deadline {
-                return Err("admission_deadline_exceeded");
-            }
-            if body_size > current.max_request_bytes {
-                return Err("request_too_large");
-            }
-            let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
-            if authenticated.caller_id != caller {
-                return Err("unauthorized");
-            }
-            Ok(current.max_calls)
-        })
+        admit_reloading(initial, load, request, started, deadline, body_size, caller)
     })
 }
 

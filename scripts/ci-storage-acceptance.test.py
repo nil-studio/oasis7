@@ -526,7 +526,7 @@ class Contracts(unittest.TestCase):
                     self.assert_probe_admission(broken)
 
     def test_live_producer_diagnostics_behavioral_contracts(self):
-        result = subprocess.run(['node', '--test', str(HERE / 'storage-producer-diagnostics.test.cjs')],
+        result = subprocess.run(['node', '--test', str(HERE / 'tests/storage-producer-diagnostics.test.cjs')],
                                 cwd=HERE.parent, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('tests 15', result.stdout)
