@@ -619,11 +619,10 @@ class NoDefaultFeaturesProductionCfgTests(unittest.TestCase):
     package = 'oasis7_game_client'
     root = 'crates/oasis7_game_client/src/lib.rs'
 
-    def policy(self, body, *, compile_packages=None, declared=None, default_features=None):
+    def policy(self, body, *, before='pub fn old() {}\n', compile_packages=None, declared=None, default_features=None):
         packages = {self.package} if compile_packages is None else compile_packages
         features = {'hosted-custody'} if declared is None else declared
         defaults = {'hosted-custody'} if default_features is None else default_features
-        before = 'pub fn old() {}\n'
         sources = {self.root: body.encode()}
 
         def read(*args):
@@ -666,6 +665,13 @@ class NoDefaultFeaturesProductionCfgTests(unittest.TestCase):
             self.policy('#[cfg(not(feature = "hosted-custody-typo"))]\nmod test_session { pub fn product() {} }\n')
         with self.assertRaises(selector.TestPolicyError):
             self.policy('#[cfg(not(feature = "hosted-custody"))]\n#[test]\nfn disabled_test() {}\n')
+
+    def test_existing_test_gated_by_default_feature_uses_inherited_defaults(self):
+        existing = '#[test]\nfn existing_test() {}\n'
+        gated = '#[cfg(feature = "hosted-custody")]\n#[test]\nfn existing_test() {}\n'
+        self.policy(gated, before=existing)
+        with self.assertRaises(selector.TestPolicyError):
+            self.policy(gated, before=existing, default_features=set())
 
 
 if __name__ == '__main__':

@@ -4869,6 +4869,10 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 continue
             if attribute[0] not in ('cfg', 'cfg_attr'):
                 continue
+            if not inherited and any(applies_to(owner, test) for test in test_owners):
+                inherited = inherited_execution(path, native)
+                inherited_defaults = set.intersection(*(entry[2] for entry in inherited)) if inherited else set()
+                inherited_expanded = inherited_defaults | enabled_features
             features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                         if value == 'feature' and attribute[index + 1] == '='}
             mapped_native_driver = (bool(feature_owners.get(path))
