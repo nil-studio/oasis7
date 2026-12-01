@@ -281,7 +281,7 @@ class WorkflowCorePart11(unittest.TestCase):
         self.assertEqual(CONFIG.get('workspace_member_cargo_manifest_scope_version'), 2)
         self.assertEqual(CONFIG.get('ordinary_controls_in_rust_baseline_version'), 1)
         self.assertEqual(CONFIG.get('contract_job_consolidation_version'), 6)
-        self.assertEqual(CONFIG.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(CONFIG.get('workspace_support_direct_gate_version'), 3)
         self.assertEqual(CONFIG.get('ordinary_scope_config_slice_version'), 2)
         self.assertEqual(CONFIG.get('scoped_production_cfg_version'), 1)
 

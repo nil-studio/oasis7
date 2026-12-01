@@ -606,7 +606,7 @@ jobs:
                   and plan.get('execution_profile') in ('pr-fast', 'main-fast')
                   and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
                   and type(plan.get('workspace_support_direct_gate_version')) is int
-                  and plan['workspace_support_direct_gate_version'] in (1, 2)
+                  and plan['workspace_support_direct_gate_version'] in (1, 2, 3)
                   and plan.get('test_policy_changed') is False
                   and type(plan.get('workspace_support_profile_version')) is int
                   and plan['workspace_support_profile_version'] == 1
@@ -5992,7 +5992,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    needs: [select, baseline, rust-baseline, rust-architecture, oasis7-required, formal-process, distfs, node, net, viewer-js-required, launcher-web, workspace-support, scenario-regression, workflow-governance, fleet-health, oasis7-test-build-candidate, oasis7-test-build-trusted, full-regression, candidate-full-regression]
+    needs: [select, baseline, rust-baseline, rust-architecture, oasis7-required, formal-process, distfs, node, net, viewer-js-required, launcher-web, workspace-support, workspace-support-other, scenario-regression, workflow-governance, fleet-health, oasis7-test-build-candidate, oasis7-test-build-trusted, full-regression, candidate-full-regression]
     steps:
       - name: Require successful full planning
         env:

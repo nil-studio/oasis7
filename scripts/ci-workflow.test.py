@@ -1338,7 +1338,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
         expected = {
             'select', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
-            'full-regression', 'candidate-full-regression', *({'workspace-support-other'} & set(dependencies)),
+            'full-regression', 'candidate-full-regression', 'workspace-support-other',
             *(group.replace('_', '-') for group in CONFIG['groups']),
         } - {job for job in retired_zombie_jobs if job not in JOBS}
         if 'rust-architecture' in JOBS or '--rust-baseline-phase checks' in JOBS['rust-baseline']:
