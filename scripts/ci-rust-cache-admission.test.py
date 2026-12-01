@@ -738,7 +738,7 @@ class AdmissionTests(unittest.TestCase):
 
 class DualWorkflowIdentityTests(unittest.TestCase):
     def test_tool_cache_supports_tuple_writer_workflow_and_rejects_mismatch(self):
-        spec = importlib.util.spec_from_file_location('tool_cache_mod', Path(__file__).with_name('ci-tool-cache.py'))
+        spec = importlib.util.spec_from_file_location('tool_cache_mod', HERE / 'ci-tool-cache.py')
         tool_cache = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool_cache)
         sha = 'a' * 40
@@ -770,7 +770,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
                 )
 
     def test_candidate_capacity_accepts_rust_and_rust_full(self):
-        spec = importlib.util.spec_from_file_location('cand_cap_mod', Path(__file__).with_name('ci-candidate-capacity.py'))
+        spec = importlib.util.spec_from_file_location('cand_cap_mod', HERE / 'ci-candidate-capacity.py')
         cand_cap = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cand_cap)
         release = {'ID': 'ubuntu', 'VERSION_ID': '24.04'}
@@ -785,7 +785,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
             cand_cap.check_environment(base_env | {'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/other.yml@refs/heads/main'}, release, 0)
 
     def test_workspace_cache_trusted_writer_accepts_both_workflows(self):
-        spec = importlib.util.spec_from_file_location('ws_cache_mod', Path(__file__).with_name('ci-workspace-cache.py'))
+        spec = importlib.util.spec_from_file_location('ws_cache_mod', HERE / 'ci-workspace-cache.py')
         ws_cache = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ws_cache)
         sha = 'a' * 40
