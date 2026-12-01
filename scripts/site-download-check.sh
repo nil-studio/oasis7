@@ -134,5 +134,5 @@ for required in \
     exit 1
   fi
 done
-node "${REPO_ROOT}/scripts/site-release-candidate.test.cjs"
+node "${REPO_ROOT}/scripts/tests/site-release-candidate.test.cjs"
 echo "ok: site download entry and candidate-bound assets are present"

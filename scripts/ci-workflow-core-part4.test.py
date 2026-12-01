@@ -361,7 +361,7 @@ class WorkflowCorePart4(unittest.TestCase):
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for test in tests:
-                    self.assertEqual(result.stdout.count('./scripts/' + test), 1, result.stdout)
+                    self.assertEqual(result.stdout.count('./scripts/tests/' + test), 1, result.stdout)
 
     def test_operational_contracts_parallel_pool_and_adapter_shards(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
@@ -398,12 +398,12 @@ class WorkflowCorePart4(unittest.TestCase):
             peaks = [int(line.strip()) for line in max_seen.read_text().splitlines() if line.strip()]
             self.assertGreaterEqual(max(peaks), 2)
             adapter_subsuites = sorted(
-                (ROOT / 'scripts').glob('p2p-public-testnet-full-network-clean-room-adapter*.test.py')
+                (ROOT / 'scripts/tests').glob('p2p-public-testnet-full-network-clean-room-adapter*.test.py')
             )
             self.assertGreaterEqual(len(adapter_subsuites), 2)
             for subsuite in adapter_subsuites:
                 self.assertIn(
-                    f'OUT:python3 ./scripts/{subsuite.name}',
+                    f'OUT:python3 ./scripts/tests/{subsuite.name}',
                     ok.stdout,
                 )
             self.assertNotIn('--shard', ok.stdout)
@@ -585,9 +585,9 @@ class WorkflowCorePart4(unittest.TestCase):
         for kind, changed in cases:
             with self.subTest(kind=kind, path=changed), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                (root / 'scripts').mkdir()
+                (root / 'scripts' / 'tests').mkdir(parents=True)
                 for archive in ('package-source-plan.test.py', 'safe-git-archive.test.py'):
-                    (root / 'scripts' / archive).write_text('pass\n')
+                    (root / 'scripts' / 'tests' / archive).write_text('pass\n')
                 if kind != 'absent':
                     for path in paths:
                         target = root / path

@@ -3,7 +3,7 @@
 - Testing module authority: [`doc/testing/prd.md`](../prd.md)
 - Current performance coverage authority: [`performance-coverage-gap-matrix-2026-06-09.md`](performance-coverage-gap-matrix-2026-06-09.md)
 - Approval and acceptance source: [GitHub Issue #3606](https://github.com/eng-cc/oasis7/issues/3606)
-- Implementation surfaces: [`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh), [`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py), and [`scripts/ci-compile-metrics-contract.test.sh`](../../../scripts/ci-compile-metrics-contract.test.sh) (the standalone `.github/workflows/compile-metrics.yml` manual workflow has been retired)
+- Implementation surfaces: [`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh), [`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py), and [`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh) (the standalone `.github/workflows/compile-metrics.yml` manual workflow has been retired)
 
 This document records the technical contract and current behavior for the
 approved first Compile Metrics V2 slice: an opt-in warm/no-op `cargo check`
@@ -459,7 +459,7 @@ hardware, and touched-source scenarios require separate scope and evidence.
 ## 10. Test strategy and acceptance
 
 The implementation must extend
-`scripts/ci-compile-metrics-contract.test.sh` without relying on absolute
+`scripts/tests/ci-compile-metrics-contract.test.sh` without relying on absolute
 timing expectations. The contract tests should assert invocation identity,
 ordering, output schema, and fail-closed behavior using the existing fake Cargo
 and Git surfaces.
@@ -555,7 +555,7 @@ Acceptance for this design slice is therefore:
 The relevant local verification for the implementation phase is:
 
 ```bash
-bash ./scripts/ci-compile-metrics-contract.test.sh
+bash ./scripts/tests/ci-compile-metrics-contract.test.sh
 ./scripts/doc-governance-check.sh
 git diff --check
 ```
@@ -571,7 +571,7 @@ updating this authority.
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Testing technical specifications](../prd.md#4-technical-specifications) | [Warm measurement rollout](#9-rollout-and-rollback) | Verify that the default run records cold-only metrics, opt-in mode records a separate no-op warm check, and only an explicit supported threshold can evaluate a paired warm comparison. | Run `bash ./scripts/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/ci-compile-metrics-contract.test.sh)); its fake-Cargo fixtures cover the disabled default, command/target identity, report-only output, selected threshold, and failure behavior on this candidate. | The implementation PR and actual checks for the tested source; Issue #4065 is historical provenance, not a required task or receipt. | Does not establish hosted-runner performance, platform noise bounds, or release readiness. |
+| [Testing technical specifications](../prd.md#4-technical-specifications) | [Warm measurement rollout](#9-rollout-and-rollback) | Verify that the default run records cold-only metrics, opt-in mode records a separate no-op warm check, and only an explicit supported threshold can evaluate a paired warm comparison. | Run `bash ./scripts/tests/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/tests/ci-compile-metrics-contract.test.sh)); its fake-Cargo fixtures cover the disabled default, command/target identity, report-only output, selected threshold, and failure behavior on this candidate. | The implementation PR and actual checks for the tested source; Issue #4065 is historical provenance, not a required task or receipt. | Does not establish hosted-runner performance, platform noise bounds, or release readiness. |
 | Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量](../prd.md#compile-reuse-measurement) | [跨入口有界测量](#cross-entry-build-reuse-measurement) | 配置/兼容矩阵、计划到实际编译单元、失效正反例、总成本与采用/不采用/补证结论 | 按 §11.4 的固定候选、缓存状态与成对协议人工核对真实工件；ECS 的既有执行入口见 [测试手册](../../../testing-manual.md#ecs-缓存与完整-native-构建测量)，其他场景保留确切 argv 与采集缺口 | 实际测量 PR/任务中的原始日志、单元/字节、样本条件与计算；本次文档没有运行数据 | 工具 fixture 不代签性能；ECS consumer、hosted 十分钟/P95 与发布验证仍须各自完成 |
 
 Warm/no-op is a prerequisite observation, not the final developer inner-loop

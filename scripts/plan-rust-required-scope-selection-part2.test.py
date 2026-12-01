@@ -151,9 +151,9 @@ class SelectionPart2(unittest.TestCase):
         manual = {'baseline', 'doc_checker_contracts'}
         launcher = {'baseline', 'operational_contracts'}
         expected = {
-            'scripts/testing-manual-active-contract.test.sh': manual,
-            'scripts/run-launcher-stack-hosted-local-mock-funding.test.sh': launcher,
-            'scripts/run-launcher-stack-local-mock-lane.test.sh': launcher,
+            'scripts/tests/testing-manual-active-contract.test.sh': manual,
+            'scripts/tests/run-launcher-stack-hosted-local-mock-funding.test.sh': launcher,
+            'scripts/tests/run-launcher-stack-local-mock-lane.test.sh': launcher,
         }
         for path, groups in expected.items():
             with self.subTest(path=path):
@@ -201,7 +201,7 @@ class SelectionPart2(unittest.TestCase):
         self.config = json.loads((HERE / 'ci-required-scope.json').read_text())
         for path in ('deny.toml',
                      'scripts/check-rustsec-ignore-baseline.sh',
-                     'scripts/check-rustsec-ignore-baseline.test.sh'):
+                     'scripts/tests/check-rustsec-ignore-baseline.test.sh'):
             with self.subTest(path=path):
                 self.write(path, 'changed security baseline input')
                 plan = self.plan()

@@ -7,11 +7,11 @@
 ```bash
 ./scripts/doc-governance-check.sh
 ./scripts/check-script-executable-bits.sh
-./scripts/cargo-dev-lib.test.sh
+./scripts/tests/cargo-dev-lib.test.sh
 # 可选真实跨路径缓存验证（需要 sccache 和本地已下载的 itoa）
-./scripts/cargo-dev-sccache.test.sh --real
+./scripts/tests/cargo-dev-sccache.test.sh --real
 # 真实增量 Clippy：源码 lint 与 clippy.toml 变化都必须重新生效
-./scripts/cargo-dev-sccache.test.sh --real-clippy
+./scripts/tests/cargo-dev-sccache.test.sh --real-clippy
 ./scripts/check-rust-file-size.sh
 env -u RUSTC_WRAPPER cargo fmt --all -- --check
 ```

@@ -17,7 +17,7 @@ spec.loader.exec_module(selector)
 RETIREMENT_INPUT_CONTRACTS = {
     '.gitattributes': None,
     'scripts/unified-world-code-terminology-scan.sh': {'baseline'},
-    'scripts/unified-world-code-terminology-scan.test.sh': {'baseline'},
+    'scripts/tests/unified-world-code-terminology-scan.test.sh': {'baseline'},
 }
 
 
@@ -152,11 +152,12 @@ class SelectionPart1(unittest.TestCase):
             self.assertEqual(selector.select(config, self.base, head)['scope'], 'full')
 
     def test_product_doc_ci_range_exact_ownership_uses_trusted_config(self):
-        paths = ('scripts/resolve-product-doc-ci-range.py', 'scripts/resolve-product-doc-ci-range.test.py')
+        paths = ('scripts/resolve-product-doc-ci-range.py', 'scripts/tests/resolve-product-doc-ci-range.test.py')
         trusted = json.loads((HERE / 'ci-required-scope.json').read_text())
         old = json.loads(json.dumps(trusted))
         rule = next(rule for rule in old['rules'] if rule['reason'] == 'document_checker')
-        rule['match'] = [pattern for pattern in rule['match'] if pattern not in paths]
+        rule['match'] = [pattern for pattern in rule['match']
+                         if pattern not in (*paths, 'scripts/tests/resolve-product-doc-ci-range*.test.py')]
         for path in paths:
             self.write(path, '# existing resolver input\n')
         self.write('scripts/ci-required-scope.json', json.dumps(old))
@@ -186,7 +187,7 @@ class SelectionPart1(unittest.TestCase):
 
     def test_ci_download_exact_registration_and_old_baseline(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        paths = ('scripts/install-ci-trunk.sh', 'scripts/install-ci-trunk.test.sh')
+        paths = ('scripts/install-ci-trunk.sh', 'scripts/tests/install-ci-trunk.test.sh')
         expected = {'baseline', 'workflow_governance', 'packaging_contracts',
                     'macos_package_contract'}
         old = dict(config, rules=[r for r in config['rules'] if r['reason'] != 'ci_download_contracts'])
