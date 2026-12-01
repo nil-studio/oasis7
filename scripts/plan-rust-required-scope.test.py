@@ -2147,7 +2147,7 @@ class PythonControlContracts(unittest.TestCase):
             'scripts/tests/ci-worker-build.test.py': {'workflow_governance'},
             'scripts/doc_content_warnings.py': {'doc_checker_contracts'},
             'scripts/pr-review-threads.py': {'workflow_governance'},
-            'scripts/pr-review-threads.test.py': {'workflow_governance'},
+            'scripts/tests/pr-review-threads.test.py': {'workflow_governance'},
             'scripts/tests/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
             'scripts/safe_git_archive.py': {'workflow_governance', 'packaging_contracts'},
             'scripts/tests/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
