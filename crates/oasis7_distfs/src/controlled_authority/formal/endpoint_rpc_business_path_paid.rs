@@ -90,24 +90,17 @@ impl BusinessIndexNodeReader for PaidPathReader<'_, '_, '_> {
 /// from physically authenticated originals, never an externally supplied path.
 /// Its complete source and allocation owners must remain alive with the signed
 /// RpcResponseOwner until response consumption finishes.
-pub(super) fn paid_business_index_path(
-    store: &Store,
-    root: &BusinessIndexRootV1,
-    key: &str,
-    budget: &mut RpcReadBudget<'_>,
-) -> Result<(BusinessIndexPathV1, PaidBusinessPathRetention), FormalError> {
+fn paid_path_header_allocation() -> Result<usize, FormalError> {
     const MAX_NODES: usize = BUSINESS_INDEX_DEPTH + 1;
-    // The canonical root walker clones its 257-element empty-hash table for
-    // both get and path.verify, even when the root is empty and read_node is
-    // never invoked. Reserve that heap workspace up front, independently of
-    // per-physical-node fees; otherwise an empty path can bypass the caller's
-    // Ordinary pool. Two tables conservatively cover overlapping phases.
+    // The canonical walker clones its 257-entry empty-hash table even for
+    // an empty path. Prepay both get and path.verify workspaces independently
+    // of node reads, plus the preallocated original/copy retention vectors.
     let sentinel_table = MAX_NODES
         .checked_mul(size_of::<String>() + 64)
         .and_then(|n| n.checked_add(size_of::<Vec<String>>()))
         .and_then(|n| n.checked_mul(2))
         .ok_or_else(|| invalid("formal RPC business path sentinel layout"))?;
-    let headers = MAX_NODES
+    MAX_NODES
         .checked_mul(
             size_of::<super::FormalArchiveReadOwnerV1>()
                 + size_of::<MemoryReservation>()
@@ -115,7 +108,17 @@ pub(super) fn paid_business_index_path(
         )
         .and_then(|n| n.checked_add(size_of::<BusinessIndexPathV1>() + 1024))
         .and_then(|n| n.checked_add(sentinel_table))
-        .ok_or_else(|| invalid("formal RPC business path header layout"))?;
+        .ok_or_else(|| invalid("formal RPC business path header layout"))
+}
+
+pub(super) fn paid_business_index_path(
+    store: &Store,
+    root: &BusinessIndexRootV1,
+    key: &str,
+    budget: &mut RpcReadBudget<'_>,
+) -> Result<(BusinessIndexPathV1, PaidBusinessPathRetention), FormalError> {
+    const MAX_NODES: usize = BUSINESS_INDEX_DEPTH + 1;
+    let headers = paid_path_header_allocation()?;
     let mut ctx = budget.context();
     ctx.charge(1, (root.node_root.len() + key.len()) as u64)?;
     let header_fee = ctx
