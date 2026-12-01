@@ -1819,7 +1819,7 @@ def artifact_logical_name(variant, package, target, test, plan=None, *, viewer_b
         if kinds == ('lib',) and name == package and package in alias_map:
             return alias_map[package]
         return 'required-test-' + package + '-' + '-'.join(kinds) + '-' + name
-    if (viewer_batched and variant == 'required' and package == 'oasis7_viewer_runtime'
+    if (viewer_batched and variant == 'required'
             and kinds == ('bin',) and name == 'oasis7_viewer_live'):
         return 'viewer'
     return 'required-executable-' + package + '-' + '-'.join(kinds) + '-' + name
