@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 ENTRY = HERE / 'ci-local-check-plan.py'
 BASE_PLANNER = '''import json, sys\nprint(json.dumps({'groups': ['baseline'], 'reasons': ['fixture'], 'policy_marker': 'trusted'}))\n'''
 
