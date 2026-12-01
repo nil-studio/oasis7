@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Run the real parser and directory setup in isolation; stop at the build boundary.
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 - "$ROOT_DIR" <<'PY'
 import os
 from pathlib import Path
