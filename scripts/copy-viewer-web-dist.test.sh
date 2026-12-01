@@ -473,16 +473,16 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
   > "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 : > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
-COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
 if grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"; then
   echo 'default Viewer wrapper unexpectedly switched to canonical-only' >&2; exit 1
 fi
-COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
   --canonical-only --optional-payload-dir "$TMPDIR/optional" >/dev/null
 grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
-if COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
+if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
   "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
   >/dev/null 2>&1; then
   echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
