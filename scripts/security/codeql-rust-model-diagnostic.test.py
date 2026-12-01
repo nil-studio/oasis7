@@ -626,14 +626,14 @@ class OfficialInputs(unittest.TestCase):
 
 class Workflow(unittest.TestCase):
     def assert_diagnostic_job_contract(self, job):
-        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.run_mode == 'codeql_rust_model_diagnostic'",job)
+        self.assertIn("github.event_name == 'workflow_dispatch'",job)
         self.assertIn('timeout-minutes: 20',job)
         self.assertIn('permissions:\n      contents: read',job)
         for forbidden in ('security-events','GH_TOKEN','GITHUB_TOKEN','upload-sarif','codeql/analyze','--admin','continue-on-error'):
             self.assertNotIn(forbidden,job)
 
     def test_native_extraction_uses_mold_within_the_fixed_preparation_budget(self):
-        text=(P.resolve().parents[2]/'.github/workflows/rust.yml').read_text()
+        text=(P.resolve().parents[2]/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
         job=workflow_job(text, 'codeql-rust-model-diagnostic')
         steps=re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
         setups=[i for i, step in enumerate(steps)
@@ -662,7 +662,8 @@ class Workflow(unittest.TestCase):
 
     def test_literal_manual_has_no_scan_or_required_override(self):
         root=P.resolve().parents[2];text=(root/'.github/workflows/rust.yml').read_text()
-        job=workflow_job(text, 'codeql-rust-model-diagnostic')
+        diag=(root/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
+        job=workflow_job(diag, 'codeql-rust-model-diagnostic')
         self.assert_diagnostic_job_contract(job)
         # Evaluate the real selection guard instead of requiring its historical
         # one-line spelling. Schedule-only admission may precede select.
@@ -709,7 +710,7 @@ class Workflow(unittest.TestCase):
                       (root/'scripts/ci-tests.sh').read_text())
 
     def test_job_boundary_excludes_neighbors_but_keeps_own_security_checks(self):
-        text=(P.resolve().parents[2]/'.github/workflows/rust.yml').read_text()
+        text=(P.resolve().parents[2]/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
         job=workflow_job(text, 'codeql-rust-model-diagnostic')
         for neighbor in ('periodic-admission', 'different_job', 'select'):
             fixture=('jobs:\n  codeql-rust-model-diagnostic:\n' + job

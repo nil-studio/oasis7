@@ -67,6 +67,8 @@ def workflow_contract_view(workflow):
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
 JOBS = workflow_jobs(WORKFLOW)
+def full_workflow(): p = ROOT / '.github/workflows/rust-full.yml'; return workflow_contract_view(p.read_text()) if p.is_file() else WORKFLOW
+def full_jobs(): return workflow_jobs(full_workflow())
 
 def workflow_step_script(job, name):
     step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
@@ -1333,7 +1335,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'macos-package-contract', 'launcher-web', 'operational-contracts',
             'packaging-contracts', 'workspace-support',
         }
-        gate = JOBS['explicit-full-gate']
+        gate = full_jobs()['explicit-full-gate']
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
         expected = {
             'select', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
@@ -1360,7 +1362,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_full_gate_produces_verifiable_policy_bound_receipt_from_real_authority(self):
         import runpy
         helper = runpy.run_path(str(ROOT / 'scripts/ci-full-result.py'))
-        gate = JOBS['explicit-full-gate']
+        gate = full_jobs()['explicit-full-gate']
         script = (workflow_step_script(gate, 'Validate complete selection handoff') + '\n'
                   + workflow_step_script(gate, 'Require complete full inventory and exact source'))
         for event, requested in (('schedule', ''), ('workflow_dispatch', 'candidate')):
@@ -1489,7 +1491,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn(f"needs.{name}.result == 'skipped'", matrix)
 
     def test_preview_is_cold_read_only_and_independent_of_required_authority(self):
-        planner, preview = JOBS['pr-fast-preview-plan'], JOBS['pr-fast-preview']
+        preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view((ROOT / '.github/workflows/pr-fast-preview.yml').read_text()))
+        planner, preview = preview_jobs['pr-fast-preview-plan'], preview_jobs['pr-fast-preview']
         self.assertTrue(
             "if: github.event_name == 'pull_request' && github.event.action != 'labeled' && "
             "!github.event.pull_request.draft && "
@@ -1578,15 +1581,15 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
                                   'rust-cache@', 'actions/cache/', 'ci-full-result.py', 'ci-required-result.py'):
                     self.assertNotIn(forbidden, job)
-        for gate in ('required-gate', 'explicit-full-gate'):
-            self.assertNotIn('pr-fast-preview', JOBS[gate])
+        self.assertNotIn('pr-fast-preview', JOBS['required-gate'])
+        self.assertNotIn('pr-fast-preview', full_jobs()['explicit-full-gate'])
         baseline = JOBS['rust-baseline']
         self.assertIn('name: ${{ needs.select.outputs.selection_artifact }}', baseline)
         self.assertIn('--plan "$RUNNER_TEMP/selection.json"', baseline)
         self.assertIn('SOURCE_SHA: ${{ needs.select.outputs.source_sha }}', baseline)
 
     def test_manual_candidate_full_is_read_only_and_not_scheduled(self):
-        candidate = JOBS['candidate-full-regression']
+        candidate = full_jobs()['candidate-full-regression']
         self.assertIn("needs.select.outputs.trusted_source != 'true' && github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'", candidate)
         self.assertIn('cache-mode: read', candidate)
         self.assertNotIn('cache-mode: write', candidate)
@@ -1844,24 +1847,21 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('for file in plan-rust-required-scope.py ci-required-scope.json ci-required-result.py ci-formal-plan.py ci-formal-process-suites.json;', select)
         self.assertIn('bootstrap_full=true', select)
         self.assertIn('&& "$GITHUB_REF" != refs/heads/main', select)
-        authority_consumers = {name for name, job in JOBS.items()
-                               if 'name: ${{ needs.select.outputs.authority_artifact }}' in job}
+        all_jobs = JOBS | full_jobs()
+        authority_consumers = {name for name, job in all_jobs.items() if 'name: ${{ needs.select.outputs.authority_artifact }}' in job}
         self.assertEqual(authority_consumers, {'formal-debug-build', 'formal-debug-build-trusted',
             'formal-endpoint-build', 'formal-endpoint-build-trusted', 'formal-test-build',
             'formal-test-build-trusted', 'formal-process-tests', 'formal-process',
             'workflow-governance', 'required-gate', 'explicit-full-gate'})
         for name, job in JOBS.items():
-            if name != 'pr-fast-preview':
-                self.assertNotIn('matrix.group', job, name)
+            if name != 'pr-fast-preview': self.assertNotIn('matrix.group', job, name)
         self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', WORKFLOW)), WORKFLOW.count('persist-credentials: false'))
         self.assertNotIn('secrets.', WORKFLOW)
-        without_admitted_uploads = WORKFLOW
+        without_admitted_uploads = WORKFLOW + ('\n' + full_workflow() if full_workflow() != WORKFLOW else '')
         for family, suffix in itertools.product(('formal-debug', 'formal-endpoint'), ('', '-trusted')):
             name = family + '-build' + suffix
-            dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)',
-                                                                 JOBS[name], re.M | re.S)
-                                    if 'uses: Swatinem/rust-cache@' in step
-                                    and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family in step)
+            dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[name], re.M | re.S)
+                                    if 'uses: Swatinem/rust-cache@' in step and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family in step)
             self.assertEqual(dependency_cache.count('GH_TOKEN: ${{ github.token }}'), 1)
             without_admitted_uploads = without_admitted_uploads.replace(dependency_cache, '', 1)
         if '    container:' in JOBS['oasis7-test-build-trusted']:
@@ -1869,14 +1869,14 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: ordinary-image', ordinary_cache)
             self.assertEqual(ordinary_cache.count('GH_TOKEN: ${{ github.token }}'), 1)
             without_admitted_uploads = without_admitted_uploads.replace(ordinary_cache, '', 1)
-        admission = JOBS['periodic-admission']
+        admission = full_jobs()['periodic-admission']
         self.assertIn("if: github.event_name == 'schedule'", admission)
         self.assertIn('actions: read', admission)
         self.assertNotIn('write', admission)
         self.assertIn('ref: ${{ github.workflow_sha }}', admission)
         self.assertEqual(admission.count('GH_TOKEN: ${{ github.token }}'), 1)
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
-        for step in full_regression_cache_token_steps(JOBS['full-regression']):
+        for step in full_regression_cache_token_steps(full_jobs()['full-regression']):
             without_admitted_uploads = without_admitted_uploads.replace(
                 step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
         self.assertNotIn('GH_TOKEN:', without_admitted_uploads)
@@ -2066,7 +2066,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                    ('formal-debug-build', 'formal-debug-build-trusted'),
                                    ('formal-endpoint-build', 'formal-endpoint-build-trusted')):
                 for name, expected in ((reader, not writer_expected), (writer, writer_expected)):
-                    condition = JOBS[name].split('    if:', 1)[1].split('    runs-on:', 1)[0].strip().removeprefix('>-')
+                    condition = (JOBS | full_jobs())[name].split('    if:', 1)[1].split('    runs-on:', 1)[0].strip().removeprefix('>-')
                     for token, value in values.items():
                         condition = condition.replace(token, repr(value))
                     condition = re.sub(r'!(?!=)', 'not ', condition.replace('&&', ' and ').replace('||', ' or '))
