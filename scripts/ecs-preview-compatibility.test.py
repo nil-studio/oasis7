@@ -5,8 +5,13 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 from ecs_preview_compatibility import source_evidence, validate_source_evidence, evaluate_viewer
 
 

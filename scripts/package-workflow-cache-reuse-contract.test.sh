@@ -203,17 +203,19 @@ for path in workflow_paths:
         git = fixture / "git"
         git.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_HEAD"\n')
         git.chmod(0o755)
-        contexts = [("refs/heads/main", "event", "event", "workflow_dispatch", "true"),
-                    ("refs/heads/main", "candidate", "event", "workflow_dispatch", "false"),
-                    ("refs/heads/other", "event", "event", "workflow_dispatch", "false")]
+        contexts = [("refs/heads/main", "event", "event", "workflow_dispatch", "false", "true"),
+                    ("refs/heads/main", "candidate", "event", "workflow_dispatch", "false", "false"),
+                    ("refs/heads/other", "event", "event", "workflow_dispatch", "false", "false")]
         if path.name == "release-packages.yml":
-            contexts += [("refs/heads/main", "event", "stale-workflow", "workflow_dispatch", "false"),
-                         ("refs/heads/main", "event", "event", "push", "false")]
-        for ref, head, workflow_sha, event, expected in contexts:
+            contexts += [("refs/heads/main", "event", "stale-workflow", "workflow_dispatch", "false", "false"),
+                         ("refs/heads/main", "event", "event", "push", "false", "false"),
+                         ("refs/heads/main", "event", "event", "workflow_dispatch", "true", "false")]
+        for ref, head, workflow_sha, event, read_only, expected in contexts:
             output = fixture / "output"
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
                        GITHUB_REF=ref, GITHUB_SHA="event", TEST_HEAD=head, GITHUB_OUTPUT=str(output),
-                       GITHUB_WORKFLOW_SHA=workflow_sha, GITHUB_EVENT_NAME=event)
+                       GITHUB_WORKFLOW_SHA=workflow_sha, GITHUB_EVENT_NAME=event,
+                       PACKAGE_READ_ONLY=read_only)
             subprocess.run(["bash", "-e", "-o", "pipefail", "-c", shell], env=env, check=True)
             assert output.read_text() == "save=" + expected + "\n"
             output.unlink()
@@ -688,7 +690,8 @@ def evaluate(predicate, context, cancelled=False):
 
 base_context = {"github.ref": "refs/heads/main", "github.event_name": "workflow_dispatch",
                 "github.workflow_sha": "event", "github.sha": "event",
-                "needs.plan.outputs.checkoutSha": "event", "needs.plan.result": "success",
+                "needs.plan.outputs.checkoutSha": "event", "needs.plan.outputs.readOnly": "false",
+                "needs.plan.result": "success",
                 "needs.build-web-dist.result": "success", "needs.package-native.result": "success",
                 "needs.release_gate.result": "success"}
 for name in ("cache-bootstrap-maintenance", "cache-maintenance"):
@@ -705,7 +708,8 @@ for name in ("cache-bootstrap-maintenance", "cache-maintenance"):
     assert not evaluate(predicate, base_context, cancelled=True)
     for change in ({"github.ref": "refs/tags/v1"}, {"github.ref": "refs/heads/candidate"},
                    {"github.event_name": "push"}, {"github.workflow_sha": "stale"},
-                   {"needs.plan.outputs.checkoutSha": "old-tag"}, {"needs.plan.result": "failure"}):
+                   {"needs.plan.outputs.checkoutSha": "old-tag"}, {"needs.plan.result": "failure"},
+                   {"needs.plan.outputs.readOnly": "true"}):
         assert not evaluate(predicate, base_context | change), (name, change)
 assert "    needs: plan\n" in job_body(release, "cache-bootstrap-maintenance")
 assert "    needs: [plan, build-web-dist, package-native]\n" in job_body(release, "cache-maintenance")
@@ -715,7 +719,11 @@ for web, native in itertools.product(("success", "failure", "skipped", "cancelle
     assert actual == ("success" in (web, native)), (web, native)
 assert "    needs: [plan, release_gate, cache-bootstrap-maintenance]\n" in release_web_build
 assert "    needs: [plan, package-native]\n" in job_body(release, "publish-release")
+assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(release, "package-index")
 assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(mainnet, "package-index")
+assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
+assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
+assert not evaluate(release_condition("package-index"), base_context)
 for name, required in (("build-web-dist", "release_gate"),
                        ("package-native", "build-web-dist"), ("publish-release", "package-native")):
     body = job_body(release, name)
@@ -1011,9 +1019,15 @@ def sync_container_contract(workflow):
     candidate = collector.split('  candidate-build)\n', 1)[1].split('    ;;', 1)[0]
     assert '--candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"' in candidate
     join = job_body(workflow, 'release_gate')
+    assert 'run: bash ./scripts/package-release-gate-aggregate.sh' in join
+    assert 'ref: ${{ github.workflow_sha }}' in join
+    assert 'persist-credentials: false' in join
+    assert 'sparse-checkout: scripts/package-release-gate-aggregate.sh' in join
+    assert 'sparse-checkout-cone-mode: false' in join
+    aggregator = (root / 'scripts/package-release-gate-aggregate.sh').read_text()
     for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
                        ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
-        assert f'test "$RUNTIME_SYNC_{key}" = {value}' in join
+        assert f'test "${{RUNTIME_SYNC_{key}:-}}" = {value}' in aggregator
     return True
 
 for workflow in (release, mainnet):
@@ -1025,7 +1039,7 @@ for workflow in (release, mainnet):
         workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
         workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
         workflow.replace('          save-if: false', '          save-if: true'),
-        workflow.replace('test "$RUNTIME_SYNC_MODULE_COUNT" = 37', 'test "$RUNTIME_SYNC_MODULE_COUNT" = 36'),
+        workflow.replace('run: bash ./scripts/package-release-gate-aggregate.sh', 'run: true'),
         workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
         workflow.replace('      volumes:\n', '      options: --privileged\n      volumes:\n'),
         workflow.replace('safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'),
@@ -1185,17 +1199,24 @@ for workflow in (release, mainnet):
 for workflow in (release, mainnet):
     if 'RUNTIME_SYNC_PURPOSE:' not in job_body(workflow, 'release_gate'):
         continue
-    join = job_body(workflow, 'release_gate').split('        run: |\n', 1)[1]
-    script = textwrap.dedent(join)
+    join = job_body(workflow, 'release_gate')
+    assert join.count('run: bash ./scripts/package-release-gate-aggregate.sh') == 1
+    helper_source = (root / 'scripts/package-release-gate-aggregate.sh').read_text()
+    for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
+                       ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
+        assert f'test "${{RUNTIME_SYNC_{key}:-}}" = {value}' in helper_source
+    program = root / 'scripts/package-release-gate-aggregate.sh'
     values = {f'{name}_RESULT': 'success' for name in ('RUNTIME_CORE', 'RUNTIME_SUPPORT', 'RUNTIME_SYNC', 'WEB', 'SOAK')}
     values.update(RUNTIME_SYNC_PURPOSE='current-source-freshness', RUNTIME_SYNC_MODULE_COUNT='37',
                   RUNTIME_SYNC_LEGACY_INTEGRITY='true', RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED='false')
-    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=dict(os.environ, **values), capture_output=True)
+    result = subprocess.run(['bash', str(program)], cwd=root, env=dict(os.environ, **values), capture_output=True)
     assert result.returncode == 0, result.stderr
     for key, value in (('RUNTIME_SYNC_PURPOSE', 'release-proof'), ('RUNTIME_SYNC_MODULE_COUNT', '36'),
-                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true')):
-        result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
-                                env=dict(os.environ, **(values | {key:value})), capture_output=True)
+                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true'),
+                       ('RUNTIME_CORE_RESULT', 'failure'), ('RUNTIME_SYNC_RESULT', 'skipped'),
+                       ('WEB_RESULT', 'cancelled'), ('SOAK_RESULT', '')):
+        result = subprocess.run(['bash', str(program)], cwd=root,
+                                env=dict(os.environ, **(values | {key: value})), capture_output=True)
         assert result.returncode != 0, (key, value)
 
 if helper_path.exists():

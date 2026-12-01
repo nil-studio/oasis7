@@ -24,6 +24,11 @@ LEGACY_V3_CONSOLIDATED_GROUPS = LEGACY_V2_CONSOLIDATED_GROUPS | frozenset({
 LEGACY_V4_CONSOLIDATED_GROUPS = LEGACY_V3_CONSOLIDATED_GROUPS | frozenset({
     'operational_contracts',
 })
+LEGACY_V5_CONSOLIDATED_GROUPS = LEGACY_V4_CONSOLIDATED_GROUPS | frozenset({
+    'command_center',
+    'doc_checker_contracts',
+    'site_quality',
+})
 DIRECT_CUSTODY_JOBS = (
     'custody-native-contracts',
     'custody-native',
@@ -42,15 +47,15 @@ def _consolidation_overrides(config, plan):
             raise ValueError('unsupported command center offline version')
         if (type(config_offline) is not int or config_offline != 1
                 or config.get('group_jobs', {}).get('command_center') != 'baseline'
-                or plan.get('contract_job_consolidation_version') != 5):
+                or plan.get('contract_job_consolidation_version') not in (5, 6)):
             raise ValueError('untrusted command center offline capability')
     if 'contract_job_consolidation_version' not in plan:
         return None
     version = plan['contract_job_consolidation_version']
     config_version = config.get('contract_job_consolidation_version')
-    if type(version) is not int or version not in (1, 2, 3, 4, 5):
+    if type(version) is not int or version not in (1, 2, 3, 4, 5, 6):
         raise ValueError('unsupported contract job consolidation version')
-    if type(config_version) is not int or config_version not in (1, 2, 3, 4, 5) or version > config_version:
+    if type(config_version) is not int or config_version not in (1, 2, 3, 4, 5, 6) or version > config_version:
         raise ValueError('untrusted contract job consolidation capability')
     overrides = config.get('group_jobs')
     if not isinstance(overrides, dict) or not overrides:
@@ -66,9 +71,10 @@ def _consolidation_overrides(config, plan):
             2: LEGACY_V2_CONSOLIDATED_GROUPS,
             3: LEGACY_V3_CONSOLIDATED_GROUPS,
             4: LEGACY_V4_CONSOLIDATED_GROUPS,
+            5: LEGACY_V5_CONSOLIDATED_GROUPS,
         }[version]
         result = {group: job for group, job in overrides.items() if group in allowed}
-        if config_version == 5:
+        if config_version in (5, 6):
             # v1..v4 routed compile_metrics (v1..v4) and packaging_contracts (v3..v4)
             # to standalone doc-checker-contracts before v5 folded them into baseline.
             if 'compile_metrics' in result:

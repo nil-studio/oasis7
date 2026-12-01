@@ -8,6 +8,10 @@ on:
         description: Publish a qualified main bundle to the Preview channel
         type: boolean
         default: false
+      canonical_only_web:
+        description: Build canonical-only Web artifact (preview publishing remains disabled)
+        type: boolean
+        default: false
       retained_release:
         description: Existing OSS release ID to select without rebuilding (requires publish_preview)
         type: string
@@ -92,9 +96,13 @@ jobs:
           cache-on-failure: false
       - name: Build Viewer Web only
         run: |
-          ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/optional-payload
-          ./scripts/copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload
-          ./scripts/package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz
+          canonical_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
+          ./scripts/build-viewer-software-safe.sh --optional-payload-dir output/optional-payload "${canonical_args[@]}"
+          ./scripts/copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload "${canonical_args[@]}"
+          ./scripts/package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz "${canonical_args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ecs-web-stage
@@ -471,7 +479,7 @@ jobs:
   publish-preview:
     needs: [package, native-trusted]
     if: >-
-      always() && !cancelled() && inputs.publish_preview &&
+      always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((inputs.retained_release == '' && needs.package.result == 'success' && needs.native-trusted.result == 'success') ||

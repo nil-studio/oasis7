@@ -13,9 +13,11 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def resolve(requested, release=False):
+def resolve(requested, release=False, mode="release"):
     if not requested or any(ord(c) < 32 or ord(c) == 127 for c in requested):
         raise ValueError("invalid package ref")
+    if mode not in ("release", "mainnet-readonly"):
+        raise ValueError("invalid package mode")
     if release:
         tag = requested.removeprefix("refs/tags/")
         if not re.fullmatch(r"(?:v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|20[0-9]{2}-[0-9]{2}-[0-9]{2}_v[0-9]+)", tag):
@@ -46,15 +48,19 @@ def resolve(requested, release=False):
             "requestedRef": requested, "resolvedRef": ref,
             "tagObjectSha": git("rev-parse", "--verify", ref) if kind == "tag" else None,
             "checkoutSha": sha, "trustedDefaultSha": default,
+            "packageMode": mode, "readOnly": mode == "mainnet-readonly",
             "version": ref.removeprefix("refs/tags/").removeprefix("v") if kind == "tag" else sha[:12]}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--mode", choices=("release", "mainnet-readonly"), default="release")
     parser.add_argument("--release-web-image-source")
     args = parser.parse_args()
-    plan = resolve(os.environ["REQUESTED_REF"], args.release)
+    if os.environ.get("GITHUB_EVENT_NAME") == "push" and args.mode != "release":
+        raise ValueError("mainnet-readonly mode requires workflow_dispatch")
+    plan = resolve(os.environ["REQUESTED_REF"], args.release, args.mode)
     image_compatible = None
     if args.release_web_image_source:
         spec = importlib.util.spec_from_file_location("release_web_image", Path(__file__).with_name("ci-release-web-image.py"))
@@ -63,8 +69,9 @@ if __name__ == "__main__":
         image_compatible = all(image.compatible(Path.cwd(), args.release_web_image_source, sha)
                                for sha in (plan["checkoutSha"], plan["workflowSha"]))
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        for key in ("checkoutSha", "version", "resolvedRef"):
+        for key in ("checkoutSha", "version", "resolvedRef", "packageMode"):
             output.write(key + "=" + plan[key] + "\n")
+        output.write("readOnly=" + str(plan["readOnly"]).lower() + "\n")
         output.write("sourcePlan=" + json.dumps(plan, separators=(",", ":")) + "\n")
         if image_compatible is not None:
             output.write("webImageCompatible=" + str(image_compatible).lower() + "\n")

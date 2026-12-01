@@ -524,7 +524,7 @@ def support_fixture_subprocess(module, root, path, directory):
     BASE test to anticipate every transitive shell function. Drivers predating
     the source interface keep their original extraction/dispatch behavior.
     """
-    if path != 'scripts/ci-support-profiles.test.py':
+    if path not in ('scripts/ci-support-profiles.test.py', 'scripts/tests/ci-support-profiles.test.py'):
         return
     driver = root / 'scripts/ci-tests.sh'
     if '# ci-driver-library: functions-v1' not in driver.read_text().splitlines():
@@ -694,11 +694,17 @@ def contract_workers(task_count):
 
 _HEAVY_CONTRACT_ORDER = {
     PLANNER_TEST: 0,
+    'scripts/tests/plan-rust-required-scope.test.py': 0,
     'scripts/ci-formal-process.test.py': 1,
+    'scripts/tests/ci-formal-process.test.py': 1,
     'scripts/ci-workspace-cache.test.py': 2,
+    'scripts/tests/ci-workspace-cache.test.py': 2,
     'scripts/ci-workflow.test.py': 3,
+    'scripts/tests/ci-workflow.test.py': 3,
     'scripts/ci-cache-maintenance.test.py': 4,
+    'scripts/tests/ci-cache-maintenance.test.py': 4,
     'scripts/ci-local-check.test.py': 5,
+    'scripts/tests/ci-local-check.test.py': 5,
 }
 
 
@@ -801,9 +807,14 @@ def run_contract_batch(root, snapshot, tasks, *, retain=(), origin='trusted-base
 
 def local_contract(root, path):
     """Witness every current-source case of an audited procedural CLI."""
-    allowed = {'scripts/product-doc-governance-check.test.py',
-               'scripts/product-doc-content-check.test.py',
-               'scripts/system-design-traceability-check.test.py'}
+    allowed = {
+        'scripts/product-doc-governance-check.test.py',
+        'scripts/tests/product-doc-governance-check.test.py',
+        'scripts/product-doc-content-check.test.py',
+        'scripts/tests/product-doc-content-check.test.py',
+        'scripts/system-design-traceability-check.test.py',
+        'scripts/tests/system-design-traceability-check.test.py',
+    }
     if path not in allowed or not (root / path).is_file() or (root / path).resolve() != root / path:
         raise ValueError('local contract requires a regular audited procedural test path')
     count = run_contract(root, root, path, origin='local-source')
