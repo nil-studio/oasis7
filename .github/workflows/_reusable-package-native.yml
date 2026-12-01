@@ -1,0 +1,326 @@
+name: Reusable Native Packaging
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+      target_triple:
+        required: true
+        type: string
+      asset_name:
+        required: true
+        type: string
+      checkout_sha:
+        required: true
+        type: string
+      rust_toolchain:
+        required: false
+        type: string
+        default: "1.96.0"
+      mold_install_dir_name:
+        required: true
+        type: string
+      build_profile:
+        required: false
+        type: string
+        default: packaging
+      mode:
+        required: true
+        type: string
+      trusted_writer:
+        required: false
+        type: boolean
+        default: false
+      read_only:
+        required: false
+        type: boolean
+        default: false
+      source_plan:
+        required: false
+        type: string
+        default: ""
+      resolved_ref:
+        required: false
+        type: string
+        default: ""
+      package_version:
+        required: false
+        type: string
+        default: ""
+      package_mode:
+        required: false
+        type: string
+        default: ""
+      linux_cache_family:
+        required: true
+        type: string
+      linux_cache_shared_key:
+        required: true
+        type: string
+      non_linux_cache_shared_key:
+        required: true
+        type: string
+      non_linux_cache_save_enabled:
+        required: false
+        type: boolean
+        default: false
+      non_linux_cache_on_failure:
+        required: false
+        type: boolean
+        default: true
+      cache_continue_on_error:
+        required: false
+        type: boolean
+        default: false
+      verify_dpkg_deb:
+        required: false
+        type: boolean
+        default: false
+      verify_parallel_stage_support:
+        required: false
+        type: boolean
+        default: false
+      cargo_build_jobs:
+        required: false
+        type: string
+        default: "1"
+      stage_artifact_name:
+        required: false
+        type: string
+        default: ""
+      web_dist_artifact_name:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Shared repository budget; GitHub capacity and billing must also permit 20 GB.
+  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  RUST_TOOLCHAIN: ${{ inputs.rust_toolchain }}
+
+jobs:
+  package-native:
+    name: compile-${{ inputs.platform }}
+    if: ${{ !inputs.trusted_writer }}
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 180
+    container: &reusable-native-container
+      image: ${{ inputs.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      options: --user 1001:1001 --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    steps: &reusable-native-steps
+      # Use the executing workflow tools before restoring the complete source checkout.
+      - name: Check out workflow linker setup
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/setup-linux-mold
+      - name: Configure mold for Linux host linking
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-linux-mold
+        with:
+          install-dir: ${{ runner.temp }}/${{ inputs.mold_install_dir_name }}
+      # Omitting sparse-checkout disables it and restores the full business source.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_sha }}
+          persist-credentials: false
+      - name: Trust the checked-out Linux workspace path
+        if: runner.os == 'Linux'
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify planned source HEAD
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.checkout_sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify parallel native stage support
+        if: inputs.verify_parallel_stage_support
+        shell: bash
+        run: |
+          test -f scripts/package-native-stage.py
+          test -s scripts/package-native-stage.py
+          test ! -L scripts/package-native-stage.py
+      - name: Compute Linux package cache save eligibility
+        id: linux-package-cache-write
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE_READ_ONLY: ${{ inputs.read_only }}
+        run: |
+          set -euo pipefail
+          cache_write=false
+          live_head="$(git rev-parse HEAD)"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" && "${live_head}" == "${GITHUB_SHA}" ]]; then
+            if [[ "${{ inputs.mode }}" == "testnet-stage" || (
+              "${GITHUB_WORKFLOW_SHA}" == "${GITHUB_SHA}" && "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+              "${PACKAGE_READ_ONLY:-false}" != "true"
+            ) ]]; then
+              cache_write=true
+            fi
+          fi
+          echo "save=${cache_write}" >> "${GITHUB_OUTPUT}"
+      - name: Install pinned Rust toolchain
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile default
+          rustup default "${RUST_TOOLCHAIN}"
+          if [[ "${{ inputs.target_triple }}" != "native" ]]; then
+            rustup target add "${{ inputs.target_triple }}" --toolchain "${RUST_TOOLCHAIN}"
+          fi
+      - name: Verify the fixed Linux package toolchain
+        id: source-toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -x "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER:?verified mold wrapper is required}"
+          RUSTUP_AUTO_INSTALL=0 cargo +"$RUST_TOOLCHAIN" --version
+          pkg-config --exists wayland-client wayland-protocols xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          if [[ "${{ inputs.verify_dpkg_deb }}" == "true" ]]; then
+            dpkg-deb --version
+          fi
+          if RUSTUP_AUTO_INSTALL=0 rustup show active-toolchain; then
+            echo "image_toolchain=true" >> "$GITHUB_OUTPUT"
+          else
+            # A historical source pin may be absent from the image.
+            image_rustup_home="$RUSTUP_HOME"
+            RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oasis7-native-rustup.XXXXXX")"
+            export RUSTUP_HOME
+            mkdir "$RUSTUP_HOME/toolchains"
+            cp "$image_rustup_home/settings.toml" "$RUSTUP_HOME/settings.toml"
+            for toolchain in "$image_rustup_home"/toolchains/*; do
+              ln -s "$toolchain" "$RUSTUP_HOME/toolchains/"
+            done
+            rustup toolchain install --no-self-update --no-update --profile default
+            rustup show active-toolchain
+            printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
+          fi
+      - name: Install native dependency cache admission
+        id: dependency-cache-tools
+        if: >-
+          hashFiles('scripts/ci-rust-cache-admission.cjs') != '' &&
+          !inputs.read_only &&
+          (
+            (inputs.mode == 'testnet-stage' && runner.os == 'Linux' && github.job == 'package-native-trusted' && steps.source-toolchain.outputs.image_toolchain == 'true' && steps.linux-package-cache-write.outputs.save == 'true') ||
+            (inputs.mode == 'release-package' && (runner.os != 'Linux' || (steps.source-toolchain.outputs.image_toolchain == 'true' && steps.linux-package-cache-write.outputs.save == 'true')))
+          )
+        continue-on-error: true
+        shell: bash
+        run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: runner.os == 'Linux' && steps.source-toolchain.outputs.image_toolchain == 'true'
+        continue-on-error: ${{ inputs.cache_continue_on_error }}
+        env:
+          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
+          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: ${{ inputs.linux_cache_family }}
+          RUST_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ inputs.checkout_sha }}
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && steps.linux-package-cache-write.outputs.save == 'true' && ((inputs.mode == 'testnet-stage' && github.job == 'package-native-trusted') || (inputs.mode == 'release-package' && inputs.checkout_sha == github.sha)) }}
+          shared-key: ${{ inputs.linux_cache_shared_key }}
+          cache-provider: github
+          cache-on-failure: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: runner.os != 'Linux'
+        continue-on-error: ${{ inputs.cache_continue_on_error }}
+        env:
+          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
+          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: ${{ runner.os == 'Windows' && 'release-windows' || 'release-macos' }}
+          OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ inputs.checkout_sha }}
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          save-if: ${{ inputs.non_linux_cache_save_enabled && job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.checkout_sha == github.sha && github.workflow_sha == github.sha && !inputs.read_only }}
+          shared-key: ${{ inputs.non_linux_cache_shared_key }}
+          cache-provider: github
+          cache-on-failure: ${{ inputs.non_linux_cache_on_failure }}
+      - name: Compile native binaries
+        if: inputs.mode == 'testnet-stage'
+        shell: bash
+        env:
+          # Serialize native Cargo builds after repeated memory/swap exhaustion.
+          CARGO_BUILD_JOBS: ${{ inputs.cargo_build_jobs }}
+        run: |
+          if [[ "${RUNNER_OS}" == "Linux" ]]; then
+            python3 -u - <<'PY' &
+          import datetime
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+
+          while True:
+              print("native build resources", datetime.datetime.now(datetime.timezone.utc).isoformat())
+              subprocess.run(["free", "-m"], check=False)
+              subprocess.run(["df", "-h", os.environ["GITHUB_WORKSPACE"]], check=False)
+              for metric in ("memory.current", "memory.max", "memory.events"):
+                  path = Path("/sys/fs/cgroup") / metric
+                  if path.is_file():
+                      print(metric, path.read_text().strip())
+              time.sleep(60)
+          PY
+            resource_monitor=$!
+            trap 'kill "${resource_monitor}" 2>/dev/null || true; wait "${resource_monitor}" 2>/dev/null || true' EXIT
+          fi
+          ./scripts/build-game-launcher-bundle.sh \
+            --platform "${{ inputs.platform }}" \
+            --target-triple "${{ inputs.target_triple }}" \
+            --native-only \
+            --out-dir output/native-stage \
+            --ops-out-dir output/native-stage/ops \
+            --profile "${{ inputs.build_profile }}"
+      - name: Archive native stage
+        if: inputs.mode == 'testnet-stage'
+        shell: bash
+        run: tar -C output/native-stage -czf output/native-stage.tar.gz .
+      - name: Upload native stage
+        if: inputs.mode == 'testnet-stage'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.stage_artifact_name }}
+          path: output/native-stage.tar.gz
+          if-no-files-found: error
+
+  package-native-trusted:
+    cache-mode: write
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    name: compile-trusted-${{ inputs.platform }}
+    if: ${{ inputs.trusted_writer }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 180
+    container: *reusable-native-container
+    steps: *reusable-native-steps
