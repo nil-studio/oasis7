@@ -375,19 +375,13 @@ impl FileFormalEndpoint {
                 cancelled: &stopped,
             };
             let mut originals = store.original_reader(&mut io);
-            verify_native_environment(
-                &core,
-                &mut originals,
-                memory,
-                &mut core_budget,
-                || {
-                    let stop = cancelled();
-                    if stop {
-                        stopped.store(true, Ordering::Release);
-                    }
-                    stop
-                },
-            )
+            verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
+                let stop = cancelled();
+                if stop {
+                    stopped.store(true, Ordering::Release);
+                }
+                stop
+            })
             .map_err(|error| invalid(format!("IWS native external original: {error}")))
         })();
         // Even on failure the physical reads have occurred; debit the caller

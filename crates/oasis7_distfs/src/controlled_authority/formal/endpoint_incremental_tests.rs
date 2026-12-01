@@ -5,12 +5,12 @@ use crate::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
     objects::{IncrementalObjectStore, ObjectIo},
 };
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
     initial_activation_input_bytes,
     test_fixtures::incremental as iws,
 };
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_formal_protocol::native_environment::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 #[test]
@@ -348,12 +348,8 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         write_bytes_remaining: 16 << 20,
     };
     {
-        let store = IncrementalObjectStore::create(
-            &pages,
-            &mut original_physical,
-            &no_cancel,
-        )
-        .unwrap();
+        let store =
+            IncrementalObjectStore::create(&pages, &mut original_physical, &no_cancel).unwrap();
         let mut object_io = ObjectIo {
             physical: &mut original_physical,
             logical: &mut original_logical,
