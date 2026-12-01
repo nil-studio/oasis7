@@ -20,14 +20,18 @@ fn real_legacy_input_bundle_roundtrip() -> support::Result<()> {
     std::fs::create_dir(&root)?;
     let scratch = Scratch(root);
     let bundle = scratch.0.join("bundle");
-    let source = std::env::var("GITHUB_SHA").or_else(|_| std::env::var("OASIS7_LEGACY_SOURCE_SHA"))?;
+    let source =
+        std::env::var("GITHUB_SHA").or_else(|_| std::env::var("OASIS7_LEGACY_SOURCE_SHA"))?;
     // Both preparation and validation use this harness ELF. The horizon is input
     // metadata; this test does not execute ticks or measure the release runner.
     support::prepare(&repo, &bundle, &source, 1024)?;
     assert!(support::prepare(&repo, &bundle, &source, 1024).is_err());
     let (input, wasm) = support::load(&bundle)?;
     let identity = std::fs::read(bundle.join("published.identity.json"))?;
-    std::fs::write(bundle.join("published.identity.json"), b"invalid provenance")?;
+    std::fs::write(
+        bundle.join("published.identity.json"),
+        b"invalid provenance",
+    )?;
     assert!(support::load(&bundle).is_err());
     std::fs::write(bundle.join("published.identity.json"), identity)?;
     let mut bad = input.clone();

@@ -1,6 +1,6 @@
 use oasis7_runtime::{
-    ModuleAbiContract, ModuleArtifactIdentity, ModuleKind, ModuleLimits, ModuleManifest, ModuleRole,
-    ModuleSubscription, ModuleSubscriptionStage,
+    ModuleAbiContract, ModuleArtifactIdentity, ModuleKind, ModuleLimits, ModuleManifest,
+    ModuleRole, ModuleSubscription, ModuleSubscriptionStage,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -115,7 +115,10 @@ fn descriptor(hash: String, identity: ModuleArtifactIdentity) -> ModuleManifest 
         artifact_identity: Some(identity),
         subscriptions: vec![
             ModuleSubscription {
-                event_kinds: vec!["domain.agent_registered".into(), "domain.agent_moved".into()],
+                event_kinds: vec![
+                    "domain.agent_registered".into(),
+                    "domain.agent_moved".into(),
+                ],
                 action_kinds: vec![],
                 stage: Some(ModuleSubscriptionStage::PostEvent),
                 filters: None,
