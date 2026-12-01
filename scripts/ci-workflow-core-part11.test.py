@@ -450,6 +450,7 @@ print({m0!r})
                 'fromJSON(needs.select.outputs.plan).custody_execution_version': 1,
                 'fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version': 2,
                 'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version': 5,
+                'fromJSON(needs.select.outputs.plan).native_domain_consolidation_version': 0,
                 'github.event_name': 'pull_request',
                 'github.ref': 'refs/pull/1/merge',
                 'github.workflow_sha': 'a',

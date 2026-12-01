@@ -165,6 +165,7 @@ WORKSPACE_SUPPORT_DIRECT_GATE_VERSION = 2
 WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS = (1, 2)
 FLEET_HEALTH_SUBCONTRACTS_VERSION = 1
 COMMAND_CENTER_OFFLINE_VERSION = 1
+NATIVE_DOMAIN_CONSOLIDATION_VERSION = 1
 FLEET_HEALTH_OSES = ('ubuntu-24.04', 'windows-2022', 'macos-15')
 FLEET_HEALTH_CHECKS = ('fleet_script', 'hosted_access', 'macos_signer', 'host_cleanup')
 FLEET_HEALTH_CHECK_OSES = {
@@ -2027,6 +2028,10 @@ def validate_config(config):
                 or config.get('contract_job_consolidation_version') not in (5, 6)
                 or config.get('group_jobs', {}).get('command_center') != 'baseline'):
             raise ValueError('invalid command center offline capability')
+    if 'native_domain_consolidation_version' in config:
+        if (type(config['native_domain_consolidation_version']) is not int
+                or config['native_domain_consolidation_version'] != NATIVE_DOMAIN_CONSOLIDATION_VERSION):
+            raise ValueError('invalid native domain consolidation capability')
     if 'ordinary_scope_config_slice_version' in config:
         if (type(config['ordinary_scope_config_slice_version']) is not int
                 or config['ordinary_scope_config_slice_version'] not in ORDINARY_SCOPE_CONFIG_SLICE_VERSIONS
@@ -5291,6 +5296,9 @@ def complete_ordinary_partitions(config, plan):
         plan['contract_job_consolidation_version'] = config['contract_job_consolidation_version']
         if config.get('command_center_offline_version') == COMMAND_CENTER_OFFLINE_VERSION:
             plan['command_center_offline_version'] = COMMAND_CENTER_OFFLINE_VERSION
+    if (config.get('native_domain_consolidation_version') == NATIVE_DOMAIN_CONSOLIDATION_VERSION
+            and plan.get('fast_plan_version') == FAST_PLAN_VERSION):
+        plan['native_domain_consolidation_version'] = NATIVE_DOMAIN_CONSOLIDATION_VERSION
     # The unchanged producer already supplies both default snapshots and the
     # runtime/component libraries. Actual nonempty inventories remain checked
     # at build and consumption; smaller policy migrations keep the all owner.

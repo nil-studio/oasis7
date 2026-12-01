@@ -1238,7 +1238,7 @@ class WorkflowAdvisoryTests(GitFixture):
             cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertEqual(affected.returncode, 0, affected.stderr)
         affected_advisory = json.loads(affected.stdout)['workflow_advisory']
-        self.assertTrue(any('Small code change (1 code file(s)) selects heavy CI (consensus, rust_baseline)' in item
+        self.assertTrue(any('Small code change (1 code file(s)) selects heavy CI (oasis7_required, rust_baseline)' in item
                             for item in affected_advisory['reminders']), affected_advisory['reminders'])
 
         for index in range(31):

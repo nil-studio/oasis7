@@ -129,7 +129,7 @@ class Selection(unittest.TestCase):
                 head = self.commit()
                 plan = selector.select(config, base, head)
                 self.assertEqual(plan['scope'], 'targeted')
-                self.assertTrue({'rust_baseline', 'net', 'node'}.issubset(plan['groups']))
+                self.assertTrue({'rust_baseline', 'net', 'oasis7_required'}.issubset(plan['groups']))
                 with self.assertRaises(selector.UnknownInputsError):
                     selector.select(old, base, head)
         for path in ('vendor-libp2p-quic-0.14.0/src/transport.rs',
@@ -152,7 +152,7 @@ class Selection(unittest.TestCase):
                 self.write(path, 'fixed Swarm patch source')
                 plan = selector.select(config, base, self.commit())
                 self.assertEqual(plan['scope'], 'targeted')
-                self.assertTrue({'rust_baseline', 'net', 'node'}.issubset(plan['groups']))
+                self.assertTrue({'rust_baseline', 'net', 'oasis7_required'}.issubset(plan['groups']))
         for path in ('vendor-libp2p-swarm-0.48.0/src/lib.rs',
                      'vendor-libp2p-swarm-0.48.0/unregistered.json',
                      'vendor-libp2p-swarm-0.49.0/src/lib.rs',
@@ -191,7 +191,7 @@ class Selection(unittest.TestCase):
                            if path.endswith('Cargo.toml') else 'network patch input')
                 self.write(path, content)
                 plan = selector.select(config, case_base, self.commit())
-                self.assertTrue({'rust_baseline', 'net', 'node'}.issubset(plan['groups']))
+                self.assertTrue({'rust_baseline', 'net', 'oasis7_required'}.issubset(plan['groups']))
                 # Manifest controls intentionally retain the existing full scope.
                 self.assertEqual(plan['scope'], 'full' if path.endswith('Cargo.toml') else 'targeted')
         case_base = self.git('rev-parse', 'HEAD')
@@ -2342,7 +2342,7 @@ class DarkSliceContractTests(unittest.TestCase):
         return {
             'scope': 'targeted', 'execution_profile': profile, 'fast_plan_version': 1,
             'test_policy_changed': False, 'fast_plan_exceptions': [],
-            'groups': ['baseline', 'distfs', 'node', 'oasis7_required', 'rust_baseline'],
+            'groups': ['baseline', 'distfs', 'oasis7_required', 'rust_baseline'],
             'resources': ['rust'], 'oasis7_required_packages': ['alpha_core', 'beta_rdep'],
             'oasis7_required_wasm_packages': [], 'workspace_support_profiles': [],
             'formal_suites': [], 'formal_shards': [], 'reasons': [],

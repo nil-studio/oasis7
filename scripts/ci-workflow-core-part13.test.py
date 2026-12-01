@@ -270,7 +270,7 @@ class WorkflowCorePart13(unittest.TestCase):
             'ordinary_dynamic_partition_version', 'ordinary_controls_in_rust_baseline_version',
             'ordinary_main_fast_cache_writer_version',
             'contract_job_consolidation_version', 'command_center_offline_version',
-            'workspace_support_direct_gate_version',
+            'native_domain_consolidation_version', 'workspace_support_direct_gate_version',
             'custody_compile_proof_version', 'custody_policy_tests_version', 'selection_sha256'})
         self.assertIn('plan: ${{ steps.workflow-plan.outputs.plan }}', JOBS['select'])
         guard = workflow_step_script(JOBS['required-gate'], 'Validate complete selection handoff')

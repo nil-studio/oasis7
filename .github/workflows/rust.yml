@@ -536,6 +536,10 @@ jobs:
                   or type(plan.get('contract_job_consolidation_version')) is not int or plan['contract_job_consolidation_version'] not in (5, 6)
                   or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
               raise ValueError('invalid command center offline capability')
+          capability = 'native_domain_consolidation_version'
+          if capability in plan and (type(plan[capability]) is not int or plan[capability] != 1
+                  or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
+              raise ValueError('invalid native domain consolidation capability')
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
@@ -585,7 +589,7 @@ jobs:
               'ordinary_execution', 'ordinary_artifact_delivery_version', 'ordinary_artifact_partition_version',
               'ordinary_dynamic_partition_version', 'ordinary_controls_in_rust_baseline_version',
               'ordinary_main_fast_cache_writer_version',
-              'contract_job_consolidation_version', 'command_center_offline_version', 'workspace_support_direct_gate_version',
+              'contract_job_consolidation_version', 'command_center_offline_version', 'native_domain_consolidation_version', 'workspace_support_direct_gate_version',
               'fleet_health_subcontracts_version', 'fleet_health_oses', 'fleet_health_checks',
               'oasis7_required_packages', 'custody_execution_version', 'custody_node_shards', 'custody_compile_proof_version', 'custody_policy_tests_version',
               'python_control_contract_version', 'groups', 'source_sha', 'tested_sha', 'policy_sha',
@@ -3614,6 +3618,7 @@ jobs:
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
       (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
+      fromJSON(needs.select.outputs.plan).native_domain_consolidation_version != 1 &&
       (needs.select.outputs.run_node == 'true' ||
        ((fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 2 ||
          fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 3 ||
@@ -5266,6 +5271,10 @@ jobs:
                   or type(plan.get('contract_job_consolidation_version')) is not int or plan['contract_job_consolidation_version'] not in (5, 6)
                   or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
               raise ValueError('invalid command center offline capability')
+          capability = 'native_domain_consolidation_version'
+          if capability in plan and (type(plan[capability]) is not int or plan[capability] != 1
+                  or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
+              raise ValueError('invalid native domain consolidation capability')
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
@@ -5319,7 +5328,7 @@ jobs:
               'ordinary_execution', 'ordinary_artifact_delivery_version', 'ordinary_artifact_partition_version',
               'ordinary_dynamic_partition_version', 'ordinary_controls_in_rust_baseline_version',
               'ordinary_main_fast_cache_writer_version',
-              'contract_job_consolidation_version', 'command_center_offline_version', 'workspace_support_direct_gate_version',
+              'contract_job_consolidation_version', 'command_center_offline_version', 'native_domain_consolidation_version', 'workspace_support_direct_gate_version',
               'fleet_health_subcontracts_version', 'fleet_health_oses', 'fleet_health_checks',
               'oasis7_required_packages', 'custody_execution_version', 'custody_node_shards', 'custody_compile_proof_version', 'custody_policy_tests_version',
               'python_control_contract_version', 'groups', 'source_sha', 'tested_sha', 'policy_sha',
