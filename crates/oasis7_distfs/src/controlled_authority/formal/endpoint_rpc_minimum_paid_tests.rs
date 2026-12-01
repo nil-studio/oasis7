@@ -272,3 +272,59 @@ fn response_minimum_nonroot_invalid_and_io_keep_original_poison_boundaries() {
         }
     }
 }
+
+/// A valid signed checkpoint needs the caller's original Work for the
+/// second binding hash/commitment copy, even after HOT and ancestry succeed.
+/// This is only a paid predicate, never a new checkpoint grant.
+#[test]
+fn paid_rpc_checkpoint_binding_uses_original_caller_and_keeps_copy_fee_until_checked() {
+    with_minimum_history_fixture(|endpoint, minimum| {
+        let (server_pool, server_work) = resources();
+        let owner = respond(
+            endpoint,
+            minimum,
+            true,
+            RpcReadBudget::new(&server_pool, &server_work, &mut || false),
+        )
+        .unwrap();
+        let response = &owner.response().body;
+        let body = Store::verify_remote_minimum(
+            &response.checkpoint_bytes,
+            &endpoint.instance().endpoint_public_key,
+            &response.minimum,
+            &response.ancestry,
+        )
+        .unwrap();
+        let (client_pool, client_work) = resources();
+        let before = client_work.remaining_read_bytes();
+        let (binding, fee) = paid_checkpoint_binding(
+            &body,
+            &response.checkpoint_bytes,
+            &mut client_work.bounded_context(&client_pool, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(binding, response.checkpoint);
+        assert_eq!(client_pool.used(), fee.bytes());
+        assert!(fee.bytes() > 0);
+        assert!(before - client_work.remaining_read_bytes() >= response.checkpoint_bytes.len() as u64);
+        drop(fee);
+        assert_eq!(client_pool.used(), 0);
+        let low = Work::new(1000, 1).unwrap();
+        assert!(paid_checkpoint_binding(
+            &body,
+            &response.checkpoint_bytes,
+            &mut low.bounded_context(&client_pool, &mut || false),
+        )
+        .is_err());
+        assert_eq!(client_pool.used(), 0);
+        assert!(paid_checkpoint_binding(
+            &body,
+            &response.checkpoint_bytes,
+            &mut client_work.bounded_context(&client_pool, &mut || true),
+        )
+        .is_err());
+        assert_eq!(client_pool.used(), 0);
+        drop(owner);
+        assert_eq!(server_pool.used(), 0);
+    });
+}
