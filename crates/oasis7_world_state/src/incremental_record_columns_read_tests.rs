@@ -3,15 +3,15 @@ use crate::{
     incremental_field_presence::*,
     incremental_record_tree::{self as tree, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
     incremental_semantic_key::{SemanticKeyBudget, SemanticKeyV1, hash_semantic_key_v1},
+    incremental_test_pages as pages,
 };
 use oasis7_formal_protocol::{
     incremental_state::StateNamespaceV1,
     incremental_value::{ValueIoBudget, ValueReadContext},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-#[path = "../tests/support/crisis_current_pages.rs"]
-mod pages;
 use pages::{Pages, Writer, io};
+const QUEUE_NS: StateNamespaceV1 = StateNamespaceV1::Scheduler;
 const SCHEMA: [u8; 32] = [31; 32];
 const HEAP: usize = 64 << 10;
 fn profile() -> ColumnReadProfileV1 {
@@ -20,7 +20,7 @@ fn profile() -> ColumnReadProfileV1 {
             owner: FieldOwner::Runtime,
             name: "pending_actions.columns",
             shape: FieldShape::Map,
-            destination: FieldDestination::State(StateNamespaceV1::Scheduler),
+            destination: FieldDestination::State(QUEUE_NS),
         },
         schema: SCHEMA,
         groups: &["kept"],
@@ -64,6 +64,7 @@ fn fixture(
     pages: &Pages,
     memory: &MemoryBudget,
     metadata: bool,
+    with_group: bool,
     bad_owner: bool,
     child_ns: StateNamespaceV1,
 ) -> StateRootV1 {
@@ -84,9 +85,9 @@ fn fixture(
         },
         cancelled: || false,
     };
-    let mut root = StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap();
+    let mut root = StateRootV1::empty(QUEUE_NS).unwrap();
     for group in [None, Some("kept")] {
-        if !metadata {
+        if !metadata || group.is_some() && !with_group {
             continue;
         }
         let mut presence = PresenceRecordWriteContext {
@@ -150,58 +151,62 @@ fn scan() -> StateScanBudget {
         leaves_remaining: 100000,
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn read(
-    pages: &Pages,
-    memory: &MemoryBudget,
-    root: &StateRootV1,
-    selected: ColumnReadProfileV1,
+struct Reader<'a> {
+    pages: &'a Pages,
+    memory: &'a MemoryBudget,
+    root: &'a StateRootV1,
     heap: usize,
-    scan: &mut StateScanBudget,
+    scan: StateScanBudget,
+    quota: ValueIoBudget,
+    keys: SemanticKeyBudget,
     stopped: bool,
-    quota: &mut ValueIoBudget,
-) -> Result<ChargedColumnsV1, ValueTreeError> {
-    read_columns_v1(
-        selected,
-        root,
-        &mut WorldFieldReadContextV1 {
+}
+impl<'a> Reader<'a> {
+    fn new(pages: &'a Pages, memory: &'a MemoryBudget, root: &'a StateRootV1) -> Self {
+        Self {
+            pages,
+            memory,
             root,
-            state: pages,
-            values: ValueReadContext {
-                source: pages,
-                memory,
-                class: MemoryClass::Ordinary,
-                io: quota,
-            },
-            key_work: &mut SemanticKeyBudget {
+            heap: HEAP,
+            scan: scan(),
+            quota: io(),
+            keys: SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
             },
-            semantic_bytes: 4096,
-            record_bytes: 8192,
-            take_state_error: || None,
-            cancelled: || stopped,
-        },
-        scan,
-        heap,
-    )
+            stopped: false,
+        }
+    }
+    fn read(&mut self, selected: ColumnReadProfileV1) -> Result<ChargedColumnsV1, ValueTreeError> {
+        read_columns_v1(
+            selected,
+            self.root,
+            &mut WorldFieldReadContextV1 {
+                root: self.root,
+                state: self.pages,
+                values: ValueReadContext {
+                    source: self.pages,
+                    memory: self.memory,
+                    class: MemoryClass::Ordinary,
+                    io: &mut self.quota,
+                },
+                key_work: &mut self.keys,
+                semantic_bytes: 4096,
+                record_bytes: 8192,
+                take_state_error: || None,
+                cancelled: || self.stopped,
+            },
+            &mut self.scan,
+            self.heap,
+        )
+    }
 }
 #[test]
 fn physical_columns_preserve_values_groups_and_paid_ownership() {
     let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
     let pages = Pages::with_limit(&memory, 32768);
-    let root = fixture(&pages, &memory, true, false, StateNamespaceV1::Scheduler);
+    let root = fixture(&pages, &memory, true, true, false, QUEUE_NS);
     let before = memory.used();
-    let data = read(
-        &pages,
-        &memory,
-        &root,
-        profile(),
-        HEAP,
-        &mut scan(),
-        false,
-        &mut io(),
-    )
-    .unwrap();
+    let data = Reader::new(&pages, &memory, &root).read(profile()).unwrap();
     assert!(data.uses_budget(&memory));
     assert_eq!(data.reserved_bytes(), HEAP);
     assert_eq!(memory.used(), before + HEAP);
@@ -221,7 +226,7 @@ fn physical_columns_preserve_values_groups_and_paid_ownership() {
     );
     assert_eq!(
         cells[&ColumnKeyV1::text("child")],
-        ColumnCellV1::Root(StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap())
+        ColumnCellV1::Root(StateRootV1::empty(QUEUE_NS).unwrap())
     );
     drop(data);
     assert_eq!(memory.used(), before);
@@ -230,7 +235,7 @@ fn physical_columns_preserve_values_groups_and_paid_ownership() {
 fn physical_columns_reject_wrong_binding_and_missing_metadata_without_retention() {
     let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
     let pages = Pages::with_limit(&memory, 32768);
-    let root = fixture(&pages, &memory, true, false, StateNamespaceV1::Scheduler);
+    let root = fixture(&pages, &memory, true, true, false, QUEUE_NS);
     let mut wrong_schema = profile();
     wrong_schema.schema = [32; 32];
     let mut wrong_field = profile();
@@ -241,41 +246,17 @@ fn physical_columns_reject_wrong_binding_and_missing_metadata_without_retention(
     wrong_ns.field.destination = FieldDestination::State(StateNamespaceV1::Authorization);
     for selected in [wrong_schema, wrong_field, wrong_groups, wrong_ns] {
         let before = memory.used();
-        assert!(
-            read(
-                &pages,
-                &memory,
-                &root,
-                selected,
-                HEAP,
-                &mut scan(),
-                false,
-                &mut io()
-            )
-            .is_err()
-        );
+        assert!(Reader::new(&pages, &memory, &root).read(selected).is_err());
         assert_eq!(memory.used(), before);
     }
     for (metadata, owner, ns) in [
-        (false, false, StateNamespaceV1::Scheduler),
-        (true, true, StateNamespaceV1::Scheduler),
+        (false, false, QUEUE_NS),
+        (true, true, QUEUE_NS),
         (true, false, StateNamespaceV1::Authorization),
     ] {
-        let root = fixture(&pages, &memory, metadata, owner, ns);
+        let root = fixture(&pages, &memory, metadata, true, owner, ns);
         let before = memory.used();
-        assert!(
-            read(
-                &pages,
-                &memory,
-                &root,
-                profile(),
-                HEAP,
-                &mut scan(),
-                false,
-                &mut io()
-            )
-            .is_err()
-        );
+        assert!(Reader::new(&pages, &memory, &root).read(profile()).is_err());
         assert_eq!(memory.used(), before);
     }
 }
@@ -284,94 +265,73 @@ fn physical_columns_reject_limits_cancel_foreign_pool_and_missing_page() {
     let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
     let foreign = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
     let pages = Pages::with_limit(&memory, 32768);
-    let root = fixture(&pages, &memory, true, false, StateNamespaceV1::Scheduler);
+    let root = fixture(&pages, &memory, true, true, false, QUEUE_NS);
     let before = memory.used();
+    let mut reader = Reader::new(&pages, &memory, &root);
+    reader.heap = 0;
     assert!(matches!(
-        read(
-            &pages,
-            &memory,
-            &root,
-            profile(),
-            0,
-            &mut scan(),
-            false,
-            &mut io()
-        ),
+        reader.read(profile()),
         Err(ValueTreeError::ResourceLimited(_))
     ));
-    let mut exhausted = scan();
-    exhausted.nodes_remaining = 0;
+    reader.heap = HEAP;
+    reader.scan.nodes_remaining = 0;
     assert!(matches!(
-        read(
-            &pages,
-            &memory,
-            &root,
-            profile(),
-            HEAP,
-            &mut exhausted,
-            false,
-            &mut io()
-        ),
+        reader.read(profile()),
         Err(ValueTreeError::ResourceLimited(_))
     ));
+    reader.scan = scan();
+    reader.stopped = true;
     assert!(matches!(
-        read(
-            &pages,
-            &memory,
-            &root,
-            profile(),
-            HEAP,
-            &mut scan(),
-            true,
-            &mut io()
-        ),
+        reader.read(profile()),
         Err(ValueTreeError::Cancelled)
     ));
-    assert!(
-        read(
-            &pages,
-            &foreign,
-            &root,
-            profile(),
-            HEAP,
-            &mut scan(),
-            false,
-            &mut io()
-        )
-        .is_err()
-    );
+    assert!(Reader::new(&pages, &foreign, &root).read(profile()).is_err());
     assert_eq!(foreign.used(), 0);
     assert_eq!(memory.used(), before);
-    let mut quota = io();
-    quota.nodes_remaining = 0;
-    assert!(
-        read(
-            &pages,
-            &memory,
-            &root,
-            profile(),
-            HEAP,
-            &mut scan(),
-            false,
-            &mut quota
-        )
-        .is_err()
-    );
+    reader.stopped = false;
+    reader.quota.nodes_remaining = 0;
+    assert!(reader.read(profile()).is_err());
     assert_eq!(memory.used(), before);
+    reader.quota = io();
     pages.remove(blake3::Hash::from_hex(&root.node_root).unwrap().as_bytes());
     let after_remove = memory.used();
-    assert!(
-        read(
-            &pages,
-            &memory,
-            &root,
-            profile(),
-            HEAP,
-            &mut scan(),
-            false,
-            &mut io()
-        )
-        .is_err()
-    );
+    assert!(reader.read(profile()).is_err());
     assert_eq!(memory.used(), after_remove);
+}
+#[test]
+fn physical_columns_charge_entry_key_work_without_groups_and_across_repeated_reads() {
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    let root = fixture(&pages, &memory, true, false, false, QUEUE_NS);
+    let before = memory.used();
+    let mut reader = Reader::new(&pages, &memory, &root);
+    reader.keys.bytes_remaining = 0;
+    assert!(matches!(
+        reader.read(profile()),
+        Err(ValueTreeError::ResourceLimited(_))
+    ));
+    assert_eq!(memory.used(), before);
+    reader.keys.bytes_remaining = 100_000;
+    let mut exhausted = false;
+    for _ in 0..32 {
+        let remaining = reader.keys.bytes_remaining;
+        match reader.read(profile()) {
+            Ok(data) => {
+                assert_eq!(data.cells().len(), 6);
+                assert!(reader.keys.bytes_remaining < remaining);
+                drop(data);
+            }
+            Err(ValueTreeError::ResourceLimited(_)) => {
+                exhausted = true;
+                break;
+            }
+            Err(error) => panic!("unexpected column read failure: {error}"),
+        }
+        assert_eq!(memory.used(), before);
+    }
+    assert!(
+        exhausted,
+        "finite shared key allowance must eventually exhaust"
+    );
+    assert_eq!(memory.used(), before);
 }
