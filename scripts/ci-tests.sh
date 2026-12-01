@@ -1747,6 +1747,9 @@ run_full_required_superset() {
   run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs
   run_oasis7_viewer_visual_test_build
   run_oasis7_viewer_browser_functional_regression
+  # The full driver is a strict superset of every locally supported required
+  # group, including the actual compiled canonical Viewer HTTP witness.
+  run_oasis7_viewer_canonical_compiled_http_smoke
   run_oasis7_viewer_performance_smoke_report_only
   run_pixel_world_bridge_lib_tests
   run_pixel_world_bridge_wasm_check
