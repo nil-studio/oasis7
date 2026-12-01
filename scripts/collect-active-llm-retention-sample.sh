@@ -427,6 +427,7 @@ payload = {
     "marker": "play_sample",
     "state": {
         "elapsedMs": elapsed_ms,
+        "renderMode": state.get("renderMode"),
         "connectionStatus": state.get("connectionStatus"),
         "logicalTime": state.get("logicalTime"),
         "eventSeq": state.get("eventSeq"),

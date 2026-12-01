@@ -38,8 +38,12 @@ class StartupTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(run.returncode, 0 if mode == "viewer" else 1, run.stderr)
-        # Run the actual summary writer against a positive trust/capability
-        # fixture and against mode drift/missing mode. This is not a playtest.
+        # Exercise the production sample projection, timeline writer and summary
+        # writer together. Passing full state directly to the summary would
+        # conceal a dropped renderMode in the real sampling path.
+        # This is a test-API contract, not a playtest.
+        serializer = source.split('python3 - "$elapsed_ms" "$sample_state" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        timeline_writer = source.split('"$final_state" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         writer = source.split('"$console_errors_log" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         state = {
             "renderMode": "viewer", "connectionStatus": "connected",
@@ -59,12 +63,30 @@ class StartupTests(unittest.TestCase):
                     sample.pop("renderMode")
                 else:
                     sample["renderMode"] = mode
+                # An earlier canonical observation must not hide later drift.
+                sample_lines = []
+                for elapsed, observed in ((100, state), (200, sample)):
+                    projected = subprocess.run(
+                        [sys.executable, "-c", serializer, str(elapsed), json.dumps(observed)],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(projected.returncode, 0, projected.stderr)
+                    record = json.loads(projected.stdout)
+                    self.assertEqual(record["marker"], "play_sample")
+                    self.assertIn("renderMode", record["state"])
+                    self.assertEqual(record["state"]["renderMode"], observed.get("renderMode"))
+                    sample_lines.append(projected.stdout)
+                (root / "samples").write_text("".join(sample_lines))
+                timeline = subprocess.run(
+                    [sys.executable, "-c", timeline_writer, str(root / "samples"),
+                     str(root / "timeline"), "200", "200", "100", "{}",
+                     json.dumps(state), json.dumps(advanced), "{}", json.dumps(advanced)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(timeline.returncode, 0, timeline.stderr)
                 payloads = {
                     "browser": {"state": state}, "initial": state, "step8": state,
                     "entry": state,
-                    "timeline": {"timeline": [{"state": sample}],
-                                 "firstPostOnboardingState": state,
-                                 "prePauseState": advanced, "finalState": advanced},
                 }
                 for name, payload in payloads.items():
                     (root / name).write_text(json.dumps(payload))
