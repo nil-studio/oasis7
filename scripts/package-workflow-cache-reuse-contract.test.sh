@@ -1011,9 +1011,15 @@ def sync_container_contract(workflow):
     candidate = collector.split('  candidate-build)\n', 1)[1].split('    ;;', 1)[0]
     assert '--candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"' in candidate
     join = job_body(workflow, 'release_gate')
+    assert 'run: bash ./scripts/package-release-gate-aggregate.sh' in join
+    assert 'ref: ${{ github.workflow_sha }}' in join
+    assert 'persist-credentials: false' in join
+    assert 'sparse-checkout: scripts/package-release-gate-aggregate.sh' in join
+    assert 'sparse-checkout-cone-mode: false' in join
+    aggregator = (root / 'scripts/package-release-gate-aggregate.sh').read_text()
     for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
                        ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
-        assert f'test "$RUNTIME_SYNC_{key}" = {value}' in join
+        assert f'test "${{RUNTIME_SYNC_{key}:-}}" = {value}' in aggregator
     return True
 
 for workflow in (release, mainnet):
@@ -1025,7 +1031,7 @@ for workflow in (release, mainnet):
         workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
         workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
         workflow.replace('          save-if: false', '          save-if: true'),
-        workflow.replace('test "$RUNTIME_SYNC_MODULE_COUNT" = 37', 'test "$RUNTIME_SYNC_MODULE_COUNT" = 36'),
+        workflow.replace('run: bash ./scripts/package-release-gate-aggregate.sh', 'run: true'),
         workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
         workflow.replace('      volumes:\n', '      options: --privileged\n      volumes:\n'),
         workflow.replace('safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'),
@@ -1185,17 +1191,24 @@ for workflow in (release, mainnet):
 for workflow in (release, mainnet):
     if 'RUNTIME_SYNC_PURPOSE:' not in job_body(workflow, 'release_gate'):
         continue
-    join = job_body(workflow, 'release_gate').split('        run: |\n', 1)[1]
-    script = textwrap.dedent(join)
+    join = job_body(workflow, 'release_gate')
+    assert join.count('run: bash ./scripts/package-release-gate-aggregate.sh') == 1
+    helper_source = (root / 'scripts/package-release-gate-aggregate.sh').read_text()
+    for key, value in (('PURPOSE', 'current-source-freshness'), ('MODULE_COUNT', '37'),
+                       ('LEGACY_INTEGRITY', 'true'), ('RELEASE_IDENTITY_GENERATED', 'false')):
+        assert f'test "${{RUNTIME_SYNC_{key}:-}}" = {value}' in helper_source
+    program = root / 'scripts/package-release-gate-aggregate.sh'
     values = {f'{name}_RESULT': 'success' for name in ('RUNTIME_CORE', 'RUNTIME_SUPPORT', 'RUNTIME_SYNC', 'WEB', 'SOAK')}
     values.update(RUNTIME_SYNC_PURPOSE='current-source-freshness', RUNTIME_SYNC_MODULE_COUNT='37',
                   RUNTIME_SYNC_LEGACY_INTEGRITY='true', RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED='false')
-    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=dict(os.environ, **values), capture_output=True)
+    result = subprocess.run(['bash', str(program)], cwd=root, env=dict(os.environ, **values), capture_output=True)
     assert result.returncode == 0, result.stderr
     for key, value in (('RUNTIME_SYNC_PURPOSE', 'release-proof'), ('RUNTIME_SYNC_MODULE_COUNT', '36'),
-                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true')):
-        result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
-                                env=dict(os.environ, **(values | {key:value})), capture_output=True)
+                       ('RUNTIME_SYNC_LEGACY_INTEGRITY', ''), ('RUNTIME_SYNC_RELEASE_IDENTITY_GENERATED', 'true'),
+                       ('RUNTIME_CORE_RESULT', 'failure'), ('RUNTIME_SYNC_RESULT', 'skipped'),
+                       ('WEB_RESULT', 'cancelled'), ('SOAK_RESULT', '')):
+        result = subprocess.run(['bash', str(program)], cwd=root,
+                                env=dict(os.environ, **(values | {key: value})), capture_output=True)
         assert result.returncode != 0, (key, value)
 
 if helper_path.exists():
