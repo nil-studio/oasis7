@@ -51,6 +51,7 @@ pub fn bind_runtime_journal_domain_original_v1<'event>(
     point: ReservedValue<RuntimeHistoryIndexPointV1>,
     semantic: ReservedValue<VerifiedDomainEventOccurrenceV1<'event>>,
     memory: &MemoryBudget,
+    work: &mut RuntimeHistoryIndexWorkV1,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<ReservedValue<RuntimeJournalDomainOriginalV1<'event>>, ValueTreeError> {
     if cancelled() {
@@ -74,6 +75,7 @@ pub fn bind_runtime_journal_domain_original_v1<'event>(
             "Runtime Journal Domain original binding",
         ));
     }
+    work.step()?;
     let fee = memory.reserve(
         std::mem::size_of::<RuntimeJournalDomainOriginalV1<'event>>() + 128,
         MemoryClass::Ordinary,

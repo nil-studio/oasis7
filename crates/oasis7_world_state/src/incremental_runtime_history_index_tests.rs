@@ -603,6 +603,7 @@ fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index(
         point,
         proof,
         &memory,
+        &mut work(),
         || false,
     )
     .unwrap();
@@ -610,7 +611,7 @@ fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index(
     assert_eq!(joined.row(), row);
     assert_eq!(joined.ordinal(), 0);
     assert_eq!(joined.root(), &window.root);
-    assert_eq!(joined.event(), &event);
+    assert!(std::ptr::eq(joined.event(), &event));
     assert_eq!(joined.head_record_id(), accepted.head_record_id());
     assert_eq!(joined.roots_id(), accepted.roots_id());
     assert!(matches!(
@@ -643,9 +644,11 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
         }),
     };
     let accepted = test_support::provenance(&event, &memory);
-    let semantic = |event: &crate::WorldEvent,
-                    accepted: &ReservedValue<VerifiedEventFactOccurrenceV1>|
-     -> ReservedValue<VerifiedDomainEventOccurrenceV1<'_>> {
+    fn semantic<'a>(
+        event: &'a crate::WorldEvent,
+        accepted: &'a ReservedValue<VerifiedEventFactOccurrenceV1>,
+        memory: &MemoryBudget,
+    ) -> ReservedValue<VerifiedDomainEventOccurrenceV1<'a>> {
         let mut context = DomainEventProofContextV1::new(
             &memory,
             MemoryClass::Ordinary,
@@ -716,8 +719,9 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
     };
     assert!(bind_runtime_journal_domain_original_v1(
         make_point(RuntimeHistoryLaneV1::Snapshot, valid),
-        semantic(&event, &accepted),
+        semantic(&event, &accepted, &memory),
         &memory,
+        &mut work(),
         || false,
     ).is_err());
     assert!(bind_runtime_journal_domain_original_v1(
@@ -725,8 +729,9 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             encoded_bytes: valid.encoded_bytes + 1,
             ..valid
         }),
-        semantic(&event, &accepted),
+        semantic(&event, &accepted, &memory),
         &memory,
+        &mut work(),
         || false,
     ).is_err());
     assert!(bind_runtime_journal_domain_original_v1(
@@ -737,20 +742,33 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             },
             ..valid
         }),
-        semantic(&event, &accepted),
+        semantic(&event, &accepted, &memory),
         &memory,
+        &mut work(),
         || false,
     ).is_err());
     assert!(bind_runtime_journal_domain_original_v1(
         make_point(RuntimeHistoryLaneV1::Journal, valid),
-        semantic(&event, &accepted),
+        semantic(&event, &accepted, &memory),
         &foreign,
+        &mut work(),
         || false,
     ).is_err());
     assert!(bind_runtime_journal_domain_original_v1(
         make_point(RuntimeHistoryLaneV1::Journal, valid),
-        semantic(&event, &accepted),
+        semantic(&event, &accepted, &memory),
         &memory,
+        &mut work(),
         || true,
     ).is_err());
+    let mut exhausted = work();
+    exhausted.cells_remaining = 0;
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Journal, valid),
+        semantic(&event, &accepted, &memory),
+        &memory,
+        &mut exhausted,
+        || false,
+    ).is_err());
+
 }
