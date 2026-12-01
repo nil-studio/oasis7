@@ -86,8 +86,11 @@ where
                 return Err(BodyMutationError::Invalid("Action original allocation capacity"));
             }
             stream.write_to(&mut raw)?;
-            if raw.len() != length || stop() {
-                return Err(BodyMutationError::Invalid("Action original incomplete/cancelled"));
+            if raw.len() != length {
+                return Err(BodyMutationError::Invalid("Action original incomplete stream"));
+            }
+            if stop() {
+                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
             }
             let id = stream.original_id();
             let written = originals
@@ -95,8 +98,11 @@ where
                 .ok_or(BodyMutationError::Invalid("Action original writer disappeared"))?
                 .write_original(&mut raw.as_slice(), length as u64, id, memory)
                 .map_err(|error| BodyMutationError::Original(Box::new(error)))?;
-            if written != id || stop() {
+            if written != id {
                 return Err(BodyMutationError::Invalid("Action original physical write identity"));
+            }
+            if stop() {
+                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
             }
             let mut readback = ReadbackDigest {
                 hasher: blake3::Hasher::new(),
