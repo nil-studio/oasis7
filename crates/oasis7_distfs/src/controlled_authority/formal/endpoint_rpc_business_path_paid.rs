@@ -51,8 +51,7 @@ impl PaidPathReader<'_, '_, '_> {
             let mut context = budget.context();
             context.charge(
                 4,
-                u64::try_from(work_bytes)
-                    .map_err(|_| invalid("formal RPC business path copy work"))?,
+                u64::try_from(work_bytes).map_err(|_| invalid("formal RPC business path copy work"))?,
             )?;
             let fee = context
                 .memory()
