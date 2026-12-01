@@ -854,6 +854,7 @@ class ViewerChecks(unittest.TestCase):
         root = Path(directory)
         (root / 'bin').mkdir()
         (root / 'scripts').mkdir()
+        (root / 'scripts/tests').mkdir()
         (root / 'dist').mkdir()
         (root / 'dist/current').write_text('stale')
         executable = f'''#!{sys.executable}
@@ -865,8 +866,20 @@ if role == 'ui' and 'build:viewer:bundle' in sys.argv:
     role = 'visual'
 if role == 'smoke' and len(sys.argv) > 1 and sys.argv[1].endswith('browser-functional-regression.mjs'):
     role = 'browser'
+if role == 'smoke' and len(sys.argv) > 1 and sys.argv[1].endswith('viewer-local-output.mjs'):
+    assert sys.argv[2:] == ['dist', 'release']
+    print(str(root / 'dist/release'))
+    raise SystemExit(0)
+if role == 'build' and sys.argv[1:] == ['--canonical-only']:
+    role = 'canonical-build'
 with (root / 'events.jsonl').open('a') as stream:
     stream.write(json.dumps([role, sys.argv[1:]]) + '\\n')
+if role == 'canonical-build':
+    assert (root / 'ui.complete').is_file() and (root / 'build.complete').is_file()
+    assert (root / 'dist/current').read_text() == 'current'
+    (root / 'dist/release').mkdir(exist_ok=True)
+    (root / 'canonical.complete').write_text('complete')
+    raise SystemExit(0)
 if role in ('smoke', 'browser'):
     expected = ('crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'
                 if role == 'smoke' else 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs')
@@ -905,6 +918,20 @@ if role == 'ui': print('TAP version 13\\n1..1\\nok 1 UI fixture assertions\\n# t
                      root / 'scripts/build-viewer-software-safe.sh'):
             path.write_text(executable)
             path.chmod(0o755)
+        # The new real compiled HTTP suite has an isolated deterministic command
+        # double here; the selected Viewer CI job still executes actual Vite/WASM
+        # bytes and loopback HTTP assertions, not this supervisor fixture.
+        (root / 'scripts/tests/release-web-startup.test.py').write_text('''import json, os, pathlib, sys
+root = pathlib.Path(os.environ['VIEWER_FIXTURE_ROOT'])
+assert len(sys.argv) == 3 and sys.argv[1] == '--compiled-viewer-dist'
+output = pathlib.Path(sys.argv[2])
+assert output.is_absolute()
+assert output in (root / 'dist/release', root / 'crates/oasis7_viewer/dist')
+assert (root / 'canonical.complete').is_file()
+with (root / 'events.jsonl').open('a') as stream:
+    stream.write(json.dumps(['http', sys.argv[1:]]) + '\\n')
+print(json.dumps({'expected_count': 21, 'count_ok': True, 'passed': True}))
+''')
         environment = dict(os.environ, VIEWER_FIXTURE_ROOT=str(root), VIEWER_FAIL_ROLE=failing,
                            VIEWER_LEAK='1' if leak else '0',
                            VIEWER_HOLD_SECONDS='.8' if timeout or cancel else '0',
@@ -946,7 +973,7 @@ run() {
     node)
       if [[ "$*" == *viewer-auth-browser-security-smoke.mjs* || "$*" == *browser-functional-regression.mjs* ]]; then "$@"; fi ;;
     "$ci_python"|python3)
-      if [[ "${2:-}" == - ]]; then "$@"; fi ;;
+      if [[ "${2:-}" == - || "${2:-}" == scripts/tests/release-web-startup.test.py ]]; then "$@"; fi ;;
   esac
 }
 run_group viewer_js_required
@@ -981,8 +1008,8 @@ run_group viewer_js_required
         with tempfile.TemporaryDirectory(prefix='oasis7-viewer-parallel-') as directory:
             result, events = self.viewer_fixture(directory)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertCountEqual([role for role, _ in events], ['ui', 'build', 'browser', 'smoke'])
-        self.assertEqual(events[-1][0], 'smoke')
+        self.assertCountEqual([role for role, _ in events], ['ui', 'build', 'browser', 'smoke', 'canonical-build', 'http'])
+        self.assertEqual([role for role, _ in events][-2:], ['canonical-build', 'http'])
 
     def test_viewer_ui_failure_cannot_be_overwritten_by_successful_build(self):
         with tempfile.TemporaryDirectory(prefix='oasis7-viewer-parallel-') as directory:
@@ -1029,8 +1056,8 @@ run_group viewer_js_required
             result, events = self.viewer_fixture(directory, local_entry=True)
             commands = [json.loads(path.read_text()) for path in (Path(directory) / 'commands').glob('*.json')]
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertCountEqual([role for role, _ in events], ['ui', 'build', 'visual', 'browser', 'smoke'])
-        self.assertEqual([role for role, _ in events][-3:], ['visual', 'browser', 'smoke'])
+        self.assertCountEqual([role for role, _ in events], ['ui', 'build', 'visual', 'browser', 'smoke', 'canonical-build', 'http'])
+        self.assertEqual([role for role, _ in events][-5:], ['visual', 'browser', 'smoke', 'canonical-build', 'http'])
         self.assertEqual(len(commands), 2, 'the outer supervisor must not duplicate nested UI/build records')
         self.assertEqual(sum(command['tests_executed'] for command in commands), 1)
         self.assertTrue(all(command['status'] == 'passed' for command in commands))
