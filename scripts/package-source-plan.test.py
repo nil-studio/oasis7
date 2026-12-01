@@ -709,6 +709,28 @@ print("ok: release-packages.yml supports explicit mainnet-readonly mode without 
 # C3f: immutable workflow tool staging and real shared Web dist command behavior.
 web_dist_helper = repo / "scripts/package-build-web-dists.sh"
 reusable_web_workflow = (repo / ".github/workflows/_reusable-package-web-dist.yml").read_text()
+reusable_job = reusable_web_workflow.split("  build-web-dist:\n", 1)[1]
+trusted_stage = reusable_job.split("      - name: Build web dists from trusted builder\n", 1)[1].split(
+    "      - name: Upload web dist artifacts\n", 1)[0]
+def validate_trusted_stage(stage):
+    assert "if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder" in stage
+    assert "web_mode_args=()\n" in stage
+    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in stage
+    assert 'web_mode_args+=(--canonical-only)\n' in stage
+    assert 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"' in stage
+validate_trusted_stage(trusted_stage)
+for expected, bad in (
+    ('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', "if true; then"),
+    ("web_mode_args+=(--canonical-only)", ":"),
+    ('"${web_mode_args[@]}"', ""),
+):
+    assert expected in trusted_stage
+    try:
+        validate_trusted_stage(trusted_stage.replace(expected, bad, 1))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("trusted canonical-only Web mode bypass: " + expected)
 for profile, yaml in (("release", release_workflow),):
     job = yaml.split("  build-web-dist:\n", 1)[1].split("  package-native:\n", 1)[0]
     if "uses: ./.github/workflows/_reusable-package-web-dist.yml" in job:
@@ -718,27 +740,6 @@ for profile, yaml in (("release", release_workflow),):
         assert f"web_delivery_artifact_name: {profile}-viewer-web-delivery" in job
         assert "checkout_sha: ${{ needs.plan.outputs.checkoutSha }}" in job
         job = reusable_web_workflow.split("  build-web-dist:\n", 1)[1]
-        trusted_stage = job.split("      - name: Build web dists from trusted builder\n", 1)[1].split(
-            "      - name: Upload web dist artifacts\n", 1)[0]
-        def validate_trusted_stage(stage):
-            assert "if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder" in stage
-            assert "web_mode_args=()\n" in stage
-            assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in stage
-            assert 'web_mode_args+=(--canonical-only)\n' in stage
-            assert 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"' in stage
-        validate_trusted_stage(trusted_stage)
-        for expected, bad in (
-            ('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', "if true; then"),
-            ("web_mode_args+=(--canonical-only)", ":"),
-            ('"${web_mode_args[@]}"', ""),
-        ):
-            assert expected in trusted_stage
-            try:
-                validate_trusted_stage(trusted_stage.replace(expected, bad, 1))
-            except AssertionError:
-                pass
-            else:
-                raise AssertionError("trusted canonical-only Web mode bypass: " + expected)
         assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ inputs.checkout_sha }}")
     else:
         assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
