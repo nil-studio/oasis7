@@ -1629,8 +1629,8 @@ run_product_doc_governance_check() {
     if [[ "$tier" != required || "${OASIS7_CI_PROFILE:-}" == periodic-full || "${OASIS7_CI_PROFILE:-}" == candidate-full ]]; then
       corpus_args=(--full-corpus)
     fi
-    run env OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid" \
-      ./scripts/doc-governance-check.sh "${corpus_args[@]}"
+    export OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid"
+    run ./scripts/doc-governance-check.sh "${corpus_args[@]}"
   else
     run ./scripts/doc-governance-check.sh --full-corpus
   fi
