@@ -215,11 +215,14 @@ class SignedVerifierTests(unittest.TestCase):
 
     def test_canonical_only_preview_switch_is_explicit(self):
         stdout = io.StringIO()
-        with patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device",
-                                      "--canonical-only"]), patch.object(sys, "stdin", io.StringIO("{}")), \\
-             patch.object(self.verifier, "load_config", return_value={}), \\
-             patch.object(self.verifier, "verify", return_value={"checks": {"web": True}}) as verify, \\
-             contextlib.redirect_stdout(stdout):
+        with (
+            patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device",
+                                      "--canonical-only"]),
+            patch.object(sys, "stdin", io.StringIO("{}")),
+            patch.object(self.verifier, "load_config", return_value={}),
+            patch.object(self.verifier, "verify", return_value={"checks": {"web": True}}) as verify,
+            contextlib.redirect_stdout(stdout),
+        ):
             self.verifier.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"checks": {"web": True}})
         self.assertTrue(verify.call_args.kwargs["canonical_only"])
