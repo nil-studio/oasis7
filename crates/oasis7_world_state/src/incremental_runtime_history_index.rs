@@ -219,6 +219,78 @@ pub fn qualify_runtime_history_index_v1<
         lineage: None,
     }))
 }
+/// An authenticated physical point read tied to the qualified lane and window.
+/// This carrier is structural only: a locator is not an accepted source or
+/// proof that its referenced original has the correct type or contents.
+pub struct RuntimeHistoryIndexPointV1 {
+    lane: RuntimeHistoryLaneV1,
+    root: StateRootV1,
+    ordinal: u64,
+    row: RuntimeHistoryIndexRowV1,
+    class: MemoryClass,
+}
+impl RuntimeHistoryIndexPointV1 {
+    pub fn lane(&self) -> RuntimeHistoryLaneV1 {
+        self.lane
+    }
+    pub fn root(&self) -> &StateRootV1 {
+        &self.root
+    }
+    pub fn ordinal(&self) -> u64 {
+        self.ordinal
+    }
+    pub fn row(&self) -> RuntimeHistoryIndexRowV1 {
+        self.row
+    }
+    pub fn allocation_class(&self) -> MemoryClass {
+        self.class
+    }
+}
+const POINT_CARRIER: usize = std::mem::size_of::<RuntimeHistoryIndexPointV1>() + 256;
+
+/// Read the real original locator through the authenticated qualified root,
+/// not a caller-provided root or a copied public index row. The selected
+/// window bounds the ordinal even though its underlying root is immutable.
+/// The result grants no fact, GEN, Accepted or Runtime execution authority.
+pub fn read_qualified_runtime_history_index_point_v1<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+>(
+    source: &ReservedValue<RuntimeHistoryIndexQualificationV1>,
+    ordinal: u64,
+    ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    work: &mut RuntimeHistoryIndexWorkV1,
+) -> Result<ReservedValue<RuntimeHistoryIndexPointV1>, ValueTreeError> {
+    poll(ctx)?;
+    if !source.uses_budget(ctx.values.memory)
+        || source.reserved_bytes() < CARRIER
+        || source.class != ctx.values.class
+        || ctx.root != &source.window.root
+        || ordinal < source.window.start
+        || ordinal >= source.window.end()?
+    {
+        return Err(invalid());
+    }
+    let fee = ctx.values.memory.reserve(POINT_CARRIER, source.class)?;
+    let row = read_runtime_history_index_point_v1(
+        source.lane,
+        &source.window,
+        ordinal,
+        ctx,
+        work,
+    )?;
+    poll(ctx)?;
+    Ok(fee.retain(RuntimeHistoryIndexPointV1 {
+        lane: source.lane,
+        root: source.window.root.clone(),
+        ordinal,
+        row,
+        class: source.class,
+    }))
+}
+
 /// The window may evict a prefix or truncate a suffix without editing any old
 /// page. A later append requires its end to reach the immutable accumulated tail;
 /// rollback-and-append instead starts from the authenticated prefix branch root.

@@ -393,3 +393,83 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
         row(1)
     );
 }
+
+#[test]
+fn runtime_history_qualified_point_consumes_real_four_lane_pages_and_selected_windows() {
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    for lane in RuntimeHistoryLaneV1::ALL {
+        let before = install_lane(&pages, &memory, lane, 4);
+        let mut quota = io();
+        let mut keys = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+        let mut read = context(&pages, &memory, &before, &mut quota, &mut keys);
+        let qualified = qualify_runtime_history_index_v1(lane, &before, &mut read, &mut work())
+            .unwrap();
+        let selected = select_runtime_history_window_v1(&qualified, 1, 2, &memory, || false)
+            .unwrap();
+        let retained = memory.used();
+        let point = read_qualified_runtime_history_index_point_v1(
+            &selected, 2, &mut read, &mut work(),
+        ).unwrap();
+        assert_eq!(point.lane(), lane);
+        assert_eq!(point.root(), &before.root);
+        assert_eq!(point.ordinal(), 2);
+        assert_eq!(point.row(), row(2));
+        assert_eq!(point.allocation_class(), MemoryClass::Ordinary);
+        assert!(point.uses_budget(&memory));
+        assert!(memory.used() > retained);
+        drop(point);
+        assert_eq!(memory.used(), retained);
+        for outside in [0, 3, 4] {
+            assert!(read_qualified_runtime_history_index_point_v1(
+                &selected, outside, &mut read, &mut work(),
+            ).is_err());
+        }
+        let mut exhausted = work();
+        exhausted.cells_remaining = 0;
+        assert!(read_qualified_runtime_history_index_point_v1(
+            &selected, 2, &mut read, &mut exhausted,
+        ).is_err());
+        assert_eq!(memory.used(), retained);
+    }
+}
+
+#[test]
+fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_page() {
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let foreign = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    let before = install_lane(&pages, &memory, RuntimeHistoryLaneV1::Journal, 2);
+    let other = install_lane(&pages, &memory, RuntimeHistoryLaneV1::Snapshot, 2);
+    let mut quota = io();
+    let mut keys = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+    let mut read = context(&pages, &memory, &before, &mut quota, &mut keys);
+    let selected = qualify_runtime_history_index_v1(
+        RuntimeHistoryLaneV1::Journal, &before, &mut read, &mut work(),
+    ).unwrap();
+    let retained = memory.used();
+
+    let mut other_io = io();
+    let mut other_keys = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+    let mut wrong_root = context(&pages, &memory, &other, &mut other_io, &mut other_keys);
+    assert!(read_qualified_runtime_history_index_point_v1(
+        &selected, 1, &mut wrong_root, &mut work(),
+    ).is_err());
+
+    let mut foreign_io = io();
+    let mut foreign_keys = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+    let mut foreign_read = context(&pages, &foreign, &before, &mut foreign_io, &mut foreign_keys);
+    assert!(read_qualified_runtime_history_index_point_v1(
+        &selected, 1, &mut foreign_read, &mut work(),
+    ).is_err());
+    assert_eq!(memory.used(), retained);
+
+    pages.remove(
+        blake3::Hash::from_hex(&before.root.node_root).unwrap().as_bytes(),
+    );
+    assert!(read_qualified_runtime_history_index_point_v1(
+        &selected, 1, &mut read, &mut work(),
+    ).is_err());
+    assert_eq!(memory.used(), retained);
+}
+
