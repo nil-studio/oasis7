@@ -615,5 +615,58 @@ class LocalInputPlans(unittest.TestCase):
         self.assertEqual(process.stdout, '')
 
 
+class NoDefaultFeaturesProductionCfgTests(unittest.TestCase):
+    package = 'oasis7_game_client'
+    root = 'crates/oasis7_game_client/src/lib.rs'
+
+    def policy(self, body, *, compile_packages=None, declared=None, default_features=None):
+        packages = {self.package} if compile_packages is None else compile_packages
+        features = {'hosted-custody'} if declared is None else declared
+        defaults = {'hosted-custody'} if default_features is None else default_features
+        before = 'pub fn old() {}\n'
+        sources = {self.root: body.encode()}
+
+        def read(*args):
+            ref, name = args[1].split(':', 1)
+            return (before if ref == 'base' else sources[name].decode()).encode()
+
+        with patch.object(selector, 'git', side_effect=read):
+            return selector.changed_test_policy(
+                'base', 'head', [self.root], {self.root: {self.package}}, {self.package},
+                {self.package: features},
+                ordinary_roots={self.root},
+                source_inputs={
+                    'sources': sources,
+                    'directories': {self.package: 'crates/oasis7_game_client'},
+                    'manifests': {self.package: {
+                        'package': {'name': self.package},
+                        'features': {name: [] for name in features},
+                    }},
+                    'default_features': {self.package: defaults},
+                },
+                no_default_compile_packages=packages,
+            )
+
+    def test_accepts_hosted_custody_enabled_and_disabled_in_production_scopes(self):
+        for body in (
+            '#[cfg(not(feature = "hosted-custody"))]\npub fn stub() {}\n',
+            '#[cfg(feature = "hosted-custody")]\npub fn live() {}\n',
+            'pub struct S;\n#[cfg(not(feature = "hosted-custody"))]\nimpl S { pub fn stub() {} }\n',
+            '#[cfg(not(feature = "hosted-custody"))]\nmod stub_mod { pub fn stub() {} }\n',
+            '#[cfg(not(feature = "hosted-custody"))]\nmod test_session { pub fn product() {} }\n',
+        ):
+            with self.subTest(body=body):
+                result = self.policy(body)
+                self.assertIn(self.root, result[2])
+
+    def test_rejects_when_package_omitted_feature_undeclared_or_on_test(self):
+        with self.assertRaises(selector.TestPolicyError):
+            self.policy('#[cfg(not(feature = "hosted-custody"))]\nmod test_session { pub fn product() {} }\n', compile_packages=set())
+        with self.assertRaises(selector.TestPolicyError):
+            self.policy('#[cfg(not(feature = "hosted-custody-typo"))]\nmod test_session { pub fn product() {} }\n')
+        with self.assertRaises(selector.TestPolicyError):
+            self.policy('#[cfg(not(feature = "hosted-custody"))]\n#[test]\nfn disabled_test() {}\n')
+
+
 if __name__ == '__main__':
     unittest.main()
