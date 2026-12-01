@@ -647,6 +647,7 @@ EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
     'scripts/ci-local-check.test.py',
     'scripts/ci-portable-cache-container-contract.test.py',
     'scripts/ci-release-web-image.test.py',
+    'scripts/ci-required-result.test.py',
     'scripts/ci-rust-cache-admission.test.py',
     'scripts/ci-storage-acceptance.test.py',
     'scripts/ci-support-profiles.test.py',
