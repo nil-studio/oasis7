@@ -2165,11 +2165,11 @@ class PythonControlContracts(unittest.TestCase):
                     self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
                     self.assertEqual(plan['python_control_paths'], [path])
                     self.assertEqual(plan['python_control_tests'], {'workflow_governance': [
+                        'scripts/ci-worker-build.test.py',
                         'scripts/tests/ci-formal-process.test.py',
                         'scripts/tests/ci-local-check.test.py',
                         'scripts/tests/ci-storage-acceptance.test.py',
                         'scripts/tests/ci-support-profiles.test.py',
-                        'scripts/ci-worker-build.test.py',
                     ]})
                     older = copy.deepcopy(config)
                     del older['scoped_control_paths'][path]
