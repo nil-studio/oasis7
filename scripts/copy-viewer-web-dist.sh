@@ -189,8 +189,12 @@ fi
 
 mkdir -p "$DIST_DIR"
 if [[ -n "$CANONICAL_ONLY" ]]; then
+  # A reused dist may contain precompressed old routes from earlier delivery.
+  # Do not leave those HTTP-addressable aliases behind when cutting over.
   for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-    rm -f "$DIST_DIR/$alias"
+    for suffix in "" .gz .br; do
+      rm -f "$DIST_DIR/$alias$suffix"
+    done
   done
 fi
 while read -r source_rel dist_rel; do
