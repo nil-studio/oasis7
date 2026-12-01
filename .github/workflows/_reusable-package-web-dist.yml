@@ -19,6 +19,10 @@ on:
       mold_install_dir_name:
         required: true
         type: string
+      mold_cache_read_only:
+        required: false
+        type: boolean
+        default: false
       mode:
         required: true
         type: string
@@ -128,6 +132,7 @@ jobs:
         uses: ./.github/actions/setup-linux-mold
         with:
           install-dir: ${{ runner.temp }}/${{ inputs.mold_install_dir_name }}
+          cache_read_only: ${{ inputs.mold_cache_read_only }}
       - name: Stage the executing workflow's Web dist builder
         if: inputs.stage_trusted_web_builder
         env:

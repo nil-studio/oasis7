@@ -4,6 +4,10 @@ inputs:
   install-dir:
     description: Optional writable directory for the verified linker
     required: false
+  cache_read_only:
+    description: Restore pinned mold archive without cache writeback
+    required: false
+    default: "false"
 outputs:
   linker:
     description: Absolute path to the compiler driver using mold
@@ -18,8 +22,14 @@ runs:
   using: composite
   steps:
     - name: Cache pinned mold release archive
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.cache_read_only != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/oasis7-mold-cache/release.tar.gz
+        key: mold-archive-v3.0.0-${{ runner.arch }}-v1
+    - name: Restore pinned mold release archive without writeback
+      if: runner.os == 'Linux' && inputs.cache_read_only == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/oasis7-mold-cache/release.tar.gz
         key: mold-archive-v3.0.0-${{ runner.arch }}-v1
