@@ -110,7 +110,7 @@ testnet = workflow_paths[0].read_text(encoding="utf-8")
 def validate_testnet_canonical_web_stage(workflow, web_workflow=None):
     dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
     assert ("      canonical_only_web:\n"
-            "        description: Stage canonical-only Viewer Web artifacts without native/installers\n"
+            "        description: Stage canonical-only Viewer Web and native installer artifacts without cache writes\n"
             "        type: boolean\n"
             "        default: false") in dispatch
     web = workflow.split("  build-web-dist:\n", 1)[1].split("\n  package-native:\n", 1)[0]
@@ -136,9 +136,22 @@ def validate_testnet_canonical_web_stage(workflow, web_workflow=None):
         assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in trusted
         assert 'web_mode_args+=(--canonical-only)\n' in trusted
         assert trusted.count('"${web_mode_args[@]}"') == 1
-    for stage in ("package-native", "package-native-trusted", "package-installers"):
-        job = re.search(r"^  " + stage + r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)[1]
-        assert "!inputs.canonical_only_web" in job
+    trusted_job = workflow.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
+    assert "!inputs.canonical_only_web &&" in trusted_job
+    candidate_job = workflow.split("  package-native:\n", 1)[1].split("  package-native-trusted:\n", 1)[0]
+    assert "inputs.canonical_only_web ||" in candidate_job
+    assert "trusted_writer: false" in candidate_job
+    assembly = workflow.split("  package-installers:\n", 1)[1]
+    assert "(!inputs.canonical_only_web || needs.package-native-trusted.result == 'skipped')" in assembly
+    for name, command in (("Assemble launcher bundle without compiling", "build-game-launcher-bundle.sh"),
+                          ("Validate bundle entrypoints", "validate-release-platform-entrypoints.sh"),
+                          ("Package native installer", "package-native-installer.sh")):
+        step = assembly.split("      - name: " + name + "\n", 1)[1].split("      - name:", 1)[0]
+        assert "web_mode_args=()" in step
+        assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then' in step
+        assert "web_mode_args+=(--canonical-only)" in step
+        assert './scripts/' + command + ' "${web_mode_args[@]}"' in step
+        assert step.count('"${web_mode_args[@]}"') == 1
 
 
 reusable_web_text = (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8")
@@ -191,6 +204,12 @@ for target, old, new in (
     ("reusable", "web_mode_args+=(--canonical-only)", ":"),
     ("reusable", 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"', 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"'),
     ("testnet", "!inputs.canonical_only_web", "true"),
+    ("testnet", "inputs.canonical_only_web ||", "false ||"),
+    ("testnet", "trusted_writer: false", "trusted_writer: true"),
+    ("testnet", "(!inputs.canonical_only_web || needs.package-native-trusted.result == 'skipped')", "true"),
+    ("testnet", './scripts/build-game-launcher-bundle.sh "${web_mode_args[@]}"', "./scripts/build-game-launcher-bundle.sh"),
+    ("testnet", './scripts/validate-release-platform-entrypoints.sh "${web_mode_args[@]}"', "./scripts/validate-release-platform-entrypoints.sh"),
+    ("testnet", './scripts/package-native-installer.sh "${web_mode_args[@]}"', "./scripts/package-native-installer.sh"),
 ):
     src = testnet if target == "testnet" else reusable_web_text
     assert old in src
@@ -239,16 +258,18 @@ def condition(name):
 # or both producers selected.
 import itertools
 join = condition('package-installers')
-for plan_res, web, candidate, trusted in itertools.product(('success', 'skipped', 'failure', 'cancelled', 'unknown'), repeat=4):
-    expression = join.replace('!cancelled()', 'True').replace('!inputs.canonical_only_web', 'True')
+for canonical, cancelled, (plan_res, web, candidate, trusted) in itertools.product(
+        (False, True), (False, True), itertools.product(('success', 'skipped', 'failure', 'cancelled', 'unknown'), repeat=4)):
+    expression = join.replace('!cancelled()', str(not cancelled)).replace('!inputs.canonical_only_web', str(not canonical))
     values = {'needs.plan.result': plan_res, 'needs.build-web-dist.result': web,
               'needs.package-native.result': candidate, 'needs.package-native-trusted.result': trusted}
     for key in sorted(values, key=len, reverse=True):
         expression = expression.replace(key, repr(values[key]))
     actual = eval(expression.replace('&&', ' and ').replace('||', ' or '), {'__builtins__': {}})
-    expected = (plan_res == 'success' and web == 'success'
-                and (candidate, trusted) in [('success', 'skipped'), ('skipped', 'success')])
-    assert actual == expected, (plan_res, web, candidate, trusted)
+    expected = (not cancelled and plan_res == 'success' and web == 'success'
+                and (candidate, trusted) in [('success', 'skipped'), ('skipped', 'success')]
+                and (not canonical or trusted == 'skipped'))
+    assert actual == expected, (canonical, cancelled, plan_res, web, candidate, trusted)
 
 trusted_condition = condition("package-native-trusted")
 candidate_condition = condition("package-native")
@@ -263,8 +284,8 @@ for ref, event, source, workflow, scope, profile, expected in (
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "dev", False),
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "packaging;false", False),
 ):
-    def selected(predicate):
-        predicate = predicate.replace('!inputs.canonical_only_web', 'True')
+    def selected(predicate, canonical=False):
+        predicate = predicate.replace('!inputs.canonical_only_web', str(not canonical)).replace('inputs.canonical_only_web', str(canonical))
         values = {"github.ref": ref, "github.event_name": event,
                   "needs.plan.outputs.checkoutSha": source,
                   "github.workflow_sha": workflow, "github.sha": "event",
@@ -274,6 +295,8 @@ for ref, event, source, workflow, scope, profile, expected in (
         return eval(predicate.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
     assert selected(trusted_condition) == expected, (ref, event, source, workflow)
     assert selected(candidate_condition) != expected, "native lanes must be mutually exclusive and exhaustive"
+    assert not selected(trusted_condition, canonical=True), "canonical-only must not use trusted cache writer"
+    assert selected(candidate_condition, canonical=True), "canonical-only must use read-only native stage"
 
 linux_keys: list[str] = []
 linux_images: list[str] = []
