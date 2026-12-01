@@ -236,7 +236,8 @@ def validate_candidate_graph(workflow, config):
         'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
         'codex-agent-config-validation', 'compile-metrics', 'site-quality',
         'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-        'macos-package-contract',
+        'macos-package-contract', 'launcher-web', 'operational-contracts',
+        'packaging-contracts',
     }
     expected -= {job for job in retired_zombie_jobs if job not in jobs}
     if config.get('workspace_support_direct_gate_version') in (1, 2):
@@ -262,7 +263,8 @@ def validate_candidate_graph(workflow, config):
         'fromJSON(needs.select.outputs.plan).scope == \'explicit-full\' || '
         '(fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 3 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && '
-        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5)) && '
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && '
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && '
         'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\') || fromJSON(\'["windows-2022"]\')) }}'
     )
     if (subcontract_fleet_os not in fleet
@@ -275,6 +277,12 @@ def validate_candidate_graph(workflow, config):
     for group in config['groups']:
         job_name = group.replace('_', '-')
         if job_name in retired_zombie_jobs and job_name not in jobs:
+            if config.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) and group in config.get('group_jobs', {}):
+                host_job = jobs[config['group_jobs'][group]]
+                if f'needs.select.outputs.run_{group}' not in host_job.split('    steps:', 1)[0]:
+                    raise ValueError(f'host job missing run_{group} for retired consolidated group')
+                if group in ('operational_contracts', 'packaging_contracts') and f'required --group "{group}"' not in host_job:
+                    raise ValueError(f'host job missing execution for {group}')
             continue
         job = jobs[job_name]
         if group == 'workspace_support':
@@ -311,7 +319,7 @@ def validate_candidate_graph(workflow, config):
                     or "needs.select.outputs.run_formal_process == 'true'" not in job):
                 raise ValueError('formal aggregation must execute when selected or failed and validate results')
             continue
-        if config.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5) and group in config.get('group_jobs', {}):
+        if config.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) and group in config.get('group_jobs', {}):
             host_job = jobs[config['group_jobs'][group]]
             if group == 'command_center' and config.get('command_center_offline_version') == 1:
                 version_guard = 'fromJSON(needs.select.outputs.plan).command_center_offline_version != 1'
@@ -388,7 +396,8 @@ class WorkflowCorePart14(unittest.TestCase):
             'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-            'macos-package-contract',
+            'macos-package-contract', 'launcher-web', 'operational-contracts',
+            'packaging-contracts',
         }
         expected_gate -= {job for job in retired_zombie_jobs if job not in JOBS}
         if CONFIG.get('workspace_support_direct_gate_version') in (1, 2):

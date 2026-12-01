@@ -303,7 +303,7 @@ class AptWorkflow(unittest.TestCase):
                    'formal-endpoint-build-trusted', 'formal-test-build',
                    'formal-test-build-trusted', 'oasis7-required', 'formal-process-tests',
                    'viewer-js-required', 'viewer-performance-report', 'pixel-world-bridge',
-                   'launcher-web', 'workspace-support-legacy', 'workspace-support-other',
+                   'workspace-support-legacy', 'workspace-support-other',
                    'scenario-regression'}
 
     def apt_steps(self):
@@ -323,7 +323,7 @@ class AptWorkflow(unittest.TestCase):
         expected = {('rust', name, 'Install native libraries'): self.NATIVE
                     for name in self.NATIVE_JOBS
                     if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge')}
-        for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression', 'launcher-web',
+        for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression',
                      'workspace-support-other'):
             if name == 'pixel-world-bridge' and name not in JOBS:
                 continue

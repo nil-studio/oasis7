@@ -451,9 +451,9 @@ class WorkflowCorePart12(unittest.TestCase):
 
     def test_consolidation_v4_runs_operational_contracts_in_workflow_governance_without_governance_overhead(self):
         gov_job = JOBS['workflow-governance']
-        op_job = JOBS['operational-contracts']
+        op_job = JOBS.get('operational-contracts')
         gov_cond = re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', gov_job, re.M | re.S)[1]
-        op_cond = re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', op_job, re.M | re.S)[1]
+        op_cond = re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', op_job, re.M | re.S)[1] if op_job else None
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', gov_job, re.M | re.S)
         op_exec = next(s for s in steps if 'name: Execute consolidated operational contracts group\n' in s)
         op_tools = next(s for s in steps if 'name: Verify preinstalled operational contract tools\n' in s)
@@ -483,7 +483,8 @@ class WorkflowCorePart12(unittest.TestCase):
                 expect_legacy_op = version != 4 and (run_op == 'true' or scope == 'full')
                 expect_gov_job = (run_gov == 'true' or scope == 'full'
                                   or (version == 4 and run_op == 'true'))
-                self.assertEqual(effective_job_condition(op_cond, vals, ['success']), expect_legacy_op)
+                if op_cond is not None:
+                    self.assertEqual(effective_job_condition(op_cond, vals, ['success']), expect_legacy_op)
                 self.assertEqual(effective_job_condition(gov_cond, vals, ['success']), expect_gov_job)
                 if expect_gov_job:
                     expect_gov_steps = run_gov == 'true' or scope in ('full', 'explicit-full') or version != 4

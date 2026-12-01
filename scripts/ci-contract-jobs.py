@@ -145,6 +145,8 @@ def render_job(group: str) -> str:
 
 
 def render_managed_block(groups=MANAGED_GROUPS) -> str:
+    if not groups:
+        return f"{BEGIN_MARKER}\n{HEADER_COMMENT}\n{END_MARKER}"
     jobs = [render_job(group) for group in groups]
     body = "\n\n".join(jobs)
     return f"{BEGIN_MARKER}\n{HEADER_COMMENT}\n{body}\n{END_MARKER}"
@@ -198,6 +200,8 @@ def validate_scope_groups(scope_path: Path):
         if g not in groups:
             sys.stderr.write(f"Error: managed group '{g}' not found in {scope_path} groups\n")
             sys.exit(2)
+
+    return data
 
 
 def parse_and_validate_workflow(content: str):
@@ -322,9 +326,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     workflow_path, scope_path = validate_repo_and_paths(args.repo_root)
-    validate_scope_groups(scope_path)
+    scope_data = validate_scope_groups(scope_path)
 
-    expected_managed = render_managed_block()
+    consolidation_version = scope_data.get("contract_job_consolidation_version", 0)
+    if (
+        isinstance(consolidation_version, int)
+        and not isinstance(consolidation_version, bool)
+        and consolidation_version >= 6
+    ):
+        expected_managed = render_managed_block(groups=())
+    else:
+        expected_managed = render_managed_block()
 
     original_bytes = workflow_path.read_bytes()
     try:
