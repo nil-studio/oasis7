@@ -160,6 +160,7 @@ jobs:
       stage_artifact_name: testnet-native-stage-${{ matrix.platform }}
 
   package-native-trusted:
+    cache-mode: write
     permissions:
       contents: read
       actions: read

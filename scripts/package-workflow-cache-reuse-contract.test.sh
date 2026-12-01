@@ -204,6 +204,7 @@ for target, old, new in (
 
 reusable_native = (root / ".github/workflows/_reusable-package-native.yml").read_text(encoding="utf-8")
 assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
+assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer on caller"
 assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
 assert "github.workflow_sha == github.sha" in testnet, "writer must bind trusted workflow revision"
 assert "needs.plan.outputs.checkoutSha == github.sha" in testnet, "writer must bind source to main event"
@@ -320,6 +321,7 @@ for path in workflow_paths:
     assert "cache-on-failure: false" in linux[0], f"{path.name} Linux cache must save successful jobs only"
     is_reusable_native = "uses: ./.github/workflows/_reusable-package-native.yml" in workflow
     if is_reusable_native:
+        assert "job.status == 'success'" in linux[0]
         assert "steps.dependency-cache-tools.outputs.guard_ready == 'true'" in linux[0]
         assert "steps.linux-package-cache-write.outputs.save == 'true'" in linux[0]
         if path.name == "testnet-packages.yml":
