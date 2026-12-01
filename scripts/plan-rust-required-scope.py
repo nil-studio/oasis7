@@ -248,6 +248,8 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-apt-dns.test.py',
            'scripts/tests/ci-apt-install.test.py',
            'scripts/tests/ci-bin-ownership.test.py',
+           'scripts/pr-review-threads.test.py',
+           'scripts/tests/pr-review-threads.test.py',
            'scripts/tests/ci-browser-deps.test.py',
            'scripts/tests/ci-browser-offline-apt.test.py',
            'scripts/tests/ci-cache-archive.test.py',
