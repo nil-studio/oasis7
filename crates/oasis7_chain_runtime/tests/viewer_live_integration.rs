@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use oasis7_simulator::WorldScenario;
-use oasis7_viewer_runtime::viewer::{
+use oasis7_chain_runtime::viewer::{
     PromptControlApplyRequest, PromptControlCommand, VIEWER_PROTOCOL_VERSION, ViewerControl,
     ViewerLiveServer, ViewerLiveServerConfig, ViewerRequest, ViewerResponse, ViewerStream,
 };

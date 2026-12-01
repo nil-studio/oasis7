@@ -2,7 +2,7 @@ use std::env;
 use std::process;
 
 use oasis7_observability::init_tracing;
-use oasis7_viewer_runtime::{ViewerServer, ViewerServerConfig};
+use oasis7_chain_runtime::{ViewerServer, ViewerServerConfig};
 use tracing::{error, info};
 
 fn main() {

@@ -7,11 +7,11 @@ use std::thread;
 use oasis7_observability::init_tracing;
 use oasis7_runtime::MajorWorldEventVisibilityPermission;
 use oasis7_simulator::WorldScenario;
-use oasis7_viewer_runtime::viewer::{
+use oasis7_chain_runtime::viewer::{
     ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode,
     ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
-use oasis7_viewer_runtime::{ViewerWebBridge, ViewerWebBridgeConfig};
+use oasis7_chain_runtime::{ViewerWebBridge, ViewerWebBridgeConfig};
 use tracing::{error, info, warn};
 #[path = "oasis7_viewer_live/world_service_bootstrap.rs"]
 mod world_service_bootstrap;
@@ -77,7 +77,7 @@ impl Default for CliOptions {
             auto_play: true,
             allow_debug_scenario: false,
             agent_chat_echo:
-                oasis7_viewer_runtime::viewer::runtime_agent_chat_echo_enabled_from_env(),
+                oasis7_chain_runtime::viewer::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
             provider_lineage_store: None,
