@@ -9,6 +9,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/release-packages.yml").read_text()
+if "uses: ./.github/workflows/_reusable-package-native.yml" in WORKFLOW:
+    WORKFLOW = (ROOT / ".github/workflows/_reusable-package-native.yml").read_text()
 STEP = re.search(
     r"      - name: Resolve release version\n(.*?)(?=      - name:)",
     WORKFLOW, re.S,

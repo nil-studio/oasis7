@@ -132,7 +132,7 @@ def definition_digest(root, revision):
             raise ValueError(f"invalid trusted {capability} definition")
     if "workspace_support_direct_gate_version" in config:
         if (type(config["workspace_support_direct_gate_version"]) is not int
-                or config["workspace_support_direct_gate_version"] not in (1, 2)
+                or config["workspace_support_direct_gate_version"] not in (1, 2, 3)
                 or type(config.get("workspace_support_partition_version")) is not int
                 or config["workspace_support_partition_version"] != 1):
             raise ValueError("invalid trusted workspace_support_direct_gate_version definition")

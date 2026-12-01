@@ -507,18 +507,20 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
             r"\$\{\{ (.*) &&\s+'(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64})' \|\| '' \}\}",
             image, re.S).groups()
         owner_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, partition_version, delivery_version, owner in itertools.product(
+        for execution, partition_version, delivery_version, owner, eligible in itertools.product(
                 (None, 'inline'), (None, 1, 2), (None, 1, 2),
                 ('controls', 'all', 'runtime', 'component-libs', 'integrations-0',
-                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4')):
+                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4'), ('true', 'false', '')):
             values = {
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version': partition_version,
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': delivery_version,
                 f"fromJSON('{owner_list}')": json.loads(owner_list),
                 'matrix.partition': owner,
+                'needs.select.outputs.ordinary_candidate_image': eligible,
             }
-            expected = (execution != 'inline' and partition_version == delivery_version == 2
+            expected = (eligible == 'true' and execution != 'inline'
+                        and partition_version == delivery_version == 2
                         and owner in ('native-0', 'native-1', 'native-2', 'native-3'))
             with self.subTest(execution=execution, partition_version=partition_version,
                               delivery_version=delivery_version, owner=owner):

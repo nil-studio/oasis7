@@ -440,9 +440,9 @@ run() {
         # The frozen shell reads the current support-profile inventory, including
         # the Worker and Domain Types roots. Three fixture behaviors retain two
         # provider filters with one compile context: 35 full plus eight legacy calls.
-        self.assertEqual(len(calls), 40)
+        self.assertEqual(len(calls), 39)
         contexts = {compile_context(call) for call in calls}
-        self.assertEqual(len(contexts), 39)
+        self.assertEqual(len(contexts), 38)
         self.assertIn(('test', ('oasis7_dev_test_worker',), (('--all-targets', ''),),
                        True, (), 'default', '1'), contexts)
         return calls
@@ -520,7 +520,7 @@ run() {
             if context[1:3] != (('oasis7',), (('--lib', ''),))
             and context != ('test', ('oasis7',), (), True, ('test_tier_full',), 'default', '1')
         } | {fixture_world} | {
-            (context[0], tuple(sorted(p for p in (*context[1], 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node') if p != 'oasis7')), *context[2:])
+            (context[0], tuple(sorted(p for p in (*context[1], 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node', 'oasis7_custody_core') if p != 'oasis7')), *context[2:])
             for context in whole_package}
         for verbose in ('0', '1'):
             with self.subTest(verbose=verbose):
@@ -528,8 +528,8 @@ run() {
                 result = self.build()
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 named = self.named_calls(result)
-                self.assertEqual(len(named), 49)
-                self.assertIn('cache_build_complete variants=49 verification=false', result.stdout)
+                self.assertEqual(len(named), 48)
+                self.assertIn('cache_build_complete variants=48 verification=false', result.stdout)
                 self.assertEqual({compile_context(call) for name, call in named.items()
                                   if not name.startswith('fast-')}, expected)
                 self.assertEqual(compile_context(named['fixture-world']), fixture_world)
@@ -575,7 +575,7 @@ run() {
         roots = {context[1] for context in legacy
                  if 'oasis7' in context[1] and 'oasis7_chain_runtime' in context[1]}
         self.assertEqual(len(roots), 1)
-        expected = sorted(p for p in (*roots.pop(), 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node') if p != 'oasis7')
+        expected = sorted(p for p in (*roots.pop(), 'oasis7_executable_image', 'oasis7_runtime_host', 'oasis7_consensus', 'oasis7_node', 'oasis7_custody_core') if p != 'oasis7')
         script = r'''set -euo pipefail
 source "$1"
 repo_root="$2"; driver_dir="$3"; ci_python="$4"
@@ -610,7 +610,7 @@ cd "$repo_root"
                                       '-D', 'clippy::suspicious'])
 
     def test_compile_failure_stops_remaining_cache_population(self):
-        for number in (1, 27, 29, 32, 40, 41, 49):
+        for number in (1, 27, 29, 32, 40, 41, 48):
             with self.subTest(number=number):
                 self.env['TEST_FAIL_CALL'] = str(number)
                 result = self.build()
@@ -668,7 +668,7 @@ cd "$repo_root"
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         named = self.named_calls(result)
-        self.assertEqual(len(named), 49)
+        self.assertEqual(len(named), 48)
         self.assert_fast_inventory(named, config)
         self.assertFalse(self.behaviors.exists())
 

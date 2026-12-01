@@ -234,8 +234,9 @@ class ProviderArtifact:
 
 class BuiltinTestArtifact(ProviderArtifact):
     DIRECTORY = 'builtin-test-resources'
-    MODULES = {'m1.sensor.basic': 'm1_sensor_basic', 'm1.mobility.basic': 'm1_mobility_basic',
-               'm1.memory.core': 'm1_memory_core', 'm1.storage.cargo': 'm1_storage_cargo'}
+    MODULES = {'m1.rule.transfer': 'm1_rule_transfer', 'm1.sensor.basic': 'm1_sensor_basic',
+               'm1.mobility.basic': 'm1_mobility_basic', 'm1.memory.core': 'm1_memory_core',
+               'm1.storage.cargo': 'm1_storage_cargo'}
 
     @staticmethod
     def required(manifest):
@@ -1397,11 +1398,11 @@ def validate_plan_identity(plan):
 
 
 def reuse_ordinary_viewer_snapshot(plan):
-    # Without a saved ordinary plan or with an exact-target/full plan, keep
-    # the original contract. This predicate must not consult the checkout.
+    # Without a saved ordinary plan or with an exact-target/explicit-full plan,
+    # keep the original contract. This predicate must not consult the checkout.
     return (plan is not None
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') in ('targeted', 'full')
             and not plan.get('test_policy_changed', False)
             and ordinary_fast_targets(plan) is None)
 
@@ -1794,10 +1795,15 @@ def isolate_ordinary_builds(variants, isolated_packages):
         shared = [package for package in packages if package not in isolated_packages]
         groups = [('required', shared)] if shared else []
         groups.extend((_ISOLATED_ORDINARY_BUILD_PREFIX + package, [package]) for package in isolated)
+        manifests = workspace_package_manifests() if any('/' not in feature for feature in features) else {}
         for name, roots in groups:
-            # Legacy unqualified tier flags apply to both commands. Qualified
-            # flags (including policy-transition full tier) stay with their owner.
-            selected = [feature for feature in features if '/' not in feature or feature.split('/', 1)[0] in roots]
+            # Legacy unqualified tier flags apply only to split groups whose
+            # packages declare them. Qualified flags stay with their owner.
+            available = {feature for package in roots for feature in manifests.get(package, {}).get('features', ())}
+            selected = [
+                feature for feature in features
+                if (feature in available if '/' not in feature else feature.split('/', 1)[0] in roots)
+            ]
             options = list(suffix)
             if '--features' in options:
                 index = options.index('--features')
@@ -1827,7 +1833,10 @@ def batch_ordinary_viewer_build(variants):
         for f in req_features
         if '/' not in f or f.split('/', 1)[0] == viewer_pkg
     }
-    if req_viewer_features != set(viewer_features):
+    if any('/' in f and f.split('/', 1)[0] != viewer_pkg for f in viewer_features):
+        return variants
+    norm_viewer_features = {f.split('/', 1)[1] if '/' in f else f for f in viewer_features}
+    if req_viewer_features != norm_viewer_features:
         return variants
     batched_args = ['build', *[arg for arg in req_args[1:] if arg != '--no-run']]
     tests_idx = batched_args.index('--tests')
@@ -2119,7 +2128,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
                     try:
-                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and logical_variant in
+                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and variant in
                             ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')))
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         cache_state['error'] = str(error)

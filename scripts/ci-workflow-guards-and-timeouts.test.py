@@ -256,6 +256,14 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
 
+    def test_reusable_workflow_call_with_never_references_runner_context(self):
+        for wf_path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            for job_name, job_body in workflow_jobs(wf_path.read_text()).items():
+                with_match = re.search(r'^    with:\s*(?:&\S+)?\n(.*?)(?=^    \S|\Z)', job_body, re.M | re.S)
+                if with_match:
+                    self.assertNotIn('runner.', with_match.group(1),
+                                     f'{wf_path.name}:{job_name} with: must not reference runner.* context')
+
 
 class DependabotCoverageGuardTests(unittest.TestCase):
     EXCLUDED_NPM_DIRECTORIES = {

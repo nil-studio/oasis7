@@ -9,7 +9,7 @@
 - Product PRD-ID：`PRD-PRODUCT-002`
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：`2026-10-09`
+- Last reviewed：`2026-12-01`
 - 后继文档：`无`
 - 下层专业域：[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -63,8 +63,8 @@
 
 ## 4. 路线图
 
-1. 首次开放先完成受控单权威持久世界的正式提交、独立故障域副本、旧写者隔离与同世界恢复；兼容 threshold prototype 不取得正式权威。
-2. BFT 协议并行研发，完成持久可验证证书、round、锁定、验证者转换和分区恢复后，按同世界 H/H+1 交接激活。
+1. **Stage S1（受控单权威交付态，对应[顶层工作包 2–4](../../core/prd.md#当前阶段收口优先级stage-closure-backlog)）**：在单一受信运营方崩溃恢复模型（Fail-Stop / Crash-Recovery）下，落地单写者排他（本地文件锁或云端单主 Epoch 租约）、顺序追加命令日志、异步检查点快照、同世界确定性重放恢复与按原幂等标识对账；兼容 threshold prototype 不取得正式权威，且不将 BFT 机房硬件设施前置绑入 Stage S1。
+2. **Stage S2（M5 多验证人 BFT 交接态，对应工作包 5）**：BFT 定序协议与独立远程硬件签名哨兵并行研发，完成持久可验证证书、round、防双签水位、验证者转换和分区恢复后，按同世界 `H -> H+1` 无损交接激活。
 3. 建立 hash-bound state availability、按角色的存储/serving、bootstrap/recovery 信任链和 restore drills。
 4. 把 deterministic execution 与共识隔离为可版本化语义合同，完成 certificate-gated execution、升级与 replay 证明。
 5. 以同一协议支持 game/Agent/入口的并发消费，逐步扩展 proof-serving 与 light companion，同时保持 finality 缺失 fail closed。
@@ -73,11 +73,11 @@
 
 ### 当前阶段：持久单权威到同世界多节点
 
-首次开放的目标 profile 为 `controlled_single_authority`：受控权威决定提交，证明历史来源、顺序与连续性，正确性信任包含运营权威。后续 `bft` 以合法验证者集合的完整协议证书提供适用故障模型内的共识保证。两者复用一个世界、动作、确定性执行、receipt 和恢复协议；现有单签/threshold prototype 仍是原型，本次文档收敛不宣称任一正式 profile 已通过。
+首次开放的目标 profile 为 `controlled_single_authority`（Stage S1）：界定为**单一受信运营方下的崩溃恢复模型（Fail-Stop / Crash-Recovery）**而非拜占庭恶意双签对抗模型，由受控单权威决定提交并证明历史来源、顺序与连续性。后续 `bft`（Stage S2）在跨机构拜占庭对抗模型下，以合法验证者集合的完整协议证书与独立硬件签名保护提供共识安全保证。两者复用同一个世界、动作、确定性执行、receipt 和恢复协议；现有单签/threshold prototype 仍是原型，本次文档收敛不宣称任一正式 profile 已通过。
 
 `world_id`、`chain_id`、`genesis_hash` 固定；既有保留承诺存在时必须沿用既有合法身份与历史。软件、manifest 与 authority 可按创世或已提交升级规则演进，不能要求所有未来 manifest hash 不变，也不能重发资产、清空成果或把新创世称作恢复。世界保留承诺、发行阶段、网络环境和资产价值分别表达：受限 preview 可保留合法身份、设施、材料和资格，生产结算资格仍由经济/发行条件独立决定，网络 tier 不自动改变资产价值。
 
-首次开放前必须保证单主机/单存储故障域失效后已确认效果不丢失；独立故障域未持久确认完整记录及正式提交决定时不能回应 committed。最终存储原子检查 epoch、parent/head 和顺序，旧 signer/写权隔离无法证明时停写。超时或回复丢失而无法证明未提交时显示“提交状态未知、待核对”，按同一请求身份核对，不判确定失败或制造第二效果。已知无效果 pending 与未知提交必须分开表达；下文“无效果 pending”条款只适用于前者。
+Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单主单调 `leader_epoch` 租约硬拒绝过期旧写者）、已确认玩家动作经顺序命令日志组提交持久落盘、进程崩溃或宿主机重启后状态连续（`state_root` 一致），以及超时或回复丢失导致的在途未知请求按原幂等标识核对回执、不判确定失败且不制造第二次效果。已知无效果 pending 与未知提交必须分开表达；下文“无效果 pending”条款只适用于前者。**硬件安全模块（HSM）、独立硬件授时源、防虚拟机快照回滚硬件证明及跨机构验证人私有归档同步均不属于工作包 2–4（受控单权威及受控真人验证）的准入或阻塞条件**；BFT 未验收不阻止已验收的受控单权威阶段推进。各叶子需求在 Stage S1 与 Stage S2 的分阶段可观察判据见[分布式共识专题 §6.0](distributed-consensus-and-state-availability.prd.md#dcs-staged-acceptance-matrix)。
 
 同世界恢复先验证历史并提供只读，再核对当前追加权、head、版本与持久条件开放写入。正式交接在旧 profile 的 H 提交后不可撤回，H+1 起只允许新 BFT profile，即使新集合尚未产生首个提交也维持停写。协议、提交/准备区分、隔离与演练细节由 [P2P 权威合同](../../p2p/prd.md#p2p-authority-profiles) 和 [runtime 执行合同](../../world-runtime/prd.md#runtime-authority-profile-commit) 拥有，不在产品层复制 schema。
 

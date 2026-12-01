@@ -88,7 +88,6 @@ def build_variants(root, profile):
         cargo('dev-test-worker-material-example', 'test', ['-p', 'oasis7_client_storage', '--example', 'dev_test_worker_material'])
         cargo('dev-test-worker-wasm-check', 'clippy', ['-p', 'oasis7_dev_test_worker', '--target', 'wasm32-unknown-unknown', '--no-deps'])
         cargo('dev-test-worker-wasm-release', 'build', ['-p', 'oasis7_dev_test_worker', '--release', '--target', 'wasm32-unknown-unknown'])
-        cargo('custody-core-test', 'test', ['-p', 'oasis7_custody_core', '--all-targets'])
         cargo('pixel-world-bridge-test', 'test', ['-p', 'pixel_world_bridge', '--lib'])
         native('model-provider', ['-p', 'oasis7_model_provider', '--all-targets'])
         cargo('agent-harness-check', 'check', ['-p', 'oasis7_agent_harness', '--all-targets'])

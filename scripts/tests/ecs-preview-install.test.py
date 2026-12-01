@@ -4,6 +4,7 @@ import copy
 import contextlib
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -197,19 +198,34 @@ class SignedVerifierTests(unittest.TestCase):
                 urls.append(path)
                 raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
 
+            retired = [name + suffix for name in (
+                "software_safe.html", "software_safe.js",
+                "software_safe_first_agent_claim_evidence.html",
+            ) for suffix in ("", ".gz", ".br")]
             self.verifier.verify_canonical_only_web(web, not_found)
-            self.assertEqual(urls, ["/" + name for name in self.verifier.RETIRED_VIEWER_ROUTES])
-            for status in (200, 302, 403, 500):
-                with self.subTest(remote_status=status), self.assertRaises(ValueError):
-                    def response(path):
-                        if status == 200:
-                            return b"stale alias"
-                        raise urllib.error.HTTPError(path, status, "blocked", None, None)
-                    self.verifier.verify_canonical_only_web(web, response)
-            for name in self.verifier.RETIRED_VIEWER_ROUTES:
+            self.assertEqual(urls, ["/" + name for name in retired])
+
+            def gone(path):
+                raise urllib.error.HTTPError(path, 410, "Gone", None, None)
+
+            self.verifier.verify_canonical_only_web(web, gone)
+            for name in retired:
+                for status in (200, 302, 403, 500):
+                    with self.subTest(remote_alias=name, remote_status=status), self.assertRaisesRegex(ValueError, re.escape(name)):
+                        def response(path):
+                            if path != "/" + name:
+                                return not_found(path)
+                            if status == 200:
+                                return b"stale alias"
+                            raise urllib.error.HTTPError(path, status, "blocked", None, None)
+                        self.verifier.verify_canonical_only_web(web, response)
                 with self.subTest(local_alias=name):
                     stale = web / name
                     stale.write_bytes(b"stale")
+                    with self.assertRaisesRegex(ValueError, "retains local legacy route"):
+                        self.verifier.verify_canonical_only_web(web, not_found)
+                    stale.unlink()
+                    stale.symlink_to(web / "missing-target")
                     with self.assertRaisesRegex(ValueError, "retains local legacy route"):
                         self.verifier.verify_canonical_only_web(web, not_found)
                     stale.unlink()

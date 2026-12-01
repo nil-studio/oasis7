@@ -435,6 +435,14 @@ resolve_viewer_static_dir_for_web_closure() {
   fi
 
   if [[ "$compat_source_ready" != 1 ]]; then
+  # A stale canonical-only request must build canonical source artifacts, not
+  # silently generate compatibility aliases and rely on the later copy filter.
+  local -a source_mode=()
+  local source_build_script=build:software-safe
+  if [[ "$dist_mode" == --canonical-only ]]; then
+    source_mode=(--canonical-only)
+    source_build_script=build:viewer:canonical-only
+  fi
   if ! command -v npm >/dev/null 2>&1; then
     if [[ "$dist_mode" == --canonical-only ]]; then
       echo "error: canonical-only Viewer dist requires npm to rebuild stale source" >&2
@@ -451,19 +459,19 @@ resolve_viewer_static_dir_for_web_closure() {
   fi
 
   if [[ -x "$abs_repo_root/scripts/build-viewer-software-safe.sh" ]]; then
-    echo "+ $repo_root/scripts/build-viewer-software-safe.sh" >&2
+    echo "+ $repo_root/scripts/build-viewer-software-safe.sh ${source_mode[*]}" >&2
     if ! (
       cd "$abs_repo_root"
-      ./scripts/build-viewer-software-safe.sh
+      ./scripts/build-viewer-software-safe.sh "${source_mode[@]}"
     ) >&2; then
       echo "error: viewer software-safe build failed" >&2
       return 1
     fi
   else
-    echo "+ npm --prefix $repo_root/crates/oasis7_viewer run build:software-safe" >&2
+    echo "+ npm --prefix $repo_root/crates/oasis7_viewer run $source_build_script" >&2
     if ! (
       cd "$abs_repo_root"
-      npm --prefix crates/oasis7_viewer run build:software-safe
+      npm --prefix crates/oasis7_viewer run "$source_build_script"
     ) >&2; then
       echo "error: viewer software-safe build failed" >&2
       return 1

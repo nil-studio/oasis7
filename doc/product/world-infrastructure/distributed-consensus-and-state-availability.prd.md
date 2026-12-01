@@ -6,7 +6,7 @@
 - 上位产品 PRD：[prd.md](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：`2026-10-21`
+- Last reviewed：`2026-12-01`
 - 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)（共识最终性、证明与 freshness）、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)（版本化执行、manifest/head、pending、receipt 与去重）、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)（消费者/Viewer/入口状态反馈）、[`doc/testing/prd.md`](../../testing/prd.md)（组合验证与证据）。
 - 运维 authority：[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#权威边界)（节点 inventory、topology、health/status 与运维证据边界）、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary)（deployment truth、恢复/回滚演练与同窗口事实捕获）。
 - 状态同步 evidence envelope：[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#claim-boundary)（topology/node truth、peer heads、gap sync、observer catch-up 与 blob closure；`module_full` 证据，不单独证明 readiness）。
@@ -31,7 +31,7 @@
 
 基础层为一个 `world_id` 提供唯一的可验证提交序列：只有当时合法激活 authority profile 的正式提交证明与持久条件成立，输入才成为世界历史。基础层提供节点间复制、状态同步、可验证的数据可用性、故障恢复与证明服务，不定义游戏规则、Agent 行为、玩家交互或发行体验。
 
-首次开放目标为 `controlled_single_authority`，正确性信任包含运营权威；唯一追加权、跨独立故障域持久确认与同世界恢复必须通过后才开放。当前兼容原型不能据此升级为正式权威。后续确定性 BFT 是目标模型：oasis7 自己拥有协议语义，首个实现采用 Tendermint/CometBFT 风格的 `Propose -> Prevote -> Precommit -> Commit` 轮次。有效 commit certificate 必须证明活动、治理注册的验证者集合中超过三分之二质押权重的签名预提交。slot 只负责提议节奏；round 在超时后推进。三等权验证者是首个可验证的运行基线，不构成 `f=1` Byzantine 容错声明；四等权验证者才是该声明的最小常规拓扑。
+首次开放目标为 `controlled_single_authority`（Stage S1，对应[顶层工作包 2–4](../../core/prd.md#当前阶段收口优先级stage-closure-backlog)），采用单一受信运营方下的崩溃恢复模型（Fail-Stop / Crash-Recovery）：单写者排他隔离旧进程、已确认批次持久落盘与同世界确定性重放恢复通过后即可开放，不将硬件安全模块（HSM）、独立硬件可信时钟或跨机构验证人私有归档同步前置绑为 Stage S1 准入条件。当前兼容原型不能据此升级为正式权威。后续确定性 BFT（Stage S2，对应工作包 5）是跨机构拜占庭对抗下的写权移交目标模型：oasis7 自己拥有协议语义，首个实现采用 Tendermint/CometBFT 风格的 `Propose -> Prevote -> Precommit -> Commit` 轮次。有效 commit certificate 必须证明活动、治理注册的验证者集合中超过三分之二质押权重的签名预提交。slot 只负责提议节奏；round 在超时后推进。三等权验证者是首个可验证的运行基线，不构成 `f=1` Byzantine 容错声明；四等权验证者才是该声明的最小常规拓扑。
 
 ## 2. 边界与不变量
 
@@ -113,6 +113,19 @@ Compatibility declaration 只证明客户端能理解当前 manifest，不能选
 ## 6. 叶子要求与可观察验收
 
 这些叶子把本专题的六类可独立失败义务映射到 DC 汇总标准；它们保留 P2P、runtime、blockchain ops 和 QA 的专业 authority，不把证书、拓扑或节点运行步骤复制到产品层。
+
+<a id="dcs-staged-acceptance-matrix"></a>
+### 6.0 单权威期（Stage S1）与 BFT 期（Stage S2）分阶段验收映射
+
+Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6, O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b。为对齐[顶层三档运行形态边界](../../core/prd.md#three-tier-runtime-trust-boundaries)，`REQ-DCS-001`～`REQ-DCS-005` 按 **Stage S1（工作包 2–4：受控单权威交付态）** 与 **Stage S2（工作包 5：多验证人 BFT 交接态）** 分阶段判定；不可导出硬件密钥托管（HSM）与 `H -> H+1` 验证人集切换仅在 Stage S2 生效，不作为 Stage S1 阻塞条件（各叶子唯一声明与详细状态卡仍在下文维护，`[REQ-DCS-006](#req-dcs-006)` 继续按其私有全状态读取范围适用）：
+
+| 需求定位 | 核心承诺摘要 | Stage S1（工作包 2–4：受控单权威交付态）可观察验收 | Stage S2（工作包 5：多验证人 BFT 交接态）可观察验收 |
+| :--- | :--- | :--- | :--- |
+| [REQ-DCS-001](#req-dcs-001) | 有序提交与持久状态可用性 | 单写者 `CommandWal` 组提交落盘 + 异步 CoW 检查点；崩溃重放后 `state_root` 完全一致 | 验证人法定人数签名区块证书 + 只读节点按 `CheckpointManifest` 分块追平 |
+| [REQ-DCS-002](#req-dcs-002) | 幂等回执与未知提交裁决 | 服务端内存 `DedupTable` 按 `(actor_id, session_epoch, client_seq)` 返回确定性幂等回执；残缺未刷盘尾帧自动安全截断 | 跨验证人切换及 `H -> H+1` 交接期间 `DedupTable` 快照连续继承，零双花/双执行 |
+| [REQ-DCS-003](#req-dcs-003) | 权威节点与公开服务角色隔离 | 写路径定序内核与多线程只读视野投影裁剪服务逻辑分离 | 验证人共识签名网络与公开 Sentry / Relay / Archive / RPC 节点物理及网络隔离 |
+| [REQ-DCS-004](#req-dcs-004) | 权威签名凭证保护与旧写者隔离 | 本地 `flock` 或云端 `32B` 单调 `leader_epoch` 租约隔离旧进程；日常 CI 采用软件签名器验证 | 独立守护进程 `oasis7-kms` 维护 `128B` 单调防双签水位并对接机房级不可导出硬件 HSM |
+| [REQ-DCS-005](#req-dcs-005) | 故障恢复后重新对外服务闸门 | 完成“抢锁/升任期 -> 装检查点 -> 截断残尾并重放完整 WAL -> 校验状态根”四步自愈后开放服务端口 | 完成法定人数区块头核验、防双签水位自检与状态根追平后恢复验证投票 |
 
 <a id="req-dcs-001"></a>
 ### REQ-DCS-001：单一 canonical history 与最终性

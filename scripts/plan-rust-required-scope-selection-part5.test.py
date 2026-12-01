@@ -176,8 +176,9 @@ class SelectionPart5(unittest.TestCase):
                     plan = selector.select(config, base, head)
                     self.assertEqual(plan['scope'], 'targeted')
                     self.assertEqual(set(plan['groups']),
-                                     {'baseline', 'rust_baseline', 'workspace_support'})
-                    self.assertEqual(set(plan['workspace_support_profiles']), {core})
+                                     {'baseline', 'rust_baseline', 'oasis7_required'})
+                    self.assertEqual(plan['workspace_support_profiles'], [])
+                    self.assertIn(core, plan['architecture']['packages'])
                     base = head
 
     def test_native_custody_inputs_add_only_actual_worker_platform_profile(self):

@@ -22,6 +22,7 @@
 ## 入口
 - PRD: `doc/p2p/prd.md`
 - 设计总览: `doc/p2p/design.md`
+- 分册设计（M5 BFT 共识定序窄缝与远程签名哨兵）: [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md)（`OrderedBatch` 共识解耦契约与独立 `oasis7-kms` `128 B` 防双签水位设计）
 - 标准执行入口: GitHub Issue / GitHub Project
 - 文件级索引: `doc/p2p/prd.index.md`
 

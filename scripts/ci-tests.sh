@@ -391,6 +391,14 @@ run_oasis7_required_clippy_for_group() {
   esac
   if [[ "$selected_group" == "$1" ]]; then
     run_oasis7_required_tier_clippy || return
+    if [[ -z "${required_plan:-}" ]] || "$ci_python" - "$required_plan" <<'PY_LAUNCHER_BACKEND'
+import json, pathlib, sys
+plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+sys.exit(0 if 'oasis7_launcher_backend' in (plan.get('oasis7_required_packages') or ()) else 1)
+PY_LAUNCHER_BACKEND
+    then
+      run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
+    fi
   fi
   if [[ "$1" == rust_baseline && "${wasm_group:-oasis7_required}" == rust_baseline && -n "${required_plan:-}" ]]; then
     selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" \
@@ -649,12 +657,12 @@ run_oasis7_workspace_support_crate_tests() {
   if [[ "$phase" != after-cross-uid ]]; then
     run_dev_test_worker_checks
     run_signed_read_protocol_contract_tests
-    run_cargo test -p oasis7_custody_core --all-targets --locked
     run_cargo_clippy -p oasis7_agent_api --all-targets
     run_cargo_clippy -p oasis7_agent_harness --all-targets
     run_cargo_clippy -p oasis7_client_storage -p oasis7_signer_protocol --all-targets
     run_cargo_clippy -p oasis7_browser_game_client --all-targets
     run_cargo_clippy -p oasis7_game_client --all-targets
+    run_cargo check -p oasis7_game_client --no-default-features --all-targets --locked
     run_cargo_clippy -p oasis7_model_provider --all-targets
     run_cargo test -p oasis7_agent_api
     run_cargo test -p oasis7_agent_harness --lib
@@ -724,12 +732,14 @@ if scope_json.is_file():
            or type(sp.get('requires_host_runner')) is not bool for p, sp in candidate.items()):
         raise SystemExit('invalid or unsupported candidate support profile')
     cand_profiles = sorted(candidate)
+    cand_ordinary = {p for p, e in _caps.items() if isinstance(e, dict) and e.get('ordinary_package') is True}
     cand_host = frozenset(p for p, sp in candidate.items() if sp['requires_host_runner'])
     if not cand_profiles:
         raise SystemExit('ci-required-scope.json has no support_profile entries in package_capabilities')
 elif local_check:
     candidate = {}
     cand_profiles = None
+    cand_ordinary = set()
     cand_host = frozenset()
 else:
     raise SystemExit('missing scripts/ci-required-scope.json for workspace support capabilities')
@@ -802,10 +812,14 @@ else:
 full_policy_transition = (
     plan_input and plan.get('test_policy_changed') is True and plan.get('scope') == 'full'
 )
+allowed_profiles = (
+    set(cand_profiles) | (cand_ordinary if plan_input and plan.get('scope') == 'full' else set())
+    if cand_profiles is not None else None
+)
 if (not isinstance(profiles, list) or not profiles or
         any(not isinstance(p, str) or not p for p in profiles) or
         len(set(profiles)) != len(profiles) or
-        (not full_policy_transition and cand_profiles is not None and not set(profiles).issubset(cand_profiles))):
+        (not full_policy_transition and allowed_profiles is not None and not set(profiles).issubset(allowed_profiles))):
     raise SystemExit('invalid or missing workspace support profiles')
 # Candidate configuration can add coverage, never erase trusted obligations.
 # A missing profile is retired only when the tested workspace no longer owns it.
@@ -882,9 +896,8 @@ PY
       oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
       oasis7_agent_harness|oasis7_browser_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --lib ;;
-      oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --lib; run_game_client_cli_contracts ;;
+      oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo check -p "$profile" --no-default-features --all-targets --locked; run_cargo test -p "$profile" --lib; run_game_client_cli_contracts ;;
       oasis7_dev_test_worker) run_dev_test_worker_checks; complete_targets=true ;;
-      oasis7_custody_core) run_cargo test -p "$profile" --all-targets --locked; complete_targets=true ;;
       oasis7_wasm_executor)
         # Run the actual Linux worker binary, process/FD and regex integration
         # tests alongside the library tests. This crate's sole nondefault
@@ -1703,6 +1716,7 @@ run_full_required_superset() {
   run_all_required_gate_capability_contract_tests
   run_site_contract_tests
   run_oasis7_required_tier_clippy
+  run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
   run_oasis7_required_tier_tests
   run_cargo test -p oasis7_viewer_runtime --lib snapshot_progress::
   run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
