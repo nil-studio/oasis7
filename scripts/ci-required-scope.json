@@ -3426,8 +3426,8 @@
     },
     {
       "match": [
-        "crates/oasis7_viewer_runtime/src/game_read_api*.rs",
-        "crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json"
+        "crates/oasis7_game_client/src/game_read_api*.rs",
+        "crates/oasis7_game_client/tests/fixtures/signed_read_bootstrap.json"
       ],
       "groups": [
         "workspace_support"

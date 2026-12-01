@@ -611,4 +611,14 @@ mod tests {
             }
         }
     }
+    fn wait_for_listener(addr: std::net::SocketAddr) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            if TcpStream::connect(addr).is_ok() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("listener did not become ready at {addr}");
+    }
 }
