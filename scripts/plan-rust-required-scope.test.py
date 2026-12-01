@@ -2334,8 +2334,7 @@ class DarkSliceContractTests(unittest.TestCase):
             'beta_rdep': {'ordinary_package': True},
             'wasm_pkg': {'ordinary_package': True, 'required_wasm_build': True},
         }
-        # This synthetic workspace replaces the real package inventory and has
-        # no required integration that prepares canonical Docker WASM.
+        # The synthetic workspace has no required canonical Docker WASM test.
         cfg['ordinary_host_docker_targets'] = []
         return cfg
 
