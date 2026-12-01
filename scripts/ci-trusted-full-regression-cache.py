@@ -88,7 +88,7 @@ def main():
             parser.error('validated layout key is required')
         result = tool_cache.admit_save(
             Path(layout['root']), args.key, os.environ, repository_root=REPO, expected_key=args.key,
-            writer_workflow='.github/workflows/rust.yml', writer_job='full-regression',
+            writer_workflow=('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'), writer_job='full-regression',
             check_payload=lambda root, *, deadline: check_payload(args.role, root, args.bindgen_version, deadline),
             max_cache_bytes=layout['max_bytes'], max_entries=layout['max_files'], label=args.role,
             exact_file=args.role == 'trunk', allow_physical_workspace_alias=True,

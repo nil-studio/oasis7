@@ -1278,7 +1278,7 @@ def workflow_dependencies(raw):
     return result
 
 
-def bind(run, pages, logs, workflow_raw=None, workflow_sha=None, pagination_complete=False, scope='formal-process'):
+def bind(run, pages, logs, workflow_raw=None, workflow_sha=None, pagination_complete=False, scope='formal-process', workflow_path='.github/workflows/rust.yml'):
     """Return facts and limitations, not a fabricated v2 complete graph."""
     repository = run.get('repository', {}).get('full_name')
     run_id, attempt = run.get('id'), run.get('run_attempt')
@@ -1335,7 +1335,7 @@ def bind(run, pages, logs, workflow_raw=None, workflow_sha=None, pagination_comp
     if workflow_raw is not None and adapters.sha(workflow_sha):
         try:
             dependencies = workflow_dependencies(workflow_raw)
-            result['workflow'] = dict(sha=workflow_sha, path='.github/workflows/rust.yml',
+            result['workflow'] = dict(sha=workflow_sha, path=workflow_path,
                                      raw_sha256=hashlib.sha256(workflow_raw).hexdigest())
         except ValueError:
             missing.append('workflow_dependencies_unavailable')
@@ -1448,18 +1448,21 @@ def collect_live(repository, run_id, attempt, budget, transport):
                     revisions.add(row['workflow_sha'])
             except (CollectionStopped, ValueError, TypeError, KeyError, UnicodeError):
                 reasons.append('job_log_binding_unavailable:' + str(job['id']))
+    wf_path = run.get('path')
+    if not isinstance(wf_path, str) or not wf_path:
+        wf_path = '.github/workflows/rust.yml'
     workflow, revision = None, next(iter(revisions)) if len(revisions) == 1 else None
     if revision:
         try:
             reader.base = 'https://api.github.com/repos/' + repository + '/'
-            data = reader.json('contents/.github/workflows/rust.yml?ref=' + revision, 'workflow/rust.json')
+            data = reader.json(f'contents/{wf_path}?ref=' + revision, 'workflow/rust.json')
             if data.get('encoding') != 'base64' or not isinstance(data.get('content'), str):
                 raise ValueError('invalid_workflow_response')
             workflow = base64.b64decode(data['content'].replace('\n', ''), validate=True)
             budget.charge(len(workflow), decoded=True)
         except (CollectionStopped, ValueError, TypeError):
             reasons.append('workflow_source_unavailable')
-    result = bind(run, pages, logs, workflow, revision, complete)
+    result = bind(run, pages, logs, workflow, revision, complete, workflow_path=wf_path)
     result['missing_reasons'] = sorted(set(result['missing_reasons'] + reasons))
     result['transport'] = 'live'
     result['sources'] = reader.sources

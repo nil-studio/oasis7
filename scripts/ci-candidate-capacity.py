@@ -112,7 +112,7 @@ def wait_reclaim(state_file,paths,timeout_seconds=600):
 def check_environment(env,release,uid):
     if sys.platform!="linux" or env.get("GITHUB_ACTIONS")!="true" or env.get("RUNNER_ENVIRONMENT")!="github-hosted" or env.get("RUNNER_OS")!="Linux": raise RuntimeError("hosted Linux required")
     if release.get("ID")!="ubuntu" or release.get("VERSION_ID")!="24.04": raise RuntimeError("Ubuntu24 required")
-    if env.get("GITHUB_JOB")!="oasis7-test-build-candidate" or env.get("OASIS7_CAPACITY_PURPOSE")!="ordinary-native-candidate-v1" or not env.get("GITHUB_WORKFLOW_REF","").split("@",1)[0].endswith("/.github/workflows/rust.yml"): raise RuntimeError("fixed candidate workflow required")
+    if env.get("GITHUB_JOB")!="oasis7-test-build-candidate" or env.get("OASIS7_CAPACITY_PURPOSE")!="ordinary-native-candidate-v1" or not env.get("GITHUB_WORKFLOW_REF","").split("@",1)[0].endswith(("/.github/workflows/rust.yml","/.github/workflows/rust-full.yml")): raise RuntimeError("fixed candidate workflow required")
     if uid!=0: raise RuntimeError("explicit root required")
 def capacity_domains(env):
     paths=[pathlib.Path("/"),pathlib.Path(env["GITHUB_WORKSPACE"]),pathlib.Path(env["RUNNER_TEMP"])]

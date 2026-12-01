@@ -21,6 +21,8 @@ import time
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = '.github/workflows/rust.yml'
+FULL_WORKFLOW = '.github/workflows/rust-full.yml'
+WORKFLOWS = (WORKFLOW, FULL_WORKFLOW)
 WRITERS = {'ordinary': 'oasis7-test-build-trusted', 'formal': 'formal-test-build-trusted',
            'formal-debug': 'formal-debug-build-trusted', 'formal-endpoint': 'formal-endpoint-build-trusted'}
 VERSIONS = {'ordinary': 'v1', 'formal': 'v3', 'formal-debug': 'v1', 'formal-endpoint': 'v1'}
@@ -97,11 +99,12 @@ def current_key(scope, key):
 def trusted_writer(scope, key):
     repository, sha = os.environ.get('GITHUB_REPOSITORY', ''), os.environ.get('GITHUB_SHA', '')
     event = os.environ.get('GITHUB_EVENT_NAME', '')
+    allowed_workflow_refs = {f'{repository}/{wf}@refs/heads/main' for wf in WORKFLOWS}
     if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('GITHUB_REF') != 'refs/heads/main'
             or os.environ.get('GITHUB_JOB') != WRITERS[scope]
             or event not in ('push', 'schedule', 'workflow_dispatch')
             or os.environ.get('GITHUB_WORKFLOW_SHA') != sha or not re.fullmatch('[0-9a-f]{40}', sha)
-            or os.environ.get('GITHUB_WORKFLOW_REF') != f'{repository}/{WORKFLOW}@refs/heads/main'
+            or os.environ.get('GITHUB_WORKFLOW_REF') not in allowed_workflow_refs
             or not current_key(scope, key) or not key.endswith('-' + sha)
             or os.environ.get('ACTIONS_CACHE_MODE', 'write') not in ('write', 'write-only')):
         raise ValueError('workspace staging requires the matching current trusted main Rust writer')

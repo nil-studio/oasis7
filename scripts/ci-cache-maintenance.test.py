@@ -1539,6 +1539,29 @@ class TrustTests(unittest.TestCase):
         with self.assertRaises(maintenance.MaintenanceError):
             maintenance.trusted_run_start(api, env, bootstrap=True, recover=True)
 
+    def test_trusted_run_start_accepts_rust_full_workflow_and_rejects_mismatched_path(self):
+        api = Mock(repository='nil-studio/oasis7')
+        full_ref = f'nil-studio/oasis7/{maintenance.FULL_WORKFLOW_PATH}@refs/heads/main'
+        env = dict(self.environment(), GITHUB_WORKFLOW_REF=full_ref, GITHUB_EVENT_NAME='schedule')
+        api.request.return_value = dict(self.run_metadata(), event='schedule', path=maintenance.FULL_WORKFLOW_PATH)
+        self.assertEqual(maintenance.trusted_run_start(api, env, cache(3)['key']), START)
+        self.assertEqual(maintenance.trusted_run_start(api, env, bootstrap=True), START)
+        self.assertEqual(maintenance.trusted_run_start(api, env, recover=True), START)
+        with tempfile.TemporaryDirectory() as tmp:
+            event_path = Path(tmp) / 'event.json'
+            event_path.write_text(json.dumps({'inputs': {'run_mode': 'full'}}))
+            dispatch_env = dict(env, GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_EVENT_PATH=str(event_path))
+            api.request.return_value = dict(
+                self.run_metadata(), event='workflow_dispatch', path=maintenance.FULL_WORKFLOW_PATH,
+            )
+            self.assertEqual(maintenance.trusted_run_start(api, dispatch_env, cache(3)['key']), START)
+            event_path.write_text(json.dumps({'inputs': {'run_mode': 'pr-fast'}}))
+            with self.assertRaises(maintenance.MaintenanceError):
+                maintenance.trusted_run_start(api, dispatch_env, cache(3)['key'])
+        api.request.return_value = dict(self.run_metadata(), event='schedule', path=maintenance.WORKFLOW_PATH)
+        with self.assertRaises(maintenance.MaintenanceError):
+            maintenance.trusted_run_start(api, env, cache(3)['key'])
+
     def test_recovery_cli_without_saved_key_needs_token_and_verified_budget(self):
         entries = [WorkspaceRetentionTests.entry(i, 'formal') for i in (1, 2, 3)]
         api = api_with(entries, entries, entries[1:])

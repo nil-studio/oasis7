@@ -54,6 +54,8 @@ def compatible(root, image_source, source):
                     rb"100(?:644|755) blob [0-9a-f]{40}\t" + name.encode() + rb"\n",
                     result.stdout):
                 return False
+        # .github/workflows/rust.yml remains the canonical source for the top-level
+        # toolchain env: keys (RUST_TOOLCHAIN, OASIS7_WASM_TOOLCHAIN, OASIS7_WASM_TARGET).
         workflow = git("show", revision + ":.github/workflows/rust.yml")
         if workflow.returncode:
             return False

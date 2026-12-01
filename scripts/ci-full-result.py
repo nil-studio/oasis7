@@ -27,6 +27,8 @@ SCHEMA = "oasis7.ci-full-result/v1"
 ADMISSION_SCHEMA = "oasis7.ci-periodic-admission/v1"
 MAIN_FAST_ADMISSION_SCHEMA = "oasis7.ci-main-fast-admission/v1"
 WORKFLOW = ".github/workflows/rust.yml"
+FULL_WORKFLOW = ".github/workflows/rust-full.yml"
+FULL_WORKFLOWS = (FULL_WORKFLOW, WORKFLOW)
 MAX_BYTES = 2 * 1024 * 1024
 CADENCE_SECONDS = 4 * 3600
 MAIN_FAST_COOLDOWN_SECONDS = 2 * 3600
@@ -209,6 +211,11 @@ def definition_digest(root, revision):
     ).decode("utf-8").splitlines()
     for path in sorted(p for p in engine_tree if p and p not in contents):
         contents[path] = read(path)
+    if subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{revision}:{FULL_WORKFLOW}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        contents[FULL_WORKFLOW] = read(FULL_WORKFLOW)
     digest = hashlib.sha256()
     for path, content in contents.items():
         digest.update(path.encode() + b"\0" + hashlib.sha256(content).digest())
@@ -440,7 +447,34 @@ class GitHub:
             return decode_json(bundle.read(entries[0]))
 
 
-def verify_receipt(receipt, run, jobs, *, source, repository, workflow_id, config, digest):
+def resolve_full_workflows(api, *, known: dict[str, int] | None = None) -> dict[str, int]:
+    resolved = dict(known) if known else {}
+    for path in FULL_WORKFLOWS:
+        if path in resolved:
+            continue
+        filename = path.rsplit("/", 1)[-1]
+        try:
+            workflow = api.get(f"actions/workflows/{filename}")
+        except urllib.error.HTTPError as exc:
+            if path == FULL_WORKFLOW and exc.code == 404:
+                exc.close()
+                continue
+            raise
+        workflow_id = workflow.get("id")
+        if type(workflow_id) is not int or workflow_id < 1:
+            raise ValueError("unknown canonical Rust workflow")
+        resolved[path] = workflow_id
+    if WORKFLOW not in resolved:
+        raise ValueError("unknown canonical Rust workflow")
+    return resolved
+
+
+def verify_receipt(receipt, run, jobs, *, source, repository, valid_workflows: dict[str, int] | None = None,
+                   workflow_id: int | None = None, config, digest):
+    if valid_workflows is None:
+        if type(workflow_id) is not int:
+            raise ValueError("unknown canonical Rust workflow")
+        valid_workflows = {WORKFLOW: workflow_id}
     if (not isinstance(receipt, dict) or receipt.get("schema") != SCHEMA
             or receipt.get("coverage_version") != 1):
         raise ValueError("unsupported full result")
@@ -449,12 +483,13 @@ def verify_receipt(receipt, run, jobs, *, source, repository, workflow_id, confi
         raise ValueError("missing full result context or plan")
     if plan.get("bootstrap_full"):
         raise ValueError("bootstrap validation cannot qualify a release")
-    if (run.get("workflow_id") != workflow_id or run.get("path") != WORKFLOW
+    wf_path = run.get("path")
+    if (wf_path not in valid_workflows or run.get("workflow_id") != valid_workflows[wf_path]
             or run.get("head_branch") != "main" or run.get("event") not in {"schedule", "workflow_dispatch"}
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
         raise ValueError("run is not a successful trusted full workflow")
     if (context.get("repository") != repository or context.get("ref") != "refs/heads/main"
-            or context.get("workflow_ref") != f"{repository}/{WORKFLOW}@refs/heads/main"
+            or context.get("workflow_ref") != f"{repository}/{wf_path}@refs/heads/main"
             or context.get("workflow_sha") != run.get("head_sha")
             or context.get("event_name") != run.get("event")
             or context.get("run_id") != run.get("id")
@@ -505,9 +540,14 @@ def attempt_clock(run):
                if run.get(key))
 
 
-def trusted_schedule(run, workflow_id):
-    if (type(workflow_id) is not int or run.get("workflow_id") != workflow_id
-            or run.get("path") != WORKFLOW or run.get("event") != "schedule"
+def trusted_schedule(run, valid_workflows: dict[str, int]):
+    if isinstance(valid_workflows, int):
+        valid_workflows = {WORKFLOW: valid_workflows}
+    wf_path = run.get("path")
+    if (not isinstance(valid_workflows, dict) or wf_path not in valid_workflows
+            or type(valid_workflows[wf_path]) is not int
+            or run.get("workflow_id") != valid_workflows[wf_path]
+            or run.get("event") != "schedule"
             or run.get("head_branch") != "main"
             or type(run.get("id")) is not int or run["id"] < 1
             or type(run.get("run_attempt")) is not int or run["run_attempt"] < 1
@@ -528,10 +568,13 @@ def admission_context(environment):
     return context
 
 
-def validate_admission_context(context, run, repository):
+def validate_admission_context(context, run, repository, valid_workflows: dict[str, int] | None = None):
+    allowed_paths = set(valid_workflows) if valid_workflows is not None else set(FULL_WORKFLOWS)
+    wf_path = run.get("path")
     if (not isinstance(context, dict) or context.get("repository") != repository
             or context.get("event_name") != "schedule" or context.get("ref") != "refs/heads/main"
-            or context.get("workflow_ref") != f"{repository}/{WORKFLOW}@refs/heads/main"
+            or wf_path not in allowed_paths
+            or context.get("workflow_ref") != f"{repository}/{wf_path}@refs/heads/main"
             or context.get("workflow_sha") != run.get("head_sha")
             or context.get("source_sha") != run.get("head_sha")
             or type(context.get("run_id")) is not int or context["run_id"] != run["id"]
@@ -540,14 +583,14 @@ def validate_admission_context(context, run, repository):
         raise ValueError("admission does not belong to the actual trusted Actions attempt")
 
 
-def validate_admission(receipt, run, repository):
+def validate_admission(receipt, run, repository, valid_workflows: dict[str, int] | None = None):
     if (not isinstance(receipt, dict) or receipt.get("schema") != ADMISSION_SCHEMA
             or type(receipt.get("run_full")) is not bool
             or type(receipt.get("cadence_seconds")) is not int
             or receipt["cadence_seconds"] != CADENCE_SECONDS
             or receipt.get("reason") not in ({"due"} if receipt["run_full"] else {"not_due", "full_active"})):
         raise ValueError("unsupported or contradictory periodic admission")
-    validate_admission_context(receipt.get("context"), run, repository)
+    validate_admission_context(receipt.get("context"), run, repository, valid_workflows)
     observed = timestamp(receipt.get("observed_at"))
     # Historical attempt endpoints can report a new created_at after that
     # attempt actually started. The producer's execution clock is authoritative.
@@ -657,7 +700,7 @@ def successful_artifact_producer(api, run, attempt, name, current_jobs):
     return origin, producer
 
 
-def classify_periodic_attempt(api, run, workflow_id, artifacts=None):
+def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     """Exclude a no-op only with its immutable decision AND actual skipped jobs.
 
     Missing evidence never means a successful observation. Legacy schedules stay
@@ -665,7 +708,9 @@ def classify_periodic_attempt(api, run, workflow_id, artifacts=None):
     entry skipped is a control failure: it can be compensated by a later tick,
     but cannot qualify a release or restore health.
     """
-    trusted_schedule(run, workflow_id)
+    if isinstance(valid_workflows, int):
+        valid_workflows = {WORKFLOW: valid_workflows}
+    trusted_schedule(run, valid_workflows)
     jobs = api.pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", "jobs")
     if any(job.get("name") in {"periodic-admission", "select", "explicit-full-gate"}
            and job.get("run_attempt") != run["run_attempt"] for job in jobs):
@@ -727,7 +772,7 @@ def classify_periodic_attempt(api, run, workflow_id, artifacts=None):
         if len(admission_jobs) != 1 or admission is None:
             raise ValueError("missing, ambiguous or expired periodic admission evidence")
         origin, _ = successful_artifact_producer(api, run, admission[0], "periodic-admission", jobs)
-        decision = validate_admission(api.artifact(admission[1]["id"], "admission.json"), origin, api.repository)
+        decision = validate_admission(api.artifact(admission[1]["id"], "admission.json"), origin, api.repository, valid_workflows)
         if admission[0] != run["run_attempt"] and not decision["run_full"]:
             raise ValueError("an inherited no-op admission cannot classify a new attempt")
         result["decision"] = decision
@@ -753,7 +798,7 @@ def classify_periodic_attempt(api, run, workflow_id, artifacts=None):
     return result
 
 
-def periodic_history(api, now, *, current_run=None, for_admission=False):
+def periodic_history(api, now, *, current_run=None, for_admission=False, valid_workflows: dict[str, int] | None = None):
     """Collect complete run pages, then only inspect the relevant history suffix.
 
     All active runs are inspected even if older than the two-day reporting
@@ -764,18 +809,16 @@ def periodic_history(api, now, *, current_run=None, for_admission=False):
     Completed observations stop at the last full admission (or the last full
     success for health), so ordinary ticks do not download the whole history.
     """
-    workflow_id = api.get("actions/workflows/rust.yml").get("id")
-    if type(workflow_id) is not int or workflow_id < 1:
-        raise ValueError("unknown canonical Rust workflow")
+    if valid_workflows is None:
+        valid_workflows = resolve_full_workflows(api)
     if current_run is not None:
-        trusted_schedule(current_run, workflow_id)
+        trusted_schedule(current_run, valid_workflows)
     recent = now - timedelta(days=2)
     query = {"event": "schedule", "branch": "main", "per_page": 100,
              "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
-    runs = api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs")
-    by_id = {run["id"]: run for run in runs}
+    by_id = {}
     def merge(run):
-        trusted_schedule(run, workflow_id)
+        trusted_schedule(run, valid_workflows)
         previous = by_id.get(run["id"])
         identity = ("head_sha", "run_attempt", "created_at", "workflow_id", "path", "head_branch", "event")
         if previous and (any(previous.get(key) != run.get(key) for key in identity)
@@ -784,31 +827,35 @@ def periodic_history(api, now, *, current_run=None, for_admission=False):
                                   or previous.get("conclusion") != run.get("conclusion")))):
             raise ValueError("Actions attempt changed during periodic history collection")
         by_id[run["id"]] = run
-    end = recent
-    oldest = now - timedelta(days=37)
-    while end > oldest:
-        begin = max(oldest, end - timedelta(days=2))
-        older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
-                           (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
-            if attempt_clock(run) >= recent:
-                merge(run)
-        end = begin
-    # The window must not hide a still queued/active full that exceeds its budget.
-    for status in sorted(ACTIVE_STATUSES):
-        active_query = dict(event="schedule", branch="main", per_page=100, status=status)
-        for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
+    for workflow_id in valid_workflows.values():
+        runs = api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs")
+        for run in runs:
             merge(run)
+        end = recent
+        oldest = now - timedelta(days=37)
+        while end > oldest:
+            begin = max(oldest, end - timedelta(days=2))
+            older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
+                               (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
+                if attempt_clock(run) >= recent:
+                    merge(run)
+            end = begin
+        # The window must not hide a still queued/active full that exceeds its budget.
+        for status in sorted(ACTIVE_STATUSES):
+            active_query = dict(event="schedule", branch="main", per_page=100, status=status)
+            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
+                merge(run)
     observed, classified, completed = [], {}, []
     for run in sorted(by_id.values(), key=lambda item: (attempt_clock(item), item["id"]), reverse=True):
-        trusted_schedule(run, workflow_id)
+        trusted_schedule(run, valid_workflows)
         if current_run is not None and run["id"] == current_run["id"]:
             continue
         if timestamp(run["created_at"]) > now:
             raise ValueError("periodic history contains a future run")
         observed.append(run)
         if run["status"] != "completed":
-            classified[run["id"]] = classify_periodic_attempt(api, run, workflow_id)
+            classified[run["id"]] = classify_periodic_attempt(api, run, valid_workflows)
         else:
             completed.append(run)
     if for_admission and any(item["kind"] == "full" for item in classified.values()):
@@ -818,7 +865,7 @@ def periodic_history(api, now, *, current_run=None, for_admission=False):
     with ThreadPoolExecutor(max_workers=4) as reader:
         for index in range(0, len(completed), 4):
             batch = completed[index:index + 4]
-            items = list(reader.map(lambda run: classify_periodic_attempt(api, run, workflow_id), batch))
+            items = list(reader.map(lambda run: classify_periodic_attempt(api, run, valid_workflows), batch))
             for run, item in zip(batch, items):
                 classified[run["id"]] = item
             full = [value for value in classified.values() if value["kind"] == "full"]
@@ -832,7 +879,7 @@ def periodic_history(api, now, *, current_run=None, for_admission=False):
     if any(item["decision"] and timestamp(item["decision"]["observed_at"]) > now
            for item in classified.values()):
         raise ValueError("periodic decision is in the future")
-    return list(classified.values()), observed, workflow_id
+    return list(classified.values()), observed, valid_workflows
 
 
 def full_anchor(item):
@@ -868,13 +915,20 @@ def admit_periodic(api, context, now):
     validate_admission_context(context, run, api.repository)
     if run.get("status") != "in_progress":
         raise ValueError("periodic admission must execute inside its active Actions run")
-    history, _, _ = periodic_history(api, now, current_run=run, for_admission=True)
-    return validate_admission(periodic_decision(history, context, now), run, api.repository)
+    wf_path = run.get("path")
+    current_wf = api.get(f"actions/workflows/{wf_path.rsplit('/', 1)[-1]}").get("id")
+    if type(current_wf) is not int or current_wf < 1:
+        raise ValueError("unknown canonical Rust workflow")
+    trusted_schedule(run, {wf_path: current_wf})
+    valid_workflows = resolve_full_workflows(api, known={wf_path: current_wf})
+    history, _, _ = periodic_history(api, now, current_run=run, for_admission=True, valid_workflows=valid_workflows)
+    return validate_admission(periodic_decision(history, context, now), run, api.repository, valid_workflows)
 
 
-def selected_source_for_attempt(api, run, artifacts, workflow_id=None):
+def selected_source_for_attempt(api, run, artifacts, valid_workflows=None):
     if run.get("event") == "schedule":
-        kind = classify_periodic_attempt(api, run, workflow_id or run.get("workflow_id"), artifacts)["kind"]
+        workflows = valid_workflows if valid_workflows is not None else {run.get("path"): run.get("workflow_id")}
+        kind = classify_periodic_attempt(api, run, workflows, artifacts)["kind"]
         if kind == "observation":
             return ""
     selection = latest_attempt_artifact(artifacts, run, "selection")
@@ -912,24 +966,23 @@ def selected_source_for_attempt(api, run, artifacts, workflow_id=None):
     return commit(selected.get("source_sha"))
 
 
-def find_verified(api, source, config, digest, run_id=None):
-    workflow = api.get("actions/workflows/rust.yml")
-    workflow_id = workflow.get("id")
-    if type(workflow_id) is not int:
-        raise ValueError("unknown canonical Rust workflow")
+def find_verified(api, source, config, digest, run_id=None, valid_workflows: dict[str, int] | None = None):
+    if valid_workflows is None:
+        valid_workflows = resolve_full_workflows(api)
     if run_id:
         runs = [api.get(f"actions/runs/{run_id}")]
     else:
         runs = []
         cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for event in ("schedule", "workflow_dispatch"):
-            query_args = {"branch": "main", "per_page": 100, "event": event, "created": ">=" + cutoff}
-            if event == "schedule":
-                # Every scheduled source is its immutable workflow head. Avoid
-                # paging through a month of unrelated lightweight observations.
-                query_args["head_sha"] = source
-            query = urllib.parse.urlencode(query_args)
-            runs.extend(api.pages(f"actions/workflows/{workflow_id}/runs?{query}", "workflow_runs"))
+        for workflow_id in valid_workflows.values():
+            for event in ("schedule", "workflow_dispatch"):
+                query_args = {"branch": "main", "per_page": 100, "event": event, "created": ">=" + cutoff}
+                if event == "schedule":
+                    # Every scheduled source is its immutable workflow head. Avoid
+                    # paging through a month of unrelated lightweight observations.
+                    query_args["head_sha"] = source
+                query = urllib.parse.urlencode(query_args)
+                runs.extend(api.pages(f"actions/workflows/{workflow_id}/runs?{query}", "workflow_runs"))
         # A rerun keeps the old creation time. Its latest attempt must sort by
         # its real execution/update time, ahead of an earlier successful run.
         runs.sort(key=lambda run: (max(run.get(key) or "" for key in
@@ -944,7 +997,7 @@ def find_verified(api, source, config, digest, run_id=None):
         if not matches:
             if run_id:
                 raise ValueError("specified run has no full result for its current attempt")
-            selected_source = selected_source_for_attempt(api, run, artifacts, workflow_id)
+            selected_source = selected_source_for_attempt(api, run, artifacts, valid_workflows)
             if selected_source == source:
                 raise ValueError("newer full attempt for this source has no successful complete result")
             if selected_source is None:
@@ -961,7 +1014,7 @@ def find_verified(api, source, config, digest, run_id=None):
         # falling back to an older artifact or an earlier successful attempt.
         jobs = list(api.pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", "jobs"))
         return verify_receipt(receipt, run, jobs, source=source, repository=api.repository,
-                              workflow_id=workflow_id, config=config, digest=digest)
+                              valid_workflows=valid_workflows, config=config, digest=digest)
     raise ValueError("no complete trusted full result for this source; run main manual full with source_ref")
 
 

@@ -38,6 +38,8 @@ ACTIVE_RUN_INVENTORY_ATTEMPTS = 3
 ACTIVE_RUN_STATUSES = ('requested', 'pending', 'waiting', 'queued', 'in_progress')
 MAIN_REF = 'refs/heads/main'
 WORKFLOW_PATH = '.github/workflows/rust.yml'
+FULL_WORKFLOW_PATH = '.github/workflows/rust-full.yml'
+RUST_WORKFLOW_PATHS = (WORKFLOW_PATH, FULL_WORKFLOW_PATH)
 ECS_WORKFLOW_PATH = '.github/workflows/ecs-packages.yml'
 RELEASE_WORKFLOW_PATH = '.github/workflows/release-packages.yml'
 # The pinned Swatinem action's src/config.ts uses HASH_LENGTH=8 for both hashes.
@@ -933,8 +935,12 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
     event = environment.get('GITHUB_EVENT_NAME', '')
     run_id = environment.get('GITHUB_RUN_ID', '')
     workflow_ref = environment.get('GITHUB_WORKFLOW_REF')
-    if workflow_ref == f'{api.repository}/{WORKFLOW_PATH}@{MAIN_REF}':
-        workflow, allowed_families, events = (WORKFLOW_PATH,
+    matched_rust = next(
+        (path for path in RUST_WORKFLOW_PATHS if workflow_ref == f'{api.repository}/{path}@{MAIN_REF}'),
+        None,
+    )
+    if matched_rust is not None:
+        workflow, allowed_families, events = (matched_rust,
             {'formal', 'ordinary', 'formal-debug', 'formal-endpoint'}, ('push', 'schedule', 'workflow_dispatch'))
     elif workflow_ref == f'{api.repository}/{ECS_WORKFLOW_PATH}@{MAIN_REF}':
         workflow, allowed_families, events = ECS_WORKFLOW_PATH, {'ecs'}, ('workflow_dispatch',)
@@ -944,7 +950,7 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
             raise MaintenanceError('Release recovery requires the matching current source plan and no workspace keys')
     else:
         raise MaintenanceError('retention requires a trusted main Rust, ECS or Release workflow')
-    if bootstrap and workflow != WORKFLOW_PATH:
+    if bootstrap and workflow not in RUST_WORKFLOW_PATHS:
         raise MaintenanceError('bootstrap requires the trusted main Rust workflow')
     if (environment.get('GITHUB_ACTIONS') != 'true' or environment.get('GITHUB_REF') != MAIN_REF
             or environment.get('GITHUB_REPOSITORY') != api.repository
@@ -954,7 +960,7 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
             or any(policy.family_for_key(key) not in allowed_families or not key.endswith('-' + sha) for key in keys)):
         raise MaintenanceError('retention requires the current trusted main workflow and exact source keys')
-    if event == 'workflow_dispatch' and workflow == WORKFLOW_PATH:
+    if event == 'workflow_dispatch' and workflow in RUST_WORKFLOW_PATHS:
         try:
             payload = json.loads(Path(environment.get('GITHUB_EVENT_PATH', '')).read_text())
             full = payload.get('inputs', {}).get('run_mode') == 'full'
