@@ -3,6 +3,7 @@ name = "oasis7_world_state"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+autotests = false
 
 [dependencies]
 oasis7_agent_api = { path = "../oasis7_agent_api" }
@@ -33,3 +34,15 @@ test-support = ["oasis7_formal_protocol/test-support"]
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
 oasis7_distfs = { path = "../oasis7_distfs" }
+
+[[test]]
+name = "pr_fast_reducers"
+path = "tests/pr_fast_reducers.rs"
+
+[[test]]
+name = "crisis_current"
+path = "tests/crisis_current.rs"
+
+[[test]]
+name = "incremental_world_suite"
+path = "tests/incremental_world_suite.rs"
