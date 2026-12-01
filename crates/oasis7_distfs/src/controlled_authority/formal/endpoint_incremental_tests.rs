@@ -385,10 +385,13 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         state_page_io: io(),
         value_page_io: io(),
         native_object_page_io: io(),
+        // Streaming original_reader reconstructs the authenticated native
+        // descriptor/chunk into bounded output, charging ValueIo write bytes
+        // on read_range as well as the finite source read counters.
         native_object_value_io: ValueIoBudget {
             nodes_remaining: 10000,
             read_bytes_remaining: 16 << 20,
-            write_bytes_remaining: 0,
+            write_bytes_remaining: 16 << 20,
         },
     };
     for (name, pending, succeeds) in [("zero", 0, false), ("largest", usize::MAX, true)] {
