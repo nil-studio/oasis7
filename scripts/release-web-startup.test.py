@@ -30,7 +30,10 @@ class StartupTests(unittest.TestCase):
             builder = scripts / "build-viewer-software-safe.sh"
             builder.write_text("""#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "$@" > "$BUILD_ARGS_LOG"
+: > "$BUILD_ARGS_LOG"
+if (( $# > 0 )); then
+  printf '%s\n' "$@" > "$BUILD_ARGS_LOG"
+fi
 dist="$(cd "$(dirname "$0")/.." && pwd)/crates/oasis7_viewer/dist"
 mkdir -p "$dist"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' > "$dist/index.html"
