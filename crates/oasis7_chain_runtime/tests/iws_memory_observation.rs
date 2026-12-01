@@ -145,11 +145,7 @@ mod supervised {
         observed_hwm_kib: u64,
     }
 
-    fn observe(
-        command: &mut Command,
-        phase: &str,
-        timeout: Duration,
-    ) -> io::Result<PhasePeak> {
+    fn observe(command: &mut Command, phase: &str, timeout: Duration) -> io::Result<PhasePeak> {
         if timeout.is_zero() || phase.is_empty() {
             return Err(invalid("empty phase or timeout"));
         }
@@ -205,7 +201,6 @@ mod supervised {
     }
 
     #[test]
-    #[ignore = "invoked only by the supervised parent"]
     fn observation_child() {
         match std::env::var("O7_MEMORY_OBSERVATION_MODE").as_deref() {
             Ok("success") => {
@@ -218,14 +213,20 @@ mod supervised {
                 std::hint::black_box(bytes);
             }
             Ok("timeout") => thread::sleep(Duration::from_secs(30)),
-            _ => panic!("intentional child failure"),
+            Ok("failure") => panic!("intentional child failure"),
+            Err(std::env::VarError::NotPresent) => {
+                // Normal CI execution exercises the fixture without spawning.
+                let observed = sample(Path::new("/proc/self")).unwrap();
+                assert!(observed.rss_kib > 0);
+            }
+            _ => panic!("invalid child mode"),
         }
     }
 
     fn child_command(mode: &str) -> Command {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args(["--ignored", "--exact", "supervised::observation_child"])
+            .args(["--exact", "supervised::observation_child"])
             .env("O7_MEMORY_OBSERVATION_MODE", mode);
         command
     }
