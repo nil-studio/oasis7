@@ -558,8 +558,13 @@ fn wait_all_height(nodes: &[NodeRuntime], identities: &[NodeIdentity], target: u
                 ))
                 .collect::<Vec<_>>()
                 .join("; "),
-            serde_json::to_string(&nodes.iter().map(NodeRuntime::bft_v2_status).collect::<Vec<_>>())
-                .expect("serialize public test worker status")
+            serde_json::to_string(
+                &nodes
+                    .iter()
+                    .map(NodeRuntime::bft_v2_status)
+                    .collect::<Vec<_>>()
+            )
+            .expect("serialize public test worker status")
         );
         thread::sleep(Duration::from_millis(10));
     }

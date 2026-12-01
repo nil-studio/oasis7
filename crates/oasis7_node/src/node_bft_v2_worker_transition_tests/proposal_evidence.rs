@@ -133,8 +133,17 @@ fn worker_retains_conflicting_signed_proposal_evidence_across_restart() {
     // Dropping the TCP lease requests release asynchronously. Wait for the
     // actual provider acknowledgement before attempting a new lease.
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !target_identity.provider.backend.snapshot().lease_token_digest.is_empty() {
-        assert!(Instant::now() < deadline, "old signer lease did not release");
+    while !target_identity
+        .provider
+        .backend
+        .snapshot()
+        .lease_token_digest
+        .is_empty()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "old signer lease did not release"
+        );
         thread::sleep(Duration::from_millis(5));
     }
 
