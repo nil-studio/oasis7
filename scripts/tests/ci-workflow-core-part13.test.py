@@ -657,28 +657,6 @@ class RustArchitectureSplitTests(unittest.TestCase):
         self.assertIn('cargo-dev-architecture.py --plan-file "$RUNNER_TEMP/selection.json"', script)
         self.assertNotIn('--graphs-only', script)
 
-    def test_dark_executor_checks_exact_locked_wasm_packages(self):
-        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
-        script = driver.split("import json, os, re, subprocess, sys\n", 1)[1].split("\nPY", 1)[0]
-        script = "import json, os, re, subprocess, sys\n" + script
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            cargo = root / 'cargo'
-            cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
-            cargo.chmod(0o755)
-            plan = root / 'plan.json'
-            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'])
-            for wasm, expected in ((['alpha'], True), (['beta'], False), ('alpha', False)):
-                plan.write_text(json.dumps({'ordinary_execution_contract': {
-                    'mode': 'dark-inline-v1',
-                    'dark_targets': {'clippy_packages': ['alpha'], 'wasm_check_packages': wasm},
-                }}))
-                result = subprocess.run([sys.executable, '-c', script, str(plan), str(root)],
-                                        env=env, text=True, capture_output=True)
-                self.assertEqual(result.returncode == 0, expected, result.stderr)
-                self.assertEqual('check --locked --package alpha --lib --target wasm32-unknown-unknown'
-                                 in result.stdout, expected)
-
     def test_driver_still_runs_combined_baseline_without_explicit_split(self):
         script = r"""
 source "$1"

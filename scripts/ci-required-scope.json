@@ -167,16 +167,6 @@
       "oasis7_world_service"
     ]
   },
-  "dark_slice_contract": {
-    "version": 1,
-    "mode": "enforced",
-    "max_owner_packages": 3,
-    "allow_d2_public_additive": true,
-    "excluded_capabilities": [
-      "required_wasm_build",
-      "required_host_docker_wasm_fixtures"
-    ]
-  },
   "ordinary_harness_costs": {
     "version": 1,
     "fallback_ms": 60000,

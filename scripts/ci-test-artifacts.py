@@ -973,7 +973,7 @@ def resolve_ordinary_execution_contract(plan):
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
     if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != 1
-            or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2', 'dark-inline-v1')
+            or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
             or not isinstance(aliases, dict)
@@ -1014,13 +1014,6 @@ def resolve_ordinary_execution_contract(plan):
     version = plan.get('ordinary_artifact_partition_version')
     if version in (1, 2) and raw['mode'] != f'artifact-v{version}':
         raise ValueError('ordinary_execution_contract.mode conflicts with artifact partition version')
-    if raw['mode'] == 'dark-inline-v1':
-        dark = plan.get('dark_slice_plan', {})
-        if (not isinstance(dark, dict) or dark.get('mode') != 'enforced'
-                or dark.get('tier') not in ('D1', 'D2')
-                or not isinstance(raw.get('dark_targets'), dict)
-                or raw['partitions'] != ['all'] or raw['artifact_partitions']):
-            raise ValueError('invalid dark-inline execution contract')
     return raw
 
 
