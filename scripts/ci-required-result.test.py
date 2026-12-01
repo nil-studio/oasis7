@@ -630,5 +630,77 @@ class Results(unittest.TestCase):
             result.configured_group_jobs(config, {'groups': ['baseline', 'node'], 'native_domain_consolidation_version': 1})
 
 
+    def test_consolidation_v6_retires_launcher_web_and_contract_placeholders(self):
+        config = {
+            'groups': [
+                'baseline', 'workflow_governance', 'launcher_web',
+                'operational_contracts', 'packaging_contracts',
+                'command_center', 'doc_checker_contracts', 'site_quality',
+                'viewer_js_required', 'scenario_regression', 'fleet_health',
+                'cargo_tooling_contracts', 'windows_rollout', 'pixel_world_bridge',
+                'viewer_performance_report', 'compile_metrics', 'macos_package_contract',
+                'codex_agent_config_validation', 'consensus', 'node',
+            ],
+            'contract_job_consolidation_version': 6,
+            'command_center_offline_version': 1,
+            'group_jobs': {
+                'command_center': 'baseline',
+                'codex_agent_config_validation': 'baseline',
+                'macos_package_contract': 'baseline',
+                'doc_checker_contracts': 'baseline',
+                'compile_metrics': 'baseline',
+                'consensus': 'node',
+                'pixel_world_bridge': 'scenario-regression',
+                'viewer_performance_report': 'viewer-js-required',
+                'site_quality': 'viewer-js-required',
+                'packaging_contracts': 'baseline',
+                'cargo_tooling_contracts': 'scenario-regression',
+                'windows_rollout': 'fleet-health',
+                'operational_contracts': 'workflow-governance',
+                'launcher_web': 'baseline',
+            },
+        }
+        v6_plan = {
+            'groups': ['baseline', 'workflow_governance', 'launcher_web', 'operational_contracts', 'packaging_contracts'],
+            'contract_job_consolidation_version': 6,
+            'command_center_offline_version': 1,
+        }
+        jobs = result.configured_group_jobs(config, v6_plan)
+        self.assertEqual(jobs['launcher_web'], 'baseline')
+        self.assertEqual(jobs['operational_contracts'], 'workflow-governance')
+        self.assertEqual(jobs['packaging_contracts'], 'baseline')
+        retired = result.retired_group_jobs(config, v6_plan)
+        self.assertTrue({'launcher-web', 'operational-contracts', 'packaging-contracts'}.issubset(retired))
+        needs = {
+            'select': {'result': 'success'},
+            'baseline': {'result': 'success'},
+            'workflow-governance': {'result': 'success'},
+            'viewer-js-required': {'result': 'skipped'},
+            'scenario-regression': {'result': 'skipped'},
+            'fleet-health': {'result': 'skipped'},
+            'node': {'result': 'skipped'},
+            **{job: {'result': 'skipped'} for job in retired},
+        }
+        self.assertTrue(result.validate(v6_plan, needs, jobs, retired_jobs=retired))
+        # After workflow removes launcher-web, operational-contracts, packaging-contracts,
+        # omitting them from retired_jobs (as main() filters by `if job in needs`) still validates.
+        trimmed_needs = {
+            k: v for k, v in needs.items()
+            if k not in ('launcher-web', 'operational-contracts', 'packaging-contracts')
+        }
+        trimmed_retired = retired - {'launcher-web', 'operational-contracts', 'packaging-contracts'}
+        self.assertTrue(result.validate(v6_plan, trimmed_needs, jobs, retired_jobs=trimmed_retired))
+        # Selected workload failures and unknown missing jobs remain rejected.
+        with self.assertRaises(ValueError):
+            result.validate(v6_plan, {**trimmed_needs, 'workflow-governance': {'result': 'failure'}}, jobs, retired_jobs=trimmed_retired)
+        with self.assertRaises(ValueError):
+            result.validate(v6_plan, {k: v for k, v in trimmed_needs.items() if k != 'node'}, jobs, retired_jobs=trimmed_retired)
+        # Legacy v5 plan under v6 config still keeps launcher-web standalone.
+        v5_plan = {'groups': ['baseline', 'launcher_web'], 'contract_job_consolidation_version': 5, 'command_center_offline_version': 1}
+        v5_jobs = result.configured_group_jobs(config, v5_plan)
+        self.assertEqual(v5_jobs['launcher_web'], 'launcher-web')
+        self.assertNotIn('launcher-web', result.retired_group_jobs(config, v5_plan))
+
+
 if __name__ == '__main__':
     unittest.main()
