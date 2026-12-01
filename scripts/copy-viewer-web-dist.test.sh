@@ -460,5 +460,33 @@ rm "$canonical_only_dir/software_safe.html"
 expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"
 viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
 
+# The production build wrapper must forward the opt-in mode into the already
+# tested copy contract without changing the default compatibility build.
+# Exercise the fast/fresh branch with a scoped stub, not an expensive WASM build.
+wrapper_root="$TMPDIR/viewer-wrapper-fixture"
+mkdir -p "$wrapper_root/scripts" \
+  "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
+cp "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "$wrapper_root/scripts/"
+printf 'viewer_web_dist_check_freshness() { return 0; }\n' > "$wrapper_root/scripts/viewer-web-dist-contract.sh"
+printf 'viewer_dependency_preflight() { return 0; }\n' > "$wrapper_root/scripts/viewer-dependency-preflight.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
+  > "$wrapper_root/scripts/copy-viewer-web-dist.sh"
+chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
+: > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+if grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"; then
+  echo 'default Viewer wrapper unexpectedly switched to canonical-only' >&2; exit 1
+fi
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+  --canonical-only --optional-payload-dir "$TMPDIR/optional" >/dev/null
+grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
+grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
+grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
+if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
+  >/dev/null 2>&1; then
+  echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
+fi
+
 ((failures == 0))
 echo "copy-viewer-web-dist isolated outputs: OK"
