@@ -20,10 +20,10 @@ Owner role：runtime_engineer；canonical repository：eng-cc/oasis7；审读 so
 
 | Profile | 提交决定与信任边界 | 激活与验收 |
 | --- | --- | --- |
-| `controlled_single_authority` | 一个受控权威决定提交；证明历史来源、顺序与连续性，正确性信任包含运营权威，不证明独立验证者共识。 | 首批持久世界开放前须闭合唯一追加权、跨故障域持久确认、幂等、证明消费与同世界恢复。 |
-| `bft` | 合法活动验证者按完整协议形成证书；证明适用 Byzantine 故障模型内的共识安全与提交。 | 必须通过 [BFT 证书闸门](#p2p-target-bft) 和同世界交接验收后激活。 |
+| `controlled_single_authority`（Stage S1） | 单一受信运营方崩溃恢复模型（Fail-Stop / Crash-Recovery）下的受控单权威决定提交；证明历史来源、顺序与连续性，不宣称跨机构拜占庭共识。 | 对应工作包 2–4：闭合单写者排他（本地 `flock` 或云端 `32 B` 单调 `leader_epoch` 租约硬拒 `StaleEpoch`）、顺序命令日志 `CommandWal` 组提交落盘、`DedupTable` 幂等与四步自愈恢复；不将 HSM、独立硬件时钟或单行巨型复合事务信封设为 Stage S1 准入条件。 |
+| `bft`（Stage S2） | 跨机构拜占庭对抗模型下合法活动验证者按完整协议形成法定人数证书，配合独立远程签名哨兵隔离不可导出硬件密钥。 | 对应工作包 5（M5）：必须通过 [BFT 证书闸门](#p2p-target-bft)、[`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md) 与同世界 `H -> H+1` 交接验收后激活。 |
 
-两种 profile 复用同一动作、确定性执行、状态、receipt 与恢复协议。提交证明至少绑定固定 `world_id`、`chain_id`、`genesis_hash`、高度/顺序、parent、authority epoch、profile 版本、runtime manifest，以及输入、执行结果和状态承诺。固定身份锚点不限制合法软件、manifest 或 authority 演进；变化必须经既有授权规则在同一历史接续，不得重发资产、删除旧结果或以新创世伪装恢复。建立长期世界前先核对既有保留承诺；有既有世界时沿用其合法身份和历史。隔离 local/dev 使用另一身份，不能并入。
+两种 profile 复用同一动作、确定性执行、状态、receipt 与恢复协议（经 [`world-runtime` 定序窄缝](../world-runtime/design.md#des-runtime-sequencer-seam-v2) 衔接）。提交证明至少绑定固定 `world_id`、`chain_id`、`genesis_hash`、高度/顺序、parent、authority epoch、profile 版本、runtime manifest，以及输入、执行结果和状态承诺。固定身份锚点不限制合法软件、manifest 或 authority 演进；变化必须经既有授权规则在同一历史接续，不得重发资产、删除旧结果或以新创世伪装恢复。建立长期世界前先核对既有保留承诺；有既有世界时沿用其合法身份和历史。隔离 local/dev 使用另一身份，不能并入。
 
 <a id="p2p-single-authority-durable-commit"></a>
 ### 单权威正式提交与恢复闸门（目标）
@@ -36,27 +36,13 @@ Owner role：runtime_engineer；canonical repository：eng-cc/oasis7；审读 so
 
 上述关系不表示产品全部义务已覆盖、实现或验收；本条工程前置、目标协议及外部依赖仍按原文区分。
 
-- **唯一追加权**：最终日志/存储原子校验合法 writer epoch、预期 parent/head 与追加顺序；signer 仅对合法 epoch 且达到提交条件的记录签发证明；完整 prepare 必须先持久确认，正式决定/证明生成后还须跨故障域持久确认才成为可对外认可的 committed 证明。本机进程锁与 `SingleWriterReplicationGuard` 的单调校验不足以隔离旧写者。恢复/人工切换先隔离旧 signer 与旧存储追加权，再从合法 head 推进授权 epoch；隔离无法证明时保持停写。
-- **持久性先于 committed 回应**：初期故障模型为单主机或单存储故障域失效后已确认提交不丢失。回应前本机及独立故障域持久保存同一完整提交记录、正式提交决定/证明、head/epoch、重放输入与结果、幂等身份和引用版本/工件。独立副本未确认时暂停 committed 确认，异步快照不能替代此条件；多个独立故障域同时毁损不在该保证内。
-- **准备与提交决定分开**：所有副本按同一持久提交判定规则恢复；预备记录不产生权威效果，已生效 epoch 不回退。超时/断连且不能证明未提交时保留“提交状态未知、待核对”，按原请求身份查询或完成原提交；只有证明尚无效果且已终止才判失败，不能作为新动作重试。
+- **唯一追加权**：Stage S1 单机部署通过 `flock(LOCK_EX | LOCK_NB)` + `waitpid` 保证单写者排他，云端高可用部署通过协调层 `32 B` 单调 `active_epoch` 租约与 WAL 帧头 `leader_epoch` 硬校验隔离过期旧写者（`StaleEpochRejected`），无需跨进程 `SIGSTOP` 冻结接管或单行 `PostgreSQL SERIALIZABLE` 巨型事务信封；隔离无法证明时保持停写。
+- **持久性先于 committed 回应**：Stage S1 以顺序追加 `CommandWal` Group Commit `fdatasync` 落盘作为提交生效点（云端多副本场景另按声明故障域完成 WAL 段持久确认后回应 committed），异步 CoW 快照（`SnapshotView -> CheckpointManifest`）用于加速冷启动与裁剪旧 WAL 段，不替代 WAL 提交点；多个独立故障域同时毁损不在单域容灾保证内。
+- **准备与提交决定分开**：所有恢复路径遵守同一持久提交判定规则；未完成 `fdatasync` 且未对外承诺回执的崩溃末尾残帧在冷启动 `crc32c` 校验时安全截断，已生效 epoch 不回退。超时/断连且不能证明未提交时保留“提交状态未知、待核对”，由 `DedupTable` 按 `(actor_id, session_epoch, client_seq)` 查询返回原回执摘要，不能作为新动作重复扣费执行。
 - **实际开放路径共同提交**：输入扣除、产出、事件、执行结果、持久里程碑及去重事实共同提交；回复丢失、恢复与 replay 不产生第二效果。外部 effect 按 runtime 提交后派发与幂等合同执行，replay 不重新调用 LLM 或重复派发。
-- **同世界恢复**：固定身份 → 各历史高度合法 profile/epoch 与 manifest 激活链 → 已确认 checkpoint → hash-bound snapshot → 连续 committed log replay → state-root 核验。核对资产、Agent 归属、有效授权、未完成目标、pending、nonce/幂等和版本；回执列表裁剪不能删除持久里程碑依据。先提供验证只读；当前权威/head/版本/持久性全成立才恢复写入。
+- **同世界恢复**：固定身份 → 合法 profile/epoch 与 manifest 激活链 → `LATEST_CHECKPOINT` → 连续 `CommandWal` 重放 → `state_root` 核验。先提供验证只读；当前追加权、head、版本与持久条件全成立后才恢复写入。
 
-首次开放证据必须在副本写入中、正式证明/提交决定写入中、回应 committed 前分别注入故障，并实证单故障域恢复 root/receipt 对账与旧 writer 拒绝。普通单测不能替代实际故障域演练；本段是 target，不宣称现有 prototype 已满足。
-
-P/R 是两个持久化端点，不是两名 BFT 验证者；不同 role、key、地址或目录只证明逻辑区分。部署须给出与声明故障模型一致的实际主机、存储、回滚及密钥托管边界，并在 P、R 任一域真实失效后恢复所有已确认 CommitRef、root 与原请求结果。单域容灾保证是已确认结果不丢失，不承诺缺一端时继续写入：幸存材料先提供验证只读，双端持久条件、旧写者隔离、单调 floor 和合法接续重新成立后才可写。签名 provider 或 issuer witness 无法证明不可导出、不可回滚时，保持 `FENCING_UNPROVEN` / recovery blocked，不以本机 mock 代签。场景与证据主责见[故障域验收](design.md#des-p2p-controlled-fault-domain-acceptance-v1)。
-
-后继设计把这些义务具体落为 [原 candidate 恢复 v1](design.md#des-p2p-original-candidate-recovery-v1)、
-[正式激活与消费 v1](design.md#des-p2p-formal-controlled-authority-v1) 和
-[人工 epoch 接管 v1](design.md#des-p2p-controlled-epoch-takeover-v1)。完整 candidate 落盘前
-的恢复必须先核对原持久决定，再以执行前双端保存的原输入/版本/nonce 重建，不能重新
-admission 或替换身份；只有尚无固定决定的 pending 才按恢复后的当前条件重审。
-人工接管先隔离旧进程签写权限，由创世预授权且限定原请求的恢复器排空旧 epoch，再封旧
-epoch 并激活唯一后继；恢复 issuer 不获任意业务或 BFT 回退权。
-正式证明需贯通普通 Describe、Submit、Lookup、ReadView 和 Changes，不能仅移除工程 scope。
-这些是规范协议及[验收计划](design.md#val-p2p-controlled-authority-v1)；已有本机代码接线的
-实际范围按上述手册核对，不能整体记为未实现，也不能由此判为部署通过。现有工程入口
-拒绝边界、未实施子范围与实际部署 hold 保持有效。
+首次开放证据须覆盖 WAL 刷盘前后、检查点切换与回应 committed 前的故障注入，并验证恢复后 `state_root`/receipt 对账与旧任期写者拒绝。历史 P/R 双端点设计（[原 candidate 恢复 v1](design.md#des-p2p-original-candidate-recovery-v1)、[正式激活与消费 v1](design.md#des-p2p-formal-controlled-authority-v1)、[人工 epoch 接管 v1](design.md#des-p2p-controlled-epoch-takeover-v1) 及[故障域验收](design.md#des-p2p-controlled-fault-domain-acceptance-v1)）保留为既有工程演进参考与局部代码契约边界，目标态单权威存储与恢复引擎统一收敛至 [`world-runtime` `CommandWal + SnapshotView` 设计](../world-runtime/design.md#des-runtime-wal-cow-recovery-v2)；文档更新不解除实际部署 hold。
 
 <a id="p2p-authority-handoff"></a>
 ### 单权威到 BFT 的 H/H+1 交接（目标）
@@ -70,11 +56,11 @@ epoch 并激活唯一后继；恢复 issuer 不获任意业务或 BFT 回退权�
 
 先接入验证固定身份、历史 profile、重执行和 state root 的只读节点；它们尚无写权/投票权。
 
-BFT 完成独立验证者重执行、持久证书、round/锁定/超时、重启、分区和集合转换后，通过计划停写窗口交接：
+BFT 完成独立验证者重执行、持久证书、round/锁定/超时、重启、分区和集合转换后，通过计划停写窗口交接（目标态流程见 [`bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2`](bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2)）：
 
 1. 排空在途提交并保留 pending 原请求身份；新集合接受 H−1 的 checkpoint/状态根并持久保存切换材料。
-2. 旧合法 authority 在 H 提交唯一交接记录，绑定交接前 checkpoint/root、新 validator set、profile 版本、epoch 和 H+1 生效边界；H 的正式证明另绑定执行交接记录后的结果根，新集合验证接受记录、证明与结果根。
-3. 存储、入口、signer 与全部 proof verifier 在 H+1 及以后只接受新 profile，隔离旧写入与签名通道；新集合从 H+1 产生首个有效 BFT 提交后恢复写入。
+2. 旧合法 authority 在 H 提交唯一封板交接记录（`SealSingleAuthority`），绑定最终 `(state_root_H, dedup_table_cid_H)`、新 validator set、profile 版本、epoch 和 H+1 生效边界；新集合从 CAS 拉取验证 `state_root_H` 并完整继承 `DedupTable` 幂等水位。
+3. 存储、入口、signer 与全部 proof verifier 在 H+1 及以后只接受新 profile，隔离旧写入与签名通道；新集合从 H+1 产生首个有效 BFT `Precommit` 证书后恢复写入，客户端会话与 `client_seq` 无感连续。
 
 H 正式提交前可以取消计划；H 一旦按旧 profile 正式提交，接续权不可撤回，旧 profile 的合法提交范围截止 H。即使 H+1 尚无 BFT 提交，重启、取消请求、旧写者隔离或新集合启动失败都只能保持停写，不能恢复旧单权威。记录、结果根、集合和边界须满足既定持久条件。
 
@@ -91,7 +77,7 @@ H 正式提交前可以取消计划；H 一旦按旧 profile 正式提交，接�
 
 上述关系不表示产品全部义务已覆盖、实现或验收；本条工程前置、目标协议及外部依赖仍按原文区分。
 
-admission 身份/认证、非零 identity、payload/queue 上限；同一确定有序序列贯穿 action_root、proposal/commit、execution context；下一 committed height 才可执行；decode/root/journal/proof mismatch 阻断并显式失败或 requeue。
+admission 身份/认证、非零 identity、payload/queue 上限（控制面单条 `IntentEnvelope ≤ 4 KiB`，大对象走带外 CAS）；同一确定有序序列贯穿 `OrderedBatch`、proposal/commit、execution context；下一 committed height 才可执行；decode/root/journal/proof mismatch 阻断并显式失败或 requeue。
 
 配对设计必须用该条款的独立条件建立承接/验证关系；本条不把文档合并解释为运行能力或组合通过。
 
@@ -131,13 +117,13 @@ receipt 不是 authority commit proof；`bft` 下活动 validator 在投票前�
 
 上述关系不表示产品全部义务已覆盖、实现或验收；本条工程前置、目标协议及外部依赖仍按原文区分。
 
-首个正式协议采用[系统设计指定的 Tendermint 算法与状态机](design.md#des-p2p-bft-round-lock-v1)，由 oasis7 拥有应用语义和实现；不要求外部进程或特定语言依赖。每个高度的治理活动集合固定，`W` 为其有效总 voting power，证书必须有 `floor(2W/3)+1` 的去重有效 precommit 权重；恰好 `2W/3` 不通过。安全条件为 Byzantine 权重严格小于 `W/3`，活性另依赖最终同步、可用的足额正确验证者及确定性执行材料。三等权验证者须三签，不能据三节点部署宣称可容忍一节点作恶或离线后继续提交；单机多个 key 也不增加独立故障域。
+首个正式协议采用[系统设计指定的 Tendermint 算法与状态机](design.md#des-p2p-bft-round-lock-v1)，并按理想目标态分册 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md) 将共识定序层（`oasis7_bft_sequencer`，单高度提案硬上限 `≤ 2 MiB`，仅携带轻量意图与定长 `160 B` 区块头，状态追赶走带外 `256 KiB` CAS 分块）与独立远程签名守护进程（`oasis7-kms`，维护 `128 B` 双槽位防双签单调水位并隔离机房级不可导出硬件 HSM，业务存储与节点 crate 零 PKCS#11 依赖）彻底解耦。每个高度的治理活动集合固定，`W` 为其有效总 voting power，证书必须有 `floor(2W/3)+1` 的去重有效 precommit 权重；恰好 `2W/3` 不通过。安全条件为 Byzantine 权重严格小于 `W/3`，活性另依赖最终同步、可用的足额正确验证者及确定性执行材料。三等权验证者须三签，不能据三节点部署宣称可容忍一节点作恶或离线后继续提交；单机多个 key 也不增加独立故障域。
 
-proposal、prevote、precommit、nil vote 与证书绑定同一世界、chain/genesis、协议版本、高度、round、phase、活动集合和精确 block ID；block ID 承诺 parent、manifest 及有序输入、执行与状态 roots。进入新 round 不清除锁；仅规范中的已验证 prevote 证据允许改投，超时、节点重启、同高替换 proposal 或本地 slot 不授予该权限。签名决定须在对外释放前持久化，并与锁、round、有效值及恢复水位一致；坏盘、丢失或回滚签名状态必须停签。[签名恢复设计](design.md#des-p2p-bft-signing-recovery-v1)定义原字节重发、冲突拒签和复制实例的隔离。
+proposal、prevote、precommit、nil vote 与证书绑定同一世界、chain/genesis、协议版本、高度、round、phase、活动集合和精确 block ID；block ID 承诺 parent、manifest 及有序输入、执行与状态 roots。进入新 round 不清除锁；仅规范中的已验证 prevote 证据允许改投，超时、节点重启、同高替换 proposal 或本地 slot 不授予该权限。签名决定须在对外释放前持久化，并与锁、round、有效值及 `oasis7-kms` 防双签水位一致；坏盘、丢失或回滚签名状态必须 Fail-Closed 停签。[签名恢复设计](design.md#des-p2p-bft-signing-recovery-v1)与[远程签名哨兵分册](bft-sequencer-and-kms.design.md#des-p2p-kms-remote-signer-v2)定义原字节幂等重签、冲突拒签和实例隔离。
 
 治理批准、已提交排程与本机 runtime 已采用分别可观察。首版同一世界至多一个尚未激活的集合转换：在 `h` 最终提交的更新固定于 `h+2` 生效，`h`、`h+1` 仍按旧集合，`h+2` 才按新集合计票；本机未完成安全安装只能停签，不延后全网边界或回退旧集合。注册、轮换、撤销和 stake 变更均走[集合转换](design.md#des-p2p-bft-validator-transition-v1)，本地配置不授予投票权。此规则仅用于 BFT 内部更新，与[controlled→BFT 的 H/H+1 profile 交接](#p2p-authority-handoff)分开。
 
-验收须覆盖足额签名真实性、阈值边界、重复/矛盾投票、锁与跨 round 证据、分区恢复、重启签名水位、成员转换及全部提交证明消费者。equivocation 证据不能增加权重，处罚不能在各节点本地改写当前集合。当前 stake-threshold prototype 和独立 finality verifier 不满足完整状态机、持久投票决定、动态集合安装及恢复组合；本条仍为正式 BFT 激活前的阻断条件。
+验收须覆盖足额签名真实性、阈值边界、重复/矛盾投票、锁与跨 round 证据、分区恢复、`oasis7-kms` 四分支水位与重启恢复、成员转换及全部提交证明消费者；研发与普通 CI 采用软件签名后端验证协议全分支，机房硬件 HSM 资质由独立主网运维里程碑验收。equivocation 证据不能增加权重，处罚不能在各节点本地改写当前集合。当前 stake-threshold prototype 和独立 finality verifier 不满足完整状态机、持久投票决定、动态集合安装及恢复组合；本条仍为正式 BFT 激活前的阻断条件。
 
 配对设计必须用该条款的独立条件建立承接/验证关系；本条不把文档合并解释为运行能力或组合通过。
 
