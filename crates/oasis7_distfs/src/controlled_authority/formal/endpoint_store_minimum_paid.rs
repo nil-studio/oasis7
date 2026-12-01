@@ -1,9 +1,9 @@
 //! Paid DATA operations for the unchanged minimum predicates. Raw owners never detach.
 use super::*;
-use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     self as cbor, BoundedCborDataErrorV1, CborDataLayoutV1, CborDataLimitsV1, PaidCborDataV1,
 };
+use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use std::mem::size_of;
 
@@ -164,13 +164,12 @@ fn decode_paid_history(
         max_graph_bytes: usize::MAX,
         max_depth: 128,
     };
-    let decoded = cbor::decode_closed_cbor_data_v1(raw, layout(), &limits, ctx).map_err(
-        |e| match e {
+    let decoded =
+        cbor::decode_closed_cbor_data_v1(raw, layout(), &limits, ctx).map_err(|e| match e {
             BoundedCborDataErrorV1::Common(e) => e,
             BoundedCborDataErrorV1::Memory(_) => invalid("formal minimum decoder admission"),
             other => invalid(other.to_string()),
-        },
-    )?;
+        })?;
     match decoded {
         Ok(node) => Ok(node),
         Err(error) => {
