@@ -1326,7 +1326,7 @@
     "scripts/ci-rust-governance-report.sh": ["workflow_governance"],
     "scripts/ci-bin-ownership.test.py": ["cargo_tooling_contracts"],
     "scripts/ci-cache-archive.py": ["workflow_governance"],
-    "scripts/ci-cache-archive.test.py": ["workflow_governance"],
+    "scripts/tests/ci-cache-archive.test.py": ["workflow_governance"],
     "scripts/ci-cache-maintenance.py": ["workflow_governance"],
     "scripts/ci-cache-maintenance.test.py": ["workflow_governance"],
     "scripts/ci-cache-policy.py": ["workflow_governance"],
@@ -1335,10 +1335,10 @@
     "scripts/ci-contract-jobs.test.py": ["workflow_governance"],
     "scripts/ci-browser-deps.py": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
     ".github/actions/setup-ci-browser/action.yml": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
-    "scripts/ci-browser-deps.test.py": ["workflow_governance"],
+    "scripts/tests/ci-browser-deps.test.py": ["workflow_governance"],
     "scripts/tests/ci-browser-offline-apt.test.py": ["workflow_governance"],
     "scripts/ci-tool-cache.py": ["workflow_governance"],
-    "scripts/ci-tool-cache.test.py": ["workflow_governance"],
+    "scripts/tests/ci-tool-cache.test.py": ["workflow_governance"],
     "scripts/ci-worker-build.py": ["workflow_governance"],
     "scripts/ci-worker-build.test.py": ["workflow_governance"],
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
@@ -1348,21 +1348,21 @@
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
     "scripts/ci-ecs-cache.test.py": ["compile_metrics"],
     "scripts/ci-fast-preview.py": ["workflow_governance"],
-    "scripts/ci-fast-preview.test.py": ["workflow_governance"],
+    "scripts/tests/ci-fast-preview.test.py": ["workflow_governance"],
     "scripts/ci-formal-plan.py": ["workflow_governance"],
     "scripts/ci-formal-process.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-build-bundles.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-workspace-cache.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-targeted-artifact-process.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-real-components.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-ordinary-delivery.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-parallel-native.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-outputs-and-backpressure.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-process-part1.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-process-part2.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-distfs-and-private.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-ordinary-and-harnesses.test.py": ["workflow_governance"],
-    "scripts/ci-formal-process-partitions.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-build-bundles.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-workspace-cache.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-targeted-artifact-process.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-real-components.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-ordinary-delivery.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-parallel-native.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-process-part1.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-process-part2.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-distfs-and-private.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py": ["workflow_governance"],
+    "scripts/tests/ci-formal-process-partitions.test.py": ["workflow_governance"],
     "scripts/ci-full-result.py": ["workflow_governance"],
     "scripts/ci-full-result.test.py": ["workflow_governance"],
     "scripts/ci-local-check-plan.py": ["workflow_governance"],
@@ -1377,9 +1377,9 @@
     "scripts/ci-required-result.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.test.py": ["workflow_governance"],
-    "scripts/ci-rust-cache-build.test.py": ["workflow_governance"],
+    "scripts/tests/ci-rust-cache-build.test.py": ["workflow_governance"],
     "scripts/ci-image-cache.py": ["workflow_governance"],
-    "scripts/ci-image-cache.test.py": ["workflow_governance"],
+    "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
     "scripts/ci-shared-native-cache.py": ["workflow_governance"],
@@ -1392,24 +1392,24 @@
     "scripts/tests/ci-storage-network.test.py": ["workflow_governance"],
     "scripts/ci-support-profiles.test.py": ["workflow_governance"],
     "scripts/ci-test-artifacts.py": ["workflow_governance"],
-    "scripts/ci-workflow-cache-and-local-check.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part1.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part2.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part3.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part4.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part5.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part6.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part7.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part8.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-package-runtime-container.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part9.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part10.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part11.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part12.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part13.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-core-part14.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-delivery-and-capacity.test.py": ["workflow_governance"],
-    "scripts/ci-workflow-guards-and-timeouts.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-cache-and-local-check.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part1.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part2.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part3.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part4.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part5.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part6.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part7.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part8.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-package-runtime-container.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part9.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part10.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part11.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part12.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part13.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-core-part14.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-delivery-and-capacity.test.py": ["workflow_governance"],
+    "scripts/tests/ci-workflow-guards-and-timeouts.test.py": ["workflow_governance"],
     "scripts/ci-workflow.test.py": ["workflow_governance"],
     "scripts/ci-workspace-cache.py": ["workflow_governance"],
     "scripts/ci-workspace-cache.test.py": ["workflow_governance"],
@@ -1424,22 +1424,22 @@
     "scripts/run-ci-authority-python.py": ["workflow_governance"],
     "scripts/plan-rust-required-scope.py": ["workflow_governance"],
     "scripts/plan-rust-required-scope.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-worker-local.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-native-contracts.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-targeted-plans.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-private-and-expanded-native.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-retired-and-viewer.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-custody-and-additive.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-native-root-and-ordinary-proof.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-slice-and-cfg.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-cargo-and-cfg-misc.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part1.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part2.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part3.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part4.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part5.test.py": ["workflow_governance"],
-    "scripts/plan-rust-required-scope-selection-part6.test.py": ["workflow_governance"]
+    "scripts/tests/plan-rust-required-scope-worker-local.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-native-contracts.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-targeted-plans.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part1.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part2.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part3.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part4.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part5.test.py": ["workflow_governance"],
+    "scripts/tests/plan-rust-required-scope-selection-part6.test.py": ["workflow_governance"]
   },
   "workflow_governance_python_tests": [
     "scripts/ci-release-web-image.test.py",
@@ -1450,39 +1450,39 @@
     "scripts/tests/ci-cache-sdk.test.py",
     "scripts/tests/ci-hosted-login-package.test.py",
     "scripts/plan-rust-required-scope.test.py",
-    "scripts/plan-rust-required-scope-worker-local.test.py",
-    "scripts/plan-rust-required-scope-native-contracts.test.py",
-    "scripts/plan-rust-required-scope-targeted-plans.test.py",
-    "scripts/plan-rust-required-scope-private-and-expanded-native.test.py",
-    "scripts/plan-rust-required-scope-retired-and-viewer.test.py",
-    "scripts/plan-rust-required-scope-custody-and-additive.test.py",
-    "scripts/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
-    "scripts/plan-rust-required-scope-slice-and-cfg.test.py",
-    "scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py",
-    "scripts/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
-    "scripts/plan-rust-required-scope-selection-part1.test.py",
-    "scripts/plan-rust-required-scope-selection-part2.test.py",
-    "scripts/plan-rust-required-scope-selection-part3.test.py",
-    "scripts/plan-rust-required-scope-selection-part4.test.py",
-    "scripts/plan-rust-required-scope-selection-part5.test.py",
-    "scripts/plan-rust-required-scope-selection-part6.test.py",
+    "scripts/tests/plan-rust-required-scope-worker-local.test.py",
+    "scripts/tests/plan-rust-required-scope-native-contracts.test.py",
+    "scripts/tests/plan-rust-required-scope-targeted-plans.test.py",
+    "scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py",
+    "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py",
+    "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py",
+    "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
+    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py",
+    "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py",
+    "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part1.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part2.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part3.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part4.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part5.test.py",
+    "scripts/tests/plan-rust-required-scope-selection-part6.test.py",
     "scripts/ci-local-check-plan.test.py",
     "scripts/ci-local-check.test.py",
     "scripts/ci-python-control-contracts.test.py",
     "scripts/ci-formal-process.test.py",
-    "scripts/ci-formal-process-build-bundles.test.py",
-    "scripts/ci-formal-process-workspace-cache.test.py",
-    "scripts/ci-formal-process-targeted-artifact-process.test.py",
+    "scripts/tests/ci-formal-process-build-bundles.test.py",
+    "scripts/tests/ci-formal-process-workspace-cache.test.py",
+    "scripts/tests/ci-formal-process-targeted-artifact-process.test.py",
     "scripts/ci-trusted-full-provider.test.py",
-    "scripts/ci-formal-process-real-components.test.py",
-    "scripts/ci-formal-process-ordinary-delivery.test.py",
-    "scripts/ci-formal-process-parallel-native.test.py",
-    "scripts/ci-formal-process-outputs-and-backpressure.test.py",
-    "scripts/ci-formal-process-process-part1.test.py",
-    "scripts/ci-formal-process-process-part2.test.py",
-    "scripts/ci-formal-process-distfs-and-private.test.py",
-    "scripts/ci-formal-process-ordinary-and-harnesses.test.py",
-    "scripts/ci-formal-process-partitions.test.py",
+    "scripts/tests/ci-formal-process-real-components.test.py",
+    "scripts/tests/ci-formal-process-ordinary-delivery.test.py",
+    "scripts/tests/ci-formal-process-parallel-native.test.py",
+    "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py",
+    "scripts/tests/ci-formal-process-process-part1.test.py",
+    "scripts/tests/ci-formal-process-process-part2.test.py",
+    "scripts/tests/ci-formal-process-distfs-and-private.test.py",
+    "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py",
+    "scripts/tests/ci-formal-process-partitions.test.py",
     "scripts/ci-storage-acceptance.test.py",
     "scripts/tests/ci-storage-network.test.py",
     "scripts/ci-required-result.test.py",
@@ -1491,39 +1491,39 @@
     "scripts/ci-apt-dns.test.py",
     "scripts/tests/ci-linux-mold.test.py",
     "scripts/ci-contract-jobs.test.py",
-    "scripts/ci-workflow-cache-and-local-check.test.py",
-    "scripts/ci-workflow-core-part1.test.py",
-    "scripts/ci-workflow-core-part2.test.py",
-    "scripts/ci-workflow-core-part3.test.py",
-    "scripts/ci-workflow-core-part4.test.py",
-    "scripts/ci-workflow-core-part5.test.py",
-    "scripts/ci-workflow-core-part6.test.py",
-    "scripts/ci-workflow-core-part7.test.py",
-    "scripts/ci-workflow-core-part8.test.py",
-    "scripts/ci-workflow-package-runtime-container.test.py",
-    "scripts/ci-workflow-core-part9.test.py",
-    "scripts/ci-workflow-core-part10.test.py",
-    "scripts/ci-workflow-core-part11.test.py",
-    "scripts/ci-workflow-core-part12.test.py",
-    "scripts/ci-workflow-core-part13.test.py",
-    "scripts/ci-workflow-core-part14.test.py",
+    "scripts/tests/ci-workflow-cache-and-local-check.test.py",
+    "scripts/tests/ci-workflow-core-part1.test.py",
+    "scripts/tests/ci-workflow-core-part2.test.py",
+    "scripts/tests/ci-workflow-core-part3.test.py",
+    "scripts/tests/ci-workflow-core-part4.test.py",
+    "scripts/tests/ci-workflow-core-part5.test.py",
+    "scripts/tests/ci-workflow-core-part6.test.py",
+    "scripts/tests/ci-workflow-core-part7.test.py",
+    "scripts/tests/ci-workflow-core-part8.test.py",
+    "scripts/tests/ci-workflow-package-runtime-container.test.py",
+    "scripts/tests/ci-workflow-core-part9.test.py",
+    "scripts/tests/ci-workflow-core-part10.test.py",
+    "scripts/tests/ci-workflow-core-part11.test.py",
+    "scripts/tests/ci-workflow-core-part12.test.py",
+    "scripts/tests/ci-workflow-core-part13.test.py",
+    "scripts/tests/ci-workflow-core-part14.test.py",
     "scripts/tests/ci-postgres.test.py",
-    "scripts/ci-workflow-delivery-and-capacity.test.py",
-    "scripts/ci-workflow-guards-and-timeouts.test.py",
+    "scripts/tests/ci-workflow-delivery-and-capacity.test.py",
+    "scripts/tests/ci-workflow-guards-and-timeouts.test.py",
     "scripts/ci-workflow.test.py",
-    "scripts/ci-fast-preview.test.py",
+    "scripts/tests/ci-fast-preview.test.py",
     "scripts/ci-cache-maintenance.test.py",
     "scripts/ci-cache-policy.test.py",
-    "scripts/ci-cache-archive.test.py",
+    "scripts/tests/ci-cache-archive.test.py",
     "scripts/ci-workspace-cache.test.py",
     "scripts/tests/ci-rust-cache-toolchains.test.py",
     "scripts/ci-rust-cache-admission.test.py",
-    "scripts/ci-rust-cache-build.test.py",
-    "scripts/ci-image-cache.test.py",
+    "scripts/tests/ci-rust-cache-build.test.py",
+    "scripts/tests/ci-image-cache.test.py",
     "scripts/ci-support-profiles.test.py",
-    "scripts/ci-browser-deps.test.py",
+    "scripts/tests/ci-browser-deps.test.py",
     "scripts/tests/ci-browser-offline-apt.test.py",
-    "scripts/ci-tool-cache.test.py",
+    "scripts/tests/ci-tool-cache.test.py",
     "scripts/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
     "scripts/pr-review-threads.test.py",
@@ -1531,8 +1531,8 @@
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {
-    "scripts/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-workflow-package-runtime-container.test.py"]},
-    "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/ci-tool-cache.test.py"]},
+    "scripts/tests/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-workflow-package-runtime-container.test.py"]},
+    "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-builtins.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-provider.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
@@ -1563,7 +1563,7 @@
     },
     "scripts/ci-local-input.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-local-check.test.py", "scripts/plan-rust-required-scope.test.py", "scripts/plan-rust-required-scope-worker-local.test.py"]
+      "tests": ["scripts/ci-local-check.test.py", "scripts/plan-rust-required-scope.test.py", "scripts/tests/plan-rust-required-scope-worker-local.test.py"]
     },
     "scripts/ci-local-check-command.py": {
       "group": "workflow_governance",
@@ -1610,15 +1610,15 @@
     "scripts/ci-cache-archive.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-archive.test.py",
+        "scripts/tests/ci-cache-archive.test.py",
         "scripts/ci-ecs-cache.test.py",
         "scripts/ci-workspace-cache.test.py"
       ]
     },
-    "scripts/ci-cache-archive.test.py": {
+    "scripts/tests/ci-cache-archive.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-archive.test.py"
+        "scripts/tests/ci-cache-archive.test.py"
       ]
     },
     "scripts/ci-cache-maintenance.py": {
@@ -1671,11 +1671,11 @@
     },
     "scripts/ci-browser-deps.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-browser-deps.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/ci-tool-cache.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/tests/ci-browser-deps.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/tests/ci-tool-cache.test.py", "scripts/ci-workflow.test.py"]
     },
-    "scripts/ci-browser-deps.test.py": {
+    "scripts/tests/ci-browser-deps.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-browser-deps.test.py"]
+      "tests": ["scripts/tests/ci-browser-deps.test.py"]
     },
     "scripts/tests/ci-browser-offline-apt.test.py": {
       "group": "workflow_governance",
@@ -1683,11 +1683,11 @@
     },
     "scripts/ci-tool-cache.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-tool-cache.test.py", "scripts/ci-worker-build.test.py", "scripts/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/tests/ci-tool-cache.test.py", "scripts/ci-worker-build.test.py", "scripts/tests/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
     },
-    "scripts/ci-tool-cache.test.py": {
+    "scripts/tests/ci-tool-cache.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-tool-cache.test.py"]
+      "tests": ["scripts/tests/ci-tool-cache.test.py"]
     },
     "scripts/ci-worker-build.py": {
       "group": "workflow_governance",
@@ -1724,32 +1724,32 @@
     "scripts/ci-fast-preview.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-fast-preview.test.py",
+        "scripts/tests/ci-fast-preview.test.py",
         "scripts/ci-workflow.test.py"
       ]
     },
-    "scripts/ci-fast-preview.test.py": {
+    "scripts/tests/ci-fast-preview.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-fast-preview.test.py"
+        "scripts/tests/ci-fast-preview.test.py"
       ]
     },
     "scripts/ci-formal-plan.py": {
       "group": "workflow_governance",
       "tests": [
         "scripts/ci-formal-process.test.py",
-        "scripts/ci-formal-process-build-bundles.test.py",
-        "scripts/ci-formal-process-workspace-cache.test.py",
-        "scripts/ci-formal-process-targeted-artifact-process.test.py",
-        "scripts/ci-formal-process-real-components.test.py",
-        "scripts/ci-formal-process-ordinary-delivery.test.py",
-        "scripts/ci-formal-process-parallel-native.test.py",
-        "scripts/ci-formal-process-outputs-and-backpressure.test.py",
-        "scripts/ci-formal-process-process-part1.test.py",
-        "scripts/ci-formal-process-process-part2.test.py",
-        "scripts/ci-formal-process-distfs-and-private.test.py",
-        "scripts/ci-formal-process-ordinary-and-harnesses.test.py",
-        "scripts/ci-formal-process-partitions.test.py",
+        "scripts/tests/ci-formal-process-build-bundles.test.py",
+        "scripts/tests/ci-formal-process-workspace-cache.test.py",
+        "scripts/tests/ci-formal-process-targeted-artifact-process.test.py",
+        "scripts/tests/ci-formal-process-real-components.test.py",
+        "scripts/tests/ci-formal-process-ordinary-delivery.test.py",
+        "scripts/tests/ci-formal-process-parallel-native.test.py",
+        "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py",
+        "scripts/tests/ci-formal-process-process-part1.test.py",
+        "scripts/tests/ci-formal-process-process-part2.test.py",
+        "scripts/tests/ci-formal-process-distfs-and-private.test.py",
+        "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py",
+        "scripts/tests/ci-formal-process-partitions.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/plan-rust-required-scope.test.py"
       ]
@@ -1760,76 +1760,76 @@
         "scripts/ci-formal-process.test.py"
       ]
     },
-    "scripts/ci-formal-process-build-bundles.test.py": {
+    "scripts/tests/ci-formal-process-build-bundles.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-build-bundles.test.py"
+        "scripts/tests/ci-formal-process-build-bundles.test.py"
       ]
     },
-    "scripts/ci-formal-process-workspace-cache.test.py": {
+    "scripts/tests/ci-formal-process-workspace-cache.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-workspace-cache.test.py"
+        "scripts/tests/ci-formal-process-workspace-cache.test.py"
       ]
     },
-    "scripts/ci-formal-process-targeted-artifact-process.test.py": {
+    "scripts/tests/ci-formal-process-targeted-artifact-process.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-targeted-artifact-process.test.py"
+        "scripts/tests/ci-formal-process-targeted-artifact-process.test.py"
       ]
     },
-    "scripts/ci-formal-process-real-components.test.py": {
+    "scripts/tests/ci-formal-process-real-components.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-real-components.test.py"
+        "scripts/tests/ci-formal-process-real-components.test.py"
       ]
     },
-    "scripts/ci-formal-process-ordinary-delivery.test.py": {
+    "scripts/tests/ci-formal-process-ordinary-delivery.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-ordinary-delivery.test.py"
+        "scripts/tests/ci-formal-process-ordinary-delivery.test.py"
       ]
     },
-    "scripts/ci-formal-process-parallel-native.test.py": {
+    "scripts/tests/ci-formal-process-parallel-native.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-parallel-native.test.py"
+        "scripts/tests/ci-formal-process-parallel-native.test.py"
       ]
     },
-    "scripts/ci-formal-process-outputs-and-backpressure.test.py": {
+    "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-outputs-and-backpressure.test.py"
+        "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py"
       ]
     },
-    "scripts/ci-formal-process-process-part1.test.py": {
+    "scripts/tests/ci-formal-process-process-part1.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-process-part1.test.py"
+        "scripts/tests/ci-formal-process-process-part1.test.py"
       ]
     },
-    "scripts/ci-formal-process-process-part2.test.py": {
+    "scripts/tests/ci-formal-process-process-part2.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-process-part2.test.py"
+        "scripts/tests/ci-formal-process-process-part2.test.py"
       ]
     },
-    "scripts/ci-formal-process-distfs-and-private.test.py": {
+    "scripts/tests/ci-formal-process-distfs-and-private.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-distfs-and-private.test.py"
+        "scripts/tests/ci-formal-process-distfs-and-private.test.py"
       ]
     },
-    "scripts/ci-formal-process-ordinary-and-harnesses.test.py": {
+    "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-ordinary-and-harnesses.test.py"
+        "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py"
       ]
     },
-    "scripts/ci-formal-process-partitions.test.py": {
+    "scripts/tests/ci-formal-process-partitions.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-formal-process-partitions.test.py"
+        "scripts/tests/ci-formal-process-partitions.test.py"
       ]
     },
     "scripts/ci-full-result.py": {
@@ -1887,19 +1887,19 @@
         "scripts/ci-rust-cache-admission.test.py"
       ]
     },
-    "scripts/ci-rust-cache-build.test.py": {
+    "scripts/tests/ci-rust-cache-build.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-rust-cache-build.test.py"
+        "scripts/tests/ci-rust-cache-build.test.py"
       ]
     },
     "scripts/ci-image-cache.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-image-cache.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/tests/ci-image-cache.test.py", "scripts/ci-workflow.test.py"]
     },
-    "scripts/ci-image-cache.test.py": {
+    "scripts/tests/ci-image-cache.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-image-cache.test.py"]
+      "tests": ["scripts/tests/ci-image-cache.test.py"]
     },
     "scripts/ci-rust-cache-toolchains.py": {
       "group": "workflow_governance",
@@ -1918,7 +1918,7 @@
     "scripts/ci-shared-native-cache.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-rust-cache-build.test.py",
+        "scripts/tests/ci-rust-cache-build.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/ci-workflow.test.py"
       ]
@@ -1965,112 +1965,112 @@
         "scripts/ci-cache-policy.test.py",
         "scripts/ci-ecs-cache.test.py",
         "scripts/ci-formal-process.test.py",
-        "scripts/ci-formal-process-build-bundles.test.py",
-        "scripts/ci-formal-process-workspace-cache.test.py",
-        "scripts/ci-formal-process-targeted-artifact-process.test.py",
-        "scripts/ci-formal-process-real-components.test.py",
-        "scripts/ci-formal-process-ordinary-delivery.test.py",
-        "scripts/ci-formal-process-parallel-native.test.py",
-        "scripts/ci-formal-process-outputs-and-backpressure.test.py",
-        "scripts/ci-formal-process-process-part1.test.py",
-        "scripts/ci-formal-process-process-part2.test.py",
-        "scripts/ci-formal-process-distfs-and-private.test.py",
-        "scripts/ci-formal-process-ordinary-and-harnesses.test.py",
-        "scripts/ci-formal-process-partitions.test.py",
+        "scripts/tests/ci-formal-process-build-bundles.test.py",
+        "scripts/tests/ci-formal-process-workspace-cache.test.py",
+        "scripts/tests/ci-formal-process-targeted-artifact-process.test.py",
+        "scripts/tests/ci-formal-process-real-components.test.py",
+        "scripts/tests/ci-formal-process-ordinary-delivery.test.py",
+        "scripts/tests/ci-formal-process-parallel-native.test.py",
+        "scripts/tests/ci-formal-process-outputs-and-backpressure.test.py",
+        "scripts/tests/ci-formal-process-process-part1.test.py",
+        "scripts/tests/ci-formal-process-process-part2.test.py",
+        "scripts/tests/ci-formal-process-distfs-and-private.test.py",
+        "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py",
+        "scripts/tests/ci-formal-process-partitions.test.py",
         "scripts/ci-storage-acceptance.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/ci-workspace-cache.test.py",
         "scripts/package-ecs-resource-monitor.test.py"
       ]
     },
-    "scripts/ci-workflow-cache-and-local-check.test.py": {
+    "scripts/tests/ci-workflow-cache-and-local-check.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-cache-and-local-check.test.py"
+        "scripts/tests/ci-workflow-cache-and-local-check.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part1.test.py": {
+    "scripts/tests/ci-workflow-core-part1.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part1.test.py"
+        "scripts/tests/ci-workflow-core-part1.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part2.test.py": {
+    "scripts/tests/ci-workflow-core-part2.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part2.test.py"
+        "scripts/tests/ci-workflow-core-part2.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part3.test.py": {
+    "scripts/tests/ci-workflow-core-part3.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part3.test.py"
+        "scripts/tests/ci-workflow-core-part3.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part4.test.py": {
+    "scripts/tests/ci-workflow-core-part4.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part4.test.py"
+        "scripts/tests/ci-workflow-core-part4.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part5.test.py": {
+    "scripts/tests/ci-workflow-core-part5.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part5.test.py"
+        "scripts/tests/ci-workflow-core-part5.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part6.test.py": {
+    "scripts/tests/ci-workflow-core-part6.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part6.test.py"
+        "scripts/tests/ci-workflow-core-part6.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part7.test.py": {
+    "scripts/tests/ci-workflow-core-part7.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part7.test.py"
+        "scripts/tests/ci-workflow-core-part7.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part8.test.py": {
+    "scripts/tests/ci-workflow-core-part8.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part8.test.py"
+        "scripts/tests/ci-workflow-core-part8.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part9.test.py": {
+    "scripts/tests/ci-workflow-core-part9.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part9.test.py"
+        "scripts/tests/ci-workflow-core-part9.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part10.test.py": {
+    "scripts/tests/ci-workflow-core-part10.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part10.test.py"
+        "scripts/tests/ci-workflow-core-part10.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part11.test.py": {
+    "scripts/tests/ci-workflow-core-part11.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part11.test.py"
+        "scripts/tests/ci-workflow-core-part11.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part12.test.py": {
+    "scripts/tests/ci-workflow-core-part12.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part12.test.py"
+        "scripts/tests/ci-workflow-core-part12.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part13.test.py": {
+    "scripts/tests/ci-workflow-core-part13.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part13.test.py"
+        "scripts/tests/ci-workflow-core-part13.test.py"
       ]
     },
-    "scripts/ci-workflow-core-part14.test.py": {
+    "scripts/tests/ci-workflow-core-part14.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-core-part14.test.py"
+        "scripts/tests/ci-workflow-core-part14.test.py"
       ]
     },
     "scripts/ci-postgres.py": {
@@ -2081,16 +2081,16 @@
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-postgres.test.py"]
     },
-    "scripts/ci-workflow-delivery-and-capacity.test.py": {
+    "scripts/tests/ci-workflow-delivery-and-capacity.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-delivery-and-capacity.test.py"
+        "scripts/tests/ci-workflow-delivery-and-capacity.test.py"
       ]
     },
-    "scripts/ci-workflow-guards-and-timeouts.test.py": {
+    "scripts/tests/ci-workflow-guards-and-timeouts.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-workflow-guards-and-timeouts.test.py"
+        "scripts/tests/ci-workflow-guards-and-timeouts.test.py"
       ]
     },
     "scripts/ci-workflow.test.py": {
@@ -2174,44 +2174,44 @@
     "scripts/plan-rust-required-scope.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-fast-preview.test.py",
-        "scripts/ci-rust-cache-build.test.py",
+        "scripts/tests/ci-fast-preview.test.py",
+        "scripts/tests/ci-rust-cache-build.test.py",
         "scripts/ci-support-profiles.test.py",
-        "scripts/ci-workflow-cache-and-local-check.test.py",
-        "scripts/ci-workflow-core-part1.test.py",
-        "scripts/ci-workflow-core-part2.test.py",
-        "scripts/ci-workflow-core-part3.test.py",
-        "scripts/ci-workflow-core-part4.test.py",
-        "scripts/ci-workflow-core-part5.test.py",
-        "scripts/ci-workflow-core-part6.test.py",
-        "scripts/ci-workflow-core-part7.test.py",
-        "scripts/ci-workflow-core-part8.test.py",
-        "scripts/ci-workflow-core-part9.test.py",
-        "scripts/ci-workflow-core-part10.test.py",
-        "scripts/ci-workflow-core-part11.test.py",
-        "scripts/ci-workflow-core-part12.test.py",
-        "scripts/ci-workflow-core-part13.test.py",
-        "scripts/ci-workflow-core-part14.test.py",
-        "scripts/ci-workflow-delivery-and-capacity.test.py",
-        "scripts/ci-workflow-guards-and-timeouts.test.py",
+        "scripts/tests/ci-workflow-cache-and-local-check.test.py",
+        "scripts/tests/ci-workflow-core-part1.test.py",
+        "scripts/tests/ci-workflow-core-part2.test.py",
+        "scripts/tests/ci-workflow-core-part3.test.py",
+        "scripts/tests/ci-workflow-core-part4.test.py",
+        "scripts/tests/ci-workflow-core-part5.test.py",
+        "scripts/tests/ci-workflow-core-part6.test.py",
+        "scripts/tests/ci-workflow-core-part7.test.py",
+        "scripts/tests/ci-workflow-core-part8.test.py",
+        "scripts/tests/ci-workflow-core-part9.test.py",
+        "scripts/tests/ci-workflow-core-part10.test.py",
+        "scripts/tests/ci-workflow-core-part11.test.py",
+        "scripts/tests/ci-workflow-core-part12.test.py",
+        "scripts/tests/ci-workflow-core-part13.test.py",
+        "scripts/tests/ci-workflow-core-part14.test.py",
+        "scripts/tests/ci-workflow-delivery-and-capacity.test.py",
+        "scripts/tests/ci-workflow-guards-and-timeouts.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/plan-rust-required-scope.test.py",
-        "scripts/plan-rust-required-scope-worker-local.test.py",
-        "scripts/plan-rust-required-scope-native-contracts.test.py",
-        "scripts/plan-rust-required-scope-targeted-plans.test.py",
-        "scripts/plan-rust-required-scope-private-and-expanded-native.test.py",
-        "scripts/plan-rust-required-scope-retired-and-viewer.test.py",
-        "scripts/plan-rust-required-scope-custody-and-additive.test.py",
-        "scripts/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
-        "scripts/plan-rust-required-scope-slice-and-cfg.test.py",
-        "scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py",
-        "scripts/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
-        "scripts/plan-rust-required-scope-selection-part1.test.py",
-        "scripts/plan-rust-required-scope-selection-part2.test.py",
-        "scripts/plan-rust-required-scope-selection-part3.test.py",
-        "scripts/plan-rust-required-scope-selection-part4.test.py",
-        "scripts/plan-rust-required-scope-selection-part5.test.py",
-        "scripts/plan-rust-required-scope-selection-part6.test.py"
+        "scripts/tests/plan-rust-required-scope-worker-local.test.py",
+        "scripts/tests/plan-rust-required-scope-native-contracts.test.py",
+        "scripts/tests/plan-rust-required-scope-targeted-plans.test.py",
+        "scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py",
+        "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py",
+        "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py",
+        "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
+        "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py",
+        "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py",
+        "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part1.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part2.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part3.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part4.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part5.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part6.test.py"
       ]
     },
     "scripts/plan-rust-required-scope.test.py": {
@@ -2220,69 +2220,69 @@
         "scripts/plan-rust-required-scope.test.py"
       ]
     },
-    "scripts/plan-rust-required-scope-worker-local.test.py": {
+    "scripts/tests/plan-rust-required-scope-worker-local.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-worker-local.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-worker-local.test.py"]
     },
-    "scripts/plan-rust-required-scope-native-contracts.test.py": {
+    "scripts/tests/plan-rust-required-scope-native-contracts.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-native-contracts.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-native-contracts.test.py"]
     },
-    "scripts/plan-rust-required-scope-targeted-plans.test.py": {
+    "scripts/tests/plan-rust-required-scope-targeted-plans.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-targeted-plans.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-targeted-plans.test.py"]
     },
-    "scripts/plan-rust-required-scope-private-and-expanded-native.test.py": {
+    "scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-private-and-expanded-native.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-private-and-expanded-native.test.py"]
     },
-    "scripts/plan-rust-required-scope-retired-and-viewer.test.py": {
+    "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-retired-and-viewer.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py"]
     },
-    "scripts/plan-rust-required-scope-custody-and-additive.test.py": {
+    "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-custody-and-additive.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-custody-and-additive.test.py"]
     },
-    "scripts/plan-rust-required-scope-native-root-and-ordinary-proof.test.py": {
+    "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-native-root-and-ordinary-proof.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py"]
     },
-    "scripts/plan-rust-required-scope-slice-and-cfg.test.py": {
+    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-slice-and-cfg.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py"]
     },
-    "scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py": {
+    "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py"]
     },
-    "scripts/plan-rust-required-scope-cargo-and-cfg-misc.test.py": {
+    "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-cargo-and-cfg-misc.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part1.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part1.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part1.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part1.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part2.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part2.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part2.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part2.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part3.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part3.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part3.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part3.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part4.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part4.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part4.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part4.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part5.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part5.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part5.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part5.test.py"]
     },
-    "scripts/plan-rust-required-scope-selection-part6.test.py": {
+    "scripts/tests/plan-rust-required-scope-selection-part6.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/plan-rust-required-scope-selection-part6.test.py"]
+      "tests": ["scripts/tests/plan-rust-required-scope-selection-part6.test.py"]
     },
     "scripts/ci-governance-preview.py": {
       "group": "workflow_governance",
