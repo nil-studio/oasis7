@@ -17,6 +17,8 @@ SOURCE_REQUIRED_PATTERNS=(
   'agent-browser --session "$AB_SESSION" wait --load domcontentloaded'
   'agent-browser --session "$AB_SESSION" snapshot -i'
   'agent-browser --session "$AB_SESSION" close'
+  'renderMode=viewer'
+  '/viewer.html?hosted_test_login=1'
 )
 
 MIRROR_REQUIRED_PATTERNS=(
@@ -26,6 +28,7 @@ MIRROR_REQUIRED_PATTERNS=(
   'agent-browser --session "$AB_SESSION" wait --load domcontentloaded'
   'agent-browser --session "$AB_SESSION" snapshot -i'
   'agent-browser --session "$AB_SESSION" close'
+  'getState().renderMode=viewer'
 )
 
 FORBIDDEN_PATTERNS=(
@@ -91,6 +94,16 @@ for mirror in "${MIRROR_MANUALS[@]}"; do
   check_required_patterns "${mirror}" "${MIRROR_REQUIRED_PATTERNS[@]}"
   check_forbidden_patterns "${mirror}" "${FORBIDDEN_PATTERNS[@]}"
   check_forbidden_patterns "${mirror}" "${MIRROR_REFERENCE_FORBIDDEN_PATTERNS[@]}"
+done
+
+# Retired static filenames may remain in historically truthful prose while
+# runtime QA must never accept the alias as an alternate renderMode value.
+check_forbidden_patterns "${SOURCE_MANUAL}" \
+  '兼容 alias 可回出' '/software_safe.html?hosted_test_login=1'
+for mirror in "${MIRROR_MANUALS[@]}"; do
+  check_forbidden_patterns "$mirror" \
+    '或兼容 alias <code>software_safe</code>' \
+    '(or the compatibility alias <code>software_safe</code>)'
 done
 
 # Check the actual capture/build code blocks, not prose elsewhere on the page.
