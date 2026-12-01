@@ -6,6 +6,7 @@ import re
 import tempfile
 import unittest
 
+ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("release_web", Path(__file__).with_name("ci-release-web-image.py"))
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
@@ -89,7 +90,7 @@ class SourceCompatibility(unittest.TestCase):
 
 
 class WorkflowRouting(unittest.TestCase):
-    ROOT = Path(__file__).resolve().parent.parent
+    ROOT = globals()['ROOT']
     IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59"
     KEY = "ci-rust-release-web-f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59"
 

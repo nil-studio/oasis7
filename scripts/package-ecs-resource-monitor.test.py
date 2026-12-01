@@ -12,7 +12,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).with_name("package-ecs-resource-monitor.py")
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "package-ecs-resource-monitor.py"
 SPEC = importlib.util.spec_from_file_location("monitor", SCRIPT)
 monitor = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(monitor)

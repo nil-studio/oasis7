@@ -15,7 +15,8 @@ import unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
-SCRIPT = Path(__file__).with_name('ci-ecs-build-metrics.py')
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / 'ci-ecs-build-metrics.py'
 SPEC = importlib.util.spec_from_file_location('ecs_build_metrics', SCRIPT)
 METRICS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(METRICS)
