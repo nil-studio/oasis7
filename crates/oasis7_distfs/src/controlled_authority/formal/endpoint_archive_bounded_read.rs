@@ -57,7 +57,7 @@ impl FormalArchiveReadWorkV1 {
         FormalBoundedContextV1::new(memory, &self.core, cancelled)
     }
     #[cfg(test)]
-    fn is_child_active(&self) -> bool {
+    pub(in crate::controlled_authority::formal) fn is_child_active(&self) -> bool {
         self.core.is_child_active()
     }
     fn step(&self, cancelled: &mut dyn FnMut() -> bool) -> Result<(), FormalError> {
