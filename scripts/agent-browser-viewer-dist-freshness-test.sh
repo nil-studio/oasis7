@@ -326,6 +326,31 @@ if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   exit 1
 fi
 
+# Also execute the production wrapper selection path, not merely the fallback
+# npm command. A stale canonical-only request must forward the same explicit
+# source mode to the existing build-viewer-software-safe.sh helper.
+mkdir -p "$tmp_repo/scripts"
+cat > "$tmp_repo/scripts/build-viewer-software-safe.sh" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 1 && "$1" == --canonical-only ]] || {
+  echo "unexpected Viewer wrapper source mode: $*" >&2; exit 43
+}
+printf '%s\n' "$@" > "$WRAPPER_MODE_LOG"
+npm --prefix crates/oasis7_viewer run build:viewer:canonical-only
+WRAPPER
+chmod +x "$tmp_repo/scripts/build-viewer-software-safe.sh"
+rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
+wrapper_canonical_dir="$({ PATH="$tmp_repo/bin:$PATH" WRAPPER_MODE_LOG="$tmp_repo/wrapper-mode" \
+  resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/wrapper-canonical" --canonical-only; } \
+  2>"$tmp_repo/wrapper-canonical-stderr.log")"
+[[ "$wrapper_canonical_dir" == "$tmp_repo/output/wrapper-canonical/web-dist" ]] || {
+  echo "canonical-only wrapper rebuilt unexpected dist: $wrapper_canonical_dir" >&2; exit 1
+}
+assert_canonical_only_dist_contract "$wrapper_canonical_dir"
+diff -u <(printf '%s\n' --canonical-only) "$tmp_repo/wrapper-mode"
+rm "$tmp_repo/scripts/build-viewer-software-safe.sh"
+
 for case_spec in \
   "missing-css:rm -f $tmp_repo/crates/oasis7_viewer/dist/viewer_base.css" \
   "missing-client:rm -f $tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
