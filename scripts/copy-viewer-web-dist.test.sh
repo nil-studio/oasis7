@@ -591,6 +591,46 @@ if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG=
   echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
 fi
 
+# A forced/cold build must select the source mode before the copy consumer.
+# Stub only the external build command; execute the actual production wrapper.
+mkdir -p "$wrapper_root/bin"
+cat > "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" <<'SH'
+#!/usr/bin/env bash
+printf '/fixture/wasm-bindgen\n'
+SH
+cat > "$wrapper_root/bin/npm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" > "$NPM_ARGS_LOG"
+printf '%s\n' "$WASM_BINDGEN_BIN" > "$BINDGEN_LOG"
+if [[ "${FAIL_BUILD:-0}" == 1 ]]; then exit 23; fi
+SH
+chmod +x "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" "$wrapper_root/bin/npm"
+for mode in default canonical; do
+  args=()
+  build_script=build:software-safe
+  if [[ "$mode" == canonical ]]; then
+    args+=(--canonical-only)
+    build_script=build:viewer:canonical-only
+  fi
+  PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
+    OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR= FAKE_FRESHNESS_MODE=none \
+    NPM_ARGS_LOG="$TMPDIR/$mode-build-npm" BINDGEN_LOG="$TMPDIR/$mode-build-bindgen" \
+    COPY_ARGS_LOG="$TMPDIR/$mode-build-copy" \
+    "$wrapper_root/scripts/build-viewer-software-safe.sh" "${args[@]}" >/dev/null
+  diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run "$build_script") "$TMPDIR/$mode-build-npm"
+  diff -u <(printf '/fixture/wasm-bindgen\n') "$TMPDIR/$mode-build-bindgen"
+  diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist" "${args[@]}") "$TMPDIR/$mode-build-copy"
+done
+if PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
+  FAIL_BUILD=1 NPM_ARGS_LOG="$TMPDIR/failed-build-npm" BINDGEN_LOG="$TMPDIR/failed-build-bindgen" \
+  COPY_ARGS_LOG="$TMPDIR/failed-build-copy" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only >/dev/null 2>&1; then
+  echo 'canonical source build failure was swallowed' >&2; exit 1
+fi
+[[ ! -e "$TMPDIR/failed-build-copy" ]]
+echo 'Viewer wrapper source build mode forwarding: OK'
+
 # The trusted workflow helper runs against the selected business checkout.
 # Exercise its real argument forwarding and failure propagation for both profiles.
 delivery_root="$TMPDIR/release-web-builder-fixture"
