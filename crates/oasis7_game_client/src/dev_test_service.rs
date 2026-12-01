@@ -331,7 +331,7 @@ fn admit_reloading(
     deadline: &mut std::time::Instant,
     body_size: usize,
     caller: &str,
-) -> Result<u64, &'static str> {
+) -> Result<(), &'static str> {
     use std::time::{Duration, Instant};
     // The shared ledger lock may block behind another adapter.
     // Reload and reauthenticate inside that lock, immediately
@@ -362,7 +362,7 @@ fn admit_reloading(
     _deadline: &mut std::time::Instant,
     _body_size: usize,
     _caller: &str,
-) -> Result<u64, &'static str> {
+) -> Result<(), &'static str> {
     Err("hosted_custody_disabled")
 }
 

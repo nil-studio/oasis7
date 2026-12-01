@@ -1,3 +1,4 @@
+// Stub items mirror hosted-custody API surface for --no-default-features --all-targets (#7609).
 #![allow(dead_code)]
 
 use serde::Serialize;
