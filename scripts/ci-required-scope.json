@@ -1278,7 +1278,7 @@
     "scripts/ci-governance-preview.py": ["workflow_governance"],
     "scripts/tests/ci-governance-preview.test.py": ["workflow_governance"],
     "scripts/ci-apt-install.py": ["workflow_governance"],
-    "scripts/ci-apt-install.test.py": ["workflow_governance"],
+    "scripts/tests/ci-apt-install.test.py": ["workflow_governance"],
     "scripts/ci-apt-dns.py": ["workflow_governance"],
     "scripts/tests/ci-apt-dns.test.py": ["workflow_governance"],
     "scripts/tests/ci-linux-mold.test.py": ["workflow_governance"],
@@ -1330,7 +1330,7 @@
     "scripts/ci-tool-cache.py": ["workflow_governance"],
     "scripts/tests/ci-tool-cache.test.py": ["workflow_governance"],
     "scripts/ci-worker-build.py": ["workflow_governance"],
-    "scripts/ci-worker-build.test.py": ["workflow_governance"],
+    "scripts/tests/ci-worker-build.test.py": ["workflow_governance"],
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
     "scripts/tests/ci-hosted-login-package.test.py": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-ecs-build-metrics.py": ["compile_metrics"],
@@ -1477,7 +1477,7 @@
     "scripts/tests/ci-storage-network.test.py",
     "scripts/tests/ci-required-result.test.py",
     "scripts/tests/ci-full-result.test.py",
-    "scripts/ci-apt-install.test.py",
+    "scripts/tests/ci-apt-install.test.py",
     "scripts/tests/ci-apt-dns.test.py",
     "scripts/tests/ci-linux-mold.test.py",
     "scripts/tests/ci-contract-jobs.test.py",
@@ -1514,7 +1514,7 @@
     "scripts/tests/ci-browser-deps.test.py",
     "scripts/tests/ci-browser-offline-apt.test.py",
     "scripts/tests/ci-tool-cache.test.py",
-    "scripts/ci-worker-build.test.py",
+    "scripts/tests/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
     "scripts/pr-review-threads.test.py",
     "scripts/tests/ci-governance-preview.test.py"
@@ -1565,19 +1565,19 @@
     },
     "scripts/ci-apt-install.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-apt-install.test.py", "scripts/tests/ci-apt-dns.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/tests/ci-apt-install.test.py", "scripts/tests/ci-apt-dns.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/ci-workflow.test.py"]
     },
     "scripts/ci-apt-dns.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-apt-dns.test.py", "scripts/ci-apt-install.test.py"]
+      "tests": ["scripts/tests/ci-apt-dns.test.py", "scripts/tests/ci-apt-install.test.py"]
     },
     "scripts/tests/ci-apt-dns.test.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-apt-dns.test.py"]
     },
-    "scripts/ci-apt-install.test.py": {
+    "scripts/tests/ci-apt-install.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-apt-install.test.py"]
+      "tests": ["scripts/tests/ci-apt-install.test.py"]
     },
     "scripts/ci-local-check-plan.py": {
       "group": "workflow_governance",
@@ -1618,7 +1618,7 @@
         "scripts/ci-cache-policy.test.py",
         "scripts/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
-        "scripts/ci-worker-build.test.py",
+        "scripts/tests/ci-worker-build.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
@@ -1636,7 +1636,7 @@
         "scripts/ci-cache-policy.test.py",
         "scripts/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
-        "scripts/ci-worker-build.test.py",
+        "scripts/tests/ci-worker-build.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
     },
@@ -1673,7 +1673,7 @@
     },
     "scripts/ci-tool-cache.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-tool-cache.test.py", "scripts/ci-worker-build.test.py", "scripts/tests/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/tests/ci-tool-cache.test.py", "scripts/tests/ci-worker-build.test.py", "scripts/tests/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
     },
     "scripts/tests/ci-tool-cache.test.py": {
       "group": "workflow_governance",
@@ -1681,11 +1681,11 @@
     },
     "scripts/ci-worker-build.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-worker-build.test.py", "scripts/ci-workflow.test.py", "scripts/tests/ci-full-result.test.py"]
+      "tests": ["scripts/tests/ci-worker-build.test.py", "scripts/ci-workflow.test.py", "scripts/tests/ci-full-result.test.py"]
     },
-    "scripts/ci-worker-build.test.py": {
+    "scripts/tests/ci-worker-build.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/ci-worker-build.test.py"]
+      "tests": ["scripts/tests/ci-worker-build.test.py"]
     },
     "scripts/ci-ecs-build-metrics.py": {
       "group": "compile_metrics",
@@ -2155,7 +2155,7 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-local-check.test.py",
-        "scripts/ci-worker-build.test.py",
+        "scripts/tests/ci-worker-build.test.py",
         "scripts/tests/ci-formal-process.test.py",
         "scripts/tests/ci-storage-acceptance.test.py",
         "scripts/tests/ci-support-profiles.test.py"
