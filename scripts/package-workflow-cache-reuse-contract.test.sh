@@ -203,17 +203,19 @@ for path in workflow_paths:
         git = fixture / "git"
         git.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_HEAD"\n')
         git.chmod(0o755)
-        contexts = [("refs/heads/main", "event", "event", "workflow_dispatch", "true"),
-                    ("refs/heads/main", "candidate", "event", "workflow_dispatch", "false"),
-                    ("refs/heads/other", "event", "event", "workflow_dispatch", "false")]
+        contexts = [("refs/heads/main", "event", "event", "workflow_dispatch", "false", "true"),
+                    ("refs/heads/main", "candidate", "event", "workflow_dispatch", "false", "false"),
+                    ("refs/heads/other", "event", "event", "workflow_dispatch", "false", "false")]
         if path.name == "release-packages.yml":
-            contexts += [("refs/heads/main", "event", "stale-workflow", "workflow_dispatch", "false"),
-                         ("refs/heads/main", "event", "event", "push", "false")]
-        for ref, head, workflow_sha, event, expected in contexts:
+            contexts += [("refs/heads/main", "event", "stale-workflow", "workflow_dispatch", "false", "false"),
+                         ("refs/heads/main", "event", "event", "push", "false", "false"),
+                         ("refs/heads/main", "event", "event", "workflow_dispatch", "true", "false")]
+        for ref, head, workflow_sha, event, read_only, expected in contexts:
             output = fixture / "output"
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
                        GITHUB_REF=ref, GITHUB_SHA="event", TEST_HEAD=head, GITHUB_OUTPUT=str(output),
-                       GITHUB_WORKFLOW_SHA=workflow_sha, GITHUB_EVENT_NAME=event)
+                       GITHUB_WORKFLOW_SHA=workflow_sha, GITHUB_EVENT_NAME=event,
+                       PACKAGE_READ_ONLY=read_only)
             subprocess.run(["bash", "-e", "-o", "pipefail", "-c", shell], env=env, check=True)
             assert output.read_text() == "save=" + expected + "\n"
             output.unlink()
@@ -688,7 +690,8 @@ def evaluate(predicate, context, cancelled=False):
 
 base_context = {"github.ref": "refs/heads/main", "github.event_name": "workflow_dispatch",
                 "github.workflow_sha": "event", "github.sha": "event",
-                "needs.plan.outputs.checkoutSha": "event", "needs.plan.result": "success",
+                "needs.plan.outputs.checkoutSha": "event", "needs.plan.outputs.readOnly": "false",
+                "needs.plan.result": "success",
                 "needs.build-web-dist.result": "success", "needs.package-native.result": "success",
                 "needs.release_gate.result": "success"}
 for name in ("cache-bootstrap-maintenance", "cache-maintenance"):
@@ -705,7 +708,8 @@ for name in ("cache-bootstrap-maintenance", "cache-maintenance"):
     assert not evaluate(predicate, base_context, cancelled=True)
     for change in ({"github.ref": "refs/tags/v1"}, {"github.ref": "refs/heads/candidate"},
                    {"github.event_name": "push"}, {"github.workflow_sha": "stale"},
-                   {"needs.plan.outputs.checkoutSha": "old-tag"}, {"needs.plan.result": "failure"}):
+                   {"needs.plan.outputs.checkoutSha": "old-tag"}, {"needs.plan.result": "failure"},
+                   {"needs.plan.outputs.readOnly": "true"}):
         assert not evaluate(predicate, base_context | change), (name, change)
 assert "    needs: plan\n" in job_body(release, "cache-bootstrap-maintenance")
 assert "    needs: [plan, build-web-dist, package-native]\n" in job_body(release, "cache-maintenance")
@@ -715,7 +719,11 @@ for web, native in itertools.product(("success", "failure", "skipped", "cancelle
     assert actual == ("success" in (web, native)), (web, native)
 assert "    needs: [plan, release_gate, cache-bootstrap-maintenance]\n" in release_web_build
 assert "    needs: [plan, package-native]\n" in job_body(release, "publish-release")
+assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(release, "package-index")
 assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(mainnet, "package-index")
+assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
+assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
+assert not evaluate(release_condition("package-index"), base_context)
 for name, required in (("build-web-dist", "release_gate"),
                        ("package-native", "build-web-dist"), ("publish-release", "package-native")):
     body = job_body(release, name)

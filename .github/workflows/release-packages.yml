@@ -11,6 +11,14 @@ on:
         description: "Release tag, e.g. v0.1.0 or 2026-06-03_v1"
         required: true
         type: string
+      mode:
+        description: "Packaging mode: release (write caches and publish release) or mainnet-readonly (read-only cache and package-index)"
+        required: false
+        default: release
+        type: choice
+        options:
+          - release
+          - mainnet-readonly
 
 permissions:
   contents: read
@@ -56,6 +64,9 @@ jobs:
       runtimePackageImage: ${{ steps.package-container.outputs.compatible }}
       version: ${{ steps.source.outputs.version }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
+      ref: ${{ steps.source.outputs.resolvedRef }}
+      mode: ${{ steps.source.outputs.packageMode }}
+      readOnly: ${{ steps.source.outputs.readOnly }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
       matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
@@ -72,7 +83,8 @@ jobs:
         id: source
         env:
           REQUESTED_REF: ${{ inputs.tag || github.ref }}
-        run: python3 scripts/package-source-plan.py --release --release-web-image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591
+          REQUESTED_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode || 'release') || 'release' }}
+        run: python3 scripts/package-source-plan.py --release --mode "$REQUESTED_MODE" --release-web-image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591
       - name: Resolve shared native packaging matrix
         id: platforms
         run: python3 scripts/package-platform-matrix.py --profile release --github-output "$GITHUB_OUTPUT"
@@ -103,7 +115,8 @@ jobs:
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-      needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha
+      needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
+      needs.plan.outputs.readOnly != 'true'
     cache-mode: none
     permissions:
       contents: read
@@ -1002,12 +1015,15 @@ jobs:
         id: linux-package-cache-write
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          PACKAGE_READ_ONLY: ${{ needs.plan.outputs.readOnly }}
         run: |
           set -euo pipefail
           cache_write=false
           live_head="$(git rev-parse HEAD)"
           if [[ "${GITHUB_REF}" == "refs/heads/main" && "${live_head}" == "${GITHUB_SHA}" &&
-                "${GITHUB_WORKFLOW_SHA}" == "${GITHUB_SHA}" && "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then
+                "${GITHUB_WORKFLOW_SHA}" == "${GITHUB_SHA}" && "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${PACKAGE_READ_ONLY:-false}" != "true" ]]; then
             cache_write=true
           fi
           echo "save=${cache_write}" >> "${GITHUB_OUTPUT}"
@@ -1049,7 +1065,7 @@ jobs:
           fi
       - name: Install Release cache admission
         id: dependency-cache-tools
-        if: hashFiles('scripts/ci-rust-cache-admission.cjs') != '' && (runner.os != 'Linux' || (steps.source-toolchain.outputs.image_toolchain == 'true' && steps.linux-package-cache-write.outputs.save == 'true'))
+        if: hashFiles('scripts/ci-rust-cache-admission.cjs') != '' && needs.plan.outputs.readOnly != 'true' && (runner.os != 'Linux' || (steps.source-toolchain.outputs.image_toolchain == 'true' && steps.linux-package-cache-write.outputs.save == 'true'))
         continue-on-error: true
         shell: bash
         run: python3 scripts/ci-rust-cache-admission.py install-release
@@ -1081,7 +1097,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           shared-key: release-packages-package-native-${{ runner.os }}-${{ matrix.target_triple }}-trusted-v2
-          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha }}
+          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha && needs.plan.outputs.readOnly != 'true' }}
           cache-provider: github
           cache-on-failure: false
       - name: Download web dist artifacts
@@ -1164,6 +1180,7 @@ jobs:
             echo "target_triple=${{ matrix.target_triple }}"
             echo "runner_os=${RUNNER_OS}"
             echo "package_version=${{ steps.release_version.outputs.value }}"
+            echo "package_mode=${{ needs.plan.outputs.mode }}"
             echo "published=false"
           } > "${buildinfo}"
 
@@ -1185,7 +1202,70 @@ jobs:
             --out-dir output/release/assets \
             --asset-name "${{ matrix.asset_name }}" \
             --version "${{ steps.release_version.outputs.value }}"
+      - name: Generate mainnet checksums
+        if: needs.plan.outputs.readOnly == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/release/assets
+
+          checksum() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$@"
+            else
+              shasum -a 256 "$@"
+            fi
+          }
+
+          files=(
+            "${{ matrix.asset_name }}"
+            "${{ matrix.platform }}-BUILDINFO"
+            "${{ matrix.platform }}-bundle-manifest.json"
+            "${{ matrix.platform }}-entrypoint-validation.log"
+            "oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
+          )
+
+          for file in "${files[@]}"; do
+            [[ -f "${file}" ]] || { echo "error: missing mainnet package artifact ${file}" >&2; exit 1; }
+          done
+          checksum "${files[@]}" > "${{ matrix.platform }}-SHA256SUMS"
+      - name: Generate mainnet ops package checksum
+        if: needs.plan.outputs.readOnly == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/release/assets
+          archive="oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
+          [[ -f "${archive}" ]] || { echo "error: missing ops-tools archive ${archive}" >&2; exit 1; }
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${archive}" > "${{ matrix.platform }}-ops-tools-SHA256SUMS"
+          else
+            shasum -a 256 "${archive}" > "${{ matrix.platform }}-ops-tools-SHA256SUMS"
+          fi
+      - name: Stage mainnet upload directory
+        if: needs.plan.outputs.readOnly == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          upload_dir="output/release/upload/${{ matrix.platform }}"
+          mkdir -p "${upload_dir}"
+          cp "output/release/assets/${{ matrix.asset_name }}" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-BUILDINFO" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-SOURCEPLAN.json" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-SHA256SUMS" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-bundle-manifest.json" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-entrypoint-validation.log" "${upload_dir}/"
+          cp "output/release/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz" "${upload_dir}/"
+          cp "output/release/assets/${{ matrix.platform }}-ops-tools-SHA256SUMS" "${upload_dir}/"
+      - name: Upload mainnet package artifacts
+        if: needs.plan.outputs.readOnly == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mainnet-package-${{ matrix.platform }}-${{ needs.plan.outputs.version }}
+          path: output/release/upload/${{ matrix.platform }}
+          if-no-files-found: error
       - name: Upload platform asset
+        if: needs.plan.outputs.readOnly != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-asset-${{ matrix.platform }}
@@ -1195,6 +1275,7 @@ jobs:
             output/release/assets/${{ matrix.platform }}-SOURCEPLAN.json
           if-no-files-found: error
       - name: Upload ops-tools asset
+        if: needs.plan.outputs.readOnly != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-asset-${{ matrix.platform }}-ops-tools
@@ -1207,7 +1288,8 @@ jobs:
       always() && !cancelled() && needs.plan.result == 'success' &&
       (needs.build-web-dist.result == 'success' || needs.package-native.result == 'success') &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-      needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha
+      needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
+      needs.plan.outputs.readOnly != 'true'
     cache-mode: none
     permissions:
       contents: read
@@ -1244,7 +1326,8 @@ jobs:
     needs: [plan, package-native]
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
-      needs.package-native.result == 'success'
+      needs.package-native.result == 'success' &&
+      needs.plan.outputs.readOnly != 'true'
     cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1344,3 +1427,80 @@ jobs:
             output/release/assets/oasis7-windows-x64-ops-tools.tar.gz
             output/release/assets/oasis7-viewer-web-delivery.tar.gz
             output/release/assets/oasis7-checksums.txt
+
+  package-index:
+    name: package-index
+    needs:
+      - plan
+      - package-native
+      - build-web-dist
+    if: >-
+      always() && !cancelled() && needs.plan.result == 'success' &&
+      needs.package-native.result == 'success' &&
+      needs.build-web-dist.result == 'success' &&
+      needs.plan.outputs.readOnly == 'true'
+    cache-mode: none
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 1001:1001
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download mainnet package artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mainnet-package-*
+          path: output/release/index
+          merge-multiple: true
+      - name: Download viewer web delivery
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-viewer-web-delivery
+          path: output/release/index
+      - name: Generate aggregate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/release/index
+          for file in \
+            oasis7-linux-x64.deb \
+            oasis7-macos-x64.dmg \
+            oasis7-windows-x64.exe \
+            oasis7-linux-x64-ops-tools.tar.gz \
+            oasis7-macos-x64-ops-tools.tar.gz \
+            oasis7-windows-x64-ops-tools.tar.gz \
+            oasis7-viewer-web-delivery.tar.gz
+          do
+            [[ -f "${file}" ]] || { echo "error: missing mainnet package artifact ${file}" >&2; exit 1; }
+          done
+          sha256sum \
+            oasis7-linux-x64.deb \
+            oasis7-macos-x64.dmg \
+            oasis7-windows-x64.exe \
+            oasis7-linux-x64-ops-tools.tar.gz \
+            oasis7-macos-x64-ops-tools.tar.gz \
+            oasis7-windows-x64-ops-tools.tar.gz \
+            oasis7-viewer-web-delivery.tar.gz \
+            > oasis7-mainnet-checksums.txt
+      - name: Upload aggregate mainnet package index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mainnet-package-index-${{ needs.plan.outputs.version }}
+          path: |
+            output/release/index/oasis7-mainnet-checksums.txt
+            output/release/index/oasis7-viewer-web-delivery.tar.gz
+            output/release/index/*-SOURCEPLAN.json
+            output/release/index/*-BUILDINFO
+            output/release/index/*-SHA256SUMS
+            output/release/index/*-bundle-manifest.json
+            output/release/index/*-entrypoint-validation.log
+          if-no-files-found: error

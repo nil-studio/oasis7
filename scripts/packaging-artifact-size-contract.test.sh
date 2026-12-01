@@ -163,6 +163,12 @@ require(
     "mainnet package index must carry the final viewer delivery archive",
 )
 require(
+    "name: release-viewer-web-delivery" in release
+    and "  package-index:" in release
+    and "output/release/index/oasis7-viewer-web-delivery.tar.gz" in release,
+    "release mainnet-readonly package index must carry the final viewer delivery archive",
+)
+require(
     re.search(r"(?is)ops.*?(?:SHA256SUMS|checksum)", testnet + mainnet + release + prepare),
     "ops package must publish a manifest/checksum alongside its payload",
 )
