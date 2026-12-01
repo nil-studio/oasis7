@@ -171,6 +171,7 @@ pub use world::incremental_action_original::{
     ActionOriginalReceiptV1, ActionOriginalSinkV1, ActionOriginalStreamV1,
     persist_action_original_v1,
 };
+pub use world::incremental_action_physical::persist_action_original_to_physical_v1;
 pub use world::incremental_body_event::{
     AgentEventContext, AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1,
 };
