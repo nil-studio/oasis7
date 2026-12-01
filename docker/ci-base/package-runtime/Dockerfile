@@ -1,4 +1,4 @@
-FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427 AS runtime-base
+FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e AS runtime-base
 
 FROM runtime-base AS distributions
 COPY artifacts.json prepare.py /opt/package-runtime-build/

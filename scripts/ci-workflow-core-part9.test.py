@@ -227,7 +227,7 @@ def validate_private_image_build_routes(job, package_runtime, fixture_service=Fa
 
 def validate_package_runtime_leaf(leaf, build):
     assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-            '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427 AS runtime-base\n') in leaf
+            'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e AS runtime-base\n') in leaf
     assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
     assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
     assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
@@ -243,7 +243,7 @@ def validate_package_runtime_leaf(leaf, build):
 
 def validate_fixture_service_leaf(leaf, build):
     assert leaf.startswith('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-                           '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n')
+                           'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n')
     for required in (
             'COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py',
             'COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py',
@@ -268,7 +268,7 @@ def validate_fixture_service_leaf(leaf, build):
 
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
-        pin = '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427'
+        pin = 'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e'
         self.assertIn(f'ci-rust-full-regression@sha256:{pin}', writer)
         self.assertIn('    timeout-minutes: 210', writer)
         self.assertIn("--user 1001:1001 --init", writer)
@@ -646,7 +646,7 @@ class WorkflowCorePart9(unittest.TestCase):
             package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
             validate_package_runtime_leaf(leaf, package_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427', '0' * 64), package_build),
+                    (leaf.replace('b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e', '0' * 64), package_build),
                     (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
                     (leaf.replace('--locked --offline', '--locked'), package_build),
                     (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
@@ -663,7 +663,7 @@ class WorkflowCorePart9(unittest.TestCase):
             service_build = (ROOT / 'docker/ci-base/workspace-support-fixture/build.sh').read_text()
             validate_fixture_service_leaf(leaf, service_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427', '0' * 64), service_build),
+                    (leaf.replace('b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e', '0' * 64), service_build),
                     (leaf.replace('USER 0:1001', 'USER 0:0'), service_build),
                     (leaf, service_build.replace('--network none', '--network bridge')),
                     (leaf, service_build.replace('--cap-drop ALL', '--privileged')),
