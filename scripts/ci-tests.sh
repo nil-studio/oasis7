@@ -1227,6 +1227,10 @@ run_packaging_artifact_contract_tests() {
 }
 
 run_packaging_contract_tests() {
+  if [[ "${OASIS7_PARALLEL_CONTRACT_COLLECTING:-0}" != 1 ]] && declare -F run_parallel_contract_commands >/dev/null; then
+    run_parallel_contract_commands OASIS7_PACKAGING_CONTRACT_JOBS packaging run_packaging_contract_tests
+    return $?
+  fi
   run_packaging_artifact_contract_tests
   run python3 ./scripts/ci-local-signer-tests.py
 }
@@ -1625,8 +1629,8 @@ run_product_doc_governance_check() {
     if [[ "$tier" != required || "${OASIS7_CI_PROFILE:-}" == periodic-full || "${OASIS7_CI_PROFILE:-}" == candidate-full ]]; then
       corpus_args=(--full-corpus)
     fi
-    OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid" \
-      run ./scripts/doc-governance-check.sh "${corpus_args[@]}"
+    run env OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid" \
+      ./scripts/doc-governance-check.sh "${corpus_args[@]}"
   else
     run ./scripts/doc-governance-check.sh --full-corpus
   fi
@@ -1640,6 +1644,10 @@ run_standalone_tool_lockfiles_checks() {
 
 
 run_required_gate_checks() {
+  if [[ "${OASIS7_LOCAL_CHECK:-0}" != 1 && "${OASIS7_PARALLEL_CONTRACT_COLLECTING:-0}" != 1 ]] && declare -F run_parallel_contract_commands >/dev/null; then
+    run_parallel_contract_commands OASIS7_REQUIRED_GATE_JOBS required-gate run_required_gate_checks
+    return $?
+  fi
   run ./scripts/tests/unified-world-code-terminology-scan.test.sh
   run_product_doc_governance_check
   run ./scripts/lint-skills.sh
