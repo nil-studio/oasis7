@@ -202,6 +202,13 @@ class DefinitionDigest(unittest.TestCase):
         (self.root / 'scripts/ordinary-helper.py').write_text('VALUE=7\n')
         self.assertEqual(module.definition_digest(self.root, self.commit()), previous)
 
+    def test_rust_full_workflow_is_hashed_only_when_present(self):
+        pre = self.commit()
+        pre_digest = module.definition_digest(self.root, pre)
+        (self.root / module.FULL_WORKFLOW).write_text("name: rust-full\n")
+        self.assertNotEqual(pre_digest, module.definition_digest(self.root, self.commit()))
+        self.assertEqual(module.definition_digest(self.root, pre), pre_digest)
+
     def test_registered_worker_tool_definition_invalidates_previous_receipt(self):
         path = 'scripts/ci-worker-build.py'
         (self.root / path).write_text('# pinned tool preparation\n')
@@ -2457,90 +2464,34 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
 
 
 class DualWorkflowIdentityTests(unittest.TestCase):
-    def test_definition_digest_preserves_pre_split_and_hashes_rust_full_when_present(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            subprocess.check_call(["git", "-C", str(root), "init", "-q"])
-            for path in module.POLICY_FILES:
-                target = root / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("# control\n")
-            (root / "scripts/ci-required-scope.json").write_text("{}")
-            subprocess.check_call(["git", "-C", str(root), "add", "."])
-            subprocess.check_call(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@e.invalid",
-                                   "commit", "-qm", "pre-split"])
-            pre_sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
-            pre_digest = module.definition_digest(root, pre_sha)
-            (root / module.FULL_WORKFLOW).write_text("name: rust-full\n")
-            subprocess.check_call(["git", "-C", str(root), "add", "."])
-            subprocess.check_call(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@e.invalid",
-                                   "commit", "-qm", "with-full"])
-            post_sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
-            post_digest = module.definition_digest(root, post_sha)
-            self.assertNotEqual(pre_digest, post_digest)
-            self.assertEqual(module.definition_digest(root, pre_sha), pre_digest)
-
-    def test_resolve_full_workflows_tolerates_404_and_resolves_both(self):
-        pre_api = History([])
-        self.assertEqual(module.resolve_full_workflows(pre_api), {module.WORKFLOW: 7})
-        post_api = History([], full_workflow_id=8)
-        self.assertEqual(
-            module.resolve_full_workflows(post_api),
-            {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7},
-        )
-
-    def test_verify_receipt_and_admission_context_accept_rust_full_and_reject_mismatches(self):
+    def test_resolve_verify_and_merge_dual_workflows(self):
+        self.assertEqual(module.resolve_full_workflows(History([])), {module.WORKFLOW: 7})
+        self.assertEqual(module.resolve_full_workflows(History([], full_workflow_id=8)),
+                         {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
         receipt, run, jobs = fixture()
-        valid_workflows = {module.WORKFLOW: 7, module.FULL_WORKFLOW: 8}
-        run.update(workflow_id=8, path=module.FULL_WORKFLOW)
-        receipt["context"]["workflow_ref"] = f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main"
-        verified = module.verify_receipt(
-            receipt, run, jobs, source=A, repository="nil-studio/oasis7",
-            valid_workflows=valid_workflows, config=CONFIG, digest="definition",
-        )
-        self.assertEqual(verified, receipt)
+        valid, ref = {module.WORKFLOW: 7, module.FULL_WORKFLOW: 8}, lambda wf: f"nil-studio/oasis7/{wf}@refs/heads/main"
+        run.update(id=88, workflow_id=8, path=module.FULL_WORKFLOW, created_at="2026-10-30T10:00:00Z",
+                   run_started_at="2026-10-30T10:00:00Z", updated_at="2026-10-30T10:30:00Z")
+        receipt["context"].update(run_id=88, workflow_ref=ref(module.FULL_WORKFLOW))
+        kw = dict(source=A, repository="nil-studio/oasis7", valid_workflows=valid, config=CONFIG, digest="definition")
+        self.assertEqual(module.verify_receipt(receipt, run, jobs, **kw), receipt)
         mismatch = copy.deepcopy(receipt)
-        mismatch["context"]["workflow_ref"] = f"nil-studio/oasis7/{module.WORKFLOW}@refs/heads/main"
+        mismatch["context"]["workflow_ref"] = ref(module.WORKFLOW)
         with self.assertRaises(ValueError):
-            module.verify_receipt(
-                mismatch, run, jobs, source=A, repository="nil-studio/oasis7",
-                valid_workflows=valid_workflows, config=CONFIG, digest="definition",
-            )
+            module.verify_receipt(mismatch, run, jobs, **kw)
         adm_ctx = dict(receipt["context"], source_sha=A)
-        module.validate_admission_context(adm_ctx, run, "nil-studio/oasis7", valid_workflows)
+        module.validate_admission_context(adm_ctx, run, "nil-studio/oasis7", valid)
         with self.assertRaises(ValueError):
-            module.validate_admission_context(
-                dict(adm_ctx, workflow_ref=f"nil-studio/oasis7/{module.WORKFLOW}@refs/heads/main"),
-                run, "nil-studio/oasis7", valid_workflows,
-            )
-
-    def test_find_verified_and_periodic_history_merge_across_both_workflows(self):
+            module.validate_admission_context(dict(adm_ctx, workflow_ref=ref(module.WORKFLOW)), run, "nil-studio/oasis7", valid)
         now = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
-        receipt, run, jobs = fixture()
-        run.update(
-            id=88, workflow_id=8, path=module.FULL_WORKFLOW,
-            created_at="2026-10-30T10:00:00Z", run_started_at="2026-10-30T10:00:00Z",
-            updated_at="2026-10-30T10:30:00Z",
-        )
-        receipt["context"].update(
-            run_id=88,
-            workflow_ref=f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main",
-        )
-        api = History(
-            [run],
-            artifacts={88: [{"id": 8802, "name": "ci-full-result-88-2", "expired": False}]},
-            payloads={8802: receipt},
-            jobs={(88, 2): jobs},
-            full_workflow_id=8,
-        )
+        api = History([run], artifacts={88: [{"id": 8802, "name": "ci-full-result-88-2", "expired": False}]},
+                      payloads={8802: receipt}, jobs={(88, 2): jobs}, full_workflow_id=8)
         with mock.patch.object(module, "datetime", wraps=datetime) as clock:
             clock.now.return_value = now
-            found = module.find_verified(api, A, CONFIG, "definition")
-        self.assertEqual(found["context"]["run_id"], 88)
+            self.assertEqual(module.find_verified(api, A, CONFIG, "definition")["context"]["run_id"], 88)
         history, observed, resolved = module.periodic_history(api, now)
         self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
-        self.assertEqual([item["run"]["id"] for item in history], [88])
-        self.assertEqual([item["id"] for item in observed], [88])
+        self.assertEqual(([i["run"]["id"] for i in history], [i["id"] for i in observed]), ([88], [88]))
 
 
 if __name__ == "__main__":
