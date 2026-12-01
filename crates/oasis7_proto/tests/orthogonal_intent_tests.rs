@@ -68,6 +68,14 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
     intent
         .verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1)
         .unwrap();
+    intent
+        .verify_session_signature_with_key(key.verifying_key().to_bytes())
+        .unwrap();
+    assert!(
+        intent
+            .verify_session_signature_with_key(master.verifying_key().to_bytes())
+            .is_err()
+    );
     let target = intent.action.target_agent_id.clone();
     intent.action.target_agent_id.push('x');
     assert!(

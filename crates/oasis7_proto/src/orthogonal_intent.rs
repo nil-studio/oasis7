@@ -305,8 +305,13 @@ impl IntentEnvelope {
         {
             return Err(WireError::Unauthorized);
         }
+        self.verify_session_signature_with_key(cert.session_pubkey)
+    }
+    /// Cryptographic check only. The caller must separately enforce world,
+    /// actor, epoch, registered certificate, scope, expiry and quota authority.
+    pub fn verify_session_signature_with_key(&self, key: [u8; 32]) -> Result<(), WireError> {
         let bytes = self.payload_prefixed(INTENT_SIGN_DOMAIN)?;
-        verify(cert.session_pubkey, &bytes, self.signature)
+        verify(key, &bytes, self.signature)
     }
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
         if bytes.len() > MAX_INTENT_BYTES {
