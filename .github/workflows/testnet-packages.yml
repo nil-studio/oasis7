@@ -316,6 +316,10 @@ jobs:
           assets="output/testnet-packages/assets"
           bundle="${assets}/oasis7-${{ matrix.platform }}"
           buildinfo="${assets}/${{ matrix.platform }}-BUILDINFO"
+          web_delivery_mode=compat
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_delivery_mode=canonical-only
+          fi
           printf '%s\n' "$SOURCE_PLAN" > "${assets}/${{ matrix.platform }}-SOURCEPLAN.json"
           {
             echo "workflow=Testnet Packages"
@@ -330,6 +334,7 @@ jobs:
             echo "target_triple=${{ matrix.target_triple }}"
             echo "runner_os=${RUNNER_OS}"
             echo "package_version=${{ steps.package_version.outputs.value }}"
+            echo "web_delivery_mode=${web_delivery_mode}"
             echo "published=false"
           } > "${buildinfo}"
 

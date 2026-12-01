@@ -224,6 +224,59 @@ for target, old, new in (
         raise AssertionError("canonical Web contract accepted mutation: " + old)
 
 reusable_native = (root / ".github/workflows/_reusable-package-native.yml").read_text(encoding="utf-8")
+
+# Execute the real BUILDINFO shell fragments from both package workflows in
+# both opt-in modes. An inspector must distinguish a staged canonical-only
+# installer from a compat installer without inferring it from filenames.
+def verify_native_web_mode_receipt(workflow_text, workflow_name, asset_dir):
+    step = workflow_text.split("      - name: Write BUILDINFO", 1)[1].split("      - name:", 1)[0]
+    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    substitutions = {
+        "inputs.platform": "macos-x64",
+        "matrix.platform": "macos-x64",
+        "inputs.resolved_ref": "main",
+        "inputs.build_profile": "packaging",
+        "inputs.target_triple": "x86_64-apple-darwin",
+        "matrix.target_triple": "x86_64-apple-darwin",
+        "steps.release_version.outputs.value": "v0.1.0",
+        "steps.package_version.outputs.value": "0.0.0+testnet",
+        "inputs.package_mode": "release",
+        "inputs.package_scope": "linux_macos_x64",
+    }
+    for canonical in (False, True):
+        bindings = substitutions | {"inputs.canonical_only_web": str(canonical).lower()}
+        rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
+                          lambda match: bindings[match.group(1).strip()], script)
+        assert not re.search(r"\$\{\{", rendered), workflow_name
+        with tempfile.TemporaryDirectory() as temporary:
+            checkout = Path(temporary)
+            assets = checkout / asset_dir / "assets"
+            assets.mkdir(parents=True)
+            fake_bin = checkout / "fake-bin"
+            fake_bin.mkdir()
+            fake_git = fake_bin / "git"
+            fake_git.write_text("#!/bin/sh\nprintf 'fixture-source-sha\\n'\n")
+            fake_git.chmod(0o755)
+            env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ["PATH"],
+                       SOURCE_PLAN='{"checkoutSha":"fixture-source-sha"}',
+                       REQUESTED_REF="main", GITHUB_RUN_ID="123", GITHUB_RUN_NUMBER="12",
+                       GITHUB_REPOSITORY="nil-studio/oasis7", RUNNER_OS="macOS")
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
+                                    cwd=checkout, env=env, text=True, capture_output=True)
+            assert result.returncode == 0, (workflow_name, canonical, result.stderr)
+            receipt = assets / "macos-x64-BUILDINFO"
+            entries = receipt.read_text().splitlines()
+            assert len(entries) == len(set(entries)), (workflow_name, canonical)
+            assert entries.count("web_delivery_mode=" +
+                                 ("canonical-only" if canonical else "compat")) == 1
+            assert entries.count("published=false") == 1
+            assert entries.count("commit=fixture-source-sha") == 1
+
+verify_native_web_mode_receipt(
+    reusable_native, "Release Packages", "output/release")
+verify_native_web_mode_receipt(
+    testnet, "Testnet Packages", "output/testnet-packages")
+
 assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer on caller"
 assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
