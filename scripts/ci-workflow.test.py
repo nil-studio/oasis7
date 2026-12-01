@@ -1338,9 +1338,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
         expected = {
             'select', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
-            'full-regression', 'candidate-full-regression',
+            'full-regression', 'candidate-full-regression', *({'workspace-support-other'} & set(dependencies)),
             *(group.replace('_', '-') for group in CONFIG['groups']),
-            *({'workspace-support-other'} & set(dependencies)),
         } - {job for job in retired_zombie_jobs if job not in JOBS}
         if 'rust-architecture' in JOBS or '--rust-baseline-phase checks' in JOBS['rust-baseline']:
             self.assertIn('rust-architecture', JOBS)
@@ -1375,13 +1374,14 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertGreater((Path(directory) / 'selection.json').stat().st_size, 128 * 1024)
                 repo = Path(directory) / 'repo'
                 subprocess.run(['git', '-C', str(repo), 'checkout', '-q', policy], check=True)
-                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})} if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set()) | ({'consensus', 'node'} if plan.get('native_domain_consolidation_version') == 1 else set())
+                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})} if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set()) | ({'consensus', 'node'} if plan.get('native_domain_consolidation_version') == 1 else set()) | ({'workspace-support'} if plan.get('workspace_support_direct_gate_version') == 3 else set())
                 needs = {group.replace('_', '-'): {'result': 'skipped' if group.replace('_', '-') in retired else 'success'}
                          for group in CONFIG['groups']}
                 trusted = source == policy
                 needs.update(select={'result': 'success', 'outputs': {'plan': json.dumps(projected)}}, **{
                     'oasis7-test-build-candidate': {'result': 'skipped' if trusted else 'success'},
                     'oasis7-test-build-trusted': {'result': 'success' if trusted else 'skipped'},
+                    **({'workspace-support-other': {'result': 'success'}} if plan.get('workspace_support_direct_gate_version') == 3 else {}),
                 })
                 needs['full-regression'] = {'result': 'success' if trusted else 'skipped'}
                 needs['candidate-full-regression'] = {'result': 'skipped' if trusted else 'success'}
