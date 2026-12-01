@@ -2216,8 +2216,8 @@ class WorkerToolCache(unittest.TestCase):
         worker_tool_cache_writer(writer)
         expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1]
         self.assertEqual(CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['group'], 'workflow_governance')
-        self.assertIn('scripts/ci-worker-build.test.py', CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['tests'])
-        self.assertIn('scripts/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['tests'])
+        self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
 
     def test_writer_rejects_foreign_identity_unbounded_keys_and_unadmitted_save(self):
         writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')

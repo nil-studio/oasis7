@@ -25,6 +25,18 @@ impl<'a> RpcReadBudget<'a> {
     pub(super) fn context(&mut self) -> FormalBoundedContextV1<'_> {
         self.work.bounded_context(self.memory, self.cancelled)
     }
+
+    /// Read the actual immutable archive original under the very same server
+    /// caller's pool, continuing Work and cancellation. This grants bytes,
+    /// never a typed Index/GEN or protected publication capability.
+    pub(super) fn archive_original(
+        &mut self,
+        store: &Store,
+        id: &str,
+        max: usize,
+    ) -> Result<Option<super::super::FormalArchiveReadOwnerV1>, FormalError> {
+        store.raw_object_bounded(id, max, self.memory, self.work, self.cancelled)
+    }
 }
 
 pub(super) enum MinimumSource {

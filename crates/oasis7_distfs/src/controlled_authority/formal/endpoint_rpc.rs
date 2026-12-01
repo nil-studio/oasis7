@@ -13,6 +13,8 @@ pub(crate) use minimum_paid::RpcReadBudget;
 pub(crate) struct RpcResponseOwner {
     // Drop the serialized fields before their source/copy reservations.
     response: Response,
+    // Paid raw Original and its exact wire copy outlive response signing.
+    _archive_object: Option<ArchiveObjectRetention>,
     _checkpoint: Option<CheckpointRetention>,
     _ancestry: Option<minimum_paid::AncestryRetention>,
     // The protected endpoint signature copy stays paid until response drop.
@@ -39,6 +41,57 @@ pub(super) fn paid_signature_copy(
     }
     signature.push_str(source);
     Ok((signature, fee))
+}
+
+struct ArchiveObjectRetention {
+    _original: super::FormalArchiveReadOwnerV1,
+    _copy_fee: MemoryReservation,
+}
+
+/// The guarded ArchiveObject command must consume the real physical original,
+/// not an unmetered raw Store fallback. Retain both real owner and exact wire
+/// copy charge until the signed response has been consumed.
+fn paid_archive_object(
+    store: &Store,
+    id: &str,
+    budget: &mut RpcReadBudget<'_>,
+) -> Result<(Option<Vec<u8>>, Option<ArchiveObjectRetention>), FormalError> {
+    let Some(original) =
+        budget.archive_original(store, id, FORMAL_ARCHIVE_OBJECT_LIMIT as usize)?
+    else {
+        return Ok((None, None));
+    };
+    let mut ctx = budget.context();
+    ctx.consume_steps(0)?;
+    if !original.uses_budget(ctx.memory()) {
+        return Err(invalid("formal RPC archive object source pool"));
+    }
+    let bytes = original.as_slice();
+    let allocation = bytes
+        .len()
+        .checked_add(std::mem::size_of::<Vec<u8>>())
+        .ok_or_else(|| invalid("formal RPC archive object copy layout"))?;
+    ctx.charge(1, std::mem::size_of::<Vec<u8>>() as u64)?;
+    let fee = ctx
+        .memory()
+        .reserve(allocation, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC archive object copy admission"))?;
+    let mut copy = Vec::with_capacity(bytes.len());
+    if copy.capacity() != bytes.len() {
+        return Err(invalid("formal RPC archive object copy capacity"));
+    }
+    for chunk in bytes.chunks(8192) {
+        ctx.charge(1, chunk.len() as u64)?;
+        copy.extend_from_slice(chunk);
+    }
+    ctx.consume_steps(0)?;
+    Ok((
+        Some(copy),
+        Some(ArchiveObjectRetention {
+            _original: original,
+            _copy_fee: fee,
+        }),
+    ))
 }
 
 struct CheckpointRetention {
@@ -196,26 +249,34 @@ impl FileFormalEndpoint {
     ) -> Result<RpcResponseOwner, FormalError> {
         let mut guard = self.guard()?;
         let ancestry = self.minimum_witness_under_guard(&minimum, budget.as_mut())?;
+        let mut archive_retention = None;
         let result = match command {
             Command::Head => Ok(Value::Complete),
             Command::ArchiveChunk { id, offset, limit } => self
                 .store
                 .object_range(id, *offset, *limit)
                 .map(Value::ArchiveChunk),
-            Command::ArchiveObject(id) => match self.store.raw_object(id) {
-                Ok(bytes) => {
-                    if bytes.as_ref().is_some_and(|bytes| {
-                        bytes.len() > FORMAL_ARCHIVE_OBJECT_LIMIT as usize
-                            || blake3::hash(bytes).to_hex().as_str() != id
-                    }) {
-                        self.poisoned = true;
-                        Err(invalid("formal archived object checksum"))
-                    } else {
-                        Ok(Value::ArchiveObject(bytes))
+            Command::ArchiveObject(id) => {
+                let read = match budget.as_mut() {
+                    Some(budget) => paid_archive_object(&self.store, id, budget),
+                    None => self.store.raw_object(id).map(|bytes| (bytes, None)),
+                };
+                match read {
+                    Ok((bytes, retention)) => {
+                        if bytes.as_ref().is_some_and(|bytes| {
+                            bytes.len() > FORMAL_ARCHIVE_OBJECT_LIMIT as usize
+                                || blake3::hash(bytes).to_hex().as_str() != id
+                        }) {
+                            self.poisoned = true;
+                            Err(invalid("formal archived object checksum"))
+                        } else {
+                            archive_retention = retention;
+                            Ok(Value::ArchiveObject(bytes))
+                        }
                     }
+                    Err(error) => Err(error),
                 }
-                Err(error) => Err(error),
-            },
+            }
             Command::BusinessIndexPath { root, key_digest } => root
                 .path_nodes(key_digest, &self.store)
                 .map(|path| Value::BusinessIndexPath(Box::new(path)))
@@ -227,13 +288,15 @@ impl FileFormalEndpoint {
                 "formal endpoint outcome unknown; reopen required".into(),
             ));
         }
-        self.sign_formal_rpc_response_with_guard(
+        let mut response = self.sign_formal_rpc_response_with_guard(
             (request_digest, challenge, minimum),
             result,
             ancestry,
             guard.as_mut(),
             budget,
-        )
+        )?;
+        response._archive_object = archive_retention;
+        Ok(response)
     }
 
     pub(crate) fn sign_formal_rpc_response(
@@ -362,6 +425,7 @@ impl FileFormalEndpoint {
                 signature,
                 protected_signature,
             },
+            _archive_object: None,
             _checkpoint: checkpoint_retention,
             _ancestry: ancestry_retention,
             _signature_copy_fee: signature_copy_fee,

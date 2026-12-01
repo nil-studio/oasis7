@@ -45,7 +45,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "CapacityEvidenceTests.test_incomplete_or_invalid_inventory_cannot_fall_back_or_use_quota",
     "OrdinaryUploadBudgetTests.test_existing_key_remains_immutable"
   ],
-  "scripts/ci-contract-jobs.test.py": [
+  "scripts/tests/ci-contract-jobs.test.py": [
     "TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block",
     "TestContractJobs.test_rejects_markers_outside_jobs",
     "TestContractJobs.test_rejects_missing_begin_marker",
@@ -54,12 +54,12 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "TestContractJobs.test_rejects_symlink_workflow",
     "TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config"
   ],
-  "scripts/ci-engine-unit.test.py": [
+  "scripts/tests/ci-engine-unit.test.py": [
     "AuthorityLauncherTests.test_launcher_isolates_cwd_allows_sibling_and_rejects_symlink",
     "CapabilitySchemaTests.test_rejects_order_physical_and_orphan_violations",
     "RustSourceGraphTests.test_uncertain_paths_and_cfg_three_valued"
   ],
-  "scripts/ci-formal-process.test.py": [
+  "scripts/tests/ci-formal-process.test.py": [
     "Transition.test_selected_requires_real_success_and_not_selected_requires_skip",
     "Transition.test_formal_builder_failure_and_skip_combinations",
     "FastExecutionSelection.test_old_planner_and_uncertain_scope_cannot_narrow_old_inventory",
@@ -74,7 +74,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "InlineExecutionSelection.test_clippy_owner_requires_the_complete_known_inline_plan",
     "DriverCoverage.test_inline_driver_builds_once_runs_manifest_and_propagates_each_failure"
   ],
-  "scripts/ci-full-result.test.py": [
+  "scripts/tests/ci-full-result.test.py": [
     "Collections.test_unsafe_artifact_redirects_never_open_storage",
     "DefinitionDigest.test_complete_governance_assertions_are_hashed_at_the_fixed_revision",
     "DefinitionDigest.test_complete_governance_inventory_cannot_escape_or_duplicate_files",
@@ -92,7 +92,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "Qualification.test_missing_platform_result_or_inventory_entry_fails",
     "Qualification.test_source_policy_attempt_and_repository_are_bound"
   ],
-  "scripts/ci-local-check.test.py": [
+  "scripts/tests/ci-local-check.test.py": [
     "Entry.test_empty_plan_is_not_success_and_unique_reports_preserve_previous",
     "Entry.test_old_policy_cannot_be_replaced_by_candidate_and_unknown_stays_blocked",
     "Entry.test_report_write_failure_never_leaves_success_summary",
@@ -103,7 +103,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "SupportContracts.test_invalid_and_expanded_support_plans_never_start_the_driver",
     "SupportContracts.test_support_failure_unknown_zero_and_skipped_cases_stop_later_profiles"
   ],
-  "scripts/ci-portable-cache-container-contract.test.py": [
+  "scripts/tests/ci-portable-cache-container-contract.test.py": [
     "PortableContainerContract.test_image_mount_uid_role_and_scope_mutations_fail_closed",
     "PortableContainerContract.test_original_prepare_admission_and_exact_key_negatives_are_preserved",
     "PortableContainerContract.test_preflight_and_mold_cannot_move_after_tool_io"
@@ -130,7 +130,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "SourceCompatibility.test_each_tool_change_and_missing_source_reject",
     "SourceCompatibility.test_matching_symlinks_or_missing_material_do_not_admit"
   ],
-  "scripts/ci-required-result.test.py": [
+  "scripts/tests/ci-required-result.test.py": [
     "Results.test_command_center_failure_cannot_pass_gate",
     "Results.test_expected_success",
     "Results.test_selected_failure_cancelled_missing_skipped_unknown",
@@ -154,13 +154,13 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "AdmissionTests.test_real_tar_failure_never_authorizes_upload",
     "AdmissionTests.test_unknown_family_is_not_echoed_at_any_denied_checkpoint"
   ],
-  "scripts/ci-storage-acceptance.test.py": [
+  "scripts/tests/ci-storage-acceptance.test.py": [
     "Contracts.test_summary_rejects_missing_duplicate_mixed_identity_and_failed_jobs",
     "Contracts.test_summary_rejects_partial_nonzero_timeout_cancelled_or_unclean",
     "FixtureContracts.test_results_outside_fixture_and_temporary_symlink_rejected",
     "FixtureContracts.test_wrong_runner_identity_rejected_before_filesystem_operations"
   ],
-  "scripts/ci-support-profiles.test.py": [
+  "scripts/tests/ci-support-profiles.test.py": [
     "Profiles.test_failure_is_not_completed",
     "Profiles.test_game_client_ci_cannot_silently_skip_missing_isolation",
     "Profiles.test_game_client_hosted_cross_uid_failure_prevents_completion",
@@ -193,7 +193,7 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
     "Workflow.test_trusted_closure_and_safe_checkout",
     "Workflow.test_trusted_writer_only_runs_on_protected_main"
   ],
-  "scripts/ci-workspace-cache.test.py": [
+  "scripts/tests/ci-workspace-cache.test.py": [
     "Workspace.test_formal_components_have_exact_writer_and_reader_boundaries",
     "Workspace.test_only_matching_trusted_main_lane_can_stage",
     "Workspace.test_manual_writer_requires_full_in_event_payload",
@@ -233,6 +233,28 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
 ''')
 
 class TrustedContracts(unittest.TestCase):
+
+    def test_fixed_suite_requires_single_trusted_registered_alias(self):
+        original = 'scripts/ci-full-result.test.py'
+        moved = 'scripts/tests/ci-full-result.test.py'
+        for fixed_path in (original, moved):
+            other_path = moved if fixed_path == original else original
+            with self.subTest(fixed_path=fixed_path), patch.object(
+                controls, 'FIXED_TESTS', {fixed_path: ['Proof.test_required']}
+            ):
+                self.assertEqual(
+                    controls.fixed_registered_paths({fixed_path}),
+                    {fixed_path: fixed_path},
+                )
+                self.assertEqual(
+                    controls.fixed_registered_paths({other_path}),
+                    {fixed_path: other_path},
+                )
+                for invalid in (set(), {original, moved}, {'scripts/tests/unrelated.test.py'}):
+                    with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                        ValueError, 'fixed safety assertions are missing or duplicated'
+                    ):
+                        controls.fixed_registered_paths(invalid)
 
     def test_governance_move_requires_exact_registered_path_and_unchanged_test_bodies(self):
         old = 'scripts/example.test.py'
@@ -806,7 +828,19 @@ class SelectionAndMigration(unittest.TestCase):
             controls.evolving_policy_owner(
                 'scripts/ci-formal-process-build-bundles.test.py', contracts, root=HERE.parent
             ),
-            'scripts/ci-formal-process.test.py',
+            'scripts/tests/ci-formal-process.test.py',
+        )
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/ci-formal-process.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/tests/ci-formal-process.test.py',
+        )
+        self.assertEqual(
+            controls.evolving_policy_owner(
+                'scripts/tests/ci-formal-process.test.py', contracts, root=HERE.parent
+            ),
+            'scripts/tests/ci-formal-process.test.py',
         )
         # Sibling module test with its own scripts/ci-local-check-plan.py is NOT a shard.
         self.assertIsNone(

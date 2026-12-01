@@ -61,7 +61,7 @@
 - **物理拆片防退化红线**：从演进母套件（或已有演进分片）继续拆出新分片时，保持 `<parent_stem>-<topic>.test.py` 命名且避开仓内既有 `<parent_stem>-<topic>.py` / `<parent_stem>_<topic>.py` 辅助脚本名（如 `ci-local-check-command.py`），即可自动继承母套件 `FIXED_TESTS` 红线并命中 `ordinary_scope_config_slice_version=2` 定向切片，**严禁再为 `ci-workflow-core-part*.test.py`、`plan-rust-required-scope-*.test.py`、`ci-formal-process-*.test.py` 的拓扑/镜像更新拆出类似 `#7619`/`#7631`/`#7632` 的前置微 PR**。
 
 ### 4.2 何时将新套件纳入 `EVOLVING_POLICY_TESTS`
-- 当某个含同名独立 `.py` 脚本的非演进契约套件（如 `ci-apt-install.test.py`、`ci-postgres.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
+- 当某个含同名独立 `.py` 脚本的非演进契约套件（如 `scripts/tests/ci-apt-install.test.py`、`ci-postgres.test.py`）因正常策略优化重复出现 `Step 1/2` 双态过渡 PR，或重型子进程套件在 baseline 与 candidate 重复全量执行拖慢 `workflow-governance` 时：
   1. 盘点该套件，提取非空真安全红线列表写入 `FIXED_TESTS` 与 `ci-python-control-contracts.test.py` 的 `REQUIRED_FIXED_TESTS`；
   2. 将该套件路径**同时**加入 `scripts/ci-python-control-contracts.py` 的 `EVOLVING_POLICY_TESTS` 与 `scripts/plan-rust-required-scope.py` 的 `EVOLVING_GOVERNANCE_SPLIT_PARENTS`（由 `test_repository_evolving_shards_and_planner_parents_stay_synchronized` 强制锁定双处一致；由于 `ci-python-control-contracts.py` 位于 `migration_paths` 的 `boundaries` 内，该升级 PR 在满足完整 `scope=full` 组覆盖时可单 PR 平滑自迁移）；
   3. 常规使用边界与本地 `policy_sha` `FIXED_TESTS` 跨版本秒级仿真命令见 [按需选测与快速失败分册 §4](on-demand-scope-and-preflight.md#trusted-control-split-and-simulation)。
