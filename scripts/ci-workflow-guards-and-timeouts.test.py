@@ -214,6 +214,10 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/_reusable-package-web-dist.yml': {
                 'build-web-dist': 25,
             },
+            '.github/workflows/_reusable-package-native.yml': {
+                'package-native': 180,
+                'package-native-trusted': 180,
+            },
             '.github/workflows/testnet-packages.yml': {
                 'plan': 5,
                 'build-web-dist': 25,

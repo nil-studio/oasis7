@@ -48,9 +48,9 @@ class GovernancePreview(unittest.TestCase):
         self.assertNotIn('if run_workflow', shell)
         self.assertNotIn('run_workflow_governance_contract_tests ||', shell)
         self.assertEqual(commands[2][1][-1].splitlines(),
-                         ['python3 scripts/package-source-plan.test.py',
-                          'python3 scripts/safe-git-archive.test.py',
-                          'node scripts/cache-permission-probe.test.cjs'])
+                         ['python3 scripts/tests/package-source-plan.test.py',
+                          'python3 scripts/tests/safe-git-archive.test.py',
+                          'node scripts/tests/cache-permission-probe.test.cjs'])
 
     def test_failure_stops_later_stages_and_never_produces_a_speedup(self):
         names = ['legacy-controls', 'legacy-complete-driver',

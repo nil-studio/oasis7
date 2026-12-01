@@ -97,8 +97,8 @@ OPS-AC-5：相同进程存活样本分别注入 grant 失效、成员未采用�
 
 - `bash -n scripts/p2p-real-env-node-host-sample.sh scripts/p2p-real-env-host-monitor.sh scripts/p2p-real-env-observability-monitor.sh`
 - `python3 -m py_compile scripts/p2p-real-env-host-summary.py scripts/p2p-real-env-observability-summary.py`
-- `bash scripts/p2p-real-env-host-monitor.test.sh`
-- `bash scripts/p2p-real-env-observability-monitor.test.sh`
+- `bash scripts/tests/p2p-real-env-host-monitor.test.sh`
+- `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`
 
 真实环境采样、部署、restart、rollback、restore 与 state sync 需要独立授权和每次环境证据。restart 只能是诊断或临时恢复，不能替代对代码、配置或部署根因的修复。
 

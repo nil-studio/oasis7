@@ -169,7 +169,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本节承接[全局要
 
 ```bash
 ./scripts/doc-governance-check.sh
-python3 scripts/product-doc-governance-check.test.py
+python3 scripts/tests/product-doc-governance-check.test.py
 ./scripts/readme-link-check.sh
 git diff --check
 ```

@@ -246,8 +246,8 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --no-default-features --
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --features node-libp2p,test_tier_required parse_options
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --features node-libp2p,test_tier_required controlled_live -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_wasm_executor --features wasmtime
-./scripts/p2p-public-testnet-local-observer-sync.test.sh
-./scripts/p2p-public-testnet-observer-triad-rollout.test.sh
+./scripts/tests/p2p-public-testnet-local-observer-sync.test.sh
+./scripts/tests/p2p-public-testnet-observer-triad-rollout.test.sh
 ```
 
 distfs CI 原 library 测试与 clippy 保留，并包含 endpoint binary。协议故障注入覆盖实际文件同步/rename 边界；多进程测试覆盖独立端点、原身份查询、退出/重启和断连。SIGKILL/进程退出不能证明磁盘断电或真实跨故障域隔离。完整正式游戏路径后续仍须按开发规范执行适用的实际自主试玩与环境验收。

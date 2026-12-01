@@ -321,7 +321,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_agent_harness native_task::tests
 | L4-C05 兼容产物与操作入口 | 对照本手册、game-test、Viewer entry compatibility；在 L4-C01 四格中分别执行 alias 生成、dist copy 与 stale-dist rebuild，并复核 opt-in 正负例；不同 worktree 使用各自实际 URL/session | 所有兼容产物保留，复制/重建前后类型一致且不覆盖另一类输出；无固定端口、跨会话假定或 release 测试 API 等待；错误 URL/session 明确阻断，原锚点保留 | 文档链接检查、alias/copy/freshness 定向回归与适用浏览器验证；历史 URL 保留为历史证据，不当当前默认 |
 | L4-C06 离线 scaffold | 不带 `--with-l4a-stack`，以普通、含空格、含单引号的合法新目录运行 `--json`；再用已存在目录重试，并模拟生成后失败 | 成功 stdout 为单个 JSON 对象且退出 0；`run_id/output_dir/packet_path/summary_path` 与 manifest 一致，`manifest_path` 指向它；已存在目录退出 2 且不改原文件，部分输出失败明确范围并非成功 | 纯离线产物验收，不启动游戏/模型。shell 到 Python 序列化及路径回归仍需实际实现与验收；#4438 仅为已关闭的历史来源，不能在本次文档验证中记为通过 |
 
-L4-C05 保留已有三条回归入口：[alias 生成](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)、[dist copy](../../../scripts/copy-viewer-web-dist.test.sh)、[stale-dist fallback](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)。在实现验收中还须补齐上述两类构建的类型保持断言与实际入口采证，不能把现有 fixture 通过直接当作全部四格已覆盖。
+L4-C05 保留已有三条回归入口：[alias 生成](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)、[dist copy](../../../scripts/tests/copy-viewer-web-dist.test.sh)、[stale-dist fallback](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)。在实现验收中还须补齐上述两类构建的类型保持断言与实际入口采证，不能把现有 fixture 通过直接当作全部四格已覆盖。
 
 Scaffold 操作语义：`--json` 是已有 CLI 选项，成功的五字段摘要应只占 stdout，诊断写 stderr。若命令非零退出，即使目录已有卡片或 manifest，也只算部分输出；保留现场、检查失败原因，并为新尝试选择新目录/`--run-id`，不要自动删除或覆盖旧证据。`commands.sh` 只记录待执行步骤，其存在和可执行位不证明 L4A/L4B 成功。
 

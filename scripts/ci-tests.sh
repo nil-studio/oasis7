@@ -541,7 +541,7 @@ run_oasis7_net_clippy() {
 }
 
 run_oasis7_net_libp2p_tests() {
-  run python3 ./scripts/libp2p-security-source.test.py
+  run python3 ./scripts/tests/libp2p-security-source.test.py
   # Preserve upstream Noise vectors and resolver feature combinations after
   # the Dalek migration; heavy compilation stays in the normal CI net group.
   run_cargo test --locked --manifest-path ./vendor/snow-0.10.0/Cargo.toml \
@@ -918,7 +918,7 @@ PY
 }
 
 run_rustsec_advisory_check() {
-  run ./scripts/check-rustsec-ignore-baseline.test.sh
+  run ./scripts/tests/check-rustsec-ignore-baseline.test.sh
   run ./scripts/check-rustsec-ignore-baseline.sh
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     # Reuse the existing no-install guard and the version checked by preflight.
@@ -1051,18 +1051,18 @@ run_doc_checker_contract_tests() {
     run_parallel_contract_commands OASIS7_DOC_CHECKER_CONTRACT_JOBS doc-checker run_doc_checker_contract_tests
     return $?
   fi
-  run bash ./scripts/doc-governance-check.test.sh
-  run bash ./scripts/testing-manual-active-contract.test.sh
-  run_procedural_doc_contract scripts/product-doc-content-check.test.py
-  run_procedural_doc_contract scripts/product-doc-governance-check.test.py
-  run python3 ./scripts/doc-governance-scope.test.py
+  run bash ./scripts/tests/doc-governance-check.test.sh
+  run bash ./scripts/tests/testing-manual-active-contract.test.sh
+  run_procedural_doc_contract scripts/tests/product-doc-content-check.test.py
+  run_procedural_doc_contract scripts/tests/product-doc-governance-check.test.py
+  run python3 ./scripts/tests/doc-governance-scope.test.py
   run_system_design_traceability_tests
-  run bash ./scripts/product-doc-content-callers.test.sh
-  run python3 ./scripts/doc-content-warnings.test.py
-  run python3 ./scripts/doc-core-content-check.test.py
-  run python3 ./scripts/resolve-product-doc-ci-range.test.py
+  run bash ./scripts/tests/product-doc-content-callers.test.sh
+  run python3 ./scripts/tests/doc-content-warnings.test.py
+  run python3 ./scripts/tests/doc-core-content-check.test.py
+  run python3 ./scripts/tests/resolve-product-doc-ci-range.test.py
   run bash ./scripts/tests/find-python-with-module.test.sh
-  run python3 ./scripts/document-corpus-inventory-check.test.py
+  run python3 ./scripts/tests/document-corpus-inventory-check.test.py
 }
 
 run_procedural_doc_contract() {
@@ -1076,16 +1076,16 @@ run_procedural_doc_contract() {
 run_cargo_tooling_baseline_contract_tests() {
   run python3 ./scripts/ci-bin-ownership.test.py
   run bash ./scripts/tests/cargo-dev-windows-toolchain.test.sh
-  run bash ./scripts/cargo-dev-worktree-isolation.test.sh
-  run bash ./scripts/new-task-worktree.test.sh
-  run bash ./scripts/check-launcher-p2p-dependency-surface.test.sh
-  run python3 ./scripts/cargo-dev-architecture.test.py
+  run bash ./scripts/tests/cargo-dev-worktree-isolation.test.sh
+  run bash ./scripts/tests/new-task-worktree.test.sh
+  run bash ./scripts/tests/check-launcher-p2p-dependency-surface.test.sh
+  run python3 ./scripts/tests/cargo-dev-architecture.test.py
 }
 
 run_cargo_tooling_contract_tests() {
   run_cargo_tooling_baseline_contract_tests
-  run python3 ./scripts/runtime-module-routing-perf-harness.test.py
-  run bash ./scripts/cargo-dev-lib.test.sh
+  run python3 ./scripts/tests/runtime-module-routing-perf-harness.test.py
+  run bash ./scripts/tests/cargo-dev-lib.test.sh
   run bash ./scripts/tests/check-standalone-tool-lockfiles.test.sh
   run ./scripts/check-standalone-tool-lockfiles.sh
 }
@@ -1154,12 +1154,12 @@ PY_TELEMETRY
 }
 
 run_workflow_governance_baseline_contract_tests() {
-  run node ./scripts/cache-permission-probe.test.cjs
+  run node ./scripts/tests/cache-permission-probe.test.cjs
   run bash ./scripts/plan-wasm-determinism-scope.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
-  run bash ./scripts/rust-full-tier-trunk-prerequisite-contract.test.sh
-  run bash ./scripts/worktree-gc-report.test.sh
-  run python3 ./scripts/resource-cleanup-executor.test.py
+  run bash ./scripts/tests/rust-full-tier-trunk-prerequisite-contract.test.sh
+  run bash ./scripts/tests/worktree-gc-report.test.sh
+  run python3 ./scripts/tests/resource-cleanup-executor.test.py
   run python3 ./scripts/ci-contract-jobs.py --check
 }
 
@@ -1175,8 +1175,8 @@ run_workflow_governance_operational_contract_tests() {
 _collect_workflow_governance_remaining_parallel_tests() {
   run_workflow_governance_operational_contract_tests
   run_workflow_governance_baseline_contract_tests
-  run python3 ./scripts/package-source-plan.test.py
-  run python3 ./scripts/safe-git-archive.test.py
+  run python3 ./scripts/tests/package-source-plan.test.py
+  run python3 ./scripts/tests/safe-git-archive.test.py
 }
 
 run_workflow_governance_remaining_contract_tests() {
@@ -1187,8 +1187,8 @@ run_workflow_governance_remaining_contract_tests() {
   fi
   run_workflow_governance_baseline_contract_tests
   run_workflow_governance_operational_contract_tests
-  run python3 ./scripts/package-source-plan.test.py
-  run python3 ./scripts/safe-git-archive.test.py
+  run python3 ./scripts/tests/package-source-plan.test.py
+  run python3 ./scripts/tests/safe-git-archive.test.py
 }
 
 run_workflow_governance_contract_tests() {
@@ -1196,21 +1196,21 @@ run_workflow_governance_contract_tests() {
 }
 
 run_packaging_artifact_contract_tests() {
-  run bash ./scripts/build-wasm-module.test.sh
-  run python3 ./scripts/package-source-plan.test.py
-  run python3 ./scripts/package-release-version.test.py
-  run python3 ./scripts/safe-git-archive.test.py
-  run bash ./scripts/native-packaging-contract.test.sh
-  run bash ./scripts/packaging-artifact-size-contract.test.sh
-  run bash ./scripts/package-workflow-cache-reuse-contract.test.sh
-  run python3 ./scripts/package-ecs.test.py
-  run python3 ./scripts/ecs-preview-release.test.py
-  run python3 ./scripts/ecs-preview-update.test.py
-  run python3 ./scripts/ecs-preview-install.test.py
-  run python3 ./scripts/ecs-preview-compatibility.test.py
+  run bash ./scripts/tests/build-wasm-module.test.sh
+  run python3 ./scripts/tests/package-source-plan.test.py
+  run python3 ./scripts/tests/package-release-version.test.py
+  run python3 ./scripts/tests/safe-git-archive.test.py
+  run bash ./scripts/tests/native-packaging-contract.test.sh
+  run bash ./scripts/tests/packaging-artifact-size-contract.test.sh
+  run bash ./scripts/tests/package-workflow-cache-reuse-contract.test.sh
+  run python3 ./scripts/tests/package-ecs.test.py
+  run python3 ./scripts/tests/ecs-preview-release.test.py
+  run python3 ./scripts/tests/ecs-preview-update.test.py
+  run python3 ./scripts/tests/ecs-preview-install.test.py
+  run python3 ./scripts/tests/ecs-preview-compatibility.test.py
   run python3 ./scripts/ci-ecs-cache.test.py
   run python3 ./scripts/package-ecs-resource-monitor.test.py
-  run bash ./scripts/copy-viewer-web-dist.test.sh
+  run bash ./scripts/tests/copy-viewer-web-dist.test.sh
 }
 
 run_packaging_contract_tests() {
@@ -1219,49 +1219,49 @@ run_packaging_contract_tests() {
 }
 
 run_operational_identity_contract_tests() {
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-core-part1.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-core-part2.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-boundaries.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-formal-findings.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-storage-adapter-red.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-storage-red.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part1.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part2.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part3.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room-adapter-blockchain-p1.test.py
-  run python3 ./scripts/p2p-public-testnet-full-network-clean-room.test.py
-  run python3 ./scripts/p2p-public-testnet-identity-v2-cli-bridge.test.py
-  run python3 ./scripts/p2p-public-testnet-identity-v2-signing-tool.test.py
-  run python3 ./scripts/p2p-public-testnet-identity-v2-evidence-aggregate.test.py
-  run python3 ./scripts/p2p-public-testnet-peer-registry.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-core-part1.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-core-part2.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-boundaries.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-formal-findings.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-storage-adapter-red.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-storage-red.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part1.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part2.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part3.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-blockchain-p1.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-full-network-clean-room.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-identity-v2-cli-bridge.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-identity-v2-signing-tool.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-identity-v2-evidence-aggregate.test.py
+  run python3 ./scripts/tests/p2p-public-testnet-peer-registry.test.py
 }
 
 run_operational_node_contract_tests() {
-  run bash ./scripts/traffic-monitor-summary.test.sh
-  run bash ./scripts/p2p-real-env-observability-monitor.test.sh
-  run ./scripts/game-world-state-sync-commit-module-required.test.sh
+  run bash ./scripts/tests/traffic-monitor-summary.test.sh
+  run bash ./scripts/tests/p2p-real-env-observability-monitor.test.sh
+  run ./scripts/tests/game-world-state-sync-commit-module-required.test.sh
   run ./scripts/tests/state-sync-closure-evidence-template.test.sh
-  run ./scripts/s10-five-node-game-soak-summary.test.sh
-  run ./scripts/release-gate-bash-preflight.test.sh
+  run ./scripts/tests/s10-five-node-game-soak-summary.test.sh
+  run ./scripts/tests/release-gate-bash-preflight.test.sh
   run bash ./scripts/release-candidate-bundle-smoke.sh
-  run python3 ./scripts/release-web-startup.test.py
-  run bash ./scripts/p2p-public-testnet-local-observer-sync.test.sh
-  run bash ./scripts/build-game-launcher-bundle-dev-cache.test.sh
-  run bash ./scripts/build-game-launcher-bundle-ops-default.test.sh
-  run bash ./scripts/build-game-launcher-bundle-macos-bash3.test.sh
-  run bash ./scripts/testnet-packages-linux-bundle-bootstrap-contract.test.sh
-  run bash ./scripts/testnet-packages-windows-governed-closure.test.sh
+  run python3 ./scripts/tests/release-web-startup.test.py
+  run bash ./scripts/tests/p2p-public-testnet-local-observer-sync.test.sh
+  run bash ./scripts/tests/build-game-launcher-bundle-dev-cache.test.sh
+  run bash ./scripts/tests/build-game-launcher-bundle-ops-default.test.sh
+  run bash ./scripts/tests/build-game-launcher-bundle-macos-bash3.test.sh
+  run bash ./scripts/tests/testnet-packages-linux-bundle-bootstrap-contract.test.sh
+  run bash ./scripts/tests/testnet-packages-windows-governed-closure.test.sh
   run_provider_remote_https_smoke
-  run bash ./scripts/p2p-public-testnet-bootstrap-fresh-validator-host.test.sh
-  run bash ./scripts/p2p-public-testnet-service-readback.test.sh
-  run bash ./scripts/p2p-public-testnet-package-node-upgrade.test.sh
-  run bash ./scripts/p2p-public-testnet-package-node-operation-transaction.test.sh
-  run bash ./scripts/p2p-public-testnet-package-node-upgrade-health.test.sh
-  run bash ./scripts/p2p-public-testnet-package-node-upgrade-order.test.sh
-  run bash ./scripts/p2p-public-testnet-package-node-upgrade-rollback-contract.test.sh
-  run bash ./scripts/p2p-observer-checkpoint-closure-probe.test.sh
-  run python3 ./scripts/p2p-observer-checkpoint-closure-probe-safety.test.py
+  run bash ./scripts/tests/p2p-public-testnet-bootstrap-fresh-validator-host.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-service-readback.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-package-node-upgrade.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-package-node-operation-transaction.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-package-node-upgrade-health.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-package-node-upgrade-order.test.sh
+  run bash ./scripts/tests/p2p-public-testnet-package-node-upgrade-rollback-contract.test.sh
+  run bash ./scripts/tests/p2p-observer-checkpoint-closure-probe.test.sh
+  run python3 ./scripts/tests/p2p-observer-checkpoint-closure-probe-safety.test.py
 }
 
 run_operational_contract_tests() {
@@ -1281,7 +1281,7 @@ run_operational_contract_tests() {
     return 2
   fi
   if (( max_jobs == 1 )); then
-    run python3 ./scripts/oasis7-runtime-finality-baseline.test.py
+    run python3 ./scripts/tests/oasis7-runtime-finality-baseline.test.py
     run_operational_identity_contract_tests
     run_operational_node_contract_tests
     return 0
@@ -1296,7 +1296,7 @@ run_operational_contract_tests() {
     op_total=$((op_total + 1))
   }
   run_operational_identity_contract_tests
-  run python3 ./scripts/oasis7-runtime-finality-baseline.test.py
+  run python3 ./scripts/tests/oasis7-runtime-finality-baseline.test.py
   run_operational_node_contract_tests
   eval "$orig_run_def"
 
@@ -1384,7 +1384,7 @@ run_all_required_gate_capability_contract_tests() {
 
   run_codex_agent_config_validation
   run_compile_metrics_contract_tests
-  run bash ./scripts/viewer-performance-report-only-contract.test.sh
+  run bash ./scripts/tests/viewer-performance-report-only-contract.test.sh
 }
 
 run_provider_bridge_live_gate() {
@@ -1404,18 +1404,18 @@ run_oasis7_viewer_software_safe_feedback_contract_tests() {
     run node crates/oasis7_viewer/scripts/gameplay-attraction-scenario.test.mjs
   fi
   run python3 scripts/tests/test_industrial_starter_evidence.py
-  run ./scripts/copy-viewer-web-dist.test.sh
+  run ./scripts/tests/copy-viewer-web-dist.test.sh
   run ./scripts/agent-browser-viewer-dist-freshness-test.sh
-  run bash ./scripts/agent-browser-lifecycle-contract.test.sh
-  run bash ./scripts/viewer-prompt-control-regression.test.sh
-  run bash ./scripts/viewer-prompt-control-race.test.sh
-  run bash ./scripts/viewer-prompt-control-race-identity.test.sh
+  run bash ./scripts/tests/agent-browser-lifecycle-contract.test.sh
+  run bash ./scripts/tests/viewer-prompt-control-regression.test.sh
+  run bash ./scripts/tests/viewer-prompt-control-race.test.sh
+  run bash ./scripts/tests/viewer-prompt-control-race-identity.test.sh
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     run node --test --test-reporter=tap crates/oasis7_viewer/scripts/agent-browser-visual-runner-lifecycle.test.mjs
   else
     run node --test crates/oasis7_viewer/scripts/agent-browser-visual-runner-lifecycle.test.mjs
   fi
-  run ./scripts/bundle-freshness-lib.test.sh
+  run ./scripts/tests/bundle-freshness-lib.test.sh
   if [[ "${1:-}" != --source-only ]]; then
     run npm --prefix crates/oasis7_viewer run test:ui
   fi
@@ -1511,7 +1511,7 @@ run_compile_metrics_contract_tests() {
     run_parallel_contract_commands OASIS7_COMPILE_METRICS_CONTRACT_JOBS compile-metrics run_compile_metrics_contract_tests
     return $?
   fi
-  run bash ./scripts/ci-compile-metrics-contract.test.sh
+  run bash ./scripts/tests/ci-compile-metrics-contract.test.sh
   run python3 ./scripts/ci-ecs-build-metrics.test.py
   run python3 ./scripts/ci-ecs-cache.test.py
 }
@@ -1525,12 +1525,12 @@ run_site_contract_tests() {
   run ./scripts/site-homepage-claim-check.sh
   run ./scripts/site-manual-sync-check.sh
   run ./scripts/site-download-check.sh
-  run bash ./scripts/site-checks-contract.test.sh
-  run env OASIS7_SITE_QA_HEADLESS=1 node ./scripts/site-deck-security-browser.test.cjs
+  run bash ./scripts/tests/site-checks-contract.test.sh
+  run env OASIS7_SITE_QA_HEADLESS=1 node ./scripts/tests/site-deck-security-browser.test.cjs
 }
 
 run_system_design_traceability_tests() {
-  run_procedural_doc_contract scripts/system-design-traceability-check.test.py
+  run_procedural_doc_contract scripts/tests/system-design-traceability-check.test.py
 }
 
 
@@ -1615,13 +1615,13 @@ run_standalone_tool_lockfiles_checks() {
 
 
 run_required_gate_checks() {
-  run ./scripts/unified-world-code-terminology-scan.test.sh
+  run ./scripts/tests/unified-world-code-terminology-scan.test.sh
   run_product_doc_governance_check
   run ./scripts/lint-skills.sh
   run ./scripts/check-windows-paths.sh
   run bash ./scripts/check-script-executable-bits.sh
   run python3 ./scripts/check-ci-scope-paths.py
-  run python3 ./scripts/check-governance-hygiene.test.py
+  run python3 ./scripts/tests/check-governance-hygiene.test.py
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
     run git diff --check "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
   else
@@ -1698,7 +1698,7 @@ run_shared_native_cache_builds() {
 }
 
 run_full_required_superset() {
-  run bash ./scripts/testnet-packages-macos-arm64-contract.test.sh
+  run bash ./scripts/tests/testnet-packages-macos-arm64-contract.test.sh
   run_required_gate_checks
   run_all_required_gate_capability_contract_tests
   run_site_contract_tests
@@ -1817,7 +1817,7 @@ run_rust_baseline() {
     run python3 ./scripts/cargo-dev-architecture.py "${architecture_args[@]}"
   fi
   run_rustsec_advisory_check
-  run ./scripts/check-rust-file-size.test.sh
+  run ./scripts/tests/check-rust-file-size.test.sh
   run ./scripts/check-rust-file-size.sh
   local rust_hygiene_args=()
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
@@ -1920,7 +1920,7 @@ run_group() {
     node) run_oasis7_node_clippy; run_oasis7_node_tests ;;
     net) run_oasis7_net_clippy; run_oasis7_net_tests; run_oasis7_net_libp2p_tests --skip-native ;;
     viewer_js_required) run_oasis7_viewer_software_safe_feedback_contract_tests --source-only; run_oasis7_viewer_software_safe_build --with-ui; run_oasis7_viewer_browser_functional_regression; run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs ;;
-    viewer_performance_report) run bash ./scripts/viewer-performance-report-only-contract.test.sh; run_oasis7_viewer_software_safe_build; run_oasis7_viewer_visual_test_build; run_oasis7_viewer_performance_smoke_report_only ;;
+    viewer_performance_report) run bash ./scripts/tests/viewer-performance-report-only-contract.test.sh; run_oasis7_viewer_software_safe_build; run_oasis7_viewer_visual_test_build; run_oasis7_viewer_performance_smoke_report_only ;;
     pixel_world_bridge) run_pixel_world_bridge_lib_tests; run_pixel_world_bridge_wasm_check ;;
     launcher_web) run_oasis7_client_launcher_web_build ;;
     workspace_support) run_selected_workspace_support ;;

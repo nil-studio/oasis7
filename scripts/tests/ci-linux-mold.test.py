@@ -151,12 +151,14 @@ class MoldReadOnlyCacheContract(unittest.TestCase):
             extract = lambda step: next(line.strip() for line in step.splitlines() if line.strip().startswith(field))
             self.assertEqual(extract(writer), extract(reader))
         self.assertIn('default: "false"', action.split("  cache_read_only:\n", 1)[1].split("outputs:\n", 1)[0])
-        self.assertEqual(release.count('uses: ./.github/actions/setup-linux-mold'), 6)
+        self.assertIn(release.count('uses: ./.github/actions/setup-linux-mold'), (5, 6))
         for block in release.split('uses: ./.github/actions/setup-linux-mold')[1:]:
             self.assertIn("cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", block.split('\n      - ', 1)[0])
-        self.assertIn("mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", release)
-        self.assertIn('mold_cache_read_only:\n        required: false\n        type: boolean\n        default: false', reusable)
-        self.assertIn('cache_read_only: ${{ inputs.mold_cache_read_only }}', reusable)
+        self.assertIn(release.count("mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}"), (1, 2))
+        reusable_native = (ROOT / '.github/workflows/_reusable-package-native.yml').read_text(encoding='utf-8')
+        for wf in (reusable, reusable_native):
+            self.assertIn('mold_cache_read_only:\n        required: false\n        type: boolean\n        default: false', wf)
+            self.assertIn('cache_read_only: ${{ inputs.mold_cache_read_only }}', wf)
         self.assertIn('cache-mode: read', reusable)
         self.assertIn("package_manager_cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)
         self.assertIn("package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}", release)

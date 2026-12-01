@@ -136,6 +136,127 @@ def fake_receipt(suite, name, results, count, **changes):
     return result
 
 
+class UniversalDeliveryLayout(unittest.TestCase):
+    """Exercise physical delivery without compiling the process fixtures."""
+
+    def fixture(self):
+        packages = ('oasis7_chain_runtime', 'oasis7_runtime')
+        plan = fast_execution_selection(packages=packages) | dict(
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_universal_sharding_version=1,
+            ordinary_partitions=['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
+            ordinary_harness_costs=targeted_artifact_costs([
+                dict(package=package, target_kind='lib', target_name=package,
+                     variant='required', mode='batch', selector='', elapsed_ms=500)
+                for package in packages]),
+        )
+        binaries = {
+            package: dict(
+                package=package, target=package, target_kind=['lib'], variant='required',
+                ordinary=True, test=True, tests=[f'case_{index}' for index in range(16)],
+                ignored_tests=['ignored'], path=f'bin/{package}', sha256='a' * 64,
+                libraries=[], cwd='.',
+            ) for package in packages
+        }
+        binaries['viewer'] = dict(
+            package='oasis7_viewer_runtime', target='oasis7_viewer_live', target_kind=['bin'],
+            variant='required', ordinary=False, test=False, tests=[], ignored_tests=[],
+            path='bin/viewer', sha256='b' * 64, libraries=[], cwd='.',
+        )
+        return plan, dict(
+            scope='ordinary', execution_plan=plan, selection={'suite': 'ordinary'},
+            ordinary_partition=None, binaries=binaries, libraries={},
+            included_binaries=sorted(binaries),
+        )
+
+    def test_universal_delivery_shares_all_capability_libraries_with_exact_case_coverage(self):
+        plan, manifest = self.fixture()
+        layout, files = artifacts.ordinary_delivery_layout(manifest, plan)
+        self.assertEqual(layout['common'], ['oasis7_chain_runtime', 'oasis7_runtime', 'viewer'])
+        self.assertEqual(set(files['common']),
+                         {'bin/oasis7_chain_runtime', 'bin/oasis7_runtime', 'bin/viewer'})
+        cases = []
+        for owner in plan['ordinary_partitions'][1:]:
+            self.assertEqual(layout[owner], [])
+            selected = targeted_artifact_coverage(
+                manifest, artifacts.ordinary_artifact_entries(manifest, plan, owner))
+            self.assertEqual(len(selected), 8)
+            self.assertEqual({binary for binary, _ in selected},
+                             {'oasis7_chain_runtime', 'oasis7_runtime'})
+            cases.extend(selected)
+        expected = {(package, f'case_{index}')
+                    for package in ('oasis7_chain_runtime', 'oasis7_runtime')
+                    for index in range(16)}
+        self.assertEqual(set(cases), expected)
+        self.assertEqual(len(cases), len(expected))
+
+    def test_universal_delivery_rejects_shared_foreign_target_and_variant(self):
+        for changes in ({'target_kind': ['test']}, {'variant': 'required-other'}):
+            with self.subTest(changes=changes):
+                plan, manifest = self.fixture()
+                foreign = dict(manifest['binaries']['oasis7_runtime'],
+                               target='foreign', path='bin/foreign') | changes
+                manifest['binaries']['foreign'] = foreign
+                manifest['included_binaries'] = sorted(manifest['binaries'])
+                assignments = {owner: artifacts.ordinary_artifact_entries(manifest, plan, owner)
+                               for owner in plan['ordinary_partitions'][1:]}
+                # Forge disjoint, complete case ownership of a target that the
+                # universal capability did not authorize for shared delivery.
+                for index, (owner, entries) in enumerate(assignments.items()):
+                    names = {f'case_{case}' for case in range(index * 4, index * 4 + 4)}
+                    assignments[owner] = [entry for entry in entries if entry['binary'] != 'foreign']
+                    assignments[owner].append(dict(
+                        binary='foreign', batch=True, count=4,
+                        skip_exact=sorted(set(foreign['tests']) - names)))
+                with patch.object(artifacts, 'ordinary_artifact_entries',
+                                  side_effect=lambda _m, _p, owner: assignments[owner]), \
+                     self.assertRaisesRegex(ValueError, 'authorized complete batch targets'):
+                    artifacts.ordinary_delivery_layout(manifest, plan)
+
+    def test_universal_delivery_rejects_missing_owners_duplicate_and_missing_cases(self):
+        for failure in ('owner', 'duplicate', 'missing'):
+            with self.subTest(failure=failure):
+                plan, manifest = self.fixture()
+                assignments = {owner: artifacts.ordinary_artifact_entries(manifest, plan, owner)
+                               for owner in plan['ordinary_partitions'][1:]}
+                entries = assignments['native-0']
+                if failure == 'owner':
+                    assignments['native-0'] = [entry for entry in entries
+                                               if entry['binary'] != 'oasis7_runtime']
+                elif failure == 'duplicate':
+                    entries.append(dict(entries[0]))
+                else:
+                    entries.pop(0)  # Another subbatch still owns this same binary.
+                message = ('authorized complete batch targets' if failure == 'owner' else
+                           'duplicate case owners' if failure == 'duplicate' else
+                           'complete case inventory')
+                with patch.object(artifacts, 'ordinary_artifact_entries',
+                                  side_effect=lambda _m, _p, owner: assignments[owner]), \
+                     self.assertRaisesRegex(ValueError, message):
+                    artifacts.ordinary_delivery_layout(manifest, plan)
+
+    def test_nonuniversal_delivery_keeps_the_single_runtime_shared_boundary(self):
+        plan, manifest = self.fixture()
+        del plan['ordinary_universal_sharding_version']
+        layout, _ = artifacts.ordinary_delivery_layout(manifest, plan)
+        self.assertEqual(layout['common'], ['oasis7_chain_runtime', 'viewer'])
+        self.assertEqual(sum('oasis7_runtime' in names for owner, names in layout.items()
+                             if owner != 'common'), 1)
+        assignments = {owner: artifacts.ordinary_artifact_entries(manifest, plan, owner)
+                       for owner in plan['ordinary_partitions'][1:]}
+        for index, (owner, entries) in enumerate(assignments.items()):
+            names = {f'case_{case}' for case in range(index * 4, index * 4 + 4)}
+            assignments[owner] = [entry for entry in entries if entry['binary'] != 'oasis7_runtime']
+            assignments[owner].append(dict(
+                binary='oasis7_runtime', batch=True, count=4,
+                skip_exact=sorted(set(manifest['binaries']['oasis7_runtime']['tests']) - names)))
+        with patch.object(artifacts, 'ordinary_artifact_entries',
+                          side_effect=lambda _m, _p, owner: assignments[owner]), \
+             self.assertRaisesRegex(ValueError, 'only the complete required runtime'):
+            artifacts.ordinary_delivery_layout(manifest, plan)
+
+
 class TargetedArtifactProcess(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

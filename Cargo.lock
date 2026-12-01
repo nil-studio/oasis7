@@ -5738,6 +5738,7 @@ dependencies = [
  "oasis7_viewer_runtime",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
+ "oasis7_wasm_materializer",
  "oasis7_wasm_router",
  "oasis7_world_projection",
  "oasis7_world_service",

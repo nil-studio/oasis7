@@ -1041,8 +1041,8 @@
       "match": [
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
-        "scripts/local-node-lifecycle.test.sh",
-        "scripts/legacy-observer-migration.test.sh"
+        "scripts/tests/local-node-lifecycle.test.sh",
+        "scripts/tests/legacy-observer-migration.test.sh"
       ],
       "suites": [
         "lifecycle-cli"
@@ -1279,10 +1279,8 @@
     "scripts/ci-trusted-full-builtins.py": ["workflow_governance"],
     "scripts/ci-trusted-full-provider.test.py": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache-roles.mjs": ["workflow_governance"],
-    "scripts/ci-trusted-full-regression-cache-roles.test.mjs": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache.py": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache-transport.mjs": ["workflow_governance"],
-    "scripts/ci-trusted-full-regression-cache-transport.test.mjs": ["workflow_governance"],
     "scripts/ci-full-provider-producer.sh": ["workflow_governance"],
     "scripts/ci-governance-preview.py": ["workflow_governance"],
     "scripts/tests/ci-governance-preview.test.py": ["workflow_governance"],
@@ -1300,6 +1298,7 @@
     ".github/instructions/pr-review.instructions.md": ["workflow_governance"],
     ".github/pull_request_template.md": ["workflow_governance"],
     ".github/workflows/_reusable-package-web-dist.yml": ["workflow_governance", "packaging_contracts"],
+    ".github/workflows/_reusable-package-native.yml": ["workflow_governance", "packaging_contracts", "operational_contracts"],
     ".github/workflows/codeql.yml": ["workflow_governance"],
     ".github/dependabot.yml": ["workflow_governance"],
     ".github/workflows/ci-base-images.yml": ["workflow_governance", "packaging_contracts"],
@@ -1314,24 +1313,14 @@
     ".github/workflows/storage-acceptance.yml": ["workflow_governance"],
     ".github/workflows/testnet-packages.yml": ["workflow_governance", "packaging_contracts", "operational_contracts", "windows_rollout"],
     ".github/workflows/wasm-determinism-gate.yml": ["workflow_governance"],
-    "scripts/build-builtin-wasm-candidate-batch.test.sh": ["packaging_contracts"],
-    "scripts/build-game-launcher-bundle-dev-cache.test.sh": ["operational_contracts"],
-    "scripts/build-game-launcher-bundle-macos-bash3.test.sh": ["operational_contracts"],
-    "scripts/build-game-launcher-bundle-ops-default.test.sh": ["operational_contracts"],
     "scripts/build-game-launcher-bundle.sh": ["operational_contracts", "packaging_contracts"],
     "scripts/build-viewer-software-safe.sh": ["workflow_governance", "packaging_contracts", "viewer_js_required", "viewer_performance_report"],
-    "scripts/build-wasm-builder-workspace.test.sh": ["packaging_contracts"],
-    "scripts/build-wasm-module.test.sh": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-browser-tools/package-lock.json": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
     "scripts/ci-browser-tools/package.json": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
-    "scripts/ci-compile-metrics-contract.test.sh": ["workflow_governance", "compile_metrics"],
     "scripts/ci-compile-metrics.sh": ["workflow_governance", "compile_metrics"],
     "scripts/ci-rust-cache-admission-hook.cjs": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-rust-cache-admission.cjs": ["workflow_governance", "packaging_contracts"],
-    "scripts/ci-rust-cache-admission.test.cjs": ["workflow_governance"],
     "scripts/ci-rust-governance-report.sh": ["workflow_governance"],
-    "scripts/ci-rust-governance-report.test.sh": ["workflow_governance"],
-    "scripts/ci-tests-warning-zero-contract.test.sh": ["workflow_governance"],
     "scripts/ci-bin-ownership.test.py": ["cargo_tooling_contracts"],
     "scripts/ci-cache-archive.py": ["workflow_governance"],
     "scripts/ci-cache-archive.test.py": ["workflow_governance"],
@@ -2584,7 +2573,7 @@
     {
       "match": [
         "scripts/storage-producer-diagnostics.cjs",
-        "scripts/storage-producer-diagnostics.test.cjs",
+        "scripts/tests/storage-producer-diagnostics.test.cjs",
         "scripts/tests/storage-producer-diagnostics*.test.cjs"
       ],
       "groups": ["workflow_governance"],
@@ -2619,7 +2608,7 @@
     {
       "match": [
         "scripts/unified-world-code-terminology-scan.sh",
-        "scripts/unified-world-code-terminology-scan.test.sh",
+        "scripts/tests/unified-world-code-terminology-scan.test.sh",
         "scripts/tests/unified-world-code-terminology-scan*.test.sh"
       ],
       "groups": [
@@ -2649,7 +2638,7 @@
     },
     {
       "match": [
-        "scripts/runtime-module-routing-perf-harness.test.py",
+        "scripts/tests/runtime-module-routing-perf-harness.test.py",
         "scripts/tests/runtime-module-routing-perf-harness*.test.py"
       ],
       "groups": [
@@ -2660,7 +2649,7 @@
     {
       "match": [
         "scripts/safe_git_archive.py",
-        "scripts/safe-git-archive.test.py",
+        "scripts/tests/safe-git-archive.test.py",
         "scripts/tests/safe-git-archive*.test.py"
       ],
       "groups": [
@@ -2673,7 +2662,7 @@
     {
       "match": [
         "scripts/release-web-fixture-process.py",
-        "scripts/release-web-startup.test.py",
+        "scripts/tests/release-web-startup.test.py",
         "scripts/tests/release-web-startup*.test.py"
       ],
       "groups": [
@@ -2723,7 +2712,7 @@
     },
     {
       "match": [
-        "scripts/libp2p-security-source.test.py",
+        "scripts/tests/libp2p-security-source.test.py",
         "scripts/tests/libp2p-security-source*.test.py"
       ],
       "groups": ["net"],
@@ -2782,7 +2771,7 @@
       "match": [
         "deny.toml",
         "scripts/check-rustsec-ignore-baseline.sh",
-        "scripts/check-rustsec-ignore-baseline.test.sh",
+        "scripts/tests/check-rustsec-ignore-baseline.test.sh",
         "scripts/tests/check-rustsec-ignore-baseline*.test.sh"
       ],
       "groups": [
@@ -2811,8 +2800,8 @@
       "match": [
         "scripts/release-web-fixture-lib.sh",
         "scripts/run-launcher-stack.sh",
-        "scripts/run-launcher-stack-hosted-local-mock-funding.test.sh",
-        "scripts/run-launcher-stack-local-mock-lane.test.sh",
+        "scripts/tests/run-launcher-stack-hosted-local-mock-funding.test.sh",
+        "scripts/tests/run-launcher-stack-local-mock-lane.test.sh",
         "scripts/tests/run-launcher-stack-hosted-local-mock-funding*.test.sh",
         "scripts/tests/run-launcher-stack-local-mock-lane*.test.sh"
       ],
@@ -2824,8 +2813,8 @@
     {
       "match": [
         "scripts/formal-live-local-tests.sh",
-        "scripts/local-node-lifecycle.test.sh",
-        "scripts/legacy-observer-migration.test.sh",
+        "scripts/tests/local-node-lifecycle.test.sh",
+        "scripts/tests/legacy-observer-migration.test.sh",
         "scripts/tests/legacy-observer-migration*.test.sh",
         "scripts/tests/local-node-lifecycle*.test.sh"
       ],
@@ -3096,11 +3085,11 @@
         "scripts/product-doc-*",
         "scripts/product_doc*",
         "scripts/resolve-product-doc-ci-range.py",
-        "scripts/resolve-product-doc-ci-range.test.py",
+        "scripts/tests/resolve-product-doc-ci-range.test.py",
         "scripts/system-design-traceability*",
         "scripts/find-python-with-module*",
         "scripts/tests/find-python-with-module.test.sh",
-        "scripts/testing-manual-active-contract.test.sh",
+        "scripts/tests/testing-manual-active-contract.test.sh",
         "scripts/readme-link-check.sh",
         "scripts/prepare-playability-l4-review.sh",
         "scripts/tests/doc-content-warnings*.test.py",
@@ -3142,9 +3131,9 @@
     {
       "match": [
         "scripts/ci-trusted-full-regression-cache-roles.mjs",
-        "scripts/ci-trusted-full-regression-cache-roles.test.mjs",
+        "scripts/tests/ci-trusted-full-regression-cache-roles.test.mjs",
         "scripts/ci-trusted-full-regression-cache-transport.mjs",
-        "scripts/ci-trusted-full-regression-cache-transport.test.mjs",
+        "scripts/tests/ci-trusted-full-regression-cache-transport.test.mjs",
         "scripts/tests/ci-trusted-full-regression-cache-roles*.test.mjs",
         "scripts/tests/ci-trusted-full-regression-cache-transport*.test.mjs"
       ],
@@ -3155,7 +3144,7 @@
     },
     {
       "match": [
-        "scripts/rust-full-tier-trunk-prerequisite-contract.test.sh",
+        "scripts/tests/rust-full-tier-trunk-prerequisite-contract.test.sh",
         "scripts/tests/rust-full-tier-trunk-prerequisite-contract*.test.sh"
       ],
       "groups": [
@@ -3166,7 +3155,7 @@
     {
       "match": [
         "scripts/install-ci-trunk.sh",
-        "scripts/install-ci-trunk.test.sh",
+        "scripts/tests/install-ci-trunk.test.sh",
         "scripts/tests/install-ci-trunk*.test.sh"
       ],
       "groups": [
@@ -3728,7 +3717,7 @@
     },
     {
       "match": [
-        "scripts/cache-permission-probe.test.cjs",
+        "scripts/tests/cache-permission-probe.test.cjs",
         "scripts/tests/cache-permission-probe*.test.cjs"
       ],
       "groups": [
@@ -3751,7 +3740,7 @@
     {
       "match": [
         "scripts/check-rust-file-size.sh",
-        "scripts/check-rust-file-size.test.sh",
+        "scripts/tests/check-rust-file-size.test.sh",
         "scripts/tests/check-rust-file-size*.test.sh"
       ],
       "groups": [
@@ -3763,7 +3752,7 @@
     {
       "match": [
         "scripts/requirement-trace.py",
-        "scripts/requirement-trace.test.py",
+        "scripts/tests/requirement-trace.test.py",
         "scripts/tests/requirement-trace*.test.py"
       ],
       "groups": [
@@ -3830,7 +3819,7 @@
         "scripts/tests/oasis7-node-observability-report*.test.sh",
         "scripts/oasis7-node-wasm-metrics-monitor.sh",
         "scripts/oasis7-wasm-module-observe.sh",
-        "scripts/provider-parity-p0-runtime-perf.test.sh",
+        "scripts/tests/provider-parity-p0-runtime-perf.test.sh",
         "scripts/public-testnet-*",
         "scripts/render-ab-metrics.py",
         "scripts/service-readback",

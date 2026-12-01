@@ -1308,8 +1308,8 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
             binary.mkdir()
             (scripts / 'cargo-dev-architecture.py').write_text('print("architecture fixture")\n')
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
-            for name in ('check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
-                         'ensure-cargo-deny.sh', 'check-rust-file-size.test.sh', 'check-rust-file-size.sh',
+            for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
+                         'ensure-cargo-deny.sh', 'tests/check-rust-file-size.test.sh', 'check-rust-file-size.sh',
                          'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'):
                 path = scripts / name
                 path.parent.mkdir(parents=True, exist_ok=True)

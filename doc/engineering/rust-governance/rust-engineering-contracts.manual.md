@@ -28,7 +28,7 @@ cargo tree --offline --locked --package ROOT --target TARGET --edges normal,buil
 4. 对默认、无默认、显式生产 feature 及受影响 required/full/test-support 组合，比较实际启用 features、source/version、optional 激活和 target 条件。别名及有意多版本按 package identity 归一，不按显示名猜测相等。
 5. 使用相同 root/target/features 的真实 check/build 和测试构建交叉核对解析结果；生产选择实际 lib/bin，测试按既有入口构建并执行受影响用例。不可运行的跨 target 测试只报告已完成的构建范围。
 6. 核对 Model Provider 的默认 feature、Launcher native/wasm 差异、WASM SDK 的可选 wire，以及本次触及的 formal producer/host feature 别名；不能仅用 lockfile 无 diff 判定等价。
-7. 核对受影响的原始 manifest 消费者，包括安全来源检查、CI 规划、构建与打包脚本；显式和继承配置均保留原断言与失败条件。若迁移 libp2p，验证[现有来源检查](../../../scripts/libp2p-security-source.test.py)仍检查有效 git/rev、成员 optional/平台条件。保留 manifest 变化的现有共享控制覆盖，不以纯去重规避 CI 或保证缓存命中。
+7. 核对受影响的原始 manifest 消费者，包括安全来源检查、CI 规划、构建与打包脚本；显式和继承配置均保留原断言与失败条件。若迁移 libp2p，验证[现有来源检查](../../../scripts/tests/libp2p-security-source.test.py)仍检查有效 git/rev、成员 optional/平台条件。保留 manifest 变化的现有共享控制覆盖，不以纯去重规避 CI 或保证缓存命中。
 
 8. 本批 SDK 还被根 workspace 外的 37 个正式内置模块使用；按 `builtin_module_manifest_map.txt` 与 m1/m4/m5 module id 清单核对独立 lock 和 host/wasm 生产/测试图。先以真实独立 module → workspace SDK 夹具验证：只改变根继承 feature/package 配置、保持成员文件及 lock 不变时，`oasis7_wasm_build` 必须检出 source hash 变化；同一夹具换路径仍应一致，owner 查找失败不能退化为成功。manifest 原始字节变化会改变 [source identity](../../p2p/consensus/builtin-wasm-identity-consensus.design.md)，须在获准本地开发环境以 `OASIS7_WASM_SYNC_WRITE_ALLOW=local-dev scripts/sync-m1-builtin-wasm-artifacts.sh` 及对应 m4/m5 入口生成真实 receipt/identity，再分别运行 `--check`。配置等价切片核对三套 `.sha256` 清单和 build_manifest_hash 保持；仅 source_hash 与派生 identity_hash 更新。不手改摘要、复用旧 receipt 或关闭检查消除漂移；该同步不授予生产发布权限。
 
@@ -65,7 +65,7 @@ Windows/wasm 的条件解析、host build 与 target 分离由真实最小 Cargo
 本机 host 的构建结果不代表其他平台构建。平台支持与实际缺口仍按候选执行记录判断。
 
 `--graphs-only` 和 `--profile ID` 仅供排障：未构建或未选中的必需配置会输出 coverage_gap，不能作为门禁通过方式。
-`python3 scripts/cargo-dev-architecture.test.py` 运行临时真实 workspace 正反例，结束后删除夹具。
+`python3 scripts/tests/cargo-dev-architecture.test.py` 运行临时真实 workspace 正反例，结束后删除夹具。
 现有可信 scope 的 `scripts/cargo-dev*` 已覆盖这些工具/规则路径；具体匹配追加 `rust_baseline` 执行真实图，
 `cargo_tooling_contracts` 执行反例。Cargo/lock/toolchain 继续通过既有共享控制与 Rust baseline 触发，
 required/full 使用既有汇总，旧 Launcher 检查保留。

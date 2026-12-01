@@ -458,7 +458,7 @@ class WorkflowCorePart9(unittest.TestCase):
 
     def test_pinned_trunk_helper_failure_and_success_paths(self):
         # The protected baseline already executes this suite during migration.
-        subprocess.run(['bash',str(ROOT/'scripts/install-ci-trunk.test.sh')],cwd=ROOT,check=True)
+        subprocess.run(['bash',str(ROOT/'scripts/tests/install-ci-trunk.test.sh')],cwd=ROOT,check=True)
 
     def test_viewer_security_smoke_uses_installed_browser_after_formal_build(self):
         job = JOBS['viewer-js-required']
@@ -512,7 +512,7 @@ class WorkflowCorePart9(unittest.TestCase):
         compiler_step = ('Verify the preinstalled WASM C compiler' if rust_image_cache_namespace('net', net)
                          else 'Install WASM C compiler')
         self.assertLess(net.index(compiler_step), net.index('Execute selected group'))
-        for check in ('scripts/libp2p-security-source.test.py',
+        for check in ('scripts/tests/libp2p-security-source.test.py',
                       'CC_wasm32_unknown_unknown=clang', 'AR_wasm32_unknown_unknown=llvm-ar',
                       'cargo check -p oasis7_net --no-default-features --target wasm32-unknown-unknown --locked',
                       'cargo check -p oasis7_node --features libp2p --target wasm32-unknown-unknown --locked'):
