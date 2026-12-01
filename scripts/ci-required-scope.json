@@ -1522,6 +1522,7 @@
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {
+    "scripts/pr-review-threads.test.py": {"group": "workflow_governance", "tests": ["scripts/pr-review-threads.test.py"]},
     "scripts/tests/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-workflow-package-runtime-container.test.py"]},
     "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-trusted-full-provider.test.py"]},
