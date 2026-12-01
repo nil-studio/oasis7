@@ -166,7 +166,8 @@ impl IdentityService {
         };
         let account = session.as_ref().map(|(a, _)| a.account_id.clone());
         let managed_id = managed::requested(self, p, purpose)?.map(str::to_owned);
-        let _native_config = &self.config;
+        let native_config = &self.config;
+        let _ = &native_config;
         #[cfg(feature = "hosted-custody")]
         let root = self.custody.as_ref();
         #[cfg(feature = "hosted-custody")]
