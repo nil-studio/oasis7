@@ -300,12 +300,14 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
             key,
             min,
             &witness,
-            Some(&mut work.bounded_context(&pool, &mut stop)),
+            &mut work.bounded_context(&pool, &mut stop),
         )
         .unwrap();
-        assert_eq!(verified, store.body);
+        assert_eq!(verified.body(), &store.body);
         assert!(peak.get() > 0);
         assert!(work.remaining_read_bytes() < before);
+        assert!(pool.used() > 0, "typed HOT remains paid after ancestry");
+        drop(verified);
         assert_eq!(pool.used(), 0);
         assert!(!child_active(&work, &pool));
 
@@ -320,12 +322,27 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
                 key,
                 min,
                 input,
-                Some(&mut work.bounded_context(&pool, &mut || false)),
+                &mut work.bounded_context(&pool, &mut || false),
             )
             .unwrap_err();
             assert_eq!(actual, old);
             assert_eq!(pool.used(), 0);
         }
+        let mut bad_hot: Hot = decode(&bytes).unwrap();
+        bad_hot.signature = "00".repeat(64);
+        let bad_hot = encode(&bad_hot).unwrap();
+        let old = Store::verify_remote_minimum(&bad_hot, key, min, &witness).unwrap_err();
+        let actual = Store::verify_remote_minimum_with_context(
+            &bad_hot,
+            key,
+            min,
+            &witness,
+            &mut work.bounded_context(&pool, &mut || false),
+        )
+        .unwrap_err();
+        assert_eq!(actual, old);
+        assert_eq!(pool.used(), 0);
+
         let low = Work::new(1000, 1).unwrap();
         refused(
             Store::verify_remote_minimum_with_context(
@@ -333,7 +350,7 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
                 key,
                 min,
                 &witness,
-                Some(&mut low.bounded_context(&pool, &mut || false)),
+                &mut low.bounded_context(&pool, &mut || false),
             ),
             "bounded archive read bytes",
         );
@@ -343,7 +360,7 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
                 key,
                 min,
                 &witness,
-                Some(&mut work.bounded_context(&pool, &mut || true)),
+                &mut work.bounded_context(&pool, &mut || true),
             ),
             "bounded archive read cancelled",
         );
@@ -354,11 +371,46 @@ fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
                 key,
                 min,
                 &witness,
-                Some(&mut work.bounded_context(&pool, &mut || false)),
+                &mut work.bounded_context(&pool, &mut || false),
             ),
-            "formal minimum clone admission",
+            "formal RPC HOT decoder admission",
         );
         drop(gate);
         assert_eq!(pool.used(), 0);
+    });
+}
+
+#[test]
+fn paid_remote_hot_without_ancestry_retains_owner() {
+    with_minimum_history_fixture(|ep, minimum| {
+        let bytes = ep.store.checkpoint_bytes().unwrap();
+        let key = &ep.instance().endpoint_public_key;
+        let mut zero = minimum.clone();
+        zero.position = 0;
+        let expected = Store::verify_remote_minimum(&bytes, key, &zero, &[]).unwrap();
+        let (pool, work) = resources();
+        let before = work.remaining_read_bytes();
+        let paid = Store::verify_remote_minimum_with_context(
+            &bytes,
+            key,
+            &zero,
+            &[],
+            &mut work.bounded_context(&pool, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(paid.body(), &expected);
+        assert!(before - work.remaining_read_bytes() >= bytes.len() as u64);
+        assert!(pool.used() > 0);
+        {
+            let gate = leave(&pool, 0);
+            let mut stop = || false;
+            let mut ctx = work.bounded_context(&pool, &mut stop);
+            let mut ops = PaidRemoteMinimumOps::new(&[], &mut ctx).unwrap();
+            refused(ops.begin(paid.body()), "formal minimum clone admission");
+            drop(gate);
+        }
+        drop(paid);
+        assert_eq!(pool.used(), 0);
+        assert!(!child_active(&work, &pool));
     });
 }

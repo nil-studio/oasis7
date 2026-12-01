@@ -234,7 +234,7 @@ pub(super) fn verify_request(
     )
 }
 
-pub(super) fn verify_paid_signature<T: Serialize>(
+pub(in crate::controlled_authority::formal) fn verify_paid_signature<T: Serialize>(
     domain: &str,
     value: &T,
     signature: &str,
