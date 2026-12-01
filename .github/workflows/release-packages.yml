@@ -185,6 +185,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Freeze the qualified package container controls
         if: job.container.id
         run: |
@@ -325,6 +327,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Freeze the qualified package container controls
         if: job.container.id
         run: |
@@ -470,6 +474,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: ${{ !job.container.id }}
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Save executing workflow tools before the planned source checkout
         env:
           RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}
@@ -581,6 +587,8 @@ jobs:
       - name: Configure mold for Linux host linking
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         uses: ./.github/actions/setup-linux-mold
+        with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       # Omitting sparse-checkout disables it and restores the full business source.
       - name: Configure pinned mold without writing the host auxiliary cache
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'
@@ -690,6 +698,7 @@ jobs:
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
         with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
           install-dir: ${{ job.container.id && format('{0}/oasis7-release-soak-mold', runner.temp) || '' }}
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -830,6 +839,7 @@ jobs:
       rust_toolchain: "1.96.0"
       trunk_version: "0.21.14"
       mold_install_dir_name: oasis7-release-web-mold
+      mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       mode: package-delivery
       output_subdir: release
       web_dist_artifact_name: release-web-dists
@@ -875,6 +885,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/setup-linux-mold
         with:
+          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
           install-dir: ${{ runner.temp }}/oasis7-release-native-mold
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
