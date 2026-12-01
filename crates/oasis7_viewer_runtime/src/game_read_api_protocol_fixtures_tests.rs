@@ -4,31 +4,29 @@ use super::*;
 #[test]
 fn signed_read_protocol_handler_fixtures() {
     let mut cases = Vec::new();
-    let mut capture = |name: &str,
-                       req: Request,
-                       client: Option<&RemoteWorldServiceClient>,
-                       decoded: Option<Value>| {
-        let path = req.uri().path().to_owned();
-        let response = handle(&req, client);
-        let expected_status = match name {
-            "missing-proof" => 428,
-            "missing-task-control" => 404,
-            "fixed-commit" | "unknown-field" | "duplicate-field" => 400,
-            _ => 200,
+    let mut capture =
+        |name: &str, req: Request, client: Option<&GameReadClient>, decoded: Option<Value>| {
+            let path = req.uri().path().to_owned();
+            let response = handle(&req, client);
+            let expected_status = match name {
+                "missing-proof" => 428,
+                "missing-task-control" => 404,
+                "fixed-commit" | "unknown-field" | "duplicate-field" => 400,
+                _ => 200,
+            };
+            assert_eq!(
+                response.status().as_u16(),
+                expected_status,
+                "fixture {name}"
+            );
+            let body: Value = serde_json::from_str(response.body().as_ref().unwrap()).unwrap();
+            let mut case =
+                json!({"name":name,"path":path,"status":response.status().as_u16(),"body":body});
+            if let Some(decoded) = decoded {
+                case["request"] = decoded;
+            }
+            cases.push(case);
         };
-        assert_eq!(
-            response.status().as_u16(),
-            expected_status,
-            "fixture {name}"
-        );
-        let body: Value = serde_json::from_str(response.body().as_ref().unwrap()).unwrap();
-        let mut case =
-            json!({"name":name,"path":path,"status":response.status().as_u16(),"body":body});
-        if let Some(decoded) = decoded {
-            case["request"] = decoded;
-        }
-        cases.push(case);
-    };
     for (name, path) in [("info", "/v1/game/info"), ("openapi", READ_OPENAPI_PATH)] {
         capture(
             name,

@@ -6334,6 +6334,7 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_distfs",
  "oasis7_formal_protocol",
+ "oasis7_game_client",
  "oasis7_hosted_access",
  "oasis7_node",
  "oasis7_observability",

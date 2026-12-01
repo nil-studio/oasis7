@@ -5,11 +5,12 @@ use oasis7_agent_api::game::{
     MAX_READ_RESPONSE_BYTES, READ_OPENAPI_PATH, READ_SCHEMA_REVISION, parse_request,
     read_bootstrap_limits, read_bootstrap_openapi,
 };
+use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::ReadWorldViewRequest;
-use oasis7_world_service::{
-    SignedReadRequest, VIEW_PATH, authority,
-    client::{RemoteWorldServiceClient, WorldServiceClientError},
-};
+use oasis7_client_api::world_service::{SignedReadRequest, VIEW_PATH};
+use oasis7_game_client::{WorldServiceClientError, remote_world_service::RemoteWorldServiceReader};
+pub type GameReadClient =
+    RemoteWorldServiceReader<oasis7_game_client::read_projection::WorldReadProjectionV1>;
 use serde::de::IntoDeserializer;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,7 +41,7 @@ impl Drop for ReadPermit {
 
 pub(super) fn serve_if_game_request(
     stream: &mut TcpStream,
-    client: Option<&RemoteWorldServiceClient>,
+    client: Option<&GameReadClient>,
 ) -> io::Result<bool> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut buffer = vec![0; MAX_READ_HTTP_HEADER_BYTES];
@@ -76,10 +77,7 @@ pub(super) fn serve_if_game_request(
     Ok(true)
 }
 
-pub(super) fn handle(
-    request: &Request,
-    client: Option<&RemoteWorldServiceClient>,
-) -> ErrorResponse {
+pub(super) fn handle(request: &Request, client: Option<&GameReadClient>) -> ErrorResponse {
     render_response(route(request, client))
 }
 
@@ -104,10 +102,7 @@ fn render_response(result: Result<Value, (u16, &'static str)>) -> ErrorResponse 
         .expect("fixed HTTP response headers")
 }
 
-fn route(
-    request: &Request,
-    client: Option<&RemoteWorldServiceClient>,
-) -> Result<Value, (u16, &'static str)> {
+fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u16, &'static str)> {
     if request.method() != "GET"
         || request.uri().query().is_some()
         || request.headers().contains_key("Transfer-Encoding")
@@ -198,8 +193,8 @@ fn route(
             _ => (503, "world_read_unavailable"),
         })?;
     let observation = if resource == "task-control" {
-        let control = view.projection().game_task_control.as_ref().ok_or_else(|| {
-            if view.projection().canonical_agent_owner.as_ref().is_some_and(|owner| {
+        let control = view.projection().observation().game_task_control.as_ref().ok_or_else(|| {
+            if view.projection().observation().canonical_agent_owner.as_ref().is_some_and(|owner| {
                 owner.agent_id == scope_agent && owner.public_key != caller_public_key
             }) {
                 (403, "access_denied")
@@ -226,6 +221,7 @@ fn route(
     } else if resource == "capabilities" {
         let catalog = &view
                 .projection()
+                .observation()
                 .agent_context
                 .as_ref()
                 .filter(|context| context.agent_id == scope_agent)
@@ -240,13 +236,13 @@ fn route(
         }
         serde_json::to_value(catalog)
     } else {
-        serde_json::to_value(
-            view.projection()
-                .state
-                .agents
-                .get(scope_agent)
-                .ok_or((403, "access_denied"))?,
-        )
+        // Relay the authenticated original Agent encoding, not a narrowed
+        // observation reserialization that could discard existing fields.
+        let original = serde_json::to_value(view.projection())
+            .map_err(|_| (503, "world_read_unavailable"))?;
+        Ok(original.get("state").and_then(|state| state.get("agents"))
+            .and_then(|agents| agents.get(scope_agent)).cloned()
+            .ok_or((403, "access_denied"))?)
     }
     .map_err(|_| (503, "world_read_unavailable"))?;
     Ok(json!({"api_revision":API_REVISION, "agent_id":scope_agent,
