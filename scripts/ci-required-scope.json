@@ -103,6 +103,76 @@
   "ordinary_controls_in_rust_baseline_version": 1,
   "scoped_production_cfg_version": 1,
   "fleet_health_subcontracts_version": 1,
+  "native_default_test_packages": [
+    "oasis7_cas",
+    "oasis7_distfs",
+    "oasis7_formal_protocol",
+    "oasis7_net",
+    "oasis7_node"
+  ],
+  "distfs_industry_target": {
+    "package": "oasis7_distfs",
+    "target_kind": "test",
+    "target_name": "incremental_industry_jobs"
+  },
+  "fleet_health_subcontract_packages": {
+    "hosted_access": ["oasis7_hosted_access"],
+    "macos_signer": [
+      "oasis7_context",
+      "oasis7_local_signer",
+      "oasis7_secure_envelope",
+      "oasis7_signer_protocol"
+    ]
+  },
+  "workspace_support_signer_image_profile_sets": [
+    ["oasis7_local_signer"],
+    ["oasis7_context", "oasis7_local_signer"],
+    ["oasis7_local_signer", "oasis7_signer_protocol"],
+    ["oasis7_context", "oasis7_local_signer", "oasis7_signer_protocol"]
+  ],
+  "standalone_cargo_manifest_scopes": {
+    "builtin_wasm_module_packages": ["oasis7_wasm_build", "wasm_build_suite"],
+    "minimal_module_template_packages": ["wasm_build_suite"]
+  },
+  "pixel_platform_package": "pixel_world_bridge",
+  "artifact_consumer_extra_groups": [
+    "consensus",
+    "distfs",
+    "fleet_health",
+    "net",
+    "node",
+    "pixel_world_bridge",
+    "viewer_js_required"
+  ],
+  "targeted_policy_required_packages": {
+    "runtime_host_packages": ["oasis7_runtime_host", "oasis7"],
+    "anchor_packages": ["oasis7_chain_runtime"],
+    "viewer_runtime_package": "oasis7_viewer_runtime"
+  },
+  "provider_artifact_checker": {
+    "package": "oasis7_distfs",
+    "features": ["sync-builtin-wasm-identity"],
+    "bin": "sync_builtin_wasm_identity"
+  },
+  "snapshot_regression_owners": {
+    "snapshot-tests": "oasis7",
+    "viewer-snapshot-tests": "oasis7_viewer_runtime"
+  },
+  "artifact_build_contracts": {
+    "viewer_binary": {"package": "oasis7_viewer_runtime", "bin": "oasis7_viewer_live"},
+    "runtime_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_chain_runtime"},
+    "endpoint_binary": {"package": "oasis7_distfs", "bin": "oasis7_durability_endpoint"},
+    "distfs_lib_package": "oasis7_distfs",
+    "formal_required_package": "oasis7_chain_runtime",
+    "storage_lib_packages": [
+      "oasis7_cas",
+      "oasis7_formal_protocol",
+      "oasis7_runtime",
+      "oasis7_world_state",
+      "oasis7_world_projection",
+      "oasis7_world_service"
+    ]
+  },
   "dark_slice_contract": {
     "version": 1,
     "mode": "enforced",
