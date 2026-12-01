@@ -29,18 +29,10 @@ pub struct BlobRef {
     pub kind: BlobKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlobRefList {
     slots: [Option<BlobRef>; 8],
     len: usize,
-}
-impl Default for BlobRefList {
-    fn default() -> Self {
-        Self {
-            slots: [None; 8],
-            len: 0,
-        }
-    }
 }
 impl BlobRefList {
     pub fn push(&mut self, value: BlobRef) -> Result<(), WireError> {
