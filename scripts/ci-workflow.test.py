@@ -846,9 +846,13 @@ def full_regression_cache_token_steps(job):
     if 'GH_TOKEN:' not in job:
         return []
     header, steps = job.split('    steps:\n', 1)
-    image = ('      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-             '@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n')
-    assert image in header and '        --user 1001:1001 --init\n' in header
+    images = (
+        '      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
+        '@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427\n',
+        '      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
+        '@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n',
+    )
+    assert any(image in header for image in images) and '        --user 1001:1001 --init\n' in header
     assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
     assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
     assert '    cache-mode: write\n' in header and '    timeout-minutes: 210\n' in header
@@ -918,6 +922,13 @@ class Workflow(unittest.TestCase):
                          f'          operation: {op}\n          role: {role}\n')
         accepted = header + ''.join(steps)
         self.assertEqual(full_regression_cache_token_steps(accepted), steps)
+        self.assertEqual(
+            full_regression_cache_token_steps(accepted.replace(
+                '32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427',
+                'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e',
+            )),
+            steps,
+        )
         self.assertEqual(full_regression_cache_token_steps('    steps:\n'), [])
         for changed in (
             accepted.replace('actions: read', 'actions: write'),
