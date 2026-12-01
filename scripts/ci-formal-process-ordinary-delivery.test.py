@@ -364,7 +364,7 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                 self.assertEqual(parent['selection'], {'suite': 'ordinary'})
                 self.assertTrue(builtin.required(parent))
                 self.assertTrue(provider.VARIABLES[0] in env and 'OASIS7_BUILTIN_WASM_FETCHER' in env)
-            self.assertEqual(len(verified), 25)  # Producer and all four consumers, all five resources.
+            self.assertEqual(len(verified), 30)  # Producer and all four consumers, all six resources.
             destination = self.root / ('consume-' + self.plan['ordinary_partitions'][1])
             for entry in (provider_files['wasm'], modules['m1.memory.core']['metadata']):
                 path = destination / entry['path']
