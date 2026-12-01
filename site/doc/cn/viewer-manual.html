@@ -138,7 +138,7 @@ fi
 agent-browser --session "$AB_SESSION" console | tee "$VIEWER_EVIDENCE_DIR/console.log"
 agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-web.png"</code></pre>
         <p>保留采样原失败码；采样成功但 close 失败则返回非零。当前目录的 close.log / cleanup.status 保存 cleanup blocker 诊断；close 非零不代表进程必然仍活着，只回收本轮 session。</p>
-        <p>最小采证标准：release/UI 页面可加载、<code>__AW_TEST__</code> 不存在，并保留可见连接状态或明确 blocker 的截图与 console。visual-test 另要求显式构建及 opt-in 后 API 可用、<code>getState().renderMode=viewer</code>（或兼容 alias <code>software_safe</code>）并保留 state。页面加载或测试 API 可用不证明 renderer-ready、真实输入或正式玩法通过。</p>
+        <p>最小采证标准：release/UI 页面可加载、<code>__AW_TEST__</code> 不存在，并保留可见连接状态或明确 blocker 的截图与 console。visual-test 另要求显式构建及 opt-in 后 API 可用、<code>getState().renderMode=viewer</code>（唯一可接受的运行态值；旧静态 alias URL 不会返回第二种模式）并保留 state。页面加载或测试 API 可用不证明 renderer-ready、真实输入或正式玩法通过。</p>
       </section>
 
       <section class="section" data-reveal>

@@ -495,9 +495,12 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
             .unwrap()
             .as_bytes(),
     );
+    // Removing the physical page releases its own reservation.
+    let after_remove = memory.used();
+    assert!(after_remove < retained);
     assert!(
         read_qualified_runtime_history_index_point_v1(&selected, 1, &mut read, &mut work(),)
             .is_err()
     );
-    assert_eq!(memory.used(), retained);
+    assert_eq!(memory.used(), after_remove);
 }
