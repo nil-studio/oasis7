@@ -1898,7 +1898,7 @@ class PythonControlContracts(unittest.TestCase):
         old = json.loads(json.dumps(config))
         old.pop('formal_full_profiles_only_version', None)
         old.pop('formal_deferred_ordinary_cases', None)
-        paths = ('scripts/ci-local-check-plan.py', 'scripts/ci-local-check-plan.test.py')
+        paths = ('scripts/ci-local-check-plan.py', 'scripts/ci-local-check-plan-future.test.py')
         for path in paths:
             old['scoped_control_paths'].pop(path, None)
             old['python_control_contracts'].pop(path, None)
@@ -2047,7 +2047,7 @@ class PythonControlContracts(unittest.TestCase):
         Path(second).unlink()
         plan = selector.select(config, self.base, self.commit())
         self.assertEqual(plan['python_control_paths'], [second])
-        self.assertIn('scripts/ci-cache-policy.test.py',
+        self.assertIn('scripts/tests/ci-cache-policy.test.py',
                       plan['python_control_tests']['workflow_governance'])
 
     def test_dark_full_cache_roles_use_the_trusted_exact_control_paths(self):

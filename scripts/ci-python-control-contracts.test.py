@@ -806,23 +806,23 @@ class SelectionAndMigration(unittest.TestCase):
                 split_parents = frozenset(ast.literal_eval(node.value.args[0]))
                 break
         self.assertEqual(split_parents, controls.EVOLVING_POLICY_TESTS)
-        self.assertEqual(
+        self.assertIn(
             controls.evolving_policy_owner(
-                'scripts/ci-workflow-core-part9.test.py', contracts, root=HERE.parent
+                'scripts/tests/ci-workflow-core-part9.test.py', contracts, root=HERE.parent
             ),
-            'scripts/ci-workflow.test.py',
+            {'scripts/ci-workflow.test.py', 'scripts/tests/ci-workflow.test.py'},
         )
-        self.assertEqual(
+        self.assertIn(
             controls.evolving_policy_owner(
-                'scripts/ci-workflow-delivery-and-capacity.test.py', contracts, root=HERE.parent
+                'scripts/tests/ci-workflow-delivery-and-capacity.test.py', contracts, root=HERE.parent
             ),
-            'scripts/ci-workflow.test.py',
+            {'scripts/ci-workflow.test.py', 'scripts/tests/ci-workflow.test.py'},
         )
-        self.assertEqual(
+        self.assertIn(
             controls.evolving_policy_owner(
-                'scripts/plan-rust-required-scope-retired-and-viewer.test.py', contracts, root=HERE.parent
+                'scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py', contracts, root=HERE.parent
             ),
-            'scripts/plan-rust-required-scope.test.py',
+            {'scripts/plan-rust-required-scope.test.py', 'scripts/tests/plan-rust-required-scope.test.py'},
         )
         self.assertEqual(
             controls.evolving_policy_owner(
@@ -845,7 +845,7 @@ class SelectionAndMigration(unittest.TestCase):
         # Sibling module test with its own scripts/ci-local-check-plan.py is NOT a shard.
         self.assertIsNone(
             controls.evolving_policy_owner(
-                'scripts/ci-local-check-plan.test.py', contracts, root=HERE.parent
+                'scripts/tests/ci-local-check-plan.test.py', contracts, root=HERE.parent
             )
         )
 

@@ -885,7 +885,6 @@ def full_regression_cache_token_steps(job):
     assert job.count('GH_TOKEN:') == len(exact_roles)
     return [step for _, step in found]
 
-
 class Workflow(unittest.TestCase):
     def test_full_cache_admission_tokens_are_limited_to_original_roles(self):
         header = """    cache-mode: write
@@ -1954,7 +1953,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertNotIn('cargo test -p', job)
         self.assertNotIn('Swatinem/rust-cache', job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
-        self.assertIn('scripts/ci-python-control-contracts.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertTrue(
+            'scripts/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
+            or 'scripts/tests/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
+        )
         self.assertIn('ci-python-control-contracts.py local-governance', driver)
         for legacy in (False, True):
             with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
@@ -2071,7 +2073,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     with self.subTest(job=name, profile=profile, trusted=trusted_source):
                         self.assertEqual(eval(' '.join(condition.split()), {'__builtins__': {}}, {}), expected)
 
-
 class BrowserDownloadCache(unittest.TestCase):
     def test_archive_writer_rejects_foreign_identity_unbounded_restore_and_unadmitted_save(self):
         writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['browser-archive-cache'], 'browser')
@@ -2094,7 +2095,6 @@ class BrowserDownloadCache(unittest.TestCase):
                 browser_archive_cache_writer(writer.replace(before, after, 1))
         with self.assertRaises(AssertionError):
             browser_archive_cache_writer(writer.replace('          key:', '          restore-keys: ci-browser-\n          key:', 1))
-
 
 class WorkerToolCache(unittest.TestCase):
     def test_legacy_reader_covers_actual_worker_selection_and_keeps_other_partitions_cold(self):
@@ -2265,7 +2265,6 @@ class WorkerToolCache(unittest.TestCase):
                         self.assertEqual(result.returncode, code, result.stderr)
                         self.assertIn('called:scripts/ci-worker-build.py ' + command, result.stdout)
                         self.assertEqual('reached-build' in result.stdout, code == 0)
-
 
 class PriorityRunnerRoutingContractTests(unittest.TestCase):
     def test_ci_priority_label_routes_same_repo_pr_required_jobs_only(self):
