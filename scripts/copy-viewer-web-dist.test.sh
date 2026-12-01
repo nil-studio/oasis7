@@ -451,6 +451,14 @@ expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
 viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+# Unknown modes must not bypass the required-file iterator via process
+# substitution and accidentally accept a manifest-valid canonical-only dist.
+for invalid_mode in canonical-only --bogus "compat --canonical-only"; do
+  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" "$invalid_mode" >/dev/null 2>&1; then
+    echo "viewer freshness accepted invalid mode: $invalid_mode" >&2
+    exit 1
+  fi
+done
 if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo "compatibility contract must reject a canonical-only dist" >&2
   exit 1
