@@ -116,7 +116,8 @@ fn prepaid_response_digest_refusal_precedes_protected_rpc_signature() {
     .unwrap();
     acquisitions.store(0, Ordering::SeqCst);
     signatures.store(0, Ordering::SeqCst);
-    // Admit ancestry and HOT originals/copies, leaving no digest payload room.
+    // Admit ancestry and HOT originals/copies first. The pinned identities
+    // now have their own admission phase before the response digest.
     let checkpoint = endpoint.store.checkpoint_bytes().unwrap();
     let minimum = fixture.authority.definition().world.genesis_head().unwrap();
     let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
@@ -129,32 +130,64 @@ fn prepaid_response_digest_refusal_precedes_protected_rpc_signature() {
     let ancestry_fee = empty.reserved_bytes() + std::mem::size_of::<Vec<Vec<u8>>>();
     drop(empty);
     assert_eq!(probe.used(), 0);
-    let memory = oasis7_proto::memory_budget::MemoryBudget::new(
-        ancestry_fee + 2 * (checkpoint.len() + std::mem::size_of::<Vec<u8>>()),
-        0,
-    )
-    .unwrap();
-    let mut stop = || false;
-    let error = endpoint
-        .sign_formal_rpc_response(
-            h(21),
-            h(22),
-            minimum,
-            Ok(super::super::super::super::transport::Value::Complete),
-            Some(RpcReadBudget::new(&memory, &work, &mut stop)),
-        )
-        .err()
-        .expect("the original pool cannot admit the response digest payload");
-    assert!(
-        matches!(&error, FormalError::Invalid(message)
-            if message.starts_with("formal RPC response body encoding:")),
-        "{error:?}"
-    );
-    assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
-    assert_eq!(signatures.load(Ordering::SeqCst), 0);
+    let retained = ancestry_fee + 2 * (checkpoint.len() + std::mem::size_of::<Vec<u8>>());
+    let identity_retained = retained + 2 * (64 + std::mem::size_of::<String>());
+    for limit in [retained, 1 << 20] {
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(limit, 0).unwrap();
+        let mut pressure = None;
+        acquisitions.store(0, Ordering::SeqCst);
+        signatures.store(0, Ordering::SeqCst);
+        let error = {
+            let mut stop = || {
+                // In the larger pool, exhaust only the remaining workspace
+                // after both identity digests are live and their encoder
+                // loans have ended. Keep the original response digest test.
+                if limit > retained
+                    && pressure.is_none()
+                    && !work.is_child_active()
+                    && memory.used() == identity_retained
+                {
+                    pressure = Some(
+                        memory
+                            .reserve(
+                                limit - memory.used(),
+                                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                            )
+                            .unwrap(),
+                    );
+                }
+                false
+            };
+            endpoint
+                .sign_formal_rpc_response(
+                    h(21),
+                    h(22),
+                    minimum.clone(),
+                    Ok(super::super::super::super::transport::Value::Complete),
+                    Some(RpcReadBudget::new(&memory, &work, &mut stop)),
+                )
+                .err()
+                .expect("the original pool must refuse before signing")
+        };
+        if limit == retained {
+            assert_eq!(error, invalid("formal RPC authority validation admission"));
+            assert!(pressure.is_none());
+        } else {
+            assert!(pressure.is_some(), "both paid identity owners must be live");
+            assert!(
+                matches!(&error, FormalError::Invalid(message)
+                    if message.starts_with("formal RPC response body encoding:")),
+                "{error:?}"
+            );
+        }
+        assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
+        assert_eq!(signatures.load(Ordering::SeqCst), 0);
+        drop(pressure);
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    }
     assert!(work.remaining_steps() < 1_000_000);
     assert!(work.remaining_read_bytes() < 1 << 30);
-    assert_eq!(memory.used(), 0);
 }
 
 fn signed_rpc(

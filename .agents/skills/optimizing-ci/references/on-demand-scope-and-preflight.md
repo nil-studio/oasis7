@@ -16,12 +16,12 @@
 
 | 文件 | 在按需选测与前置门控中的职责 | 对应本地单测 |
 | --- | --- | --- |
-| `scripts/ci-required-scope.json` | 声明 `package_groups`、`resources`、路径 `rules`、`scoped_control_paths` 及子契约能力版本（如 `fleet_health_subcontracts_version`） | `scripts/plan-rust-required-scope.test.py` |
-| `scripts/plan-rust-required-scope.py` | 基于真实 `cargo metadata` 依赖闭包选组，计算多平台子契约集合（`*_oses`、`*_checks`），支持 `--explain-fallbacks` 输出慢速回退触发层级与具体路径，不满足安全前提时保守回退全矩阵或 `scope=full` | `scripts/plan-rust-required-scope.test.py`、`scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py` |
+| `scripts/ci-required-scope.json` | 声明 `package_groups`、`resources`、路径 `rules`、`scoped_control_paths` 及子契约能力版本（如 `fleet_health_subcontracts_version`） | `scripts/tests/plan-rust-required-scope.test.py` |
+| `scripts/plan-rust-required-scope.py` | 基于真实 `cargo metadata` 依赖闭包选组，计算多平台子契约集合（`*_oses`、`*_checks`），支持 `--explain-fallbacks` 输出慢速回退触发层级与具体路径，不满足安全前提时保守回退全矩阵或 `scope=full` | `scripts/tests/plan-rust-required-scope.test.py`、`scripts/plan-rust-required-scope-member-cargo-and-mounts.test.py` |
 | `scripts/check-ci-scope-paths.py` | 在 `baseline` 与 `check-local.py --profile quick` 必跑入口校验精确路径存在性、`HEAD` 全树跟踪条目（含 regular blob、executable、symlink 与 `160000` gitlink）零未知输入反向门禁，并执行快速路径防回退哨兵（核对 `generated_inputs` / `ordinary_scale_contract.anchors` / `ordinary_fast_support_contracts.callers` SHA-256 锚点新鲜度、快速组件静态模块/`OUT_DIR` 无歧义解析、生产文件非测试项禁挂 `test_tier_full` 以及代表性快速组件与 `Adapter`/`Cutover` 原型的 `inline` 可达性） | `scripts/check-governance-hygiene.test.py` |
-| `.github/workflows/rust.yml` | 定义 `fast-preflight`、双处计划投影（`workflow-plan` 与 `&validate-complete-selection`）、动态 `matrix.os` 及步骤级 `if:` 守卫 | `scripts/ci-workflow.test.py` |
-| `scripts/ci-tests.sh` | 执行组内具体检查命令，承接显式受控环境变量（如 `OASIS7_SKIP_RUSTFMT`）去重同源前置检查 | `scripts/ci-formal-process.test.py`、`scripts/ci-workflow.test.py` |
-| `scripts/ci-python-control-contracts.py` | 在 `workflow-governance` 中总控 `ci-authority` 受信测试：`EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅跑 `FIXED_TESTS` 红线子集并在候选侧跑完整新套件；其余契约套件在无全量策略迁移（`boundaries` 含 `ci-required-scope.json` / `ci-python-control-contracts.py`）时跑 `policy_sha` 全集，`FIXED_TESTS` 始终在受信侧强制执行且禁删改签名 | `scripts/ci-python-control-contracts.test.py` |
+| `.github/workflows/rust.yml` | 定义 `fast-preflight`、双处计划投影（`workflow-plan` 与 `&validate-complete-selection`）、动态 `matrix.os` 及步骤级 `if:` 守卫 | `scripts/tests/ci-workflow.test.py` |
+| `scripts/ci-tests.sh` | 执行组内具体检查命令，承接显式受控环境变量（如 `OASIS7_SKIP_RUSTFMT`）去重同源前置检查 | `scripts/ci-formal-process.test.py`、`scripts/tests/ci-workflow.test.py` |
+| `scripts/ci-python-control-contracts.py` | 在 `workflow-governance` 中总控 `ci-authority` 受信测试：`EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅跑 `FIXED_TESTS` 红线子集并在候选侧跑完整新套件；其余契约套件在无全量策略迁移（`boundaries` 含 `ci-required-scope.json` / `ci-python-control-contracts.py`）时跑 `policy_sha` 全集，`FIXED_TESTS` 始终在受信侧强制执行且禁删改签名 | `scripts/tests/ci-python-control-contracts.test.py` |
 | `scripts/ci-required-result.py` | 在 `required-gate` 中强制所有被选中的逻辑检查组对应宿主结果为 `'success'`（因前置失败变为 `'skipped'` 时确定性判败） | `scripts/ci-required-result.test.py` |
 
 ## 3. 四大验证有效的按需与快速失败模式
@@ -74,12 +74,16 @@
 3. **推送前验证 `policy_sha` `FIXED_TESTS` 红线兼容性**：修改 `rust.yml` 前可在本地精确加载 `origin/main` 的 `FIXED_TESTS['scripts/ci-workflow.test.py']` 对当前候选工作区做秒级跨版本校验（改动涉及 `ci-full-result.py` 时一并核对 `FIXED_TESTS` 中的 `ci-full-result.test.py` 项）：
    ```bash
    python3 -c "
-   import pathlib, subprocess, sys, types, unittest
+   import json, pathlib, subprocess, sys, types, unittest
    rmod = {}
    exec(subprocess.check_output(['git', 'show', 'origin/main:scripts/ci-python-control-contracts.py'], text=True), rmod)
-   fixed = rmod['FIXED_TESTS']['scripts/ci-workflow.test.py']
-   wf_src = subprocess.check_output(['git', 'show', 'origin/main:scripts/ci-workflow.test.py'], text=True)
-   target = pathlib.Path('scripts/ci-workflow.test.py').resolve()
+   key = 'scripts/ci-workflow.test.py'
+   fixed = rmod['FIXED_TESTS'][key]
+   cfg = json.loads(subprocess.check_output(['git', 'show', 'origin/main:scripts/ci-required-scope.json']))
+   registered = {path for spec in cfg['python_control_contracts'].values() for path in spec['tests']}
+   path = rmod['fixed_registered_paths'](registered)[key]
+   wf_src = subprocess.check_output(['git', 'show', 'origin/main:' + path], text=True)
+   target = pathlib.Path(path).resolve()
    sys.path.insert(0, str(target.parent)); sys.argv = [str(target)]
    mod = types.ModuleType('policy_workflow_fixed')
    mod.__file__ = str(target); sys.modules[mod.__name__] = mod
@@ -96,8 +100,8 @@
 
 ```bash
 # 1. 选测规划器、工作流图与门禁结果回归
-TMPDIR=/dev/shm python3 scripts/plan-rust-required-scope.test.py
-TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py
+TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py
+TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 python3 scripts/ci-required-result.test.py
 python3 scripts/ci-python-control-contracts.py local-governance
 
@@ -112,7 +116,7 @@ python3 scripts/check-local.py --profile quick --base-ref origin/main
 
 提交前逐项核对 7 个高频陷阱：
 1. **`rust.yml` 双投影列表必须对称同步**：向 `selection.json` 新增任何由工作流消费的字段时，必须同时更新 `select` 的 `workflow-plan` 步骤与门禁共用的 YAML 锚点 `&validate-complete-selection` 两处 `fields` 列表、多键同现校验（`any` + `not all`）和类型/白名单检查，并在 `ci-workflow.test.py` 的 `test_large_workflow_projection_preserves_fields_and_binds_complete_file_and_identity` 登记该 `fromJSON(needs.select.outputs.plan).<key>`。
-2. **单行 `if:` 改多行 `if: >-` 破坏静态子串断言**：给既有步骤追加条件前，先在 `scripts/ci-workflow.test.py` 检索该步骤名及 `runner.os ==`，将硬编码 `assertIn("if: runner.os == 'Linux'", step)` 提前放宽为正则 `r"if:\s*(?:>-\s*)?runner\.os == 'Linux'"`（注意单引号 `'` 非单词字符，末尾勿加 `\b`）。
+2. **单行 `if:` 改多行 `if: >-` 破坏静态子串断言**：给既有步骤追加条件前，先在 `scripts/tests/ci-workflow.test.py` 检索该步骤名及 `runner.os ==`，将硬编码 `assertIn("if: runner.os == 'Linux'", step)` 提前放宽为正则 `r"if:\s*(?:>-\s*)?runner\.os == 'Linux'"`（注意单引号 `'` 非单词字符，末尾勿加 `\b`）。
 3. **合并组宿主的连带门控覆盖**：检查宿主 Job（如 `node` 承载 `consensus`、`scenario-regression` 承载 `pixel_world_bridge` 与 `cargo_tooling_contracts`、`fleet-health` 承载 `windows_rollout`）时，单测必须分别构造“宿主原组未选中、仅合并子组选中”的组合输入验证 `if:` 求值，防止漏门控或误跳过合并子组。
 4. **`plan-rust-required-scope.test.py` 临时 Cargo 夹具硬约束**：`cargo_graph` 要求测试夹具根 `Cargo.toml` 显式列出具体 `members = [...]` 路径（不支持 `"crates/*"` 通配）并包含 `[workspace.dependencies]`（推荐基于 `self.ROOT_TOML` 派生），且夹具内所有文件路径须命中已注册规则以免抛 `UnknownInputsError`。
 5. **`FIXED_TESTS` 方法身份与默认行为不可退化**：修改 `scripts/ci-tests.sh` 或控制面测试时，核对 `scripts/ci-python-control-contracts.py` 中的 `FIXED_TESTS` 清单，不得删除受信固定测试方法名或改变无新增环境变量时的默认执行顺序。

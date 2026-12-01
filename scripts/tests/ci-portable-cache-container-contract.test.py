@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location('workflow_contract_authority', ROOT / 'scripts/ci-workflow.test.py')
+spec = importlib.util.spec_from_file_location('workflow_contract_authority', ROOT / 'scripts/tests/ci-workflow.test.py')
 authority = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(authority)
 

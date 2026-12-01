@@ -34,7 +34,7 @@
 - **相关契约单测**：
   ```bash
   python3 scripts/ci-full-result.test.py
-  TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py PriorityRunnerRoutingContractTests
+  TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py PriorityRunnerRoutingContractTests
   ```
 
 ## 4. 全仓容量盘点的三项联动盲区（Runner 配额、缓存池与冷却耦合）

@@ -127,7 +127,7 @@ class WorkflowCorePart13(unittest.TestCase):
         return workflow, workflow_jobs(workflow)['shared-native-cache']
 
     def run_selection(self, directory, *, event='schedule', candidate=False, source_ref='',
-                      ref=None, policy_config=None, candidate_config=None):
+                      ref=None, policy_config=None, candidate_config=None, omit_engine=False):
         """Execute the real workflow shell against immutable local Git fixtures."""
         repo = Path(directory) / 'repo'
         repo.mkdir()
@@ -143,7 +143,7 @@ class WorkflowCorePart13(unittest.TestCase):
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
-        if (ROOT / 'scripts/ci_engine').is_dir():
+        if not omit_engine and (ROOT / 'scripts/ci_engine').is_dir():
             for ef in sorted((ROOT / 'scripts/ci_engine').rglob('*.py')):
                 dst = repo / ef.relative_to(ROOT)
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -188,6 +188,16 @@ class WorkflowCorePart13(unittest.TestCase):
             plan = json.loads((Path(directory) / 'selection.json').read_text())
             values['plan'] = json.dumps(project_selection(directory), separators=(',', ':'))
         return result, values, plan, policy, source
+
+    def test_candidate_dispatch_rejects_current_policy_missing_sibling_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, values, plan, _, _ = self.run_selection(
+                directory, event='workflow_dispatch', candidate=True, omit_engine=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('missing sibling ci_engine', result.stderr)
+            self.assertFalse(values)
+            self.assertIsNone(plan)
+            self.assertFalse((Path(directory) / 'selection.json').exists())
 
     def test_component_image_writer_runs_only_for_current_main_cache_events(self):
         workflow, _ = self.shared_cache_workflow()

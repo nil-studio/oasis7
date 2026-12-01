@@ -398,7 +398,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
             selector.select(self.config, preexisting_base, attempt_head, profile='pr-fast')
 
     def test_ordinary_scope_config_slice_v2_narrows_additive_governance_test_splits_safely(self):
-        self.write('scripts/ci-workflow.test.py', '# existing suite\n')
+        self.write('scripts/tests/ci-workflow.test.py', '# existing suite\n')
         self.write('scripts/ci-required-scope.json', json.dumps(self.config))
         split_base = self.commit()
 
@@ -413,11 +413,11 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
             'group': 'workflow_governance',
             'tests': [new_test],
         }
-        split_cfg['python_control_contracts']['scripts/ci-workflow.test.py']['tests'] = [
-            *split_cfg['python_control_contracts']['scripts/ci-workflow.test.py']['tests'],
+        split_cfg['python_control_contracts']['scripts/tests/ci-workflow.test.py']['tests'] = [
+            *split_cfg['python_control_contracts']['scripts/tests/ci-workflow.test.py']['tests'],
             new_test,
         ]
-        self.write('scripts/ci-workflow.test.py', '# split out part99\n')
+        self.write('scripts/tests/ci-workflow.test.py', '# split out part99\n')
         self.write(new_test, '# split suite\n')
         self.write('scripts/ci-required-scope.json', json.dumps(split_cfg))
         split_head = self.commit()
@@ -426,7 +426,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         plan = selector.select(self.config, split_base, split_head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
-        self.assertIn('scripts/ci-workflow.test.py', plan['python_control_paths'])
+        self.assertIn('scripts/tests/ci-workflow.test.py', plan['python_control_paths'])
         self.assertFalse(plan['test_policy_changed'])
 
         # 2) Under v1 policy, governance test split conservatively falls back to full

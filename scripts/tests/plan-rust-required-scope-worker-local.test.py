@@ -129,7 +129,7 @@ class WorkerCompileDriverContract(unittest.TestCase):
 class WorkerPolicyBootstrap(unittest.TestCase):
     def test_ci_only_upgrade_does_not_rescan_unmodified_worker_rust_cfg(self):
         paths=['scripts/plan-rust-required-scope.py','scripts/ci-tests.sh',
-               'scripts/plan-rust-required-scope.test.py',
+               'scripts/tests/plan-rust-required-scope.test.py',
                'doc/testing/ci/ci-tiered-execution.design.md']
         with patch.object(selector,'git',side_effect=AssertionError('no Rust source lookup')):
             self.assertEqual(selector.changed_test_policy('base','source',paths,{},set(),{}),([],False,[]))
