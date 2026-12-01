@@ -25,6 +25,7 @@
     "test:perf-harness": "vitest run software_safe_src/performance_metrics.test.js",
     "build:viewer:bundle": "vite build --config vite.software-safe.config.mjs",
     "build:viewer": "npm run build:viewer:bundle && node ./scripts/finalize-software-safe-build.mjs",
+    "build:viewer:canonical-only": "npm run build:viewer:bundle && node ./scripts/finalize-software-safe-build.mjs release --canonical-only",
     "build:software-safe": "npm run build:viewer",
     "build:viewer:visual-test": "vite build --mode visual-test --config vite.software-safe.config.mjs && node ./scripts/finalize-software-safe-build.mjs visual-test",
     "test:browser-functional": "node ./scripts/browser-functional-regression.mjs",
