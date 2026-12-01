@@ -58,9 +58,10 @@ export async function writeViewerCompatAliases(viewerRoot, distDir, { canonicalO
     resolve(outputDir, "software_safe_first_agent_claim_evidence.html"),
   ];
   if (canonicalOnly) {
-    // A stale generated dist must not silently republish retired public routes.
+    // A stale generated dist must not republish raw or precompressed retired routes.
     // Keep this opt-in until the distribution consumers move to canonical-only.
-    await Promise.all(aliasPaths.map((path) => rm(path, { force: true })));
+    await Promise.all(aliasPaths.flatMap((path) => [path, `${path}.gz`, `${path}.br`])
+      .map((path) => rm(path, { force: true })));
     return;
   }
 
