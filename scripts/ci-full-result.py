@@ -447,9 +447,11 @@ class GitHub:
             return decode_json(bundle.read(entries[0]))
 
 
-def resolve_full_workflows(api) -> dict[str, int]:
-    resolved = {}
+def resolve_full_workflows(api, *, known: dict[str, int] | None = None) -> dict[str, int]:
+    resolved = dict(known) if known else {}
     for path in FULL_WORKFLOWS:
+        if path in resolved:
+            continue
         filename = path.rsplit("/", 1)[-1]
         try:
             workflow = api.get(f"actions/workflows/{filename}")
@@ -909,11 +911,16 @@ def periodic_decision(history, context, now):
 
 
 def admit_periodic(api, context, now):
-    valid_workflows = resolve_full_workflows(api)
     run = api.get(f"actions/runs/{context['run_id']}")
-    validate_admission_context(context, run, api.repository, valid_workflows)
+    validate_admission_context(context, run, api.repository)
     if run.get("status") != "in_progress":
         raise ValueError("periodic admission must execute inside its active Actions run")
+    wf_path = run.get("path")
+    current_wf = api.get(f"actions/workflows/{wf_path.rsplit('/', 1)[-1]}").get("id")
+    if type(current_wf) is not int or current_wf < 1:
+        raise ValueError("unknown canonical Rust workflow")
+    trusted_schedule(run, {wf_path: current_wf})
+    valid_workflows = resolve_full_workflows(api, known={wf_path: current_wf})
     history, _, _ = periodic_history(api, now, current_run=run, for_admission=True, valid_workflows=valid_workflows)
     return validate_admission(periodic_decision(history, context, now), run, api.repository, valid_workflows)
 
