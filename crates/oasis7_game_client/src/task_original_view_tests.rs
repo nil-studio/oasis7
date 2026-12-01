@@ -45,7 +45,7 @@ fn original_task_read_authenticates_exact_http_projection_before_exposing_narrow
             response.version.commit.world.world_id = "other-world".into();
         }
         if edit == 5 {
-            response.view["canonical_agent_owner"] = serde_json::json!({"agent_id":"other","world_id":"world","reorg_epoch":0,"canonical_authority":{"branch_id":"main","agent_identity_generation":1}});
+            response.view["canonical_agent_owner"] = serde_json::json!({"agent_id":"other","player_id":"owner","public_key":hex::encode([7;32]),"current_intent_id":null,"world_id":"world","reorg_epoch":0,"canonical_authority":{"branch_id":"main","agent_identity_generation":1}});
         }
         let response: ReadWorldViewResponse<OriginalTaskReadProjectionV1> =
             serde_json::from_value(serde_json::to_value(response).unwrap()).unwrap();
