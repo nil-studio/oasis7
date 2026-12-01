@@ -81,6 +81,17 @@ fn publish_is_pinned_and_compatible_with_existing_cas() {
     assert_eq!(store.put_bytes(&data).unwrap(), hash);
     writer.publish(&store, "staging").unwrap();
     assert!(store.is_effectively_pinned(&hash).unwrap());
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, data.len() as u32)
+            .unwrap()
+    );
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, data.len() as u32 - 1)
+            .is_err()
+    );
+    assert!(!store.has_verified_blob_with_len(&[0; 32], 1).unwrap());
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -89,4 +100,28 @@ fn extreme_length_is_rejected_before_creating_staging() {
     let staging = path();
     assert!(BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX).is_err());
     assert!(!staging.exists());
+}
+
+#[test]
+fn sha256_store_rejected_before_namespace_publication() {
+    let root = path();
+    std::fs::create_dir_all(&root).unwrap();
+    let store = oasis7_cas::LocalCasStore::new_with_hash_algorithm(
+        &root,
+        oasis7_cas::HashAlgorithm::Sha256,
+    );
+    let data = b"hello";
+    let cid = *blake3::hash(data).as_bytes();
+    let mut writer = BaoVerifiedStreamWriter::new(
+        root.join("staging"),
+        cid,
+        leaf_hash(0, data),
+        data.len() as u64,
+    )
+    .unwrap();
+    writer.push_chunk(data, &[]).unwrap();
+    assert!(writer.publish(&store, "staging").is_err());
+    assert!(!store.blobs_dir().exists());
+    drop(writer);
+    std::fs::remove_dir_all(root).unwrap();
 }

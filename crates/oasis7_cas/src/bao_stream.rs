@@ -40,6 +40,9 @@ impl BaoVerifiedStreamWriter {
         store: &crate::LocalCasStore,
         pin_scope: &str,
     ) -> Result<(), oasis7_proto::world_error::WorldError> {
+        if store.hash_algorithm() != crate::HashAlgorithm::Blake3 {
+            return Err(invalid().into());
+        }
         self.finish()?;
         let _guard = store.acquire_retention_guard()?;
         let cid = blake3::Hash::from(self.cid).to_hex().to_string();
@@ -53,10 +56,12 @@ impl BaoVerifiedStreamWriter {
         // Pin before namespace publication: a crash can retain an absent blob,
         // but can never expose an unpinned admitted reference to cooperative GC.
         crate::write_json_atomic(&pins, &pin_path)?;
+        #[cfg(unix)]
         File::open(pin_parent)?.sync_all()?;
         // hard_link is create-if-absent: a concurrent publisher is never overwritten.
         match std::fs::hard_link(&self.path, &destination) {
             Ok(()) => {
+                #[cfg(unix)]
                 File::open(&store.blobs_dir)?.sync_all()?;
                 Ok(())
             }
@@ -64,7 +69,7 @@ impl BaoVerifiedStreamWriter {
                 crate::local_blob_codec::decode_local_blob_with(
                     crate::HashAlgorithm::Blake3,
                     &cid,
-                    File::open(&destination)?,
+                    crate::store::open_existing_blob(&destination)?.ok_or_else(invalid)?,
                     self.length as usize,
                     Some(18),
                     |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
@@ -152,5 +157,36 @@ impl BaoVerifiedStreamWriter {
 impl Drop for BaoVerifiedStreamWriter {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+impl crate::LocalCasStore {
+    /// Verify an existing blob without materializing its contents. Missing is false;
+    /// corruption, incompatible hashing, length mismatch and I/O fail closed.
+    pub fn has_verified_blob_with_len(
+        &self,
+        cid: &[u8; 32],
+        byte_len: u32,
+    ) -> Result<bool, oasis7_proto::world_error::WorldError> {
+        if self.hash_algorithm() != crate::HashAlgorithm::Blake3 {
+            return Err(invalid().into());
+        }
+        let hash = blake3::Hash::from(*cid).to_hex().to_string();
+        let path = self.blob_path(&hash)?;
+        let Some(file) = crate::store::open_existing_blob(&path)? else {
+            return Ok(false);
+        };
+        let (_, receipt) = crate::local_blob_codec::decode_local_blob_with(
+            crate::HashAlgorithm::Blake3,
+            &hash,
+            file,
+            byte_len as usize,
+            Some(18),
+            |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
+        )?;
+        if receipt.decoded_bytes != byte_len as usize {
+            return Err(invalid().into());
+        }
+        Ok(true)
     }
 }
