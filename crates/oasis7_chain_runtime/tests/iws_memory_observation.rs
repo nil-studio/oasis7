@@ -1,57 +1,9 @@
 //! Linux process memory observations for the IWS scaling acceptance.
-//! This test-only module does not grant execution or storage authority.
+#[path = "../examples/iws_legacy_workload/observation.rs"]
+mod observation;
+use observation::{MemorySample, read_fields, sample};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::Path};
-
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct MemorySample {
-    rss_kib: u64,
-    pss_kib: u64,
-    peak_rss_kib: u64,
-}
-
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-fn read_fields(input: &str, wanted: &[&str]) -> io::Result<BTreeMap<String, u64>> {
-    let mut values = BTreeMap::new();
-    for line in input.lines() {
-        let Some((key, rest)) = line.split_once(':') else {
-            continue;
-        };
-        if !wanted.contains(&key) {
-            continue;
-        }
-        let mut parts = rest.split_whitespace();
-        let value = parts
-            .next()
-            .and_then(|part| part.parse::<u64>().ok())
-            .ok_or_else(|| invalid("invalid memory value"))?;
-        if parts.next() != Some("kB") || parts.next().is_some() {
-            return Err(invalid("unexpected memory unit"));
-        }
-        if values.insert(key.to_owned(), value).is_some() {
-            return Err(invalid("duplicate memory field"));
-        }
-    }
-    if values.len() != wanted.len() {
-        return Err(invalid("missing memory field"));
-    }
-    Ok(values)
-}
-
-fn sample(proc_dir: &Path) -> io::Result<MemorySample> {
-    let rollup = fs::read_to_string(proc_dir.join("smaps_rollup"))?;
-    let status = fs::read_to_string(proc_dir.join("status"))?;
-    let memory = read_fields(&rollup, &["Rss", "Pss"])?;
-    let peak = read_fields(&status, &["VmHWM"])?;
-    Ok(MemorySample {
-        rss_kib: memory["Rss"],
-        pss_kib: memory["Pss"],
-        peak_rss_kib: peak["VmHWM"],
-    })
-}
+use std::{io, path::Path};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct PhaseObservation {
@@ -117,89 +69,53 @@ fn missing_proc_is_not_reported_as_zero() {
     assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
 }
 
+#[test]
+fn bound_observation_rejects_timeout_changed_input_and_existing_output() {
+    use observation::observe_legacy;
+    use std::time::Duration;
+
+    let empty = serde_json::json!({});
+    let missing = Path::new("/nonexistent-iws-proc");
+    let zero = observe_legacy(missing, missing, Duration::ZERO, &empty).unwrap_err();
+    if !cfg!(target_os = "linux") {
+        assert_eq!(zero.kind(), io::ErrorKind::Unsupported);
+        return;
+    }
+    assert_eq!(zero.kind(), io::ErrorKind::InvalidData);
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("iws-observe-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let scratch = Scratch(path);
+    std::fs::write(scratch.0.join("input.json"), b"{}").unwrap();
+    let timeout = Duration::from_secs(1);
+    let changed = observe_legacy(
+        &scratch.0,
+        &scratch.0.join("unused"),
+        timeout,
+        &serde_json::json!({"horizon": 1024}),
+    )
+    .unwrap_err();
+    assert_eq!(changed.kind(), io::ErrorKind::InvalidData);
+    assert!(!scratch.0.join("unused").exists());
+    let exists = observe_legacy(&scratch.0, &scratch.0, timeout, &empty).unwrap_err();
+    assert_eq!(exists.kind(), io::ErrorKind::AlreadyExists);
+}
+
 #[cfg(target_os = "linux")]
 mod supervised {
     use super::*;
-    use std::{
-        process::{Child, Command, Stdio},
-        thread,
-        time::{Duration, Instant},
-    };
+    use std::{process::Command, thread, time::Duration};
 
-    // Own the direct child until reaped, including every early error path.
-    struct Reap(Child);
-
-    impl Drop for Reap {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PhasePeak {
-        phase: String,
-        samples: u64,
-        elapsed_ns: u64,
-        sampled_rss_kib: u64,
-        sampled_pss_kib: u64,
-        observed_hwm_kib: u64,
-    }
-
-    fn observe(command: &mut Command, phase: &str, timeout: Duration) -> io::Result<PhasePeak> {
-        if timeout.is_zero() || phase.is_empty() {
-            return Err(invalid("empty phase or timeout"));
-        }
-        let start = Instant::now();
-        let mut child = Reap(
-            command
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()?,
-        );
-        let proc_dir = std::path::PathBuf::from(format!("/proc/{}", child.0.id()));
-        let mut peak = PhasePeak {
-            phase: phase.to_owned(),
-            samples: 0,
-            elapsed_ns: 0,
-            sampled_rss_kib: 0,
-            sampled_pss_kib: 0,
-            observed_hwm_kib: 0,
-        };
-        loop {
-            if let Some(status) = child.0.try_wait()? {
-                if !status.success() {
-                    return Err(io::Error::other("measurement child failed"));
-                }
-                if peak.samples == 0 {
-                    return Err(invalid("child exited without a memory sample"));
-                }
-                peak.elapsed_ns = u64::try_from(start.elapsed().as_nanos())
-                    .map_err(|_| invalid("elapsed time overflow"))?;
-                return Ok(peak);
-            }
-            if start.elapsed() >= timeout {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "measurement child"));
-            }
-            match sample(&proc_dir) {
-                Ok(memory) => {
-                    peak.samples += 1;
-                    peak.sampled_rss_kib = peak.sampled_rss_kib.max(memory.rss_kib);
-                    peak.sampled_pss_kib = peak.sampled_pss_kib.max(memory.pss_kib);
-                    peak.observed_hwm_kib = peak.observed_hwm_kib.max(memory.peak_rss_kib);
-                }
-                Err(error) => {
-                    // A disappearing proc entry can race a normal exit. Never
-                    // silently accept a sampling failure for a running child.
-                    if child.0.try_wait()?.is_none() {
-                        return Err(error);
-                    }
-                }
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
+    use observation::{PhasePeak, observe};
 
     #[test]
     fn observation_child() {
@@ -250,6 +166,8 @@ mod supervised {
         assert!(peak.sampled_rss_kib > 0);
         assert!(peak.sampled_pss_kib > 0);
         assert!(peak.observed_hwm_kib > 0);
+        assert_eq!(peak.live_heap_bytes, None);
+        assert_eq!(peak.reserved_bytes, None);
         let json = serde_json::to_string(&peak).unwrap();
         let decoded: PhasePeak = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.samples, peak.samples);
