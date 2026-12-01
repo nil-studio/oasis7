@@ -2144,7 +2144,7 @@ class PythonControlContracts(unittest.TestCase):
         cases = {
             'scripts/ci_process_runner.py': {'workflow_governance'},
             'scripts/ci-worker-build.py': {'workflow_governance'},
-            'scripts/ci-worker-build.test.py': {'workflow_governance'},
+            'scripts/tests/ci-worker-build.test.py': {'workflow_governance'},
             'scripts/doc_content_warnings.py': {'doc_checker_contracts'},
             'scripts/pr-review-threads.py': {'workflow_governance'},
             'scripts/pr-review-threads.test.py': {'workflow_governance'},
@@ -2165,7 +2165,7 @@ class PythonControlContracts(unittest.TestCase):
                     self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
                     self.assertEqual(plan['python_control_paths'], [path])
                     self.assertEqual(plan['python_control_tests'], {'workflow_governance': [
-                        'scripts/ci-worker-build.test.py',
+                        'scripts/tests/ci-worker-build.test.py',
                         'scripts/tests/ci-formal-process.test.py',
                         'scripts/tests/ci-local-check.test.py',
                         'scripts/tests/ci-storage-acceptance.test.py',

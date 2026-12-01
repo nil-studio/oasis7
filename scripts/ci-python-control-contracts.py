@@ -33,19 +33,19 @@ EVOLVING_POLICY_TESTS = frozenset({
     'scripts/ci-bin-ownership.test.py',
     'scripts/ci-cache-maintenance.test.py',
     'scripts/ci-cache-policy.test.py',
-    'scripts/ci-contract-jobs.test.py',
-    'scripts/ci-engine-unit.test.py',
-    'scripts/ci-formal-process.test.py',
-    'scripts/ci-full-result.test.py',
-    'scripts/ci-local-check.test.py',
-    'scripts/ci-portable-cache-container-contract.test.py',
+    'scripts/tests/ci-contract-jobs.test.py',
+    'scripts/tests/ci-engine-unit.test.py',
+    'scripts/tests/ci-formal-process.test.py',
+    'scripts/tests/ci-full-result.test.py',
+    'scripts/tests/ci-local-check.test.py',
+    'scripts/tests/ci-portable-cache-container-contract.test.py',
     'scripts/ci-release-web-image.test.py',
-    'scripts/ci-required-result.test.py',
+    'scripts/tests/ci-required-result.test.py',
     'scripts/ci-rust-cache-admission.test.py',
-    'scripts/ci-storage-acceptance.test.py',
-    'scripts/ci-support-profiles.test.py',
+    'scripts/tests/ci-storage-acceptance.test.py',
+    'scripts/tests/ci-support-profiles.test.py',
     'scripts/ci-workflow.test.py',
-    'scripts/ci-workspace-cache.test.py',
+    'scripts/tests/ci-workspace-cache.test.py',
 })
 # These are safety properties, not an exhaustive snapshot of path-selection,
 # workflow DAG wiring, or mid-migration module ownership. Evolving suites run
@@ -100,7 +100,7 @@ FIXED_TESTS = {
         'CapacityEvidenceTests.test_incomplete_or_invalid_inventory_cannot_fall_back_or_use_quota',
         'OrdinaryUploadBudgetTests.test_existing_key_remains_immutable',
     ],
-    'scripts/ci-contract-jobs.test.py': [
+    'scripts/tests/ci-contract-jobs.test.py': [
         'TestContractJobs.test_rejects_duplicate_jobs_outside_managed_block',
         'TestContractJobs.test_rejects_markers_outside_jobs',
         'TestContractJobs.test_rejects_missing_begin_marker',
@@ -109,12 +109,12 @@ FIXED_TESTS = {
         'TestContractJobs.test_rejects_symlink_workflow',
         'TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config',
     ],
-    'scripts/ci-engine-unit.test.py': [
+    'scripts/tests/ci-engine-unit.test.py': [
         'AuthorityLauncherTests.test_launcher_isolates_cwd_allows_sibling_and_rejects_symlink',
         'CapabilitySchemaTests.test_rejects_order_physical_and_orphan_violations',
         'RustSourceGraphTests.test_uncertain_paths_and_cfg_three_valued',
     ],
-    'scripts/ci-formal-process.test.py': [
+    'scripts/tests/ci-formal-process.test.py': [
         'Transition.test_selected_requires_real_success_and_not_selected_requires_skip',
         'Transition.test_formal_builder_failure_and_skip_combinations',
         'FastExecutionSelection.test_old_planner_and_uncertain_scope_cannot_narrow_old_inventory',
@@ -129,7 +129,7 @@ FIXED_TESTS = {
         'InlineExecutionSelection.test_clippy_owner_requires_the_complete_known_inline_plan',
         'DriverCoverage.test_inline_driver_builds_once_runs_manifest_and_propagates_each_failure',
     ],
-    'scripts/ci-full-result.test.py': [
+    'scripts/tests/ci-full-result.test.py': [
         'Collections.test_unsafe_artifact_redirects_never_open_storage',
         'DefinitionDigest.test_complete_governance_assertions_are_hashed_at_the_fixed_revision',
         'DefinitionDigest.test_complete_governance_inventory_cannot_escape_or_duplicate_files',
@@ -147,7 +147,7 @@ FIXED_TESTS = {
         'Qualification.test_missing_platform_result_or_inventory_entry_fails',
         'Qualification.test_source_policy_attempt_and_repository_are_bound',
     ],
-    'scripts/ci-local-check.test.py': [
+    'scripts/tests/ci-local-check.test.py': [
         'Entry.test_empty_plan_is_not_success_and_unique_reports_preserve_previous',
         'Entry.test_old_policy_cannot_be_replaced_by_candidate_and_unknown_stays_blocked',
         'Entry.test_report_write_failure_never_leaves_success_summary',
@@ -158,7 +158,7 @@ FIXED_TESTS = {
         'SupportContracts.test_invalid_and_expanded_support_plans_never_start_the_driver',
         'SupportContracts.test_support_failure_unknown_zero_and_skipped_cases_stop_later_profiles',
     ],
-    'scripts/ci-portable-cache-container-contract.test.py': [
+    'scripts/tests/ci-portable-cache-container-contract.test.py': [
         'PortableContainerContract.test_image_mount_uid_role_and_scope_mutations_fail_closed',
         'PortableContainerContract.test_original_prepare_admission_and_exact_key_negatives_are_preserved',
         'PortableContainerContract.test_preflight_and_mold_cannot_move_after_tool_io',
@@ -167,7 +167,7 @@ FIXED_TESTS = {
         'SourceCompatibility.test_each_tool_change_and_missing_source_reject',
         'SourceCompatibility.test_matching_symlinks_or_missing_material_do_not_admit',
     ],
-    'scripts/ci-required-result.test.py': [
+    'scripts/tests/ci-required-result.test.py': [
         'Results.test_command_center_failure_cannot_pass_gate',
         'Results.test_expected_success',
         'Results.test_selected_failure_cancelled_missing_skipped_unknown',
@@ -191,13 +191,13 @@ FIXED_TESTS = {
         'AdmissionTests.test_real_tar_failure_never_authorizes_upload',
         'AdmissionTests.test_unknown_family_is_not_echoed_at_any_denied_checkpoint',
     ],
-    'scripts/ci-storage-acceptance.test.py': [
+    'scripts/tests/ci-storage-acceptance.test.py': [
         'Contracts.test_summary_rejects_missing_duplicate_mixed_identity_and_failed_jobs',
         'Contracts.test_summary_rejects_partial_nonzero_timeout_cancelled_or_unclean',
         'FixtureContracts.test_results_outside_fixture_and_temporary_symlink_rejected',
         'FixtureContracts.test_wrong_runner_identity_rejected_before_filesystem_operations',
     ],
-    'scripts/ci-support-profiles.test.py': [
+    'scripts/tests/ci-support-profiles.test.py': [
         'Profiles.test_failure_is_not_completed',
         'Profiles.test_game_client_ci_cannot_silently_skip_missing_isolation',
         'Profiles.test_game_client_hosted_cross_uid_failure_prevents_completion',
@@ -230,7 +230,7 @@ FIXED_TESTS = {
         'Workflow.test_trusted_closure_and_safe_checkout',
         'Workflow.test_trusted_writer_only_runs_on_protected_main',
     ],
-    'scripts/ci-workspace-cache.test.py': [
+    'scripts/tests/ci-workspace-cache.test.py': [
         'Workspace.test_formal_components_have_exact_writer_and_reader_boundaries',
         'Workspace.test_only_matching_trusted_main_lane_can_stage',
         'Workspace.test_manual_writer_requires_full_in_event_payload',
@@ -270,15 +270,31 @@ def _sibling_python_impl_candidates(path):
     return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
 
 
+def _fixed_assertions(path):
+    if path in FIXED_TESTS:
+        return FIXED_TESTS.get(path)
+    if path.startswith('scripts/') and path.count('/') == 1:
+        return FIXED_TESTS.get('scripts/tests/' + path.removeprefix('scripts/'))
+    if path.startswith('scripts/tests/'):
+        return FIXED_TESTS.get('scripts/' + path.removeprefix('scripts/tests/'))
+    return None
+
+
 def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, scoped_control_paths=None):
     """Resolve an evolving suite or its pure `<stem>-*.test.py` shard to its fixed-redline parent."""
     if not isinstance(path, str) or not path.endswith('.test.py'):
         return None
-    candidates = (path, 'scripts/' + path.removeprefix('scripts/tests/')) if path.startswith('scripts/tests/') else (path,)
+    if path.startswith('scripts/tests/'):
+        candidates = (path, 'scripts/' + path.removeprefix('scripts/tests/'))
+    elif path.startswith('scripts/') and path.count('/') == 1:
+        candidates = (path, 'scripts/tests/' + path.removeprefix('scripts/'))
+    else:
+        candidates = (path,)
     for candidate_path in candidates:
-        if candidate_path in EVOLVING_POLICY_TESTS and FIXED_TESTS.get(candidate_path):
+        if candidate_path in EVOLVING_POLICY_TESTS and _fixed_assertions(candidate_path):
             return candidate_path
-        if candidate_path in FIXED_TESTS:
+    for candidate_path in candidates:
+        if _fixed_assertions(candidate_path) is not None:
             return None
     for own_impl in _sibling_python_impl_candidates(path):
         if isinstance(contracts, dict) and own_impl in contracts:
@@ -294,7 +310,7 @@ def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, s
             ).strip():
                 return None
     for parent in sorted(EVOLVING_POLICY_TESTS, key=len, reverse=True):
-        if FIXED_TESTS.get(parent):
+        if _fixed_assertions(parent):
             parent_stem = parent.removesuffix('.test.py') + '-'
             if any(candidate_path.startswith(parent_stem) for candidate_path in candidates):
                 return parent
@@ -979,6 +995,31 @@ def validated_governance_renames(root, policy_sha, baseline, candidate, migratio
     return renames
 
 
+def fixed_registered_paths(registered):
+    """Bind fixed safety suites to exactly one trusted policy_sha path.
+
+    Accept an exact original or mechanically relocated scripts/tests name.
+    An absent or double-registered alias cannot silently discard a red-line
+    assertion or let candidate code choose which baseline to execute.
+    """
+    mapped = {}
+    for path in FIXED_TESTS:
+        if path.startswith('scripts/tests/') and path.count('/') == 2:
+            counterpart = 'scripts/' + path.removeprefix('scripts/tests/')
+        elif path.startswith('scripts/') and path.count('/') == 1:
+            counterpart = 'scripts/tests/' + path.removeprefix('scripts/')
+        else:
+            counterpart = None
+        matches = [candidate for candidate in (path, counterpart)
+                   if candidate is not None and candidate in registered]
+        if len(matches) != 1:
+            raise ValueError(
+                'fixed safety assertions are missing or duplicated in the hashed contract inventory: ' + path
+            )
+        mapped[path] = matches[0]
+    return mapped
+
+
 def run_contracts(root, policy_sha, plan, *, governance=False):
     config = json.loads(git_source(root, policy_sha, 'scripts/ci-required-scope.json'))
     selected = contract_selection(config, plan)
@@ -990,8 +1031,8 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         raise ValueError('Python contract plan identity mismatch')
     migration = migration_paths(root, policy_sha, plan, config)
     all_tests = {test for spec in config['python_control_contracts'].values() for test in spec['tests']}
-    if not set(FIXED_TESTS) <= all_tests:
-        raise ValueError('fixed safety assertions are missing from the hashed contract inventory')
+
+    fixed_key_map = fixed_registered_paths(all_tests)
     governed = set()
     retired_custody_governance = {
         path for path in (
@@ -1040,9 +1081,10 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
                 destination.write_text((root / path).read_text())
         baseline_tasks, candidate_tasks, retain = {}, {}, set()
         for path, identifiers in FIXED_TESTS.items():
-            baseline_tasks[path] = identifiers
-            required = identifiers or test_inventory((snapshot / path).read_text())[1]
-            candidate_path = renames.get(path, path)
+            baseline_path = fixed_key_map[path]
+            baseline_tasks[baseline_path] = identifiers
+            required = identifiers or test_inventory((snapshot / baseline_path).read_text())[1]
+            candidate_path = renames.get(baseline_path, baseline_path)
             if not set(required) <= set(test_inventory((root / candidate_path).read_text())[1]):
                 raise ValueError('candidate retired fixed safety tests: ' + path)
             candidate_tasks[candidate_path] = required
@@ -1078,7 +1120,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             # safety, selected non-governance contracts, and newly added cases.
             candidate_tasks = {
                 path: None
-                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(path, path) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
+                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(fixed_key_map[path], fixed_key_map[path]) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
             }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)

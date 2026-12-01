@@ -50,6 +50,71 @@ fn respond(
 }
 
 #[test]
+fn protected_archive_object_uses_paid_real_store_original_and_keeps_both_fees() {
+    with_minimum_history_fixture(|endpoint, minimum| {
+        // Load an actual committed history-entry object; no fabricated source
+        // ID or bypassed Store is accepted by the production command.
+        let head_id = endpoint.store.body.head_node.as_deref().unwrap();
+        let head: HistoryNode = endpoint.store.get(head_id).unwrap();
+        let id = head.entry;
+        let expected = endpoint.store.raw_object(&id).unwrap().unwrap();
+        assert!(!expected.is_empty());
+
+        let (pool, work) = resources();
+        let before = work.remaining_read_bytes();
+        let response = endpoint
+            .sign_formal_rpc_read_response(
+                "21".repeat(32),
+                "22".repeat(32),
+                minimum.clone(),
+                &Command::ArchiveObject(id.clone()),
+                Some(RpcReadBudget::new(&pool, &work, &mut || false)),
+            )
+            .unwrap();
+        assert!(matches!(
+            &response.response().body.result,
+            Ok(Value::ArchiveObject(Some(bytes))) if bytes == &expected
+        ));
+        // The real bounded physical original and its wire copy stay admitted
+        // through the signed body, rather than an unmetered raw_object clone.
+        assert!(pool.used() >= expected.len() * 2);
+        assert!(work.remaining_read_bytes() < before);
+        assert!(!child_active(&work, &pool));
+        drop(response);
+        assert_eq!(pool.used(), 0);
+
+        // A genuinely too-small continuing Work must refuse the *same* source
+        // before returning an owned response; cancellation cannot leak fees.
+        let limited = Work::new(10, 1).unwrap();
+        let mut no_cancel = || false;
+        let error = super::super::paid_archive_object(
+            &endpoint.store,
+            &id,
+            &mut RpcReadBudget::new(&pool, &limited, &mut no_cancel),
+        )
+        .err()
+        .expect("physical archive original must charge the caller Work");
+        assert!(
+            matches!(&error, FormalError::Invalid(_) | FormalError::Io(_)),
+            "{error:?}"
+        );
+        assert!(limited.remaining_steps() < 10);
+        assert_eq!(pool.used(), 0);
+
+        let mut cancelled = || true;
+        assert!(
+            super::super::paid_archive_object(
+                &endpoint.store,
+                &id,
+                &mut RpcReadBudget::new(&pool, &work, &mut cancelled),
+            )
+            .is_err()
+        );
+        assert_eq!(pool.used(), 0);
+    });
+}
+
+#[test]
 fn response_ancestry_admission_and_cancel_do_not_poison_or_leak() {
     with_minimum_history_fixture(|endpoint, minimum| {
         let expected = endpoint.store.minimum_witness(minimum).unwrap();
