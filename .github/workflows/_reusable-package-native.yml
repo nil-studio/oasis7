@@ -415,6 +415,10 @@ jobs:
           assets="output/release/assets"
           bundle="${assets}/oasis7-${{ inputs.platform }}"
           buildinfo="${assets}/${{ inputs.platform }}-BUILDINFO"
+          web_delivery_mode=compat
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_delivery_mode=canonical-only
+          fi
           printf '%s\n' "$SOURCE_PLAN" > "${assets}/${{ inputs.platform }}-SOURCEPLAN.json"
           {
             echo "workflow=Release Packages"
@@ -428,6 +432,7 @@ jobs:
             echo "runner_os=${RUNNER_OS}"
             echo "package_version=${{ steps.release_version.outputs.value }}"
             echo "package_mode=${{ inputs.package_mode }}"
+            echo "web_delivery_mode=${web_delivery_mode}"
             echo "published=false"
           } > "${buildinfo}"
 
