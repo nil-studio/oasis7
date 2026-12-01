@@ -306,23 +306,29 @@ fn paid_rpc_checkpoint_binding_uses_original_caller_and_keeps_copy_fee_until_che
         assert_eq!(binding, response.checkpoint);
         assert_eq!(client_pool.used(), fee.bytes());
         assert!(fee.bytes() > 0);
-        assert!(before - client_work.remaining_read_bytes() >= response.checkpoint_bytes.len() as u64);
+        assert!(
+            before - client_work.remaining_read_bytes() >= response.checkpoint_bytes.len() as u64
+        );
         drop(fee);
         assert_eq!(client_pool.used(), 0);
         let low = Work::new(1000, 1).unwrap();
-        assert!(paid_checkpoint_binding(
-            &body,
-            &response.checkpoint_bytes,
-            &mut low.bounded_context(&client_pool, &mut || false),
-        )
-        .is_err());
+        assert!(
+            paid_checkpoint_binding(
+                &body,
+                &response.checkpoint_bytes,
+                &mut low.bounded_context(&client_pool, &mut || false),
+            )
+            .is_err()
+        );
         assert_eq!(client_pool.used(), 0);
-        assert!(paid_checkpoint_binding(
-            &body,
-            &response.checkpoint_bytes,
-            &mut client_work.bounded_context(&client_pool, &mut || true),
-        )
-        .is_err());
+        assert!(
+            paid_checkpoint_binding(
+                &body,
+                &response.checkpoint_bytes,
+                &mut client_work.bounded_context(&client_pool, &mut || true),
+            )
+            .is_err()
+        );
         assert_eq!(client_pool.used(), 0);
         drop(owner);
         assert_eq!(server_pool.used(), 0);
