@@ -136,7 +136,7 @@ ADDITIVE_GOVERNANCE_REGISTRATION_VERSION = 1
 ORDINARY_DYNAMIC_PARTITION_VERSION = 1
 ORDINARY_UNIVERSAL_SHARDING_VERSION = 1
 CONTRACT_JOB_CONSOLIDATION_VERSION = 5
-CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5)
+CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
 ORDINARY_SCOPE_CONFIG_SLICE_VERSIONS = (1, 2)
 STANDALONE_CARGO_MANIFEST_SCOPE_VERSION = 1
@@ -1941,7 +1941,7 @@ def validate_config(config):
         if (type(config['command_center_offline_version']) is not int
                 or config['command_center_offline_version'] != COMMAND_CENTER_OFFLINE_VERSION
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION
-                or config.get('contract_job_consolidation_version') != 5
+                or config.get('contract_job_consolidation_version') not in (5, 6)
                 or config.get('group_jobs', {}).get('command_center') != 'baseline'):
             raise ValueError('invalid command center offline capability')
     if 'ordinary_scope_config_slice_version' in config:
