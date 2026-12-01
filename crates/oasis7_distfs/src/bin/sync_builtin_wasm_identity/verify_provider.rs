@@ -27,7 +27,11 @@ pub(super) fn run_builtin(args: &[String]) -> Result<(), String> {
     let module = args[2].as_str();
     if !matches!(
         module,
-        "m1.sensor.basic" | "m1.mobility.basic" | "m1.memory.core" | "m1.storage.cargo"
+        "m1.rule.transfer"
+            | "m1.sensor.basic"
+            | "m1.mobility.basic"
+            | "m1.memory.core"
+            | "m1.storage.cargo"
     ) {
         return Err("unsupported builtin test module".into());
     }
