@@ -287,8 +287,9 @@ def validate_candidate_graph(workflow, config):
 
 class WorkflowCorePart3(unittest.TestCase):
     def test_preview_invocation_passes_plan_only_to_its_actual_consumers(self):
+        preview_job = JOBS['pr-fast-preview'] if 'pr-fast-preview' in JOBS else workflow_jobs((ROOT / '.github/workflows/pr-fast-preview.yml').read_text())['pr-fast-preview']
         step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)',
-                                                JOBS['pr-fast-preview'], re.M | re.S)
+                                                preview_job, re.M | re.S)
                     if 'name: Execute actual preview group' in step)
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])
         with tempfile.TemporaryDirectory() as temporary:

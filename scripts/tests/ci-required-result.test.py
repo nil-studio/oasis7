@@ -711,6 +711,16 @@ class Results(unittest.TestCase):
         with self.assertRaises(ValueError):
             result.configured_group_jobs(config, {**plan, 'workspace_support_direct_gate_version': 2})
 
+        # Targeted plan without workspace_support in groups maps workspace_support -> workspace-support-other.
+        targeted_plan = {'scope': 'targeted', 'groups': ['baseline'], 'workspace_support_direct_gate_version': 3}
+        self.assertEqual(result.configured_group_jobs(config, targeted_plan)['workspace_support'], 'workspace-support-other')
+        self.assertEqual(result.configured_group_jobs(config, {'scope': 'targeted', 'groups': ['baseline']})['workspace_support'], 'workspace-support-other')
+        result.validate(
+            targeted_plan,
+            {'select': {'result': 'success'}, 'baseline': {'result': 'success'}, 'workspace-support-other': {'result': 'skipped'}},
+            result.configured_group_jobs(config, targeted_plan),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

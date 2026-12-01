@@ -322,7 +322,7 @@ class AptWorkflow(unittest.TestCase):
     def test_all_rust_apt_consumers_keep_packages_and_bounded_failure(self):
         expected = {('rust', name, 'Install native libraries'): self.NATIVE
                     for name in self.NATIVE_JOBS
-                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy')}
+                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy', 'pr-fast-preview')}
         for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression',
                      'workspace-support-other'):
             if name == 'pixel-world-bridge' and name not in JOBS:
@@ -345,15 +345,15 @@ class AptWorkflow(unittest.TestCase):
             self.assertIn('pkg-config --exists', ordinary)
             self.assertLessEqual(set(self.NATIVE), set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
             del expected['rust', 'oasis7-test-build-trusted', 'Install native libraries']
-        preview = JOBS['pr-fast-preview']
+        preview = JOBS['pr-fast-preview'] if 'pr-fast-preview' in JOBS else workflow_jobs((ROOT / '.github/workflows/pr-fast-preview.yml').read_text())['pr-fast-preview']
         if '    container:' in preview:
             self.assertIn("matrix.group == 'net' && 'ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@", preview)
             self.assertIn('name: Verify the preinstalled WASM C compiler', preview)
             self.assertIn('pkg-config --exists', preview)
             self.assertLessEqual(set(self.NATIVE),
                                  set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
-            del expected['rust', 'pr-fast-preview', 'Install native libraries']
-        else:
+            expected.pop(('rust', 'pr-fast-preview', 'Install native libraries'), None)
+        elif 'pr-fast-preview' in JOBS:
             expected['rust', 'pr-fast-preview', 'Install WASM C compiler'] = ['clang', 'llvm']
         if not rust_image_cache_namespace('net', JOBS['net']):
             expected['rust', 'net', 'Install WASM C compiler'] = ['clang', 'llvm']
