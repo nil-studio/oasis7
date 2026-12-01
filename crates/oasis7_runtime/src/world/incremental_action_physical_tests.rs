@@ -66,7 +66,7 @@ fn action() -> ActionEnvelope {
 fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_cannot_write() {
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let pages = IncrementalPageStore::create(&dir.0, memory.clone(), PageCompression::Raw).unwrap();
+    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
     let cancelled = AtomicBool::new(false);
     let mut physical = physical();
     let mut logical = logical();
@@ -117,7 +117,7 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
 fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication() {
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let pages = IncrementalPageStore::create(&dir.0, memory.clone(), PageCompression::Raw).unwrap();
+    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
     let cancelled = AtomicBool::new(false);
     let mut physical = physical();
     let mut logical = logical();
