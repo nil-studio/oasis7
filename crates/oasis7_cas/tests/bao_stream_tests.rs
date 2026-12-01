@@ -247,7 +247,7 @@ fn failed_publish_removes_only_its_new_pin() {
                 .verify_pin_scope_shard(
                     "failed-upload",
                     &hash,
-                    &std::collections::BTreeSet::from([hash]),
+                    &std::collections::BTreeSet::from([hash.clone()]),
                 )
                 .unwrap();
         }
