@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 from ecs_preview_update import binding, digest, load_config, module, preflight, trusted_path
 
 
@@ -54,6 +55,42 @@ def public_web_resource(path):
                                   "software_safe_first_agent_claim_evidence.html"})
 
 
+
+CANONICAL_VIEWER_ASSETS = (
+    "index.html", "viewer.html", "viewer.js", "viewer_first_agent_claim_evidence.html",
+    "viewer_base.css", "viewer_base_tokens.css", "viewer_base_layout.css",
+    "viewer_base_components.css", "viewer_terminal_shell.css",
+    "viewer_terminal_shell_base.css", "viewer_terminal_shell_panels.css",
+    "favicon.ico", "pixel-world-bridge/pixel_world_bridge.js",
+    "browser-game-client/oasis7_browser_game_client.js",
+    "browser-game-client/oasis7_browser_game_client_bg.wasm",
+)
+RETIRED_VIEWER_ROUTES = (
+    "software_safe.html", "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html",
+)
+
+
+def verify_canonical_only_web(web, fetch):
+    """Fail closed if local bytes or the served release still advertise old routes."""
+    for name in CANONICAL_VIEWER_ASSETS:
+        path = web / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("canonical-only preview missing Viewer asset: " + name)
+    for name in RETIRED_VIEWER_ROUTES:
+        path = web / name
+        if path.is_symlink() or path.exists():
+            raise ValueError("canonical-only preview retains local legacy route: " + name)
+    for name in RETIRED_VIEWER_ROUTES:
+        try:
+            fetch("/" + name)
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410):
+                continue
+            raise ValueError("canonical-only preview legacy URL returned HTTP " + str(error.code)) from error
+        raise ValueError("canonical-only preview still serves legacy URL: " + name)
+
+
 def signed_sample(client, device, identity):
     result = subprocess.run([str(client), "--config", str(device), "capabilities"],
                             check=True, timeout=15, text=True, capture_output=True)
@@ -82,7 +119,7 @@ def descendants(pid):
         result |= extra
 
 
-def verify(request, config, device):
+def verify(request, config, device, *, canonical_only=False):
     trusted_path(device)
     original = json.loads(device.read_text())
     identity = {"world_id": original["world_id"], "genesis_hash": original["genesis_digest"],
@@ -113,6 +150,8 @@ def verify(request, config, device):
     # Verify exact public Web bytes, including versioned assets. No URL, command,
     # credentials or allowlist is accepted from the remote release manifest.
     web = Path(components["web"]["path"])
+    if canonical_only:
+        verify_canonical_only_web(web, fetch)
     for path in sorted(web.rglob("*")):
         if path.is_file() and public_web_resource(path.relative_to(web)):
             url = "/" + urllib.parse.quote(path.relative_to(web).as_posix(), safe="/")
@@ -139,9 +178,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--device", required=True, type=Path)
+    parser.add_argument("--canonical-only", action="store_true",
+                        help="opt-in: verify complete canonical assets and public legacy URL absence")
     args = parser.parse_args()
     with contextlib.redirect_stdout(sys.stderr):
-        evidence = verify(json.load(sys.stdin), load_config(args.config), args.device)
+        evidence = verify(json.load(sys.stdin), load_config(args.config), args.device,
+                          canonical_only=args.canonical_only)
     print(json.dumps(evidence))
 
 
