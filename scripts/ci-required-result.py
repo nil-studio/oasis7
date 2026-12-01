@@ -93,12 +93,12 @@ def _direct_workspace_support_gate_version(config, plan):
         return 0
     version = plan['workspace_support_direct_gate_version']
     config_version = config.get('workspace_support_direct_gate_version')
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError('unsupported direct workspace support gate version')
-    if type(config_version) is not int or config_version not in (1, 2) or version > config_version:
+    if type(config_version) is not int or config_version not in (1, 2, 3) or version > config_version:
         raise ValueError('untrusted direct workspace support gate capability')
     if ('workspace_support' not in plan.get('groups', ())
-            or plan.get('scope') == 'explicit-full'
+            or (plan.get('scope') == 'explicit-full' and version != 3)
             or plan.get('workspace_support_partition_version') != 1):
         raise ValueError('invalid direct workspace support gate plan')
     if version == 1:
@@ -106,6 +106,11 @@ def _direct_workspace_support_gate_version(config, plan):
                 or plan.get('workspace_support_partitions') != ['other']):
             raise ValueError('invalid direct workspace support gate plan')
         return 1
+    if version == 3:
+        if (plan.get('custody_execution_version') == 1
+                or plan.get('workspace_support_partitions') != ['other']):
+            raise ValueError('invalid direct workspace support gate plan')
+        return 3
     if plan.get('custody_execution_version') == 1:
         partitions = plan.get('workspace_support_partitions')
         if not isinstance(partitions, list) or 'custody' not in partitions:

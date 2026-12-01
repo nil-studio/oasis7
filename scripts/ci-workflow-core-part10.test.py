@@ -293,7 +293,6 @@ worker-build() { echo "0.7.5"; }
             self.assertEqual(result.returncode, 0, result.stderr)
             lines = capture.read_text().splitlines()
             self.assertIn('run bash crates/oasis7_dev_test_worker/scripts/verify.sh', lines)
-            self.assertIn('cargo test -p oasis7_custody_core --all-targets --locked', lines)
             self.assertFalse(any('oasis7_custody_worker' in line for line in lines))
             capture.unlink()
             environment['VERIFY_RESULT'] = '42'

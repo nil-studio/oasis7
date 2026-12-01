@@ -1340,6 +1340,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             'select', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
             'full-regression', 'candidate-full-regression',
             *(group.replace('_', '-') for group in CONFIG['groups']),
+            *({'workspace-support-other'} & set(dependencies)),
         } - {job for job in retired_zombie_jobs if job not in JOBS}
         if 'rust-architecture' in JOBS or '--rust-baseline-phase checks' in JOBS['rust-baseline']:
             self.assertIn('rust-architecture', JOBS)
