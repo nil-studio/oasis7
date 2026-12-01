@@ -540,7 +540,7 @@ with tempfile.TemporaryDirectory() as temporary:
         proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-soak-gate.sh"), profile],
                               cwd=fixture_root, env=env, capture_output=True, text=True)
         assert proc.returncode == 0, (profile, proc.stderr)
-        observed = output.read_bytes().rstrip(b"\\0").decode().split("\\0")
+        observed = [part.decode() for part in output.read_bytes().split(bytes([0])) if part]
         assert observed == [
             "--out-dir", ".tmp/release_gate_soak",
             "--skip-ci-full", "--skip-ci-full-reason", profile + "-workflow-runtime-shard-runs-ci-full",
