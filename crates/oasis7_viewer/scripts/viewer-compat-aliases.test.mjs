@@ -45,6 +45,33 @@ try {
   assert.match(compatClaimEvidence, /upkeep_runway_epochs: 0/);
   assert.doesNotMatch(compatClaimEvidence, /src="\.\/viewer\.html/);
 
+
+  // Opt-in dark preparation: old generated routes are removed from a reused
+  // dist, while every canonical artifact and source input remains unchanged.
+  await writeFile(join(distDir, "viewer.js"), 'console.log("canonical");\n', "utf8");
+  await writeFile(join(distDir, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
+  for (const name of [
+    "software_safe.html",
+    "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html",
+  ]) {
+    await assert.rejects(access(join(distDir, name)), { code: "ENOENT" });
+  }
+  assert.equal(await readFile(join(distDir, "viewer.js"), "utf8"), 'console.log("canonical");\n');
+  assert.equal(await readFile(join(distDir, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
+  assert.equal(await readFile(join(viewerRoot, "viewer.html"), "utf8"), canonicalHtml);
+
+  // Cleanup must be idempotent, and today's default compatibility build
+  // must still generate the original aliases until the separate cutover.
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
+  await writeViewerCompatAliases(viewerRoot, distDir);
+  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
+  assert.match(
+    await readFile(join(distDir, "software_safe.js"), "utf8"),
+    /import "\.\/viewer\.js";/,
+  );
+
   await assert.rejects(access(join(viewerRoot, "software_safe.js")));
   await assert.rejects(access(join(viewerRoot, "software_safe.html")));
   await assert.rejects(access(join(viewerRoot, "software_safe_first_agent_claim_evidence.html")));

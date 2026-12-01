@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,21 +35,33 @@ export function createSoftwareSafeClaimEvidenceAlias(canonicalHtml) {
   );
 }
 
-export async function writeViewerCompatAliases(viewerRoot, distDir) {
+export async function writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly = false } = {}) {
   const canonicalHtmlPath = resolve(viewerRoot, "viewer.html");
   const canonicalClaimEvidencePath = resolve(viewerRoot, "viewer_first_agent_claim_evidence.html");
   const outputDir = resolve(distDir);
+  await mkdir(outputDir, { recursive: true });
+  const aliasPaths = [
+    resolve(outputDir, "software_safe.html"),
+    resolve(outputDir, "software_safe.js"),
+    resolve(outputDir, "software_safe_first_agent_claim_evidence.html"),
+  ];
+  if (canonicalOnly) {
+    // A stale generated dist must not silently republish retired public routes.
+    // Keep this opt-in until the distribution consumers move to canonical-only.
+    await Promise.all(aliasPaths.map((path) => rm(path, { force: true })));
+    return;
+  }
+
   const [canonicalHtml, canonicalClaimEvidence] = await Promise.all([
     readFile(canonicalHtmlPath, "utf8"),
     readFile(canonicalClaimEvidencePath, "utf8"),
   ]);
 
-  await mkdir(outputDir, { recursive: true });
   await Promise.all([
-    writeFile(resolve(outputDir, "software_safe.html"), canonicalHtml, "utf8"),
-    writeFile(resolve(outputDir, "software_safe.js"), createSoftwareSafeBundleAlias(), "utf8"),
+    writeFile(aliasPaths[0], canonicalHtml, "utf8"),
+    writeFile(aliasPaths[1], createSoftwareSafeBundleAlias(), "utf8"),
     writeFile(
-      resolve(outputDir, "software_safe_first_agent_claim_evidence.html"),
+      aliasPaths[2],
       createSoftwareSafeClaimEvidenceAlias(canonicalClaimEvidence),
       "utf8",
     ),
@@ -57,11 +69,11 @@ export async function writeViewerCompatAliases(viewerRoot, distDir) {
 }
 
 async function runCli() {
-  const [, , viewerRoot, distDir] = process.argv;
-  if (!viewerRoot || !distDir) {
-    throw new Error("usage: node viewer-compat-aliases.mjs <viewer-root> <dist-dir>");
+  const [, , viewerRoot, distDir, mode, ...rest] = process.argv;
+  if (!viewerRoot || !distDir || rest.length || (mode && mode !== "--canonical-only")) {
+    throw new Error("usage: node viewer-compat-aliases.mjs <viewer-root> <dist-dir> [--canonical-only]");
   }
-  await writeViewerCompatAliases(viewerRoot, distDir);
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: mode === "--canonical-only" });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
