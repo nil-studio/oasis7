@@ -48,8 +48,12 @@ fn stage_s1_memory_and_capacity() {
     }
     let mut extra = slot(1);
     extra.actor_key_digest = [255; 16];
+    assert_eq!(
+        table.classify(&extra.actor_key_digest, extra.session_epoch, 1),
+        SequenceDecision::Exhausted
+    );
     assert_eq!(table.publish(extra), Err(SequenceDecision::Exhausted));
-    assert!(200_000 * 64 + 262_144 * 4 < 16 * 1024 * 1024);
+    assert!(table.allocated_bytes() < 16 * 1024 * 1024);
 }
 
 #[test]
