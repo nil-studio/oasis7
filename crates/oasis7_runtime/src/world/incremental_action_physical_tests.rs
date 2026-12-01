@@ -1,7 +1,8 @@
 use super::*;
 use oasis7_agent_api::world_action::Action;
 use oasis7_distfs::incremental_page_store::{
-    IncrementalObjectStore, IncrementalPageStore, ObjectIo, PageCompression, PageIoBudget,
+    IncrementalPageStore, PageCompression, PageIoBudget,
+    objects::{IncrementalObjectStore, ObjectIo},
 };
 use oasis7_formal_protocol::incremental_material::OriginalObjectStreamReader;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
