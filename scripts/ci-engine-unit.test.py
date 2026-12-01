@@ -424,7 +424,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                 shutil.copyfile(HERE / fname, scripts / fname)
             (scripts / "ci-tests.sh").write_text(stubbed, encoding="utf-8")
             (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
-            for pkg in ("oasis7_custody_core", "oasis7_proto"):
+            for pkg in ("oasis7_context", "oasis7_proto"):
                 pdir = root / "crates" / pkg
                 pdir.mkdir(parents=True)
                 (pdir / "Cargo.toml").write_text(
@@ -435,13 +435,13 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                 "groups": ["workspace_support"], "scope": "targeted", "execution_profile": "pr-fast",
                 "fast_plan_version": 1,
                 "test_policy_changed": True, "workspace_support_profile_version": 1,
-                "workspace_support_profiles": ["oasis7_custody_core", "oasis7_proto"],
+                "workspace_support_profiles": ["oasis7_context", "oasis7_proto"],
                 "workspace_support_partition_version": 1, "workspace_support_partitions": ["custody", "other"],
                 "workspace_support_execution_contract": {
                     "version": 1,
-                    "selected_profiles": ["oasis7_custody_core", "oasis7_proto"],
-                    "partitions": {"custody": ["oasis7_custody_core"], "other": ["oasis7_proto"]},
-                    "host_profiles": [], "image_profiles": ["oasis7_custody_core", "oasis7_proto"],
+                    "selected_profiles": ["oasis7_context", "oasis7_proto"],
+                    "partitions": {"custody": ["oasis7_context"], "other": ["oasis7_proto"]},
+                    "host_profiles": [], "image_profiles": ["oasis7_context", "oasis7_proto"],
                     "expanded_targets_by_profile": {},
                     "complete_features_by_profile": {"oasis7_proto": ["extra_policy_feat"]},
                     "wasm_compile_checks": {},
@@ -455,7 +455,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                 cwd=root, text=True, capture_output=True,
             )
             self.assertEqual(custody_res.returncode, 0, custody_res.stderr)
-            self.assertIn("+ support profile: oasis7_custody_core", custody_res.stdout)
+            self.assertIn("+ support profile: oasis7_context", custody_res.stdout)
             self.assertNotIn("+ support profile: oasis7_proto", custody_res.stdout)
             other_res = subprocess.run(
                 ["bash", str(scripts / "ci-tests.sh"), "required", "--group", "workspace_support",
@@ -465,7 +465,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             self.assertEqual(other_res.returncode, 0, other_res.stderr)
             self.assertIn("+ support profile: oasis7_proto", other_res.stdout)
             self.assertIn("oasis7_proto/extra_policy_feat", other_res.stdout)
-            self.assertNotIn("+ support profile: oasis7_custody_core", other_res.stdout)
+            self.assertNotIn("+ support profile: oasis7_context", other_res.stdout)
             for tampered in (
                 {**plan, "workspace_support_partitions": ["other"]},
                 {**plan, "workspace_support_execution_contract": {
@@ -474,7 +474,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                 }},
                 {**plan, "workspace_support_execution_contract": {
                     **plan["workspace_support_execution_contract"],
-                    "partitions": {"custody": "oasis7_custody_core", "other": ["oasis7_proto"]},
+                    "partitions": {"custody": "oasis7_context", "other": ["oasis7_proto"]},
                 }},
                 {**plan, "workspace_support_execution_contract": {
                     **plan["workspace_support_execution_contract"],
@@ -527,7 +527,8 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         self.assertTrue(sup_profiles["oasis7_game_client"]["requires_host_runner"])
         self.assertFalse(sup_profiles["oasis7_browser_game_client"]["requires_host_runner"])
 
-        # 1) oasis7_chain_runtime: universal-v2 odd/even 2-shard anchor vs policy-changed host Docker provider_preview_wasm
+        # 1) Package-wide chain tests include the required legacy harness:
+        # keep universal-v2's two shards, but prepare/consume on the Docker host.
         ch_fast = planner.materialize_execution_contracts(cfg, {
             "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
             "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
@@ -540,9 +541,9 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         self.assertEqual(
             (ch_fast["mode"], ch_fast["supports_universal_v2"], ch_fast["candidate_container_eligible"],
              ch_fast["logical_harness_aliases"], ch_fast["required_host_docker_wasm_fixtures"], ch_fast["artifact_partitions"]),
-            ("artifact-v2", True, True,
+            ("artifact-v2", True, False,
              {"oasis7_chain_runtime": "runtime-tests", "oasis7_runtime": "required-test-oasis7_runtime-lib-oasis7_runtime"},
-             [], ["native-0", "native-1"]),
+             ["provider_preview_wasm"], ["native-0", "native-1"]),
         )
         ch_policy = planner.materialize_execution_contracts(cfg, {
             "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,

@@ -28,6 +28,7 @@
     "build:viewer:canonical-only": "npm run build:viewer:bundle && node ./scripts/finalize-software-safe-build.mjs release --canonical-only",
     "build:software-safe": "npm run build:viewer",
     "build:viewer:visual-test": "vite build --mode visual-test --config vite.software-safe.config.mjs && node ./scripts/finalize-software-safe-build.mjs visual-test",
+    "build:viewer:visual-test:canonical-only": "vite build --mode visual-test --config vite.software-safe.config.mjs && node ./scripts/finalize-software-safe-build.mjs visual-test --canonical-only",
     "test:browser-functional": "node ./scripts/browser-functional-regression.mjs",
     "test:resource:viewer": "node ./scripts/viewer-density-owned-resource.mjs"
   },

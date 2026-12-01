@@ -234,8 +234,9 @@ class ProviderArtifact:
 
 class BuiltinTestArtifact(ProviderArtifact):
     DIRECTORY = 'builtin-test-resources'
-    MODULES = {'m1.sensor.basic': 'm1_sensor_basic', 'm1.mobility.basic': 'm1_mobility_basic',
-               'm1.memory.core': 'm1_memory_core', 'm1.storage.cargo': 'm1_storage_cargo'}
+    MODULES = {'m1.rule.transfer': 'm1_rule_transfer', 'm1.sensor.basic': 'm1_sensor_basic',
+               'm1.mobility.basic': 'm1_mobility_basic', 'm1.memory.core': 'm1_memory_core',
+               'm1.storage.cargo': 'm1_storage_cargo'}
 
     @staticmethod
     def required(manifest):

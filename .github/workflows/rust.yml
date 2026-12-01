@@ -725,7 +725,7 @@ jobs:
               raise ValueError('invalid workspace support plan groups')
           profiles = []
           legacy = (plan.get('custody_execution_version') != 1
-                    and plan.get('workspace_support_direct_gate_version') not in (1, 2))
+                    and plan.get('workspace_support_direct_gate_version') not in (1, 2, 3))
           if legacy and plan['scope'] == 'full':
               raw = subprocess.check_output(['git', 'show', sys.argv[1] + ':scripts/ci-required-scope.json'])
               config = json.loads(raw)
@@ -3145,7 +3145,8 @@ jobs:
       packages: read
     container:
       image: >-
-        ${{ fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
+        ${{ needs.select.outputs.ordinary_candidate_image == 'true' &&
+            fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
             contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
@@ -4140,6 +4141,7 @@ jobs:
       fromJSON(needs.select.outputs.plan).custody_execution_version != 1 &&
       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 1 &&
       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 2 &&
+      fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 3 &&
       (needs.select.outputs.run_workspace_support == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ubuntu-24.04
@@ -4397,7 +4399,8 @@ jobs:
       (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
       (fromJSON(needs.select.outputs.plan).custody_execution_version == 1 ||
        fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 1 ||
-       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 2) &&
+       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 2 ||
+       fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version == 3) &&
       contains(fromJSON(needs.select.outputs.workspace_support_partitions), 'other')
     strategy:
       fail-fast: false
@@ -4683,6 +4686,7 @@ jobs:
       (needs.select.result != 'success' ||
        (fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 1 &&
         fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 2 &&
+        fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version != 3 &&
         (needs.select.outputs.run_workspace_support == 'true' ||
          fromJSON(needs.select.outputs.plan).scope == 'full')))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
@@ -5278,12 +5282,13 @@ jobs:
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
-              if (type(direct_ver) is not int or direct_ver not in (1, 2)
+              allowed_profiles = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full') if direct_ver == 3 else ('pr-fast', 'main-fast')
+              if (type(direct_ver) is not int or direct_ver not in (1, 2, 3)
                       or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-                      or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+                      or plan.get('execution_profile') not in allowed_profiles
                       or type(plan.get('workspace_support_partition_version')) is not int or plan['workspace_support_partition_version'] != 1):
                   raise ValueError('invalid direct workspace support gate capability')
-              if direct_ver == 1 and (plan.get('custody_execution_version') == 1
+              if direct_ver in (1, 3) and (plan.get('custody_execution_version') == 1
                       or plan.get('workspace_support_partitions') != ['other']):
                   raise ValueError('invalid direct workspace support gate capability')
               if direct_ver == 2:
@@ -5439,7 +5444,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -5487,7 +5492,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -5536,7 +5541,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -5657,7 +5662,7 @@ jobs:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-rust-full-regression-32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427-native-v1
+          shared-key: ci-rust-full-regression-b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e-native-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           save-if: false

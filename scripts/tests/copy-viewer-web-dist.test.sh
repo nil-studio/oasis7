@@ -451,6 +451,20 @@ expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
 viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+# The canonical-only inventory must be exact, not merely a valid subset of
+# the served dist. Unexpected legacy sidecars and unlisted symlinks cannot
+# inherit a valid manifest from an earlier clean build.
+printf 'unlisted stale web resource\n' > "$canonical_only_dir/stale-viewer-sidecar.js"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo 'canonical-only freshness accepted an unlisted resource' >&2; exit 1
+fi
+rm "$canonical_only_dir/stale-viewer-sidecar.js"
+ln -s missing-stale-resource "$canonical_only_dir/stale-viewer-sidecar.js"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo 'canonical-only freshness accepted an unlisted dangling symlink' >&2; exit 1
+fi
+rm "$canonical_only_dir/stale-viewer-sidecar.js"
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
 # Unknown modes must not bypass the required-file iterator via process
 # substitution and accidentally accept a manifest-valid canonical-only dist.
 for invalid_mode in canonical-only --bogus "compat --canonical-only"; do

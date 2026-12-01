@@ -140,7 +140,7 @@ class ProviderHandoffTests(unittest.TestCase):
         self.assertEqual(self.marker.read_text().splitlines(), ['+'])
 
     def test_shell_never_rebuilds_after_rejected_handoff(self):
-        driver = (Path(__file__).resolve().parent / 'ci-tests.sh').read_text()
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         original = 'prepare_full_provider_artifact() {'
         command = original + driver.split(original, 1)[1].split('\n}\n', 1)[0] + '\n}\n'
         for use_handoff, expected, status in ((True, 'ci-trusted-full-provider.py consume', 17),
@@ -254,7 +254,7 @@ prepare_full_provider_artifact
             original = self.archive
             self.archive = archive
             first_wasm = next(iter(inventory)) + '.wasm'
-            artifact_root = Path(__file__).resolve().parents[1] / 'crates/oasis7_runtime/src/world/artifacts'
+            artifact_root = ROOT / 'crates/oasis7_runtime/src/world/artifacts'
             historical = builtins.baseline.hashes((artifact_root / 'm1_builtin_modules.sha256').read_bytes())
             storage = 'm1.power.storage'
             current = (metadata / f'{storage}.wasm').read_bytes()
@@ -286,7 +286,7 @@ prepare_full_provider_artifact
 
     def test_real_active_storage_manifest_keeps_historical_identity_separate(self):
         builtins = import_module('ci-trusted-full-builtins')
-        root = Path(__file__).resolve().parent.parent
+        root = ROOT
         source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
         artifacts = root / 'crates/oasis7_runtime/src/world/artifacts'
         active = builtins.baseline.hashes((artifacts / 'm1_storage_power_v0_2_0.sha256').read_bytes())

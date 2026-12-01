@@ -701,6 +701,36 @@ class Results(unittest.TestCase):
         self.assertEqual(v5_jobs['launcher_web'], 'launcher-web')
         self.assertNotIn('launcher-web', result.retired_group_jobs(config, v5_plan))
 
+    def test_direct_workspace_support_gate_v3_allows_explicit_full_and_retires_workspace_support(self):
+        config = {
+            'groups': ['baseline', 'workspace_support'],
+            'workspace_support_direct_gate_version': 3,
+        }
+        plan = {
+            'scope': 'explicit-full',
+            'groups': ['baseline', 'workspace_support'],
+            'workspace_support_direct_gate_version': 3,
+            'workspace_support_partition_version': 1,
+            'workspace_support_partitions': ['other'],
+        }
+        jobs = result.configured_group_jobs(config, plan)
+        retired = result.retired_group_jobs(config, plan)
+        self.assertEqual(jobs['workspace_support'], 'workspace-support-other')
+        self.assertEqual(retired, {'workspace-support'})
+        needs = {
+            'select': {'result': 'success'},
+            'baseline': {'result': 'success'},
+            'workspace-support-other': {'result': 'success'},
+            'workspace-support': {'result': 'skipped'},
+        }
+        self.assertTrue(result.validate(plan, needs, jobs, retired_jobs=retired))
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'custody_execution_version': 1})
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'workspace_support_partitions': ['custody', 'other']})
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {**plan, 'workspace_support_direct_gate_version': 2})
+
 
 if __name__ == '__main__':
     unittest.main()

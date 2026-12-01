@@ -674,7 +674,7 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             ('workspace_member_cargo_manifest_scope_version', (0, 3, True, '1')),
             ('ordinary_controls_in_rust_baseline_version', (0, 2, True, '1')),
             ('contract_job_consolidation_version', (0, 7, True, '5')),
-            ('workspace_support_direct_gate_version', (0, 3, True, '2')),
+            ('workspace_support_direct_gate_version', (0, 4, True, '2')),
             ('ordinary_scope_config_slice_version', (0, 3, True, '2')),
             ('scoped_production_cfg_version', (0, 2, True, '1')),
             ('main_fast_coalesce_concurrency_version', (0, 2, True, '1')),

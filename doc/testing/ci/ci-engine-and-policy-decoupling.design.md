@@ -200,6 +200,10 @@ flowchart TD
 
 <a id="explicit-execution-contract"></a>
 
+精确 required 集成测试的宿主 Docker 依赖由可信策略顶层 `ordinary_host_docker_targets` 声明，条目为闭合的 `{package, target_kind: "test", target_name}`，仅允许 ordinary 包且不得重复。它落实上表的目标级物料需求，不是测试排除清单，也不把 required 测试降为 full-only。包全选包含该目标；经授权的有界 fast 库存按精确目标匹配，risk/full 补集继续取并集，缺失或不完整的选择不能授予无 Docker 容器资格。
+
+实际包含此类目标时，规划器将原 `candidate_container_eligible` 置为 false；构建端与 v2 native 消费端均读取同一资格选择既有 host-Docker 路径，保留 v2 分片、原产物格式及全部必要用例。canonical WASM 准备及固定发布哈希验证在测量前完成；测量过程不得联网、编译或补余额。该路由不要求把其他模块加入旧 `BuiltinTestArtifact` 夹具集合。
+
 ### 6.2 覆盖全消费者的双物化执行契约（`ordinary` + `workspace_support`）
 
 为同时切断 `rust.yml` `workflow-plan`、`ci-test-artifacts.py` 与 `scripts/ci-tests.sh`（全部 3 处内联 Python）的重复策略推导及间接引擎导入，`plan-rust-required-scope.py` 在 `selection.json` 中物化两份显式执行契约：

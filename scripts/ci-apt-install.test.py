@@ -12,7 +12,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-PATH = Path(__file__).with_name('ci-apt-install.py')
+HERE = Path(__file__).resolve().parent
+PATH = HERE / 'ci-apt-install.py'
 spec = importlib.util.spec_from_file_location('ci_apt', PATH)
 apt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apt)

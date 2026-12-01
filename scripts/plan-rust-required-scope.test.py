@@ -586,7 +586,7 @@ class Selection(unittest.TestCase):
 
     def test_component_architecture_policy_preserves_mixed_support_owner_compilation(self):
         config = self.component_config()
-        support = 'oasis7_custody_core'
+        support = 'oasis7_proto'
         self.write('crates/other/Cargo.toml',
                    f'[package]\nname="{support}"\nversion="0.1.0"\n')
         self.write('crates/other/src/lib.rs', 'pub fn capability() -> u8 { 1 }\n')
@@ -2334,6 +2334,8 @@ class DarkSliceContractTests(unittest.TestCase):
             'beta_rdep': {'ordinary_package': True},
             'wasm_pkg': {'ordinary_package': True, 'required_wasm_build': True},
         }
+        # The synthetic workspace has no required canonical Docker WASM test.
+        cfg['ordinary_host_docker_targets'] = []
         return cfg
 
     def _base_plan(self, profile='pr-fast'):
