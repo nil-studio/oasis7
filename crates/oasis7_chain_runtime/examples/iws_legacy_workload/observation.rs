@@ -102,7 +102,11 @@ pub(crate) fn complete_observation(
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn observe(command: &mut Command, phase: &str, timeout: Duration) -> io::Result<PhasePeak> {
+pub(crate) fn observe(
+    command: &mut Command,
+    phase: &str,
+    timeout: Duration,
+) -> io::Result<PhasePeak> {
     if timeout.is_zero() || phase.is_empty() {
         return Err(invalid("empty phase or timeout"));
     }
@@ -184,7 +188,8 @@ pub(crate) fn observe_legacy(
         return Err(invalid("zero observation timeout"));
     }
     let input_bytes = fs::read(bundle.join("input.json"))?;
-    let input: serde_json::Value = serde_json::from_slice(&input_bytes).map_err(io::Error::other)?;
+    let input: serde_json::Value =
+        serde_json::from_slice(&input_bytes).map_err(io::Error::other)?;
     if &input != expected_input {
         return Err(invalid("input changed after validation"));
     }
@@ -194,7 +199,8 @@ pub(crate) fn observe_legacy(
     command.arg("run").arg(bundle).arg(&run_output);
     let peak = observe(&mut command, "whole_legacy_run_process", timeout)?;
     let actual_input: serde_json::Value =
-        serde_json::from_slice(&fs::read(run_output.join("input.json"))?).map_err(io::Error::other)?;
+        serde_json::from_slice(&fs::read(run_output.join("input.json"))?)
+            .map_err(io::Error::other)?;
     if actual_input != input {
         return Err(invalid("measurement child consumed another input"));
     }
