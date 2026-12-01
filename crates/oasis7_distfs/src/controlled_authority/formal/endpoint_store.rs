@@ -23,12 +23,12 @@ pub(super) type PaidMinimumWitness =
 #[cfg(test)]
 pub(super) use minimum_paid::paid_minimum_read_count;
 static TEMP: AtomicU64 = AtomicU64::new(0);
-#[path = "endpoint_store_hot_paid.rs"]
-mod hot_paid;
 #[path = "endpoint_store_checkpoint_paid.rs"]
 mod checkpoint_paid;
 #[path = "endpoint_store_durable_set.rs"]
 pub(super) mod durable_set;
+#[path = "endpoint_store_hot_paid.rs"]
+mod hot_paid;
 #[path = "endpoint_store_native.rs"]
 mod native;
 #[path = "endpoint_store_published_closure.rs"]

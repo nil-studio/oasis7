@@ -43,14 +43,16 @@ pub(super) fn verify_public_with_context(
         max_graph_bytes: 16 * 1024 * 1024,
         max_depth: 128,
     };
-    let graph = cbor::reserve_closed_cbor_output_v1(bytes, layout(), &limits, ctx)
-        .map_err(|error| match error {
-            BoundedCborDataErrorV1::Common(source) => source,
-            BoundedCborDataErrorV1::Memory(_) => invalid("formal signed HOT graph admission"),
-            other => invalid(other.to_string()),
+    let graph =
+        cbor::reserve_closed_cbor_output_v1(bytes, layout(), &limits, ctx).map_err(|error| {
+            match error {
+                BoundedCborDataErrorV1::Common(source) => source,
+                BoundedCborDataErrorV1::Memory(_) => invalid("formal signed HOT graph admission"),
+                other => invalid(other.to_string()),
+            }
         })?;
-    let signed_bytes = u64::try_from(bytes.len())
-        .map_err(|_| invalid("formal signed HOT preimage layout"))?;
+    let signed_bytes =
+        u64::try_from(bytes.len()).map_err(|_| invalid("formal signed HOT preimage layout"))?;
     ctx.charge(
         16,
         signed_bytes
