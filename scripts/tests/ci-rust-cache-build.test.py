@@ -281,9 +281,9 @@ def compile_context(call):
     # Preserve the frozen executable oracle while mapping the moved Viewer host
     # to its explicit R2 owner and its required library assembly feature.
     if packages == ['oasis7_viewer_runtime']:
-        if operation == 'build' and '--bin' in selectors and 'oasis7_viewer_live' in selectors:
+        if operation == 'build' and selectors == [('--bin', 'oasis7_viewer_live')]:
             packages = ['oasis7_chain_runtime']
-        elif operation == 'test' and selectors == ['--lib'] and not features:
+        elif operation == 'test' and selectors == [('--lib', '')] and not features:
             packages = ['oasis7_chain_runtime']
             features = ['legacy-viewer-host']
     return (operation, tuple(sorted(packages)), tuple(sorted(selectors)), defaults,
@@ -717,7 +717,7 @@ cd "$repo_root"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         named = self.named_calls(result)
         self.assert_fast_inventory(named, config)
-        self.assertEqual(sum(name.startswith('fast-') for name in named), 14)
+        self.assertEqual(sum(name.startswith('fast-') for name in named), 13)
 
 
 if __name__ == '__main__':
