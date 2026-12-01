@@ -691,9 +691,9 @@ class WorkflowCorePart8(unittest.TestCase):
     def test_governance_preview_is_complete_read_only_and_has_no_gate_authority(self):
         job = JOBS['pr-governance-preview']
         for required in (
-                'needs: [select, pr-fast-preview-plan]',
+                'needs: select',
                 "github.event_name == 'pull_request'",
-                "needs.pr-fast-preview-plan.outputs.enabled == 'true'",
+                "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')",
                 'contents: read', 'persist-credentials: false', 'fetch-depth: 0',
                 'ref: ${{ needs.select.outputs.tested_sha }}',
                 'python3 scripts/ci-governance-preview.py',
@@ -707,16 +707,16 @@ class WorkflowCorePart8(unittest.TestCase):
             self.assertIn(required, job)
         condition = re.search(r'^    if: >-\n(.*?)^    runs-on:', job, re.M | re.S)[1]
         values = {'github.event_name': 'pull_request', 'needs.select.result': 'success',
-                  'needs.pr-fast-preview-plan.result': 'success',
-                  'needs.pr-fast-preview-plan.outputs.enabled': 'true'}
+                  'github.event.action': 'labeled', 'github.event.label.name': 'ci-fast-preview',
+                  'github.event.pull_request.draft': False,
+                  "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')": True}
         # select admits PRs after its periodic-only ancestor is skipped.
-        ancestors = ['skipped', 'success', 'success']
+        ancestors = ['skipped', 'success']
         self.assertTrue(effective_job_condition(condition, values, ancestors))
         self.assertFalse(effective_job_condition(condition, values, ancestors, cancelled=True))
-        for prerequisite in ('needs.select.result', 'needs.pr-fast-preview-plan.result'):
-            for outcome in ('failure', 'cancelled', 'skipped'):
-                changed = dict(values, **{prerequisite: outcome})
-                self.assertFalse(effective_job_condition(condition, changed, ancestors))
+        for outcome in ('failure', 'cancelled', 'skipped'):
+            self.assertFalse(effective_job_condition(condition, dict(values, **{'needs.select.result': outcome}), ancestors))
+        self.assertFalse(effective_job_condition(condition, dict(values, **{'github.event.pull_request.draft': True}), ancestors))
         self.assertNotIn('continue-on-error', job)
         self.assertNotRegex(job, r'(?m)^\s+[a-z-]+:\s+write\s*$')
         self.assertNotIn('uses: actions/cache', job)
