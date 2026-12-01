@@ -857,6 +857,7 @@ jobs:
       allow_historical_toolchain: true
       stage_trusted_web_builder: true
       web_builder_profile: release
+      legacy_mainnet_web_artifacts: ${{ needs.plan.outputs.readOnly == 'true' }}
       canonical_only_web: ${{ inputs.canonical_only_web }}
 
   package-native:
