@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Preserve the failing command identity; the operational CI otherwise stops
+# without an error line when one of the test's silent assertions fails.
+trap 'printf "launcher bundle fixture failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
