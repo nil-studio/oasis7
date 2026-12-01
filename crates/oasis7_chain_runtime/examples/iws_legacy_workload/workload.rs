@@ -236,7 +236,7 @@ impl Workload {
             self.completed < self.input.horizon,
             "horizon already complete",
         )?;
-        let (from, to) = if self.completed % 2 == 0 {
+        let (from, to) = if self.completed.is_multiple_of(2) {
             ("A", "B")
         } else {
             ("B", "A")
