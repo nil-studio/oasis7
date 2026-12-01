@@ -579,5 +579,47 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
             self.unpack(owner, payload=earlier)
 
 
+class OrdinaryViewerBuildBatchTests(unittest.TestCase):
+    def test_batches_equivalent_viewer_build_while_keeping_snapshot_and_launcher_isolated(self):
+        base_variants = artifacts.build_variants('ordinary')
+        isolated = list(artifacts.isolate_ordinary_builds(
+            base_variants, artifacts.load_ordinary_artifact_isolated_packages()))
+        batched = artifacts.batch_ordinary_viewer_build(isolated)
+        names = [name for name, _, _ in batched]
+        self.assertNotIn('viewer', names)
+        self.assertIn('required', names)
+        self.assertIn('viewer-snapshot-tests', names)
+        self.assertIn('required-isolated-oasis7_launcher_backend', names)
+        req_cmd = next(args for name, args, _ in batched if name == 'required')
+        self.assertEqual(req_cmd[0], 'build')
+        self.assertIn('--tests', req_cmd)
+        self.assertIn('--bin', req_cmd)
+        self.assertIn('oasis7_viewer_live', req_cmd)
+        self.assertNotIn('--no-run', req_cmd)
+        snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
+        self.assertNotIn('--features', snap_cmd)
+
+        # Preserve non-test 'viewer' alias and distinguish from test harness.
+        target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
+        self.assertEqual(artifacts.artifact_logical_name('required', 'oasis7_viewer_runtime', target, False), 'viewer')
+        self.assertEqual(
+            artifacts.artifact_logical_name('required', 'oasis7_viewer_runtime', target, True),
+            'required-test-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+        )
+
+    def test_skips_batching_when_viewer_runtime_absent_or_features_differ(self):
+        missing_pkg = [
+            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_simulator', '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']),
+        ]
+        self.assertEqual(artifacts.batch_ordinary_viewer_build(missing_pkg), missing_pkg)
+
+        mismatched_feat = [
+            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_viewer_runtime', '--tests', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
+        ]
+        self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
+
+
 if __name__ == '__main__':
     unittest.main()
