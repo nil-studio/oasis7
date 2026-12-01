@@ -14,14 +14,15 @@ import tempfile
 import unittest
 from unittest import mock
 
-ENTRY = Path(__file__).resolve().parent / 'ci-local-check-plan.py'
+HERE = Path(__file__).resolve().parent
+ENTRY = HERE / 'ci-local-check-plan.py'
 BASE_PLANNER = '''import json, sys\nprint(json.dumps({'groups': ['baseline'], 'reasons': ['fixture'], 'policy_marker': 'trusted'}))\n'''
 
 
 class CheckLocal(unittest.TestCase):
     def test_governance_driver_runs_adapter_tests_and_propagates_failure(self):
         config = json.loads((ENTRY.parent / 'ci-required-scope.json').read_text())
-        path = 'scripts/ci-local-check-plan.test.py'
+        path = Path(__file__).resolve().relative_to(HERE.parent).as_posix()
         self.assertEqual(config['workflow_governance_python_tests'].count(path), 1)
         (self.root / 'scripts/ci-required-scope.json').write_text(json.dumps(
             dict(workflow_governance_python_tests=[path])))

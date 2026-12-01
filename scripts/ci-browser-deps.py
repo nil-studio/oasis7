@@ -22,6 +22,10 @@ import tempfile
 import time
 import zipfile
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
 from ci_process_runner import run
 
 
