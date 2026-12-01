@@ -21,6 +21,8 @@ pub struct PreparedHostCommit<C> {
     pub original_events: Vec<u8>,
     pub receipt_bytes: Vec<u8>,
     pub outcome_code: u16,
+    pub authority_result_epoch: Option<u32>,
+    pub repeated: bool,
     pub required_scope: u64,
     pub cumulative_quota_after: u64,
 }
@@ -253,7 +255,7 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
         &mut self,
         operation: AuthorityOperation,
         bytes: &[u8],
-    ) -> Result<SessionAuthorityView, HostAdmissionError> {
+    ) -> Result<AuthorityOperationResult, HostAdmissionError> {
         self.check(self.world)?;
         if bytes.len() > 4096 {
             return Err(HostAdmissionError::Invalid("authority operation bound"));
@@ -267,6 +269,19 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
             .prepare_authority(operation, bytes, tick)
             .map_err(HostAdmissionError::Execution)?;
         let actor = prepared.actor_pubkey;
+        let result_epoch = prepared
+            .authority_result_epoch
+            .ok_or(HostAdmissionError::Invalid("authority result epoch"))?;
+        let receipt_hash = *blake3::hash(&prepared.receipt_bytes).as_bytes();
+        if prepared.repeated {
+            return Ok(AuthorityOperationResult {
+                current_tick: self.tick,
+                actor_pubkey: actor,
+                session_epoch: result_epoch,
+                receipt_hash,
+                repeated: true,
+            });
+        }
         self.publish(
             HostRecord {
                 version: 1,
@@ -284,8 +299,13 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
             prepared.candidate,
             tick,
         )?;
-        self.authority_view(self.world, actor)?
-            .ok_or(HostAdmissionError::Invalid("missing published authority"))
+        Ok(AuthorityOperationResult {
+            current_tick: self.tick,
+            actor_pubkey: actor,
+            session_epoch: result_epoch,
+            receipt_hash,
+            repeated: false,
+        })
     }
 }
 impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
@@ -333,6 +353,7 @@ impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
         if !authority.active
             || authority.active_session_epoch != intent.session_epoch
             || authority.session_pubkey != intent.delegation.session_pubkey
+            || authority.certificate_digest != intent.delegation.certificate_digest
         {
             return Err(HostAdmissionError::Unauthorized("inactive session"));
         }
@@ -380,6 +401,7 @@ impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
             || prepared.required_scope & !intent.delegation.allowed_scope_mask != 0
             || prepared.cumulative_quota_after < authority.cumulative_quota_spend
             || prepared.cumulative_quota_after > intent.delegation.max_quota_spend
+            || prepared.cumulative_quota_after > authority.max_quota_spend
         {
             return Err(HostAdmissionError::Unauthorized("prepared scope/quota"));
         }
@@ -407,10 +429,13 @@ impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
     fn register_session(
         &mut self,
         bytes: &[u8],
-    ) -> Result<SessionAuthorityView, HostAdmissionError> {
+    ) -> Result<AuthorityOperationResult, HostAdmissionError> {
         self.authority_operation(AuthorityOperation::Register, bytes)
     }
-    fn revoke_session(&mut self, bytes: &[u8]) -> Result<SessionAuthorityView, HostAdmissionError> {
+    fn revoke_session(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<AuthorityOperationResult, HostAdmissionError> {
         self.authority_operation(AuthorityOperation::Revoke, bytes)
     }
 }

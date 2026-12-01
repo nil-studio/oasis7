@@ -411,3 +411,6 @@ pub mod incremental_runtime_history_manifest;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_view;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session_delegation;

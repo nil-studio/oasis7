@@ -6,14 +6,17 @@ pub struct SessionAuthorityView {
     pub active: bool,
     pub active_session_epoch: u32,
     pub session_pubkey: [u8; 32],
+    pub certificate_digest: [u8; 32],
     pub allowed_scope_mask: u64,
     pub cumulative_quota_spend: u64,
+    pub max_quota_spend: u64,
     pub current_tick: u64,
 }
 /// Limits come from the verified master-signed certificate, never request claims.
 #[derive(Clone, Copy, Debug)]
 pub struct DelegationLimits {
     pub session_pubkey: [u8; 32],
+    pub certificate_digest: [u8; 32],
     pub allowed_scope_mask: u64,
     pub max_quota_spend: u64,
 }
@@ -30,6 +33,14 @@ pub struct VerifiedIntent<'a> {
 pub struct DurableIntentResult {
     pub current_tick: u64,
     pub slot: DedupSlot64,
+    pub repeated: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthorityOperationResult {
+    pub current_tick: u64,
+    pub actor_pubkey: [u8; 32],
+    pub session_epoch: u32,
+    pub receipt_hash: [u8; 32],
     pub repeated: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,11 +82,11 @@ pub trait StageS1AdmissionHost {
     fn register_session(
         &mut self,
         certificate_bytes: &[u8],
-    ) -> Result<SessionAuthorityView, HostAdmissionError>;
+    ) -> Result<AuthorityOperationResult, HostAdmissionError>;
     fn revoke_session(
         &mut self,
         revocation_bytes: &[u8],
-    ) -> Result<SessionAuthorityView, HostAdmissionError>;
+    ) -> Result<AuthorityOperationResult, HostAdmissionError>;
 }
 pub fn actor_key_digest(world: [u8; 16], actor: [u8; 32]) -> [u8; 16] {
     let mut hash = blake3::Hasher::new_derive_key("oasis7.dedup.key.v1");
