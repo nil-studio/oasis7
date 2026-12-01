@@ -621,5 +621,27 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
 
 
+    def test_unbatched_ordinary_and_all_keep_distinct_viewer_identities(self):
+        package = 'oasis7_viewer_runtime'
+        target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
+        # This is the ordinary command shape observed in Hosted CI.
+        feature = package + '/test_tier_required'
+        unbatched = [
+            ('viewer', ['build', '-p', package, '--bin', target['name'], '--features', feature], [feature]),
+            ('required', ['test', '-p', package, '--tests', '--features', feature, '--no-run'], [feature]),
+        ]
+        self.assertEqual(artifacts.batch_ordinary_viewer_build(unbatched), unbatched)
+        self.assertTrue({'viewer', 'required'} <= {name for name, _, _ in artifacts.build_variants('all')})
+        self.assertEqual(artifacts.artifact_logical_name('viewer', package, target, False, viewer_batched=False), 'viewer')
+        self.assertEqual(
+            artifacts.artifact_logical_name('required', package, target, False, viewer_batched=False),
+            'required-executable-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+        )
+        self.assertEqual(
+            artifacts.artifact_logical_name('required', package, target, True, viewer_batched=False),
+            'required-test-oasis7_viewer_runtime-bin-oasis7_viewer_live',
+        )
+
+
 if __name__ == '__main__':
     unittest.main()
