@@ -144,8 +144,8 @@ impl BlobUpload {
             .map_err(storage)
     }
 }
-fn storage(error: impl std::fmt::Display) -> GatewayError {
-    GatewayError::Storage(error.to_string())
+fn storage(error: impl std::fmt::Debug) -> GatewayError {
+    GatewayError::Storage(format!("{error:?}"))
 }
 
 #[cfg(test)]
@@ -193,10 +193,9 @@ mod tests {
         let hash = store.put_bytes(&bytes).unwrap();
         let cid: [u8; 32] = hex::decode(&hash).unwrap().try_into().unwrap();
         let gateway = BlobGateway::new(store.clone());
-        assert!(matches!(
-            gateway.presign(cid, [0; 32], bytes.len() as u32, "staging"),
-            Ok(PresignResult::AlreadyPresent)
-        ));
+        let result = gateway.presign(cid, [0; 32], bytes.len() as u32, "staging");
+        if let Err(error) = &result { panic!("presign failed: {error:?}"); }
+        assert!(matches!(result, Ok(PresignResult::AlreadyPresent)));
         store.prune_orphan_blobs().unwrap();
         assert_eq!(store.get_verified(&hash).unwrap(), bytes);
         std::fs::remove_dir_all(root).unwrap();

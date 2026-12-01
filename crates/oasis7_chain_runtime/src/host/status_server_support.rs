@@ -666,8 +666,17 @@ fn read_complete_status_http_request(stream: &mut TcpStream) -> Result<Vec<u8>, 
         stream
             .set_read_timeout(Some(remaining))
             .map_err(|err| err.to_string())?;
+        let read_limit = match orthogonal_http_body_budget(&request)? {
+            Some((end, limit)) => (end + limit + 1)
+                .saturating_sub(request.len())
+                .min(chunk.len()),
+            None => chunk.len(),
+        };
+        if read_limit == 0 {
+            return Err("orthogonal body exceeds byte limit".into());
+        }
         let bytes = stream
-            .read(&mut chunk)
+            .read(&mut chunk[..read_limit])
             .map_err(|err| format!("failed to read request: {err}"))?;
         if bytes == 0 {
             if request.is_empty() {
@@ -681,9 +690,73 @@ fn read_complete_status_http_request(stream: &mut TcpStream) -> Result<Vec<u8>, 
                 "HTTP request exceeds {MAX_STATUS_HTTP_REQUEST_BYTES} byte limit"
             ));
         }
+        if let Some((header_end, limit)) = orthogonal_http_body_budget(&request)? {
+            if request.len().saturating_sub(header_end) > limit {
+                return Err("orthogonal control body exceeds byte limit".into());
+            }
+        }
         if status_http_request_is_complete(request.as_slice())? {
             return Ok(request);
         }
+    }
+}
+
+// These budgets apply only to the new orthogonal routes; legacy endpoints keep
+// their existing framing contract. Content-Length is rejected before body reads.
+fn orthogonal_http_body_budget(request: &[u8]) -> Result<Option<(usize, usize)>, String> {
+    let Some(end) = request
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|n| n + 4)
+    else {
+        return Ok(None);
+    };
+    let header = std::str::from_utf8(&request[..end]).map_err(|e| e.to_string())?;
+    let target = header
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("");
+    let path = target.split('?').next().unwrap_or(target);
+    let limit = match path {
+        "/v1/intents" | "/v1/blobs/presign" | "/v1/sessions/delegate" => 4096,
+        "/v1/sessions/resume" => 0,
+        path if path.starts_with("/v1/blobs/upload/") => 262144 + 512,
+        _ => return Ok(None),
+    };
+    let length = status_http_content_length(header)?.unwrap_or(0);
+    if length > limit {
+        return Err("orthogonal body Content-Length exceeds byte limit".into());
+    }
+    Ok(Some((end, limit)))
+}
+
+#[cfg(test)]
+mod orthogonal_http_budget_tests {
+    use super::orthogonal_http_body_budget;
+    #[test]
+    fn oversized_intent_rejected_from_headers_without_body() {
+        let request = b"POST /v1/intents HTTP/1.1\r\nContent-Length: 4097\r\n\r\n";
+        assert!(
+            orthogonal_http_body_budget(request)
+                .unwrap_err()
+                .contains("byte limit")
+        );
+        let valid = b"POST /v1/intents HTTP/1.1\r\nContent-Length: 4096\r\n\r\n";
+        assert_eq!(
+            orthogonal_http_body_budget(valid).unwrap(),
+            Some((valid.len(), 4096))
+        );
+    }
+    #[test]
+    fn legacy_routes_keep_existing_framing_budget() {
+        assert_eq!(
+            orthogonal_http_body_budget(
+                b"POST /v1/legacy HTTP/1.1\r\nContent-Length: 999999\r\n\r\n"
+            )
+            .unwrap(),
+            None
+        );
     }
 }
 
