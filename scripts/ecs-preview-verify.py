@@ -105,6 +105,17 @@ def verify_canonical_public_root(web, fetch, identity):
     verify_web_bytes(index, index.read_bytes(), fetch("/"), identity)
 
 
+def verify_public_web_snapshot(web, fetch, identity, *, canonical_only):
+    """Verify the exact chosen public Web resources at this observation instant."""
+    if canonical_only:
+        verify_canonical_only_web(web, fetch)
+        verify_canonical_public_root(web, fetch, identity)
+    for path in sorted(web.rglob("*")):
+        if path.is_file() and public_web_resource(path.relative_to(web)):
+            url = "/" + urllib.parse.quote(path.relative_to(web).as_posix(), safe="/")
+            verify_web_bytes(path, path.read_bytes(), fetch(url), identity)
+
+
 def signed_sample(client, device, identity):
     result = subprocess.run([str(client), "--config", str(device), "capabilities"],
                             check=True, timeout=15, text=True, capture_output=True)
@@ -164,13 +175,7 @@ def verify(request, config, device, *, canonical_only=False):
     # Verify exact public Web bytes, including versioned assets. No URL, command,
     # credentials or allowlist is accepted from the remote release manifest.
     web = Path(components["web"]["path"])
-    if canonical_only:
-        verify_canonical_only_web(web, fetch)
-        verify_canonical_public_root(web, fetch, identity)
-    for path in sorted(web.rglob("*")):
-        if path.is_file() and public_web_resource(path.relative_to(web)):
-            url = "/" + urllib.parse.quote(path.relative_to(web).as_posix(), safe="/")
-            verify_web_bytes(path, path.read_bytes(), fetch(url), identity)
+    verify_public_web_snapshot(web, fetch, identity, canonical_only=canonical_only)
     _, public = skills.checked_release(player, components["player"]["source_sha"])
     skills.verify(public, origin)
     client = player / "bin/oasis7_game_client"
@@ -184,6 +189,11 @@ def verify(request, config, device, *, canonical_only=False):
     preflight(config)
     if {k: binding(v["path"]) for k, v in config["components"].items()} != components:
         raise ValueError("components changed during the health observation")
+    if canonical_only:
+        # A Preview proxy/CDN may change during the 60-second signed-world
+        # observation. Reject stale initial HTTP evidence before reporting
+        # healthy: recheck root identity, all public assets and retired URLs.
+        verify_public_web_snapshot(web, fetch, identity, canonical_only=True)
     return {"nonce": request["nonce"], "identity": identity, "components": components,
             "checks": dict.fromkeys(("api", "web", "skill", "signed_world"), True),
             "samples": samples, "chain_write_status": "unknown"}

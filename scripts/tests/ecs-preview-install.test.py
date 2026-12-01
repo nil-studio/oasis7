@@ -185,6 +185,82 @@ class SignedVerifierTests(unittest.TestCase):
             self.assertEqual(preflight.call_count, 2)
 
 
+    def test_canonical_only_health_rechecks_public_web_after_signed_window(self):
+        import urllib.error
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            web = root / "web"
+            web.mkdir()
+            (web / "viewer.js").write_bytes(b"selected bundle")
+            device = root / "device.json"
+            identity = {"world_id": "world", "genesis_hash": "genesis",
+                        "service_public_key": "key", "identity": "reader"}
+            device.write_text(json.dumps({"world_id": "world", "genesis_digest": "genesis",
+                                          "service_public_key": "key", "agent_id": "reader"}))
+            components = {"player": {"release": str(root), "source_sha": "a" * 40},
+                          "web": {"path": str(web)}}
+            config = {"world_identity": identity, "components": {
+                "player": {"path": "player", "service": "player.service"},
+                "web": {"path": "web"}}, "skill": {"origin": "https://preview.invalid"}}
+            skills = self.verifier.module("package-ecs-skills")
+            helper = SimpleNamespace(public_origin=skills.public_origin,
+                                     NoRedirect=skills.NoRedirect,
+                                     checked_release=lambda *args: (None, {}),
+                                     verify=lambda *args: None)
+            samples = [{"timestamp": n * 20, "world_tick": n + 10, "identity": identity,
+                        "signed_world": True} for n in range(4)]
+
+            for changed in ("asset", "root", "legacy"):
+                with self.subTest(changed=changed):
+                    fetched = []
+                    def fetch(url, **kwargs):
+                        fetched.append(url)
+                        if url.endswith("/admission"):
+                            return io.BytesIO(b'{"ok":true,"deployment_mode":"hosted_public_join","admission":{"runtime_probe_status":"ok"}}')
+                        self.assertEqual(url, "https://preview.invalid/viewer.js")
+                        asset_request = sum(p.endswith("/viewer.js") for p in fetched)
+                        return io.BytesIO(b"drifted" if changed == "asset" and asset_request == 2
+                                          else b"selected bundle")
+
+                    def canonical_routes(web, fetch):
+                        if changed == "legacy" and canonical_routes.calls == 1:
+                            raise urllib.error.HTTPError("/software_safe.html", 200,
+                                                         "legacy URL appeared", None, None)
+                        canonical_routes.calls += 1
+                    canonical_routes.calls = 0
+
+                    def canonical_root(web, fetch, identity):
+                        if changed == "root" and canonical_root.calls == 1:
+                            raise ValueError("public root changed during health observation")
+                        canonical_root.calls += 1
+                    canonical_root.calls = 0
+
+                    with patch.object(self.verifier, "trusted_path"), \
+                         patch.object(self.verifier, "preflight") as preflight, \
+                         patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), \
+                         patch.object(self.verifier.subprocess, "check_output", return_value="123"), \
+                         patch.object(self.verifier, "digest", return_value="hash"), \
+                         patch.object(self.verifier, "descendants", return_value={123}), \
+                         patch.object(Path, "exists", return_value=True), \
+                         patch.object(self.verifier, "module", return_value=helper), \
+                         patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), \
+                         patch.object(self.verifier, "signed_sample", side_effect=samples) as sample, \
+                         patch.object(self.verifier.time, "sleep"), \
+                         patch.object(self.verifier.time, "monotonic", return_value=0), \
+                         patch.object(self.verifier, "verify_canonical_only_web", side_effect=canonical_routes), \
+                         patch.object(self.verifier, "verify_canonical_public_root", side_effect=canonical_root):
+                        with self.assertRaises((ValueError, urllib.error.HTTPError)):
+                            self.verifier.verify({"nonce": "fresh", "identity": identity,
+                                                  "components": components}, config, device,
+                                                 canonical_only=True)
+                    self.assertEqual(sample.call_count, 4)
+                    self.assertEqual(preflight.call_count, 2)
+                    self.assertEqual(canonical_routes.calls, 2 if changed == "asset" else
+                                     2 if changed == "root" else 1)
+                    self.assertEqual([p for p in fetched if p.endswith("/viewer.js")],
+                                     ["https://preview.invalid/viewer.js"] *
+                                     (2 if changed == "asset" else 1 if changed == "root" else 1))
+
     def test_canonical_only_public_root_must_be_same_selected_viewer(self):
         import urllib.error
         identity = {"world_id": "world", "genesis_hash": "genesis", "service_public_key": "key"}
