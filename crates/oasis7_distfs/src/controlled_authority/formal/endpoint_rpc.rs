@@ -81,6 +81,15 @@ pub(crate) fn verify_formal_rpc_checkpoint(
     authority: &VerifiedAuthorityV1,
     role: EndpointRole,
 ) -> Result<bool, FormalError> {
+    verify_formal_rpc_checkpoint_with_context(response, authority, role, None)
+}
+
+pub(crate) fn verify_formal_rpc_checkpoint_with_context(
+    response: &ResponseBody,
+    authority: &VerifiedAuthorityV1,
+    role: EndpointRole,
+    paid: Option<&mut FormalBoundedContextV1<'_>>,
+) -> Result<bool, FormalError> {
     let instance = match role {
         EndpointRole::Primary => &authority.definition().primary.instance,
         EndpointRole::Replica => &authority.definition().replica.instance,
@@ -90,12 +99,21 @@ pub(crate) fn verify_formal_rpc_checkpoint(
     {
         return Err(invalid("formal RPC pinned genesis bridge"));
     }
-    let body = Store::verify_remote_minimum(
-        &response.checkpoint_bytes,
-        &instance.endpoint_public_key,
-        &response.minimum,
-        &response.ancestry,
-    )?;
+    let body = match paid {
+        Some(ctx) => Store::verify_remote_minimum_with_context(
+            &response.checkpoint_bytes,
+            &instance.endpoint_public_key,
+            &response.minimum,
+            &response.ancestry,
+            Some(ctx),
+        )?,
+        None => Store::verify_remote_minimum(
+            &response.checkpoint_bytes,
+            &instance.endpoint_public_key,
+            &response.minimum,
+            &response.ancestry,
+        )?,
+    };
     if Store::binding(&body, &response.checkpoint_bytes) != response.checkpoint
         || body.head != response.head
         || body.authority_id != authority.authority_id()?

@@ -3,6 +3,7 @@ use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     self as cbor, BoundedCborDataErrorV1, CborDataLayoutV1, CborDataLimitsV1, PaidCborDataV1,
 };
+use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use std::mem::size_of;
 
@@ -70,6 +71,121 @@ impl<'a> MinimumOps for RemoteMinimumOps<'a> {
 
     fn push(&mut self, _: &mut Vec<Self::Raw>, _: Self::Raw) -> Result<(), FormalError> {
         Ok(())
+    }
+}
+
+// Borrow the original response witnesses, but decode each visited node under
+// the same caller pool and continuing Work. Cursor clone fees cover their
+// overlap with the decoded node and remain until the traversal finishes.
+pub(super) struct PaidRemoteMinimumOps<'wire, 'ctx, 'budget> {
+    original: RemoteMinimumOps<'wire>,
+    ctx: &'ctx mut FormalBoundedContextV1<'budget>,
+    clones: MemoryReservation,
+}
+impl<'wire, 'ctx, 'budget> PaidRemoteMinimumOps<'wire, 'ctx, 'budget> {
+    pub(super) fn new(
+        witness: &'wire [Vec<u8>],
+        ctx: &'ctx mut FormalBoundedContextV1<'budget>,
+    ) -> Result<Self, FormalError> {
+        ctx.consume_steps(0)?;
+        let clones = ctx
+            .memory()
+            .reserve(0, MemoryClass::Ordinary)
+            .map_err(|_| invalid("formal minimum ledger admission"))?;
+        Ok(Self {
+            original: RemoteMinimumOps::new(witness),
+            ctx,
+            clones,
+        })
+    }
+
+    pub(super) fn has_remaining(&self) -> bool {
+        self.original.has_remaining()
+    }
+
+    fn copies(&mut self, values: [&str; 3]) -> Result<(), FormalError> {
+        let headers = size_of::<FormalHeadRefV1>() + 2 * size_of::<Option<String>>();
+        let bytes = values
+            .into_iter()
+            .try_fold(headers, |n, value| n.checked_add(value.len()))
+            .ok_or_else(|| invalid("formal minimum layout"))?;
+        self.charge(bytes)?;
+        let mut fee = self
+            .ctx
+            .memory()
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|_| invalid("formal minimum clone admission"))?;
+        self.clones.merge(&mut fee).map_err(invalid)
+    }
+}
+impl<'wire> MinimumOps for PaidRemoteMinimumOps<'wire, '_, '_> {
+    type Raw = &'wire [u8];
+    type Node = PaidCborDataV1<HistoryNode>;
+
+    fn charge(&mut self, bytes: usize) -> Result<(), FormalError> {
+        self.ctx.charge(
+            1,
+            u64::try_from(bytes).map_err(|_| invalid("formal minimum layout"))?,
+        )
+    }
+
+    fn begin(&mut self, body: &HotBody) -> Result<(), FormalError> {
+        self.copies([
+            &body.head.record_id,
+            body.head_node.as_deref().unwrap_or(""),
+            body.imported_head_node.as_deref().unwrap_or(""),
+        ])
+    }
+
+    fn advance(&mut self, link: &HistoryLink) -> Result<(), FormalError> {
+        self.copies([&link.head.record_id, &link.node, ""])
+    }
+
+    fn load(&mut self, id: &str) -> Result<Self::Raw, FormalError> {
+        self.charge(0)?;
+        self.original.load(id)
+    }
+
+    fn decode(&mut self, raw: &Self::Raw) -> Result<Self::Node, FormalError> {
+        decode_paid_history(raw, self.ctx)
+    }
+
+    fn push(&mut self, _: &mut Vec<Self::Raw>, _: Self::Raw) -> Result<(), FormalError> {
+        Ok(())
+    }
+}
+
+fn decode_paid_history(
+    raw: &[u8],
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<PaidCborDataV1<HistoryNode>, FormalError> {
+    let limits = CborDataLimitsV1 {
+        max_wire_bytes: 128 * 1024,
+        max_graph_bytes: usize::MAX,
+        max_depth: 128,
+    };
+    let decoded =
+        cbor::decode_closed_cbor_data_v1(raw, layout(), &limits, ctx).map_err(|e| match e {
+            BoundedCborDataErrorV1::Common(e) => e,
+            BoundedCborDataErrorV1::Memory(_) => invalid("formal minimum decoder admission"),
+            other => invalid(other.to_string()),
+        })?;
+    match decoded {
+        Ok(node) => Ok(node),
+        Err(error) => {
+            let bytes = error
+                .message()
+                .len()
+                .checked_add(size_of::<String>())
+                .ok_or_else(|| invalid("formal minimum layout"))?;
+            ctx.charge(1, bytes as u64)?;
+            let _copy = ctx
+                .memory()
+                .reserve(bytes, MemoryClass::Ordinary)
+                .map_err(|_| invalid("formal minimum diagnostic admission"))?;
+            // Original diagnostic compatibility; escaping error ownership is separate.
+            Err(invalid(error.message().to_owned()))
+        }
     }
 }
 
@@ -185,35 +301,10 @@ impl MinimumOps for PaidOps<'_> {
         Ok(PaidRaw(raw))
     }
     fn decode(&mut self, raw: &PaidRaw) -> Result<Self::Node, FormalError> {
-        let limits = CborDataLimitsV1 {
-            max_wire_bytes: 128 * 1024,
-            max_graph_bytes: usize::MAX,
-            max_depth: 128,
-        };
-        let decoded = cbor::decode_closed_cbor_data_v1(
+        decode_paid_history(
             raw.as_ref(),
-            layout(),
-            &limits,
             &mut self.work.bounded_context(self.memory, self.cancelled),
         )
-        .map_err(|e| match e {
-            BoundedCborDataErrorV1::Common(e) => e,
-            BoundedCborDataErrorV1::Memory(_) => invalid("formal minimum decoder admission"),
-            other => invalid(other.to_string()),
-        })?;
-        match decoded {
-            Ok(node) => Ok(node),
-            Err(error) => {
-                let bytes = error
-                    .message()
-                    .len()
-                    .checked_add(size_of::<String>())
-                    .ok_or_else(|| invalid("formal minimum layout"))?;
-                let _copy = self.reserve(bytes, "formal minimum diagnostic admission")?;
-                // Preserve the legacy diagnostic. Its escaping String has no retained fee.
-                Err(invalid(error.message().to_owned()))
-            }
-        }
     }
     fn push(&mut self, out: &mut Vec<PaidRaw>, raw: PaidRaw) -> Result<(), FormalError> {
         self.charge(size_of::<PaidRaw>())?;
