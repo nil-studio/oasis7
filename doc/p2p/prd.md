@@ -117,7 +117,7 @@ receipt 不是 authority commit proof；`bft` 下活动 validator 在投票前�
 
 上述关系不表示产品全部义务已覆盖、实现或验收；本条工程前置、目标协议及外部依赖仍按原文区分。
 
-首个正式协议采用[系统设计指定的 Tendermint 算法与状态机](design.md#des-p2p-bft-round-lock-v1)，并按理想目标态分册 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md) 将共识定序层（`oasis7_bft_sequencer`，单高度提案硬上限 `≤ 2 MiB`，仅携带轻量意图与定长 `160 B` 区块头，状态追赶走带外 `256 KiB` CAS 分块）与独立远程签名守护进程（`oasis7-kms`，维护 `128 B` 双槽位防双签单调水位并隔离机房级不可导出硬件 HSM，业务存储与节点 crate 零 PKCS#11 依赖）彻底解耦。每个高度的治理活动集合固定，`W` 为其有效总 voting power，证书必须有 `floor(2W/3)+1` 的去重有效 precommit 权重；恰好 `2W/3` 不通过。安全条件为 Byzantine 权重严格小于 `W/3`，活性另依赖最终同步、可用的足额正确验证者及确定性执行材料。三等权验证者须三签，不能据三节点部署宣称可容忍一节点作恶或离线后继续提交；单机多个 key 也不增加独立故障域。
+首个正式协议采用[系统设计指定的 Tendermint 算法与状态机](design.md#des-p2p-bft-round-lock-v1)，并按理想目标态分册 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md) 将共识定序层（`oasis7_bft_sequencer`，单高度提案硬上限 `≤ 2 MiB`，仅携带轻量意图与定长 `168 B` 区块头，状态追赶走带外 `256 KiB` CAS 分块）与独立远程签名守护进程（`oasis7-kms`，维护 `128 B` 双槽位防双签单调水位并隔离机房级不可导出硬件 HSM，业务存储与节点 crate 零 PKCS#11 依赖）彻底解耦。每个高度的治理活动集合固定，`W` 为其有效总 voting power，证书必须有 `floor(2W/3)+1` 的去重有效 precommit 权重；恰好 `2W/3` 不通过。安全条件为 Byzantine 权重严格小于 `W/3`，活性另依赖最终同步、可用的足额正确验证者及确定性执行材料。三等权验证者须三签，不能据三节点部署宣称可容忍一节点作恶或离线后继续提交；单机多个 key 也不增加独立故障域。
 
 proposal、prevote、precommit、nil vote 与证书绑定同一世界、chain/genesis、协议版本、高度、round、phase、活动集合和精确 block ID；block ID 承诺 parent、manifest 及有序输入、执行与状态 roots。进入新 round 不清除锁；仅规范中的已验证 prevote 证据允许改投，超时、节点重启、同高替换 proposal 或本地 slot 不授予该权限。签名决定须在对外释放前持久化，并与锁、round、有效值及 `oasis7-kms` 防双签水位一致；坏盘、丢失或回滚签名状态必须 Fail-Closed 停签。[签名恢复设计](design.md#des-p2p-bft-signing-recovery-v1)与[远程签名哨兵分册](bft-sequencer-and-kms.design.md#des-p2p-kms-remote-signer-v2)定义原字节幂等重签、冲突拒签和实例隔离。
 

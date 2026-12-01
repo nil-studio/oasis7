@@ -294,7 +294,7 @@ Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46、O7-REQ-0bb14512-622e-4
 
 其原本承担的三项安全不变量（不可导出私钥防双签、业务盘回滚隔离、大对象完整性）已按职责正交原则由理想态三层解耦架构完整接管（瘦身与下线顺序见 [`des-p2p-retirement-and-slimming-roadmap-v2`](bft-sequencer-and-kms.design.md#des-p2p-retirement-and-slimming-roadmap-v2)）：
 1. **防双签与业务盘回滚隔离**：由独立守护进程 [`oasis7-kms`](bft-sequencer-and-kms.design.md#des-p2p-kms-remote-signer-v2) 在物理隔离宿主机维护 `128 B` 单调水位（`WatermarkRegression` 硬拦截业务盘旧快照回滚，`DoubleSignViolation` 熔断同位异摘要），M5 生产机房通过 `Pkcs11LunaHsmProvider` 独立完成硬件不可导出验收。
-2. **共识排序与状态转移解耦**：由 [`des-p2p-abci-sequencer-seam-v2`](bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2) 限定 `BftBatchProposal ≤ 2 MiB` 仅承载 `≤ 4 KiB` `IntentEnvelope` 与定长 `160 B` 区块头，彻底消除远程签名通道与共识提案中的数十 MiB 状态信封。
+2. **共识排序与状态转移解耦**：由 [`des-p2p-abci-sequencer-seam-v2`](bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2) 限定 `BftBatchProposal ≤ 2 MiB` 仅承载 `≤ 4 KiB` `IntentEnvelope` 与定长 `168 B` 区块头，彻底消除远程签名通道与共识提案中的数十 MiB 状态信封。
 3. **带外内容寻址大对象传输**：大体积快照与附件统一走 [`world-runtime` 带外 `256 KiB` Bao 流式 `CasStore`](../world-runtime/design.md#des-runtime-orthogonal-wire-v2)，共识与 Runtime 仅消费已落盘校验的 `32 B` BLAKE3 CID。
 
 #### des-p2p-bft-validator-transition-v1
