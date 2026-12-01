@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
+import { parseViewerFinalizationArgs, writeViewerCompatAliases } from "./viewer-compat-aliases.mjs";
 
 const tempRoot = await mkdtemp(join(tmpdir(), "oasis7-viewer-compat-aliases-"));
 const viewerRoot = join(tempRoot, "viewer");
@@ -25,6 +25,33 @@ const canonicalClaimEvidence = `<!doctype html>
 `;
 
 try {
+  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs(["release", "--canonical-only"]), {
+    profile: "release", canonicalOnly: true,
+  });
+  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only", "visual-test"]), {
+    profile: "visual-test", canonicalOnly: true,
+  });
+  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only"]), {
+    profile: "release", canonicalOnly: true,
+  });
+  for (const invalid of [
+    ["unknown"], ["release", "visual-test"], ["--canonical-only", "--canonical-only"],
+    ["release", "--unknown"], ["--unknown", "--canonical-only"],
+  ]) {
+    assert.throws(() => parseViewerFinalizationArgs(invalid), /usage: finalize-software-safe-build/);
+  }
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(
+    packageJson.scripts["build:viewer:canonical-only"],
+    /finalize-software-safe-build\.mjs release --canonical-only$/,
+  );
+  assert.match(
+    packageJson.scripts["build:viewer"],
+    /finalize-software-safe-build\.mjs$/,
+  );
   await mkdir(viewerRoot, { recursive: true });
   await writeFile(join(viewerRoot, "viewer.html"), canonicalHtml, "utf8");
   await writeFile(join(viewerRoot, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
