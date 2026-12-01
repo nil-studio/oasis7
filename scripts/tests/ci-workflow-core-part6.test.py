@@ -362,7 +362,16 @@ class WorkflowCorePart6(unittest.TestCase):
                 git(root, 'read-tree', image_source)
                 toolchain = git(root, 'hash-object', '-w', '--stdin', content=contents)
                 git(root, 'update-index', '--add', '--cacheinfo', f'100644,{toolchain},{path}')
-                tree = git(root, 'write-tree')
+                # Shared clones of a blob-filtered CI checkout may lack unrelated
+                # historical blobs. This synthetic commit preserves their exact
+                # tree identities; only its newly written toolchain blob is needed.
+                git(root, 'cat-file', '-e', f'{toolchain}^{{blob}}')
+                tree = git(root, 'write-tree', '--missing-ok')
+                self.assertEqual(
+                    git(root, 'diff-tree', '--no-commit-id', '--name-only',
+                        '--no-renames', '-r', image_source, tree).splitlines(),
+                    [path],
+                )
                 return git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                            'commit-tree', tree, '-p', image_source, '-m', 'Exercise the toolchain mismatch')
 
