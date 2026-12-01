@@ -600,6 +600,35 @@ class Results(unittest.TestCase):
         with self.assertRaises(ValueError):
             result.validate(bad_groups, {**needs, 'rust-baseline': {'result': 'skipped'}}, jobs)
 
+    def test_native_domain_consolidation_routes_consensus_and_node_to_oasis7_required(self):
+        config = {
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'consensus', 'node', 'distfs', 'net'],
+            'native_domain_consolidation_version': 1,
+        }
+        plan = {
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'consensus', 'node'],
+            'native_domain_consolidation_version': 1,
+        }
+        jobs = result.configured_group_jobs(config, plan)
+        self.assertEqual(jobs['consensus'], 'oasis7-required')
+        self.assertEqual(jobs['node'], 'oasis7-required')
+        self.assertEqual(jobs['distfs'], 'distfs')
+        self.assertEqual(jobs['net'], 'net')
+        self.assertEqual(result.retired_group_jobs(config, plan), {'consensus', 'node'})
+        needs = {
+            'select': {'result': 'success'}, 'baseline': {'result': 'success'},
+            'rust-baseline': {'result': 'success'}, 'oasis7-required': {'result': 'success'},
+            'consensus': {'result': 'skipped'}, 'node': {'result': 'skipped'},
+            'distfs': {'result': 'skipped'}, 'net': {'result': 'skipped'},
+        }
+        self.assertTrue(result.validate(plan, needs, jobs, retired_jobs={'consensus', 'node'}))
+        # When consensus/node jobs are removed from workflow, omitting them from retired_jobs still validates.
+        self.assertTrue(result.validate(plan, {k: v for k, v in needs.items() if k not in ('consensus', 'node')}, jobs))
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs({'groups': config['groups']}, plan)
+        with self.assertRaises(ValueError):
+            result.configured_group_jobs(config, {'groups': ['baseline', 'node'], 'native_domain_consolidation_version': 1})
+
 
 if __name__ == '__main__':
     unittest.main()
