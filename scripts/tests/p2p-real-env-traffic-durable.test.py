@@ -234,7 +234,7 @@ class TrafficDurableTests(unittest.TestCase):
                 self.assertFalse(canonical(root,1)['collection']['complete'])
 
     def test_real_outer_reads_validated_traffic_and_preserves_failure(self):
-        spec=importlib.util.spec_from_file_location('traffic_outer_fixture',SCRIPTS/'p2p-real-env-observability-attempt.test.py')
+        spec=importlib.util.spec_from_file_location('traffic_outer_fixture',SCRIPTS/'tests/p2p-real-env-observability-attempt.test.py')
         module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         for failed in (False,True):
             with self.subTest(failed=failed),traffic_fixture() as (root,env,command):
@@ -259,7 +259,7 @@ class TrafficDurableTests(unittest.TestCase):
                 finally: outer.doCleanups()
 
     def test_outer_dangling_traffic_protocol_never_falls_back(self):
-        spec=importlib.util.spec_from_file_location('traffic_outer_legacy',SCRIPTS/'p2p-real-env-observability-attempt.test.py')
+        spec=importlib.util.spec_from_file_location('traffic_outer_legacy',SCRIPTS/'tests/p2p-real-env-observability-attempt.test.py')
         module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         for artifact in ('.observability-initialized','attempt_state.json'):
             with self.subTest(artifact=artifact):
