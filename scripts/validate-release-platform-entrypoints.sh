@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLATFORM=""
 BUNDLE_DIR=""
 OPS_BUNDLE_DIR=""
+CANONICAL_WEB_ONLY=0
 
 usage() {
   cat <<'USAGE'
@@ -15,6 +16,7 @@ Validate that a prepared release bundle exposes platform-native launch entrypoin
 Options:
   --platform <id>      required: linux-x64 | macos-x64 | macos-arm64 | windows-x64
   --bundle-dir <path>  required: prepared bundle directory
+  --canonical-only     opt-in: validate canonical Viewer web dist without legacy aliases
   --ops-bundle-dir <path>
                        optional: separately staged operator tools bundle
   -h, --help           show this help
@@ -80,6 +82,10 @@ while [[ $# -gt 0 ]]; do
       OPS_BUNDLE_DIR="${2:-}"
       shift 2
       ;;
+    --canonical-only)
+      CANONICAL_WEB_ONLY=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -114,7 +120,19 @@ fi
 require_path "$BUNDLE_DIR/bin" dir
 require_path "$BUNDLE_DIR/web/index.html" file
 require_path "$BUNDLE_DIR/web/viewer.js" file
-require_path "$BUNDLE_DIR/web/software_safe.js" file
+if [[ "$CANONICAL_WEB_ONLY" != 1 ]]; then
+  require_path "$BUNDLE_DIR/web/software_safe.js" file
+else
+  for required in viewer.html viewer.js viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js browser-game-client/oasis7_browser_game_client_bg.wasm; do
+    require_path "$BUNDLE_DIR/web/$required" file
+  done
+  for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    if [[ -e "$BUNDLE_DIR/web/$alias" || -L "$BUNDLE_DIR/web/$alias" ]]; then
+      echo "error: canonical-only release bundle contains retired alias: $alias" >&2
+      exit 1
+    fi
+  done
+fi
 require_path "$BUNDLE_DIR/README.txt" file
 require_path "$BUNDLE_DIR/.oasis7-bundle-manifest.json" file
 
@@ -122,6 +140,7 @@ if ! grep -Fq 'src="./viewer.js"' "$BUNDLE_DIR/web/index.html"; then
   echo "error: release web entrypoint no longer references canonical viewer.js" >&2
   exit 1
 fi
+if [[ "$CANONICAL_WEB_ONLY" != 1 ]]; then
 if ! grep -Fq 'import "./viewer.js";' "$BUNDLE_DIR/web/software_safe.js"; then
   echo "error: release web compat entrypoint no longer aliases viewer.js" >&2
   exit 1
@@ -129,6 +148,7 @@ fi
 if cmp -s "$BUNDLE_DIR/web/viewer.js" "$BUNDLE_DIR/web/software_safe.js"; then
   echo "error: release web canonical and compat bundles unexpectedly match byte-for-byte" >&2
   exit 1
+fi
 fi
 
 case "$PLATFORM" in
