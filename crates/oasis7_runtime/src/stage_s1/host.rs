@@ -57,13 +57,18 @@ pub trait StageS1HostEngine {
     ) -> Result<([u8; 32], [u8; 32]), crate::WorldError>;
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HostRecord {
+    version: u8,
     world: [u8; 16],
     actor: [u8; 32],
     session_epoch: u32,
     client_seq: u64,
+    #[serde(with = "byte_vec")]
     signed_bytes: Vec<u8>,
+    #[serde(with = "byte_vec")]
     events: Vec<u8>,
+    #[serde(with = "byte_vec")]
     receipt: Vec<u8>,
     outcome: u16,
     state_root: [u8; 32],
@@ -127,6 +132,7 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
         segments.sort_by_key(|item| item.0);
         let mut tick = 0;
         let mut dedup = DedupTable::new();
+        let mut replay_error = None;
         for (position, (_, path)) in segments.iter().enumerate() {
             tick = recover_segment(
                 path,
@@ -134,14 +140,36 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
                 known_committed_tick,
                 tick,
                 |frame| {
+                    use oasis7_proto::cbor_decode_preflight::{
+                        CborPreflightWorkV1, preflight_definite_cbor_v1,
+                    };
+                    preflight_definite_cbor_v1(
+                        &frame.payload,
+                        &mut CborPreflightWorkV1 {
+                            bytes_remaining: frame.payload.len() as u64,
+                            values_remaining: 1024,
+                            max_depth: 8,
+                        },
+                        || false,
+                    )
+                    .map_err(|_| invalid("host record CBOR bound"))?;
                     let record: HostRecord = serde_cbor::from_slice(&frame.payload)
                         .map_err(|_| invalid("host original record"))?;
+                    if record.version != 1
+                        || record.signed_bytes.is_empty()
+                        || record.signed_bytes.len() > 4096
+                    {
+                        return Err(invalid("host record version/input"));
+                    }
                     if record.world != world {
                         return Err(invalid("host world mismatch"));
                     }
                     let roots = engine
                         .replay_original(frame.tick, &record.events, &record.receipt)
-                        .map_err(io::Error::other)?;
+                        .map_err(|error| {
+                            replay_error = Some(error);
+                            invalid("host original replay failed")
+                        })?;
                     if roots != (record.state_root, record.receipts_root) {
                         return Err(invalid("host replay roots"));
                     }
@@ -153,7 +181,10 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
                     Ok(())
                 },
             )
-            .map_err(persistence)?;
+            .map_err(|error| match replay_error.take() {
+                Some(original) => HostAdmissionError::Execution(original),
+                None => persistence(error),
+            })?;
         }
         if tick < known_committed_tick {
             return Err(HostAdmissionError::Invalid("missing confirmed WAL suffix"));
@@ -189,6 +220,15 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
         candidate: E::Candidate,
         tick: u64,
     ) -> Result<(), HostAdmissionError> {
+        let encoded_bound = record
+            .signed_bytes
+            .len()
+            .checked_add(record.events.len())
+            .and_then(|n| n.checked_add(record.receipt.len()))
+            .and_then(|n| n.checked_add(1024));
+        if encoded_bound.is_none_or(|n| n > super::command_wal::MAX_PAYLOAD) {
+            return Err(HostAdmissionError::Invalid("host record bound"));
+        }
         let payload = serde_cbor::to_vec(&record)
             .map_err(|_| HostAdmissionError::Invalid("host record encoding"))?;
         self.poisoned = true;
@@ -229,6 +269,7 @@ impl<E: StageS1HostEngine> StageS1RuntimeHost<E> {
         let actor = prepared.actor_pubkey;
         self.publish(
             HostRecord {
+                version: 1,
                 world: self.world,
                 actor,
                 session_epoch: 0,
@@ -343,6 +384,7 @@ impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
             return Err(HostAdmissionError::Unauthorized("prepared scope/quota"));
         }
         let record = HostRecord {
+            version: 1,
             world: self.world,
             actor: intent.actor_pubkey,
             session_epoch: intent.session_epoch,
@@ -370,5 +412,31 @@ impl<E: StageS1HostEngine> StageS1AdmissionHost for StageS1RuntimeHost<E> {
     }
     fn revoke_session(&mut self, bytes: &[u8]) -> Result<SessionAuthorityView, HostAdmissionError> {
         self.authority_operation(AuthorityOperation::Revoke, bytes)
+    }
+}
+
+mod byte_vec {
+    use serde::{
+        Deserializer, Serializer,
+        de::{Error, Visitor},
+    };
+    pub fn serialize<S: Serializer>(value: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(value)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        struct Bytes;
+        impl<'de> Visitor<'de> for Bytes {
+            type Value = Vec<u8>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("bounded byte string")
+            }
+            fn visit_bytes<E: Error>(self, value: &[u8]) -> Result<Self::Value, E> {
+                Ok(value.to_vec())
+            }
+            fn visit_byte_buf<E: Error>(self, value: Vec<u8>) -> Result<Self::Value, E> {
+                Ok(value)
+            }
+        }
+        deserializer.deserialize_byte_buf(Bytes)
     }
 }
