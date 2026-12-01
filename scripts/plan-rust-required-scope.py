@@ -162,7 +162,7 @@ ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION = 1
 SCOPED_PRODUCTION_CFG_VERSION = 1
 MAIN_FAST_COALESCE_CONCURRENCY_VERSION = 1
 WORKSPACE_SUPPORT_DIRECT_GATE_VERSION = 2
-WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS = (1, 2)
+WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS = (1, 2, 3)
 FLEET_HEALTH_SUBCONTRACTS_VERSION = 1
 COMMAND_CENTER_OFFLINE_VERSION = 1
 NATIVE_DOMAIN_CONSOLIDATION_VERSION = 1
@@ -5424,18 +5424,27 @@ def complete_ordinary_partitions(config, plan):
     if config.get('workspace_support_partition_version') == 1 and 'workspace_support' in plan['groups']:
         plan.update(workspace_support_partition_version=1,
                     workspace_support_partitions=support_partitions(plan['workspace_support_profiles']))
-        if (type(config.get('workspace_support_direct_gate_version')) is int
-                and config['workspace_support_direct_gate_version'] in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS
+        direct_ver = config.get('workspace_support_direct_gate_version')
+        profile = plan.get('execution_profile')
+        if (type(direct_ver) is int
+                and direct_ver in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS
                 and plan.get('fast_plan_version') == FAST_PLAN_VERSION
-                and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-                and plan.get('workspace_support_partitions') == ['other']
+                and plan.get('workspace_support_partitions') == ['other']):
+            fast_eligible = (
+                profile in ('pr-fast', 'main-fast')
                 and (not workspace_support_requires_host(plan, config)
-                     or workspace_support_selects_signer_image(plan, config))):
-            direct_ver = config['workspace_support_direct_gate_version']
-            if direct_ver == 2 and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2):
-                plan['workspace_support_direct_gate_version'] = 2
-            elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
-                plan['workspace_support_direct_gate_version'] = 1
+                     or workspace_support_selects_signer_image(plan, config))
+            )
+            full_eligible = profile in ('periodic-full', 'candidate-full')
+            if (direct_ver == 3
+                    and (fast_eligible or full_eligible)
+                    and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 3)):
+                plan['workspace_support_direct_gate_version'] = 3
+            elif fast_eligible:
+                if direct_ver >= 2 and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2):
+                    plan['workspace_support_direct_gate_version'] = 2
+                elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
+                    plan['workspace_support_direct_gate_version'] = 1
     if (type(config.get('ordinary_controls_in_rust_baseline_version')) is int
             and config['ordinary_controls_in_rust_baseline_version'] == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
             and plan.get('fast_plan_version') == FAST_PLAN_VERSION
