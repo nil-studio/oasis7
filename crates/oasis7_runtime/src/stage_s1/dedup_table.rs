@@ -90,6 +90,9 @@ impl DedupTable {
             return SequenceDecision::Exhausted;
         };
         if seq == expected {
+            if index == 0 && self.slots.len() == MAX_SESSIONS {
+                return SequenceDecision::Exhausted;
+            }
             SequenceDecision::Execute
         } else if seq > expected {
             SequenceDecision::GapDetected { expected }
@@ -115,9 +118,6 @@ impl DedupTable {
             self.slots[index as usize - 1] = slot;
         }
         Ok(())
-    }
-    pub fn slots(&self) -> &[DedupSlot64] {
-        &self.slots
     }
     pub fn allocated_bytes(&self) -> usize {
         self.slots.capacity() * 64 + self.buckets.len() * 4
