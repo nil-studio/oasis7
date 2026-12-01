@@ -8,6 +8,7 @@ OUT_DIR=""
 ASSET_NAME=""
 VERSION=""
 DRY_RUN=0
+CANONICAL_ONLY=0
 APPIMAGE_RUNTIME_FILE="${OASIS7_APPIMAGE_RUNTIME_FILE:-}"
 
 usage() {
@@ -24,6 +25,7 @@ Options:
   --version <value>    required: release version (for example 0.0.40)
   --appimage-runtime-file <path>
                        optional: pre-downloaded AppImage type2 runtime for Linux
+  --canonical-only     validate canonical-only Web bundle before packaging
   --dry-run            print commands only; do not execute
   -h, --help           show this help
 USAGE
@@ -115,6 +117,11 @@ while [[ $# -gt 0 ]]; do
       APPIMAGE_RUNTIME_FILE="${2:-}"
       shift 2
       ;;
+    --canonical-only)
+      [[ "$CANONICAL_ONLY" == 0 ]] || { echo "error: duplicate --canonical-only" >&2; exit 2; }
+      CANONICAL_ONLY=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -164,9 +171,13 @@ if [[ ! -d "$BUNDLE_DIR" && "$DRY_RUN" != "1" ]]; then
 fi
 
 if [[ "$DRY_RUN" != "1" ]]; then
+  validation_mode=()
+  if [[ "$CANONICAL_ONLY" == 1 ]]; then
+    validation_mode+=(--canonical-only)
+  fi
   "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
     --platform "$PLATFORM" \
-    --bundle-dir "$BUNDLE_DIR"
+    --bundle-dir "$BUNDLE_DIR" "${validation_mode[@]}"
 fi
 
 run mkdir -p "$OUT_DIR"
