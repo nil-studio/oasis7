@@ -286,4 +286,3 @@ const _: () = {
         crate::World::step_governance_fixture,
     );
 };
-
