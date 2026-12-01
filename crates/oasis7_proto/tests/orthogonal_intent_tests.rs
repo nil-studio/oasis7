@@ -1,0 +1,67 @@
+use ed25519_dalek::SigningKey;
+use oasis7_proto::orthogonal_intent::*;
+#[test]
+fn delegation_scope_epoch_and_signature_are_authoritative() {
+    let master = SigningKey::from_bytes(&[3; 32]);
+    let session = SigningKey::from_bytes(&[7; 32]);
+    let mut cert = SessionDelegationCert {
+        world_id: [1; 16],
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 4,
+        issued_at_tick: 10,
+        expires_at_tick: 20,
+        allowed_scope_mask: 3,
+        max_quota_spend: 50,
+        master_signature: [0; 64],
+    };
+    cert.sign(&master).unwrap();
+    assert!(cert.verify(10, 4, 1, 50).is_ok());
+    for (tick, epoch, scope, spend) in [
+        (9, 4, 1, 1),
+        (21, 4, 1, 1),
+        (11, 5, 1, 1),
+        (11, 4, 4, 1),
+        (11, 4, 1, 51),
+    ] {
+        assert!(cert.verify(tick, epoch, scope, spend).is_err());
+    }
+    cert.world_id[0] ^= 1;
+    assert!(cert.verify(11, 4, 1, 1).is_err());
+}
+#[test]
+fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let mut intent = IntentEnvelope {
+        world_id: [1; 16],
+        actor_id: [2; 32],
+        session_epoch: 1,
+        client_seq: 1,
+        max_tick_expiry: 100,
+        action: oasis7_proto::viewer::GameplayActionRequest {
+            action_id: "move".into(),
+            target_agent_id: "agent".into(),
+            actor_agent_id: None,
+            player_id: "player".into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: BlobRefList::default(),
+        signature: [0; 64],
+    };
+    intent.sign(&key).unwrap();
+    let bytes = intent.encode().unwrap();
+    assert_eq!(IntentEnvelope::decode(&bytes).unwrap(), intent);
+    for length in 0..bytes.len() {
+        assert!(IntentEnvelope::decode(&bytes[..length]).is_err());
+    }
+    let mut extra = bytes;
+    extra.push(0);
+    assert!(IntentEnvelope::decode(&extra).is_err());
+    intent.action.action_id = "x".repeat(4096);
+    assert_eq!(intent.encode(), Err(WireError::Oversized));
+    assert_eq!(
+        IntentEnvelope::decode(&[0; 4097]),
+        Err(WireError::Oversized)
+    );
+}
