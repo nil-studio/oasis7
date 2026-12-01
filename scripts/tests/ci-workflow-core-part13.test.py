@@ -510,7 +510,7 @@ class WorkflowCorePart13(unittest.TestCase):
         self.assertNotIn('dependency-cache-tools', ecs_jobs['web'])
         governance = (ROOT / 'scripts/ci-tests.sh').read_text().split(
             'run_workflow_governance_baseline_contract_tests() {', 1)[1].split('\n}', 1)[0]
-        self.assertEqual(CONFIG['workflow_governance_python_tests'].count('scripts/ci-rust-cache-admission.test.py'), 1)
+        self.assertEqual(CONFIG['workflow_governance_python_tests'].count('scripts/tests/ci-rust-cache-admission.test.py'), 1)
 
     def test_dependency_save_inputs_reject_step_only_status_functions(self):
         # GitHub permits status functions in step `if`, not action inputs.

@@ -1368,7 +1368,7 @@
     "scripts/ci-required-result.py": ["workflow_governance"],
     "scripts/tests/ci-required-result.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
-    "scripts/ci-rust-cache-admission.test.py": ["workflow_governance"],
+    "scripts/tests/ci-rust-cache-admission.test.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-build.test.py": ["workflow_governance"],
     "scripts/ci-image-cache.py": ["workflow_governance"],
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
@@ -1509,7 +1509,7 @@
     "scripts/tests/ci-cache-archive.test.py",
     "scripts/tests/ci-workspace-cache.test.py",
     "scripts/tests/ci-rust-cache-toolchains.test.py",
-    "scripts/ci-rust-cache-admission.test.py",
+    "scripts/tests/ci-rust-cache-admission.test.py",
     "scripts/tests/ci-rust-cache-build.test.py",
     "scripts/tests/ci-image-cache.test.py",
     "scripts/tests/ci-support-profiles.test.py",
@@ -1621,7 +1621,7 @@
         "scripts/tests/ci-cache-maintenance.test.py",
         "scripts/tests/ci-cache-policy.test.py",
         "scripts/tests/ci-ecs-cache.test.py",
-        "scripts/ci-rust-cache-admission.test.py",
+        "scripts/tests/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
@@ -1639,7 +1639,7 @@
         "scripts/tests/ci-cache-maintenance.test.py",
         "scripts/tests/ci-cache-policy.test.py",
         "scripts/tests/ci-ecs-cache.test.py",
-        "scripts/ci-rust-cache-admission.test.py",
+        "scripts/tests/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
@@ -1871,14 +1871,14 @@
       "tests": [
         "scripts/tests/ci-cache-maintenance.test.py",
         "scripts/tests/ci-cache-policy.test.py",
-        "scripts/ci-rust-cache-admission.test.py",
+        "scripts/tests/ci-rust-cache-admission.test.py",
         "scripts/ci-workflow.test.py"
       ]
     },
-    "scripts/ci-rust-cache-admission.test.py": {
+    "scripts/tests/ci-rust-cache-admission.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-rust-cache-admission.test.py"
+        "scripts/tests/ci-rust-cache-admission.test.py"
       ]
     },
     "scripts/tests/ci-rust-cache-build.test.py": {
@@ -1913,7 +1913,7 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-rust-cache-build.test.py",
-        "scripts/ci-rust-cache-admission.test.py",
+        "scripts/tests/ci-rust-cache-admission.test.py",
         "scripts/ci-workflow.test.py"
       ]
     },
