@@ -127,3 +127,4 @@ fn real_legacy_cli_observation() -> support::Result<()> {
     assert!(output.join("run/initial").is_dir());
     assert!(output.join("run/final").is_dir());
     Ok(())
+}
