@@ -2164,6 +2164,8 @@ class PythonControlContracts(unittest.TestCase):
                 if path == 'scripts/ci_process_runner.py':
                     self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
                     self.assertEqual(plan['python_control_paths'], [path])
+                    # The exact consumer list is sorted by current path;
+                    # the moved Worker suite now sorts after the other four.
                     self.assertEqual(plan['python_control_tests'], {'workflow_governance': [
                         'scripts/tests/ci-formal-process.test.py',
                         'scripts/tests/ci-local-check.test.py',
