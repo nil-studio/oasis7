@@ -77,6 +77,11 @@ def check_dist(dist: Path) -> None:
             "real browser game client WASM is not a valid compiled module")
     require(b'./viewer.js' in (dist / "index.html").read_bytes(),
             "canonical index does not reference viewer.js")
+    require((dist / "index.html").read_bytes() == (dist / "viewer.html").read_bytes(),
+            "compiled index/viewer entrypoints are not the same canonical page")
+    claim = (dist / "viewer_first_agent_claim_evidence.html").read_text(encoding="utf-8")
+    require('src="./viewer.html?' in claim and "software_safe.html" not in claim,
+            "compiled claim fixture points to a retired/other Web entry")
 
     for alias in RETIRED_ALIASES:
         for suffix in ("", ".gz", ".br"):
