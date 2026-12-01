@@ -182,7 +182,7 @@ pub trait RuntimeEngine {
 ### 4.2 三层解耦存储物理布局（取代单行巨型事务信封）
 
 1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
-   - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7WL")][frame_len: u32][crc32c: u32][flags: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。
+   - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
    - **提交生效点**：当某 Tick 的 WAL 帧顺序写入当前段并完成一次 Group Commit `fdatasync`（每 Tick `50–100 ms` 仅一次物理落盘），该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。
 2. **温数据幂等去重窗 `DedupTable`**：
    - 内存常驻紧凑表 `HashMap<(ActorId, u32), LastCommitRecord { last_seq: u64, receipt_hash: [u8; 32], outcome_code: u16 }>`（单条固定 `64 B`，`200,000` 活跃会话仅占约 `12.8 MiB`）。
@@ -198,7 +198,7 @@ pub trait RuntimeEngine {
 - **四步确定性恢复流程（目标冷启动耗时 `< 200 ms`，100% 纯内存字节流单测可穷举验证）**：
   1. **Acquire & Fence**：获取排他 `flock` 或原子递增 `active_epoch` 隔离旧写者；
   2. **Load Baseline**：读取 `LATEST_CHECKPOINT` 装载最近一次完整 `WorldState`、`ModuleStore` 引用与 `DedupTable`（无检查点则初始化创世态）；
-  3. **Scan & Self-Heal Torn Tail**：从 `wal_next_offset` 顺序扫描后续 WAL 段并逐帧验证 `frame_len` 与 `crc32c`；若末尾最后一帧因掉电或 `SIGKILL` 未写完导致长度不足或 `crc32c` 失配，直接执行 `ftruncate` 截断该残帧（因其从未完成 `fdatasync`，从未对外签发回执）；
+  3. **Scan & Self-Heal Torn Tail**：从 `wal_next_offset` 顺序扫描后续 WAL 段并逐帧验证 `frame_len` 与 `crc32c`；仅最新段 EOF 处、头校验通过且 tick 高于可信已确认水位的半帧可截断；完整载荷 CRC 失败、头校验失败及已确认帧残尾均保留现场并拒绝开放服务，不从末尾位置推断尚未签发回执；
   4. **Deterministic Replay & Open Gate**：对所有完整帧依序调用 `apply_ordered_batch()` 追平至最新已提交 Tick，核对状态根无误且当前服务闸门全部通过后开启 `oasis7_world_service` 读写端口。
 
 ## 5. Current implementation boundary and target gap
@@ -525,6 +525,7 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
+   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件幂等回原结果，同nonce异原件拒绝，撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
 
 ```rust

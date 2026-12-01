@@ -50,7 +50,32 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
         blob_refs: BlobRefList::default(),
         signature: [0; 64],
     };
+    let master = SigningKey::from_bytes(&[9; 32]);
+    intent.actor_id = master.verifying_key().to_bytes();
+    let mut cert = SessionDelegationCert {
+        world_id: intent.world_id,
+        actor_id: intent.actor_id,
+        session_pubkey: key.verifying_key().to_bytes(),
+        session_epoch: intent.session_epoch,
+        issued_at_tick: 0,
+        expires_at_tick: 100,
+        allowed_scope_mask: SCOPE_GAMEPLAY,
+        max_quota_spend: 10,
+        master_signature: [0; 64],
+    };
+    cert.sign(&master).unwrap();
     intent.sign(&key).unwrap();
+    intent
+        .verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1)
+        .unwrap();
+    let target = intent.action.target_agent_id.clone();
+    intent.action.target_agent_id.push('x');
+    assert!(
+        intent
+            .verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1)
+            .is_err()
+    );
+    intent.action.target_agent_id = target;
     let bytes = intent.encode().unwrap();
     assert_eq!(IntentEnvelope::decode(&bytes).unwrap(), intent);
     for length in 0..bytes.len() {
@@ -82,4 +107,26 @@ fn wire_world_identity_binds_both_unambiguous_tuple_fields() {
         world_wire_id("world", "genesis"),
         world_wire_id("other", "genesis")
     );
+}
+
+#[test]
+fn revocation_binds_world_actor_epoch_and_nonce() {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let mut revoke = SessionRevocation {
+        world_id: [1; 16],
+        actor_id: key.verifying_key().to_bytes(),
+        revoked_epoch: 2,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revoke.sign(&key).unwrap();
+    revoke.verify_signature().unwrap();
+    assert_eq!(SessionRevocation::decode(&revoke.encode()).unwrap(), revoke);
+    for len in 0..128 {
+        assert!(SessionRevocation::decode(&revoke.encode()[..len]).is_err());
+    }
+    revoke.revoked_epoch += 1;
+    assert!(revoke.verify_signature().is_err());
+    revoke.revocation_nonce = 0;
+    assert!(revoke.verify_signature().is_err());
 }
