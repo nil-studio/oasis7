@@ -784,13 +784,16 @@ fn parse_options_accepts_hosted_local_mock_funding_admission() {
     );
 }
 
-#[cfg(all(not(feature = "test_tier_required"), feature = "hosted-custody"))]
+#[cfg(not(feature = "test_tier_required"))]
 #[test]
 fn parse_options_rejects_hosted_local_mock_funding_without_test_tier() {
-    let args = hosted_local_mock_provider_args();
-    let error = parse_options(args.iter().map(String::as_str))
-        .expect_err("production binary must reject Hosted local-mock funding");
-    assert!(error.contains("test_tier_required"), "{error}");
+    #[cfg(feature = "hosted-custody")]
+    {
+        let args = hosted_local_mock_provider_args();
+        let error = parse_options(args.iter().map(String::as_str))
+            .expect_err("production binary must reject Hosted local-mock funding");
+        assert!(error.contains("test_tier_required"), "{error}");
+    }
 }
 
 #[cfg(all(feature = "test_tier_required", feature = "hosted-custody"))]
