@@ -1168,7 +1168,7 @@ PY_TELEMETRY
 
 run_workflow_governance_baseline_contract_tests() {
   run node ./scripts/tests/cache-permission-probe.test.cjs
-  run bash ./scripts/plan-wasm-determinism-scope.test.sh
+  run bash ./scripts/tests/plan-wasm-determinism-scope.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   run bash ./scripts/tests/rust-full-tier-trunk-prerequisite-contract.test.sh
   run bash ./scripts/tests/worktree-gc-report.test.sh
@@ -1853,62 +1853,7 @@ run_rust_baseline() {
     rust_hygiene_args=(--base "$OASIS7_PRODUCT_DOC_BASE" --head "$OASIS7_PRODUCT_DOC_HEAD")
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
-  local dark_rc=10
-  if [[ "$tier" == required && -n "${required_plan:-}" ]]; then
-    dark_rc=0
-    "$ci_python" - "$required_plan" "$repo_root" <<'PY' || dark_rc=$?
-import json, os, re, subprocess, sys
-from pathlib import Path
-
-plan = json.loads(Path(sys.argv[1]).read_text())
-contract = plan.get('ordinary_execution_contract')
-if not isinstance(contract, dict) or contract.get('mode') != 'dark-inline-v1':
-    sys.exit(10)
-targets = contract.get('dark_targets') or {}
-env = {k: v for k, v in os.environ.items() if k != 'RUSTC_WRAPPER'}
-cwd = sys.argv[2]
-
-def run_cmd(cmd, capture=False):
-    print('+', ' '.join(cmd), flush=True)
-    res = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=capture)
-    if capture:
-        sys.stdout.write(res.stdout)
-        sys.stderr.write(res.stderr)
-    if res.returncode != 0:
-        sys.exit(res.returncode)
-    return res
-
-for pkg in targets.get('clippy_packages') or ():
-    run_cmd(['cargo', 'clippy', '--locked', '--package', pkg, '--all-targets', '--', '-D', 'warnings'])
-for rdep in targets.get('direct_rdeps_check_packages') or ():
-    run_cmd(['cargo', 'check', '--locked', '--package', rdep])
-wasm = targets.get('wasm_check_packages', [])
-if (not isinstance(wasm, list) or any(not isinstance(pkg, str)
-        or not re.fullmatch(r'[A-Za-z0-9_-]+', pkg) for pkg in wasm)
-        or wasm != sorted(set(wasm))
-        or not set(wasm) <= set(targets.get('clippy_packages', ()))):
-    sys.exit('invalid Dark WASM package projection')
-for pkg in wasm:
-    run_cmd(['cargo', 'check', '--locked', '--package', pkg, '--lib', '--target', 'wasm32-unknown-unknown'])
-require_nonempty = targets.get('require_nonempty_lib_tests') or {}
-for pkg, filters in sorted((targets.get('lib_test_filters') or {}).items()):
-    if not filters:
-        continue
-    res = run_cmd(['cargo', 'test', '--locked', '--package', pkg, '--lib', '--', *filters], capture=True)
-    passed = sum(int(m.group(1)) for m in re.finditer(r'test result:\s+ok\.\s+(\d+)\s+passed;', res.stdout))
-    if require_nonempty.get(pkg) and passed == 0:
-        print(f'dark-inline-v1: expected non-empty lib tests for {pkg}, but 0 tests ran', file=sys.stderr)
-        sys.exit(1)
-for pkg, test_names in sorted((targets.get('integration_test_targets') or {}).items()):
-    for name in test_names:
-        run_cmd(['cargo', 'test', '--locked', '--package', pkg, '--test', name])
-PY
-  fi
-  if [[ "$dark_rc" -eq 10 ]]; then
-    run_oasis7_required_clippy_for_group rust_baseline
-  elif [[ "$dark_rc" -ne 0 ]]; then
-    return "$dark_rc"
-  fi
+  run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in
       standalone_tool_lockfiles) run_standalone_tool_lockfiles_checks ;;

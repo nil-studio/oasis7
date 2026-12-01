@@ -350,8 +350,6 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REF: ${{ inputs.source_ref }}
           EVENT_NAME: ${{ github.event_name }}
-          PR_TITLE: ${{ github.event.pull_request.title || '' }}
-          PR_BODY: ${{ github.event.pull_request.body || '' }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
         shell: bash
@@ -454,18 +452,6 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
-            if [[ "$EVENT_NAME" == pull_request && "$profile" == pr-fast ]] && run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--pr-slice-type'; then
-              slice_type="$(python3 - <<'PY'
-          import os, re
-          valid = {'dark': 'Dark', 'adapter': 'Adapter', 'cutover': 'Cutover', 'bugfix': 'Bugfix', 'docs': 'Docs', 'chore': 'Chore'}
-          m = re.search(r'\[slice:\s*(dark|adapter|cutover|bugfix|docs|chore)\]', os.environ.get('PR_TITLE', ''), re.I)
-          if not m:
-              m = re.search(r'(?im)^[-\s*]*slice-type[*]*:\s*`?(dark|adapter|cutover|bugfix|docs|chore)\b', os.environ.get('PR_BODY', ''))
-          print(valid[m.group(1).lower()] if m else '')
-          PY
-          )"
-              [[ -z "$slice_type" ]] || args+=(--pr-slice-type "$slice_type")
-            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
@@ -543,12 +529,13 @@ jobs:
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
-              if (type(direct_ver) is not int or direct_ver not in (1, 2)
+              allowed_profiles = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full') if direct_ver == 3 else ('pr-fast', 'main-fast')
+              if (type(direct_ver) is not int or direct_ver not in (1, 2, 3)
                       or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-                      or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+                      or plan.get('execution_profile') not in allowed_profiles
                       or type(plan.get('workspace_support_partition_version')) is not int or plan['workspace_support_partition_version'] != 1):
                   raise ValueError('invalid direct workspace support gate capability')
-              if direct_ver == 1 and (plan.get('custody_execution_version') == 1
+              if direct_ver in (1, 3) and (plan.get('custody_execution_version') == 1
                       or plan.get('workspace_support_partitions') != ['other']):
                   raise ValueError('invalid direct workspace support gate capability')
               if direct_ver == 2:

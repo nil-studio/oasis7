@@ -922,8 +922,8 @@ class PackageTests(unittest.TestCase):
             original = (stage / "native.json").read_text()
             self.assertEqual(json.loads(original)["profile"], "ecs")
 
-            def assemble(output):
-                with patch.object(ecs.compatibility, "source_evidence", return_value={"schema_version": 1, "source_sha": "a" * 40, "fixture": "proof independently tested by compatibility tests"}), patch.object(ecs.skills, "source_files", return_value={name: (ROOT / "skills/oasis7-play" / name).read_bytes() for name in ("SKILL.md", "references/identity-entry.md")}), patch.object(subprocess, "check_output", return_value="a" * 40), patch.object(sys, "argv", ["ecs", "assemble", "--native", str(stage), "--web", str(web), "--out", str(output)]), patch.object(subprocess, "run", side_effect=AssertionError("assembly must not compile")):
+            def assemble(output, *extra):
+                with patch.object(ecs.compatibility, "source_evidence", return_value={"schema_version": 1, "source_sha": "a" * 40, "fixture": "proof independently tested by compatibility tests"}), patch.object(ecs.skills, "source_files", return_value={name: (ROOT / "skills/oasis7-play" / name).read_bytes() for name in ("SKILL.md", "references/identity-entry.md")}), patch.object(subprocess, "check_output", return_value="a" * 40), patch.object(sys, "argv", ["ecs", "assemble", "--native", str(stage), "--web", str(web), "--out", str(output), *extra]), patch.object(subprocess, "run", side_effect=AssertionError("assembly must not compile")):
                     ecs.main()
 
             out = root / "bundle"
@@ -960,6 +960,52 @@ class PackageTests(unittest.TestCase):
             (web / "link").symlink_to(web / "index.html")
             with self.assertRaises(ValueError):
                 assemble(root / "symlink")
+            (web / "link").unlink()
+
+            # Use the real shared shell contract in a small independent source
+            # checkout. Native and skills fixtures are unchanged; no compilation.
+            fixture = root / "source"
+            (fixture / "scripts").mkdir(parents=True)
+            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
+                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
+            command = ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only",
+                       "ecs-test", str(fixture)]
+            for name in subprocess.check_output(command, text=True).splitlines():
+                path = web / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    path.write_bytes(b"canonical asset")
+            def seal():
+                subprocess.check_call(["bash", "-c", contract + 'viewer_web_dist_write_delivery_manifest "$1" "$2"',
+                                       "ecs-test", str(fixture), str(web)])
+            seal()
+            with patch.object(ecs, "ROOT", fixture):
+                canonical = root / "canonical"
+                assemble(canonical, "--canonical-only")
+                self.assertTrue((canonical / "web-dist/skills/oasis7-play/SKILL.md").is_file())
+                self.assertTrue((canonical / "web-dist/viewer.js").is_file())
+                for name in ("software_safe.html", "software_safe.js.gz",
+                             "software_safe_first_agent_claim_evidence.html.br"):
+                    with self.subTest(retired=name):
+                        alias = web / name
+                        alias.write_bytes(b"retired")
+                        seal()  # Even a correctly resealed alias must fail.
+                        rejected = root / ("reject-" + name)
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            assemble(rejected, "--canonical-only")
+                        self.assertFalse((rejected / "web-dist").exists())
+                        alias.unlink()
+                seal()
+                extra = web / "unlisted.txt"
+                extra.write_bytes(b"unlisted")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    assemble(root / "unlisted", "--canonical-only")
+                extra.unlink()
+                (web / "viewer.js").unlink()
+                seal()
+                with self.assertRaises(subprocess.CalledProcessError):
+                    assemble(root / "missing-required", "--canonical-only")
 
     def test_workflow_parallel_join_and_trust(self):
         workflow = ROOT / ".github/workflows/ecs-packages.yml"
@@ -970,6 +1016,10 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("contents: write", text)
         self.assertIn("needs: [web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
+        assemble_step = text.split("      - name: Assemble versioned ECS bundle\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', assemble_step)
+        self.assertIn("canonical_args+=(--canonical-only)", assemble_step)
+        self.assertIn('--out output/ecs "${canonical_args[@]}"', assemble_step)
         self.assertNotIn("build-game-launcher-bundle", text)
         self.assertNotIn("crates/oasis7_client_launcher", text)
         candidate = text.split("  native:\n", 1)[1].split("  native-trusted:\n", 1)[0]

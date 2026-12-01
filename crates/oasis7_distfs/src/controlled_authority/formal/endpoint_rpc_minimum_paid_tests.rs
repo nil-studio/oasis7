@@ -334,3 +334,82 @@ fn paid_rpc_checkpoint_binding_uses_original_caller_and_keeps_copy_fee_until_che
         assert_eq!(server_pool.used(), 0);
     });
 }
+
+#[test]
+fn signed_checkpoint_pinned_identity_reuses_paid_request_validators() {
+    with_minimum_history_fixture(|endpoint, minimum| {
+        let (server_pool, server_work) = resources();
+        let owner = respond(
+            endpoint,
+            minimum,
+            true,
+            RpcReadBudget::new(&server_pool, &server_work, &mut || false),
+        )
+        .unwrap();
+        let response = &owner.response().body;
+        let hot = Store::verify_remote_minimum(
+            &response.checkpoint_bytes,
+            &endpoint.instance().endpoint_public_key,
+            &response.minimum,
+            &response.ancestry,
+        )
+        .unwrap();
+        let definition = endpoint.authority.definition();
+        let instance = endpoint.instance();
+        let (pool, work) = resources();
+        let before = work.remaining_read_bytes();
+        assert!(
+            matches_paid_pinned_identity(
+                &hot.authority_id,
+                &hot.instance_digest,
+                definition,
+                instance,
+                &mut work.bounded_context(&pool, &mut || false),
+            )
+            .unwrap()
+        );
+        let full_cost = before - work.remaining_read_bytes();
+        assert!(full_cost > 0);
+        assert_eq!(pool.used(), 0);
+        let wrong = "00".repeat(32);
+        let before = work.remaining_read_bytes();
+        assert!(
+            !matches_paid_pinned_identity(
+                &wrong,
+                &hot.instance_digest,
+                definition,
+                instance,
+                &mut work.bounded_context(&pool, &mut || false),
+            )
+            .unwrap()
+        );
+        assert!(before - work.remaining_read_bytes() < full_cost);
+        assert!(
+            !matches_paid_pinned_identity(
+                &hot.authority_id,
+                &wrong,
+                definition,
+                instance,
+                &mut work.bounded_context(&pool, &mut || false),
+            )
+            .unwrap()
+        );
+        for cancel in [false, true] {
+            let low = Work::new(1000, 1).unwrap();
+            assert!(
+                matches_paid_pinned_identity(
+                    &hot.authority_id,
+                    &hot.instance_digest,
+                    definition,
+                    instance,
+                    &mut low.bounded_context(&pool, &mut || cancel),
+                )
+                .is_err()
+            );
+            assert_eq!(pool.used(), 0);
+        }
+        assert_eq!(pool.used(), 0);
+        drop(owner);
+        assert_eq!(server_pool.used(), 0);
+    });
+}

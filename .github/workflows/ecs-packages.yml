@@ -434,7 +434,11 @@ jobs:
           mkdir -p output/native output/web
           tar -xzf output/native.tar.gz -C output/native
           tar -xzf output/web.tar.gz -C output/web
-          python3 scripts/package-ecs.py assemble --native output/native --web output/web --out output/ecs
+          canonical_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            canonical_args+=(--canonical-only)
+          fi
+          python3 scripts/package-ecs.py assemble --native output/native --web output/web --out output/ecs "${canonical_args[@]}"
           asset="oasis7-ecs-linux-x64-${RUN_NUMBER}-${SOURCE_SHA:0:12}.tar.gz"
           tar -C output/ecs -czf "output/$asset" .
           (cd output && sha256sum "$asset" > "$asset.sha256")
