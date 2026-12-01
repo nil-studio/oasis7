@@ -508,8 +508,8 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
 #[test]
 fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index() {
     use crate::incremental_domain_event_proof::{
-        test_support, verify_domain_event_occurrence_v1, DomainEventProofContextV1,
-        DomainEventProofRequestV1,
+        DomainEventProofContextV1, DomainEventProofRequestV1, test_support,
+        verify_domain_event_occurrence_v1,
     };
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
@@ -592,21 +592,12 @@ fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index(
         &mut work(),
     )
     .unwrap();
-    let point = read_qualified_runtime_history_index_point_v1(
-        &qualified,
-        0,
-        &mut read,
-        &mut work(),
-    )
-    .unwrap();
-    let joined = bind_runtime_journal_domain_original_v1(
-        point,
-        proof,
-        &memory,
-        &mut work(),
-        || false,
-    )
-    .unwrap();
+    let point =
+        read_qualified_runtime_history_index_point_v1(&qualified, 0, &mut read, &mut work())
+            .unwrap();
+    let joined =
+        bind_runtime_journal_domain_original_v1(point, proof, &memory, &mut work(), || false)
+            .unwrap();
     assert!(joined.uses_budget(&memory));
     assert_eq!(joined.row(), row);
     assert_eq!(joined.ordinal(), 0);
@@ -623,8 +614,8 @@ fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index(
 #[test]
 fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
     use crate::incremental_domain_event_proof::{
-        test_support, verify_domain_event_occurrence_v1, DomainEventProofContextV1,
-        DomainEventProofRequestV1, VerifiedDomainEventOccurrenceV1,
+        DomainEventProofContextV1, DomainEventProofRequestV1, VerifiedDomainEventOccurrenceV1,
+        test_support, verify_domain_event_occurrence_v1,
     };
     use oasis7_formal_protocol::incremental_material::VerifiedEventFactOccurrenceV1;
     use oasis7_wasm_abi::CanonicalCborWorkV1;
@@ -672,8 +663,7 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
         )
         .unwrap()
     }
-    let make_point = |lane: RuntimeHistoryLaneV1,
-                      row: RuntimeHistoryIndexRowV1| {
+    let make_point = |lane: RuntimeHistoryLaneV1, row: RuntimeHistoryIndexRowV1| {
         let physical = prepare_runtime_history_index_v1(
             lane,
             1,
@@ -706,69 +696,89 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             bytes_remaining: 1 << 20,
         };
         let mut read = context(&pages, &memory, &window, &mut quota, &mut keys);
-        let selected = qualify_runtime_history_index_v1(
-            lane, &window, &mut read, &mut work(),
-        ).unwrap();
-        read_qualified_runtime_history_index_point_v1(
-            &selected, 0, &mut read, &mut work(),
-        ).unwrap()
+        let selected =
+            qualify_runtime_history_index_v1(lane, &window, &mut read, &mut work()).unwrap();
+        read_qualified_runtime_history_index_point_v1(&selected, 0, &mut read, &mut work()).unwrap()
     };
     let valid = RuntimeHistoryIndexRowV1 {
         location: accepted.location(),
         encoded_bytes: accepted.original_bytes(),
     };
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Snapshot, valid),
-        semantic(&event, &accepted, &memory),
-        &memory,
-        &mut work(),
-        || false,
-    ).is_err());
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Journal, RuntimeHistoryIndexRowV1 {
-            encoded_bytes: valid.encoded_bytes + 1,
-            ..valid
-        }),
-        semantic(&event, &accepted, &memory),
-        &memory,
-        &mut work(),
-        || false,
-    ).is_err());
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Journal, RuntimeHistoryIndexRowV1 {
-            location: FactLocationV1 {
-                original: [0x55; 32],
-                ..valid.location
-            },
-            ..valid
-        }),
-        semantic(&event, &accepted, &memory),
-        &memory,
-        &mut work(),
-        || false,
-    ).is_err());
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Journal, valid),
-        semantic(&event, &accepted, &memory),
-        &foreign,
-        &mut work(),
-        || false,
-    ).is_err());
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Journal, valid),
-        semantic(&event, &accepted, &memory),
-        &memory,
-        &mut work(),
-        || true,
-    ).is_err());
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(RuntimeHistoryLaneV1::Snapshot, valid),
+            semantic(&event, &accepted, &memory),
+            &memory,
+            &mut work(),
+            || false,
+        )
+        .is_err()
+    );
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(
+                RuntimeHistoryLaneV1::Journal,
+                RuntimeHistoryIndexRowV1 {
+                    encoded_bytes: valid.encoded_bytes + 1,
+                    ..valid
+                }
+            ),
+            semantic(&event, &accepted, &memory),
+            &memory,
+            &mut work(),
+            || false,
+        )
+        .is_err()
+    );
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(
+                RuntimeHistoryLaneV1::Journal,
+                RuntimeHistoryIndexRowV1 {
+                    location: FactLocationV1 {
+                        original: [0x55; 32],
+                        ..valid.location
+                    },
+                    ..valid
+                }
+            ),
+            semantic(&event, &accepted, &memory),
+            &memory,
+            &mut work(),
+            || false,
+        )
+        .is_err()
+    );
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(RuntimeHistoryLaneV1::Journal, valid),
+            semantic(&event, &accepted, &memory),
+            &foreign,
+            &mut work(),
+            || false,
+        )
+        .is_err()
+    );
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(RuntimeHistoryLaneV1::Journal, valid),
+            semantic(&event, &accepted, &memory),
+            &memory,
+            &mut work(),
+            || true,
+        )
+        .is_err()
+    );
     let mut exhausted = work();
     exhausted.cells_remaining = 0;
-    assert!(bind_runtime_journal_domain_original_v1(
-        make_point(RuntimeHistoryLaneV1::Journal, valid),
-        semantic(&event, &accepted, &memory),
-        &memory,
-        &mut exhausted,
-        || false,
-    ).is_err());
-
+    assert!(
+        bind_runtime_journal_domain_original_v1(
+            make_point(RuntimeHistoryLaneV1::Journal, valid),
+            semantic(&event, &accepted, &memory),
+            &memory,
+            &mut exhausted,
+            || false,
+        )
+        .is_err()
+    );
 }
