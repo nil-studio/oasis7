@@ -662,6 +662,9 @@ if [[ "$DRY_RUN" != "1" ]]; then
   if [[ -n "$OPS_OUT_DIR" ]]; then
     validation_args+=(--ops-bundle-dir "$OPS_OUT_DIR")
   fi
+  if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
+    validation_args+=(--canonical-only)
+  fi
   "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" "${validation_args[@]}"
 fi
 
