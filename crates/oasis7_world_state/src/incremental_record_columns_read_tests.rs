@@ -15,11 +15,13 @@ const QUEUE_NS: StateNamespaceV1 = StateNamespaceV1::Scheduler;
 const SCHEMA: [u8; 32] = [31; 32];
 const HEAP: usize = 64 << 10;
 fn profile() -> ColumnReadProfileV1 {
+    // Group markers require a nested shape. This synthetic profile tests raw
+    // columns, not the registered shape or qualification of pending actions.
     ColumnReadProfileV1 {
         field: FieldDescriptor {
             owner: FieldOwner::Runtime,
-            name: "pending_actions.columns",
-            shape: FieldShape::Map,
+            name: "typed_columns_fixture",
+            shape: FieldShape::NestedMap,
             destination: FieldDestination::State(QUEUE_NS),
         },
         schema: SCHEMA,

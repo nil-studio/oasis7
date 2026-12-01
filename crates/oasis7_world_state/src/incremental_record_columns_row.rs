@@ -1,10 +1,18 @@
 //! One physical column, including its exact original semantic key and child binding.
 use super::*;
 use crate::incremental_inventory_value_read::InventoryValueReader;
+use crate::incremental_semantic_key::SemanticKeyBudget;
 use oasis7_formal_protocol::incremental_state::StateEntryV1;
 pub(super) struct ColumnRowV1 {
     pub key: ColumnKeyV1,
     pub cell: ColumnCellV1,
+}
+fn debit_key_work(work: &mut SemanticKeyBudget, bytes: u64) -> Result<(), ValueTreeError> {
+    work.bytes_remaining = work
+        .bytes_remaining
+        .checked_sub(bytes)
+        .ok_or(ValueTreeError::ResourceLimited("column semantic key work"))?;
+    Ok(())
 }
 fn validated(
     profile: ColumnReadProfileV1,
@@ -33,6 +41,8 @@ pub(super) fn read_row_into<R: ValueNodeReader, C: FnMut() -> bool>(
     }
     let key = validated(profile, entry)?;
     let parsed = WorldFieldKeyV1::from_bytes(&entry.key).map_err(ValueTreeError::Invalid)?;
+    // The header probe hashes the whole semantic key before exposing its length.
+    debit_key_work(records.key_work, records.semantic_bytes)?;
     records
         .values
         .verify_closure(&entry.value, records.record_bytes, &mut *records.cancelled)?;
@@ -48,6 +58,8 @@ pub(super) fn read_row_into<R: ValueNodeReader, C: FnMut() -> bool>(
         limits,
         &mut *records.cancelled,
     )?;
+    // The full read hashes it again; keep both passes on the original allowance.
+    debit_key_work(records.key_work, header.semantic_bytes)?;
     let sem = usize::try_from(header.semantic_bytes).map_err(|_| invalid())?;
     let bytes = usize::try_from(header.payload_bytes).map_err(|_| invalid())?;
     spend(
