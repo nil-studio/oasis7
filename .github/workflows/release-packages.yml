@@ -891,7 +891,7 @@ jobs:
       package_mode: ${{ needs.plan.outputs.mode }}
       linux_cache_family: release-linux-image
       linux_cache_shared_key: oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
-      non_linux_cache_shared_key: release-packages-package-native-${{ runner.os }}-${{ matrix.target_triple }}-trusted-v2
+      non_linux_cache_shared_key_prefix: release-packages-package-native
       non_linux_cache_save_enabled: true
       non_linux_cache_on_failure: false
       cache_continue_on_error: true
