@@ -264,10 +264,14 @@ FIXED_TESTS = {
 
 
 def _sibling_python_impl_candidates(path):
-    stem = path.removesuffix('.test.py')
-    parent_dir, _, name = stem.rpartition('/')
-    prefix = (parent_dir + '/') if parent_dir else ''
-    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+    candidates = []
+    paths = (path, 'scripts/' + path.removeprefix('scripts/tests/')) if path.startswith('scripts/tests/') else (path,)
+    for p in paths:
+        stem = p.removesuffix('.test.py')
+        parent_dir, _, name = stem.rpartition('/')
+        prefix = (parent_dir + '/') if parent_dir else ''
+        candidates.extend((stem + '.py', prefix + name.replace('-', '_') + '.py'))
+    return tuple(dict.fromkeys(candidates))
 
 
 def _fixed_assertions(path):
@@ -311,8 +315,9 @@ def evolving_policy_owner(path, contracts=None, *, root=None, policy_sha=None, s
                 return None
     for parent in sorted(EVOLVING_POLICY_TESTS, key=len, reverse=True):
         if _fixed_assertions(parent):
-            parent_stem = parent.removesuffix('.test.py') + '-'
-            if any(candidate_path.startswith(parent_stem) for candidate_path in candidates):
+            parent_canonical = ('scripts/' + parent.removeprefix('scripts/tests/')) if parent.startswith('scripts/tests/') else parent
+            parent_stems = (parent.removesuffix('.test.py') + '-', parent_canonical.removesuffix('.test.py') + '-')
+            if any(candidate_path.startswith(stem) for candidate_path in candidates for stem in parent_stems):
                 return parent
     return None
 
@@ -730,15 +735,15 @@ def contract_workers(task_count):
 
 _HEAVY_CONTRACT_ORDER = {
     PLANNER_TEST: 0,
-    'scripts/tests/plan-rust-required-scope.test.py': 0,
+    'scripts/plan-rust-required-scope.test.py': 0,
     'scripts/ci-formal-process.test.py': 1,
     'scripts/tests/ci-formal-process.test.py': 1,
     'scripts/ci-workspace-cache.test.py': 2,
     'scripts/tests/ci-workspace-cache.test.py': 2,
     'scripts/ci-workflow.test.py': 3,
     'scripts/tests/ci-workflow.test.py': 3,
-    'scripts/ci-cache-maintenance.test.py': 4,
     'scripts/tests/ci-cache-maintenance.test.py': 4,
+    'scripts/ci-cache-maintenance.test.py': 4,
     'scripts/ci-local-check.test.py': 5,
     'scripts/tests/ci-local-check.test.py': 5,
 }

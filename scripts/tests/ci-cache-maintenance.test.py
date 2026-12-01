@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location('maintenance', Path(__file__).with_name('ci-cache-maintenance.py'))
+HERE = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('maintenance', Path(__file__).resolve().parents[1] / 'ci-cache-maintenance.py')
 maintenance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(maintenance)
 

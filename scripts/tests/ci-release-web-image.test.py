@@ -6,8 +6,8 @@ import re
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
-SPEC = importlib.util.spec_from_file_location("release_web", Path(__file__).with_name("ci-release-web-image.py"))
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("release_web", Path(__file__).resolve().parents[1] / "ci-release-web-image.py")
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
 

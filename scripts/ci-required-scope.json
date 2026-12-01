@@ -1261,7 +1261,7 @@
     ".github/actions/portable-cache-transport/run.mjs": ["workflow_governance"],
     ".github/actions/portable-cache-transport/transport.test.cjs": ["workflow_governance"],
     "scripts/ci-release-web-image.py": ["workflow_governance"],
-    "scripts/ci-release-web-image.test.py": ["workflow_governance"],
+    "scripts/tests/ci-release-web-image.test.py": ["workflow_governance"],
     "scripts/ci-portable-cache-job.py": ["workflow_governance"],
     "scripts/tests/ci-portable-cache-job.test.py": ["workflow_governance"],
     "scripts/ci-portable-cache-archive.py": ["workflow_governance"],
@@ -1319,9 +1319,9 @@
     "scripts/ci-cache-archive.py": ["workflow_governance"],
     "scripts/tests/ci-cache-archive.test.py": ["workflow_governance"],
     "scripts/ci-cache-maintenance.py": ["workflow_governance"],
-    "scripts/ci-cache-maintenance.test.py": ["workflow_governance"],
+    "scripts/tests/ci-cache-maintenance.test.py": ["workflow_governance"],
     "scripts/ci-cache-policy.py": ["workflow_governance"],
-    "scripts/ci-cache-policy.test.py": ["workflow_governance"],
+    "scripts/tests/ci-cache-policy.test.py": ["workflow_governance"],
     "scripts/ci-contract-jobs.py": ["workflow_governance"],
     "scripts/tests/ci-contract-jobs.test.py": ["workflow_governance"],
     "scripts/ci-browser-deps.py": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
@@ -1433,7 +1433,7 @@
     "scripts/tests/plan-rust-required-scope-selection-part6.test.py": ["workflow_governance"]
   },
   "workflow_governance_python_tests": [
-    "scripts/ci-release-web-image.test.py",
+    "scripts/tests/ci-release-web-image.test.py",
     "scripts/tests/ci-engine-unit.test.py",
     "scripts/tests/ci-portable-cache-job.test.py",
     "scripts/tests/ci-portable-cache-container-contract.test.py",
@@ -1503,8 +1503,8 @@
     "scripts/tests/ci-workflow-guards-and-timeouts.test.py",
     "scripts/ci-workflow.test.py",
     "scripts/tests/ci-fast-preview.test.py",
-    "scripts/ci-cache-maintenance.test.py",
-    "scripts/ci-cache-policy.test.py",
+    "scripts/tests/ci-cache-maintenance.test.py",
+    "scripts/tests/ci-cache-policy.test.py",
     "scripts/tests/ci-cache-archive.test.py",
     "scripts/tests/ci-workspace-cache.test.py",
     "scripts/tests/ci-rust-cache-toolchains.test.py",
@@ -1528,8 +1528,8 @@
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-builtins.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-trusted-full-provider.test.py"]},
     "scripts/tests/ci-trusted-full-provider.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-trusted-full-provider.test.py"]},
-    "scripts/ci-release-web-image.py": {"group": "workflow_governance", "tests": ["scripts/ci-release-web-image.test.py"]},
-    "scripts/ci-release-web-image.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-release-web-image.test.py"]},
+    "scripts/ci-release-web-image.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-release-web-image.test.py"]},
+    "scripts/tests/ci-release-web-image.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-release-web-image.test.py"]},
     "scripts/tests/ci-portable-cache-job.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-portable-cache-job.test.py"]},
     "scripts/ci-portable-cache-job.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-portable-cache-job.test.py"]},
     "scripts/ci-trusted-full-regression.py": {"group": "workflow_governance", "tests": ["scripts/ci-workflow.test.py"]},
@@ -1616,8 +1616,8 @@
     "scripts/ci-cache-maintenance.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-maintenance.test.py",
-        "scripts/ci-cache-policy.test.py",
+        "scripts/tests/ci-cache-maintenance.test.py",
+        "scripts/tests/ci-cache-policy.test.py",
         "scripts/tests/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
@@ -1625,27 +1625,27 @@
         "scripts/tests/ci-workspace-cache.test.py"
       ]
     },
-    "scripts/ci-cache-maintenance.test.py": {
+    "scripts/tests/ci-cache-maintenance.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-maintenance.test.py"
+        "scripts/tests/ci-cache-maintenance.test.py"
       ]
     },
     "scripts/ci-cache-policy.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-maintenance.test.py",
-        "scripts/ci-cache-policy.test.py",
+        "scripts/tests/ci-cache-maintenance.test.py",
+        "scripts/tests/ci-cache-policy.test.py",
         "scripts/tests/ci-ecs-cache.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/tests/ci-worker-build.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
     },
-    "scripts/ci-cache-policy.test.py": {
+    "scripts/tests/ci-cache-policy.test.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-policy.test.py"
+        "scripts/tests/ci-cache-policy.test.py"
       ]
     },
     "scripts/ci-contract-jobs.py": {
@@ -1867,8 +1867,8 @@
     "scripts/ci-rust-cache-admission.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-maintenance.test.py",
-        "scripts/ci-cache-policy.test.py",
+        "scripts/tests/ci-cache-maintenance.test.py",
+        "scripts/tests/ci-cache-policy.test.py",
         "scripts/ci-rust-cache-admission.test.py",
         "scripts/ci-workflow.test.py"
       ]
@@ -1954,7 +1954,7 @@
     "scripts/ci-test-artifacts.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-policy.test.py",
+        "scripts/tests/ci-cache-policy.test.py",
         "scripts/tests/ci-ecs-cache.test.py",
         "scripts/tests/ci-formal-process.test.py",
         "scripts/tests/ci-formal-process-build-bundles.test.py",
@@ -2095,8 +2095,8 @@
     "scripts/ci-workspace-cache.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/ci-cache-maintenance.test.py",
-        "scripts/ci-cache-policy.test.py",
+        "scripts/tests/ci-cache-maintenance.test.py",
+        "scripts/tests/ci-cache-policy.test.py",
         "scripts/ci-workflow.test.py",
         "scripts/tests/ci-workspace-cache.test.py"
       ]
