@@ -103,7 +103,7 @@ env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173
 )
 ```
 
-打开 launcher 输出的 `GAME_URL`，或直接访问 `http://127.0.0.1:<viewer-port>/software_safe.html?hosted_test_login=1`，再选择 `Email-free Test Login`。不要用 `--viewer-host 0.0.0.0`、`::` 或其它非 loopback 地址启用该入口。
+打开 launcher 输出的 `GAME_URL`，或直接访问 `http://127.0.0.1:<viewer-port>/viewer.html?hosted_test_login=1`，再选择 `Email-free Test Login`。不要用 `--viewer-host 0.0.0.0`、`::` 或其它非 loopback 地址启用该入口。
 
 - 这条 recipe 只证明 issuer 签发之后的 W3 downstream 行为；不覆盖生产 Passkey、OTP 发送/校验、邮箱所有权、hosted account 映射或普通账号登录验收。生产及普通 hosted join 使用部署实际开放的多凭证账号入口；新注册关闭、邮箱不可用与 Passkey 不支持分别处理，不能用此 QA 入口绕过。账号/世界控制分层和真实设备验收见[Hosted 多凭证账号手册](../../testing/manual/hosted-passkey-account.manual.md#world-control)。
 - `main_token_transfer` 仍保持阻断，页面只显示 lane verdict，不提供资产转账表单。
@@ -543,7 +543,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 以下页面最低通过只证明 surface observation。required/full 由 [QA tier boundaries](../../testing/prd.md#qa-infrastructure-tier-boundaries) 和 [S6 receiver](../../../testing-manual.md#testing-s6-qa-receiver) 判定：required 包含 active-provider pure API，full 另需真实 provider-backed Agent parity 与实际 external headed desktop+narrow evidence。缺失 mandatory identity、phase、freshness、oracle join 或 artifact 保持 blocked/unverified；实际语义违反为 failed。PWT planned scenes 和 equal-version `1→1` semantic negative 保持 planned/unexecuted；历史证据、当前 technical-preview/GPU 限制与 Launcher/login/auth 合同保留，本段不升级任何现有状态。
 
 - release/UI：页面可加载，`window.__AW_TEST__` 不存在（包括带 `test_api=1` 时）；检查页面可见的连接状态或可追溯 blocker，至少保留截图与 console。页面加载不等于 renderer-ready 或玩法通过。
-- visual-test：显式测试构建且 opt-in 后 `window.__AW_TEST__` 可用，另采 `getState()`；`renderMode=viewer`（兼容 alias 可回出 `software_safe`），`connectionStatus=connected` 或有明确 blocker。测试 API 可用不替代真实输入、图形或正式玩法验收。
+- visual-test：显式测试构建且 opt-in 后 `window.__AW_TEST__` 可用，另采 `getState()`；`renderMode=viewer`（唯一可接受的运行态值；旧静态 alias URL 不产生第二种 renderMode），`connectionStatus=connected` 或有明确 blocker。测试 API 可用不替代真实输入、图形或正式玩法验收。
 
 ## 常用调试点
 以下仅适用于显式 visual-test 构建且已 opt-in 的测试会话；控制/Prompt/chat 调用仍遵守当前账号权限与确认要求。
