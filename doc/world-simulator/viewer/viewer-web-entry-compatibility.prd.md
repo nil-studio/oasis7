@@ -156,4 +156,3 @@
 | 活跃 PRD/design、根速查卡、Pages CN/EN 首页与 Viewer 手册 | 切流前可明确标注“当前兼容产物仍存在”和后继退役条件，但**不得**把 alias 用作正式 `renderMode`、主 URL、L4/L5 玩家通行证；切流后必须同步替换当前兼容正例/公开承诺为“已退役”及 canonical URL | `site-manual-sync-check`、真实 release/test 构建/复制/归档和同候选 L4/RC/公开 URL 证据，不能仅凭 docs 声明升级 |
 
 **最终 2h 验收**：在目标切流提交上收集上述 grep 的**分类审计**、活跃入口/测试/API 的旧别名正向使用零项、所有 retained 源码/历史/负例引用的合理去向；核同一新候选的 release/test 编译身份、canonical CSS/WASM/claim、默认发布消费者、Pages/下载面和九条旧 raw/.gz/.br HTTP URL 404/410（无重定向），并保留真实 Viewer L4/RC 结果。任何未分类命中、缺少实际公开运行或同候选证据都保持 2h/2g3b 未验收；本决策的文档合入不自动勾选 2h 或改变公开 verdict。
-
