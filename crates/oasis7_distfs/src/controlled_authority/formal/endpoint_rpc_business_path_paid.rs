@@ -47,22 +47,25 @@ impl PaidPathReader<'_, '_, '_> {
             .checked_mul(4)
             .and_then(|v| v.checked_add(digest.len()))
             .ok_or_else(|| invalid("formal RPC business path copy layout"))?;
-        let mut context = budget.context();
-        context.charge(
-            4,
-            u64::try_from(work_bytes).map_err(|_| invalid("formal RPC business path copy work"))?,
-        )?;
-        let fee = context
-            .memory()
-            .reserve(held, MemoryClass::Ordinary)
-            .map_err(|_| invalid("formal RPC business path copy admission"))?;
-        let mut copy = Vec::with_capacity(size);
-        if copy.capacity() > size {
-            return Err(invalid("formal RPC business path copy capacity"));
-        }
-        copy.extend_from_slice(original.as_slice());
-        context.consume_steps(0)?;
-        drop(context);
+        let (fee, copy) = {
+            let mut context = budget.context();
+            context.charge(
+                4,
+                u64::try_from(work_bytes)
+                    .map_err(|_| invalid("formal RPC business path copy work"))?,
+            )?;
+            let fee = context
+                .memory()
+                .reserve(held, MemoryClass::Ordinary)
+                .map_err(|_| invalid("formal RPC business path copy admission"))?;
+            let mut copy = Vec::with_capacity(size);
+            if copy.capacity() > size {
+                return Err(invalid("formal RPC business path copy capacity"));
+            }
+            copy.extend_from_slice(original.as_slice());
+            context.consume_steps(0)?;
+            (fee, copy)
+        };
         drop(budget);
         self.originals.borrow_mut().push(original);
         self.copy_fees.borrow_mut().push(fee);
@@ -116,13 +119,13 @@ pub(super) fn paid_business_index_path(
 ) -> Result<(BusinessIndexPathV1, PaidBusinessPathRetention), FormalError> {
     const MAX_NODES: usize = BUSINESS_INDEX_DEPTH + 1;
     let headers = paid_path_header_allocation()?;
-    let mut ctx = budget.context();
-    ctx.charge(1, (root.node_root.len() + key.len()) as u64)?;
-    let header_fee = ctx
-        .memory()
-        .reserve(headers, MemoryClass::Ordinary)
-        .map_err(|_| invalid("formal RPC business path header admission"))?;
-    drop(ctx);
+    let header_fee = {
+        let mut ctx = budget.context();
+        ctx.charge(1, (root.node_root.len() + key.len()) as u64)?;
+        ctx.memory()
+            .reserve(headers, MemoryClass::Ordinary)
+            .map_err(|_| invalid("formal RPC business path header admission"))?
+    };
     let reader = PaidPathReader {
         store,
         budget: RefCell::new(budget),
