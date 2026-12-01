@@ -3145,7 +3145,8 @@ jobs:
       packages: read
     container:
       image: >-
-        ${{ fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
+        ${{ needs.select.outputs.ordinary_candidate_image == 'true' &&
+            fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
             contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
