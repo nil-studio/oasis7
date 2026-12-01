@@ -26,6 +26,7 @@ fn delegation_scope_epoch_and_signature_are_authoritative() {
     ] {
         assert!(cert.verify(tick, epoch, scope, spend).is_err());
     }
+    assert_eq!(SessionDelegationCert::decode(&cert.encode()).unwrap(), cert);
     cert.world_id[0] ^= 1;
     assert!(cert.verify(11, 4, 1, 1).is_err());
 }

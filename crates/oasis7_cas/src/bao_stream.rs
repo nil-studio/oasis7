@@ -34,15 +34,26 @@ pub struct BaoVerifiedStreamWriter {
 }
 impl BaoVerifiedStreamWriter {
     /// Atomically links verified raw bytes into the existing CAS namespace.
-    /// The caller must transfer its retention pin before releasing the guard.
+    /// Publishes a private staging pin under the same retention transaction.
     pub fn publish(
         &mut self,
         store: &crate::LocalCasStore,
-        _guard: &crate::CasRetentionGuard,
+        pin_scope: &str,
     ) -> Result<(), oasis7_proto::world_error::WorldError> {
         self.finish()?;
+        let _guard = store.acquire_retention_guard()?;
         let cid = blake3::Hash::from(self.cid).to_hex().to_string();
         let destination = store.blob_path(&cid)?;
+        let pin_path = store.pin_scope_shard_path(pin_scope, &cid)?;
+        let pin_parent = pin_path.parent().ok_or_else(invalid)?;
+        std::fs::create_dir_all(pin_parent)?;
+        let pins = crate::PinFile {
+            pins: [cid.clone()].into_iter().collect(),
+        };
+        // Pin before namespace publication: a crash can retain an absent blob,
+        // but can never expose an unpinned admitted reference to cooperative GC.
+        crate::write_json_atomic(&pins, &pin_path)?;
+        File::open(pin_parent)?.sync_all()?;
         // hard_link is create-if-absent: a concurrent publisher is never overwritten.
         match std::fs::hard_link(&self.path, &destination) {
             Ok(()) => {
@@ -56,7 +67,7 @@ impl BaoVerifiedStreamWriter {
         }
     }
     pub fn new(path: PathBuf, cid: [u8; 32], root: [u8; 32], length: u64) -> io::Result<Self> {
-        if length == 0 {
+        if length == 0 || length > u32::MAX as u64 {
             return Err(invalid());
         }
         let file = OpenOptions::new()

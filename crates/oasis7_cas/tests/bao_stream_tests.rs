@@ -54,3 +54,38 @@ fn corrupt_chunk_and_wrong_cid_never_finish() {
     assert!(writer.finish().is_err());
     assert!(!staging.exists());
 }
+
+#[test]
+fn publish_is_pinned_and_compatible_with_existing_cas() {
+    use oasis7_cas::BlobStore;
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let data = vec![17; BAO_CHUNK_BYTES + 1];
+    let cid = *blake3::hash(&data).as_bytes();
+    let left = leaf_hash(0, &data[..BAO_CHUNK_BYTES]);
+    let right = leaf_hash(1, &data[BAO_CHUNK_BYTES..]);
+    let staging = root.join("upload.tmp");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut writer =
+        BaoVerifiedStreamWriter::new(staging, cid, parent_hash(left, right), data.len() as u64)
+            .unwrap();
+    writer
+        .push_chunk(&data[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    writer
+        .push_chunk(&data[BAO_CHUNK_BYTES..], &[left])
+        .unwrap();
+    writer.publish(&store, "staging").unwrap();
+    let hash = blake3::Hash::from(cid).to_hex().to_string();
+    assert_eq!(store.get_verified(&hash).unwrap(), data);
+    assert_eq!(store.put_bytes(&data).unwrap(), hash);
+    assert!(store.is_effectively_pinned(&hash).unwrap());
+    drop(writer);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn extreme_length_is_rejected_before_creating_staging() {
+    let staging = path();
+    assert!(BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX).is_err());
+    assert!(!staging.exists());
+}

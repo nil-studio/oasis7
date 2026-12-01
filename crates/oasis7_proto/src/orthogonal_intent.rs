@@ -206,7 +206,19 @@ impl IntentEnvelope {
         self.signature = key.sign(&bytes).to_bytes();
         Ok(())
     }
-    pub fn verify(&self, cert: &SessionDelegationCert) -> Result<(), WireError> {
+    /// Verify both delegation authority and the session signature before admission.
+    pub fn verify_authorized(
+        &self,
+        cert: &SessionDelegationCert,
+        tick: u64,
+        current_epoch: u32,
+        scope: u64,
+        cumulative_spend: u64,
+    ) -> Result<(), WireError> {
+        cert.verify(tick, current_epoch, scope, cumulative_spend)?;
+        self.verify_signature(cert)
+    }
+    pub fn verify_signature(&self, cert: &SessionDelegationCert) -> Result<(), WireError> {
         if self.world_id != cert.world_id
             || self.actor_id != cert.actor_id
             || self.session_epoch != cert.session_epoch
