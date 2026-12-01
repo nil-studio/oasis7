@@ -661,25 +661,28 @@ mod dev_test_catalog;
 #[cfg(unix)]
 pub mod dev_test_private_config;
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_sessions;
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "hosted-custody"))]
+pub mod dev_test_operations;
+#[cfg(all(unix, not(feature = "hosted-custody")))]
+#[path = "dev_test_operations_stub.rs"]
 pub mod dev_test_operations;
 
 #[cfg(unix)]
 pub mod dev_test_accounts_remote;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_remote_business;
 mod request_deadline;
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_recovery;
 
 #[cfg(unix)]
 pub mod dev_test_local_adapter;
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "hosted-custody"))]
 pub mod dev_test_local_business;
 
 mod fresh_submit_timing;

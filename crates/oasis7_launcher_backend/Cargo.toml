@@ -5,10 +5,10 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-oasis7_custody_core = { path = "../oasis7_custody_core" }
+oasis7_custody_core = { path = "../oasis7_custody_core", optional = true }
 oasis7_observability = { path = "../oasis7_observability" }
 multiaddr = "0.19"
-oasis7_hosted_access = { path = "../oasis7_hosted_access" }
+oasis7_hosted_access = { path = "../oasis7_hosted_access", optional = true }
 oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
@@ -32,7 +32,7 @@ webauthn-rs-core = "=0.5.5"
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 base64 = "0.22"
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client = { path = "../oasis7_game_client", default-features = false }
 oasis7_model_provider = { path = "../oasis7_model_provider" }
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 zeroize = "1"
@@ -52,7 +52,12 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
-default = []
+default = ["hosted-custody"]
+hosted-custody = [
+    "dep:oasis7_custody_core",
+    "dep:oasis7_hosted_access",
+    "oasis7_game_client/hosted-custody",
+]
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
 

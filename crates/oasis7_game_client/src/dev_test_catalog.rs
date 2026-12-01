@@ -1,4 +1,7 @@
 //! Trusted operator-only account catalog; never registered as a model tool.
+// Used by hosted-custody targets and unit tests when default features are enabled (#7609).
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::os::unix::{
     fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
