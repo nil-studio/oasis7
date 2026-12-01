@@ -543,12 +543,13 @@ jobs:
           capability = 'workspace_support_direct_gate_version'
           if capability in plan:
               direct_ver = plan[capability]
-              if (type(direct_ver) is not int or direct_ver not in (1, 2)
+              allowed_profiles = ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full') if direct_ver == 3 else ('pr-fast', 'main-fast')
+              if (type(direct_ver) is not int or direct_ver not in (1, 2, 3)
                       or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-                      or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+                      or plan.get('execution_profile') not in allowed_profiles
                       or type(plan.get('workspace_support_partition_version')) is not int or plan['workspace_support_partition_version'] != 1):
                   raise ValueError('invalid direct workspace support gate capability')
-              if direct_ver == 1 and (plan.get('custody_execution_version') == 1
+              if direct_ver in (1, 3) and (plan.get('custody_execution_version') == 1
                       or plan.get('workspace_support_partitions') != ['other']):
                   raise ValueError('invalid direct workspace support gate capability')
               if direct_ver == 2:

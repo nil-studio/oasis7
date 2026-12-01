@@ -240,7 +240,7 @@ def validate_candidate_graph(workflow, config):
         'packaging-contracts',
     }
     expected -= {job for job in retired_zombie_jobs if job not in jobs}
-    if config.get('workspace_support_direct_gate_version') in (1, 2):
+    if config.get('workspace_support_direct_gate_version') in (1, 2, 3):
         expected.add('workspace-support-other')
     if 'rust-architecture' in jobs or '--rust-baseline-phase checks' in jobs['rust-baseline']:
         if ('rust-architecture' not in jobs or '--rust-baseline-phase checks' not in jobs['rust-baseline']
@@ -413,7 +413,7 @@ class WorkflowCorePart14(unittest.TestCase):
             'packaging-contracts',
         }
         expected_gate -= {job for job in retired_zombie_jobs if job not in JOBS}
-        if CONFIG.get('workspace_support_direct_gate_version') in (1, 2):
+        if CONFIG.get('workspace_support_direct_gate_version') in (1, 2, 3):
             expected_gate.add('workspace-support-other')
         if 'rust-architecture' in JOBS:
             expected_gate.add('rust-architecture')
