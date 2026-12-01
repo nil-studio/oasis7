@@ -249,6 +249,56 @@ for key in ("checkout_sha", "platform", "target_triple", "asset_name",
     assert key in candidate_native and candidate_native[key] == trusted_native[key]
 
 
+
+# Explicit canonical-only Release staging (even in mode=release) must produce
+# the same verified eight-file inventory as Mainnet read-only, without a publish.
+def verify_release_canonical_native_stage(reusable, caller):
+    stage_steps = (
+        "Validate bundle entrypoints", "Stage bundle manifest",
+        "Generate mainnet checksums", "Generate mainnet ops package checksum",
+        "Stage mainnet upload directory",
+        "Verify mainnet read-only installer upload inventory",
+    )
+    required = "if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)"
+    for step_name in stage_steps:
+        block = reusable.split("      - name: " + step_name + "\n", 1)[1].split("      - name:", 1)[0]
+        assert required in block, step_name
+
+    upload = reusable.split(
+        "      - name: Upload canonical-only Release native staging artifact\n", 1)[1].split(
+        "      - name: Upload mainnet package artifacts\n", 1)[0]
+    assert "if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only" in upload
+    assert "name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}" in upload
+    assert "path: output/release/upload/${{ inputs.platform }}" in upload
+    assert "if-no-files-found: error" in upload
+    readonly = reusable.split("      - name: Upload mainnet package artifacts\n", 1)[1].split(
+        "      - name: Upload platform asset\n", 1)[0]
+    assert "if: inputs.mode == 'release-package' && inputs.read_only" in readonly
+    assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in caller
+    for name in ("cache-bootstrap-maintenance", "cache-maintenance", "publish-release", "package-index"):
+        match = re.search(
+            rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", caller, re.M | re.S)
+        assert match and "!inputs.canonical_only_web" in match[1], name
+
+release_caller = (root / ".github/workflows/release-packages.yml").read_text(encoding="utf-8")
+verify_release_canonical_native_stage(reusable_native, release_caller)
+for old, new in (
+    ("if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)",
+     "if: inputs.mode == 'release-package' && inputs.read_only"),
+    ("if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only",
+     "if: inputs.mode == 'release-package' && !inputs.read_only"),
+    ("name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}",
+     "name: release-canonical-native-stage"),
+):
+    assert old in reusable_native
+    changed = reusable_native.replace(old, new, 1)
+    try:
+        verify_release_canonical_native_stage(changed, release_caller)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Release staging accepted invalid mutation: " + old)
+
 # Execute the real BUILDINFO shell fragments from both package workflows in
 # both opt-in modes. An inspector must distinguish a staged canonical-only
 # installer from a compat installer without inferring it from filenames.
@@ -412,7 +462,7 @@ def verify_mainnet_readonly_upload():
 
     section = reusable_native.split("      - name: Verify mainnet read-only installer upload inventory\n", 1)[1].split(
         "      - name: Upload mainnet package artifacts\n", 1)[0]
-    assert "if: inputs.mode == 'release-package' && inputs.read_only" in section
+    assert "if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)" in section
     shell = textwrap.dedent(section.split("        run: |\n", 1)[1])
     checksum_step = reusable_native.split("      - name: Generate mainnet checksums\n", 1)[1].split(
         "      - name: Generate mainnet ops package checksum\n", 1)[0]
