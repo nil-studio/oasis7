@@ -26,7 +26,39 @@ def job(source: str, name: str) -> str:
         re.MULTILINE | re.DOTALL,
     )
     assert match, f"missing workflow job: {name}"
-    return match.group("body")
+    body = match.group("body")
+    uses_match = re.search(r"^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$", body, re.M)
+    if uses_match:
+        reusable = (root / uses_match.group(1).removeprefix("./")).read_text()
+        with_match = re.search(r"^    with:\n(.*?)(?=^    \S|\Z)", body, re.M | re.S)
+        caller_inputs = {}
+        if with_match:
+            for k, v in re.findall(r"^      ([\w-]+): ([^\n]+)$", with_match[1], re.M):
+                caller_inputs[k] = v.strip().strip("\"'")
+        defaults = {
+            "oasis7_wasm_toolchain": "nightly-2025-12-11",
+            "output_subdir": "web",
+            "web_delivery_artifact_name": "",
+            "rust_cache_shared_key": "",
+            "use_rust_cache": "false",
+            "cache_continue_on_error": "false",
+            "verify_complete_checkout": "false",
+            "allow_historical_toolchain": "false",
+            "package_manager_cache": "true",
+            "verify_linux_build_deps": "false",
+        }
+        resolved_inputs = defaults | caller_inputs
+        reusable_job = re.search(
+            rf"^  {re.escape(name)}:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+            reusable.split("\njobs:\n", 1)[1],
+            re.MULTILINE | re.DOTALL,
+        )
+        assert reusable_job, f"missing reusable job: {name}"
+        resolved = reusable_job.group("body")
+        for k, v in resolved_inputs.items():
+            resolved = resolved.replace(f"${{{{ inputs.{k} }}}}", v)
+        return resolved
+    return body
 
 
 def step(body: str, name: str) -> str:
@@ -88,7 +120,9 @@ assert not re.search(r"\bcargo\s+install\s+trunk\b", workflow)
 
 # A cache hit must still call the verified installer; failures must stop the build.
 for body in (preflight, cache, install, verify):
-    assert not re.search(r"^        (?:if|continue-on-error):", body, re.MULTILINE)
+    assert not re.search(r"^        continue-on-error:", body, re.MULTILINE)
+    if_lines = re.findall(r"^        if: (.+)$", body, re.MULTILINE)
+    assert if_lines in ([], ["inputs.mode == 'package-delivery'"])
 for body in (preflight, install, verify):
     assert field(body, "shell") == "bash"
 expected_install = (
@@ -141,16 +175,18 @@ assert [testnet_web.index(name) for name in (
     "Restore pinned Trunk release archive", "Install verified pinned Trunk", "Build web dists"
 ))
 for body in (testnet_preflight, testnet_cache, testnet_install, step(testnet_web, "Verify pinned trunk")):
-    assert not re.search(r"^        (?:if|continue-on-error):", body, re.MULTILINE)
+    assert not re.search(r"^        continue-on-error:", body, re.MULTILINE)
+    if_lines = re.findall(r"^        if: (.+)$", body, re.MULTILINE)
+    assert if_lines in ([], ["inputs.mode == 'package-delivery'"])
 
 testnet_build = run(step(testnet_web, "Build web dists"))
 assert "./scripts/build-viewer-software-safe.sh" in testnet_build
-for package_job, profile in ((web, "release"),):
-    assert run(step(package_job, "Build web dists")) == f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {profile}'
-    stage = step(package_job, "Stage the executing workflow\'s Web dist builder")
+assert run(step(web, "Build web dists")) == 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" release'
+for package_job in (web,):
+    stage = step(package_job, "Stage the executing workflow's Web dist builder")
     assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in stage
     assert 'git show HEAD:scripts/package-build-web-dists.sh > "$helper"' in run(stage)
-    assert package_job.index("Stage the executing workflow\'s Web dist builder") < package_job.index("Verify planned source HEAD")
+    assert package_job.index("Stage the executing workflow's Web dist builder") < package_job.index("Verify planned source HEAD")
 
 legacy_name = "Keep the planned source's Rust toolchain"
 legacy_toolchain = run(step(web, legacy_name))

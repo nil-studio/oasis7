@@ -197,6 +197,10 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                     continue
                 with self.subTest(workflow=rel_path, job=job_name):
                     self.assertIn(job_name, jobs)
+                    uses_match = re.search(r'^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$', jobs[job_name], re.M)
+                    if uses_match:
+                        self.assertTrue((ROOT / uses_match.group(1).removeprefix('./')).is_file())
+                        continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
                     actual = int(match.group(1))
@@ -207,6 +211,9 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
 class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
     def test_release_packaging_workflows_declare_bounded_timeout_minutes_for_all_jobs(self):
         expected_limits = {
+            '.github/workflows/_reusable-package-web-dist.yml': {
+                'build-web-dist': 25,
+            },
             '.github/workflows/testnet-packages.yml': {
                 'plan': 5,
                 'build-web-dist': 25,
@@ -235,6 +242,10 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
             self.assertEqual(set(jobs.keys()), set(limits.keys()), rel_path)
             for job_name, max_minutes in limits.items():
                 with self.subTest(workflow=rel_path, job=job_name):
+                    uses_match = re.search(r'^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$', jobs[job_name], re.M)
+                    if uses_match:
+                        self.assertTrue((ROOT / uses_match.group(1).removeprefix('./')).is_file())
+                        continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
                     actual = int(match.group(1))
