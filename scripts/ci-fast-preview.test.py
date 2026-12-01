@@ -63,8 +63,8 @@ def valid_plan(source, sample='runtime-world'):
         plan['architecture']['packages'] = ['oasis7_game_client']
         plan['ordinary_fast_targets'] = [dict(package='oasis7_game_client', target_kind=kind,
             target_name=name, default_features=True, features=[]) for kind, name in (
-                ('lib', 'oasis7_game_client'), ('test', 'identity_cli'), ('test', 'dev_test_catalog_cli'),
-                ('test', 'legacy_profile'), ('test', 'dev_test_service_cli'))]
+                ('lib', 'oasis7_game_client'), ('test', 'catalog_and_identity_cli'),
+                ('test', 'legacy_profile'), ('test', 'dev_test_cli'))]
         plan.update(ordinary_support_contract_version=1, ordinary_support_handoffs=['oasis7_game_client'],
                     ordinary_support_deferred=['oasis7_agent_harness', 'oasis7_model_provider'],
                     workspace_support_profiles=[], formal_suites=[], formal_shards=[])

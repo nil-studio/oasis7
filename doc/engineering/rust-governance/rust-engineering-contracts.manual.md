@@ -154,7 +154,7 @@ env -u RUSTC_WRAPPER OASIS7_UPDATE_PROTOCOL_FIXTURES=1 cargo test -p oasis7_view
 <a id="bootstrap-conformance"></a>
 ## RG-P03：Bootstrap profile 与真实消费者
 
-1. 对照[人工 OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[实际 handler](../../../crates/oasis7_viewer_runtime/src/game_read_api.rs)和[wire 测试](../../../crates/oasis7_agent_api/tests/game_wire.rs)，核对当前五条 GET、API/schema revision、limits 及 `writes_available=false`。源 OpenAPI 须补齐 `DecimalU64` 的标准 schema 上界约束；原 pattern/20 位长度与 description 不足以拒绝上界加一，不从自然语言猜测范围。
+1. 对照[人工 OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[实际 handler](../../../crates/oasis7_viewer_runtime/src/game_read_api.rs)和[wire 测试](../../../crates/oasis7_agent_api/tests/suites/game_wire.rs)，核对当前五条 GET、API/schema revision、limits 及 `writes_available=false`。源 OpenAPI 须补齐 `DecimalU64` 的标准 schema 上界约束；原 pattern/20 位长度与 description 不足以拒绝上界加一，不从自然语言猜测范围。
 2. 复用并按差距扩展 [handler 测试](../../../crates/oasis7_viewer_runtime/src/game_read_api_tests.rs)，核对 `fixed_commit` 缺省/null 允许与非 null 历史读拒绝、严格未知请求字段和递归整数投影；不能用较宽 World Service DTO 放宽 HTTP profile。
 3. 编译独立 TS 协议一致性样例，真实 import 生成类型并运行校验，消费实际 handler 的成功/错误响应 fixtures 及独立负例；覆盖 `0`、`2^53-1`、`2^53`、`u64::MAX`、上界加一、前导零、尾随换行、null/缺省和未知字段。标准 schema 校验与 TS 校验均应拒绝越界，包含已知 task-control 嵌套字段的上界加一反例和字段正整数收窄；请求拒绝未知字段与响应允许扩展分别测正反例。仅 `tsc` 编译生成文件不算消费验证，此场景不要求改造 Viewer 或新增产品网络客户端。
 4. 确认 `world_binding`/`data` 的实际字符串投影与顶层数值版本字段没有混淆；动态 `data` 保持有界 JSON/`unknown`，不声称获得完整世界 schema。proof 仍为 opaque hex。
@@ -165,7 +165,7 @@ env -u RUSTC_WRAPPER OASIS7_UPDATE_PROTOCOL_FIXTURES=1 cargo test -p oasis7_view
 ## RG-P04：Wire、golden 与新旧方向
 
 1. 核对共享 DTO、codec 的唯一声明、兼容再导出及实际消费者；若从人工 component 迁到 Rust，确认 typed DTO 被真实 handler 使用，未复制只为生成 schema 的镜像类型，旧人工定义不再成为可编辑真源。
-2. 按实际触及 profile 选择现有 [Agent wire tests](../../../crates/oasis7_agent_api/tests/wire_contracts.rs)、[World Service contract tests](../../../crates/oasis7_client_api/tests/world_service_contract.rs) 和[签名兼容测试](../../../crates/oasis7_client_api/tests/signing_compatibility.rs)；记录实际版本、features、测试过滤与结果，不为未触及 profile 宣称覆盖。
+2. 按实际触及 profile 选择现有 [Agent wire tests](../../../crates/oasis7_agent_api/tests/suites/wire_contracts.rs)、[World Service contract tests](../../../crates/oasis7_client_api/tests/world_service_contract.rs) 和[签名兼容测试](../../../crates/oasis7_client_api/tests/signing_compatibility.rs)；记录实际版本、features、测试过滤与结果，不为未触及 profile 宣称覆盖。
 3. 保留原始 JSON/CBOR golden 字节和独立预期值，核对 DecimalU64 字符串、裸 u64 数值、字段省略/null、enum/tag/rename、canonicalizer 与 domain；生成工具不得自行重写签名字节。
 4. 对实际受影响且已有旧版本的消费者执行旧读新和新读旧，包含新增字段/枚举、严格未知字段及版本拒绝；明确预期兼容或明确拒绝，不自动将新增字段视为兼容。首次 TS 产物没有旧 TS 版本，以现有 Rust wire golden、真实 handler fixtures 和现行 profile 建立首个消费基线，不伪造双向 TS 结果；后续版本再按真实消费版本验证双向兼容。
 5. 精确整数通过真实解析/编码往返验证；没有 lossless codec 与跨语言 golden 的 profile 只提供已验证描述或 opaque proof，不发布可调用的 JS 签名/编解码能力。

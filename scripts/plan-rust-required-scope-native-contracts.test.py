@@ -102,7 +102,7 @@ class _ScopeFixtureBase(unittest.TestCase):
 class NativeSupportContracts(_ScopeFixtureBase):
     OWNER = 'oasis7_game_client'
     LEAF = 'crates/oasis7_game_client/src/dev_test_service_cli.rs'
-    TEST = 'crates/oasis7_game_client/tests/dev_test_service_cli.rs'
+    TEST = 'crates/oasis7_game_client/tests/dev_test_cli.rs'
     CONSUMERS = ['oasis7_agent_harness', 'oasis7_model_provider']
 
     def fixture(self, *, portable=False):
@@ -128,7 +128,7 @@ class NativeSupportContracts(_ScopeFixtureBase):
             self.write(path, source)
         contract['callers'] = {path: hashlib.sha256(source.encode()).hexdigest() for path, source in callers.items()}
         self.write(f'crates/{self.OWNER}/src/dev_test_service.rs', 'pub fn protected() {}\n')
-        for target in ('identity_cli', 'dev_test_catalog_cli', 'legacy_profile', 'dev_test_service_cli'):
+        for target in ('catalog_and_identity_cli', 'legacy_profile', 'dev_test_cli'):
             self.write(f'crates/{self.OWNER}/tests/{target}.rs',
                        '#![cfg(unix)]\n#[test] fn contract() {}\n')
         return config, self.commit()
@@ -154,7 +154,7 @@ class NativeSupportContracts(_ScopeFixtureBase):
             self.assertEqual(plan['architecture']['build_policy'], 'ordinary-targets')
             self.assertTrue(set(self.CONSUMERS) <= set(plan['affected_packages']))
             self.assertEqual({target['package'] for target in plan['ordinary_fast_targets']}, {self.OWNER})
-            self.assertEqual(len(plan['ordinary_fast_targets']), 5)
+            self.assertEqual(len(plan['ordinary_fast_targets']), 4)
 
     def test_independent_cli_regression_promotes_support_to_real_inline_targets(self):
         config, base = self.fixture()
@@ -234,8 +234,7 @@ class NativeSupportContracts(_ScopeFixtureBase):
         self.assertEqual(plan['ordinary_support_handoffs'], [self.OWNER])
         self.assertEqual(plan['ordinary_support_deferred'], self.CONSUMERS)
         self.assertEqual({target['target_name'] for target in plan['ordinary_fast_targets']},
-                         {self.OWNER, 'identity_cli', 'dev_test_catalog_cli',
-                          'legacy_profile', 'dev_test_service_cli'})
+                         {self.OWNER, 'catalog_and_identity_cli', 'legacy_profile', 'dev_test_cli'})
 
     def test_platform_adapter_without_registered_module_keeps_full_coverage(self):
         config, _ = self.fixture()

@@ -137,11 +137,8 @@
       {"package": "oasis7_game_client", "target_kind": "bin", "target_name": "oasis7_dev_test_remote", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 72},
       {"package": "oasis7_game_client", "target_kind": "bin", "target_name": "oasis7_dev_test_remote_tools", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 72},
       {"package": "oasis7_game_client", "target_kind": "lib", "target_name": "oasis7_game_client", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 21336},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_catalog_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 760},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_local_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 52},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_local_transport", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_service_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 144},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "identity_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 252},
+      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "catalog_and_identity_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1012},
+      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 197},
       {"package": "oasis7_game_client", "target_kind": "test", "target_name": "legacy_profile", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 17},
       {"package": "oasis7_hosted_access", "target_kind": "lib", "target_name": "oasis7_hosted_access", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 594},
       {"package": "oasis7_launcher_backend", "target_kind": "bin", "target_name": "oasis7_game_launcher", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 8452},
@@ -310,10 +307,9 @@
         "crates/oasis7_game_client/src/bin/oasis7_game_client.rs": "f0e672b7b81c4b6259ce3c6286ec2345558b9f7c3b5e1c87e4dd26cc2ed87587"
       },
       "tests": [
-        "crates/oasis7_game_client/tests/identity_cli.rs",
-        "crates/oasis7_game_client/tests/dev_test_catalog_cli.rs",
+        "crates/oasis7_game_client/tests/catalog_and_identity_cli.rs",
         "crates/oasis7_game_client/tests/legacy_profile.rs",
-        "crates/oasis7_game_client/tests/dev_test_service_cli.rs"
+        "crates/oasis7_game_client/tests/dev_test_cli.rs"
       ],
       "deferred_consumers": ["oasis7_agent_harness", "oasis7_model_provider"]
     }
@@ -367,23 +363,16 @@
         "dev_test_service::tests::capabilities_enforce_credential_and_closed_methods"
       ]
     },
-    "game-client-identity-cli": {
+    "game-client-catalog-and-identity-cli": {
       "package": "oasis7_game_client",
       "target_kind": "test",
-      "target_name": "identity_cli",
-      "default_features": true,
-      "features": [],
-      "cases": ["executable_initializes_and_reopens_encrypted_identity_without_network_or_secret_output"]
-    },
-    "game-client-catalog-cli": {
-      "package": "oasis7_game_client",
-      "target_kind": "test",
-      "target_name": "dev_test_catalog_cli",
+      "target_name": "catalog_and_identity_cli",
       "default_features": true,
       "features": [],
       "cases": [
-        "operator_cli_rejects_public_directory_and_lists_without_credential_references",
-        "trusted_tls_registration_is_idempotent_and_rejects_subject_replacement"
+        "identity_cli::executable_initializes_and_reopens_encrypted_identity_without_network_or_secret_output",
+        "dev_test_catalog_cli::operator_cli_rejects_public_directory_and_lists_without_credential_references",
+        "dev_test_catalog_cli::trusted_tls_registration_is_idempotent_and_rejects_subject_replacement"
       ]
     },
     "game-client-legacy-profile": {
@@ -400,13 +389,13 @@
     "game-client-service-cli": {
       "package": "oasis7_game_client",
       "target_kind": "test",
-      "target_name": "dev_test_service_cli",
+      "target_name": "dev_test_cli",
       "default_features": true,
       "features": [],
       "cases": [
-        "real_service_cli_preserves_credentials_closed_methods_and_usage",
-        "cli_rejects_public_symlink_and_invalid_configurations",
-        "cli_enforces_exact_input_boundaries_and_argument_errors"
+        "dev_test_service_cli::real_service_cli_preserves_credentials_closed_methods_and_usage",
+        "dev_test_service_cli::cli_rejects_public_symlink_and_invalid_configurations",
+        "dev_test_service_cli::cli_enforces_exact_input_boundaries_and_argument_errors"
       ]
     },
     "runtime-basic": {
@@ -686,15 +675,13 @@
     {
       "paths": [
         "crates/oasis7_game_client/src/dev_test_service_cli.rs",
-        "crates/oasis7_game_client/tests/identity_cli.rs",
-        "crates/oasis7_game_client/tests/dev_test_catalog_cli.rs",
+        "crates/oasis7_game_client/tests/catalog_and_identity_cli.rs",
         "crates/oasis7_game_client/tests/legacy_profile.rs",
-        "crates/oasis7_game_client/tests/dev_test_service_cli.rs"
+        "crates/oasis7_game_client/tests/dev_test_cli.rs"
       ],
       "targets": [
         "game-client-lib",
-        "game-client-identity-cli",
-        "game-client-catalog-cli",
+        "game-client-catalog-and-identity-cli",
         "game-client-legacy-profile",
         "game-client-service-cli"
       ],

@@ -345,7 +345,7 @@ class SupportHandoffSelection(unittest.TestCase):
             'workspace_support_profiles': [],
             'ordinary_fast_targets': [fast_target(
                 package=owner, target_kind='lib', target_name=owner, default_features=True, features=[]),
-                fast_target(package=owner, target_name='dev_test_service_cli',
+                fast_target(package=owner, target_name='dev_test_cli',
                             default_features=True, features=[])]}
 
     def test_every_original_support_clippy_survives_without_duplicate_owner_lint(self):
@@ -358,7 +358,7 @@ class SupportHandoffSelection(unittest.TestCase):
         variants = artifacts.build_variants('ordinary', selected)
         self.assertEqual(len(variants), 1)
         self.assertIn('--lib', variants[0][1])
-        self.assertIn('dev_test_service_cli', variants[0][1])
+        self.assertIn('dev_test_cli', variants[0][1])
         self.assertNotIn('--all-targets', variants[0][1])
 
     def test_handoff_requires_complete_same_default_library_and_unique_baseline_owner(self):

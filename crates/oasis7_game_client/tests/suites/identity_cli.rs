@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use serde_json::{Value, json};
 use std::{
     io::Write,
