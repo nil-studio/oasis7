@@ -23,6 +23,8 @@ pub(super) type PaidMinimumWitness =
 #[cfg(test)]
 pub(super) use minimum_paid::paid_minimum_read_count;
 static TEMP: AtomicU64 = AtomicU64::new(0);
+#[path = "endpoint_store_hot_paid.rs"]
+mod hot_paid;
 #[path = "endpoint_store_checkpoint_paid.rs"]
 mod checkpoint_paid;
 #[path = "endpoint_store_durable_set.rs"]
@@ -703,12 +705,21 @@ impl Store {
         key: &str,
         minimum: &FormalHeadRefV1,
         witness: &[Vec<u8>],
-        paid: Option<&mut FormalBoundedContextV1<'_>>,
+        mut paid: Option<&mut FormalBoundedContextV1<'_>>,
     ) -> Result<HotBody, FormalError> {
         if bytes.len() > 64 * 1024 || witness.len() > 64 {
             return Err(invalid("formal RPC checkpoint/ancestry bound"));
         }
-        let body = Self::verify_public(bytes, key)?;
+        // The signed HOT is consumed before ancestry: both must use the same
+        // original caller Work and Ordinary pool. Keep the HOT graph fee live
+        // through subsequent minimum traversal; this is not a trusted grant.
+        let (body, _hot_graph) = match paid.as_deref_mut() {
+            Some(ctx) => {
+                let (body, graph) = hot_paid::verify_public_with_context(bytes, key, ctx)?;
+                (body, Some(graph))
+            }
+            None => (Self::verify_public(bytes, key)?, None),
+        };
         if body.version != 1 {
             return Err(invalid("formal RPC checkpoint version"));
         }
