@@ -20,7 +20,7 @@ serde_json = "1"
 [features]
 default = []
 legacy-server = ["dep:oasis7_runtime_host", "dep:oasis7_simulator"]
-test_tier_required = []
+test_tier_required = ["legacy-server"]
 native_runtime_wasmtime = ["legacy-server", "oasis7_runtime_host/runtime_wasmtime"]
 native_test_tier_required = ["legacy-server", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_runtime_host/runtime_test_tier_required"]
 native_test_tier_full = ["native_test_tier_required", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_runtime_host/runtime_test_tier_full"]
