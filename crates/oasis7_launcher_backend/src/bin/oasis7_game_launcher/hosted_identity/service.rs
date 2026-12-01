@@ -162,11 +162,7 @@ impl IdentityService {
 
     #[cfg(not(feature = "hosted-custody"))]
     fn custody_management_capability(&self) -> Value {
-        json!({
-            "available": false,
-            "management_audience": Value::Null,
-            "environment_id": self.config.namespace.environment_id,
-        })
+        json!({"available": false, "management_audience": Value::Null, "environment_id": self.config.namespace.environment_id})
     }
 
     #[cfg(not(feature = "hosted-custody"))]
