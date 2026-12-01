@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createViewerWorldScaleModule } from "./viewer_world_scale_module.js";
 
-function createWorldScaleModule(state) {
+function createWorldScaleModule(state, search = "") {
   return createViewerWorldScaleModule({
     documentRef: document,
     finitePositionComponents: (pos) => {
@@ -13,21 +13,30 @@ function createWorldScaleModule(state) {
       const z = Number(pos.z_cm);
       return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? { x, y, z } : null;
     },
-    getSearchParams: () => new URLSearchParams(),
+    getSearchParams: () => new URLSearchParams(search),
     isLocaleZh: (locale) => locale === "zh",
     normalizeFiniteNumber: (value) => {
       const number = Number(value);
       return Number.isFinite(number) ? number : null;
     },
     softwareRendererMarkers: [],
-    softwareSafeRenderModeAlias: "software_safe",
     state,
     trimFixed: (value, digits) => Number(value).toFixed(digits).replace(/\.0+$/, ""),
-    viewerRenderMode: "software_safe",
+    viewerRenderMode: "viewer",
   });
 }
 
 describe("viewer world scale module", () => {
+  it.each([
+    "",
+    "?render_mode=viewer",
+    "?render_mode=software_safe",
+    "?render_mode=observer",
+    "?render_mode=viewer&render_mode=software_safe",
+  ])("uses only canonical Viewer renderMode for query %s", (search) => {
+    const module = createWorldScaleModule({ uiLocale: "en" }, search);
+    expect(module.detectRendererMeta().renderMode).toBe("viewer");
+  });
   it("does not expose negative zero in centimeter labels", () => {
     const state = {
       snapshot: { model: { locations: {} } },
