@@ -10,6 +10,6 @@ pub use client_codec::{
 mod legacy_codec;
 #[cfg(feature = "legacy-server")]
 pub use legacy_codec::*;
-#[cfg(all(test, feature = "legacy-server"))]
+#[cfg(all(test, any(feature = "legacy-server", feature = "test_tier_required")))]
 #[path = "tests.rs"]
 mod tests;
