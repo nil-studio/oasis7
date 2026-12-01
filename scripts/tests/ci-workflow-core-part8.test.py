@@ -47,6 +47,15 @@ def workflow_jobs(workflow):
                      lambda match: step_anchors.get(match[1], match[0]), job, flags=re.M | re.S)
         jobs[name] = re.sub(r'^      - \*([a-z0-9-]+)\n',
                            lambda match: step_anchors.get(match[1], match[0]), job, flags=re.M)
+    for name, job in list(jobs.items()):
+        m = re.search(r'^    uses:\s*\./(\.github/workflows/_reusable-rust-[^\s]+\.yml)\s*$', job, re.M)
+        if m and (ROOT / m.group(1)).is_file():
+            callee = workflow_jobs(workflow_contract_view((ROOT / m.group(1)).read_text()))
+            inner = callee[name] if name in callee else next(iter(callee.values()))
+            for k, v in re.findall(r'^      ([a-z0-9_]+):\s*\$\{\{\s*(.*?)\s*\}\}\s*$', job, re.M):
+                inner = inner.replace('inputs.' + k, v)
+            inner = re.sub(r'^    if:\s*inputs\.role == .*\n', '', inner, flags=re.M)
+            jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
 
@@ -163,7 +172,10 @@ def comparable_source_steps(name):
 
     return ''.join(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S)
                    if not step.startswith(('      - name: Install native libraries\n',
-                                           '      - name: Wait for candidate SDK reclamation\n')))
+                                           '      - name: Wait for candidate SDK reclamation\n',
+                                           '      - name: Stage bounded ordinary workspace units\n',
+                                           '      - name: Save bounded trusted ordinary workspace cache\n',
+                                           '      - name: Confirm ordinary workspace cache\n')))
 
 
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):

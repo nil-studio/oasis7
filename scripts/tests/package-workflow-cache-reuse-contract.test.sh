@@ -920,7 +920,8 @@ ecs = (root / ".github/workflows/ecs-packages.yml").read_text()
 # contract for the checked-in block-style env declarations, not a YAML parser.
 repository_budget = '20000000000'
 budget_entries = {
-    'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 3),
+    'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
+                 2 if 'uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml' in (root / '.github/workflows/rust.yml').read_text() else 3),
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
@@ -928,6 +929,8 @@ budget_entries = {
                              0 if 'uses: ./.github/workflows/_reusable-package-native.yml' in (root / '.github/workflows/release-packages.yml').read_text() else 2),
     'testnet-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
     '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
+    **({'_reusable-rust-ordinary-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
+       if (root / '.github/workflows/_reusable-rust-ordinary-builds.yml').is_file() else {}),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
 }
 budget_assignment = re.compile(
