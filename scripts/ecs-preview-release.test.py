@@ -3,11 +3,16 @@
 import copy
 import hashlib
 import json
+import sys
 import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 from ecs_preview_release import canonical, publish, validate_channel, validate_manifest, object_key
 
 PREFIX = "preview"

@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 RAW_WORKFLOW = (ROOT / '.github/workflows/rust.yml').read_text()
 CONFIG = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
 
