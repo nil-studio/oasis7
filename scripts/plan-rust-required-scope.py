@@ -332,6 +332,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/plan-rust-required-scope-targeted-plans.test.py',
            'scripts/tests/plan-rust-required-scope-worker-local.test.py',
            'scripts/tests/plan-rust-required-scope.test.py',
+           'scripts/tests/pr-review-threads.test.py',
 ))
 
 
