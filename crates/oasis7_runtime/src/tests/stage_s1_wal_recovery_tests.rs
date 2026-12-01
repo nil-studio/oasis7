@@ -1,4 +1,7 @@
-use crate::stage_s1::{command_wal::*, crc32c::crc32c};
+use crate::stage_s1::command_wal::*;
+#[cfg(unix)]
+use crate::stage_s1::crc32c::crc32c;
+#[cfg(unix)]
 #[test]
 fn wal_standard_crc_and_corruption_policy() {
     assert_eq!(crc32c(&[b"123456789"]), 0xe3069283);
@@ -49,6 +52,7 @@ fn wal_standard_crc_and_corruption_policy() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn wal_append_lock_and_epoch_fence() {
     use crate::stage_s1::sequencer::*;
@@ -100,4 +104,90 @@ fn wal_record_dual_roots_and_bounds() {
     for len in 0..bytes.len() {
         assert!(CommitRecord::decode(&bytes[..len]).is_err());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn wal_directory_ancestors_are_durable_before_segment_publication() {
+    let path = std::env::temp_dir()
+        .join(format!("o7-wal-dir-{}", std::process::id()))
+        .join("new")
+        .join("wal");
+    let mut seen = Vec::new();
+    assert!(
+        CommandWal::create_with_sync_for_test(&path, 1, 0, |directory| {
+            seen.push(directory.to_path_buf());
+            if seen.len() == 2 {
+                Err(std::io::Error::other("injected parent fsync failure"))
+            } else {
+                Ok(())
+            }
+        })
+        .is_err()
+    );
+    assert_eq!(
+        seen,
+        path.canonicalize()
+            .unwrap()
+            .ancestors()
+            .take(2)
+            .map(std::path::Path::to_path_buf)
+            .collect::<Vec<_>>()
+    );
+    assert!(!path.join("wal_00000000000000000001.seg").exists());
+    let parent_count = path.canonicalize().unwrap().ancestors().count();
+    let mut calls = 0;
+    assert!(
+        CommandWal::create_with_sync_for_test(&path, 1, 0, |_| {
+            calls += 1;
+            if calls > parent_count {
+                Err(std::io::Error::other(
+                    "injected segment directory fsync failure",
+                ))
+            } else {
+                Ok(())
+            }
+        })
+        .is_err()
+    );
+    assert!(!path.join("wal_00000000000000000001.seg").exists());
+    let mut seen = Vec::new();
+    let wal = CommandWal::create_with_sync_for_test(&path, 1, 0, |directory| {
+        seen.push(directory.to_path_buf());
+        Ok(())
+    })
+    .unwrap();
+    let canonical = path.canonicalize().unwrap();
+    let mut expected = canonical
+        .ancestors()
+        .map(std::path::Path::to_path_buf)
+        .collect::<Vec<_>>();
+    expected.push(canonical);
+    assert_eq!(seen, expected);
+    drop(wal);
+    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+}
+#[cfg(not(unix))]
+#[test]
+fn wal_unsupported_directory_backend_rejects_before_creation() {
+    let path = std::env::temp_dir().join(format!("o7-unsupported-wal-{}", std::process::id()));
+    assert!(
+        matches!(CommandWal::create(&path,0,0),Err(e) if e.kind()==std::io::ErrorKind::Unsupported)
+    );
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn wal_recovery_never_follows_a_segment_symlink() {
+    use std::os::unix::fs::symlink;
+    let path = std::env::temp_dir().join(format!("o7-wal-symlink-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    let target = path.join("target");
+    std::fs::write(&target, b"untouched").unwrap();
+    let link = path.join("segment");
+    symlink(&target, &link).unwrap();
+    assert!(recover_segment(&link, true, 0, 0, |_| Ok(())).is_err());
+    assert_eq!(std::fs::read(target).unwrap(), b"untouched");
+    std::fs::remove_dir_all(path).unwrap();
 }

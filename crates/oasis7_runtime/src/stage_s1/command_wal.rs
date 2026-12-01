@@ -45,24 +45,56 @@ pub struct CommandWal {
 }
 impl CommandWal {
     /// Recovery must complete before opening for append.
+    #[cfg(unix)]
     pub fn create(directory: &Path, segment: u64, last_tick: u64) -> io::Result<Self> {
+        Self::create_inner(directory, segment, last_tick, sync_directory)
+    }
+    #[cfg(not(unix))]
+    pub fn create(_directory: &Path, _segment: u64, _last_tick: u64) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Stage S1 WAL needs a verified directory durability backend",
+        ))
+    }
+    #[cfg(unix)]
+    fn create_inner(
+        directory: &Path,
+        segment: u64,
+        last_tick: u64,
+        mut sync: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
         std::fs::create_dir_all(directory)?;
-        let path = directory.join(format!("wal_{segment:020}.seg"));
+        let canonical = directory.canonicalize()?;
+        sync_ancestors(&canonical, &mut sync)?;
+        let path = canonical.join(format!("wal_{segment:020}.seg"));
         let file = OpenOptions::new()
             .write(true)
             .read(true)
             .create_new(true)
-            .open(path)?;
-        #[cfg(unix)]
-        File::open(directory)?.sync_all()?;
+            .open(&path)?;
+        if let Err(error) = sync(&canonical) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            let _ = sync_directory(&canonical);
+            return Err(error);
+        }
         Ok(Self {
-            directory: directory.into(),
+            directory: canonical,
             file,
             segment,
             length: 0,
             last_tick,
             poisoned: false,
         })
+    }
+    #[cfg(all(test, unix))]
+    pub(crate) fn create_with_sync_for_test(
+        directory: &Path,
+        segment: u64,
+        last_tick: u64,
+        sync: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        Self::create_inner(directory, segment, last_tick, sync)
     }
     /// One frame represents one tick's entire group; no receipt precedes sync_data.
     pub fn commit(&mut self, frame: &WalFrame) -> io::Result<()> {
@@ -91,7 +123,7 @@ impl CommandWal {
                 .create_new(true)
                 .open(path)?;
             #[cfg(unix)]
-            File::open(&self.directory)?.sync_all()?;
+            sync_directory(&self.directory)?;
             self.length = 0;
         }
         self.file.write_all(&bytes)?;
@@ -110,7 +142,17 @@ pub fn recover_segment(
     previous_tick: u64,
     mut apply: impl FnMut(WalFrame) -> io::Result<()>,
 ) -> io::Result<u64> {
-    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(invalid("WAL segment is not regular"));
+    }
     let length = file.metadata()?.len();
     let mut offset = 0;
     let mut last_tick = previous_tick;
@@ -159,4 +201,21 @@ pub fn recover_segment(
     }
     file.seek(SeekFrom::End(0))?;
     Ok(last_tick)
+}
+
+#[cfg(unix)]
+fn sync_directory(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)?
+        .sync_all()
+}
+#[cfg(unix)]
+fn sync_ancestors(path: &Path, mut sync: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+    for directory in path.ancestors() {
+        sync(directory)?;
+    }
+    Ok(())
 }
