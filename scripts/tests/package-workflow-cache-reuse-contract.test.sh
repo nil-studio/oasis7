@@ -403,6 +403,84 @@ def verify_testnet_staged_upload():
 
 verify_testnet_staged_upload()
 
+
+# Real Release/Mainnet read-only upload staging: SOURCEPLAN must be
+# included in the integrity checks, both Web modes must be unambiguous,
+# and malformed/incomplete uploads must fail before actions/upload-artifact.
+def verify_mainnet_readonly_upload():
+    import hashlib
+
+    section = reusable_native.split("      - name: Verify mainnet read-only installer upload inventory\n", 1)[1].split(
+        "      - name: Upload mainnet package artifacts\n", 1)[0]
+    assert "if: inputs.mode == 'release-package' && inputs.read_only" in section
+    shell = textwrap.dedent(section.split("        run: |\n", 1)[1])
+    checksum_step = reusable_native.split("      - name: Generate mainnet checksums\n", 1)[1].split(
+        "      - name: Generate mainnet ops package checksum\n", 1)[0]
+    assert '"${{ inputs.platform }}-SOURCEPLAN.json"' in checksum_step
+    for platform, asset in (("linux-x64", "oasis7-linux-x64.deb"),
+                            ("macos-x64", "oasis7-macos-x64.dmg"),
+                            ("windows-x64", "oasis7-windows-x64.exe")):
+        for canonical in (False, True):
+            variables = {"inputs.platform": platform, "inputs.asset_name": asset,
+                         "inputs.canonical_only_web": str(canonical).lower()}
+            rendered = re.sub(r"\${${\s*([^}]+?)\s*}}",
+                              lambda m: variables[m.group(1).strip()], shell)
+            assert "${{" not in rendered
+            with tempfile.TemporaryDirectory() as temp:
+                cwd = Path(temp)
+                upload = cwd / "output/release/upload" / platform
+                upload.mkdir(parents=True)
+                mode = "canonical-only" if canonical else "compat"
+                files = [asset, platform + "-BUILDINFO", platform + "-SOURCEPLAN.json",
+                         platform + "-bundle-manifest.json",
+                         platform + "-entrypoint-validation.log",
+                         "oasis7-" + platform + "-ops-tools.tar.gz"]
+                for name in files:
+                    content = (f"web_delivery_mode={mode}\npublished=false\n"
+                               if name.endswith("-BUILDINFO") else f"fixture:{name}\n")
+                    (upload / name).write_text(content)
+                def digest(name):
+                    return hashlib.sha256((upload / name).read_bytes()).hexdigest() + "  " + name + "\n"
+                sums = platform + "-SHA256SUMS"
+                ops = platform + "-ops-tools-SHA256SUMS"
+                (upload / sums).write_text("".join(digest(name) for name in files))
+                (upload / ops).write_text(digest("oasis7-" + platform + "-ops-tools.tar.gz"))
+                def run():
+                    return subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
+                                          cwd=cwd, text=True, capture_output=True)
+                ok = run()
+                assert ok.returncode == 0, (platform, canonical, ok.stderr)
+                for name, replacement in (
+                    (asset, b"modified package\n"),
+                    (platform + "-SOURCEPLAN.json", b"modified source plan\n"),
+                    (platform + "-BUILDINFO", f"web_delivery_mode={mode}\npublished=true\n".encode()),
+                    (platform + "-BUILDINFO", f"web_delivery_mode={'compat' if canonical else 'canonical-only'}\npublished=false\n".encode()),
+                    (platform + "-bundle-manifest.json", b""),
+                    (sums, digest(files[0]).encode()),
+                    (sums, ("".join(digest(n) for n in files) + digest(files[0])).encode()),
+                    (ops, digest(asset).encode()),
+                ):
+                    path = upload / name
+                    original = path.read_bytes()
+                    try:
+                        path.write_bytes(replacement)
+                        assert run().returncode != 0, (platform, canonical, "bad artifact accepted", name)
+                    finally:
+                        path.write_bytes(original)
+                extra = upload / "unlisted-file"
+                extra.write_text("unexpected\n")
+                assert run().returncode != 0, (platform, canonical, "extra file")
+                extra.unlink()
+                extra.symlink_to(upload / asset)
+                assert run().returncode != 0, (platform, canonical, "symlink")
+                extra.unlink()
+                (upload / sums).unlink()
+                assert run().returncode != 0, (platform, canonical, "missing checksums")
+                (upload / sums).write_text("".join(digest(n) for n in files))
+                assert run().returncode == 0, (platform, canonical, "restore")
+
+verify_mainnet_readonly_upload()
+
 assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer on caller"
 assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
