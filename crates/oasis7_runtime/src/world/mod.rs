@@ -1087,6 +1087,7 @@ mod persistence_fixture_identity_tests;
 
 pub mod incremental_body;
 pub mod incremental_body_event;
+pub mod incremental_action_original;
 mod incremental_module_fee;
 pub(crate) mod incremental_module_fee_accounts;
 pub(crate) mod incremental_module_fee_contribution;
