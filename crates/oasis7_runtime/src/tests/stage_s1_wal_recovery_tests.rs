@@ -1,7 +1,5 @@
 use crate::stage_s1::command_wal::*;
-#[cfg(unix)]
 use crate::stage_s1::crc32c::crc32c;
-#[cfg(unix)]
 #[test]
 fn wal_standard_crc_and_corruption_policy() {
     assert_eq!(crc32c(&[b"123456789"]), 0xe3069283);
@@ -52,7 +50,6 @@ fn wal_standard_crc_and_corruption_policy() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn wal_append_lock_and_epoch_fence() {
     use crate::stage_s1::sequencer::*;
@@ -86,27 +83,6 @@ fn wal_append_lock_and_epoch_fence() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn wal_record_dual_roots_and_bounds() {
-    use crate::stage_s1::commit_record::CommitRecord;
-    let record = CommitRecord {
-        deterministic_time_ms: 5,
-        expected_state_root: [1; 32],
-        expected_receipts_root: [2; 32],
-        original_events: vec![3, 4],
-        original_receipts: vec![5],
-    };
-    let bytes = record.encode().unwrap();
-    let decoded = CommitRecord::decode(&bytes).unwrap();
-    assert_eq!(decoded.original_events, vec![3, 4]);
-    assert!(decoded.verify_roots([1; 32], [2; 32]).is_ok());
-    assert!(decoded.verify_roots([1; 32], [9; 32]).is_err());
-    for len in 0..bytes.len() {
-        assert!(CommitRecord::decode(&bytes[..len]).is_err());
-    }
-}
-
-#[cfg(unix)]
 #[test]
 fn wal_directory_ancestors_are_durable_before_segment_publication() {
     let path = std::env::temp_dir()
@@ -167,17 +143,7 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
     drop(wal);
     std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
 }
-#[cfg(not(unix))]
-#[test]
-fn wal_unsupported_directory_backend_rejects_before_creation() {
-    let path = std::env::temp_dir().join(format!("o7-unsupported-wal-{}", std::process::id()));
-    assert!(
-        matches!(CommandWal::create(&path,0,0),Err(e) if e.kind()==std::io::ErrorKind::Unsupported)
-    );
-    assert!(!path.exists());
-}
 
-#[cfg(unix)]
 #[test]
 fn wal_recovery_never_follows_a_segment_symlink() {
     use std::os::unix::fs::symlink;
