@@ -257,7 +257,12 @@ jobs:
           )
       - name: Build web dists from trusted builder
         if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder
-        run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"
+        run: |
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"
       - name: Upload web dist artifacts
         if: inputs.mode == 'package-delivery'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
