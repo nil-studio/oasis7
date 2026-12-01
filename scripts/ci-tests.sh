@@ -1515,8 +1515,8 @@ run_oasis7_viewer_canonical_compiled_http_smoke() {
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     release_dist="$(node "$repo_root/crates/oasis7_viewer/scripts/viewer-local-output.mjs" dist release)" || return
   fi
-  run "$repo_root/scripts/build-viewer-software-safe.sh" --canonical-only
-  run python3 "$driver_dir/tests/release-web-startup.test.py" --compiled-viewer-dist "$release_dist"
+  run ./scripts/build-viewer-software-safe.sh --canonical-only
+  run python3 scripts/tests/release-web-startup.test.py --compiled-viewer-dist "$release_dist"
 }
 
 run_oasis7_viewer_performance_smoke_report_only() {
