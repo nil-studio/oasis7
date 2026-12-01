@@ -277,6 +277,75 @@ verify_native_web_mode_receipt(
 verify_native_web_mode_receipt(
     testnet, "Testnet Packages", "output/testnet-packages")
 
+
+# Run the real post-assembly Testnet upload gate against isolated platform
+# artifacts, not merely string-match the workflow.
+def verify_testnet_staged_upload():
+    import hashlib
+    excerpt = testnet.split("      - name: Verify staged installer upload inventory\n", 1)[1].split(
+        "      - name: Upload testnet package artifacts\n", 1)[0]
+    shell = textwrap.dedent(excerpt.split("        run: |\n", 1)[1])
+    assert "if-no-files-found: error" in testnet.split(
+        "      - name: Upload testnet package artifacts\n", 1)[1]
+    for platform, asset in (("linux-x64", "oasis7-linux-x64.deb"),
+                            ("macos-x64", "oasis7-macos-x64.dmg"),
+                            ("windows-x64", "oasis7-windows-x64.exe")):
+        for canonical in (False, True):
+            bindings = {"matrix.platform": platform, "matrix.asset_name": asset,
+                        "inputs.canonical_only_web": str(canonical).lower()}
+            rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
+                              lambda m: bindings[m.group(1).strip()], shell)
+            assert "${{" not in rendered
+            with tempfile.TemporaryDirectory() as d:
+                cwd = Path(d)
+                root_dir = cwd / "output/testnet-packages/assets"
+                payload = (root_dir / "windows-governed-closure"
+                           if platform == "windows-x64" else root_dir)
+                payload.mkdir(parents=True)
+                names = (asset, platform + "-BUILDINFO", platform + "-SOURCEPLAN.json",
+                         platform + "-bundle-manifest.json",
+                         platform + "-entrypoint-validation.log",
+                         "oasis7-" + platform + "-ops-tools.tar.gz")
+                mode = "canonical-only" if canonical else "compat"
+                for name in names:
+                    contents = (f"web_delivery_mode={mode}\npublished=false\n"
+                                if name.endswith("-BUILDINFO") else name + "\n")
+                    (payload / name).write_text(contents)
+                def checksum(name):
+                    return hashlib.sha256((payload / name).read_bytes()).hexdigest() + "  " + name + "\n"
+                (payload / (platform + "-SHA256SUMS")).write_text(
+                    "".join(checksum(name) for name in names))
+                (payload / (platform + "-ops-tools-SHA256SUMS")).write_text(
+                    checksum("oasis7-" + platform + "-ops-tools.tar.gz"))
+                if platform == "windows-x64":
+                    for name in (platform + "-SHA256SUMS", platform + "-ops-tools-SHA256SUMS"):
+                        (root_dir / name).write_bytes((payload / name).read_bytes())
+                def run():
+                    return subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
+                                          cwd=cwd, text=True, capture_output=True)
+                ok = run()
+                assert ok.returncode == 0, (platform, canonical, ok.stderr)
+                for name, replacement in (
+                    (asset, b"tampered asset\n"),
+                    (platform + "-bundle-manifest.json", b""),
+                    (platform + "-BUILDINFO", f"web_delivery_mode={mode}\npublished=true\n".encode()),
+                    (platform + "-ops-tools-SHA256SUMS", b""),
+                ):
+                    path = payload / name
+                    original = path.read_bytes()
+                    try:
+                        path.write_bytes(replacement)
+                        assert run().returncode != 0, (platform, canonical, name)
+                    finally:
+                        path.write_bytes(original)
+                if platform == "windows-x64":
+                    (root_dir / (platform + "-SHA256SUMS")).unlink()
+                    assert run().returncode != 0, (platform, canonical, "Windows checksum mirror")
+                else:
+                    assert run().returncode == 0, (platform, canonical, "restore")
+
+verify_testnet_staged_upload()
+
 assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer on caller"
 assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
