@@ -377,23 +377,39 @@ fn paid_remote_hot_is_charged_even_when_minimum_has_no_ancestry() {
         let (pool, work) = resources();
         let before = work.remaining_read_bytes();
         let actual = Store::verify_remote_minimum_with_context(
-            &bytes, key, &zero, &[],
+            &bytes,
+            key,
+            &zero,
+            &[],
             Some(&mut work.bounded_context(&pool, &mut || false)),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(actual, expected);
         assert!(before - work.remaining_read_bytes() >= bytes.len() as u64);
         assert_eq!(pool.used(), 0);
 
         let low = Work::new(1_000, 1).unwrap();
-        assert!(Store::verify_remote_minimum_with_context(
-            &bytes, key, &zero, &[],
-            Some(&mut low.bounded_context(&pool, &mut || false)),
-        ).is_err());
+        assert!(
+            Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                &zero,
+                &[],
+                Some(&mut low.bounded_context(&pool, &mut || false)),
+            )
+            .is_err()
+        );
         assert_eq!(pool.used(), 0);
-        assert!(Store::verify_remote_minimum_with_context(
-            &bytes, key, &zero, &[],
-            Some(&mut work.bounded_context(&pool, &mut || true)),
-        ).is_err());
+        assert!(
+            Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                &zero,
+                &[],
+                Some(&mut work.bounded_context(&pool, &mut || true)),
+            )
+            .is_err()
+        );
         assert_eq!(pool.used(), 0);
     });
 }
