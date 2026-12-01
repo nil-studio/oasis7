@@ -504,3 +504,253 @@ fn runtime_history_qualified_point_rejects_foreign_pool_wrong_root_and_missing_p
     );
     assert_eq!(memory.used(), after_remove);
 }
+
+#[test]
+fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index() {
+    use crate::incremental_domain_event_proof::{
+        test_support, verify_domain_event_occurrence_v1, DomainEventProofContextV1,
+        DomainEventProofRequestV1,
+    };
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    let event = crate::WorldEvent {
+        id: 88,
+        time: 11,
+        caused_by: None,
+        body: crate::WorldEventBody::Domain(crate::DomainEvent::ActionAccepted {
+            action_id: 27,
+            action_kind: "signed-original".into(),
+            actor_id: "agent".into(),
+            eta_ticks: 0,
+            notes: vec!["physical journal".into()],
+        }),
+    };
+    let accepted = test_support::provenance(&event, &memory);
+    let mut proof_context = DomainEventProofContextV1::new(
+        &memory,
+        MemoryClass::Ordinary,
+        CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 1 << 20,
+            max_depth: 64,
+            max_map_keys: 64,
+            max_key_bytes: 4096,
+        },
+        || false,
+    );
+    let proof = verify_domain_event_occurrence_v1(
+        &DomainEventProofRequestV1 {
+            event: &event,
+            occurrence: &accepted,
+            expected_head_record: accepted.head_record_id(),
+            expected_roots: accepted.roots_id(),
+        },
+        &mut proof_context,
+    )
+    .unwrap();
+    let row = RuntimeHistoryIndexRowV1 {
+        location: accepted.location(),
+        encoded_bytes: accepted.original_bytes(),
+    };
+    let physical = prepare_runtime_history_index_v1(
+        RuntimeHistoryLaneV1::Journal,
+        1,
+        [Ok(row)],
+        &mut MemberRecordWriteContext {
+            sink: &mut Writer(&pages),
+            memory: &memory,
+            io: &mut io(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 1 << 20,
+            },
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 8192,
+                record_bytes: 8192,
+            },
+            cancelled: || false,
+        },
+        &mut work(),
+    )
+    .unwrap();
+    let window = RuntimeHistoryWindowV1 {
+        root: physical,
+        total: 1,
+        start: 0,
+        count: 1,
+    };
+    let mut quota = io();
+    let mut keys = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut read = context(&pages, &memory, &window, &mut quota, &mut keys);
+    let qualified = qualify_runtime_history_index_v1(
+        RuntimeHistoryLaneV1::Journal,
+        &window,
+        &mut read,
+        &mut work(),
+    )
+    .unwrap();
+    let point = read_qualified_runtime_history_index_point_v1(
+        &qualified,
+        0,
+        &mut read,
+        &mut work(),
+    )
+    .unwrap();
+    let joined = bind_runtime_journal_domain_original_v1(
+        point,
+        proof,
+        &memory,
+        || false,
+    )
+    .unwrap();
+    assert!(joined.uses_budget(&memory));
+    assert_eq!(joined.row(), row);
+    assert_eq!(joined.ordinal(), 0);
+    assert_eq!(joined.root(), &window.root);
+    assert_eq!(joined.event(), &event);
+    assert_eq!(joined.head_record_id(), accepted.head_record_id());
+    assert_eq!(joined.roots_id(), accepted.roots_id());
+    assert!(matches!(
+        joined.domain(),
+        crate::DomainEvent::ActionAccepted { action_id: 27, .. }
+    ));
+}
+
+#[test]
+fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
+    use crate::incremental_domain_event_proof::{
+        test_support, verify_domain_event_occurrence_v1, DomainEventProofContextV1,
+        DomainEventProofRequestV1, VerifiedDomainEventOccurrenceV1,
+    };
+    use oasis7_formal_protocol::incremental_material::VerifiedEventFactOccurrenceV1;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let foreign = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
+    let pages = Pages::with_limit(&memory, 32768);
+    let event = crate::WorldEvent {
+        id: 7,
+        time: 1,
+        caused_by: None,
+        body: crate::WorldEventBody::Domain(crate::DomainEvent::ActionAccepted {
+            action_id: 7,
+            action_kind: "signed".into(),
+            actor_id: "agent".into(),
+            eta_ticks: 0,
+            notes: Vec::new(),
+        }),
+    };
+    let accepted = test_support::provenance(&event, &memory);
+    let semantic = |event: &crate::WorldEvent,
+                    accepted: &ReservedValue<VerifiedEventFactOccurrenceV1>|
+     -> ReservedValue<VerifiedDomainEventOccurrenceV1<'_>> {
+        let mut context = DomainEventProofContextV1::new(
+            &memory,
+            MemoryClass::Ordinary,
+            CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 1 << 20,
+                max_depth: 64,
+                max_map_keys: 64,
+                max_key_bytes: 4096,
+            },
+            || false,
+        );
+        verify_domain_event_occurrence_v1(
+            &DomainEventProofRequestV1 {
+                event,
+                occurrence: accepted,
+                expected_head_record: accepted.head_record_id(),
+                expected_roots: accepted.roots_id(),
+            },
+            &mut context,
+        )
+        .unwrap()
+    };
+    let make_point = |lane: RuntimeHistoryLaneV1,
+                      row: RuntimeHistoryIndexRowV1| {
+        let physical = prepare_runtime_history_index_v1(
+            lane,
+            1,
+            [Ok(row)],
+            &mut MemberRecordWriteContext {
+                sink: &mut Writer(&pages),
+                memory: &memory,
+                io: &mut io(),
+                key_work: &mut SemanticKeyBudget {
+                    bytes_remaining: 1 << 20,
+                },
+                limits: MemberRecordLimitsV1 {
+                    semantic_bytes: 4096,
+                    payload_bytes: 8192,
+                    record_bytes: 8192,
+                },
+                cancelled: || false,
+            },
+            &mut work(),
+        )
+        .unwrap();
+        let window = RuntimeHistoryWindowV1 {
+            root: physical,
+            total: 1,
+            start: 0,
+            count: 1,
+        };
+        let mut quota = io();
+        let mut keys = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
+        let mut read = context(&pages, &memory, &window, &mut quota, &mut keys);
+        let selected = qualify_runtime_history_index_v1(
+            lane, &window, &mut read, &mut work(),
+        ).unwrap();
+        read_qualified_runtime_history_index_point_v1(
+            &selected, 0, &mut read, &mut work(),
+        ).unwrap()
+    };
+    let valid = RuntimeHistoryIndexRowV1 {
+        location: accepted.location(),
+        encoded_bytes: accepted.original_bytes(),
+    };
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Snapshot, valid),
+        semantic(&event, &accepted),
+        &memory,
+        || false,
+    ).is_err());
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Journal, RuntimeHistoryIndexRowV1 {
+            encoded_bytes: valid.encoded_bytes + 1,
+            ..valid
+        }),
+        semantic(&event, &accepted),
+        &memory,
+        || false,
+    ).is_err());
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Journal, RuntimeHistoryIndexRowV1 {
+            location: FactLocationV1 {
+                original: [0x55; 32],
+                ..valid.location
+            },
+            ..valid
+        }),
+        semantic(&event, &accepted),
+        &memory,
+        || false,
+    ).is_err());
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Journal, valid),
+        semantic(&event, &accepted),
+        &foreign,
+        || false,
+    ).is_err());
+    assert!(bind_runtime_journal_domain_original_v1(
+        make_point(RuntimeHistoryLaneV1::Journal, valid),
+        semantic(&event, &accepted),
+        &memory,
+        || true,
+    ).is_err());
+}
