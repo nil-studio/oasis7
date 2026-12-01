@@ -161,6 +161,33 @@ impl Drop for BaoVerifiedStreamWriter {
 }
 
 impl crate::LocalCasStore {
+    /// Atomically verify and pin a presign hit, excluding GC between the two.
+    /// The gateway owns expiry/removal of this private staging scope.
+    pub fn pin_verified_blob_if_present(
+        &self,
+        cid: &[u8; 32],
+        byte_len: u32,
+        scope: &str,
+    ) -> Result<bool, oasis7_proto::world_error::WorldError> {
+        let _guard = self.acquire_retention_guard()?;
+        if !self.has_verified_blob_with_len(cid, byte_len)? {
+            return Ok(false);
+        }
+        let hash = blake3::Hash::from(*cid).to_hex().to_string();
+        let path = self.pin_scope_shard_path(scope, &hash)?;
+        let parent = path.parent().ok_or_else(invalid)?;
+        std::fs::create_dir_all(parent)?;
+        crate::write_json_atomic(
+            &crate::PinFile {
+                pins: [hash].into_iter().collect(),
+            },
+            &path,
+        )?;
+        #[cfg(unix)]
+        File::open(parent)?.sync_all()?;
+        Ok(true)
+    }
+
     /// Verify an existing blob without materializing its contents. Missing is false;
     /// corruption, incompatible hashing, length mismatch and I/O fail closed.
     pub fn has_verified_blob_with_len(

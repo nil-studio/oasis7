@@ -83,6 +83,11 @@ fn publish_is_pinned_and_compatible_with_existing_cas() {
     assert!(store.is_effectively_pinned(&hash).unwrap());
     assert!(
         store
+            .pin_verified_blob_if_present(&cid, data.len() as u32, "presign")
+            .unwrap()
+    );
+    assert!(
+        store
             .has_verified_blob_with_len(&cid, data.len() as u32)
             .unwrap()
     );
