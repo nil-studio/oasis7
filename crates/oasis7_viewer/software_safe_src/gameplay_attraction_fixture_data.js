@@ -134,7 +134,7 @@ export const TASK_GAME_076_BEATS = Object.freeze([
   {
     time: "0-1m",
     beat: "identity_goal_landing",
-    requiredCommands: ["software_safe_ui", "live_browser_30m_playthrough", "live_browser_30m_ui_click_playthrough",
+    requiredCommands: ["viewer_ui", "live_browser_30m_playthrough", "live_browser_30m_ui_click_playthrough",
       "live_aw_test_completeness_playthrough"],
     liveOptional: true,
     assertion: "identity/goal/blocker/next are visible and diagnostics are demoted",
@@ -191,7 +191,7 @@ export const TASK_GAME_076_BEATS = Object.freeze([
     requiredCommands: [
       "runtime_no_progress_recovery",
       "runtime_chain_sync_blocker",
-      "software_safe_ui",
+      "viewer_ui",
       "live_browser_30m_playthrough",
       "live_browser_30m_ui_click_playthrough",
       "live_aw_test_completeness_playthrough",
@@ -247,7 +247,7 @@ export const TASK_GAME_076_BEATS = Object.freeze([
     beat: "agency_correction",
     requiredCommands: [
       "viewer_semantic_contract",
-      "software_safe_ui",
+      "viewer_ui",
       "attraction_sufficiency_cards",
       "live_pure_api_gameplay",
       "live_browser_30m_playthrough",
@@ -263,7 +263,7 @@ export const TASK_GAME_076_BEATS = Object.freeze([
     beat: "return_hook_small_player_value",
     requiredCommands: [
       "viewer_semantic_contract",
-      "software_safe_ui",
+      "viewer_ui",
       "bevy_visual_probe",
       "attraction_sufficiency_cards",
       "live_pure_api_gameplay",
