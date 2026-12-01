@@ -448,7 +448,7 @@ class AptWorkflow(unittest.TestCase):
             self.assertEqual(CONFIG['scoped_control_paths'][path], ['workflow_governance'])
             self.assertEqual(CONFIG['python_control_contracts'][path]['group'], 'workflow_governance')
             self.assertIn(test, CONFIG['python_control_contracts'][path]['tests'])
-        self.assertIn('scripts/ci-workflow.test.py', CONFIG['python_control_contracts'][helper]['tests'])
+        self.assertIn('scripts/tests/ci-workflow.test.py', CONFIG['python_control_contracts'][helper]['tests'])
         self.assertIn('scripts/tests/ci-apt-install.test.py', CONFIG['workflow_governance_python_tests'])
         for path in ('scripts/ci-apt-dns.py', 'scripts/tests/ci-apt-dns.test.py'):
             self.assertEqual(CONFIG['scoped_control_paths'][path], ['workflow_governance'])

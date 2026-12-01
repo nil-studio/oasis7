@@ -521,7 +521,8 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertGreater(governance.index('Verify new source archive'), governance.index('Execute selected group'))
         for test in ('package-source-plan.test.py', 'safe-git-archive.test.py', 'cache-permission-probe.test.cjs'):
             self.assertIn(test, governance)
-        self.assertNotIn('run: python3 scripts/ci-workflow.test.py', governance) # already in candidate dispatcher
+        self.assertNotIn('run: python3 scripts/ci-workflow.test.py', governance)
+        self.assertNotIn('run: python3 scripts/tests/ci-workflow.test.py', governance) # already in candidate dispatcher
 
     def test_bindgen_cache_has_exact_identity_and_single_trusted_writer(self):
         identities = []

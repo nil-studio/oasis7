@@ -110,7 +110,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib typed_failure_contract_test
 
 1. 注入缺失 lock/root、损坏元数据、离线依赖不足、工具链不可用与规则解析错误，确认返回非零 `inspection_error`，没有伪造 `pass` 或静默换配置。
 2. 对规则要求而尚未注册/未执行的组合验证 `coverage_gap`；只有正式启用的必需检查按设计阻断，未启用范围明确报告，不用扩大 N/A 消除缺口。
-3. 分别改变规则、检查器、反例、相关 Cargo/lock/toolchain、profile、受管产物与 TS 消费样例，使用既有 [scope 规划测试](../../../scripts/plan-rust-required-scope.test.py) 和实际候选 CI 核对选择及 required 汇总。首次新增独立路径时核对[可信基线登记规则](../../testing/ci/ci-tiered-execution.design.md#ci-unknown-inputs-design)：旧基线须拒绝未知路径，登记合入后的基线须选中实际验证；已被 Cargo owner/可信规则覆盖的路径不强制另拆登记 PR。生成工具首次接入同样适用。
+3. 分别改变规则、检查器、反例、相关 Cargo/lock/toolchain、profile、受管产物与 TS 消费样例，使用既有 [scope 规划测试](../../../scripts/tests/plan-rust-required-scope.test.py) 和实际候选 CI 核对选择及 required 汇总。首次新增独立路径时核对[可信基线登记规则](../../testing/ci/ci-tiered-execution.design.md#ci-unknown-inputs-design)：旧基线须拒绝未知路径，登记合入后的基线须选中实际验证；已被 Cargo owner/可信规则覆盖的路径不强制另拆登记 PR。生成工具首次接入同样适用。
 4. 核对普通文档改动仍按原 scope 处理；共享控制变化保留原扩大覆盖策略。选择器 fixture 通过不能替代实际运行的依赖检查。
 5. 对快速编译分层验证完整目标与必需组、source/tested、脏工作区、未知/非法版本及混合 ordinary/custody 输入；缺少能力保留原选择，已知非法输入不能延期。延期 profile 内的违规依赖、缺失 profile 和诊断模式仍必须失败；快速目标的编译或 Clippy 失败继续阻断 required gate。
 6. 用真实最小 Cargo workspace 在仅 full feature 或上层消费者中注入编译错误，确认普通快速报告如实延期，而完整入口实际编译并失败；完整矩阵不得被目标总数或其他 feature 的成功替代。

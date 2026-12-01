@@ -30,7 +30,9 @@ def module(name):
     return value
 
 
-entry = module('check-local')
+# Give check-local.py the sibling imports it has when invoked directly.
+with mock.patch.object(sys, 'path', [str(HERE), *sys.path]):
+    entry = module('check-local')
 inputs = module('ci-local-input')
 command = module('ci-local-check-command')
 

@@ -22,8 +22,8 @@ def benchmark_plan(root, tested):
     spec.loader.exec_module(planner)
     config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
     planner.validate_python_control_contracts(config)
-    controls = planner.python_control_plan(config, ['scripts/ci-workflow.test.py'])
-    if controls.get('python_control_paths') != ['scripts/ci-workflow.test.py']:
+    controls = planner.python_control_plan(config, ['scripts/tests/ci-workflow.test.py'])
+    if controls.get('python_control_paths') != ['scripts/tests/ci-workflow.test.py']:
         raise ValueError('missing fixed governance control scenario')
     groups = sorted({'baseline', 'workflow_governance', *controls['python_control_tests']})
     return dict(scope='targeted', groups=groups, source_sha=tested, tested_sha=tested,

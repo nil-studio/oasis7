@@ -735,7 +735,7 @@ def contract_workers(task_count):
 
 _HEAVY_CONTRACT_ORDER = {
     PLANNER_TEST: 0,
-    'scripts/plan-rust-required-scope.test.py': 0,
+    'scripts/tests/plan-rust-required-scope.test.py': 0,
     'scripts/ci-formal-process.test.py': 1,
     'scripts/tests/ci-formal-process.test.py': 1,
     'scripts/ci-workspace-cache.test.py': 2,

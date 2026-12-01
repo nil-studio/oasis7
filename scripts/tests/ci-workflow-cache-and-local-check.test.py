@@ -108,7 +108,7 @@ def validate_workerd_capture(node, summary):
 class PortableCacheContainers(unittest.TestCase):
     def authority(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location('portable_workflow_authority', ROOT / 'scripts/ci-workflow.test.py')
+        spec = importlib.util.spec_from_file_location('portable_workflow_authority', ROOT / 'scripts/tests/ci-workflow.test.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module

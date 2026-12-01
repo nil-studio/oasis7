@@ -93,11 +93,11 @@ python3 scripts/plan-rust-required-scope.py --profile pr-fast --base-ref origin/
 # 2. Python 契约提速/并行化：核对 test_inventory 用例数与身份零变化 + 本地串行兼容回归
 python3 scripts/ci-python-control-contracts.py local-governance
 python3 scripts/ci-local-check.test.py
-TMPDIR=/dev/shm python3 scripts/ci-workflow.test.py
+TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 
 # 3. 刷新 ordinary_harness_costs 时校验分片成本表契约
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
-TMPDIR=/dev/shm python3 scripts/plan-rust-required-scope.test.py -k harness
+TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py -k harness
 TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-formal-process.test.py TargetedArtifactPartitions
 
 # 4. 切片边界与快速基线检查

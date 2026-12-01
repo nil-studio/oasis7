@@ -20,9 +20,9 @@ class GovernancePreview(unittest.TestCase):
         sha = 'a' * 40
         plan = PREVIEW.benchmark_plan(ROOT, sha)
         self.assertEqual({plan[field] for field in ('source_sha', 'tested_sha', 'policy_sha')}, {sha})
-        self.assertEqual(plan['python_control_paths'], ['scripts/ci-workflow.test.py'])
+        self.assertEqual(plan['python_control_paths'], ['scripts/tests/ci-workflow.test.py'])
         selected = plan['python_control_tests']['workflow_governance']
-        for path in ('scripts/ci-workflow.test.py', 'scripts/tests/ci-formal-process.test.py',
+        for path in ('scripts/tests/ci-workflow.test.py', 'scripts/tests/ci-formal-process.test.py',
                      'scripts/tests/ci-full-result.test.py', 'scripts/tests/ci-rust-cache-build.test.py'):
             self.assertIn(path, selected)
         # While the real CI registry moves from scripts/ to scripts/tests/,
