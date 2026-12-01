@@ -514,3 +514,45 @@ for profile in ("release", "mainnet"):
 assert "matrix: ${{ steps.plan.outputs.matrix }}" in testnet_workflow
 assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in testnet_workflow
 print("ok: Testnet scoped matrices share trusted native platform inventory")
+
+
+# C3c: verify the *actual* Release/Mainnet soak gate command boundary.
+# A stub release-gate.sh observes exact arguments, separate from production
+# execution. Invalid profiles must fail before any gate invocation.
+soak_helper = repo / "scripts/package-release-soak-gate.sh"
+release_yaml = (repo / ".github/workflows/release-packages.yml").read_text()
+mainnet_yaml = (repo / ".github/workflows/mainnet-packages.yml").read_text()
+for profile, workflow in (("release", release_yaml), ("mainnet", mainnet_yaml)):
+    expected_line = "run: bash ./scripts/package-release-soak-gate.sh " + profile
+    assert workflow.count(expected_line) == 1, (profile, "missing shared soak gate caller")
+    soak_job = workflow.split("  release_gate_soak:\n", 1)[1].split("  release_gate:\n", 1)[0]
+    assert expected_line in soak_job and "./scripts/release-gate.sh" not in soak_job
+with tempfile.TemporaryDirectory() as temporary:
+    fixture_root = Path(temporary)
+    (fixture_root / "scripts").mkdir()
+    subprocess.run(["cp", str(soak_helper), str(fixture_root / "scripts/package-release-soak-gate.sh")], check=True)
+    stub = fixture_root / "scripts/release-gate.sh"
+    stub.write_text("#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\0' \"$@\" > \"$SOAK_ARGS_LOG\"\nexit \"${SOAK_EXIT:-0}\"\n")
+    stub.chmod(0o755)
+    output = fixture_root / "argv"
+    env = dict(os.environ, SOAK_ARGS_LOG=str(output))
+    for profile in ("release", "mainnet"):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-soak-gate.sh"), profile],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, (profile, proc.stderr)
+        observed = output.read_bytes().rstrip(b"\\0").decode().split("\\0")
+        assert observed == [
+            "--out-dir", ".tmp/release_gate_soak",
+            "--skip-ci-full", "--skip-ci-full-reason", profile + "-workflow-runtime-shard-runs-ci-full",
+            "--skip-sync", "--skip-sync-reason", profile + "-workflow-sync-shards-run-wasm-sync",
+            "--skip-web-strict", "--skip-web-strict-reason", profile + "-workflow-web-shard-runs-web-strict",
+        ], (profile, observed)
+        output.unlink()
+    for invalid in ([], ["unknown"], ["release", "--skip-s9"], ["mainnet; touch marker"]):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-soak-gate.sh"), *invalid],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode != 0 and not output.exists(), (invalid, proc.stderr)
+    proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-soak-gate.sh"), "release"],
+                          cwd=fixture_root, env=dict(env, SOAK_EXIT="37"), capture_output=True)
+    assert proc.returncode == 37 and output.exists(), "shared soak gate must propagate the real failure"
+print("ok: strict soak release gate exact argv is shared without widening profile permissions")

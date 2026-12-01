@@ -752,15 +752,7 @@ jobs:
       - name: Prewarm soak runtime binary
         run: env -u RUSTC_WRAPPER cargo build -p oasis7_chain_runtime --bin oasis7_chain_runtime
       - name: Run soak release gate
-        run: |
-          ./scripts/release-gate.sh \
-            --out-dir .tmp/release_gate_soak \
-            --skip-ci-full \
-            --skip-ci-full-reason mainnet-workflow-runtime-shard-runs-ci-full \
-            --skip-sync \
-            --skip-sync-reason mainnet-workflow-sync-shards-run-wasm-sync \
-            --skip-web-strict \
-            --skip-web-strict-reason mainnet-workflow-web-shard-runs-web-strict
+        run: bash ./scripts/package-release-soak-gate.sh mainnet
       - name: Upload soak gate summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
