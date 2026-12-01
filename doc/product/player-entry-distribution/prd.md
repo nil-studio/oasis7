@@ -9,7 +9,7 @@
 - Product PRD-ID：`PRD-PRODUCT-004`
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：`2026-11-26`
+- Last reviewed：`2026-12-01`
 - 后继文档：`无`
 - 下层专业域：[`README.md`](../../../README.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -35,6 +35,12 @@
 覆盖产品发现、公开说明、Web 访问、适用平台发行资产、无头本地编排（Launcher 后端）、账号/模式入口和首次验证。玩家可以了解当前阶段并选择受支持入口；不应被未发布功能、内部测试模式、已退役入口、过期下载或历史 go 证据诱导。
 
 公开说明中的既有 HTML 路演 deck 由 [SC-11](#sc-entry-011)独立接收，来源为 [PRD-SITE-012](../../site/prd.md#prd-site-012)。这项接收不扩大官网发现专题的首期六项功能或其状态范围，不重做页面。
+
+<a id="thin-client-process-isolation"></a>
+### 轻量客户端终端定位与本地启动进程隔离
+
+- **轻量终端职责边界**：所有玩家与外部 Agent 入口（桌面/Web `viewer`、Launcher 本地会话、`pure_api` CLI 与客户端 SDK）的产品角色均为**无共识权威的轻量接入终端**，仅负责持有玩家侧本地身份凭证与短期委托会话密钥、通过公开南北向协议提交带单调幂等标识（`client_seq`）的轻量签名意图（控制面单包上限 `≤ 4 KiB`）及带外内容寻址引用、消费按受众/权限裁剪的世界投影并执行断线或跨会话接续。客户端不承担多算子状态裁决、服务端防回滚水位或全量历史归档职责；任何节点共识、分布式存储或服务端数据库/硬件加密基础设施均不得侵入客户端分发体积、本地启动前置条件或玩家实玩恢复路径。
+- **本地启动进程隔离**：桌面或开发者本地启动单人/预览世界时，Launcher 宿主负责以后台独立子进程生命周期拉起单权威世界服务，并经本地回环标准协议连接；客户端包体与前端运行时保持零共识存储依赖（进程编排与协议细节由 `world-simulator` 与 `world-runtime` 专业域拥有，服务端权威与恢复主责见[权威世界基础设施当前阶段](../world-infrastructure/prd.md#world-infrastructure-current-stage)）。
 
 ### 安装与发行体验边界
 
@@ -80,6 +86,8 @@
 ### 会话失效、待决 intent 与 Agent 授权连续性
 
 会话过期、撤销、断开或重新认证只改变玩家当前进入与提交新动作的能力；本身不撤销、确认或重放已由权威系统接受的 intent。客户端尚未收到 committed receipt，不等于权威系统确认请求尚未生效：超时、断连或回复丢失可能发生在实际提交之后。
+
+跨会话 `Continue` 验收口径：玩家刷新页面、重启客户端或经历受控单权威服务端单点崩溃重启后，依靠客户端本地轻量待发队列与服务端幂等序号表（按 `(actor_id, session_epoch, client_seq)` 关联原请求）完成自动对账续办，确保已确认成果不回退、在途未决意图不重复扣费或产生第二次世界效果。
 
 | 请求结果的玩家语义 | 判定依据与恢复边界 |
 | --- | --- |
