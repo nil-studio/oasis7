@@ -10,10 +10,120 @@ import shutil
 import http.server
 import threading
 import unittest
+import socket
+import urllib.error
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class StartupTests(unittest.TestCase):
+
+    def test_explicit_canonical_only_viewer_server_uses_real_http_404(self):
+        # Only a localhost serving/route contract; not public Pages/CDN or L4.
+        with tempfile.TemporaryDirectory(prefix="viewer-canonical-http-") as temp:
+            root = pathlib.Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            viewer_dist = root / "crates/oasis7_viewer/dist"
+            viewer_dist.mkdir(parents=True)
+            shutil.copyfile(ROOT / "scripts/run-viewer-web.sh", scripts / "run-viewer-web.sh")
+            builder = scripts / "build-viewer-software-safe.sh"
+            builder.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" > "$BUILD_ARGS_LOG"
+dist="$(cd "$(dirname "$0")/.." && pwd)/crates/oasis7_viewer/dist"
+mkdir -p "$dist"
+printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' > "$dist/index.html"
+cp "$dist/index.html" "$dist/viewer.html"
+printf 'canonical js\n' > "$dist/viewer.js"
+printf 'canonical claim\n' > "$dist/viewer_first_agent_claim_evidence.html"
+if (( $# == 0 )); then
+  printf 'legacy alias\n' > "$dist/software_safe.html"
+  printf 'legacy js\n' > "$dist/software_safe.js"
+  printf 'legacy claim\n' > "$dist/software_safe_first_agent_claim_evidence.html"
+else
+  [[ $# == 1 && "$1" == --canonical-only ]]
+  rm -f "$dist/software_safe.html" "$dist/software_safe.js" \
+    "$dist/software_safe_first_agent_claim_evidence.html"
+fi
+""")
+            builder.chmod(0o755)
+            copier = scripts / "copy-viewer-web-dist.sh"
+            copier.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" > "$COPY_ARGS_LOG"
+""")
+            copier.chmod(0o755)
+            stub_bin = root / "bin"
+            stub_bin.mkdir()
+            npm = stub_bin / "npm"
+            npm.write_text("#!/bin/sh\nexit 0\n")
+            npm.chmod(0o755)
+            build_args = root / "build-args"
+            copy_args = root / "copy-args"
+            env = dict(os.environ, PATH=str(stub_bin) + os.pathsep + os.environ["PATH"],
+                       BUILD_ARGS_LOG=str(build_args), COPY_ARGS_LOG=str(copy_args))
+
+            duplicate = subprocess.run(
+                ["bash", str(scripts / "run-viewer-web.sh"),
+                 "--canonical-only", "--canonical-only"],
+                env=env, capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(duplicate.returncode, 2, duplicate.stderr)
+            self.assertFalse(build_args.exists())
+
+            for canonical in (False, True):
+                with self.subTest(canonical=canonical):
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                        sock.bind(("127.0.0.1", 0))
+                        port = sock.getsockname()[1]
+                    opts = ["--canonical-only"] if canonical else []
+                    server = subprocess.Popen(
+                        ["bash", str(scripts / "run-viewer-web.sh"),
+                         "--address", "127.0.0.1", "--port", str(port), *opts],
+                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    try:
+                        origin = f"http://127.0.0.1:{port}"
+                        deadline = time.monotonic() + 10
+                        while True:
+                            if server.poll() is not None:
+                                self.fail(f"Viewer server exited before serving: {server.stderr.read()}")
+                            try:
+                                with urllib.request.urlopen(origin + "/viewer.html", timeout=1) as response:
+                                    self.assertEqual(response.status, 200)
+                                    self.assertIn(b"viewer.js", response.read())
+                                break
+                            except urllib.error.URLError:
+                                if time.monotonic() >= deadline:
+                                    self.fail("Viewer loopback server did not start")
+                                time.sleep(0.1)
+                        for name in ("index.html", "viewer.js",
+                                     "viewer_first_agent_claim_evidence.html"):
+                            with urllib.request.urlopen(origin + "/" + name, timeout=2) as response:
+                                self.assertEqual(response.status, 200)
+                        for name in ("software_safe.html", "software_safe.js",
+                                     "software_safe_first_agent_claim_evidence.html"):
+                            if canonical:
+                                with self.assertRaises(urllib.error.HTTPError) as error:
+                                    urllib.request.urlopen(origin + "/" + name, timeout=2)
+                                self.assertEqual(error.exception.code, 404)
+                            else:
+                                with urllib.request.urlopen(origin + "/" + name, timeout=2) as response:
+                                    self.assertEqual(response.status, 200)
+                        self.assertEqual(build_args.read_text().splitlines(), opts)
+                        self.assertEqual(copy_args.read_text().splitlines(),
+                                         ["--dist-dir", str(viewer_dist), *opts])
+                    finally:
+                        server.terminate()
+                        try:
+                            server.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            server.kill()
+                            server.wait(timeout=5)
+                        if server.stderr:
+                            server.stderr.close()
 
     def test_pure_api_smoke_reports_protocol_only_evidence(self):
         source = (ROOT / "scripts/oasis7-pure-api-parity-smoke.sh").read_text()
