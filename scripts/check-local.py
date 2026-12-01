@@ -600,7 +600,10 @@ def viewer_commands(group, bindgen):
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:ui', '--', '--reporter=tap-flat'), build,
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'build:viewer:bundle', '--', '--mode', 'visual-test'),
             ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build'),
-            ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs')]
+            ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'),
+            ('./scripts/build-viewer-software-safe.sh', '--canonical-only'),
+            ('python', 'scripts/tests/release-web-startup.test.py',
+             '--compiled-viewer-dist', '<owned-release-dist>')]
 
 
 def viewer_complete(commands, group, bindgen):
@@ -609,6 +612,18 @@ def viewer_complete(commands, group, bindgen):
         argv = list(item['argv'])
         if argv and Path(argv[0]).name.startswith('python'):
             argv[0] = 'python'
+        if len(argv) == 4 and argv[:3] == [
+                'python', 'scripts/tests/release-web-startup.test.py',
+                '--compiled-viewer-dist']:
+            # The release path is owned by the actual source checkout (CI)
+            # or the checked local output root (local). Never normalize an
+            # arbitrary path to a passing inventory entry.
+            path = Path(argv[3])
+            if not path.is_absolute() or not (
+                    str(path).endswith('/crates/oasis7_viewer/dist')
+                    or str(path).endswith('/dist/release')):
+                return False
+            argv[3] = '<owned-release-dist>'
         actual.append(tuple(argv))
     return Counter(actual) == Counter(viewer_commands(group, bindgen))
 
