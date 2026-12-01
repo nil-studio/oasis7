@@ -1087,7 +1087,7 @@ run_procedural_doc_contract() {
 }
 
 run_cargo_tooling_baseline_contract_tests() {
-  run python3 ./scripts/ci-bin-ownership.test.py
+  run python3 ./scripts/tests/ci-bin-ownership.test.py
   run bash ./scripts/tests/cargo-dev-windows-toolchain.test.sh
   run bash ./scripts/tests/cargo-dev-worktree-isolation.test.sh
   run bash ./scripts/tests/new-task-worktree.test.sh

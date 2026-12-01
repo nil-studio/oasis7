@@ -16,7 +16,7 @@
 
 ## 2. 受信基线断言设计：写“单调边界不变量”，禁写“演进态精确快照”（`#6922`、`#7057`）
 
-任何由 `policy_sha`（`main`）加载并针对候选工作区或分片回执执行的校验（如 `scripts/ci-bin-ownership.test.py`、各 `FIXED_TESTS` 用例及 `required-gate` 直接校验器），编写与评审时严守四条准则：
+任何由 `policy_sha`（`main`）加载并针对候选工作区或分片回执执行的校验（如 `scripts/tests/ci-bin-ownership.test.py`、各 `FIXED_TESTS` 用例及 `required-gate` 直接校验器），编写与评审时严守四条准则：
 
 1. **依赖边界用“核心子集 + 禁区黑名单”，禁锁精确全集**：
    - **反模式**：对仍在承接拆迁或迭代的 crate 写 `self.assertIn(set(deps), (old_set, old_set | new_edge))`。每新增一个合法依赖（如 `url`、`reqwest`、`tracing`）都会迫使开发者先提独立白名单 PR。
@@ -78,7 +78,7 @@
 
 ```bash
 # 1. 验证控制契约分层、新增 FIXED_TESTS 真实 worker 见证与所有权契约
-python3 -W error scripts/ci-bin-ownership.test.py
+python3 -W error scripts/tests/ci-bin-ownership.test.py
 python3 scripts/ci-python-control-contracts.test.py SelectionAndMigration GovernanceOwnership TrustedContracts.test_fixed_safety_inventory_exists_in_current_repository RealRustControlFixture -v
 
 # 2. 验证 Scope / CodeQL 输入路由正反例（含未知路径、混合包与跨语言引用 fail-closed）

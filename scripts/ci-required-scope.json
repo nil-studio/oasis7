@@ -1314,7 +1314,7 @@
     "scripts/ci-rust-cache-admission-hook.cjs": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-rust-cache-admission.cjs": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-rust-governance-report.sh": ["workflow_governance"],
-    "scripts/ci-bin-ownership.test.py": ["cargo_tooling_contracts"],
+    "scripts/tests/ci-bin-ownership.test.py": ["cargo_tooling_contracts"],
     "scripts/ci-cache-archive.py": ["workflow_governance"],
     "scripts/tests/ci-cache-archive.test.py": ["workflow_governance"],
     "scripts/ci-cache-maintenance.py": ["workflow_governance"],
@@ -1591,10 +1591,10 @@
         "scripts/ci-local-check-plan.test.py"
       ]
     },
-    "scripts/ci-bin-ownership.test.py": {
+    "scripts/tests/ci-bin-ownership.test.py": {
       "group": "cargo_tooling_contracts",
       "tests": [
-        "scripts/ci-bin-ownership.test.py"
+        "scripts/tests/ci-bin-ownership.test.py"
       ]
     },
     "scripts/ci-cache-archive.py": {
