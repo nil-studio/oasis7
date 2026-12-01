@@ -139,7 +139,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     uses: ./.github/workflows/_reusable-package-native.yml
-    with: &testnet-native-with
+    with:
       platform: ${{ matrix.platform }}
       os: ${{ matrix.os }}
       target_triple: ${{ matrix.target_triple }}
@@ -176,8 +176,24 @@ jobs:
     strategy: *testnet-native-strategy
     uses: ./.github/workflows/_reusable-package-native.yml
     with:
-      <<: *testnet-native-with
+      platform: ${{ matrix.platform }}
+      os: ${{ matrix.os }}
+      target_triple: ${{ matrix.target_triple }}
+      asset_name: ${{ matrix.asset_name }}
+      checkout_sha: ${{ needs.plan.outputs.checkoutSha }}
+      rust_toolchain: "1.96.0"
+      mold_install_dir_name: oasis7-testnet-native-mold
+      build_profile: ${{ inputs.build_profile }}
+      mode: testnet-stage
       trusted_writer: true
+      linux_cache_family: testnet-linux-image
+      linux_cache_shared_key: oasis7-package-native-linux-x64-${{ inputs.build_profile }}-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      non_linux_cache_shared_key_prefix: testnet-packages
+      non_linux_cache_save_enabled: false
+      non_linux_cache_on_failure: true
+      verify_parallel_stage_support: true
+      cargo_build_jobs: "1"
+      stage_artifact_name: testnet-native-stage-${{ matrix.platform }}
 
   package-installers:
     name: package-${{ matrix.platform }}
