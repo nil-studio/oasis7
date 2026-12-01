@@ -277,9 +277,6 @@ pub mod incremental_installed_module_targets;
 pub mod incremental_logistics_records;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_material_records;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "../tests/support/crisis_current_pages.rs"]
-pub(crate) mod incremental_test_pages;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_record_columns_read;
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,6 +287,9 @@ mod incremental_record_key_read;
 mod incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_value_read;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/support/crisis_current_pages.rs"]
+pub(crate) mod incremental_test_pages;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_utf8_output;
 #[cfg(not(target_arch = "wasm32"))]
