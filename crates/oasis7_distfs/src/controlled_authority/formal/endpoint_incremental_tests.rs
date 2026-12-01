@@ -436,9 +436,17 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     // Publish the missing physical original using the *same* ObjectStore
     // capability; the next Prepare must reach the existing owner guard.
     {
-        let physical_pages = &endpoint.iws_page_store.as_ref().unwrap().pages;
+        // Reopen through the public page-store capability root rather than
+        // reaching into its private owner; this is the same physical store.
+        let physical_pages = IncrementalPageStore::open(
+            endpoint.iws_page_store.as_ref().unwrap().page_store_root(),
+            paid_pool.clone(),
+            PageCompression::Raw,
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
         let store = IncrementalObjectStore::open(
-            physical_pages,
+            &physical_pages,
             MemoryClass::Ordinary,
             &mut original_physical,
             &no_cancel,
