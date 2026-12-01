@@ -3779,9 +3779,7 @@
       "match": [
         "scripts/dispatch-wasm-determinism-gate.sh",
         "scripts/plan-wasm-determinism-scope.sh",
-        "scripts/plan-wasm-determinism-scope.test.sh",
         "scripts/sync-m1-builtin-wasm-artifacts.sh",
-        "scripts/sync-m1-builtin-wasm-artifacts.test.sh",
         "scripts/sync-m4-builtin-wasm-artifacts.sh",
         "scripts/sync-m5-builtin-wasm-artifacts.sh",
         "scripts/tests/plan-wasm-determinism-scope*.test.sh",

@@ -1168,7 +1168,7 @@ PY_TELEMETRY
 
 run_workflow_governance_baseline_contract_tests() {
   run node ./scripts/tests/cache-permission-probe.test.cjs
-  run bash ./scripts/plan-wasm-determinism-scope.test.sh
+  run bash ./scripts/tests/plan-wasm-determinism-scope.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
   run bash ./scripts/tests/rust-full-tier-trunk-prerequisite-contract.test.sh
   run bash ./scripts/tests/worktree-gc-report.test.sh
