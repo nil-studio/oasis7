@@ -74,8 +74,7 @@ fn rejects_missing_duplicate_and_wrong_unit() {
         assert!(read_fields(input, &["Rss", "Pss"]).is_err());
     }
     assert_eq!(
-        read_fields("Rss: 10 kB\nPss: 8 kB\nSwap: 0 kB", &["Rss", "Pss"])
-            .unwrap()["Pss"],
+        read_fields("Rss: 10 kB\nPss: 8 kB\nSwap: 0 kB", &["Rss", "Pss"]).unwrap()["Pss"],
         8
     );
 }
