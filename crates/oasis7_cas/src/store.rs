@@ -26,7 +26,7 @@ impl<W: Write> Write for CompressionOutput<W> {
     }
 }
 
-fn open_existing_blob(path: &Path) -> std::io::Result<Option<fs::File>> {
+pub(super) fn open_existing_blob(path: &Path) -> std::io::Result<Option<fs::File>> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -278,6 +278,7 @@ impl LocalCasStore {
         let compressed = (|| -> std::io::Result<()> {
             let mut encoder =
                 zstd::stream::write::Encoder::new(&mut output, COMPRESSED_BLOB_ZSTD_LEVEL)?;
+            encoder.window_log(18)?;
             encoder.write_all(bytes)?;
             encoder.finish()?;
             Ok(())
