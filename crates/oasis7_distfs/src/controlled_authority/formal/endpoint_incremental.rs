@@ -18,7 +18,7 @@ use oasis7_formal_protocol::{
     controlled_authority::replicated_protocol::ClosedRecord,
     incremental_material::{
         CoreBudget, CoreRequest, OriginalObjectReader, WrittenValueBudget, verify_commit_core,
-        verify_state_values, verify_written_values,
+        verify_native_environment, verify_state_values, verify_written_values,
     },
     incremental_state::StateScanBudget,
     incremental_value::{ValueIoBudget, ValueReadContext},
@@ -338,6 +338,46 @@ impl FileFormalEndpoint {
             })
         })?;
         physical_core_charge?;
+        // The signed Core's exact native descriptor and every referenced
+        // executable/metadata chunk must be consumed from the original
+        // ClosedRecord before GEN can reach typed owner closure. This shares
+        // the remaining original quotas and the caller's *same* Work/Ordinary
+        // pool; a package reference is never proof of executable bytes.
+        let native_result = {
+            let mut debit_original = |bytes: usize| -> Result<(), String> {
+                if let Some(ctx) = bounded.as_deref_mut() {
+                    let amount = u64::try_from(bytes)
+                        .map_err(|_| "IWS native original Work overflow".to_owned())?;
+                    ctx.charge(1, amount).map_err(|error| {
+                        if first_work_error.is_none() {
+                            first_work_error = Some(error);
+                        }
+                        "IWS native original source Work".to_owned()
+                    })
+                } else {
+                    Ok(())
+                }
+            };
+            let mut originals = ClosedRecordOriginalReader {
+                record: &candidate.material,
+                memory,
+                debit: &mut debit_original,
+            };
+            verify_native_environment(
+                &core,
+                &mut originals,
+                memory,
+                &mut core_budget,
+                &mut *cancelled,
+            )
+        };
+        // Retain the authenticated descriptor/chunk check while subsequent
+        // page and owner predicates run. It is DATA only, not a GEN receipt.
+        let _checked_native = native_result.map_err(|error| {
+            first_work_error
+                .take()
+                .unwrap_or_else(|| invalid(format!("IWS native original material: {error}")))
+        })?;
         if core.body().roots
             != core
                 .roots()

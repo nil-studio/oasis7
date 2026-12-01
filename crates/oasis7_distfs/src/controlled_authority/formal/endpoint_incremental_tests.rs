@@ -251,8 +251,10 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     for bytes in [manifest.to_vec(), wasm.to_vec(), rules.to_vec()] {
         put(bytes, vec![]);
     }
-    // Native chunk originals use the existing external source contract.
-    // This rejected endpoint candidate never grants their availability.
+    // This signed GEN fixture now supplies the real executable/metadata
+    // chunk original: the endpoint must independently consume both native
+    // occurrences before reaching the still-incomplete owner registry.
+    put(chunk.clone(), vec![]);
     put(native, vec![]);
     let material = ClosedRecord {
         payload_digest: record.payload_digest.clone(),
@@ -392,6 +394,33 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     assert!(work.remaining_steps() < 100_000_000);
     assert!(work.remaining_read_bytes() < (1 << 34));
     assert!(!work.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+
+    // Valid signed Core metadata cannot substitute for even one missing
+    // physical native original; no Prepare receipt or accepted GEN follows.
+    let mut missing_native = candidate.clone();
+    missing_native
+        .material
+        .objects
+        .retain(|object| object.content_hash != chunk_id);
+    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let absent = endpoint
+        .prepare_iws_with_bounded_context(
+            missing_native,
+            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        absent.to_string().contains("IWS native original material"),
+        "{absent}"
+    );
+    assert!(missing_work.remaining_steps() < 100_000_000);
+    assert!(!missing_work.is_child_active());
     assert_eq!(paid_pool.used(), baseline_used);
     assert!(matches!(
         endpoint.query(&request).unwrap(),
