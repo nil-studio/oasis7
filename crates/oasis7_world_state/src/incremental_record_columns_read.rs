@@ -62,10 +62,7 @@ where
     let mut left = max_heap;
     spend(&mut left, 1024)?;
     let cells = collect(profile, root, ctx, scan, &mut left)?;
-    Ok(ChargedColumnsV1 {
-        cells,
-        charge,
-    })
+    Ok(ChargedColumnsV1 { cells, charge })
 }
 #[derive(Debug, PartialEq)]
 pub enum ColumnCellV1 {
@@ -80,9 +77,9 @@ fn invalid() -> ValueTreeError {
     ValueTreeError::Invalid("closed typed column recovery")
 }
 fn spend(left: &mut usize, n: usize) -> Result<(), ValueTreeError> {
-    *left = left.checked_sub(n).ok_or(ValueTreeError::ResourceLimited(
-        "typed column heap",
-    ))?;
+    *left = left
+        .checked_sub(n)
+        .ok_or(ValueTreeError::ResourceLimited("typed column heap"))?;
     Ok(())
 }
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -226,14 +223,20 @@ where
                     cancelled: &mut stop,
                 }
                 .presence(&entry.value, &key, semantic_bytes)?;
-                let text_bound = name.len().checked_mul(2)
-                    .and_then(|n| n.checked_add(128)).ok_or_else(invalid)?;
+                let text_bound = name
+                    .len()
+                    .checked_mul(2)
+                    .and_then(|n| n.checked_add(128))
+                    .ok_or_else(invalid)?;
                 spend(left, text_bound.checked_add(512).ok_or_else(invalid)?)?;
                 let label = format!("{name}.group");
                 if label.capacity() > text_bound {
                     return Err(invalid());
                 }
-                if map.insert(ColumnKeyV1::Text(label), ColumnCellV1::Unit).is_some() {
+                if map
+                    .insert(ColumnKeyV1::Text(label), ColumnCellV1::Unit)
+                    .is_some()
+                {
                     return Err(invalid());
                 }
                 return Ok(());
