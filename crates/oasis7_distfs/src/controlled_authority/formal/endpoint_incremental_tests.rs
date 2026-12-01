@@ -1,7 +1,11 @@
 //! Real signed IWS originals reach the page-backed owner gate, never a receipt.
 use super::super::incremental::charge_iws_physical_reads;
 use super::*;
-use crate::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
+use crate::incremental_page_store::{
+    IncrementalPageStore, PageCompression, PageIoBudget,
+    objects::{IncrementalObjectStore, ObjectIo},
+};
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
     initial_activation_input_bytes,
@@ -251,11 +255,9 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     for bytes in [manifest.to_vec(), wasm.to_vec(), rules.to_vec()] {
         put(bytes, vec![]);
     }
-    // This signed GEN fixture now supplies the real executable/metadata
-    // chunk original: the endpoint must independently consume both native
-    // occurrences before reaching the still-incomplete owner registry.
-    put(chunk.clone(), vec![]);
-    put(native, vec![]);
+    // Native descriptor is declared in ClosedRecord; its chunk originals
+    // remain external as required by the exact package closure contract.
+    put(native.clone(), vec![]);
     let material = ClosedRecord {
         payload_digest: record.payload_digest.clone(),
         before_state_root: record.before_state_root.clone(),
@@ -336,6 +338,37 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             )
             .unwrap();
     }
+    // The actual external object store initially contains the signed native
+    // descriptor but not its executable/metadata chunk. This is a real
+    // physical missing-original negative, not an invalid ClosedRecord graph.
+    let mut original_physical = io();
+    let mut original_logical = ValueIoBudget {
+        nodes_remaining: 10000,
+        read_bytes_remaining: 16 << 20,
+        write_bytes_remaining: 16 << 20,
+    };
+    {
+        let store = IncrementalObjectStore::create(
+            &pages,
+            &mut original_physical,
+            &no_cancel,
+        )
+        .unwrap();
+        let mut object_io = ObjectIo {
+            physical: &mut original_physical,
+            logical: &mut original_logical,
+            class: MemoryClass::Ordinary,
+            cancelled: &no_cancel,
+        };
+        store
+            .write_object(
+                &mut native.as_slice(),
+                native.len() as u64,
+                Some(digest(&native)),
+                &mut object_io,
+            )
+            .unwrap();
+    }
     let budgets = IwsEndpointVerificationBudgetsV1 {
         original_objects: 100,
         original_bytes: 16 << 20,
@@ -355,6 +388,12 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         max_pending_node_bytes: 4 << 20,
         state_page_io: io(),
         value_page_io: io(),
+        native_object_page_io: io(),
+        native_object_value_io: ValueIoBudget {
+            nodes_remaining: 10000,
+            read_bytes_remaining: 16 << 20,
+            write_bytes_remaining: 0,
+        },
     };
     for (name, pending, succeeds) in [("zero", 0, false), ("largest", usize::MAX, true)] {
         let boundary_pages = IncrementalPageStore::create(
@@ -375,11 +414,58 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
         .unwrap();
 
-    // Real endpoint Prepare consumes the existing original work and physical
-    // page-store pool, while the incomplete owner registry still forbids a
-    // receipt. No independent allowance is constructed by the endpoint.
-    let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    // This valid signed GEN candidate has a descriptor in the declared
+    // closure and physical ObjectStore, but its external original is missing.
+    // The native verifier must fail *before* the incomplete owner guard.
     let baseline_used = paid_pool.used();
+    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let absent = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        absent.to_string().contains("IWS native external original"),
+        "{absent}"
+    );
+    assert!(missing_work.remaining_steps() < 100_000_000);
+    assert!(!missing_work.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    // Publish the missing physical original using the *same* ObjectStore
+    // capability; the next Prepare must reach the existing owner guard.
+    {
+        let physical_pages = &endpoint.iws_page_store.as_ref().unwrap().pages;
+        let store = IncrementalObjectStore::open(
+            physical_pages,
+            MemoryClass::Ordinary,
+            &mut original_physical,
+            &no_cancel,
+        )
+        .unwrap();
+        let mut object_io = ObjectIo {
+            physical: &mut original_physical,
+            logical: &mut original_logical,
+            class: MemoryClass::Ordinary,
+            cancelled: &no_cancel,
+        };
+        store
+            .write_object(
+                &mut chunk.as_slice(),
+                chunk.len() as u64,
+                Some(digest(&chunk)),
+                &mut object_io,
+            )
+            .unwrap();
+    }
+    // The now-complete native descriptor/chunks still do not grant a GEN
+    // Prepare receipt while the typed owner registry is incomplete.
+    let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
     let paid_error = endpoint
         .prepare_iws_with_bounded_context(
             candidate.clone(),
@@ -394,33 +480,6 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     assert!(work.remaining_steps() < 100_000_000);
     assert!(work.remaining_read_bytes() < (1 << 34));
     assert!(!work.is_child_active());
-    assert_eq!(paid_pool.used(), baseline_used);
-    assert!(matches!(
-        endpoint.query(&request).unwrap(),
-        FormalQueryOutcomeV1::NotRecorded
-    ));
-
-    // Valid signed Core metadata cannot substitute for even one missing
-    // physical native original; no Prepare receipt or accepted GEN follows.
-    let mut missing_native = candidate.clone();
-    missing_native
-        .material
-        .objects
-        .retain(|object| object.content_hash != chunk_id);
-    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
-    let absent = endpoint
-        .prepare_iws_with_bounded_context(
-            missing_native,
-            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
-            || false,
-        )
-        .unwrap_err();
-    assert!(
-        absent.to_string().contains("IWS native original material"),
-        "{absent}"
-    );
-    assert!(missing_work.remaining_steps() < 100_000_000);
-    assert!(!missing_work.is_child_active());
     assert_eq!(paid_pool.used(), baseline_used);
     assert!(matches!(
         endpoint.query(&request).unwrap(),
