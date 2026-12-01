@@ -817,151 +817,30 @@ jobs:
           SOAK_RESULT: ${{ needs.release_gate_soak.result }}
         run: bash ./scripts/package-release-gate-aggregate.sh
   build-web-dist:
-    cache-mode: read
     needs: [plan, release_gate, cache-bootstrap-maintenance]
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       needs.release_gate.result == 'success'
     permissions:
       contents: read
-      actions: read
       packages: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
-      options: --user 1001:1001
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
-    steps:
-      # Use the executing workflow tools before restoring the complete source checkout.
-      - name: Check out workflow linker setup
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: .github/actions/setup-linux-mold
-      - name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-        with:
-          install-dir: ${{ runner.temp }}/oasis7-release-web-mold
-      - name: Stage the executing workflow's Web dist builder
-        env:
-          WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"
-          helper="$RUNNER_TEMP/oasis7-package-build-web-dists.sh"
-          git show HEAD:scripts/package-build-web-dists.sh > "$helper"
-          test -s "$helper"
-          chmod 700 "$helper"
-      # Omitting sparse-checkout disables it and restores the full business source.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.checkoutSha }}
-          persist-credentials: false
-      - name: Trust the checked-out workspace path in the job container
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Verify planned source HEAD
-        shell: bash
-        env:
-          EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-      - name: Verify complete planned Web checkout
-        run: |
-          test -z "$(git ls-files -t | sed -n '/^S /p')"
-          git diff --exit-code HEAD --
-      - name: Verify release Trunk installer
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -f scripts/install-ci-trunk.sh || ! -s scripts/install-ci-trunk.sh || -L scripts/install-ci-trunk.sh ]]; then
-            echo "error: planned release source must include a nonempty regular scripts/install-ci-trunk.sh; select a source tag with verified Trunk installer support" >&2
-            exit 1
-          fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Install viewer web dependencies
-        run: npm ci --prefix crates/oasis7_viewer
-      - name: Verify the preinstalled Rust and WASM target
-        run: |
-          set -euo pipefail
-          test "$(id -u)" = 1001
-          # Check the image outside the source tree, which may pin a historical compiler.
-          cd "$RUNNER_TEMP"
-          export RUSTUP_AUTO_INSTALL=0
-          cargo +"$RUST_TOOLCHAIN" --version
-          test "$(rustc --version)" = "$(rustc +"$RUST_TOOLCHAIN" --version)"
-          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
-      - name: Keep the planned source's Rust toolchain
-        id: source-toolchain
-        run: |
-          set -euo pipefail
-          if RUSTUP_AUTO_INSTALL=0 rustup show active-toolchain; then
-            echo "image_toolchain=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Older sources can request a compiler absent from the read-only image.
-          image_rustup_home="$RUSTUP_HOME"
-          RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oasis7-web-rustup.XXXXXX")"
-          export RUSTUP_HOME
-          mkdir "$RUSTUP_HOME/toolchains"
-          cp "$image_rustup_home/settings.toml" "$RUSTUP_HOME/settings.toml"
-          for toolchain in "$image_rustup_home"/toolchains/*; do
-            ln -s "$toolchain" "$RUSTUP_HOME/toolchains/"
-          done
-          rustup toolchain install --no-self-update --no-update --profile default --target wasm32-unknown-unknown
-          rustup show active-toolchain
-          printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
-      - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.source-toolchain.outputs.image_toolchain == 'true'
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.source-toolchain.outputs.image_toolchain == 'true'
-        continue-on-error: true
-        with:
-          shared-key: release-web-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
-          add-rust-environment-hash-key: true
-          save-if: false
-          cache-provider: github
-          cache-on-failure: false
-      - name: Restore pinned Trunk release archive
-        id: trunk-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
-          key: trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ hashFiles('scripts/install-ci-trunk.sh') }}
-      - name: Install verified pinned Trunk
-        shell: bash
-        run: bash scripts/install-ci-trunk.sh "$RUNNER_TEMP/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz" "$RUNNER_TEMP/ci-tools/bin"
-      - name: Verify pinned trunk
-        shell: bash
-        run: |
-          set -euo pipefail
-          trunk --version | grep -Fqx "trunk ${TRUNK_VERSION}"
-      - name: Build web dists
-        run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" release
-      - name: Upload web dist artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-web-dists
-          path: output/release/web-dist
-          if-no-files-found: error
-      - name: Upload viewer web delivery
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-viewer-web-delivery
-          path: output/release/oasis7-viewer-web-delivery.tar.gz
-          if-no-files-found: error
+    uses: ./.github/workflows/_reusable-package-web-dist.yml
+    with:
+      checkout_sha: ${{ needs.plan.outputs.checkoutSha }}
+      rust_toolchain: "1.96.0"
+      trunk_version: "0.21.14"
+      mold_install_dir_name: oasis7-release-web-mold
+      mode: package-delivery
+      output_subdir: release
+      web_dist_artifact_name: release-web-dists
+      web_delivery_artifact_name: release-viewer-web-delivery
+      rust_cache_shared_key: release-web-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
+      use_rust_cache: true
+      cache_continue_on_error: true
+      verify_complete_checkout: true
+      allow_historical_toolchain: true
+      stage_trusted_web_builder: true
+      web_builder_profile: release
 
   package-native:
     needs: [plan, build-web-dist]

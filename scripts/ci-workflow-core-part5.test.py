@@ -420,6 +420,8 @@ class WorkflowCorePart5(unittest.TestCase):
         workflow, native = self.shared_cache_workflow()
         release = (ROOT / '.github/workflows/release-packages.yml').read_text()
         release_web = workflow_jobs(release)['build-web-dist']
+        if (m := re.search(r'^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$', release_web, re.M)):
+            release_web = workflow_jobs((ROOT / m.group(1)[2:]).read_text())['build-web-dist']
         def step(job, marker):
             return next(part for part in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                         if marker in part)
