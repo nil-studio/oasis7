@@ -1507,6 +1507,18 @@ run_oasis7_viewer_visual_test_build() {
   run env WASM_BINDGEN_BIN="$bindgen_bin" npm --prefix crates/oasis7_viewer run build:viewer:visual-test
 }
 
+run_oasis7_viewer_canonical_compiled_http_smoke() {
+  # Run after all release/browser consumers; the opt-in conversion deliberately
+  # removes old aliases from the existing REAL compiled release dist. This
+  # verifies actual produced bytes, not the stub used by local HTTP fixtures.
+  local release_dist="$repo_root/crates/oasis7_viewer/dist"
+  if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
+    release_dist="$(node "$repo_root/crates/oasis7_viewer/scripts/viewer-local-output.mjs" dist release)" || return
+  fi
+  run ./scripts/build-viewer-software-safe.sh --canonical-only
+  run python3 scripts/tests/release-web-startup.test.py --compiled-viewer-dist "$release_dist"
+}
+
 run_oasis7_viewer_performance_smoke_report_only() {
   run ./scripts/viewer-performance-report-only.sh
 }
@@ -1735,6 +1747,9 @@ run_full_required_superset() {
   run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs
   run_oasis7_viewer_visual_test_build
   run_oasis7_viewer_browser_functional_regression
+  # The full driver is a strict superset of every locally supported required
+  # group, including the actual compiled canonical Viewer HTTP witness.
+  run_oasis7_viewer_canonical_compiled_http_smoke
   run_oasis7_viewer_performance_smoke_report_only
   run_pixel_world_bridge_lib_tests
   run_pixel_world_bridge_wasm_check
@@ -1878,7 +1893,7 @@ run_group() {
     distfs) run_oasis7_distfs_clippy; run_oasis7_distfs_tests ;;
     node) run_oasis7_node_clippy; run_oasis7_node_tests ;;
     net) run_oasis7_net_clippy; run_oasis7_net_tests; run_oasis7_net_libp2p_tests --skip-native ;;
-    viewer_js_required) run_oasis7_viewer_software_safe_feedback_contract_tests --source-only; run_oasis7_viewer_software_safe_build --with-ui; run_oasis7_viewer_browser_functional_regression; run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs ;;
+    viewer_js_required) run_oasis7_viewer_software_safe_feedback_contract_tests --source-only; run_oasis7_viewer_software_safe_build --with-ui; run_oasis7_viewer_browser_functional_regression; run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs; run_oasis7_viewer_canonical_compiled_http_smoke ;;
     viewer_performance_report) run bash ./scripts/tests/viewer-performance-report-only-contract.test.sh; run_oasis7_viewer_software_safe_build; run_oasis7_viewer_visual_test_build; run_oasis7_viewer_performance_smoke_report_only ;;
     pixel_world_bridge) run_pixel_world_bridge_lib_tests; run_pixel_world_bridge_wasm_check ;;
     launcher_web) run_oasis7_client_launcher_web_build ;;
