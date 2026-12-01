@@ -6,7 +6,7 @@ import re
 import tomllib
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 OWNERS = {
     'oasis7_provider_local_bridge': ['oasis7_provider_local_bridge'],
     'oasis7_provider_tools': ['oasis7_llm_agent_demo', 'oasis7_llm_provider_probe', 'oasis7_provider_parity_bench'],
