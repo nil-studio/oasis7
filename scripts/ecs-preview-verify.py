@@ -77,17 +77,21 @@ def verify_canonical_only_web(web, fetch):
         path = web / name
         if path.is_symlink() or not path.is_file():
             raise ValueError("canonical-only preview missing Viewer asset: " + name)
-    for name in RETIRED_VIEWER_ROUTES:
+    # Reused releases can contain precompressed aliases even when the original
+    # route has been removed. Check both local bytes and explicit public URLs.
+    retired_paths = tuple(name + suffix for name in RETIRED_VIEWER_ROUTES
+                          for suffix in ("", ".gz", ".br"))
+    for name in retired_paths:
         path = web / name
         if path.is_symlink() or path.exists():
             raise ValueError("canonical-only preview retains local legacy route: " + name)
-    for name in RETIRED_VIEWER_ROUTES:
+    for name in retired_paths:
         try:
             fetch("/" + name)
         except urllib.error.HTTPError as error:
             if error.code in (404, 410):
                 continue
-            raise ValueError("canonical-only preview legacy URL returned HTTP " + str(error.code)) from error
+            raise ValueError(f"canonical-only preview legacy URL {name} returned HTTP {error.code}") from error
         raise ValueError("canonical-only preview still serves legacy URL: " + name)
 
 
