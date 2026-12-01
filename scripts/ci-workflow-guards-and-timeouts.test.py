@@ -102,6 +102,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'pixel-world-bridge': 5,
                 'distfs': 16,
                 'rust-baseline': 32,
+                'launcher-web': 10,
                 'viewer-js-required': 14,
                 'viewer-performance-report': 15,
             },

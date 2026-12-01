@@ -421,7 +421,7 @@ print({m0!r})
         )
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
-                      'distfs', 'node', 'net', 'scenario-regression'):
+                      'distfs', 'node', 'net', 'launcher-web', 'scenario-regression'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
