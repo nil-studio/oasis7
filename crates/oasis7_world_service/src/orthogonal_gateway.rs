@@ -1,5 +1,7 @@
 //! Host-facing bounded orthogonal admission and CAS staging.
+use crate::orthogonal_verified_index::{BlobDescriptor, VerifiedIndex};
 use oasis7_cas::{BlobStore, LocalCasStore, bao_stream::BaoVerifiedStreamWriter};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_proto::orthogonal_intent::{IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert};
 use std::{
     io::Read,
@@ -50,11 +52,14 @@ pub fn read_intent(mut input: impl Read) -> Result<IntentEnvelope, GatewayError>
 pub struct BlobGateway {
     store: LocalCasStore,
     streams: Arc<AtomicUsize>,
+    verified: Arc<VerifiedIndex>,
+    stream_budget: MemoryBudget,
 }
 pub struct BlobUpload {
     writer: BaoVerifiedStreamWriter,
-    store: LocalCasStore,
     streams: Arc<AtomicUsize>,
+    verified: Arc<VerifiedIndex>,
+    _memory: MemoryReservation,
 }
 impl Drop for BlobUpload {
     fn drop(&mut self) {
@@ -66,26 +71,67 @@ pub enum PresignResult {
     Upload(BlobUpload),
 }
 impl BlobGateway {
-    pub fn new(store: LocalCasStore) -> Self {
-        Self {
+    pub fn prepare(
+        store: LocalCasStore,
+        budget: &MemoryBudget,
+        world_wire_id: [u8; 16],
+        descriptors: impl IntoIterator<Item = BlobDescriptor>,
+        tick: u64,
+    ) -> Result<Self, GatewayError> {
+        let verified = Arc::new(VerifiedIndex::prepare(
+            store.clone(),
+            budget,
+            world_wire_id,
+            descriptors,
+            tick,
+        )?);
+        Ok(Self {
             store,
             streams: Arc::new(AtomicUsize::new(0)),
-        }
+            verified,
+            stream_budget: MemoryBudget::new(8 * 1024 * 1024, 0)
+                .map_err(|_| GatewayError::Invalid)?,
+        })
+    }
+    #[cfg(test)]
+    fn new(store: LocalCasStore) -> Self {
+        Self::prepare(
+            store,
+            &MemoryBudget::new(16 * 1024 * 1024, 0).unwrap(),
+            [0; 16],
+            [],
+            0,
+        )
+        .unwrap()
+    }
+    pub fn expire_staging(&self, tick: u64) -> Result<usize, GatewayError> {
+        self.verified.expire(tick)
+    }
+    pub fn with_verified_refs<T, E>(
+        &self,
+        refs: &oasis7_proto::orthogonal_intent::BlobRefList,
+        tick: u64,
+        commit: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, crate::orthogonal_verified_index::RetainedCommitError<E>> {
+        self.verified.with_verified_refs(refs, tick, commit)
     }
     pub fn presign(
         &self,
         cid: [u8; 32],
         root: [u8; 32],
         byte_len: u32,
-        staging_scope: &str,
+        current_tick: u64,
     ) -> Result<PresignResult, GatewayError> {
-        if self
-            .store
-            .pin_verified_blob_if_present(&cid, byte_len, staging_scope)
-            .map_err(storage)?
-        {
+        if self.verified.contains(&cid, byte_len, current_tick)? {
             return Ok(PresignResult::AlreadyPresent);
         }
+        if !self.verified.has_capacity()? {
+            return Err(GatewayError::Backpressure);
+        }
+        let memory = self
+            .stream_budget
+            .reserve(512 * 1024, MemoryClass::Ordinary)
+            .map_err(|_| GatewayError::Backpressure)?;
         self.streams
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_CONCURRENT_BLOB_STREAMS).then_some(n + 1)
@@ -103,8 +149,9 @@ impl BlobGateway {
                 .map_err(storage)?;
             Ok(PresignResult::Upload(BlobUpload {
                 writer,
-                store: self.store.clone(),
                 streams: self.streams.clone(),
+                verified: self.verified.clone(),
+                _memory: memory,
             }))
         })();
         if result.is_err() {
@@ -125,7 +172,7 @@ impl BlobGateway {
             .verify_authorized(cert, tick, epoch, scope, cumulative_spend)
             .map_err(|_| GatewayError::Unauthorized)?;
         for blob in intent.blob_refs.iter() {
-            if !self.store.has(&hex::encode(blob.cid)).map_err(storage)? {
+            if !self.verified.contains(&blob.cid, blob.byte_len, tick)? {
                 return Err(GatewayError::MissingBlob);
             }
         }
@@ -138,10 +185,8 @@ impl BlobUpload {
             .push_chunk(bytes, siblings)
             .map_err(|_| GatewayError::Invalid)
     }
-    pub fn finish(mut self, staging_scope: &str) -> Result<(), GatewayError> {
-        self.writer
-            .publish(&self.store, staging_scope)
-            .map_err(storage)
+    pub fn finish(mut self, current_tick: u64) -> Result<(), GatewayError> {
+        self.verified.publish(&mut self.writer, current_tick)
     }
 }
 fn storage(error: impl std::fmt::Debug) -> GatewayError {
@@ -171,15 +216,15 @@ mod tests {
         let gateway = BlobGateway::new(LocalCasStore::new(&root));
         let mut uploads = Vec::new();
         for _ in 0..16 {
-            uploads.push(gateway.presign([0; 32], [0; 32], 1, "staging").unwrap());
+            uploads.push(gateway.presign([0; 32], [0; 32], 1, 0).unwrap());
         }
         assert!(matches!(
-            gateway.presign([0; 32], [0; 32], 1, "staging"),
+            gateway.presign([0; 32], [0; 32], 1, 0),
             Err(GatewayError::Backpressure)
         ));
         drop(uploads.pop());
         assert!(matches!(
-            gateway.presign([0; 32], [0; 32], 1, "staging"),
+            gateway.presign([0; 32], [0; 32], 1, 0),
             Ok(PresignResult::Upload(_))
         ));
         drop(uploads);
@@ -192,9 +237,22 @@ mod tests {
         let bytes = vec![7; 262145];
         let hash = store.put_bytes(&bytes).unwrap();
         let cid: [u8; 32] = hex::decode(&hash).unwrap().try_into().unwrap();
-        let gateway = BlobGateway::new(store.clone());
-        let result = gateway.presign(cid, [0; 32], bytes.len() as u32, "staging");
-        if let Err(error) = &result { panic!("presign failed: {error:?}"); }
+        let gateway = BlobGateway::prepare(
+            store.clone(),
+            &MemoryBudget::new(16 * 1024 * 1024, 0).unwrap(),
+            [0; 16],
+            [BlobDescriptor {
+                cid,
+                byte_len: bytes.len() as u32,
+                expires_at_tick: None,
+            }],
+            0,
+        )
+        .unwrap();
+        let result = gateway.presign(cid, [0; 32], bytes.len() as u32, 0);
+        if let Err(error) = &result {
+            panic!("presign failed: {error:?}");
+        }
         assert!(matches!(result, Ok(PresignResult::AlreadyPresent)));
         store.prune_orphan_blobs().unwrap();
         assert_eq!(store.get_verified(&hash).unwrap(), bytes);
