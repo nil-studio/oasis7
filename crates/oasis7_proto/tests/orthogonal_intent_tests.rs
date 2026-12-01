@@ -78,6 +78,15 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
     intent.action.target_agent_id = target;
     let bytes = intent.encode().unwrap();
     assert_eq!(IntentEnvelope::decode(&bytes).unwrap(), intent);
+    for major in [0x7b, 0x9b, 0xbb] {
+        let mut hostile = bytes[..72].to_vec();
+        hostile.extend_from_slice(&9u32.to_le_bytes());
+        hostile.push(major);
+        hostile.extend_from_slice(&[255; 8]);
+        hostile.push(0);
+        hostile.extend_from_slice(&[0; 64]);
+        assert_eq!(IntentEnvelope::decode(&hostile), Err(WireError::Invalid));
+    }
     for length in 0..bytes.len() {
         assert!(IntentEnvelope::decode(&bytes[..length]).is_err());
     }

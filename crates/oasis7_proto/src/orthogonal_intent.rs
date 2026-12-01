@@ -328,6 +328,16 @@ impl IntentEnvelope {
         let max_tick_expiry = u64::from_le_bytes(take(&mut input)?);
         let length = u32::from_le_bytes(take(&mut input)?) as usize;
         let (action_bytes, rest) = input.split_at_checked(length).ok_or(WireError::Invalid)?;
+        crate::cbor_decode_preflight::preflight_definite_cbor_v1(
+            action_bytes,
+            &mut crate::cbor_decode_preflight::CborPreflightWorkV1 {
+                bytes_remaining: MAX_INTENT_BYTES as u64,
+                values_remaining: MAX_INTENT_BYTES as u64,
+                max_depth: 16,
+            },
+            || false,
+        )
+        .map_err(|_| WireError::Invalid)?;
         let action = serde_cbor::from_slice(action_bytes).map_err(|_| WireError::Invalid)?;
         input = rest;
         let count = take::<1>(&mut input)?[0];
