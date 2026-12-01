@@ -1312,6 +1312,7 @@
     ".github/ISSUE_TEMPLATE/test.yml": ["workflow_governance"],
     ".github/instructions/pr-review.instructions.md": ["workflow_governance"],
     ".github/pull_request_template.md": ["workflow_governance"],
+    ".github/workflows/_reusable-package-web-dist.yml": ["workflow_governance", "packaging_contracts"],
     ".github/workflows/codeql.yml": ["workflow_governance"],
     ".github/dependabot.yml": ["workflow_governance"],
     ".github/workflows/ci-base-images.yml": ["workflow_governance", "packaging_contracts"],

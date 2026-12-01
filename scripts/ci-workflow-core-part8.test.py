@@ -497,7 +497,7 @@ class WorkflowCorePart8(unittest.TestCase):
                     self.assertNotIn('sparse-checkout-cone-mode: false', tools)
                     # Release Web packaging stages one immutable workflow
                     # helper before checking out an (optionally historical) product tag.
-                    if filename == 'release-packages.yml' and name == 'build-web-dist':
+                    if filename in ('release-packages.yml', '_reusable-package-web-dist.yml') and name == 'build-web-dist':
                         stage = steps[source_index]
                         self.assertIn("name: Stage the executing workflow's Web dist builder", stage)
                         self.assertIn('WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}', stage)
@@ -509,7 +509,7 @@ class WorkflowCorePart8(unittest.TestCase):
                         self.assertLess(source_index, len(steps) - 1)
                         source_index += 1
                     self.assertIn('uses: actions/checkout@', steps[source_index])
-                    if filename == 'release-packages.yml' and name == 'build-web-dist':
+                    if filename in ('release-packages.yml', '_reusable-package-web-dist.yml') and name == 'build-web-dist':
                         self.assertIn('persist-credentials: false', steps[source_index])
                     self.assertNotIn('sparse-checkout:', steps[source_index])
                     if 'runs-on: ${{ matrix.' in job:

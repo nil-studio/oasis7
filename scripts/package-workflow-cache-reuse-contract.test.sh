@@ -63,13 +63,17 @@ def linux_cache_guard(workflow: str, path: Path) -> str:
 
 testnet = workflow_paths[0].read_text(encoding="utf-8")
 
-def validate_testnet_canonical_web_stage(workflow):
+def validate_testnet_canonical_web_stage(workflow, web_workflow=None):
     dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
     assert ("      canonical_only_web:\n"
             "        description: Stage canonical-only Viewer Web artifacts without native/installers\n"
             "        type: boolean\n"
             "        default: false") in dispatch
     web = workflow.split("  build-web-dist:\n", 1)[1].split("\n  package-native:\n", 1)[0]
+    if "uses: ./.github/workflows/_reusable-package-web-dist.yml" in web:
+        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in web
+        web = (web_workflow if web_workflow is not None else
+               (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8"))
     assert 'web_mode_args=()\n' in web
     assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in web
     assert 'web_mode_args+=(--canonical-only)\n' in web
@@ -82,15 +86,20 @@ def validate_testnet_canonical_web_stage(workflow):
         assert "!inputs.canonical_only_web" in job
 
 
-validate_testnet_canonical_web_stage(testnet)
-for old, new in (
-    ("        default: false\n      package_scope:", "        default: true\n      package_scope:"),
-    ("web_mode_args+=(--canonical-only)", ":"),
-    ("!inputs.canonical_only_web", "true"),
+reusable_web_text = (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8")
+validate_testnet_canonical_web_stage(testnet, reusable_web_text)
+for target, old, new in (
+    ("testnet", "        default: false\n      package_scope:", "        default: true\n      package_scope:"),
+    ("reusable", "web_mode_args+=(--canonical-only)", ":"),
+    ("testnet", "!inputs.canonical_only_web", "true"),
 ):
-    assert old in testnet
+    src = testnet if target == "testnet" else reusable_web_text
+    assert old in src
     try:
-        validate_testnet_canonical_web_stage(testnet.replace(old, new, 1))
+        if target == "testnet":
+            validate_testnet_canonical_web_stage(src.replace(old, new, 1), reusable_web_text)
+        else:
+            validate_testnet_canonical_web_stage(testnet, src.replace(old, new, 1))
     except AssertionError:
         pass
     else:
@@ -265,11 +274,41 @@ assert observed_non_linux_keys == expected_non_linux_keys, (
 )
 
 
-def job_body(workflow: str, name: str) -> str:
+def caller_job_body(workflow: str, name: str) -> str:
     match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|\Z)",
                       workflow.split("\njobs:\n", 1)[1], re.M | re.S)
     assert match, f"missing workflow job: {name}"
     return match[1]
+
+
+def job_body(workflow: str, name: str) -> str:
+    body = caller_job_body(workflow, name)
+    uses_match = re.search(r"^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$", body, re.M)
+    if uses_match:
+        reusable = (root / uses_match.group(1).removeprefix("./")).read_text(encoding="utf-8")
+        with_match = re.search(r"^    with:\n(.*?)(?=^    \S|\Z)", body, re.M | re.S)
+        caller_inputs = values(with_match[1], 6) if with_match else {}
+        defaults = {
+            "oasis7_wasm_toolchain": "nightly-2025-12-11",
+            "output_subdir": "web",
+            "web_delivery_artifact_name": "",
+            "rust_cache_shared_key": "",
+            "use_rust_cache": "false",
+            "cache_continue_on_error": "false",
+            "verify_complete_checkout": "false",
+            "allow_historical_toolchain": "false",
+            "package_manager_cache": "true",
+            "verify_linux_build_deps": "false",
+        }
+        resolved_inputs = defaults | caller_inputs
+        reusable_job = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|\Z)",
+                                 reusable.split("\njobs:\n", 1)[1], re.M | re.S)
+        assert reusable_job, f"missing reusable job: {name}"
+        resolved_body = reusable_job[1]
+        for key, val in resolved_inputs.items():
+            resolved_body = resolved_body.replace(f"${{{{ inputs.{key} }}}}", val)
+        return resolved_body
+    return body
 
 
 def values(body: str, indent: int) -> dict[str, str]:
@@ -697,7 +736,7 @@ for ref, workflow_sha, event, mode, status, guard in itertools.product(
 # Its bounded recovery runs under the same mutex before the first writer and
 # after both writers' post actions. Tags and older planned sources stay read-only.
 def release_condition(name):
-    body = job_body(release, name)
+    body = caller_job_body(release, name)
     match = re.search(r"^    if: >-\n(.*?)(?=^    \S)", body, re.M | re.S)
     assert match, (name, "explicit status propagation is required")
     return " ".join(match[1].split())
@@ -737,7 +776,7 @@ for web, native in itertools.product(("success", "failure", "skipped", "cancelle
     actual = evaluate(release_condition("cache-maintenance"), base_context |
         {"needs.build-web-dist.result": web, "needs.package-native.result": native})
     assert actual == ("success" in (web, native)), (web, native)
-assert "    needs: [plan, release_gate, cache-bootstrap-maintenance]\n" in release_web_build
+assert "    needs: [plan, release_gate, cache-bootstrap-maintenance]\n" in caller_job_body(release, "build-web-dist")
 assert "    needs: [plan, package-native]\n" in job_body(release, "publish-release")
 assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist\n" in job_body(release, "package-index")
 assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
@@ -840,7 +879,13 @@ for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web
                 guard = f"if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && (hashFiles('{normalizer}') != '')"
                 assert re.search(r"^        " + re.escape(guard) + "$", step, re.M), name
                 continue
-            if name == "build-web-dist" and workflow == release:
+            if name == "build-web-dist" and "uses: ./.github/workflows/_reusable-package-web-dist.yml" in caller_job_body(workflow, name):
+                reusable_guard = (
+                    f"if: inputs.use_rust_cache && hashFiles('{normalizer}') != '' && "
+                    "(!inputs.allow_historical_toolchain || steps.source-toolchain.outputs.image_toolchain == 'true')"
+                )
+                assert re.search(r"^        " + re.escape(reusable_guard) + "$", step, re.M), name
+            elif name == "build-web-dist" and workflow == release:
                 guard += " && steps.source-toolchain.outputs.image_toolchain == 'true'"
                 assert re.search(r"^        " + re.escape(guard) + "$", step, re.M), name
             else:

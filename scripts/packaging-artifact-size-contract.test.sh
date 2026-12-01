@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 python3 - \
   "$ROOT_DIR/.github/workflows/testnet-packages.yml" \
   "$ROOT_DIR/.github/workflows/release-packages.yml" \
+  "$ROOT_DIR/.github/workflows/_reusable-package-web-dist.yml" \
   "$ROOT_DIR/scripts/release-prepare-bundle.sh" \
   "$ROOT_DIR/scripts/build-game-launcher-bundle.sh" \
   "$ROOT_DIR/scripts/build-viewer-software-safe.sh" \
@@ -20,7 +21,7 @@ import re
 import subprocess
 import sys
 
-testnet, release, prepare, build_bundle, build_viewer, copy_viewer, package_viewer, viewer_contract, root_cargo = map(
+testnet, release, reusable_web, prepare, build_bundle, build_viewer, copy_viewer, package_viewer, viewer_contract, root_cargo = map(
     lambda value: Path(value).read_text(encoding="utf-8"), sys.argv[1:-1]
 )
 matrix_script = Path(sys.argv[-1])
@@ -115,24 +116,42 @@ require(
 # payload back into player installers. A separate final delivery archive keeps
 # the payload beside (not inside) web-dist so the relative manifest path works.
 for name, workflow in (("testnet", testnet), ("release", release)):
+    uses_reusable_web = "uses: ./.github/workflows/_reusable-package-web-dist.yml" in workflow
+    web_source = reusable_web if uses_reusable_web else workflow
     require(
-        ("--optional-payload-dir" in workflow if name == "testnet" else
-         f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {name}' in workflow
-         and "--optional-payload-dir" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text()),
+        ("--optional-payload-dir" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text()
+         and f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {name}' in workflow)
+        if name in ("mainnet", "release") and not uses_reusable_web else
+        ("--optional-payload-dir" in web_source
+         and (not uses_reusable_web or name != "release" or
+              ("--optional-payload-dir" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text()
+               and "web_builder_profile: release" in workflow))),
         f"{name}: web build must stage the optional viewer payload",
     )
     require(
-        re.search(rf"{name}-viewer-web-delivery", workflow),
+        re.search(rf"{name}-viewer-web-delivery", workflow)
+        and (not uses_reusable_web or "web_delivery_artifact_name:" in workflow),
         f"{name}: final viewer web delivery must be uploaded",
     )
     require(
-        "oasis7-viewer-web-delivery.tar.gz" in workflow,
+        "oasis7-viewer-web-delivery.tar.gz" in web_source,
         f"{name}: final viewer delivery archive must be named and carried through",
     )
-    web_upload = re.search(
-        rf"name: {name}-web-dists(?P<body>[\s\S]*?)(?=\n\s*- name:|\Z)",
-        workflow,
-    )
+    if uses_reusable_web:
+        require(
+            f"web_dist_artifact_name: {name}-web-dists" in workflow
+            and "mode: package-delivery" in workflow,
+            f"{name}: missing reusable web dist caller contract",
+        )
+        web_upload = re.search(
+            r"name: \$\{\{ inputs\.web_dist_artifact_name \}\}(?P<body>[\s\S]*?)(?=\n\s*- name:|\Z)",
+            reusable_web,
+        )
+    else:
+        web_upload = re.search(
+            rf"name: {name}-web-dists(?P<body>[\s\S]*?)(?=\n\s*- name:|\Z)",
+            workflow,
+        )
     require(web_upload is not None, f"{name}: missing player web dist upload block")
     require(
         web_upload is None or "viewer-optional-payload" not in web_upload.group("body"),
@@ -148,19 +167,18 @@ require(
     "player bundle must route the world repair tool only to the ops output",
 )
 require(
-    "package-viewer-web-delivery.sh" in testnet and
-    "package-viewer-web-delivery.sh" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text() and
-    'oasis7-package-build-web-dists.sh" release' in release,
+    "package-viewer-web-delivery.sh" in testnet + release + reusable_web
+    and "package-viewer-web-delivery.sh" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text(),
     "all package workflows must build the final viewer web delivery archive",
 )
 require(
-    "name: release-viewer-web-delivery" in release
+    "release-viewer-web-delivery" in release
     and "Publish GitHub release" in release
     and "output/release/assets/oasis7-viewer-web-delivery.tar.gz" in release,
     "release workflow must publish the final viewer delivery archive",
 )
 require(
-    "name: release-viewer-web-delivery" in release
+    "release-viewer-web-delivery" in release
     and "  package-index:" in release
     and "output/release/index/oasis7-viewer-web-delivery.tar.gz" in release,
     "release mainnet-readonly package index must carry the final viewer delivery archive",

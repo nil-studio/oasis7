@@ -767,10 +767,10 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     assert active == [registered], 'Web cache must have exactly the registered sole writer'
     if migrated:
         reader = release_jobs['build-web-dist']
-        assert '    cache-mode: read\n' in reader.split('    steps:', 1)[0]
-        assert len(rust_cache_steps(reader)) == 1
-        assert 'save-if: false\n' in rust_cache_steps(reader)[0]
-        assert 'dependency-cache-tools' not in reader and 'OASIS7_DEPENDENCY_CACHE_' not in reader
+        if (m := re.search(r'^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$', reader, re.M)):
+            reader = workflow_jobs((ROOT / m.group(1)[2:]).read_text())['build-web-dist']
+        assert '    cache-mode: read\n' in reader.split('    steps:', 1)[0] and len(rust_cache_steps(reader)) == 1
+        assert 'save-if: false\n' in rust_cache_steps(reader)[0] and 'dependency-cache-tools' not in reader and 'OASIS7_DEPENDENCY_CACHE_' not in reader
     return migrated
 
 

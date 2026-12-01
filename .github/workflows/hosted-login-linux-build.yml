@@ -158,42 +158,19 @@ jobs:
   build-viewer:
     name: Build Hosted Login Viewer web dist
     if: inputs.run_mode != 'release-deps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    outputs:
-      artifact-id: ${{ steps.stage.outputs.artifact-id }}
     permissions:
       contents: read
       packages: read
-    container: *hosted-login-container
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - *hosted-checkout
-      - *hosted-safe-directory
-      - *hosted-verify-source
-      - *hosted-mold
-      - *hosted-toolchain
-      - *hosted-node
-      - name: Stage viewer web dist
-        run: |
-          ./scripts/build-viewer-software-safe.sh
-          ./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web
-          stage=output/hosted-login-stage
-          mkdir -p "$stage"
-          tar -czf "$stage/stage.tar.gz" -C output/hosted-login web
-          python3 scripts/ci-hosted-login-package.py seal "$stage" viewer "$GITHUB_SHA"
-          test -s "$stage/stage.tar.gz" && test -s "$stage/stage.json"
-      - name: Upload Viewer stage
-        id: stage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hosted-login-viewer-stage-${{ github.run_attempt }}
-          path: output/hosted-login-stage/
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
+    uses: ./.github/workflows/_reusable-package-web-dist.yml
+    with:
+      checkout_sha: ${{ github.sha }}
+      rust_toolchain: "1.96.0"
+      trunk_version: "0.21.14"
+      mold_install_dir_name: oasis7-hosted-login-mold
+      mode: hosted-login-stage
+      web_dist_artifact_name: hosted-login-viewer-stage-${{ github.run_attempt }}
+      package_manager_cache: false
+      verify_linux_build_deps: true
 
   assemble:
     name: hosted-login-linux-x86-64

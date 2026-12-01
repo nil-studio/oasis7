@@ -708,17 +708,29 @@ print("ok: release-packages.yml supports explicit mainnet-readonly mode without 
 
 # C3f: immutable workflow tool staging and real shared Web dist command behavior.
 web_dist_helper = repo / "scripts/package-build-web-dists.sh"
+reusable_web_workflow = (repo / ".github/workflows/_reusable-package-web-dist.yml").read_text()
 for profile, yaml in (("release", release_workflow),):
     job = yaml.split("  build-web-dist:\n", 1)[1].split("  package-native:\n", 1)[0]
-    assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
+    if "uses: ./.github/workflows/_reusable-package-web-dist.yml" in job:
+        assert "stage_trusted_web_builder: true" in job
+        assert f"web_builder_profile: {profile}" in job
+        assert f"web_dist_artifact_name: {profile}-web-dists" in job
+        assert f"web_delivery_artifact_name: {profile}-viewer-web-delivery" in job
+        assert "checkout_sha: ${{ needs.plan.outputs.checkoutSha }}" in job
+        job = reusable_web_workflow.split("  build-web-dist:\n", 1)[1]
+        assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"') == 1
+        assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ inputs.checkout_sha }}")
+    else:
+        assert job.count('run: bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" ' + profile) == 1
+        assert "ref: ${{ needs.plan.outputs.checkoutSha }}" in job
+        assert "name: " + profile + "-web-dists" in job
+        assert "name: " + profile + "-viewer-web-delivery" in job
+        assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ needs.plan.outputs.checkoutSha }}")
     assert job.count("Stage the executing workflow\'s Web dist builder") == 1
     assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in job
     assert 'test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"' in job
     assert 'git show HEAD:scripts/package-build-web-dists.sh > "$helper"' in job
     assert "persist-credentials: false" in job
-    assert job.index("Stage the executing workflow\'s Web dist builder") < job.index("ref: ${{ needs.plan.outputs.checkoutSha }}")
-    assert "name: " + profile + "-web-dists" in job
-    assert "name: " + profile + "-viewer-web-delivery" in job
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     (work / "scripts").mkdir()
