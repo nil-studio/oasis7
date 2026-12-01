@@ -65,10 +65,23 @@ copy_viewer_dist() {
   "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" "${args[@]}" >/dev/null
 }
 
+# A fresh canonical-only output must be reusable without regenerating old
+# aliases. A fresh compat output is also a valid input to the canonical-only
+# copy step, which removes aliases and rewrites the source manifest in place.
+# Never accept a canonical-only output as fresh for the default compat mode.
+viewer_dist_is_reusable() {
+  if [[ "$canonical_only" == 1 ]]; then
+    viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir" --canonical-only \
+      || viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir"
+  else
+    viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir"
+  fi
+}
+
 if [[ "${OASIS7_LOCAL_CHECK:-0}" != 1 \
   && "${OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD:-0}" != "1" \
   && -f "$viewer_optional_payload_source" ]] \
-  && viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir" >/dev/null 2>&1; then
+  && viewer_dist_is_reusable >/dev/null 2>&1; then
   echo "+ viewer software-safe dist is fresh; skipping rebuild"
   copy_viewer_dist
   exit 0
