@@ -13,77 +13,54 @@ pub enum DeploymentMode {
 
 impl DeploymentMode {
     pub fn parse(raw: &str, label: &str) -> Result<Self, String> {
-        match raw.trim() {
-            "trusted_local_only" => Ok(Self::TrustedLocalOnly),
-            "hosted_public_join" => Err(format!(
-                "{label}=hosted_public_join requires hosted-custody"
-            )),
-            _ => Err(format!(
-                "{label} must be trusted_local_only|hosted_public_join"
-            )),
+        if raw.trim() == "trusted_local_only" {
+            Ok(Self::TrustedLocalOnly)
+        } else {
+            Err(format!("{label} requires hosted-custody"))
         }
     }
-
     pub fn parse_user_facing(raw: &str, label: &str) -> Result<Self, String> {
         Self::parse(raw, label)
     }
-
+    fn p(self, a: &'static str, b: &'static str) -> &'static str {
+        if self == Self::TrustedLocalOnly { a } else { b }
+    }
     pub fn as_str(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "trusted_local_only"
-        } else {
-            "hosted_public_join"
-        }
+        self.p("trusted_local_only", "hosted_public_join")
     }
-
     pub fn browser_signer_bootstrap_mode(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "trusted_local_bootstrap_allowed"
-        } else {
-            "disabled_for_public_player_plane"
-        }
+        self.p(
+            "trusted_local_bootstrap_allowed",
+            "disabled_for_public_player_plane",
+        )
     }
-
     pub fn allows_local_chain_runtime(self) -> bool {
         self == Self::TrustedLocalOnly
     }
-
     pub fn local_chain_runtime_mode(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "launcher_managed_local_runtime_allowed"
-        } else {
-            "blocked_for_public_player_plane"
-        }
+        self.p(
+            "launcher_managed_local_runtime_allowed",
+            "blocked_for_public_player_plane",
+        )
     }
-
     pub fn node_admission_mode(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "trusted_local_preview_only"
-        } else {
-            "operator_managed_node_onboarding_only"
-        }
+        self.p(
+            "trusted_local_preview_only",
+            "operator_managed_node_onboarding_only",
+        )
     }
-
     pub fn gui_agent_action_surface(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "legacy_shared_local_preview"
-        } else {
-            "legacy_private_control_plane_only"
-        }
+        self.p(
+            "legacy_shared_local_preview",
+            "legacy_private_control_plane_only",
+        )
     }
-
     pub fn hosted_player_access_verdict(self) -> &'static str {
-        if self == Self::TrustedLocalOnly {
-            "trusted_local_only_preview"
-        } else {
-            "hosted_custody_disabled"
-        }
+        self.p("trusted_local_only_preview", "hosted_custody_disabled")
     }
-
     pub fn requires_loopback_private_control(self) -> bool {
         self == Self::HostedPublicJoin
     }
-
     pub fn disables_browser_signer_bootstrap(self) -> bool {
         self == Self::HostedPublicJoin
     }
@@ -155,8 +132,14 @@ pub fn hosted_strong_auth_test_env_lock() -> &'static std::sync::Mutex<()> {
 }
 
 pub mod hosted_test_env {
+    pub const ISSUER: &str = "";
+    pub const LOGIN: &str = "";
+    pub type Scenario<'a> = (&'a str, &'a [(&'a str, &'a std::ffi::OsStr)]);
     pub fn run(_values: &[(&str, &std::ffi::OsStr)]) -> bool {
         false
+    }
+    pub fn run_scenarios(_scenarios: &[Scenario<'_>]) -> Option<usize> {
+        None
     }
     pub fn with_issuer(_seed: Option<u8>) -> bool {
         false

@@ -17,7 +17,8 @@ pub(crate) struct IdentityReply {
 pub(crate) struct IdentityService {
     #[cfg(feature = "hosted-custody")]
     pub(super) custody: Option<super::custody::CustodyConfig>,
-    #[cfg(feature = "hosted-custody")]
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(super) custody: Option<()>,
     pub(super) custody_management_enabled: bool,
     pub config: IdentityConfig,
     pub store: IdentityStore,
@@ -178,6 +179,9 @@ impl IdentityService {
         false
     }
 
+    #[cfg(not(feature = "hosted-custody"))]
+    pub(crate) fn enable_managed_login_test_adapter(&mut self) {}
+
     pub fn new(mut config: IdentityConfig) -> Result<Self, String> {
         let webauthn = WebAuthnAdapter::new(&config.rp.rp_id, &config.rp.allowed_origins)
             .map_err(|_| "invalid WebAuthn configuration".to_string())?;
@@ -218,6 +222,8 @@ impl IdentityService {
         }
         #[cfg(feature = "hosted-custody")]
         let custody = super::custody::CustodyConfig::from_env(&config.session_key)?;
+        #[cfg(not(feature = "hosted-custody"))]
+        let custody: Option<()> = None;
         #[cfg(feature = "hosted-custody")]
         if let Some(custody) = &custody {
             custody
@@ -233,13 +239,12 @@ impl IdentityService {
             .require_revocation_configuration_if_registered()
             .map_err(|e| e.to_string())?;
         Ok(Self {
-            #[cfg(feature = "hosted-custody")]
             custody,
-            #[cfg(feature = "hosted-custody")]
-            custody_management_enabled: std::env::var("OASIS7_CUSTODY_MANAGEMENT_UI_ENABLED")
-                .ok()
-                .as_deref()
-                == Some("true"),
+            custody_management_enabled: cfg!(feature = "hosted-custody")
+                && std::env::var("OASIS7_CUSTODY_MANAGEMENT_UI_ENABLED")
+                    .ok()
+                    .as_deref()
+                    == Some("true"),
             participant_entry: super::participant_entry::ParticipantEntry::from_env()?,
             config,
             store,
