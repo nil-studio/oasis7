@@ -461,7 +461,7 @@ def verify_mainnet_readonly_upload():
     import hashlib
 
     section = reusable_native.split("      - name: Verify mainnet read-only installer upload inventory\n", 1)[1].split(
-        "      - name: Upload mainnet package artifacts\n", 1)[0]
+        "      - name:", 1)[0]
     assert "if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)" in section
     shell = textwrap.dedent(section.split("        run: |\n", 1)[1])
     checksum_step = reusable_native.split("      - name: Generate mainnet checksums\n", 1)[1].split(
