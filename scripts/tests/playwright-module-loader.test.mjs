@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserExecutablePath, fullBrowserLaunchOptions, loadPlaywright } from './playwright-module-loader.mjs';
+import { browserExecutablePath, fullBrowserLaunchOptions, loadPlaywright } from '../playwright-module-loader.mjs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'oasis7-playwright-loader-'));
 const previous = process.env.OASIS7_PLAYWRIGHT_NODE_MODULES;
@@ -21,7 +21,7 @@ try {
   await test('finds Playwright near the invoking script without a platform runtime', async () => {
     // Isolate the fallback check from any real repository-pinned installation.
     const copied = join(tmp, 'fallback-loader.mjs');
-    copyFileSync(new URL('./playwright-module-loader.mjs', import.meta.url), copied);
+    copyFileSync(new URL('../playwright-module-loader.mjs', import.meta.url), copied);
     const { loadPlaywright: fromFallback } = await import(pathToFileURL(copied));
     assert.equal(fromFallback(caller, {}).source, 'local');
   });
@@ -62,7 +62,7 @@ try {
     mkdirSync(pinned, { recursive: true });
     writeFileSync(join(pinned, 'index.js'), "module.exports = { source: 'pinned' };\n");
     const copied = join(scripts, 'playwright-module-loader.mjs');
-    copyFileSync(new URL('./playwright-module-loader.mjs', import.meta.url), copied);
+    copyFileSync(new URL('../playwright-module-loader.mjs', import.meta.url), copied);
     const { loadPlaywright: fromPinned } = await import(pathToFileURL(copied));
     assert.equal(fromPinned(caller, {}).source, 'pinned');
     assert.equal(fromPinned(caller, { OASIS7_PLAYWRIGHT_MODULE: overridePackage }).source, 'override');
