@@ -65,8 +65,50 @@ class PackageTest(unittest.TestCase):
             result = self.run_cli("seal", stage, kind, SOURCE)
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def assemble(self, source=SOURCE):
-        return self.run_cli("assemble", self.root, source, "release")
+    def assemble(self, source=SOURCE, *, canonical_only=False):
+        mode = ["--canonical-only"] if canonical_only else []
+        return self.run_cli("assemble", self.root, source, "release", *mode)
+
+    def remove_aliases(self):
+        for name in ("software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"):
+            (self.web / name).unlink()
+        self.make_stages()
+
+    def test_canonical_only_accepts_complete_package(self):
+        self.remove_aliases()
+        result = self.assemble(canonical_only=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = self.root / "hosted-login" / "web"
+        self.assertTrue((out / "viewer.js").is_file())
+        self.assertTrue((out / BRIDGE).is_file())
+        self.assertFalse((out / "software_safe.js").exists())
+
+    def test_canonical_only_rejects_raw_alias_with_valid_receipt(self):
+        result = self.assemble(canonical_only=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("canonical-only Hosted Viewer retains retired alias", result.stderr)
+
+    def test_canonical_only_rejects_compressed_alias_with_valid_receipt(self):
+        self.remove_aliases()
+        (self.web / "software_safe.js.br").write_bytes(b"old bundle")
+        self.make_stages()
+        result = self.assemble(canonical_only=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("software_safe.js.br", result.stderr)
+
+    def test_canonical_only_requires_canonical_claim(self):
+        self.remove_aliases()
+        (self.web / "viewer_first_agent_claim_evidence.html").unlink()
+        self.make_stages()
+        result = self.assemble(canonical_only=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("viewer_first_agent_claim_evidence.html", result.stderr)
+
+    def test_compat_default_still_requires_aliases(self):
+        self.remove_aliases()
+        result = self.assemble()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("software_safe", result.stderr)
 
     def assert_rejected(self, expected, source=SOURCE):
         result = self.assemble(source)
