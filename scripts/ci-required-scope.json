@@ -1335,10 +1335,10 @@
     "scripts/ci-contract-jobs.test.py": ["workflow_governance"],
     "scripts/ci-browser-deps.py": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
     ".github/actions/setup-ci-browser/action.yml": ["workflow_governance", "viewer_js_required", "viewer_performance_report", "site_quality"],
-    "scripts/tests/ci-browser-deps.test.py": ["workflow_governance"],
+    "scripts/ci-browser-deps.test.py": ["workflow_governance"],
     "scripts/tests/ci-browser-offline-apt.test.py": ["workflow_governance"],
     "scripts/ci-tool-cache.py": ["workflow_governance"],
-    "scripts/tests/ci-tool-cache.test.py": ["workflow_governance"],
+    "scripts/ci-tool-cache.test.py": ["workflow_governance"],
     "scripts/ci-worker-build.py": ["workflow_governance"],
     "scripts/ci-worker-build.test.py": ["workflow_governance"],
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
@@ -1431,7 +1431,7 @@
     "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py": ["workflow_governance"],
     "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py": ["workflow_governance"],
     "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py": ["workflow_governance"],
-    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py": ["workflow_governance"],
+    "scripts/plan-rust-required-scope-slice-and-cfg.test.py": ["workflow_governance"],
     "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py": ["workflow_governance"],
     "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py": ["workflow_governance"],
     "scripts/tests/plan-rust-required-scope-selection-part1.test.py": ["workflow_governance"],
@@ -1457,7 +1457,7 @@
     "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py",
     "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py",
     "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
-    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py",
+    "scripts/plan-rust-required-scope-slice-and-cfg.test.py",
     "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py",
     "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
     "scripts/tests/plan-rust-required-scope-selection-part1.test.py",
@@ -1521,9 +1521,9 @@
     "scripts/tests/ci-rust-cache-build.test.py",
     "scripts/tests/ci-image-cache.test.py",
     "scripts/ci-support-profiles.test.py",
-    "scripts/tests/ci-browser-deps.test.py",
+    "scripts/ci-browser-deps.test.py",
     "scripts/tests/ci-browser-offline-apt.test.py",
-    "scripts/tests/ci-tool-cache.test.py",
+    "scripts/ci-tool-cache.test.py",
     "scripts/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
     "scripts/pr-review-threads.test.py",
@@ -1532,7 +1532,7 @@
   "python_control_contract_version": 1,
   "python_control_contracts": {
     "scripts/tests/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-workflow-package-runtime-container.test.py"]},
-    "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-tool-cache.test.py"]},
+    "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-builtins.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
     "scripts/ci-trusted-full-provider.test.py": {"group": "workflow_governance", "tests": ["scripts/ci-trusted-full-provider.test.py"]},
@@ -1671,11 +1671,11 @@
     },
     "scripts/ci-browser-deps.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-browser-deps.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/tests/ci-tool-cache.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/ci-browser-deps.test.py", "scripts/tests/ci-browser-offline-apt.test.py", "scripts/ci-tool-cache.test.py", "scripts/ci-workflow.test.py"]
     },
-    "scripts/tests/ci-browser-deps.test.py": {
+    "scripts/ci-browser-deps.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-browser-deps.test.py"]
+      "tests": ["scripts/ci-browser-deps.test.py"]
     },
     "scripts/tests/ci-browser-offline-apt.test.py": {
       "group": "workflow_governance",
@@ -1683,11 +1683,11 @@
     },
     "scripts/ci-tool-cache.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-tool-cache.test.py", "scripts/ci-worker-build.test.py", "scripts/tests/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
+      "tests": ["scripts/ci-tool-cache.test.py", "scripts/ci-worker-build.test.py", "scripts/ci-browser-deps.test.py", "scripts/ci-workflow.test.py"]
     },
-    "scripts/tests/ci-tool-cache.test.py": {
+    "scripts/ci-tool-cache.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/ci-tool-cache.test.py"]
+      "tests": ["scripts/ci-tool-cache.test.py"]
     },
     "scripts/ci-worker-build.py": {
       "group": "workflow_governance",
@@ -2203,7 +2203,7 @@
         "scripts/tests/plan-rust-required-scope-retired-and-viewer.test.py",
         "scripts/tests/plan-rust-required-scope-custody-and-additive.test.py",
         "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py",
-        "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py",
+        "scripts/plan-rust-required-scope-slice-and-cfg.test.py",
         "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py",
         "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py",
         "scripts/tests/plan-rust-required-scope-selection-part1.test.py",
@@ -2248,9 +2248,9 @@
       "group": "workflow_governance",
       "tests": ["scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof.test.py"]
     },
-    "scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py": {
+    "scripts/plan-rust-required-scope-slice-and-cfg.test.py": {
       "group": "workflow_governance",
-      "tests": ["scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py"]
+      "tests": ["scripts/plan-rust-required-scope-slice-and-cfg.test.py"]
     },
     "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts.test.py": {
       "group": "workflow_governance",

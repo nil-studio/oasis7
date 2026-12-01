@@ -10,7 +10,7 @@ import textwrap
 import unittest
 from unittest.mock import patch
 
-HERE = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('selector', HERE / 'plan-rust-required-scope.py')
 selector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(selector)
@@ -462,12 +462,23 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         reordered_head = self.commit()
         self.assertEqual(selector.select(self.config, split_base, reordered_head, profile='pr-fast')['scope'], 'full')
 
-        # 6) Re-splitting an existing pure evolving shard (e.g. ci-workflow-core-part9.test.py) also narrows to targeted
-        self.write('scripts/ci-workflow-core-part9.test.py', '# existing shard\n')
-        self.write('scripts/ci-required-scope.json', json.dumps(self.config))
+        # 6) Re-splitting an existing pure evolving shard also narrows to targeted
+        reshard_old = 'scripts/ci-workflow-core-part97.test.py'
+        reshard_base_cfg = copy.deepcopy(self.config)
+        reshard_base_cfg['scoped_control_paths'][reshard_old] = ['workflow_governance']
+        reshard_base_cfg['workflow_governance_python_tests'] = [
+            *reshard_base_cfg['workflow_governance_python_tests'],
+            reshard_old,
+        ]
+        reshard_base_cfg['python_control_contracts'][reshard_old] = {
+            'group': 'workflow_governance',
+            'tests': [reshard_old],
+        }
+        self.write(reshard_old, '# existing shard\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(reshard_base_cfg))
         reshard_base = self.commit()
         reshard_new = 'scripts/ci-workflow-core-part98.test.py'
-        reshard_cfg = copy.deepcopy(self.config)
+        reshard_cfg = copy.deepcopy(reshard_base_cfg)
         reshard_cfg['scoped_control_paths'][reshard_new] = ['workflow_governance']
         reshard_cfg['workflow_governance_python_tests'] = [
             *reshard_cfg['workflow_governance_python_tests'],
@@ -477,11 +488,11 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
             'group': 'workflow_governance',
             'tests': [reshard_new],
         }
-        self.write('scripts/ci-workflow-core-part9.test.py', '# split out part98\n')
+        self.write(reshard_old, '# split out part98\n')
         self.write(reshard_new, '# split shard part98\n')
         self.write('scripts/ci-required-scope.json', json.dumps(reshard_cfg))
         reshard_head = self.commit()
-        reshard_plan = selector.select(self.config, reshard_base, reshard_head, profile='pr-fast')
+        reshard_plan = selector.select(reshard_base_cfg, reshard_base, reshard_head, profile='pr-fast')
         self.assertEqual(reshard_plan['scope'], 'targeted', reshard_plan['reasons'])
         self.assertEqual(set(reshard_plan['groups']), {'baseline', 'workflow_governance'})
 

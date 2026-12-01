@@ -14,7 +14,7 @@ from unittest.mock import patch
 import zipfile
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('browser_deps', ROOT / 'scripts/ci-browser-deps.py')
 browser = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(browser)
