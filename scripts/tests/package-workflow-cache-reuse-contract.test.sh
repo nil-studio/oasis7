@@ -53,6 +53,7 @@ def package_native_body(workflow: str, path: Path) -> str:
             "cargo_build_jobs": "1",
             "stage_artifact_name": "",
             "web_dist_artifact_name": "",
+            "mold_cache_read_only": "false",
         }
         resolved_inputs = defaults | caller_inputs
         reusable_job = re.search(
