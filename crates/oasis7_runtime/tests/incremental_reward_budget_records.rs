@@ -7,13 +7,13 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_runtime::{
-    incremental_field_member::*, incremental_field_read::*, incremental_reward_budget_records::*,
-    NodeRewardMintRecord, SystemOrderPoolBudget, WorldState,
+    NodeRewardMintRecord, SystemOrderPoolBudget, WorldState, incremental_field_member::*,
+    incremental_field_read::*, incremental_reward_budget_records::*,
 };
 #[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
-use fixture::{logical, Directory};
+use fixture::{Directory, logical};
 fn physical() -> PageIoBudget {
     PageIoBudget {
         reads_remaining: 2_000_000,
