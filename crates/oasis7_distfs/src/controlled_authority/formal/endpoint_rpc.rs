@@ -98,6 +98,31 @@ fn paid_archive_object(
     ))
 }
 
+// Preserve the original response-copy checksum predicate, but charge the
+// independent second traversal before hashing each chunk. Budget exhaustion
+// is not evidence of a corrupt object and must not poison the endpoint.
+fn archive_object_checksum_matches(
+    bytes: &[u8],
+    id: &str,
+    budget: Option<&mut RpcReadBudget<'_>>,
+) -> Result<bool, FormalError> {
+    if bytes.len() > FORMAL_ARCHIVE_OBJECT_LIMIT as usize {
+        return Ok(false);
+    }
+    let Some(budget) = budget else {
+        return Ok(blake3::hash(bytes).to_hex().as_str() == id);
+    };
+    let mut ctx = budget.context();
+    ctx.consume_steps(1)?;
+    let mut digest = blake3::Hasher::new();
+    for chunk in bytes.chunks(8192) {
+        ctx.charge(1, chunk.len() as u64)?;
+        digest.update(chunk);
+    }
+    ctx.consume_steps(0)?;
+    Ok(digest.finalize().to_hex().as_str() == id)
+}
+
 struct CheckpointRetention {
     _original: ReservedValue<Vec<u8>>,
     _copy_fee: MemoryReservation,
@@ -268,15 +293,22 @@ impl FileFormalEndpoint {
                 };
                 match read {
                     Ok((bytes, retention)) => {
-                        if bytes.as_ref().is_some_and(|bytes| {
-                            bytes.len() > FORMAL_ARCHIVE_OBJECT_LIMIT as usize
-                                || blake3::hash(bytes).to_hex().as_str() != id
-                        }) {
-                            self.poisoned = true;
-                            Err(invalid("formal archived object checksum"))
-                        } else {
-                            archive_retention = retention;
-                            Ok(Value::ArchiveObject(bytes))
+                        let checked = match bytes.as_ref() {
+                            Some(bytes) => {
+                                archive_object_checksum_matches(bytes, id, budget.as_mut())
+                            }
+                            None => Ok(true),
+                        };
+                        match checked {
+                            Ok(true) => {
+                                archive_retention = retention;
+                                Ok(Value::ArchiveObject(bytes))
+                            }
+                            Ok(false) => {
+                                self.poisoned = true;
+                                Err(invalid("formal archived object checksum"))
+                            }
+                            Err(error) => Err(error),
                         }
                     }
                     Err(error) => Err(error),
