@@ -13,6 +13,10 @@ from unittest.mock import patch
 import importlib.util
 from pathlib import Path
 import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 from ecs_preview_health import validate_evidence
 
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("ecs-preview-install.py"))

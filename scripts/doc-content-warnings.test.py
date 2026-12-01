@@ -12,6 +12,9 @@ import unittest
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+# Direct/local runs must resolve the same sibling Python modules as CI authority.
+sys.path.insert(0, str(ROOT / 'scripts'))
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name.replace('.', '_').replace('-', '_'), HERE / name)

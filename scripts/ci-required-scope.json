@@ -2570,7 +2570,11 @@
       "reason": "portable_cache_sdk_inputs"
     },
     {
-      "match": ["scripts/storage-producer-diagnostics.cjs", "scripts/storage-producer-diagnostics.test.cjs"],
+      "match": [
+        "scripts/storage-producer-diagnostics.cjs",
+        "scripts/storage-producer-diagnostics.test.cjs",
+        "scripts/tests/storage-producer-diagnostics*.test.cjs"
+      ],
       "groups": ["workflow_governance"],
       "reason": "storage_producer_diagnostics"
     },
@@ -2603,7 +2607,8 @@
     {
       "match": [
         "scripts/unified-world-code-terminology-scan.sh",
-        "scripts/unified-world-code-terminology-scan.test.sh"
+        "scripts/unified-world-code-terminology-scan.test.sh",
+        "scripts/tests/unified-world-code-terminology-scan*.test.sh"
       ],
       "groups": [
         "baseline"
@@ -2613,7 +2618,8 @@
     {
       "match": [
         "scripts/pr-review-threads.py",
-        "scripts/pr-review-threads.test.py"
+        "scripts/pr-review-threads.test.py",
+        "scripts/tests/pr-review-threads*.test.py"
       ],
       "groups": [
         "workflow_governance"
@@ -2631,7 +2637,8 @@
     },
     {
       "match": [
-        "scripts/runtime-module-routing-perf-harness.test.py"
+        "scripts/runtime-module-routing-perf-harness.test.py",
+        "scripts/tests/runtime-module-routing-perf-harness*.test.py"
       ],
       "groups": [
         "cargo_tooling_contracts"
@@ -2641,7 +2648,8 @@
     {
       "match": [
         "scripts/safe_git_archive.py",
-        "scripts/safe-git-archive.test.py"
+        "scripts/safe-git-archive.test.py",
+        "scripts/tests/safe-git-archive*.test.py"
       ],
       "groups": [
         "workflow_governance",
@@ -2653,7 +2661,8 @@
     {
       "match": [
         "scripts/release-web-fixture-process.py",
-        "scripts/release-web-startup.test.py"
+        "scripts/release-web-startup.test.py",
+        "scripts/tests/release-web-startup*.test.py"
       ],
       "groups": [
         "operational_contracts"
@@ -2701,7 +2710,10 @@
       "reason": "if_watch_patch_consumers"
     },
     {
-      "match": ["scripts/libp2p-security-source.test.py"],
+      "match": [
+        "scripts/libp2p-security-source.test.py",
+        "scripts/tests/libp2p-security-source*.test.py"
+      ],
       "groups": ["net"],
       "reason": "libp2p_source_contract"
     },
@@ -2716,7 +2728,10 @@
       "reason": "wasm_builder_patch_context"
     },
     {
-      "match": ["scripts/cargo-dev-architecture*"],
+      "match": [
+        "scripts/cargo-dev-architecture*",
+        "scripts/tests/cargo-dev-architecture*.test.py"
+      ],
       "groups": ["rust_baseline", "cargo_tooling_contracts"],
       "reason": "cargo_architecture_boundaries"
     },
@@ -2755,7 +2770,8 @@
       "match": [
         "deny.toml",
         "scripts/check-rustsec-ignore-baseline.sh",
-        "scripts/check-rustsec-ignore-baseline.test.sh"
+        "scripts/check-rustsec-ignore-baseline.test.sh",
+        "scripts/tests/check-rustsec-ignore-baseline*.test.sh"
       ],
       "groups": [
         "rust_baseline",
@@ -2784,7 +2800,9 @@
         "scripts/release-web-fixture-lib.sh",
         "scripts/run-launcher-stack.sh",
         "scripts/run-launcher-stack-hosted-local-mock-funding.test.sh",
-        "scripts/run-launcher-stack-local-mock-lane.test.sh"
+        "scripts/run-launcher-stack-local-mock-lane.test.sh",
+        "scripts/tests/run-launcher-stack-hosted-local-mock-funding*.test.sh",
+        "scripts/tests/run-launcher-stack-local-mock-lane*.test.sh"
       ],
       "groups": [
         "operational_contracts"
@@ -2795,7 +2813,9 @@
       "match": [
         "scripts/formal-live-local-tests.sh",
         "scripts/local-node-lifecycle.test.sh",
-        "scripts/legacy-observer-migration.test.sh"
+        "scripts/legacy-observer-migration.test.sh",
+        "scripts/tests/legacy-observer-migration*.test.sh",
+        "scripts/tests/local-node-lifecycle*.test.sh"
       ],
       "groups": [
         "oasis7_required",
@@ -2841,7 +2861,12 @@
         "site/**",
         "README.md",
         "doc/world-simulator/viewer/viewer-manual.manual.md",
-        "scripts/site-*"
+        "scripts/site-*",
+        "scripts/tests/site-checks-contract*.test.sh",
+        "scripts/tests/site-deck-security-browser*.test.cjs",
+        "scripts/tests/site-discovery-browser*.test.cjs",
+        "scripts/tests/site-discovery-check*.test.py",
+        "scripts/tests/site-release-candidate*.test.cjs"
       ],
       "groups": [
         "site_quality"
@@ -2867,7 +2892,68 @@
         "scripts/build-game-launcher-bundle*",
         "scripts/testnet-packages-linux*",
         "scripts/testnet-packages-windows*",
-        "scripts/fixtures/oasis7-governance-root*"
+        "scripts/fixtures/oasis7-governance-root*",
+        "scripts/tests/build-game-launcher-bundle-dev-cache*.test.sh",
+        "scripts/tests/build-game-launcher-bundle-macos-bash3*.test.sh",
+        "scripts/tests/build-game-launcher-bundle-ops-default*.test.sh",
+        "scripts/tests/game-world-state-sync-commit-module-required*.test.sh",
+        "scripts/tests/oasis7-runtime-finality-baseline*.test.py",
+        "scripts/tests/p2p-node-profile-monitor*.test.py",
+        "scripts/tests/p2p-node-profile-publication*.test.py",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe-safety*.test.py",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe*.test.py",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe*.test.sh",
+        "scripts/tests/p2p-profile-readiness*.test.py",
+        "scripts/tests/p2p-public-testnet-bootstrap-fresh-validator-host*.test.sh",
+        "scripts/tests/p2p-public-testnet-fleet-health*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part1*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part2*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-adversarial-part3*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-blockchain-p1*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-boundaries*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-core-part1*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-core-part2*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-formal-findings*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-storage-adapter-red*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter-storage-red*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-aliases-and-guards*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room-storage-first*.test.py",
+        "scripts/tests/p2p-public-testnet-full-network-clean-room*.test.py",
+        "scripts/tests/p2p-public-testnet-identity-v2-cli-bridge*.test.py",
+        "scripts/tests/p2p-public-testnet-identity-v2-evidence-aggregate*.test.py",
+        "scripts/tests/p2p-public-testnet-identity-v2-signing-tool*.test.py",
+        "scripts/tests/p2p-public-testnet-local-observer-sync*.test.sh",
+        "scripts/tests/p2p-public-testnet-observer-triad-rollout*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-operation-transaction*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-health*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-order*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-rollback-contract*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-rollout*.test.sh",
+        "scripts/tests/p2p-public-testnet-peer-registry*.test.py",
+        "scripts/tests/p2p-public-testnet-service-readback*.test.sh",
+        "scripts/tests/p2p-public-testnet-validator-pair-rebuild-apply*.test.py",
+        "scripts/tests/p2p-public-testnet-validator-pair-rebuild-plan*.test.py",
+        "scripts/tests/p2p-public-testnet-validator-pair-rebuild*.test.py",
+        "scripts/tests/p2p-real-env-host-durable*.test.py",
+        "scripts/tests/p2p-real-env-host-failure*.test.py",
+        "scripts/tests/p2p-real-env-host-monitor*.test.sh",
+        "scripts/tests/p2p-real-env-host-report*.test.py",
+        "scripts/tests/p2p-real-env-observability-attempt*.test.py",
+        "scripts/tests/p2p-real-env-observability-freshness*.test.py",
+        "scripts/tests/p2p-real-env-observability-monitor*.test.sh",
+        "scripts/tests/p2p-real-env-observability-routing*.test.py",
+        "scripts/tests/p2p-real-env-snapshot-durable*.test.py",
+        "scripts/tests/p2p-real-env-traffic-durable*.test.py",
+        "scripts/tests/p2p-real-env-triad-snapshot*.test.sh",
+        "scripts/tests/p2p-triad-http-profile*.test.py",
+        "scripts/tests/release-gate-bash-preflight*.test.sh",
+        "scripts/tests/s10-five-node-game-soak-summary*.test.sh",
+        "scripts/tests/testnet-packages-linux-bundle-bootstrap-contract*.test.sh",
+        "scripts/tests/testnet-packages-windows-governed-closure*.test.sh",
+        "scripts/tests/traffic-monitor-freshness*.test.py",
+        "scripts/tests/traffic-monitor-summary*.test.sh"
       ],
       "groups": [
         "operational_contracts"
@@ -2892,7 +2978,8 @@
         "doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md",
         "doc/testing/evidence/public-testnet-five-node-inventory-2026-06-23.md",
         "doc/testing/evidence/public-testnet-governed-bootstrap-validator-triad-registry-2026-09-15.json",
-        "doc/testing/evidence/public-testnet-governed-bootstrap-validator-triad-bootstrap-peers-2026-09-15.txt"
+        "doc/testing/evidence/public-testnet-governed-bootstrap-validator-triad-bootstrap-peers-2026-09-15.txt",
+        "scripts/tests/p2p-public-testnet-fleet-health*.test.py"
       ],
       "groups": [
         "operational_contracts",
@@ -2911,7 +2998,16 @@
         "scripts/p2p-rebuild-linux-bundle-checksums.py",
         "scripts/testnet-packages-windows*",
         "doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md",
-        "doc/testing/evidence/public-testnet-five-node-inventory-2026-06-23.md"
+        "doc/testing/evidence/public-testnet-five-node-inventory-2026-06-23.md",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe-safety*.test.py",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe*.test.py",
+        "scripts/tests/p2p-observer-checkpoint-closure-probe*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-health*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-order*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade-rollback-contract*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-node-upgrade*.test.sh",
+        "scripts/tests/p2p-public-testnet-package-rollout*.test.sh",
+        "scripts/tests/testnet-packages-windows-governed-closure*.test.sh"
       ],
       "groups": [
         "operational_contracts",
@@ -2938,7 +3034,25 @@
         "scripts/packaging-*",
         "scripts/release-packages-trunk*",
         "scripts/testnet-packages-macos*",
-        "scripts/validate-release-platform*"
+        "scripts/validate-release-platform*",
+        "scripts/tests/build-builtin-wasm-candidate-batch*.test.sh",
+        "scripts/tests/build-wasm-builder-workspace*.test.sh",
+        "scripts/tests/ecs-preview-compatibility*.test.py",
+        "scripts/tests/ecs-preview-install*.test.py",
+        "scripts/tests/ecs-preview-release*.test.py",
+        "scripts/tests/ecs-preview-update*.test.py",
+        "scripts/tests/native-packaging-contract*.test.sh",
+        "scripts/tests/package-ecs-cold-entry-restart*.test.py",
+        "scripts/tests/package-ecs-resource-monitor*.test.py",
+        "scripts/tests/package-ecs*.test.py",
+        "scripts/tests/package-native-stage*.test.py",
+        "scripts/tests/package-release-runtime-support-image*.test.py",
+        "scripts/tests/package-release-version*.test.py",
+        "scripts/tests/package-source-plan*.test.py",
+        "scripts/tests/package-workflow-cache-reuse-contract*.test.sh",
+        "scripts/tests/packaging-artifact-size-contract*.test.sh",
+        "scripts/tests/release-packages-trunk-cache-contract*.test.sh",
+        "scripts/tests/testnet-packages-macos-arm64-contract*.test.sh"
       ],
       "groups": [
         "packaging_contracts"
@@ -2976,7 +3090,18 @@
         "scripts/tests/find-python-with-module.test.sh",
         "scripts/testing-manual-active-contract.test.sh",
         "scripts/readme-link-check.sh",
-        "scripts/prepare-playability-l4-review.sh"
+        "scripts/prepare-playability-l4-review.sh",
+        "scripts/tests/doc-content-warnings*.test.py",
+        "scripts/tests/doc-core-content-check*.test.py",
+        "scripts/tests/doc-governance-check*.test.sh",
+        "scripts/tests/doc-governance-scope*.test.py",
+        "scripts/tests/document-corpus-inventory-check*.test.py",
+        "scripts/tests/product-doc-content-callers*.test.sh",
+        "scripts/tests/product-doc-content-check*.test.py",
+        "scripts/tests/product-doc-governance-check*.test.py",
+        "scripts/tests/resolve-product-doc-ci-range*.test.py",
+        "scripts/tests/system-design-traceability-check*.test.py",
+        "scripts/tests/testing-manual-active-contract*.test.sh"
       ],
       "groups": [
         "doc_checker_contracts"
@@ -2989,7 +3114,13 @@
         "scripts/tests/cargo-dev-windows-toolchain*.test.sh",
         "scripts/check-standalone-tool-lockfiles*",
         "scripts/tests/check-standalone-tool-lockfiles.test.sh",
-        "scripts/check-launcher-p2p-dependency*"
+        "scripts/check-launcher-p2p-dependency*",
+        "scripts/tests/cargo-dev-architecture*.test.py",
+        "scripts/tests/cargo-dev-lib*.test.sh",
+        "scripts/tests/cargo-dev-sccache*.test.sh",
+        "scripts/tests/cargo-dev-worktree-isolation*.test.sh",
+        "scripts/tests/check-launcher-p2p-dependency-surface*.test.sh",
+        "scripts/tests/ci-bin-ownership*.test.py"
       ],
       "groups": [
         "cargo_tooling_contracts"
@@ -3001,7 +3132,9 @@
         "scripts/ci-trusted-full-regression-cache-roles.mjs",
         "scripts/ci-trusted-full-regression-cache-roles.test.mjs",
         "scripts/ci-trusted-full-regression-cache-transport.mjs",
-        "scripts/ci-trusted-full-regression-cache-transport.test.mjs"
+        "scripts/ci-trusted-full-regression-cache-transport.test.mjs",
+        "scripts/tests/ci-trusted-full-regression-cache-roles*.test.mjs",
+        "scripts/tests/ci-trusted-full-regression-cache-transport*.test.mjs"
       ],
       "groups": [
         "workflow_governance"
@@ -3010,7 +3143,8 @@
     },
     {
       "match": [
-        "scripts/rust-full-tier-trunk-prerequisite-contract.test.sh"
+        "scripts/rust-full-tier-trunk-prerequisite-contract.test.sh",
+        "scripts/tests/rust-full-tier-trunk-prerequisite-contract*.test.sh"
       ],
       "groups": [
         "workflow_governance"
@@ -3020,7 +3154,8 @@
     {
       "match": [
         "scripts/install-ci-trunk.sh",
-        "scripts/install-ci-trunk.test.sh"
+        "scripts/install-ci-trunk.test.sh",
+        "scripts/tests/install-ci-trunk*.test.sh"
       ],
       "groups": [
         "workflow_governance",
@@ -3081,7 +3216,14 @@
         "scripts/copy-viewer-*",
         "scripts/bundle-freshness*",
         "scripts/agent-browser-*",
-        "scripts/verify-gameplay-attraction-automation.sh"
+        "scripts/verify-gameplay-attraction-automation.sh",
+        "scripts/tests/agent-browser-lifecycle-contract*.test.sh",
+        "scripts/tests/bundle-freshness-lib*.test.sh",
+        "scripts/tests/copy-viewer-web-dist*.test.sh",
+        "scripts/tests/viewer-performance-report-only-contract*.test.sh",
+        "scripts/tests/viewer-prompt-control-race-identity*.test.sh",
+        "scripts/tests/viewer-prompt-control-race*.test.sh",
+        "scripts/tests/viewer-prompt-control-regression*.test.sh"
       ],
       "groups": [
         "viewer_js_required"
@@ -3101,7 +3243,8 @@
     {
       "match": [
         "scripts/playwright-module-loader.mjs",
-        "scripts/playwright-module-loader.test.mjs"
+        "scripts/playwright-module-loader.test.mjs",
+        "scripts/tests/playwright-module-loader*.test.mjs"
       ],
       "groups": [
         "viewer_js_required"
@@ -3114,7 +3257,10 @@
         "scripts/launcher-help*",
         "scripts/run-producer-playtest.sh",
         "scripts/run-playability-l4b-agent.sh",
-        "scripts/run-game-test-ab.sh"
+        "scripts/run-game-test-ab.sh",
+        "scripts/tests/worktree-harness-contract*.test.sh",
+        "scripts/tests/worktree-harness-lifecycle-races*.test.sh",
+        "scripts/tests/worktree-harness-lifecycle*.test.sh"
       ],
       "groups": [
         "operational_contracts"
@@ -3130,7 +3276,8 @@
         "scripts/check-governance-hygiene*",
         "scripts/check-rust-hygiene*",
         "scripts/lint-skills*",
-        "skills-lock.json"
+        "skills-lock.json",
+        "scripts/tests/check-governance-hygiene*.test.py"
       ],
       "groups": [
         "baseline"
@@ -3141,7 +3288,8 @@
       "match": [
         "crates/oasis7_viewer/scripts/viewer-performance*",
         "crates/oasis7_viewer/software_safe_src/performance*",
-        "scripts/viewer-performance*"
+        "scripts/viewer-performance*",
+        "scripts/tests/viewer-performance-report-only-contract*.test.sh"
       ],
       "groups": [
         "viewer_performance_report"
@@ -3150,7 +3298,8 @@
     },
     {
       "match": [
-        "scripts/new-task-worktree*"
+        "scripts/new-task-worktree*",
+        "scripts/tests/new-task-worktree*.test.sh"
       ],
       "groups": [
         "cargo_tooling_contracts",
@@ -3160,7 +3309,8 @@
     },
     {
       "match": [
-        "scripts/resource-cleanup*"
+        "scripts/resource-cleanup*",
+        "scripts/tests/resource-cleanup-executor*.test.py"
       ],
       "groups": [
         "workflow_governance",
@@ -3170,7 +3320,8 @@
     },
     {
       "match": [
-        "scripts/worktree-gc-report*"
+        "scripts/worktree-gc-report*",
+        "scripts/tests/worktree-gc-report*.test.sh"
       ],
       "groups": [
         "workflow_governance"
@@ -3324,7 +3475,85 @@
         "scripts/tests/ci-local-signer-tests*.test.py",
         "scripts/tests/ci-portable-cache-archive*.test.py",
         "scripts/tests/ci-portable-cache-job*.test.py",
-        "scripts/tests/ci-postgres*.test.py"
+        "scripts/tests/ci-postgres*.test.py",
+        "scripts/tests/ci-apt-dns*.test.py",
+        "scripts/tests/ci-apt-install*.test.py",
+        "scripts/tests/ci-browser-deps*.test.py",
+        "scripts/tests/ci-cache-archive*.test.py",
+        "scripts/tests/ci-cache-maintenance*.test.py",
+        "scripts/tests/ci-cache-policy*.test.py",
+        "scripts/tests/ci-compile-metrics-contract*.test.sh",
+        "scripts/tests/ci-contract-jobs*.test.py",
+        "scripts/tests/ci-engine-unit*.test.py",
+        "scripts/tests/ci-fast-preview*.test.py",
+        "scripts/tests/ci-formal-process-build-bundles*.test.py",
+        "scripts/tests/ci-formal-process-distfs-and-private*.test.py",
+        "scripts/tests/ci-formal-process-ordinary-and-harnesses*.test.py",
+        "scripts/tests/ci-formal-process-ordinary-delivery*.test.py",
+        "scripts/tests/ci-formal-process-outputs-and-backpressure*.test.py",
+        "scripts/tests/ci-formal-process-parallel-native*.test.py",
+        "scripts/tests/ci-formal-process-partitions*.test.py",
+        "scripts/tests/ci-formal-process-process-part1*.test.py",
+        "scripts/tests/ci-formal-process-process-part2*.test.py",
+        "scripts/tests/ci-formal-process-real-components*.test.py",
+        "scripts/tests/ci-formal-process-targeted-artifact-process*.test.py",
+        "scripts/tests/ci-formal-process-workspace-cache*.test.py",
+        "scripts/tests/ci-formal-process*.test.py",
+        "scripts/tests/ci-full-result*.test.py",
+        "scripts/tests/ci-image-cache*.test.py",
+        "scripts/tests/ci-local-check-plan*.test.py",
+        "scripts/tests/ci-local-check*.test.py",
+        "scripts/tests/ci-portable-cache-container-contract*.test.py",
+        "scripts/tests/ci-python-control-contracts*.test.py",
+        "scripts/tests/ci-release-web-image*.test.py",
+        "scripts/tests/ci-required-result*.test.py",
+        "scripts/tests/ci-rust-cache-admission*.test.cjs",
+        "scripts/tests/ci-rust-cache-admission*.test.py",
+        "scripts/tests/ci-rust-cache-build*.test.py",
+        "scripts/tests/ci-rust-governance-report*.test.sh",
+        "scripts/tests/ci-storage-acceptance*.test.py",
+        "scripts/tests/ci-support-profiles*.test.py",
+        "scripts/tests/ci-tests-warning-zero-contract*.test.sh",
+        "scripts/tests/ci-tool-cache*.test.py",
+        "scripts/tests/ci-trusted-full-provider*.test.py",
+        "scripts/tests/ci-worker-build*.test.py",
+        "scripts/tests/ci-workflow-cache-and-local-check*.test.py",
+        "scripts/tests/ci-workflow-core-part1*.test.py",
+        "scripts/tests/ci-workflow-core-part10*.test.py",
+        "scripts/tests/ci-workflow-core-part11*.test.py",
+        "scripts/tests/ci-workflow-core-part12*.test.py",
+        "scripts/tests/ci-workflow-core-part13*.test.py",
+        "scripts/tests/ci-workflow-core-part14*.test.py",
+        "scripts/tests/ci-workflow-core-part2*.test.py",
+        "scripts/tests/ci-workflow-core-part3*.test.py",
+        "scripts/tests/ci-workflow-core-part4*.test.py",
+        "scripts/tests/ci-workflow-core-part5*.test.py",
+        "scripts/tests/ci-workflow-core-part6*.test.py",
+        "scripts/tests/ci-workflow-core-part7*.test.py",
+        "scripts/tests/ci-workflow-core-part8*.test.py",
+        "scripts/tests/ci-workflow-core-part9*.test.py",
+        "scripts/tests/ci-workflow-delivery-and-capacity*.test.py",
+        "scripts/tests/ci-workflow-guards-and-timeouts*.test.py",
+        "scripts/tests/ci-workflow-package-runtime-container*.test.py",
+        "scripts/tests/ci-workflow*.test.py",
+        "scripts/tests/ci-workspace-cache*.test.py",
+        "scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc*.test.py",
+        "scripts/tests/plan-rust-required-scope-custody-and-additive*.test.py",
+        "scripts/tests/plan-rust-required-scope-member-cargo-and-mounts*.test.py",
+        "scripts/tests/plan-rust-required-scope-native-contracts*.test.py",
+        "scripts/tests/plan-rust-required-scope-native-root-and-ordinary-proof*.test.py",
+        "scripts/tests/plan-rust-required-scope-private-and-expanded-native*.test.py",
+        "scripts/tests/plan-rust-required-scope-retired-and-viewer*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part1*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part2*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part3*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part4*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part5*.test.py",
+        "scripts/tests/plan-rust-required-scope-selection-part6*.test.py",
+        "scripts/tests/plan-rust-required-scope-slice-and-cfg*.test.py",
+        "scripts/tests/plan-rust-required-scope-targeted-plans*.test.py",
+        "scripts/tests/plan-rust-required-scope-worker-local*.test.py",
+        "scripts/tests/plan-rust-required-scope*.test.py"
       ],
       "groups": [
         "workflow_governance"
@@ -3333,7 +3562,9 @@
     },
     {
       "match": [
-        "scripts/tests/ci-hosted-login-package*.test.py"
+        "scripts/tests/ci-hosted-login-package*.test.py",
+        "scripts/tests/build-wasm-module*.test.sh",
+        "scripts/tests/ci-run-isolated-game-client-fixture*.test.py"
       ],
       "groups": [
         "workflow_governance",
@@ -3485,7 +3716,8 @@
     },
     {
       "match": [
-        "scripts/cache-permission-probe.test.cjs"
+        "scripts/cache-permission-probe.test.cjs",
+        "scripts/tests/cache-permission-probe*.test.cjs"
       ],
       "groups": [
         "workflow_governance"
@@ -3507,7 +3739,8 @@
     {
       "match": [
         "scripts/check-rust-file-size.sh",
-        "scripts/check-rust-file-size.test.sh"
+        "scripts/check-rust-file-size.test.sh",
+        "scripts/tests/check-rust-file-size*.test.sh"
       ],
       "groups": [
         "rust_baseline",
@@ -3518,7 +3751,8 @@
     {
       "match": [
         "scripts/requirement-trace.py",
-        "scripts/requirement-trace.test.py"
+        "scripts/requirement-trace.test.py",
+        "scripts/tests/requirement-trace*.test.py"
       ],
       "groups": [
         "doc_checker_contracts"
@@ -3545,7 +3779,9 @@
         "scripts/sync-m1-builtin-wasm-artifacts.sh",
         "scripts/sync-m1-builtin-wasm-artifacts.test.sh",
         "scripts/sync-m4-builtin-wasm-artifacts.sh",
-        "scripts/sync-m5-builtin-wasm-artifacts.sh"
+        "scripts/sync-m5-builtin-wasm-artifacts.sh",
+        "scripts/tests/plan-wasm-determinism-scope*.test.sh",
+        "scripts/tests/sync-m1-builtin-wasm-artifacts*.test.sh"
       ],
       "groups": [
         "workflow_governance",
@@ -3587,12 +3823,24 @@
         "scripts/render-ab-metrics.py",
         "scripts/service-readback",
         "scripts/setup-provider-oasis7-runtime.sh",
-        "scripts/submit-module-release-attestation.sh"
+        "scripts/submit-module-release-attestation.sh",
+        "scripts/tests/network-tier-manifest-v2*.test.py",
+        "scripts/tests/provider-parity-p0-runtime-perf*.test.sh",
+        "scripts/tests/public-testnet-release-train-drill*.test.sh"
       ],
       "groups": [
         "operational_contracts"
       ],
       "reason": "operational_and_testnet_scripts"
+    },
+    {
+      "match": [
+        "scripts/tests/ci-compile-metrics-contract*.test.sh",
+        "scripts/tests/ci-ecs-build-metrics*.test.py",
+        "scripts/tests/ci-ecs-cache*.test.py"
+      ],
+      "groups": ["compile_metrics"],
+      "reason": "compile_metrics_contracts"
     }
   ]
 }
