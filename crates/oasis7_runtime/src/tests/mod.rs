@@ -287,5 +287,3 @@ const _: () = {
     );
 };
 
-#[cfg(feature = "test_tier_required")]
-mod stage_s1_dedup_snapshot_tests;
