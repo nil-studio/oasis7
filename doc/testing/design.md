@@ -254,6 +254,9 @@ This matrix is per frozen object, not a whole-file rewrite list. It preserves th
 
 两类构建均保留 `viewer` canonical 与 `software_safe` compat alias；测试 API 的一致性只在显式测试构建与同一 opt-in 条件下成立。构建、复制、stale-dist rebuild 必须保留已选类型，不能因 alias/freshness 修复换用另一构建。具体矩阵和独有 alias anchors 由 [Viewer entry compatibility](../world-simulator/viewer/viewer-web-entry-compatibility.design.md#compat-build-profile-boundary) 承接。
 
+#7611 2g 的 [静态 alias 退役门禁](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md#entry-alias-retirement-gate) 尚未实施；当前 L4-C05 的 canonical/compat 四格继续按现行版本执行。切流时必须保留 release/test 编译身份与 API opt-in 正反例，把兼容入口正例替换为 **新发布产物 alias 缺席及 stale-dist 不回流** 负例，并分别留下真实 build、copy、freshness 与浏览器证据。文档计划不能代签当前候选的 L4/L5。
+
+
 <a id="l4-scaffold-serialization"></a>
 ### 6.6 Scaffold 序列化
 
