@@ -620,7 +620,6 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
 
-
     def test_unbatched_ordinary_and_all_keep_distinct_viewer_identities(self):
         package = 'oasis7_viewer_runtime'
         target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
@@ -641,6 +640,69 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
             artifacts.artifact_logical_name('required', package, target, True, viewer_batched=False),
             'required-test-oasis7_viewer_runtime-bin-oasis7_viewer_live',
         )
+
+
+class UniversalSplittableLibShardingTests(unittest.TestCase):
+    def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
+        chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain']
+        runtime_cases = [f'rt_{i}' for i in range(10)] + ['ignored_rt']
+        plan = {
+            'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+            'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+            'ordinary_harness_costs': json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs'],
+            'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+            'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+            'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+            'fast_plan_exceptions': [], 'formal_suites': [],
+        }
+        manifest = {
+            'scope': 'ordinary',
+            'execution_plan': plan,
+            'binaries': {
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': chain_cases, 'ignored_tests': ['ignored_chain'],
+                },
+                'required-test-oasis7_runtime-lib-oasis7_runtime': {
+                    'package': 'oasis7_runtime', 'target': 'oasis7_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': runtime_cases, 'ignored_tests': ['ignored_rt'],
+                },
+                'other-integration': {
+                    'package': 'oasis7_runtime', 'target': 'other_it',
+                    'target_kind': ['test'], 'variant': 'required', 'ordinary': True,
+                    'tests': ['it_one'], 'ignored_tests': [],
+                },
+            },
+        }
+        with unittest.mock.patch.object(artifacts, 'ORDINARY_EXCLUSIVE_RUNTIME_CASES', frozenset({'exclusive_chain'})):
+            all_covered = []
+            for owner in ('native-0', 'native-1', 'native-2', 'native-3'):
+                entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
+                # Both chain_runtime and oasis7_runtime libs must appear in every shard.
+                binaries_in_shard = {e['binary'] for e in entries}
+                self.assertIn('runtime-tests', binaries_in_shard)
+                self.assertIn('required-test-oasis7_runtime-lib-oasis7_runtime', binaries_in_shard)
+                for e in entries:
+                    b = manifest['binaries'][e['binary']]
+                    active = set(b['tests']) - set(b['ignored_tests'])
+                    if e.get('batch'):
+                        selected = active - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
+                    else:
+                        selected = {e['name']}
+                    all_covered.extend((e['binary'], c) for c in selected)
+            expected = (
+                [('runtime-tests', f'chain_{i}') for i in range(12)]
+                + [('runtime-tests', 'exclusive_chain')]
+                + [('required-test-oasis7_runtime-lib-oasis7_runtime', f'rt_{i}') for i in range(10)]
+                + [('other-integration', 'it_one')]
+            )
+            self.assertCountEqual(all_covered, expected)
+            self.assertEqual(len(all_covered), len(set(all_covered)))
 
 
 if __name__ == '__main__':

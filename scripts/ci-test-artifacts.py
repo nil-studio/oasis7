@@ -59,6 +59,10 @@ _UNIVERSAL_V2_ANCHORS = frozenset(
     if isinstance(cap, dict) and isinstance(slh := cap.get('splittable_lib_harness'), dict)
     and slh.get('universal_v2_anchor') is True
 )
+_SPLITTABLE_LIB_PACKAGES = frozenset(
+    pkg for pkg, cap in _DEFAULT_CAPS.items()
+    if isinstance(cap, dict) and isinstance(cap.get('splittable_lib_harness'), dict)
+)
 
 
 class ProviderArtifact:
@@ -4096,16 +4100,32 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         manifest['binaries'][entry['binary']].get('target_kind'),
         manifest['binaries'][entry['binary']].get('variant')) == (
             'oasis7_chain_runtime', 'oasis7_chain_runtime', ['lib'], 'required')]
+    splittable_packages = set(_SPLITTABLE_LIB_PACKAGES)
+    if universal_sharding and isinstance(effective_plan, dict) and 'ordinary_execution_contract' in effective_plan:
+        splittable_packages.update(resolve_ordinary_execution_contract(effective_plan)['logical_harness_aliases'])
     parent = None
+    split_entries = []
     if len(runtime) == 1:
         parent = runtime[0]
+        split_entries.append(parent)
     elif len(runtime) > 1 or not universal_sharding:
         raise ValueError('targeted ordinary partitions require one complete runtime library')
-    elif len(entries) < len(owners):
+    if universal_sharding:
+        for entry in entries:
+            if entry in split_entries or not entry.get('batch'):
+                continue
+            b = manifest['binaries'][entry['binary']]
+            if (b.get('package') in splittable_packages and b.get('target_kind') == ['lib']
+                    and b.get('variant') == 'required' and behavior_count(entry) >= len(owners)):
+                split_entries.append(entry)
+                if parent is None:
+                    parent = entry
+    if parent is None and len(entries) < len(owners):
         batch_candidates = [entry for entry in entries if entry.get('batch')]
         if not batch_candidates:
             raise ValueError('targeted ordinary partitions have fewer harnesses than shards and no batch target')
         parent = max(batch_candidates, key=lambda item: (behavior_count(item), item['binary']))
+        split_entries.append(parent)
 
     profile = (effective_plan or {}).get('ordinary_harness_costs')
     if profile is None:
@@ -4116,48 +4136,54 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         costs = {tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant', 'mode', 'selector')):
                  row['elapsed_ms'] for row in profile['harnesses']}
 
-    if parent is not None:
-        binary = manifest['binaries'][parent['binary']]
+    cases = set()
+    selected = {owner: set() for owner in owners}
+    buckets = {owner: [] for owner in owners}
+    loads = {owner: 0 for owner in owners}
+    counts = {owner: 0 for owner in owners}
+
+    for split_entry in split_entries:
+        binary = manifest['binaries'][split_entry['binary']]
         if len(binary['tests']) != len(set(binary['tests'])):
             raise ValueError('duplicate runtime case inventory')
-        skipped = set(parent.get('skip', ())) | set(parent.get('skip_exact', ()))
-        cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        if len(cases) < len(owners):
+        skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
+        entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
+        if len(entry_cases) < len(owners):
             raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
         # No per-case duration history exists yet. Hash ordering avoids clustering
         # names from one module, then round-robin balances counts deterministically.
-        ordered = sorted(cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
-        selected = {owner: set(ordered[index::len(owners)]) for index, owner in enumerate(owners)}
-        if (set.union(*selected.values()) != cases
-                or sum(map(len, selected.values())) != len(cases)
-                or any(not names for names in selected.values())):
+        ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
+        entry_selected = {owner: set(ordered[index::len(owners)]) for index, owner in enumerate(owners)}
+        if (set.union(*entry_selected.values()) != entry_cases
+                or sum(map(len, entry_selected.values())) != len(entry_cases)
+                or any(not names for names in entry_selected.values())):
             raise ValueError('incomplete or overlapping runtime case partitions')
-        sub_batch = universal_sharding and len(cases) >= 2 * len(owners)
-        buckets, loads, counts = {}, {}, {}
+        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(owners)
         for index, owner in enumerate(owners):
-            names = selected[owner]
+            names = entry_selected[owner]
             if sub_batch:
                 owner_ordered = ordered[index::len(owners)]
                 halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
-                buckets[owner] = [
-                    dict(parent, skip_exact=sorted(set(parent.get('skip_exact', ())) | (cases - half)),
-                         count=len(half), batch_label=f"{parent['binary']}[{sub_index}/2]")
+                buckets[owner].extend(
+                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
+                         count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]")
                     for sub_index, half in enumerate(halves)
-                ]
+                )
             else:
-                buckets[owner] = [dict(parent, skip_exact=sorted(set(parent.get('skip_exact', ())) | (cases - names)),
-                                       count=len(names))]
-            loads[owner] = 0 if profile is not None else len(names)
-            counts[owner] = len(names)
-    else:
-        cases = set()
-        selected = {owner: set() for owner in owners}
-        buckets = {owner: [] for owner in owners}
-        loads = {owner: 0 for owner in owners}
-        counts = {owner: 0 for owner in owners}
+                buckets[owner].append(
+                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
+                         count=len(names))
+                )
+            if split_entry is parent and profile is None:
+                loads[owner] += len(names)
+            counts[owner] += len(names)
+        if split_entry is parent:
+            cases = entry_cases
+            selected = entry_selected
 
     sliced_counts = {owner: len(buckets[owner]) for owner in owners}
-    remaining = [entry for entry in entries if entry is not parent]
+    split_ids = {id(e) for e in split_entries}
+    remaining = [entry for entry in entries if id(entry) not in split_ids]
     identities = [(entry['binary'], entry.get('filter'), entry.get('name')) for entry in remaining]
     if len(identities) != len(set(identities)):
         raise ValueError('duplicate ordinary execution item')
