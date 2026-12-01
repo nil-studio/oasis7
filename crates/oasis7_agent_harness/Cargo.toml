@@ -14,7 +14,7 @@ serde_json = { workspace = true }
 unicode-normalization = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-oasis7_game_client = { version = "0.1.0", path = "../oasis7_game_client" }
+oasis7_game_client = { version = "0.1.0", path = "../oasis7_game_client", default-features = false }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 
 [dev-dependencies]
