@@ -120,7 +120,13 @@ pub(super) fn paid_business_index_path(
     let headers = paid_path_header_allocation()?;
     let header_fee = {
         let mut ctx = budget.context();
-        ctx.charge(1, (root.node_root.len() + key.len()) as u64)?;
+        // Both legacy get walks clone the complete sentinel table, even when
+        // no physical node is read. Prepay that fixed Work before allocation.
+        let sentinel_work = 2 * MAX_NODES * (size_of::<String>() + 64);
+        ctx.charge(
+            (2 * MAX_NODES + 1) as u64,
+            (sentinel_work + root.node_root.len() + key.len()) as u64,
+        )?;
         ctx.memory()
             .reserve(headers, MemoryClass::Ordinary)
             .map_err(|_| invalid("formal RPC business path header admission"))?

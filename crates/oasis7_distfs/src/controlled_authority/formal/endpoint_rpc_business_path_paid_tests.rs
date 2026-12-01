@@ -31,7 +31,17 @@ fn canonical_empty_business_path_requires_prepaid_sentinel_workspace() {
         assert!(work.remaining_steps() < before);
         assert_eq!(insufficient.used(), 0);
 
+        // Sufficient memory alone must not bypass the two sentinel copies.
         let exact = MemoryBudget::new(headers, 0).unwrap();
+        let short_work = FormalArchiveReadWorkV1::new(1, 128 << 20).unwrap();
+        assert!(paid_business_index_path(
+            &endpoint.store,
+            &root,
+            &key,
+            &mut RpcReadBudget::new(&exact, &short_work, &mut || false),
+        )
+        .is_err());
+        assert_eq!(exact.used(), 0);
         let (path, retained) = paid_business_index_path(
             &endpoint.store,
             &root,
