@@ -1046,6 +1046,9 @@ if role=='rustup' and args==['target','list','--installed']:
 if role=='cargo' and args==['metadata','--no-deps','--format-version','1','--locked','--offline']:
  print(json.dumps({{'target_directory':str(root/'target')}}));sys.exit(0)
 def tap(n):print('TAP version 13\\n1..'+str(n)+'\\n'+'\\n'.join('ok '+str(i)+' fixture assertion' for i in range(1,n+1))+'\\n# tests '+str(n)+'\\n# pass '+str(n))
+if role=='node' and args and args[0].endswith('viewer-local-output.mjs'):
+ assert args[1:]==['dist','release']
+ print(str(pathlib.Path(os.environ['OASIS7_VIEWER_LOCAL_OUTPUT_ROOT'])/'dist'/'release'));sys.exit(0)
 if role=='npm' and 'test:frontend-structure' in args:
  assert 'OASIS7_LOCAL_CHECK' not in os.environ;tap(2);sys.exit(0)
 if role=='npm' and 'test:ui' in args:
@@ -1079,6 +1082,13 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
                        os.access(HERE / name, os.X_OK))
         self.write('scripts/tests/test_industrial_starter_evidence.py',
                    'import unittest\nclass Fixture(unittest.TestCase):\n def test_assertion(self): self.assertEqual(2+2,4)\nunittest.main()\n')
+        # The local fixture checks runner command selection and proof receipts.
+        # Real compiled bytes and HTTP checks remain in the trusted startup suite.
+        self.write('scripts/tests/release-web-startup.test.py',
+                   'import json,sys\nfrom pathlib import Path\n'
+                   'assert sys.argv[1] == "--compiled-viewer-dist"\n'
+                   'assert Path(sys.argv[2]).is_absolute() and sys.argv[2].endswith("/dist/release")\n'
+                   'print(json.dumps({"expected_count":21,"count_ok":True,"passed":True}))\n')
         self.write('scripts/build-viewer-software-safe.sh', '#!/bin/sh\n'
                    '[ "${OASIS7_LOCAL_CHECK:-}" = 1 ] || exit 72\n'
                    '[ -d "$OASIS7_VIEWER_LOCAL_OUTPUT_ROOT" ] || exit 73\n'
@@ -1142,8 +1152,8 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 23)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [19, 4])
+        self.assertEqual(result['checks_executed'], 25)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [21, 4])
         self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
