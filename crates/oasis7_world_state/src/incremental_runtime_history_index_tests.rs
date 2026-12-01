@@ -641,7 +641,7 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
         memory: &MemoryBudget,
     ) -> ReservedValue<VerifiedDomainEventOccurrenceV1<'a>> {
         let mut context = DomainEventProofContextV1::new(
-            &memory,
+            memory,
             MemoryClass::Ordinary,
             CanonicalCborWorkV1 {
                 visits_remaining: 1_000_000,
