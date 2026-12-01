@@ -65,8 +65,9 @@ def package_native_body(workflow: str, path: Path) -> str:
         resolved = resolved.replace("steps: *reusable-native-steps", "steps:")
         for k, v in resolved_inputs.items():
             resolved = resolved.replace(f"${{{{ inputs.{k} }}}}", v)
-            if "${{" not in v:
-                resolved = re.sub(rf"\binputs\.{re.escape(k)}\b", lambda _: v, resolved)
+            sub = (v[3:-2].strip() if v.startswith("${{") and v.endswith("}}")
+                   else (v if v in ("true", "false") else repr(v)))
+            resolved = re.sub(rf"\binputs\.{re.escape(k)}\b", lambda _: sub, resolved)
         resolved = resolved.replace("inputs.os", "matrix.os")
         return resolved
     return body
@@ -390,6 +391,8 @@ def caller_job_body(workflow: str, name: str) -> str:
 
 
 def job_body(workflow: str, name: str) -> str:
+    if name == "package-native":
+        return package_native_body(workflow, Path(name))
     body = caller_job_body(workflow, name)
     uses_match = re.search(r"^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$", body, re.M)
     if uses_match:
@@ -590,7 +593,8 @@ budget_entries = {
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
-    'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
+    'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
+                             0 if 'uses: ./.github/workflows/_reusable-package-native.yml' in (root / '.github/workflows/release-packages.yml').read_text() else 2),
     'testnet-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
     '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
@@ -856,6 +860,8 @@ def evaluate(predicate, context, cancelled=False):
                                   str(not context.get("inputs.canonical_only_web", False)))
     for key in sorted(context, key=len, reverse=True):
         predicate = predicate.replace(key, repr(context[key]))
+    predicate = re.sub(r"(?<![A-Za-z0-9_'\"])true(?![A-Za-z0-9_'\"])", "True", predicate)
+    predicate = re.sub(r"!(?!=)", "not ", predicate)
     return eval(predicate.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
 
 base_context = {"github.ref": "refs/heads/main", "github.event_name": "workflow_dispatch",
@@ -928,8 +934,11 @@ for workflow, name, source in ((release, "package-native", "needs.plan.outputs.c
     for step in re.findall(r"^      - (.*?)(?=^      - |\Z)", body, re.M | re.S):
         if "Swatinem/rust-cache@" not in step:
             if "continue-on-error: true" in step:
-                expected_install = "Web" if name == "web-wasm-cache" else "Release"
-                assert step.startswith("name: Install " + expected_install + " cache admission")
+                if name == "web-wasm-cache":
+                    assert step.startswith("name: Install Web cache admission")
+                else:
+                    assert (step.startswith("name: Install Release cache admission")
+                            or step.startswith("name: Install native dependency cache admission"))
             continue
         for required in ("continue-on-error: true", "cache-provider: github", "cache-on-failure: false",
                          "NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}",
