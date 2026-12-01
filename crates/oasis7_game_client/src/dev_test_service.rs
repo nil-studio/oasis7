@@ -184,16 +184,14 @@ fn dispatch_with(
     }
 }
 
+#[cfg(feature = "hosted-custody")]
 fn admit(config: &Config, caller: &str) -> Result<(), &'static str> {
-    #[cfg(feature = "hosted-custody")]
-    {
-        crate::dev_test_operations::admit_read(config, caller)
-    }
-    #[cfg(not(feature = "hosted-custody"))]
-    {
-        let _ = (config, caller);
-        Err("hosted_custody_disabled")
-    }
+    crate::dev_test_operations::admit_read(config, caller)
+}
+
+#[cfg(not(feature = "hosted-custody"))]
+fn admit(_config: &Config, _caller: &str) -> Result<(), &'static str> {
+    Err("hosted_custody_disabled")
 }
 
 // Security-sensitive input validation stays outside the bounded CLI adapter.
@@ -324,6 +322,50 @@ fn serve_reloading(
     Err("service_listener_closed".into())
 }
 
+#[cfg(feature = "hosted-custody")]
+fn admit_reloading(
+    initial: &Config,
+    load: &impl Fn() -> Result<Config, String>,
+    request: &Request,
+    started: std::time::Instant,
+    deadline: &mut std::time::Instant,
+    body_size: usize,
+    caller: &str,
+) -> Result<u64, &'static str> {
+    use std::time::{Duration, Instant};
+    // The shared ledger lock may block behind another adapter.
+    // Reload and reauthenticate inside that lock, immediately
+    // before changing usage, not only before waiting for it.
+    crate::dev_test_operations::admit_read_checked(initial, caller, || {
+        let current = current_config(initial, load())?;
+        *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
+        if Instant::now() >= *deadline {
+            return Err("admission_deadline_exceeded");
+        }
+        if body_size > current.max_request_bytes {
+            return Err("request_too_large");
+        }
+        let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
+        if authenticated.caller_id != caller {
+            return Err("unauthorized");
+        }
+        Ok(current.max_calls)
+    })
+}
+
+#[cfg(not(feature = "hosted-custody"))]
+fn admit_reloading(
+    _initial: &Config,
+    _load: &impl Fn() -> Result<Config, String>,
+    _request: &Request,
+    _started: std::time::Instant,
+    _deadline: &mut std::time::Instant,
+    _body_size: usize,
+    _caller: &str,
+) -> Result<u64, &'static str> {
+    Err("hosted_custody_disabled")
+}
+
 fn dispatch_reloading(
     initial: &Config,
     received: &Config,
@@ -339,33 +381,7 @@ fn dispatch_reloading(
     };
     let _scope = crate::request_deadline::Scope::enter(*deadline);
     dispatch_with(received, request, now, |caller| {
-        #[cfg(feature = "hosted-custody")]
-        {
-            use std::time::{Duration, Instant};
-            // The shared ledger lock may block behind another adapter.
-            // Reload and reauthenticate inside that lock, immediately
-            // before changing usage, not only before waiting for it.
-            crate::dev_test_operations::admit_read_checked(initial, caller, || {
-                let current = current_config(initial, load())?;
-                *deadline = (*deadline).min(started + Duration::from_millis(current.timeout_ms));
-                if Instant::now() >= *deadline {
-                    return Err("admission_deadline_exceeded");
-                }
-                if body_size > current.max_request_bytes {
-                    return Err("request_too_large");
-                }
-                let authenticated = authenticate_token(&current, &request.credential, unix_now()?)?;
-                if authenticated.caller_id != caller {
-                    return Err("unauthorized");
-                }
-                Ok(current.max_calls)
-            })
-        }
-        #[cfg(not(feature = "hosted-custody"))]
-        {
-            let _ = (initial, &load, started, deadline, body_size, caller);
-            Err("hosted_custody_disabled")
-        }
+        admit_reloading(initial, load, request, started, deadline, body_size, caller)
     })
 }
 
@@ -674,7 +690,6 @@ mod tests {
             .join(format!("oasis7-service-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
-        #[cfg(feature = "hosted-custody")]
         assert_ne!(
             crate::dev_test_operations::usage_key("a", "b\0c"),
             crate::dev_test_operations::usage_key("a\0b", "c")
