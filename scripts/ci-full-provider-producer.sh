@@ -8,7 +8,8 @@ verify_provider_job() {
   [[ "${GITHUB_ACTIONS:-}" == true &&
      "${GITHUB_REPOSITORY:-}" == nil-studio/oasis7 &&
      "${GITHUB_REF:-}" == refs/heads/main &&
-     "${GITHUB_WORKFLOW_REF:-}" == nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main &&
+     ( "${GITHUB_WORKFLOW_REF:-}" == nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main ||
+       "${GITHUB_WORKFLOW_REF:-}" == nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main ) &&
      "${GITHUB_JOB:-}" == "$job" &&
      "${GITHUB_SHA:-}" == "${GITHUB_WORKFLOW_SHA:-}" &&
      "$1" =~ ^[0-9a-f]{40}$ && "$1" == "${GITHUB_SHA:-}" &&

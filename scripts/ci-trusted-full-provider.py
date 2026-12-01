@@ -23,6 +23,8 @@ MAX_RECORD_BYTES = 256 * 1024
 MAX_MEMBERS = 32
 REPOSITORY = 'nil-studio/oasis7'
 WORKFLOW = f'{REPOSITORY}/.github/workflows/rust.yml@refs/heads/main'
+FULL_WORKFLOW = f'{REPOSITORY}/.github/workflows/rust-full.yml@refs/heads/main'
+WORKFLOWS = (WORKFLOW, FULL_WORKFLOW)
 
 
 def positive(value):
@@ -49,11 +51,12 @@ def identity(root, source):
 def trusted_consumer(env, source):
     required = {
         'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY,
-        'GITHUB_REF': 'refs/heads/main', 'GITHUB_WORKFLOW_REF': WORKFLOW,
+        'GITHUB_REF': 'refs/heads/main',
         'GITHUB_SHA': source, 'GITHUB_WORKFLOW_SHA': source, 'GITHUB_JOB': 'full-regression',
         'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'X64',
     }
-    if any(env.get(name) != value for name, value in required.items()):
+    if (any(env.get(name) != value for name, value in required.items())
+            or env.get('GITHUB_WORKFLOW_REF') not in WORKFLOWS):
         raise ValueError('Provider handoff requires the exact trusted full regression job')
     event = env.get('GITHUB_EVENT_NAME')
     if event == 'workflow_dispatch':

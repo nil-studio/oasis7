@@ -357,18 +357,23 @@ class History:
     """Fixed Actions facts; the real selector and receipt validator decide."""
     repository = "nil-studio/oasis7"
 
-    def __init__(self, runs, artifacts=None, payloads=None, jobs=None, attempts=None):
+    def __init__(self, runs, artifacts=None, payloads=None, jobs=None, attempts=None, full_workflow_id=None):
         self.runs = runs
         self.artifacts = artifacts or {}
         self.payloads = payloads or {}
         self.jobs = jobs or {}
         self.attempts = attempts or {}
+        self.full_workflow_id = full_workflow_id
         self.downloads = []
         self.queries = []
 
     def get(self, path):
         if path == "actions/workflows/rust.yml":
             return {"id": 7}
+        if path == "actions/workflows/rust-full.yml":
+            if self.full_workflow_id is None:
+                raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO())
+            return {"id": self.full_workflow_id}
         parts = path.split("/")
         if len(parts) == 5 and parts[:2] == ["actions", "runs"] and parts[3] == "attempts":
             return self.attempts[(int(parts[2]), int(parts[4]))]
@@ -382,7 +387,10 @@ class History:
         parts = parsed.path.split("/")
         if parts[:2] == ["actions", "workflows"] and parts[-1] == "runs":
             query = urllib.parse.parse_qs(parsed.query)
-            result = [run for run in self.runs if run["event"] == query["event"][0]]
+            wf_id = int(parts[2])
+            result = [run for run in self.runs
+                      if run["event"] == query["event"][0]
+                      and ("workflow_id" not in run or run["workflow_id"] == wf_id)]
             for parameter, field in (("status", "status"), ("head_sha", "head_sha"), ("branch", "head_branch")):
                 if parameter in query:
                     result = [run for run in result if run[field] == query[parameter][0]]
@@ -1451,7 +1459,8 @@ class ReadRetries(unittest.TestCase):
     def test_failed_later_page_never_qualifies_a_green_prefix(self):
         api = module.GitHub("nil-studio/oasis7", "test-only")
         _, green, _ = fixture()
-        responses = [Response({"id": 7}),
+        responses = [self.error(api, 404, "actions/workflows/rust-full.yml"),
+                     Response({"id": 7}),
                      Response({"total_count": 2, "workflow_runs": [green]}, f'<{api.root}page2>; rel="next"'),
                      *[self.error(api, 502, "page2") for _ in range(3)]]
         with mock.patch.object(api.opener, "open", side_effect=responses) as opened, \
@@ -1459,8 +1468,8 @@ class ReadRetries(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError):
                 module.find_verified(api, A, CONFIG, "definition")
         download.assert_not_called()
-        self.assertEqual(opened.call_count, 5)
-        self.assertEqual(api.requests, 5)
+        self.assertEqual(opened.call_count, 6)
+        self.assertEqual(api.requests, 6)
         self.assertEqual([call.args[0].full_url for call in opened.call_args_list[-3:]], [api.root + "page2"] * 3)
 
     def test_retry_failure_cannot_publish_admission_files_or_success_output(self):
@@ -1716,7 +1725,7 @@ class CollectionRecovery(unittest.TestCase):
             def opened(request, **options):
                 path = request.full_url.removeprefix(api.root)
                 requests.append(path)
-                if path == "actions/workflows/rust.yml" or path == "actions/runs/90":
+                if path in {"actions/workflows/rust.yml", "actions/workflows/rust-full.yml"} or path == "actions/runs/90":
                     return Response(scenario.api.get(path))
                 key = "workflow_runs" if path.startswith("actions/workflows/") else path.split("?", 1)[0].rsplit("/", 1)[1]
                 entries = scenario.api.pages(path, key)
@@ -1764,7 +1773,7 @@ class CollectionRecovery(unittest.TestCase):
             self.assertFalse(github_output.exists())
             self.assertEqual(stdout.getvalue(), "")
             self.assertEqual(len(self.facts(stderr)), 3)
-            self.assertEqual(api.requests, 5)  # current run + workflow + three complete collection attempts
+            self.assertEqual(api.requests, 6)  # current run + workflows + three complete collection attempts
 
     def test_health_cli_can_recover_reads_without_clearing_a_previous_failure(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1780,7 +1789,9 @@ class CollectionRecovery(unittest.TestCase):
         client_type = module.GitHub
         def factory(*args, **kwargs):
             api = client_type(*args, **kwargs)
-            api.opener.open = mock.Mock(side_effect=[Response({"id": 7}),
+            api.opener.open = mock.Mock(side_effect=[
+                urllib.error.HTTPError(api.root + "actions/workflows/rust-full.yml", 404, "Not Found", {}, io.BytesIO()),
+                Response({"id": 7}),
                 Response({"total_count": 2, "workflow_runs": [green]})])
             clients.append(api)
             return api
@@ -1795,8 +1806,8 @@ class CollectionRecovery(unittest.TestCase):
              redirect_stdout(stdout), redirect_stderr(stderr):
             with self.assertRaisesRegex(ValueError, "API collection incomplete"):
                 module.main()
-        self.assertEqual(clients[0].requests, 2)
-        self.assertEqual(clients[0].opener.open.call_count, 2)
+        self.assertEqual(clients[0].requests, 3)
+        self.assertEqual(clients[0].opener.open.call_count, 3)
         self.assertEqual(stdout.getvalue(), "")
         self.assertEqual([fact["attempt"] for fact in self.facts(stderr)], [1])
 
@@ -1962,6 +1973,7 @@ class Collections(unittest.TestCase):
         api = module.GitHub("nil-studio/oasis7", "test-only")
         _, green, _ = fixture()
         responses = [
+            urllib.error.HTTPError(api.root + "actions/workflows/rust-full.yml", 404, "Not Found", {}, io.BytesIO()),
             Response({"id": 7}),
             Response({"total_count": 2, "workflow_runs": [green]},
                      '<https://api.github.com/repos/nil-studio/oasis7/page2>; rel="next"'),
@@ -2442,6 +2454,93 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.verify_receipt(broken, run, jobs, source=A, repository="nil-studio/oasis7",
                                   workflow_id=7, config=v6_cfg, digest="definition")
+
+
+class DualWorkflowIdentityTests(unittest.TestCase):
+    def test_definition_digest_preserves_pre_split_and_hashes_rust_full_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.check_call(["git", "-C", str(root), "init", "-q"])
+            for path in module.POLICY_FILES:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# control\n")
+            (root / "scripts/ci-required-scope.json").write_text("{}")
+            subprocess.check_call(["git", "-C", str(root), "add", "."])
+            subprocess.check_call(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@e.invalid",
+                                   "commit", "-qm", "pre-split"])
+            pre_sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+            pre_digest = module.definition_digest(root, pre_sha)
+            (root / module.FULL_WORKFLOW).write_text("name: rust-full\n")
+            subprocess.check_call(["git", "-C", str(root), "add", "."])
+            subprocess.check_call(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@e.invalid",
+                                   "commit", "-qm", "with-full"])
+            post_sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+            post_digest = module.definition_digest(root, post_sha)
+            self.assertNotEqual(pre_digest, post_digest)
+            self.assertEqual(module.definition_digest(root, pre_sha), pre_digest)
+
+    def test_resolve_full_workflows_tolerates_404_and_resolves_both(self):
+        pre_api = History([])
+        self.assertEqual(module.resolve_full_workflows(pre_api), {module.WORKFLOW: 7})
+        post_api = History([], full_workflow_id=8)
+        self.assertEqual(
+            module.resolve_full_workflows(post_api),
+            {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7},
+        )
+
+    def test_verify_receipt_and_admission_context_accept_rust_full_and_reject_mismatches(self):
+        receipt, run, jobs = fixture()
+        valid_workflows = {module.WORKFLOW: 7, module.FULL_WORKFLOW: 8}
+        run.update(workflow_id=8, path=module.FULL_WORKFLOW)
+        receipt["context"]["workflow_ref"] = f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main"
+        verified = module.verify_receipt(
+            receipt, run, jobs, source=A, repository="nil-studio/oasis7",
+            valid_workflows=valid_workflows, config=CONFIG, digest="definition",
+        )
+        self.assertEqual(verified, receipt)
+        mismatch = copy.deepcopy(receipt)
+        mismatch["context"]["workflow_ref"] = f"nil-studio/oasis7/{module.WORKFLOW}@refs/heads/main"
+        with self.assertRaises(ValueError):
+            module.verify_receipt(
+                mismatch, run, jobs, source=A, repository="nil-studio/oasis7",
+                valid_workflows=valid_workflows, config=CONFIG, digest="definition",
+            )
+        adm_ctx = dict(receipt["context"], source_sha=A)
+        module.validate_admission_context(adm_ctx, run, "nil-studio/oasis7", valid_workflows)
+        with self.assertRaises(ValueError):
+            module.validate_admission_context(
+                dict(adm_ctx, workflow_ref=f"nil-studio/oasis7/{module.WORKFLOW}@refs/heads/main"),
+                run, "nil-studio/oasis7", valid_workflows,
+            )
+
+    def test_find_verified_and_periodic_history_merge_across_both_workflows(self):
+        now = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
+        receipt, run, jobs = fixture()
+        run.update(
+            id=88, workflow_id=8, path=module.FULL_WORKFLOW,
+            created_at="2026-10-30T10:00:00Z", run_started_at="2026-10-30T10:00:00Z",
+            updated_at="2026-10-30T10:30:00Z",
+        )
+        receipt["context"].update(
+            run_id=88,
+            workflow_ref=f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main",
+        )
+        api = History(
+            [run],
+            artifacts={88: [{"id": 8802, "name": "ci-full-result-88-2", "expired": False}]},
+            payloads={8802: receipt},
+            jobs={(88, 2): jobs},
+            full_workflow_id=8,
+        )
+        with mock.patch.object(module, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            found = module.find_verified(api, A, CONFIG, "definition")
+        self.assertEqual(found["context"]["run_id"], 88)
+        history, observed, resolved = module.periodic_history(api, now)
+        self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
+        self.assertEqual([item["run"]["id"] for item in history], [88])
+        self.assertEqual([item["id"] for item in observed], [88])
 
 
 if __name__ == "__main__":

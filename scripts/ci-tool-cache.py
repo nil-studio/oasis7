@@ -70,12 +70,14 @@ def trusted_writer(environment, api, key, root, *, repository_root, expected_key
     same_workspace = workspace.is_absolute() and workspace.resolve() == repository_root
     if not same_workspace and allow_physical_workspace_alias and workspace.is_absolute():
         same_workspace = cache_root(workspace, label=label).samefile(repository_root)
+    allowed_workflows = (writer_workflow,) if isinstance(writer_workflow, str) else tuple(writer_workflow)
+    allowed_workflow_refs = {f'{api.repository}/{wf}@refs/heads/main' for wf in allowed_workflows}
     if (environment.get('GITHUB_ACTIONS') != 'true'
             or (environment.get('RUNNER_OS'), environment.get('RUNNER_ARCH')) != ('Linux', 'X64')
             or environment.get('GITHUB_REPOSITORY') != api.repository
             or environment.get('GITHUB_REF') != 'refs/heads/main'
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
-            or environment.get('GITHUB_WORKFLOW_REF') != f'{api.repository}/{writer_workflow}@refs/heads/main'
+            or environment.get('GITHUB_WORKFLOW_REF') not in allowed_workflow_refs
             or environment.get('GITHUB_JOB') != writer_job
             or event not in ('schedule', 'workflow_dispatch')
             or not re.fullmatch(r'[0-9a-f]{40}', sha)
@@ -99,7 +101,8 @@ def trusted_writer(environment, api, key, root, *, repository_root, expected_key
     if (not isinstance(workflow_run, dict) or type(workflow_run.get('id')) is not int
             or workflow_run['id'] != int(run_id) or workflow_run.get('head_sha') != sha
             or workflow_run.get('head_branch') != 'main' or workflow_run.get('event') != event
-            or workflow_run.get('path') != writer_workflow
+            or workflow_run.get('path') not in allowed_workflows
+            or environment.get('GITHUB_WORKFLOW_REF') != f"{api.repository}/{workflow_run.get('path')}@refs/heads/main"
             or not isinstance(workflow_run.get('repository'), dict)
             or workflow_run['repository'].get('full_name') != api.repository):
         raise ToolCacheError(f'REST run identity does not match the {label} writer')

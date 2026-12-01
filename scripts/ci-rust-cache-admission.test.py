@@ -736,5 +736,70 @@ class AdmissionTests(unittest.TestCase):
         self.api.request.assert_not_called()
 
 
+class DualWorkflowIdentityTests(unittest.TestCase):
+    def test_tool_cache_supports_tuple_writer_workflow_and_rejects_mismatch(self):
+        spec = importlib.util.spec_from_file_location('tool_cache_mod', Path(__file__).with_name('ci-tool-cache.py'))
+        tool_cache = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool_cache)
+        sha = 'a' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = Mock(repository='nil-studio/oasis7')
+            api.request.return_value = {
+                'id': 42, 'head_sha': sha, 'head_branch': 'main', 'event': 'schedule',
+                'path': '.github/workflows/rust-full.yml', 'repository': {'full_name': 'nil-studio/oasis7'},
+            }
+            env = {
+                'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'X64',
+                'GITHUB_REPOSITORY': 'nil-studio/oasis7', 'GITHUB_REF': 'refs/heads/main',
+                'GITHUB_SHA': sha, 'GITHUB_WORKFLOW_SHA': sha,
+                'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
+                'GITHUB_JOB': 'full-regression', 'GITHUB_EVENT_NAME': 'schedule',
+                'GITHUB_RUN_ID': '42', 'GITHUB_WORKSPACE': str(root),
+            }
+            workflows = ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml')
+            tool_cache.trusted_writer(
+                env, api, 'k1', root, repository_root=root, expected_key='k1',
+                writer_workflow=workflows, writer_job='full-regression', checkout_reader=lambda _env: sha,
+            )
+            api.request.return_value['path'] = '.github/workflows/rust.yml'
+            with self.assertRaises(tool_cache.ToolCacheError):
+                tool_cache.trusted_writer(
+                    env, api, 'k1', root, repository_root=root, expected_key='k1',
+                    writer_workflow=workflows, writer_job='full-regression', checkout_reader=lambda _env: sha,
+                )
+
+    def test_candidate_capacity_accepts_rust_and_rust_full(self):
+        spec = importlib.util.spec_from_file_location('cand_cap_mod', Path(__file__).with_name('ci-candidate-capacity.py'))
+        cand_cap = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cand_cap)
+        release = {'ID': 'ubuntu', 'VERSION_ID': '24.04'}
+        base_env = {
+            'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'Linux',
+            'GITHUB_JOB': 'oasis7-test-build-candidate',
+            'OASIS7_CAPACITY_PURPOSE': 'ordinary-native-candidate-v1',
+        }
+        for wf in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+            cand_cap.check_environment(base_env | {'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{wf}@refs/heads/main'}, release, 0)
+        with self.assertRaises(RuntimeError):
+            cand_cap.check_environment(base_env | {'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/other.yml@refs/heads/main'}, release, 0)
+
+    def test_workspace_cache_trusted_writer_accepts_both_workflows(self):
+        spec = importlib.util.spec_from_file_location('ws_cache_mod', Path(__file__).with_name('ci-workspace-cache.py'))
+        ws_cache = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ws_cache)
+        sha = 'a' * 40
+        key = f'ordinary-workspace-v1-{"0" * 64}-{sha}'
+        for wf in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+            env = {
+                'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REPOSITORY': 'nil-studio/oasis7',
+                'GITHUB_JOB': 'oasis7-test-build-trusted', 'GITHUB_EVENT_NAME': 'schedule',
+                'GITHUB_SHA': sha, 'GITHUB_WORKFLOW_SHA': sha,
+                'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{wf}@refs/heads/main',
+            }
+            with patch.dict(os.environ, env, clear=False):
+                ws_cache.trusted_writer('ordinary', key)
+
+
 if __name__ == '__main__':
     unittest.main()
