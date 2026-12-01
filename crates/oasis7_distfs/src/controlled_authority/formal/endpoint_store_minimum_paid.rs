@@ -197,12 +197,13 @@ impl PaidRemoteHot {
             max_graph_bytes: usize::MAX,
             max_depth: 128,
         };
-        let decoded =
-            cbor::decode_closed_cbor_data_v1(raw, layout, &limits, ctx).map_err(|error| match error {
+        let decoded = cbor::decode_closed_cbor_data_v1(raw, layout, &limits, ctx).map_err(
+            |error| match error {
                 BoundedCborDataErrorV1::Common(source) => source,
                 BoundedCborDataErrorV1::Memory(_) => invalid("formal RPC HOT decoder admission"),
                 other => invalid(other.to_string()),
-            })?;
+            },
+        )?;
         let decoded: PaidCborDataV1<Hot> = match decoded {
             Ok(hot) => hot,
             Err(error) => {
