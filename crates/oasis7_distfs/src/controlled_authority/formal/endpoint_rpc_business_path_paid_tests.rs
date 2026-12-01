@@ -71,7 +71,10 @@ fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
             &endpoint.store,
         )
         .unwrap();
-        endpoint.store.persist_business_nodes(&delta.node_writes).unwrap();
+        endpoint
+            .store
+            .persist_business_nodes(&delta.node_writes)
+            .unwrap();
         let root = delta.new;
 
         let memory = MemoryBudget::new(128 << 20, 0).unwrap();
@@ -111,7 +114,10 @@ fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
         )
         .err()
         .expect("the physical path must not bypass the continuing meter");
-        assert!(matches!(error, FormalError::Invalid(_) | FormalError::Io(_)));
+        assert!(matches!(
+            error,
+            FormalError::Invalid(_) | FormalError::Io(_)
+        ));
         assert_eq!(memory.used(), 0);
 
         let mut cancelled = || true;
