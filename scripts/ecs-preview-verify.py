@@ -95,6 +95,16 @@ def verify_canonical_only_web(web, fetch):
         raise ValueError("canonical-only preview still serves legacy URL: " + name)
 
 
+def verify_canonical_public_root(web, fetch, identity):
+    """The public origin root must serve this exact Viewer, not another site."""
+    index = web / "index.html"
+    if index.is_symlink() or not index.is_file():
+        raise ValueError("canonical-only preview root index is not a regular file")
+    # The selected server may inject only its identity-bound runtime node.
+    # The no-redirect opener used by verify() rejects a root 301/302 handoff.
+    verify_web_bytes(index, index.read_bytes(), fetch("/"), identity)
+
+
 def signed_sample(client, device, identity):
     result = subprocess.run([str(client), "--config", str(device), "capabilities"],
                             check=True, timeout=15, text=True, capture_output=True)
@@ -156,6 +166,7 @@ def verify(request, config, device, *, canonical_only=False):
     web = Path(components["web"]["path"])
     if canonical_only:
         verify_canonical_only_web(web, fetch)
+        verify_canonical_public_root(web, fetch, identity)
     for path in sorted(web.rglob("*")):
         if path.is_file() and public_web_resource(path.relative_to(web)):
             url = "/" + urllib.parse.quote(path.relative_to(web).as_posix(), safe="/")
