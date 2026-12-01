@@ -198,7 +198,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 
 - Viewer 的 `viewer-js-required`、`viewer-performance-report` 只恢复当前 Cargo.lock 版本的 wasm-bindgen CLI 目录；key 包含 OS、架构、Rust 版本和两个安装 helper 的 hash，不使用宽松恢复。精确命中必须验证目录内 binary，损坏命中直接失败；冷目录以 `--ensure-cache --print-bin` 安装并验证。普通 PR 不保存该工具缓存。
 - 现有 main schedule/manual-full `full-regression` 是唯一工具 writer，准备成功后立即保存，再运行 full tests。Rust 依赖缓存由独立 `rust-cache.yml/shared-native-cache` 的 main schedule/manual-full 生产，身份为 `ci-shared-native-trusted-v4`；完整测试只读该缓存。首次写入与后续自然 Viewer PR 的热命中需分别从日志核实；热路径应无 CLI 源码安装，缓存成功不代表 full 回归通过。
-- 共享依赖预热的验证：运行 `python3 scripts/ci-rust-cache-build.test.py`、`python3 scripts/ci-rust-cache-admission.test.py`、`python3 scripts/ci-cache-maintenance.test.py` 和 `bash scripts/tests/package-workflow-cache-reuse-contract.test.sh`，核对独立 producer 的全部 build-only 组合、精确 fast features、首编译失败停止、真实 checkout 身份及 v3 退役保护。精确 v4 hit 只省去重复预热，前缀 hit 或 miss 必须完整编译。
+- 共享依赖预热的验证：运行 `python3 scripts/ci-rust-cache-build.test.py`、`python3 scripts/ci-rust-cache-admission.test.py`、`python3 scripts/tests/ci-cache-maintenance.test.py` 和 `bash scripts/tests/package-workflow-cache-reuse-contract.test.sh`，核对独立 producer 的全部 build-only 组合、精确 fast features、首编译失败停止、真实 checkout 身份及 v3 退役保护。精确 v4 hit 只省去重复预热，前缀 hit 或 miss 必须完整编译。
 - hosted 分别核对 Rust full 的全部选中结果与独立缓存 run 的准备、编译、实际保存；缓存 run 不产 full receipt。完整回归保持原成功/失败/取消判定及发布消费者的整条 run 成功要求，不能把缓存成功算成测试通过。补齐 fast 依赖后的普通 PR 收益须包含首次 v4 冷恢复、后续实际命中和测试执行成本。
 - Linux packaging 与 full 通过 discovery 运行 local-signer 完整 suite：`python3 scripts/ci-local-signer-tests.py`。只允许已知 Darwin descriptor 项 skip；零测试、缺 native 项、导入错误、其他 skip 或失败均返回非零。
 - fleet-health 的 Linux/Windows/macOS 原生分片执行 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_hosted_access`，覆盖永久 OS 锁、双 stale 回收者、崩溃释放与 nonce 原件并发消费；仅适用于受信本地文件系统，不证明网络共享盘或多机互斥。该包的修改选中 fleet-health。
@@ -230,7 +230,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 <a id="ci-manual-section-11"></a>
 ### Workspace 缓存容量和滚动验收
 
-- 本地合同：`python3 scripts/tests/ci-formal-process.test.py`、`python3 scripts/ci-cache-policy.test.py`、`python3 scripts/tests/ci-workspace-cache.test.py`、`python3 scripts/tests/ci-ecs-cache.test.py`、`python3 scripts/ci-cache-maintenance.test.py`、`python3 scripts/ci-workflow.test.py`。实际 Cargo fixture 需要 Rust；缺少工具链时明确记录跳过，不能用 synthetic JSON 计数代签真实 fresh。
+- 本地合同：`python3 scripts/tests/ci-formal-process.test.py`、`python3 scripts/tests/ci-cache-policy.test.py`、`python3 scripts/tests/ci-workspace-cache.test.py`、`python3 scripts/tests/ci-ecs-cache.test.py`、`python3 scripts/tests/ci-cache-maintenance.test.py`、`python3 scripts/ci-workflow.test.py`。实际 Cargo fixture 需要 Rust；缺少工具链时明确记录跳过，不能用 synthetic JSON 计数代签真实 fresh。
 - 普通构建 library-only fixture 须证明库和完整构建脚本可复用、普通 binary/test harness 不入缓存且正常重建；四个 feature variants 与测试产物不变。新增/删除输入、损坏或路径不安全继续 miss；源码内容变化仍由 Cargo 重编。检查本地与第三方 fresh/rebuilt 分组，含恢复、验证和打包成本。
 - 各 workspace writer 均核对完整库存、实际额度/配置预算来源、压缩归档及外包装上传上界。单份上传、两代常驻和第三代临时容量分别校验；普通原始 staging 须覆盖 4,428,645,549 字节实测选集。两代加足够容量允许临时第三代；保存准入本身始终零删除，通常维护在库存不全、未确认 current 或族归属不符时零删除。启动维护仅回收明确退役格式的冗余代，每个兼容前缀/cache version 组保留完整恢复锚点，并覆盖锚点歧义、两次清点间变化和活跃保护。回收保护 current、前代、活跃读写和零字节条目；两次清点只缩小计划。Rust 维护直接等待普通与两路 Formal 的可信 writer，不再等待完整测试；ECS 维护等待 native，精确命中也可执行；维护结果不能改变 required/full 结论。
 - Formal debug/endpoint 分别核验 6/2 GiB staging 与 768/256 MiB 单份上传上界、独立 writer 身份和兼容 key。新两族合计两代目标 2 GiB、临时第三代 3 GiB；旧 Formal v3 仍独立受控，迁移期间必须计入完整仓库占用，不以一半成功跨族删除另一半或历史恢复锚点。

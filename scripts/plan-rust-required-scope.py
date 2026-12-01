@@ -248,6 +248,7 @@ CONTROL = ('Cargo.toml', 'Cargo.lock', '**/Cargo.toml', '**/Cargo.lock', '**/bui
 SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-apt-dns.test.py',
            'scripts/tests/ci-apt-install.test.py',
+           'scripts/ci-bin-ownership.test.py',
            'scripts/tests/ci-bin-ownership.test.py',
            'scripts/pr-review-threads.test.py',
            'scripts/tests/pr-review-threads.test.py',
@@ -258,7 +259,9 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-cache-policy.test.py',
            'scripts/tests/ci-cache-sdk.test.py',
            'scripts/tests/ci-contract-jobs.test.py',
+           'scripts/ci-ecs-build-metrics.test.py',
            'scripts/tests/ci-ecs-build-metrics.test.py',
+           'scripts/ci-ecs-cache.test.py',
            'scripts/tests/ci-ecs-cache.test.py',
            'scripts/tests/ci-engine-unit.test.py',
            'scripts/tests/ci-fast-preview.test.py',
@@ -289,6 +292,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-postgres.test.py',
            'scripts/tests/ci-release-web-image.test.py',
            'scripts/tests/ci-required-result.test.py',
+           'scripts/ci-rust-cache-admission.test.py',
            'scripts/tests/ci-rust-cache-admission.test.py',
            'scripts/tests/ci-rust-cache-build.test.py',
            'scripts/tests/ci-rust-cache-toolchains.test.py',
@@ -316,6 +320,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-workflow-delivery-and-capacity.test.py',
            'scripts/tests/ci-workflow-guards-and-timeouts.test.py',
            'scripts/tests/ci-workflow-package-runtime-container.test.py',
+           'scripts/ci-workflow.test.py',
            'scripts/tests/ci-workflow.test.py',
            'scripts/tests/ci-workspace-cache.test.py',
            'scripts/tests/plan-rust-required-scope-cargo-and-cfg-misc.test.py',
@@ -334,6 +339,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/plan-rust-required-scope-slice-and-cfg.test.py',
            'scripts/tests/plan-rust-required-scope-targeted-plans.test.py',
            'scripts/tests/plan-rust-required-scope-worker-local.test.py',
+           'scripts/plan-rust-required-scope.test.py',
            'scripts/tests/plan-rust-required-scope.test.py',
            'scripts/tests/pr-review-threads.test.py',
 ))
@@ -637,7 +643,7 @@ GOVERNANCE_SPLIT_CONFIG_KEYS = frozenset((
     'python_control_contracts',
 ))
 GOVERNANCE_SPLIT_TEST_RE = re.compile(
-    r'scripts/(?:ci-|build-|plan-rust-required-scope)[A-Za-z0-9._-]*\.test\.py'
+    r'scripts/(?:tests/)?(?:ci-|build-|plan-rust-required-scope)[A-Za-z0-9._-]*\.test\.py'
 )
 EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
     'scripts/plan-rust-required-scope.test.py',
@@ -661,14 +667,19 @@ EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
 
 
 def _sibling_python_impl_candidates(path):
-    stem = path.removesuffix('.test.py')
-    parent_dir, _, name = stem.rpartition('/')
-    prefix = (parent_dir + '/') if parent_dir else ''
-    return tuple(dict.fromkeys((stem + '.py', prefix + name.replace('-', '_') + '.py')))
+    candidates = []
+    paths = (path, 'scripts/' + path.removeprefix('scripts/tests/')) if path.startswith('scripts/tests/') else (path,)
+    for p in paths:
+        stem = p.removesuffix('.test.py')
+        parent_dir, _, name = stem.rpartition('/')
+        prefix = (parent_dir + '/') if parent_dir else ''
+        candidates.extend((stem + '.py', prefix + name.replace('-', '_') + '.py'))
+    return tuple(dict.fromkeys(candidates))
 
 
 def _is_evolving_governance_split_source(path, old_cfg, new_cfg, before, after, *, repo=None):
-    if path in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+    canonical = ('scripts/' + path.removeprefix('scripts/tests/')) if path.startswith('scripts/tests/') else path
+    if path in EVOLVING_GOVERNANCE_SPLIT_PARENTS or canonical in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
         return True
     if not path.endswith('.test.py'):
         return False
@@ -682,10 +693,12 @@ def _is_evolving_governance_split_source(path, old_cfg, new_cfg, before, after, 
                 or bool(git('ls-tree', '-z', before, '--', own_impl, repo=repo))
                 or bool(git('ls-tree', '-z', after, '--', own_impl, repo=repo))):
             return False
-    return any(
-        path.startswith(parent.removesuffix('.test.py') + '-')
-        for parent in EVOLVING_GOVERNANCE_SPLIT_PARENTS
-    )
+    for parent in EVOLVING_GOVERNANCE_SPLIT_PARENTS:
+        parent_canonical = ('scripts/' + parent.removeprefix('scripts/tests/')) if parent.startswith('scripts/tests/') else parent
+        if (path.startswith(parent.removesuffix('.test.py') + '-')
+                or canonical.startswith(parent_canonical.removesuffix('.test.py') + '-')):
+            return True
+    return False
 
 
 def _is_order_preserving_subsequence(old_seq, new_seq):
