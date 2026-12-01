@@ -36,7 +36,7 @@ pub struct Original {
     pub native_kind: String,
     pub historical_lookup_only: bool,
     pub native_action: Option<[i32; 3]>,
-    pub native_context_identity: Option<String>,
+    pub native_context_identity: Option<oasis7_agent_api::game::TaskContextIdentityV1>,
     pub last_observation: Option<serde_json::Value>,
 }
 

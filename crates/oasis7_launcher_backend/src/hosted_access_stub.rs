@@ -90,21 +90,54 @@ impl DeploymentMode {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+pub struct HostedAdmissionControlContract {
+    pub max_guest_sessions: u64,
+    pub max_player_sessions: u64,
+    pub issue_rate_limit_per_minute: u64,
+    pub world_full_policy: String,
+    pub kick_policy: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct HostedActionAccessPolicy {
+    pub action_id: String,
+    pub required_auth: String,
+    pub availability: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct HostedPlayerAccessContract {
     pub deployment_mode: String,
     pub verdict: String,
+    pub browser_signer_bootstrap: String,
+    pub local_chain_runtime: String,
+    pub node_admission: String,
+    pub gui_agent_action_surface: String,
+    pub public_state_route: String,
+    pub public_endpoints: Vec<String>,
+    pub private_endpoints: Vec<String>,
+    pub session_ladder: Vec<String>,
+    pub action_matrix: Vec<HostedActionAccessPolicy>,
+    pub admission: HostedAdmissionControlContract,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct HostedViewerAccessHint {
     pub deployment_mode: String,
     pub verdict: String,
+    pub browser_signer_bootstrap: String,
+    pub local_chain_runtime: String,
+    pub node_admission: String,
+    pub session_ladder: Vec<String>,
+    pub action_matrix: Vec<HostedActionAccessPolicy>,
 }
 
 pub fn hosted_player_access_contract(mode: DeploymentMode) -> HostedPlayerAccessContract {
     HostedPlayerAccessContract {
         deployment_mode: mode.as_str().into(),
         verdict: mode.hosted_player_access_verdict().into(),
+        ..Default::default()
     }
 }
 
@@ -112,6 +145,7 @@ pub fn hosted_viewer_access_hint(mode: DeploymentMode) -> HostedViewerAccessHint
     HostedViewerAccessHint {
         deployment_mode: mode.as_str().into(),
         verdict: mode.hosted_player_access_verdict().into(),
+        ..Default::default()
     }
 }
 
@@ -121,6 +155,9 @@ pub fn hosted_strong_auth_test_env_lock() -> &'static std::sync::Mutex<()> {
 }
 
 pub mod hosted_test_env {
+    pub fn run(_values: &[(&str, &std::ffi::OsStr)]) -> bool {
+        false
+    }
     pub fn with_issuer(_seed: Option<u8>) -> bool {
         false
     }
