@@ -84,11 +84,37 @@ pub(crate) fn verify_formal_rpc_checkpoint(
     verify_formal_rpc_checkpoint_with_context(response, authority, role, None)
 }
 
+// The authenticated signed HOT remains borrowed from the paid decoder while
+// the original RPC checkpoint binding is computed. Charge the *second* hash
+// traversal and exact commitment/head clone before calling the unchanged
+// binding predicate. The fee is held until the equality check returns.
+fn paid_checkpoint_binding(
+    body: &store::HotBody,
+    bytes: &[u8],
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(fencing::EndpointCheckpointBindingV1, MemoryReservation), FormalError> {
+    let head = body.decision_head.as_ref().unwrap_or(&body.head);
+    let copied = std::mem::size_of::<fencing::EndpointCheckpointBindingV1>()
+        .checked_add(64)
+        .and_then(|n| n.checked_add(head.record_id.len()))
+        .ok_or_else(|| invalid("formal RPC checkpoint binding layout"))?;
+    let debit = u64::try_from(bytes.len())
+        .ok()
+        .and_then(|n| n.checked_add(copied as u64))
+        .ok_or_else(|| invalid("formal RPC checkpoint binding layout"))?;
+    ctx.charge(2, debit)?;
+    let fee = ctx
+        .memory()
+        .reserve(copied, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC checkpoint binding admission"))?;
+    Ok((Store::binding(body, bytes), fee))
+}
+
 pub(crate) fn verify_formal_rpc_checkpoint_with_context(
     response: &ResponseBody,
     authority: &VerifiedAuthorityV1,
     role: EndpointRole,
-    paid: Option<&mut FormalBoundedContextV1<'_>>,
+    mut paid: Option<&mut FormalBoundedContextV1<'_>>,
 ) -> Result<bool, FormalError> {
     let instance = match role {
         EndpointRole::Primary => &authority.definition().primary.instance,
@@ -101,7 +127,7 @@ pub(crate) fn verify_formal_rpc_checkpoint_with_context(
     }
     let legacy;
     let paid_hot;
-    let body = match paid {
+    let body = match paid.as_deref_mut() {
         Some(ctx) => {
             paid_hot = Store::verify_remote_minimum_with_context(
                 &response.checkpoint_bytes,
@@ -122,7 +148,14 @@ pub(crate) fn verify_formal_rpc_checkpoint_with_context(
             &legacy
         }
     };
-    if Store::binding(body, &response.checkpoint_bytes) != response.checkpoint
+    let (binding, _binding_fee) = match paid {
+        Some(ctx) => {
+            let (binding, fee) = paid_checkpoint_binding(body, &response.checkpoint_bytes, ctx)?;
+            (binding, Some(fee))
+        }
+        None => (Store::binding(body, &response.checkpoint_bytes), None),
+    };
+    if binding != response.checkpoint
         || body.head != response.head
         || body.authority_id != authority.authority_id()?
         || body.instance_digest != instance.digest().map_err(fencing_error)?
