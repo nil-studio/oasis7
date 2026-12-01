@@ -5,7 +5,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{viewer_auth::*, viewer_protocol::*};
-use oasis7_viewer_codec::{ViewerResponse, WorldSnapshot, decode_viewer_response};
+use oasis7_viewer_codec::{
+    ClientViewerResponse as ViewerResponse, ClientWorldSnapshot as WorldSnapshot,
+    decode_client_viewer_response as decode_viewer_response,
+};
 use serde_json::{Value, json};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:5023";

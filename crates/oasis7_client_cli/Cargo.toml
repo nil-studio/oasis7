@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-oasis7_viewer_codec = { path = "../oasis7_viewer_codec" }
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 ed25519-dalek = { version = "3", features = ["rand_core"] }

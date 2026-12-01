@@ -6,52 +6,29 @@ use std::time::Duration;
 
 use super::*;
 
-#[test]
-fn native_viewer_trace_metrics_preserve_original_wire_type_identity() {
-    use std::any::TypeId;
-    type NativeWire = oasis7_proto::viewer::ViewerResponse<
-        oasis7_runtime_host::simulator_archive::persist::WorldSnapshot,
-        oasis7_runtime_host::simulator_archive::archive::WorldEvent,
-        oasis7_simulator::AgentDecisionTrace,
-        oasis7_simulator::RunnerMetrics,
-        oasis7_simulator::WorldTime,
-    >;
-    assert_eq!(TypeId::of::<ViewerResponse>(), TypeId::of::<NativeWire>());
-}
-
 fn governance_snapshot_response() -> Value {
-    let mut snapshot =
-        oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel::new().snapshot();
-    let mut runtime = oasis7_runtime::World::new().snapshot();
-    runtime.governance_finality_epoch_snapshots.insert(
-        0,
-        oasis7_runtime::GovernanceFinalityEpochSnapshot::default(),
-    );
-    snapshot.runtime_snapshot = Some(runtime);
-    serde_json::to_value(ViewerResponse::Snapshot { snapshot }).expect("snapshot wire JSON")
+    serde_json::json!({"type":"snapshot", "snapshot":{"version":1,"time":0,"config":{},"model":{},"runtime_snapshot":{"governance_finality_epoch_snapshots":{"0":{"epoch_id":0}}}}})
 }
 
 #[test]
 fn snapshot_response_preserves_numeric_governance_epoch_keys() {
     let raw = governance_snapshot_response();
     let before = raw.clone();
-    // This is a legitimate serialized wire snapshot; the tagged enum path loses
-    // the JSON object-key semantics before reaching its typed inner snapshot.
-    assert!(serde_json::from_value::<ViewerResponse>(raw.clone()).is_err());
+    // Presentation decoding keeps original numeric JSON keys without restoring
+    // an authoritative Runtime snapshot.
+    assert!(serde_json::from_value::<ViewerResponse>(raw.clone()).is_ok());
     assert!(
         serde_json::from_str::<ViewerResponse>(&serde_json::to_string(&raw).expect("wire JSON"))
-            .is_err()
+            .is_ok()
     );
     let ViewerResponse::Snapshot { snapshot } = decode_viewer_response(&raw).expect("decode")
     else {
         panic!("expected snapshot");
     };
     assert!(
-        snapshot
-            .runtime_snapshot
-            .expect("runtime")
-            .governance_finality_epoch_snapshots
-            .contains_key(&0)
+        snapshot.runtime_snapshot.expect("runtime")["governance_finality_epoch_snapshots"]
+            .get("0")
+            .is_some()
     );
     assert_eq!(raw, before);
 }
@@ -298,17 +275,7 @@ fn terminal_agent_chat_waits_past_ack_for_reply_or_error() {
     assert!(!terminal_agent_chat(&ack));
 
     let spoke = ViewerResponse::Event {
-        event: oasis7_runtime_host::simulator_archive::archive::WorldEvent {
-            id: 1,
-            time: 8,
-            kind: oasis7_simulator::WorldEventKind::AgentSpoke {
-                agent_id: "agent-0".to_string(),
-                location_id: "loc-1".to_string(),
-                message: "reply".to_string(),
-                target_agent_id: Some("agent-0".to_string()),
-            },
-            runtime_event: None,
-        },
+        event: serde_json::from_value(serde_json::json!({"id":1,"time":8,"kind":{"type":"AgentSpoke","data":{"agent_id":"agent-0","location_id":"loc-1","message":"reply","target_agent_id":"agent-0"}}})).unwrap(),
     };
     assert!(terminal_agent_chat(&spoke));
 

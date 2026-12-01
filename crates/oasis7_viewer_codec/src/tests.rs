@@ -1,7 +1,9 @@
 use super::*;
 use oasis7_client_api::viewer_protocol::GameplayActionError;
+use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
 use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_simulator::WorldEventKind;
+use std::io::Write;
 
 fn typed_error() -> ViewerResponse {
     ViewerResponse::GameplayActionError {
@@ -309,5 +311,52 @@ fn buffered_partial_errors_do_not_retry_pending_bytes_or_flush() {
                 assert_eq!(writer.flushes, 0);
             }
         }
+    }
+}
+
+#[test]
+fn independent_client_preserves_original_server_snapshot_event_and_error_frames() {
+    let mut snapshot = WorldKernel::new().snapshot();
+    let mut runtime = oasis7_runtime_host::world::new().snapshot();
+    runtime
+        .governance_finality_epoch_snapshots
+        .insert(0, Default::default());
+    runtime
+        .governance_finality_epoch_snapshots
+        .entry(u64::MAX)
+        .or_default()
+        .epoch_id = u64::MAX;
+    snapshot.runtime_snapshot = Some(runtime);
+    let event = oasis7_runtime_host::simulator_archive::archive::WorldEvent {
+        id: 1,
+        time: 2,
+        kind: WorldEventKind::AgentSpoke {
+            agent_id: "340282366920938463463374607431768211455".into(),
+            location_id: "l".into(),
+            message: "hello".into(),
+            target_agent_id: None,
+        },
+        runtime_event: None,
+    };
+    for frame in [
+        ViewerResponse::Snapshot { snapshot },
+        ViewerResponse::Event { event },
+        typed_error(),
+    ] {
+        let mut original = serde_json::to_value(&frame).unwrap();
+        for payload in ["snapshot", "event"] {
+            if let Some(object) = original
+                .get_mut(payload)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                object.insert("future_presentation".into(), serde_json::json!({"id":"340282366920938463463374607431768211455","epoch":u64::MAX}));
+            }
+        }
+        let decoded = crate::decode_client_viewer_response(&original).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), original);
+        assert_eq!(
+            crate::is_client_agent_spoke_event(&decoded),
+            is_agent_spoke_event(&frame)
+        );
     }
 }
