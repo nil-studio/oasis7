@@ -4,8 +4,8 @@
 //! existing Ordinary pool, continuing Work, and cancellation.
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::business_index::{
-    BusinessIndexNodeReader, BusinessIndexPathV1, BusinessIndexRootV1,
-    BUSINESS_INDEX_DEPTH, BUSINESS_INDEX_MAX_LEAF_BYTES,
+    BUSINESS_INDEX_DEPTH, BUSINESS_INDEX_MAX_LEAF_BYTES, BusinessIndexNodeReader,
+    BusinessIndexPathV1, BusinessIndexRootV1,
 };
 use std::{cell::RefCell, mem::size_of};
 
@@ -28,11 +28,9 @@ struct PaidPathReader<'store, 'budget, 'loan> {
 impl PaidPathReader<'_, '_, '_> {
     fn read_paid(&self, digest: &str) -> Result<Option<Vec<u8>>, FormalError> {
         let mut budget = self.budget.borrow_mut();
-        let Some(original) = budget.archive_original(
-            self.store,
-            digest,
-            BUSINESS_INDEX_MAX_LEAF_BYTES + 128,
-        )? else {
+        let Some(original) =
+            budget.archive_original(self.store, digest, BUSINESS_INDEX_MAX_LEAF_BYTES + 128)?
+        else {
             return Ok(None);
         };
         // The canonical walker decodes the returned node and copies it into a
@@ -52,8 +50,7 @@ impl PaidPathReader<'_, '_, '_> {
         let mut context = budget.context();
         context.charge(
             4,
-            u64::try_from(work_bytes)
-                .map_err(|_| invalid("formal RPC business path copy work"))?,
+            u64::try_from(work_bytes).map_err(|_| invalid("formal RPC business path copy work"))?,
         )?;
         let fee = context
             .memory()
