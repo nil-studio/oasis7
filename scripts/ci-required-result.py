@@ -110,6 +110,21 @@ def _direct_workspace_support_gate_version(config, plan):
     return 2
 
 
+def _native_domain_consolidation_version(config, plan):
+    if not isinstance(plan, dict) or 'native_domain_consolidation_version' not in plan:
+        return 0
+    version = plan['native_domain_consolidation_version']
+    config_version = config.get('native_domain_consolidation_version')
+    if type(version) is not int or version != 1:
+        raise ValueError('unsupported native domain consolidation version')
+    if type(config_version) is not int or config_version != 1:
+        raise ValueError('untrusted native domain consolidation capability')
+    groups = set(plan.get('groups') or ())
+    if ({'consensus', 'node'} & groups) and not {'oasis7_required', 'rust_baseline'}.issubset(groups):
+        raise ValueError('consolidated native domain groups require oasis7_required and rust_baseline')
+    return 1
+
+
 def configured_group_jobs(config, plan=None):
     jobs = {group: group.replace('_', '-') for group in config['groups']}
     overrides = _consolidation_overrides(config, plan)
@@ -121,6 +136,10 @@ def configured_group_jobs(config, plan=None):
             'custody-node' if (direct == 2 and plan.get('custody_execution_version') == 1)
             else 'workspace-support-other'
         )
+    if _native_domain_consolidation_version(config, plan) == 1:
+        for group in ('consensus', 'node'):
+            if group in jobs:
+                jobs[group] = 'oasis7-required'
     return jobs
 
 
@@ -132,6 +151,8 @@ def retired_group_jobs(config, plan=None):
         retired.update({group.replace('_', '-') for group in overrides} - active)
     if _direct_workspace_support_gate_version(config, plan):
         retired.add('workspace-support')
+    if _native_domain_consolidation_version(config, plan) == 1:
+        retired.update({'consensus', 'node'})
     return retired
 
 
