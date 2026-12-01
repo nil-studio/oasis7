@@ -266,8 +266,9 @@ class LocalCheckDriverContract(unittest.TestCase):
                 helper.chmod(0o755)
                 # Only unrelated validators are fixture no-ops. The real driver,
                 # command receipt runner and unmodified provisioning helper run.
-                for name in ('check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh'):
+                for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh'):
                     path = scripts / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text('#!/bin/sh\nexit 0\n')
                     path.chmod(0o755)
                 cargo = binaries / 'cargo'

@@ -1,0 +1,1114 @@
+#!/usr/bin/env python3
+"""Real, offline Cargo fixtures for RG-A01 through RG-A04 (no Cargo stubs)."""
+import importlib.util
+import copy
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('architecture', HERE / 'cargo-dev-architecture.py')
+checker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checker)
+
+
+class RepositoryUpstreams(unittest.TestCase):
+    def test_explicit_invalid_plan_file_and_json_fail_before_inspection(self):
+        with tempfile.TemporaryDirectory(prefix='oasis7-architecture-input-') as temp:
+            plan_path = Path(temp) / 'selection "quoted"\ninput.json'
+            for raw in ('null', '[]', 'false', '0', '""', '{'):
+                plan_path.write_text(raw, encoding='utf-8')
+                for option, value in (('--plan-file', str(plan_path)), ('--plan', raw)):
+                    with self.subTest(raw=raw, option=option):
+                        result = subprocess.run(
+                            ['bash', '-c', 'exec "$@"', 'architecture-input', sys.executable,
+                             str(HERE / 'cargo-dev-architecture.py'), option, value],
+                            capture_output=True, text=True, check=False)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        report = json.loads(result.stdout)
+                        self.assertEqual(len(report['results']), 1, report)
+                        self.assertEqual(report['results'][0]['status'], 'inspection_error')
+                        reason = report['results'][0]['reason']
+                        if raw == '{':
+                            self.assertIn('Expecting property name', reason)
+                        else:
+                            self.assertEqual(reason, 'trusted selection plan must be an object')
+            plan_path.unlink()
+            missing = subprocess.run(
+                [sys.executable, str(HERE / 'cargo-dev-architecture.py'), '--plan-file', str(plan_path)],
+                capture_output=True, text=True, check=False)
+            self.assertEqual(missing.returncode, 1, missing.stdout + missing.stderr)
+            self.assertIn('No such file', json.loads(missing.stdout)['results'][0]['reason'])
+
+    def test_markdown_rules_reference_defined_anchors(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        for rule in rules:
+            path, anchor = rule['upstream'].split('#')
+            if not path.endswith('.md'):
+                continue
+            with self.subTest(rule=rule['key'], upstream=rule['upstream']):
+                source = (HERE.parent / path).read_text(encoding='utf-8')
+                anchors = set(re.findall(r'<a\s+(?:id|name)=["\']([^"\']+)["\']', source))
+                for heading in re.findall(r'^#{1,6}\s+(.+)$', source, re.MULTILINE):
+                    anchors.add(re.sub(r'[^\w\- ]', '', heading.strip()).lower().replace(' ', '-'))
+                self.assertIn(anchor, anchors, 'upstream must name a defined anchor, not a historical link')
+
+    def test_root_workspace_members_have_no_duplicates(self):
+        import tomllib
+        manifest = tomllib.loads((HERE.parent / 'Cargo.toml').read_text(encoding='utf-8'))
+        members = manifest['workspace']['members']
+        duplicates = sorted({m for m in members if members.count(m) > 1})
+        self.assertEqual(duplicates, [], f'root Cargo.toml workspace.members has duplicate entries: {duplicates}')
+
+    def test_l0_api_rules_cover_all_upper_layer_and_capable_leaf_members(self):
+        import tomllib
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        pure_l0 = {
+            'oasis7_agent_api', 'oasis7_client_api', 'oasis7_formal_protocol',
+            'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_wasm_sdk',
+            'oasis7_secure_envelope', 'oasis7_signer_protocol',
+            'oasis7_domain_types',
+        }
+        members = tomllib.loads((HERE.parent / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']['members']
+        expected_forbidden = {
+            tomllib.loads((HERE.parent / m / 'Cargo.toml').read_text(encoding='utf-8'))['package']['name']
+            for m in members
+        } - pure_l0
+        for key in ('agent-api', 'client-api', 'domain-types'):
+            rule = next(r for r in rules if r['key'] == key)
+            actual = {entry['name'] for entry in rule['forbidden']}
+            missing = sorted(expected_forbidden - actual)
+            self.assertEqual(missing, [], f'{key} rule omits non-pure-L0 workspace crates: {missing}')
+            self.assertIn('oasis7_cas', actual)
+            if key == 'domain-types':
+                self.assertIn('oasis7_agent_api', actual)
+                self.assertIn('oasis7_client_api', actual)
+
+
+    def test_chain_native_provider_cutover_keeps_real_tcp_and_retirement_gate(self):
+        root = HERE.parent
+        manifest = (root / 'crates/oasis7_chain_runtime/Cargo.toml').read_text(encoding='utf-8')
+        self.assertNotIn('oasis7 = { path = "../oasis7"', manifest)
+        self.assertIn('oasis7_viewer_runtime = {', manifest)
+        qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
+              'qa_conformance/application_fresh.rs').read_text(encoding='utf-8')
+        self.assertIn('use oasis7_runtime_host::provider_loopback_adapter::', qa)
+        for witness in (
+            'real_tcp_hosted_fresh_admission_observes_reserves_and_invokes_provider',
+            'application_harness::run_isolated_application_mode(',
+            'ProviderLoopbackAdapter::new(&endpoint, None, 1000)',
+            '.decide_with_continuous_request_context(',
+            'assert_eq!(response.request_digest, request.request_digest)',
+            'fresh-provider-counter-reset',
+            'canonical_reserve_prefix_start_count=0',
+        ):
+            self.assertIn(witness, qa)
+        self.assertNotIn('oasis7::simulator', qa)
+        self.assertNotIn('MockDecisionProvider', qa)
+        self.assertNotIn('#[ignore]', qa)
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        selected = [r for r in rules if r['key'] == 'chain-runtime-umbrella-retirement']
+        self.assertEqual(len(selected), 1)
+        rule = selected[0]
+        self.assertEqual([x['name'] for x in rule['roots']], ['oasis7_chain_runtime'])
+        self.assertEqual([x['name'] for x in rule['forbidden']], ['oasis7'])
+        self.assertEqual(set(rule['declaration_kinds']), {'normal', 'build', 'dev'})
+        self.assertEqual(set(rule['test_kinds']), {'normal', 'build', 'dev'})
+        self.assertEqual(set(rule['required_profiles']),
+                         {'default', 'lightweight', 'test_tier_required', 'test_tier_full'})
+        self.assertEqual(rule['exceptions'], [])
+
+
+class CargoBoundaries(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='oasis7-architecture-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.write('Cargo.toml', '[workspace]\nresolver="2"\nmembers=["root","middle","forbidden","other"]\n'
+                   '[workspace.dependencies]\nrenamed={package="forbidden",path="forbidden"}\n')
+        self.write('owner.md', '<a id="boundary"></a>\n')
+        for name in ('root', 'middle', 'forbidden', 'other'):
+            self.package(name)
+        self.command('git', 'init', '-q')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '--allow-empty', '-qm', 'fixture')
+        self.rule = dict(key='fixture', upstream='owner.md#boundary',
+                         roots=[dict(name='root', source=None)], forbidden=[dict(name='forbidden')],
+                         kinds=['normal', 'build'], declaration_kinds=['normal', 'build'],
+                         profiles=[dict(id='production', target='host', default_features=False,
+                                        features=[], mode='production')], allows=[], exceptions=[])
+        self.rule['required_profiles'] = ['production']
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    def package(self, name, extra=''):
+        self.write(f'{name}/Cargo.toml', f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n' + extra)
+        self.write(f'{name}/src/lib.rs', '')
+
+    def command(self, *args):
+        return checker.run(self.root, list(args))
+
+    def inspect(self, builds=True):
+        self.command('cargo', 'generate-lockfile', '--offline')
+        return checker.inspect(self.root, dict(revision=1, rules=[self.rule]), builds)
+
+    def violations(self, report):
+        self.assertFalse([r for r in report['results'] if r['status'] == 'inspection_error'], report)
+        return [r for r in report['results'] if r['status'] == 'violation']
+
+    def test_legal_graph_real_build(self):
+        self.assertTrue(all(r['status'] == 'pass' for r in self.inspect()['results']))
+
+    def test_direct_alias_workspace_optional_and_target_declarations(self):
+        for table, value in [('[dependencies]', 'renamed={workspace=true,optional=true}'),
+                             ("[target.'cfg(windows)'.dependencies]", 'renamed={workspace=true}'),
+                             ("[target.'cfg(target_arch = \"wasm32\")'.dependencies]", 'renamed={workspace=true}'),
+                             ('[build-dependencies]', 'renamed={workspace=true}')]:
+            with self.subTest(table=table):
+                self.package('root', table + '\n' + value + '\n')
+                failures = self.violations(self.inspect())
+                self.assertTrue(any(r['view'] == 'declaration' and r['edge']['alias'] == 'renamed'
+                                    for r in failures), failures)
+
+    def test_indirect_normal_and_host_build_paths(self):
+        for kind in ('dependencies', 'build-dependencies'):
+            with self.subTest(kind=kind):
+                self.package('root', f'[{kind}]\nmiddle={{path="../middle"}}\n')
+                if kind == 'build-dependencies':
+                    self.write('root/build.rs', 'fn main() {}')
+                self.package('middle', '[dependencies]\nforbidden={path="../forbidden"}\n')
+                failures = self.violations(self.inspect())
+                closures = [r for r in failures if r['view'] == 'closure']
+                closures = [r for r in closures if 'path' in r]
+                self.assertEqual(len(closures), 1, failures)
+                self.assertEqual(len(closures[0]['path']), 3)
+                self.assertEqual(closures[0]['edges'][0]['declarations'][0]['kind'],
+                                 'build' if kind == 'build-dependencies' else 'normal')
+
+    def test_optional_activation(self):
+        self.package('root', '[dependencies]\nmiddle={path="../middle",optional=true}\n'
+                     '[features]\nenable=["dep:middle"]\n')
+        self.package('middle', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.assertFalse(self.violations(self.inspect()))
+        self.rule['profiles'][0]['features'] = ['enable']
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_platform_activation_and_host_build(self):
+        self.package('root', "[target.'cfg(windows)'.dependencies]\nmiddle={path=\"../middle\"}\n")
+        self.package('middle', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        host = self.command('rustc', '-vV')
+        native = self.violations(self.inspect())
+        self.assertEqual(bool(native), 'windows' in host)
+        # Cargo resolves target cfg without installing a foreign std. Builds
+        # remain explicitly uncovered rather than forging cross-build success.
+        for target in ('x86_64-pc-windows-msvc', 'wasm32-unknown-unknown'):
+            self.rule['profiles'][0]['target'] = target
+            report = self.inspect(builds=False)
+            failures = self.violations(report)
+            self.assertEqual(bool(failures), target.startswith('x86_64'))
+            self.assertTrue(any(r['status'] == 'coverage_gap' for r in report['results']))
+
+    def test_root_dev_isolation_and_exact_interoperability_edge(self):
+        self.package('root', '[dev-dependencies]\nmiddle={path="../middle",default-features=false,features=["interop"]}\n')
+        self.package('middle', '[features]\ninterop=[]\n[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.package('other', '[dev-dependencies]\nforbidden={path="../forbidden"}\n')
+        self.assertFalse(self.violations(self.inspect()))
+        self.rule['profiles'][0]['mode'] = 'test'
+        self.assertTrue(self.violations(self.inspect()))
+        self.rule['test_edges'] = [dict(root=dict(name='root',source=None),
+                                       dependency=dict(name='middle',source=None), cfg=None,
+                                       default_features=False, features=['interop'], kind='dev', target='host', profiles=['production'],
+                                       purpose='real interoperability', upstream='owner.md#boundary')]
+        self.assertFalse(self.violations(self.inspect()))
+        self.package('root', '[dependencies]\nmiddle={path="../middle",default-features=false,features=["interop"]}\n')
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_dev_allowance_does_not_exempt_activated_normal_edge(self):
+        self.package('root', '[dependencies]\nmiddle={path="../middle",optional=true}\n'
+                     '[features]\nenable=["dep:middle"]\n'
+                     '[dev-dependencies]\nmiddle={path="../middle",default-features=false,features=["interop"]}\n')
+        self.package('middle', '[features]\ninterop=[]\n[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.rule['test_edges'] = [dict(root=dict(name='root',source=None),
+                                       dependency=dict(name='middle',source=None), cfg=None,
+                                       default_features=False, features=['interop'], kind='dev', target='host', profiles=['production'],
+                                       purpose='real interoperability', upstream='owner.md#boundary')]
+        self.assertFalse(self.violations(self.inspect()))
+        self.rule['profiles'][0].update(mode='test', features=['enable'])
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_other_root_dev_features_do_not_activate_production(self):
+        self.package('root', '[dependencies]\nmiddle={path="../middle"}\n')
+        self.package('middle', '[dependencies]\nforbidden={path="../forbidden",optional=true}\n[features]\nactivate=["dep:forbidden"]\n')
+        self.package('other', '[dev-dependencies]\nmiddle={path="../middle",features=["activate"]}\n')
+        self.assertFalse(self.violations(self.inspect()))
+        self.rule["profiles"][0]["mode"] = "test"
+        self.assertFalse(self.violations(self.inspect()))
+
+    def test_deduplicated_node_does_not_hide_unallowed_second_path(self):
+        self.package('root', '[dev-dependencies]\nmiddle={path="../middle",default-features=false,features=["interop"]}\n'
+                     'other={path="../other"}\n')
+        self.package('middle', '[features]\ninterop=[]\n[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.package('other', '[dependencies]\nmiddle={path="../middle",default-features=false,features=["interop"]}\n')
+        self.rule['test_edges'] = [dict(root=dict(name='root',source=None),
+                                       dependency=dict(name='middle',source=None), cfg=None,
+                                       default_features=False, features=['interop'], kind='dev', target='host', profiles=['production'],
+                                       purpose='interoperability', upstream='owner.md#boundary')]
+        self.rule['profiles'][0]['mode'] = 'test'
+        failures = self.violations(self.inspect())
+        self.assertTrue(failures)
+        self.assertIn('other', failures[0]['path'][1])
+
+    def test_dependency_dev_does_not_enter_selected_root_tests(self):
+        self.package('root', '[dependencies]\nmiddle={path="../middle"}\n')
+        self.package('middle', '[dev-dependencies]\nforbidden={path="../forbidden"}\n')
+        self.rule['profiles'][0]['mode'] = 'test'
+        self.assertFalse(self.violations(self.inspect()))
+
+    def test_errors_and_coverage(self):
+        config = dict(revision=1, rules=[self.rule])
+        with self.assertRaisesRegex(checker.InspectionError, 'missing Cargo.lock'):
+            checker.inspect(self.root, config)
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.rule['roots'][0]['name'] = 'absent'
+        with self.assertRaisesRegex(checker.InspectionError, 'root identity'):
+            checker.inspect(self.root, config)
+        self.rule['roots'][0]['name'] = 'root'
+        report = checker.inspect(self.root, config, selected=['absent'])
+        self.assertEqual(report['results'][0]['status'], 'coverage_gap')
+        self.rule['profiles'][0]['features'] = ['unregistered']
+        self.assertEqual(self.inspect()['results'][0]['status'], 'coverage_gap')
+        self.rule['profiles'] = []
+        self.assertEqual(self.inspect()['results'][0]['status'], 'coverage_gap')
+        self.rule['exceptions'] = ['allow_all_dev']
+        with self.assertRaises(checker.InspectionError):
+            self.inspect()
+
+    def test_version_specific_forbidden_does_not_expand(self):
+        self.package('root', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.rule['forbidden'][0]['version'] = '0.0.1'
+        self.assertFalse(self.violations(self.inspect()))
+        self.rule['forbidden'][0]['version'] = '0.1.0'
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_invalid_tree_is_error(self):
+        with self.assertRaises(checker.InspectionError):
+            checker.tree_nodes('not a graph', [])
+
+    def test_legacy_host_scope_does_not_ban_foreign_target_declaration(self):
+        self.package('root', "[target.'cfg(target_arch = \"wasm32\")'.dependencies]\nforbidden={path=\"../forbidden\"}\n")
+        self.rule['forbidden'][0]['version'] = '0.1.0'
+        self.rule['declaration_kinds'] = []  # Explicit legacy activated-graph scope.
+        self.assertFalse(self.violations(self.inspect()))
+        self.package('root', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_provider_feature_names_are_exact(self):
+        self.rule['forbidden'] = [dict(name='never_present')]
+        self.rule['forbidden_feature_tokens'] = ['viewer', 'wasmtime', 'libp2p']
+        self.package('middle', '[features]\nviewer_protocol=[]\npreviewer=[]\nviewer=[]\nwasmtime=[]\nlibp2p=[]\n')
+        prefix = '[dependencies]\nmiddle={path="../middle",optional=true}\nviewer={package="forbidden",path="../forbidden",optional=true}\n'
+        self.package('root', prefix + '[features]\npreview=["middle/viewer_protocol","middle/previewer"]\n')
+        self.assertFalse(self.violations(self.inspect()))
+        for reference in ('middle/viewer', 'middle?/viewer', 'dep:viewer', 'middle/wasmtime', 'middle/libp2p'):
+            self.package('root', prefix + f'[features]\nforward=["{reference}"]\n')
+            self.assertTrue(any(r['view'] == 'features' for r in self.violations(self.inspect())))
+
+    def test_every_registered_rule_with_real_positive_and_alias_counterexample(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        state = next(r for r in rules if r['key'] == 'world-state')
+        self.assertIn(dict(name='wasmtime'), state['forbidden'])
+        scenarios = [(rule, rule['forbidden'][0]) for rule in rules]
+        scenarios.append((state, dict(name='wasmtime')))
+        for key in ('agent-api', 'client-api'):
+            api_rule = next(r for r in rules if r['key'] == key)
+            scenarios.append((api_rule, dict(name='oasis7_cas')))
+        for rule, forbidden in scenarios:
+            with self.subTest(rule=rule['key'], forbidden=forbidden['name']):
+                rule = json.loads(json.dumps(rule))
+                rule['upstream'] = 'owner.md#boundary'
+                rule['profiles'] = [dict(id='production', target='host', default_features=True,
+                                         features=[], mode='production')]
+                rule['required_profiles'] = ['production']
+                rule.pop('test_edges', None)
+                self.rule = rule
+                name = rule['roots'][0]['name']
+                root_manifest = f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n[features]\ndefault=[]\n'
+                self.write('root/Cargo.toml', root_manifest)
+                self.write('forbidden/Cargo.toml', f'[package]\nname="{forbidden["name"]}"\nversion="{forbidden.get("version", "0.1.0")}"\nedition="2024"\n')
+                self.assertFalse(self.violations(self.inspect()))
+                self.write('root/Cargo.toml', root_manifest + f'[dependencies]\nbanned={{package="{forbidden["name"]}",path="../forbidden"}}\n')
+                self.assertTrue(self.violations(self.inspect()))
+
+    def test_custody_js_and_native_storage_boundaries(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text())['rules']
+        bridges = ('wasm-bindgen', 'js-sys', 'web-sys')
+        native = ('oasis7_client_storage', 'oasis7_local_signer')
+        for dependency in bridges + native:
+            for indirect in (False, True):
+                with self.subTest(key='custody-core', dependency=dependency, indirect=indirect):
+                    self.rule = json.loads(json.dumps(next(r for r in rules if r['key'] == 'custody-core')))
+                    self.rule['upstream'] = 'owner.md#boundary'
+                    self.rule['profiles'] = [
+                        dict(id=profile, target=target, default_features=False,
+                             features=[], mode='production')
+                        for profile, target in (('host', 'host'), ('wasm', 'wasm32-unknown-unknown'))]
+                    self.rule['required_profiles'] = ['host', 'wasm']
+                    name = self.rule['roots'][0]['name']
+                    manifest = f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n'
+                    edge = f'[dependencies]\naliased={{package="{dependency}",path="../forbidden"}}\n'
+                    self.write('root/Cargo.toml', manifest + (
+                        '[dependencies]\nmiddle={path="../middle"}\n' if indirect else edge))
+                    self.package('middle', edge if indirect else '')
+                    self.write('forbidden/Cargo.toml',
+                               f'[package]\nname="{dependency}"\nversion="0.1.0"\nedition="2024"\n')
+                    failures = self.violations(self.inspect(builds=False))
+                    self.assertTrue(failures)
+                    self.assertEqual({r['profile']['id'] for r in failures if r['view'] == 'closure'},
+                                     {'host', 'wasm'})
+                    if not indirect:
+                        self.assertTrue(any(r['view'] == 'declaration' for r in failures))
+
+    def test_custody_roles_cover_wasm_and_reject_transitive_native_runtime(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text())['rules']
+        self.rule = next(r for r in rules if r['key'] == 'custody-core')
+        self.rule['upstream'] = 'owner.md#boundary'
+        name = self.rule['roots'][0]['name']
+        manifest = f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n'
+        self.write('root/Cargo.toml', manifest)
+        report = self.inspect(builds=False)
+        self.assertFalse(self.violations(report))
+        targets = {r['profile']['id'] for r in report['results'] if r.get('view') == 'closure'}
+        expected = {'host', 'unit-tests', 'wasm'}
+        self.assertEqual(targets, expected)
+        self.write('root/Cargo.toml', manifest + '[dependencies]\nmiddle={path="../middle"}\n')
+        self.package('forbidden')
+        self.write('forbidden/Cargo.toml',
+                   '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n')
+        self.package('middle', '[dependencies]\nnative={package="oasis7_runtime",path="../forbidden"}\n')
+        failures = self.violations(self.inspect(builds=False))
+        self.assertEqual({r['profile']['id'] for r in failures if r['view'] == 'closure'}, expected)
+        self.package('middle')
+        self.package('forbidden')
+
+    def test_registered_game_client_profiles_reject_transitive_dev_backend(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        self.rule = next(r for r in rules if r['key'] == 'game-client')
+        self.rule['upstream'] = 'owner.md#boundary'
+        root_manifest = '[package]\nname="oasis7_game_client"\nversion="0.1.0"\nedition="2024"\n'
+        self.write('root/Cargo.toml', root_manifest)
+        self.write('forbidden/Cargo.toml', '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n')
+        self.package('middle', '[dependencies]\nruntime={package="oasis7_runtime",path="../forbidden"}\n')
+        self.assertFalse(self.violations(self.inspect()))
+        self.write('root/Cargo.toml', root_manifest + '[dev-dependencies]\nmiddle={path="../middle"}\n')
+        failures = self.violations(self.inspect())
+        self.assertTrue(any(r['view'] == 'closure' and r['profile']['mode'] == 'test'
+                            for r in failures), failures)
+
+    def test_violation_never_reports_closure_and_build_pass(self):
+        self.package('root', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        report = self.inspect()
+        self.assertTrue(self.violations(report))
+        self.assertTrue(any(r['view'] == 'build' and r['status'] == 'pass' for r in report['results']))
+        self.assertFalse(any(r.get('view') in ('closure', 'closure_and_build') and r['status'] == 'pass'
+                             for r in report['results']))
+
+    def test_production_only_test_boundary_still_builds_dev(self):
+        self.package('root', '[dev-dependencies]\nforbidden={path="../forbidden"}\n')
+        self.rule['profiles'][0]['mode'] = 'test'
+        self.rule['test_kinds'] = ['normal', 'build']
+        self.assertFalse(self.violations(self.inspect()))
+        self.write('forbidden/src/lib.rs', 'compile_error!("dev must compile");')
+        self.assertTrue(any(r['status'] == 'inspection_error' for r in self.inspect()['results']))
+        self.write('forbidden/src/lib.rs', '')
+        self.package('root', '[dependencies]\nforbidden={path="../forbidden"}\n')
+        self.assertTrue(self.violations(self.inspect()))
+
+    def test_trusted_graph_selection_tracks_features_dev_and_host_target(self):
+        self.package('root', '[dependencies]\nmiddle={path="../middle",optional=true}\n'
+                     '[features]\nenable=["dep:middle"]\n'
+                     '[dev-dependencies]\nother={path="../other"}\n')
+        self.rule['forbidden'] = [dict(name='absent')]
+        self.rule['profiles'] += [dict(id='enabled', target='host', default_features=False,
+                                      features=['enable'], mode='production'),
+                                 dict(id='tests', target='host', default_features=False, features=[], mode='test')]
+        self.rule['required_profiles'] = [p['id'] for p in self.rule['profiles']]
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.command('git', 'add', '.')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'inputs')
+        config = dict(revision=1, rules=[self.rule])
+        def inspect(packages):
+            plan = {'architecture': {'version': 1, 'mode': 'targeted', 'packages': packages, 'tested': 'HEAD'}}
+            return checker.inspect(self.root, config, plan=plan)
+        for package, expected in [('middle', {'enabled'}), ('other', {'tests'}), ('root', {'production','enabled','tests'}), ('forbidden', set())]:
+            report = inspect([package])
+            self.assertFalse(self.violations(report))
+            built = {r['profile']['id'] for r in report['results'] if r.get('view') == 'build' and r['status'] == 'pass'}
+            self.assertEqual(built, expected, report)
+            self.assertEqual(report['timings']['graph_profiles'], 3)
+        # Even a build exempted by trusted scope retains complete forbidden graph inspection.
+        self.rule['forbidden'] = [dict(name='middle')]
+        self.assertTrue(self.violations(inspect(['forbidden'])))
+        diagnostic = checker.inspect(self.root, config, selected=['production'], plan={'architecture': {
+            'version': 1, 'mode': 'targeted', 'packages': [], 'tested': 'HEAD'}})
+        self.assertTrue(any(r['status'] == 'coverage_gap' for r in diagnostic['results']))
+        self.assertEqual(checker.inspect(self.root, config, plan={})['timings']['build_profiles'], 3)
+
+    def test_trusted_selection_preserves_target_conditions_and_host_build_tools(self):
+        self.package('root', "[target.'cfg(windows)'.dependencies]\nmiddle={path=\"../middle\"}\n")
+        self.rule['forbidden'] = [dict(name='absent')]
+        self.rule['profiles'].append(dict(id='windows', target='x86_64-pc-windows-msvc',
+                                         default_features=False, features=[], mode='production'))
+        self.rule['required_profiles'].append('windows')
+        def report():
+            self.command('cargo', 'generate-lockfile', '--offline')
+            self.command('git', 'add', '.')
+            self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'inputs')
+            return checker.inspect(self.root, dict(revision=1, rules=[self.rule]), builds=False,
+                plan={'architecture': {'version': 1, 'mode': 'targeted', 'packages': ['middle'], 'tested': 'HEAD'}})
+        host_windows = 'windows' in self.command('rustc', '-vV')
+        required = {r['profile']['id']: r['build_required'] for r in report()['results'] if r.get('view') == 'closure'}
+        self.assertEqual(required, {'production': host_windows, 'windows': True})
+        self.package('root', '[build-dependencies]\nmiddle={path="../middle"}\n')
+        self.write('root/build.rs', 'fn main() {}')
+        required = {r['profile']['id']: r['build_required'] for r in report()['results'] if r.get('view') == 'closure'}
+        self.assertEqual(required, {'production': True, 'windows': True})
+
+    def test_unregistered_required_profile_is_gap(self):
+        self.rule['required_profiles'].append('required-wasm')
+        self.assertTrue(any(r['status'] == 'coverage_gap' for r in self.inspect()['results']))
+
+    def test_host_cfg_build_tools_survive_foreign_target(self):
+        self.package('root', '[build-dependencies]\nmiddle={path="../middle"}\n')
+        self.write('root/build.rs', 'fn main() {}')
+        host_unix = 'windows' not in self.command('rustc', '-vV')
+        self.package('middle', "[target.'cfg(unix)'.dependencies]\nforbidden={path=\"../forbidden\"}\n")
+        self.rule['profiles'][0]['target'] = 'wasm32-unknown-unknown'
+        failures = self.violations(self.inspect(builds=False))
+        self.assertEqual(bool(failures), host_unix)
+
+    def test_cli_parse_lock_offline_and_tool_failures_are_nonzero(self):
+        config = dict(revision=1, rules=[self.rule])
+        self.write('rules.json', json.dumps(config))
+        command = [sys.executable, str(HERE / 'cargo-dev-architecture.py'),
+                   '--repo-root', str(self.root), '--rules', str(self.root / 'rules.json')]
+        def check_error(env=None):
+            result = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)['results'][0]['status'], 'inspection_error')
+        check_error()  # missing lock
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.write('rules.json', '{broken')
+        check_error()
+        self.write('rules.json', json.dumps(config))
+        check_error(dict(os.environ, PATH=''))  # missing actual tool
+        self.package('root', '[dependencies]\nmissing={path="../missing"}\n')
+        check_error()  # real Cargo resolver error
+        self.package('root', '[dependencies]\nnot_cached_5023="=999.0.0"\n')
+        check_error()  # real offline resolution failure
+
+
+class OrdinaryTargetBuildPolicy(unittest.TestCase):
+    write = CargoBoundaries.write
+    package = CargoBoundaries.package
+    command = CargoBoundaries.command
+
+    def setUp(self):
+        CargoBoundaries.setUp(self)
+        self.write('.gitignore', '/target/\n')
+        self.runtime_manifest = ('[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
+                                 '[features]\ndefault=[]\ntest_tier_required=[]\n')
+        self.write('middle/Cargo.toml', self.runtime_manifest)
+        self.write('middle/src/lib.rs', '#[cfg(test)] mod tests { #[test] fn fast_contract() { assert_eq!(2 + 2, 4); } }\n')
+        self.write('other/Cargo.toml', '[package]\nname="oasis7_custody"\nversion="0.1.0"\nedition="2024"\n')
+        self.consumer_manifest = ('[dependencies]\nruntime={package="oasis7_runtime",path="../middle"}\n'
+                                  '[features]\ndefault=[]\nfull=[]\ntest-support=[]\nwasmtime=[]\n')
+        self.package('root', self.consumer_manifest)
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=False, features=[], mode='production'),
+            dict(id='full', target='host', default_features=True, features=['full'], mode='production'),
+            dict(id='tests', target='host', default_features=False, features=['test-support'], mode='test'),
+            dict(id='wasmtime', target='host', default_features=False, features=['wasmtime'], mode='production'),
+            dict(id='wasm', target='wasm32-unknown-unknown', default_features=False, features=[], mode='production')]
+        self.rule['required_profiles'] = [profile['id'] for profile in self.rule['profiles']]
+        self.config = dict(revision=1, rules=[self.rule])
+        self.commit()
+
+    def commit(self):
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.command('git', 'add', 'Cargo.toml', 'Cargo.lock', '.gitignore', 'owner.md',
+                     'root', 'middle', 'forbidden', 'other')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '--allow-empty', '-qm', 'committed architecture inputs')
+        self.sha = self.command('git', 'rev-parse', 'HEAD').strip()
+
+    def plan(self):
+        return dict(fast_plan_version=1, fast_execution_version=1, execution_profile='pr-fast', scope='targeted',
+                    ordinary_execution='inline', ordinary_clippy_group='rust_baseline',
+                    groups=['baseline', 'rust_baseline', 'oasis7_required'], rust_baseline_checks=[],
+                    source_sha=self.sha, tested_sha=self.sha, policy_sha=self.sha, test_policy_changed=False,
+                    fast_plan_exceptions=[], formal_suites=[], oasis7_required_wasm_packages=[],
+                    oasis7_required_packages=['oasis7_runtime'], fast_test_inventory_version=1,
+                    ordinary_fast_targets=[dict(package='oasis7_runtime', target_kind='lib',
+                        target_name='oasis7_runtime', default_features=False,
+                        features=['test_tier_required'], cases=['tests::fast_contract'])],
+                    architecture=dict(version=1, mode='targeted', packages=['oasis7_runtime'],
+                        base=self.sha, source=self.sha, tested=self.sha,
+                        build_policy_version=1, build_policy='ordinary-targets'))
+
+    def inspect(self, plan=None, **options):
+        with patch.dict(os.environ, SOURCE_SHA=self.sha):
+            return checker.inspect(self.root, self.config, plan=self.plan() if plan is None else plan, **options)
+
+    def cli(self, plan, *args, **environment):
+        self.write('rules.json', json.dumps(self.config))
+        return subprocess.run([sys.executable, str(HERE / 'cargo-dev-architecture.py'), '--repo-root', str(self.root),
+            '--rules', str(self.root / 'rules.json'), '--plan', json.dumps(plan), *args], text=True, capture_output=True,
+            env=dict(os.environ, SOURCE_SHA=self.sha) | environment)
+
+    def test_large_plan_file_crosses_shell_without_weakening_architecture_identity_or_coverage(self):
+        plan = self.plan()
+        plan['reasons'] = ["quoted ' \" \\\n$(touch transport-must-not-execute)\nPY\n" * 4000]
+        selection = self.root / 'selection \'"\n.json'
+        self.write('rules.json', json.dumps(self.config))
+        def invoke(selected, *extra):
+            selection.write_text(json.dumps(selected), encoding='utf-8')
+            self.assertGreater(selection.stat().st_size, 128 * 1024)
+            return subprocess.run(['bash', '-euc', 'exec "$@"', 'architecture-file-test',
+                sys.executable, str(HERE / 'cargo-dev-architecture.py'), '--repo-root', str(self.root),
+                '--rules', str(self.root / 'rules.json'), '--plan-file', str(selection), *extra],
+                text=True, capture_output=True, cwd=self.root, env=dict(os.environ, SOURCE_SHA=self.sha))
+        result = invoke(plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.root / 'transport-must-not-execute').exists())
+        for change in ({'source_sha': '0' * 40}, {'execution_profile': 'unknown'},
+                       {'groups': ['baseline', 'oasis7_required']},
+                       {'fast_plan_exceptions': ['coverage must not be deferred']}):
+            with self.subTest(change=change):
+                result = invoke(plan | change)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout)['results'][0]['status'], 'inspection_error')
+        self.assertNotEqual(invoke(plan, '--plan', '{}').returncode, 0)
+
+    def test_real_fast_target_passes_while_full_only_and_upper_consumer_errors_are_deferred(self):
+        for source in ('#[cfg(feature="full")] compile_error!("full compatibility sentinel");\n',
+                       'compile_error!("upper consumer compatibility sentinel");\n'):
+            self.write('root/src/lib.rs', source)
+            self.commit()
+            fast = self.command('cargo', 'test', '--offline', '--locked', '-p', 'oasis7_runtime', '--lib',
+                                '--no-default-features', '--features', 'test_tier_required')
+            self.assertIn('1 passed', fast)
+            report = self.inspect()
+            self.assertEqual(report['timings']['graph_profiles'], 5)
+            self.assertEqual(report['timings']['build_profiles'], 0)
+            self.assertEqual(report['timings']['deferred_build_profiles'], 5)
+            builds = [row for row in report['results'] if row.get('view') == 'build']
+            self.assertEqual({row['status'] for row in builds}, {'deferred_to_full'})
+            self.assertTrue(all(row['deferred_command'][:2] == ['cargo', 'check'] for row in builds))
+            self.assertFalse(any(command[:2] == ['cargo', 'check'] for command in report['commands']))
+            self.assertEqual(self.cli(self.plan()).returncode, 0)
+            for profile in ('pr-fast', 'periodic-full', 'candidate-full'):
+                full = self.plan()
+                del full['architecture']['build_policy_version']
+                del full['architecture']['build_policy']
+                if profile != 'pr-fast':
+                    full.update(execution_profile=profile, scope='explicit-full')
+                    full['architecture'].update(mode='full', packages=[])
+                    for key in ('fast_execution_version', 'ordinary_execution', 'ordinary_clippy_group'):
+                        del full[key]
+                report = self.inspect(full)
+                with self.subTest(source=source, profile=profile):
+                    self.assertEqual(report['timings']['build_profiles'], 5)
+                    self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+                    self.assertTrue(any(row['status'] == 'inspection_error' and 'compatibility sentinel' in row['reason']
+                                        for row in report['results']))
+                    self.assertNotEqual(self.cli(full).returncode, 0)
+
+    def test_every_graph_and_forbidden_declaration_remains_blocking(self):
+        cases = ('normal', 'optional', 'target', 'build', 'transitive')
+        for kind in cases:
+            self.write('middle/Cargo.toml', self.runtime_manifest)
+            self.package('root', self.consumer_manifest)
+            if kind == 'transitive':
+                self.write('middle/Cargo.toml', self.runtime_manifest + '[dependencies]\nforbidden={path="../forbidden"}\n')
+            else:
+                table = {'normal': '[dependencies]', 'optional': '[dependencies]',
+                         'target': "[target.'cfg(target_arch = \"wasm32\")'.dependencies]",
+                         'build': '[build-dependencies]'}[kind]
+                addition = '\nrenamed={package="forbidden",path="../forbidden"' + (',optional=true' if kind == 'optional' else '') + '}\n'
+                manifest = self.consumer_manifest.replace('[dependencies]', table + addition, 1) if kind in ('normal', 'optional') else self.consumer_manifest + table + addition
+                self.package('root', manifest)
+                if kind == 'build':
+                    self.write('root/build.rs', 'fn main() {}\n')
+            self.commit()
+            report = self.inspect()
+            with self.subTest(kind=kind):
+                self.assertEqual(report['timings']['graph_profiles'], 5)
+                failures = [row for row in report['results'] if row['status'] == 'violation']
+                self.assertTrue(failures, report)
+                self.assertTrue(any(row['view'] == ('closure' if kind == 'transitive' else 'declaration') for row in failures))
+                self.assertEqual(report['timings']['build_profiles'], 0)
+                self.assertNotEqual(self.cli(self.plan()).returncode, 0)
+
+    def test_unknown_and_dirty_plans_preserve_real_compilation_and_diagnostics_keep_gaps(self):
+        self.write('root/src/lib.rs', 'compile_error!("old matrix sentinel");\n')
+        self.commit()
+        for version in (None, 3):
+            selected = self.plan()
+            if version is None:
+                del selected['architecture']['build_policy_version']
+            else:
+                selected['architecture']['build_policy_version'] = version
+            report = self.inspect(selected)
+            self.assertEqual(report['timings']['build_profiles'], 5)
+            self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+            self.assertTrue(any(row['status'] == 'inspection_error' and 'old matrix sentinel' in row['reason']
+                                for row in report['results']))
+        self.write('root/src/lib.rs', 'compile_error!("dirty matrix sentinel");\n')
+        report = self.inspect()
+        self.assertEqual(report['evidence']['selection']['mode'], 'full')
+        self.assertEqual(report['timings']['build_profiles'], 5)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+        self.assertTrue(any(row['status'] == 'inspection_error' and 'dirty matrix sentinel' in row['reason'] for row in report['results']))
+        self.commit()
+        for args in (['--graphs-only'], ['--profile', 'native']):
+            result = self.cli(self.plan(), *args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(any(row['status'] == 'coverage_gap' for row in json.loads(result.stdout)['results']))
+
+    def test_artifact_mode_v2_defers_extra_profiles_and_rejects_incomplete_or_mixed_plans(self):
+        self.write('scripts/ci-required-scope.json', json.dumps({
+            'architecture_artifact_build_policy_version': 1,
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime'],
+            'package_groups': {'root': ['node']},
+        }))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.write('root/src/lib.rs', 'compile_error!("upper consumer deferred in v2");\n')
+        self.commit()
+        v2 = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            oasis7_required_wasm_packages=[],
+            oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime'],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+                build_policy_version=2,
+                build_policy='ordinary-targets',
+            ),
+        )
+        report = self.inspect(v2)
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 0)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 5)
+        self.assertEqual(self.cli(v2).returncode, 0)
+
+        for bad in (
+            {'ordinary_controls_in_rust_baseline_version': 2},
+            {'ordinary_clippy_group': 'oasis7_required'},
+            {'ordinary_wasm_group': 'oasis7_required'},
+            {'ordinary_execution': 'inline'},
+            {'fast_execution_version': 1},
+            {'oasis7_required_packages': ['not_registered_package']},
+            {'oasis7_required_packages': ['oasis7_chain_runtime']},
+            {'oasis7_required_wasm_packages': ['oasis7_runtime']},
+            {'test_policy_changed': True},
+            {'scope': 'full'},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
+                self.inspect(v2 | bad)
+
+        # Candidate scope edits cannot self-enrol v2 or lend unregistered packages when policy_sha lacks them.
+        self.write('scripts/ci-required-scope.json', json.dumps({
+            'oasis7_required_packages': ['oasis7_runtime'],
+        }))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        old_policy = self.sha
+        self.write('scripts/ci-required-scope.json', json.dumps({
+            'architecture_artifact_build_policy_version': 1,
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime'],
+        }))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        tampered = copy.deepcopy(v2)
+        tampered.update(source_sha=self.sha, tested_sha=self.sha, policy_sha=old_policy)
+        tampered['architecture'].update(base=old_policy, source=self.sha, tested=self.sha)
+        with self.assertRaisesRegex(checker.InspectionError, 'trusted policy capability'):
+            self.inspect(tampered)
+
+    def test_mixed_custody_inputs_cannot_defer_even_when_other_fast_inputs_are_covered(self):
+        selected = self.plan()
+        selected['architecture']['packages'].append('oasis7_custody')
+        with self.assertRaisesRegex(checker.InspectionError, 'every direct architecture input'):
+            self.inspect(selected)
+        del selected['architecture']['build_policy_version']
+        report = self.inspect(selected)
+        self.assertEqual(report['timings']['build_profiles'], 5)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+
+    def native_consumer_plan(self):
+        self.write('scripts/ci-required-scope.json', json.dumps({'package_groups': {
+            'root': ['distfs', 'net', 'node'], 'oasis7_custody': ['net']}}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        plan = self.plan()
+        plan['groups'].extend(['distfs', 'net', 'node'])
+        plan['affected_packages'] = ['oasis7_runtime', 'root']
+        plan['architecture']['consumer_groups'] = {group: ['root'] for group in ('distfs', 'net', 'node')}
+        return plan
+
+    def test_native_reverse_consumer_groups_preserve_all_graphs_and_required_jobs(self):
+        selected = self.native_consumer_plan()
+        report = self.inspect(selected)
+        self.assertEqual(set(selected['groups']),
+                         {'baseline', 'rust_baseline', 'oasis7_required', 'distfs', 'net', 'node'})
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 0)
+        self.assertFalse(any(command[:2] == ['cargo', 'check'] for command in report['commands']))
+        self.assertEqual(self.cli(selected).returncode, 0)
+
+    def test_extra_group_proofs_reject_missing_unmapped_duplicate_and_nonconsumer_owners(self):
+        original = self.native_consumer_plan()
+        cases = [None, {}, {'net': ['root']},
+                 {'distfs': ['root'], 'net': [], 'node': ['root']},
+                 {'distfs': ['root'], 'net': ['root', 'root'], 'node': ['root']},
+                 {'distfs': ['root'], 'net': ['missing'], 'node': ['root']},
+                 {'distfs': ['root'], 'net': ['oasis7_custody'], 'node': ['root']},
+                 {'distfs': ['root'], 'net': ['oasis7_runtime'], 'node': ['root']},
+                 {'distfs': ['root'], 'net': ['root'], 'node': ['root'], 'workspace_support': ['root']}]
+        for groups in cases:
+            selected = copy.deepcopy(original)
+            selected['architecture']['consumer_groups'] = groups
+            selected['affected_packages'].extend(['missing', 'oasis7_custody'])
+            with self.subTest(groups=groups), self.assertRaises(checker.InspectionError):
+                self.inspect(selected)
+        for removed in ('net', 'node', 'distfs', 'oasis7_required', 'rust_baseline'):
+            selected = copy.deepcopy(original)
+            selected['groups'].remove(removed)
+            with self.subTest(removed=removed), self.assertRaises(checker.InspectionError):
+                self.inspect(selected)
+        selected = copy.deepcopy(original)
+        selected['affected_packages'] = ['oasis7_runtime']
+        with self.assertRaises(checker.InspectionError):
+            self.inspect(selected)
+
+    def test_native_consumer_proof_uses_pinned_policy_and_actual_cargo_edges(self):
+        original = self.native_consumer_plan()
+        policy = self.sha
+        # A candidate policy cannot lend an absent BASE package/group mapping.
+        self.write('scripts/ci-required-scope.json', json.dumps({'package_groups': {'root': ['consensus']}}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        selected = self.plan()
+        selected['policy_sha'] = policy
+        selected['groups'].append('consensus')
+        selected['affected_packages'] = ['oasis7_runtime', 'root']
+        selected['architecture']['consumer_groups'] = {'consensus': ['root']}
+        with self.assertRaisesRegex(checker.InspectionError, 'consumer'):
+            self.inspect(selected)
+
+        # Keeping names in the plan does not preserve a removed dependency edge.
+        self.package('root', '[features]\ndefault=[]\nfull=[]\ntest-support=[]\nwasmtime=[]\n')
+        self.commit()
+        selected = self.plan()
+        selected['policy_sha'] = policy
+        selected['groups'] = original['groups']
+        selected['affected_packages'] = original['affected_packages']
+        selected['architecture']['consumer_groups'] = original['architecture']['consumer_groups']
+        with self.assertRaisesRegex(checker.InspectionError, 'consumer'):
+            self.inspect(selected)
+
+    def test_dirty_consumer_dependencies_restore_complete_profile_compilation(self):
+        selected = self.native_consumer_plan()
+        self.package('root', '[features]\ndefault=[]\nfull=[]\ntest-support=[]\nwasmtime=[]\n')
+        self.command('cargo', 'generate-lockfile', '--offline')
+        report = self.inspect(selected)
+        self.assertEqual(report['evidence']['selection']['mode'], 'full')
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 5)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+
+    def test_known_malformed_policy_and_identity_fail_before_any_deferral(self):
+        invalid = [('architecture.build_policy_version', True), ('architecture.build_policy_version', '1'),
+                   ('architecture.version', True), ('architecture.version', 2), ('architecture.mode', 'full'),
+                   ('architecture.build_policy', 'graphs-only'), ('architecture.packages', []),
+                   ('architecture.packages', ['oasis7_runtime', 'oasis7_runtime']),
+                   ('architecture.source', '0' * 40), ('architecture.tested', '0' * 40),
+                   ('source_sha', '0' * 40), ('tested_sha', '0' * 40),
+                   ('groups', ['baseline', 'oasis7_required']), ('groups', ['baseline', 'rust_baseline']),
+                   ('groups', ['baseline', 'rust_baseline', 'oasis7_required', 'workspace_support']),
+                   ('ordinary_fast_targets', []), ('ordinary_clippy_group', 'other'),
+                   ('ordinary_execution', 'artifact'), ('fast_execution_version', 2),
+                   ('execution_profile', 'periodic-full'), ('scope', 'full'),
+                   ('test_policy_changed', True), ('fast_plan_exceptions', ['necessary check']),
+                   ('formal_suites', ['storage-recovery']), ('oasis7_required_wasm_packages', ['oasis7_viewer_runtime'])]
+        for field, value in invalid:
+            selected = self.plan()
+            container, key = (selected['architecture'], field.split('.')[1]) if '.' in field else (selected, field)
+            container[key] = value
+            with self.subTest(field=field, value=value), self.assertRaises(checker.InspectionError):
+                self.inspect(selected)
+        for field in ('source_sha', 'tested_sha'):
+            selected = self.plan()
+            del selected[field]
+            result = self.cli(selected)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)['results'][0]['status'], 'inspection_error')
+        selected = self.plan()
+        selected['source_sha'] = selected['architecture']['source'] = '0' * 40
+        with self.assertRaisesRegex(checker.InspectionError, 'identity mismatch: source'):
+            self.inspect(selected)
+
+    def test_preview_identity_uses_validated_source_env_and_unaffected_profiles_stay_unrequired(self):
+        self.write('event.json', json.dumps({'pull_request': {'head': {'sha': 'f' * 40}}}))
+        result = self.cli(self.plan(), GITHUB_EVENT_PATH=str(self.root / 'event.json'), GITHUB_WORKSPACE=str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['evidence']['source_sha'], self.sha)
+        rule = copy.deepcopy(self.rule)
+        rule.update(key='unaffected', roots=[dict(name='oasis7_custody', source=None)],
+                    profiles=[dict(id='native', target='host', default_features=False, features=[], mode='production')],
+                    required_profiles=['native'])
+        self.config['rules'].append(rule)
+        report = self.inspect()
+        build = next(row for row in report['results'] if row['rule'] == 'unaffected' and row.get('view') == 'build')
+        self.assertEqual(build['status'], 'not_required')
+        self.assertEqual(report['timings']['graph_profiles'], 6)
+
+    def test_artifact_mode_v4_covers_portable_wasm_and_extended_consumer_groups(self):
+        self.write(
+            'Cargo.toml',
+            '[workspace]\nresolver="2"\nmembers=["root","middle","forbidden","other","leaf_wasm"]\n'
+            '[workspace.dependencies]\nrenamed={package="forbidden",path="forbidden"}\n',
+        )
+        self.write(
+            'other/Cargo.toml',
+            '[package]\nname="oasis7_viewer_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[dependencies]\nruntime={package="oasis7_runtime",path="../middle"}\n',
+        )
+        self.write('other/src/lib.rs', '')
+        self.write(
+            'leaf_wasm/Cargo.toml',
+            '[package]\nname="oasis7_agent_api"\nversion="0.1.0"\nedition="2024"\n',
+        )
+        self.write('leaf_wasm/src/lib.rs', '')
+        self.write('scripts/ci-required-scope.json', json.dumps({
+            'architecture_artifact_build_policy_version': 1,
+            'oasis7_required_packages': [
+                'oasis7_agent_api', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_viewer_runtime',
+            ],
+            'oasis7_required_wasm_packages': [
+                'oasis7_agent_api', 'oasis7_viewer_codec', 'oasis7_viewer_runtime',
+            ],
+            'package_groups': {'root': ['node', 'pixel_world_bridge', 'viewer_js_required']},
+        }))
+        self.command('git', 'add', 'scripts/ci-required-scope.json', 'leaf_wasm')
+        self.write('root/src/lib.rs', 'compile_error!("upper consumer deferred in v4");\n')
+        self.commit()
+        v4 = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required', 'node', 'pixel_world_bridge', 'viewer_js_required'],
+            affected_packages=['oasis7_runtime', 'oasis7_viewer_runtime', 'root'],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            oasis7_required_wasm_packages=['oasis7_viewer_runtime'],
+            oasis7_required_packages=[
+                'oasis7_agent_api', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_viewer_runtime',
+            ],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+                build_policy_version=4,
+                build_policy='ordinary-targets',
+                consumer_groups={
+                    'node': ['root'],
+                    'pixel_world_bridge': ['root'],
+                    'viewer_js_required': ['root'],
+                },
+            ),
+        )
+        report = self.inspect(v4)
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 0)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 5)
+        self.assertEqual(self.cli(v4).returncode, 0)
+
+        for bad in (
+            {'oasis7_required_wasm_packages': []},
+            {'oasis7_required_wasm_packages': [], 'affected_packages': ['oasis7_runtime', 'root']},
+            {
+                'oasis7_required_wasm_packages': ['oasis7_agent_api'],
+                'affected_packages': ['oasis7_agent_api', 'oasis7_runtime', 'root'],
+            },
+            {'oasis7_required_wasm_packages': ['oasis7_runtime']},
+            {'oasis7_required_wasm_packages': ['oasis7_viewer_runtime', 'oasis7_viewer_codec']},
+            {'ordinary_wasm_group': 'oasis7_required'},
+            {
+                'oasis7_required_wasm_packages': [],
+                'affected_packages': ['oasis7_runtime', 'root'],
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'node'],
+                'architecture': dict(v4['architecture'], consumer_groups={'node': ['root']}),
+            },
+            {
+                'groups': [*v4['groups'], 'workspace_support'],
+                'architecture': dict(
+                    v4['architecture'],
+                    consumer_groups=v4['architecture']['consumer_groups'] | {'workspace_support': ['root']},
+                ),
+            },
+            {
+                'groups': [*v4['groups'], 'operational_contracts'],
+                'architecture': dict(
+                    v4['architecture'],
+                    consumer_groups=v4['architecture']['consumer_groups'] | {'operational_contracts': ['root']},
+                ),
+            },
+        ):
+            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
+                self.inspect(v4 | bad)
+
+    def test_deduplicates_only_exact_covered_builds_and_preserves_non_default_cfg_rs_only_changes(self):
+        # Simulate a .rs-only edit in non-default cfg branches (without touching Cargo.toml)
+        # where ordinary_targets is False (e.g., scope='full' or test_policy_changed=True).
+        self.write(
+            'middle/Cargo.toml',
+            '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[features]\ndefault=["wasmtime"]\nwasmtime=[]\ntest_tier_required=[]\ntest_tier_full=[]\n'
+            '[dependencies]\n',
+        )
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { 1 }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { 1 }\n',
+        )
+        self.write('scripts/ci-required-scope.json', json.dumps({'oasis7_required_packages': ['oasis7_runtime']}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.rule['roots'] = [dict(name='oasis7_runtime', source=None)]
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=True, features=[], mode='production'),
+            dict(id='lightweight', target='host', default_features=False, features=[], mode='production'),
+            dict(id='test_tier_required', target='host', default_features=True, features=['test_tier_required'], mode='test'),
+            dict(id='test_tier_full', target='host', default_features=True, features=['test_tier_full'], mode='test'),
+        ]
+        self.rule['required_profiles'] = ['native', 'lightweight', 'test_tier_required', 'test_tier_full']
+        self.commit()
+        plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='full',
+            ordinary_artifact_partition_version=1,
+            ordinary_artifact_delivery_version=1,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            affected_packages=['oasis7_runtime'],
+            oasis7_required_packages=['oasis7_runtime'],
+            oasis7_required_wasm_packages=[],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+            ),
+        )
+        # When test_policy_changed=False, candidate builds ('test_tier_required',),
+        # so test_tier_required IS deduplicated as covered_by_same_run.
+        report = self.inspect(plan)
+        by_profile = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'build'}
+        self.assertEqual(by_profile['test_tier_required']['status'], 'covered_by_same_run')
+        self.assertEqual(by_profile['test_tier_full']['status'], 'pass')
+        self.assertEqual(by_profile['lightweight']['status'], 'pass')
+        self.assertEqual(by_profile['native']['status'], 'pass')
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 1)
+        self.assertEqual(report['timings']['build_profiles'], 3)
+        self.assertEqual(self.cli(plan).returncode, 0)
+
+        # P2: When test_policy_changed=True on a package with test_tier_required, test_tier_full,
+        # and wasmtime, candidate builds ('test_tier_full', 'test_tier_required', 'wasmtime').
+        # Therefore test_tier_full-only profile is NOT deduplicated (stays pass).
+        expanded_plan = dict(plan, test_policy_changed=True)
+        expanded_report = self.inspect(expanded_plan)
+        expanded_by_profile = {row['profile']['id']: row for row in expanded_report['results'] if row.get('view') == 'build'}
+        self.assertEqual(expanded_by_profile['test_tier_full']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['test_tier_required']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['lightweight']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['native']['status'], 'pass')
+        self.assertEqual(expanded_report['timings']['deduplicated_build_profiles'], 0)
+        self.assertEqual(expanded_report['timings']['build_profiles'], 4)
+        self.assertEqual(self.cli(expanded_plan).returncode, 0)
+
+        # Inject a compile error ONLY in #[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]
+        # and in #[cfg(not(feature = "wasmtime"))] (pure .rs edit, Cargo.toml untouched):
+        # test_tier_full and lightweight MUST both catch them!
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { broken_symbol }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { broken_full_only_symbol }\n',
+        )
+        self.commit()
+        expanded_plan['source_sha'] = expanded_plan['tested_sha'] = expanded_plan['architecture']['source'] = expanded_plan['architecture']['tested'] = self.sha
+        failing = self.inspect(expanded_plan)
+        failing_profiles = {row['profile']['id'] for row in failing['results'] if row['status'] == 'inspection_error'}
+        self.assertIn('lightweight', failing_profiles)
+        self.assertIn('test_tier_full', failing_profiles)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Verify the fixed network source, consolidated vendor/ shims, and SHA-256 provenance."""
+import hashlib
+import json
+from pathlib import Path
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+REVISION = "2cb3c04346fdcb0ecf6717728664602378edac13"
+URL = "https://github.com/libp2p/rust-libp2p"
+
+
+class NetworkSourceContract(unittest.TestCase):
+    def test_shared_facade_and_lock_sources(self):
+        for crate in ("oasis7_net", "oasis7_node"):
+            manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())
+            dep = manifest["dependencies"].get("libp2p") or manifest["target"]['cfg(not(target_arch = "wasm32"))']["dependencies"]["libp2p"]
+            self.assertEqual((dep["git"], dep["rev"]), (URL, REVISION))
+            self.assertFalse(dep["default-features"])
+            self.assertTrue(dep["optional"])
+        lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
+        for name in ("libp2p", "libp2p-core", "libp2p-rendezvous"):
+            packages = [p for p in lock["package"] if p["name"] == name]
+            self.assertEqual(len(packages), 1)
+            self.assertEqual(packages[0]["source"], f"git+{URL}?rev={REVISION}#{REVISION}")
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        self.assertNotIn("libp2p-rendezvous", root["patch"][URL])
+        self.assertNotIn("libp2p-swarm", root["patch"][URL])
+        self.assertEqual(list(ROOT.glob("vendor-*")), [])
+        self.assertEqual(
+            sorted(p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()),
+            ["actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"],
+        )
+        timers = [p for p in lock["package"] if p["name"] == "futures-timer"]
+        self.assertTrue(all(tuple(map(int, p["version"].split("."))) >= (3, 0, 4) for p in timers))
+
+    def test_wasm_builder_is_isolated_from_root_workspace_path_patches(self):
+        # The WASM builder uses its own standalone workspace under docker/wasm-builder/.
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        docker = (ROOT / "docker/wasm-builder/Dockerfile").read_text().splitlines()
+        context_policy = (ROOT / ".dockerignore").read_text().splitlines()
+        self.assertNotIn("COPY --chmod=0755 Cargo.toml Cargo.lock /opt/oasis7/", docker)
+        self.assertNotIn("!Cargo.toml", context_policy)
+        self.assertNotIn("!Cargo.lock", context_policy)
+        paths = [root["patch"][URL][name]["path"]
+                 for name in ("libp2p-quic",)]
+        paths.append(root["patch"]["crates-io"]["if-watch"]["path"])
+        for patch in paths:
+            self.assertTrue((ROOT / patch / "Cargo.toml").is_file())
+            self.assertNotIn(f"COPY --chmod=0755 {patch} /opt/oasis7/{patch}", docker)
+            self.assertNotIn(f"!{patch}/", context_policy)
+            self.assertNotIn(f"!{patch}/Cargo.toml", context_policy)
+
+    def test_snow_patch_preserves_crypto_and_removes_vulnerable_curve_graph(self):
+        vendor = ROOT / "vendor/snow-0.10.0"
+        provenance = json.loads((vendor / "upstream-source-sha256.json").read_text())
+        self.assertEqual(provenance["crate_archive_sha256"],
+                         "599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82")
+        for name, expected in provenance["unchanged_files_sha256"].items():
+            self.assertEqual(hashlib.sha256((vendor / name).read_bytes()).hexdigest(), expected, name)
+        self.assertEqual(
+            {str(p.relative_to(vendor)) for p in (vendor / "src").rglob("*.rs")},
+            {name for name in provenance["unchanged_files_sha256"] if name.startswith("src/")},
+        )
+        manifest = tomllib.loads((vendor / "Cargo.toml").read_text())
+        self.assertEqual(manifest["dependencies"]["curve25519-dalek"]["version"], "5.1.0")
+        self.assertFalse(manifest["dependencies"]["curve25519-dalek"]["default-features"])
+        self.assertEqual(manifest["dev-dependencies"]["x25519-dalek"]["version"], "3")
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        self.assertEqual(root["patch"]["crates-io"]["snow"]["path"], "vendor/snow-0.10.0")
+        for lockfile in (ROOT / "Cargo.lock", vendor / "Cargo.lock",
+                         ROOT / "vendor/libp2p-quic-0.15.0/Cargo.lock",
+                         ROOT / "tools/oasis7-command-center/Cargo.lock"):
+            packages = tomllib.loads(lockfile.read_text())["package"]
+            curves = [p for p in packages if p["name"] == "curve25519-dalek"]
+            self.assertEqual([p["version"] for p in curves], ["5.1.0"], str(lockfile))
+        packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        snow = [p for p in packages if p["name"] == "snow"]
+        self.assertEqual(len(snow), 1)
+        self.assertNotIn("source", snow[0])
+
+    def test_if_watch_patch_preserves_sources_and_removes_paste(self):
+        vendor = ROOT / "vendor/if-watch-3.2.2"
+        provenance = json.loads((vendor / "upstream-source-sha256.json").read_text())
+        actual = {str(p.relative_to(vendor)): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in (vendor / "src").rglob("*.rs")}
+        self.assertEqual(actual, provenance["unchanged_source_sha256"])
+        self.assertEqual(provenance["crate_archive_sha256"],
+                         "71c02a5161c313f0cbdbadc511611893584a10a7b6153cb554bdf83ddce99ec2")
+        manifest = tomllib.loads((vendor / "Cargo.toml").read_text())
+        deps = manifest["target"]['cfg(target_os = "linux")']["dependencies"]
+        expected = {"netlink-sys": "0.9.0", "netlink-packet-core": "0.9.0",
+                    "netlink-packet-route": "0.33.0", "netlink-proto": "0.13.0",
+                    "rtnetlink": "0.23.0"}
+        for name, version in expected.items():
+            self.assertEqual(deps[name]["version"], version)
+            self.assertFalse(deps[name]["default-features"])
+        lock = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        watchers = [p for p in lock if p["name"] == "if-watch"]
+        self.assertEqual(len(watchers), 1)
+        self.assertNotIn("source", watchers[0])
+        self.assertFalse(any(p["name"] == "paste" for p in lock))
+        core = [p for p in lock if p["name"] == "netlink-packet-core"]
+        self.assertEqual([p["version"] for p in core], ["0.9.0"])
+
+    def test_quic_patch_provenance_and_minimal_surface(self):
+        vendor = ROOT / "vendor/libp2p-quic-0.15.0"
+        upstream = json.loads((vendor / "upstream-source-sha256.json").read_text())
+        patched = json.loads((vendor / "local-patch-sha256.json").read_text())
+        self.assertTrue(set(upstream).isdisjoint(patched))
+        self.assertEqual(set(patched), {"src/connection/connecting.rs", "src/transport.rs"})
+        actual = {str(p.relative_to(vendor)): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in (vendor / "src").rglob("*.rs")}
+        self.assertEqual(actual, upstream | patched)
+        manifest = tomllib.loads((vendor / "Cargo.toml").read_text())
+        self.assertIn("workspace", manifest)
+        self.assertEqual(manifest["patch"]["crates-io"]["if-watch"]["path"], "../if-watch-3.2.2")
+        self.assertEqual(manifest["package"]["version"], "0.15.0")
+        self.assertEqual(manifest["package"]["metadata"]["oasis7-compat"]["upstream-revision"], REVISION)
+        for dep_name in ("libp2p-core", "libp2p-tls"):
+            dep = manifest["dependencies"][dep_name]
+            self.assertEqual((dep["git"], dep["rev"]), (URL, REVISION))
+        packages = tomllib.loads((vendor / "Cargo.lock").read_text())["package"]
+        self.assertFalse(any(p["name"] == "paste" for p in packages))
+        watchers = [p for p in packages if p["name"] == "if-watch"]
+        self.assertEqual(len(watchers), 1)
+        self.assertNotIn("source", watchers[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

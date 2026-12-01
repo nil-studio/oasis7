@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Preserve the failing command identity; the operational CI otherwise stops
+# without an error line when one of the test's silent assertions fails.
+trap 'printf "launcher bundle fixture failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/repo/scripts" "$TMP/repo/crates/oasis7_proto/src" "$TMP/cache/debug" "$TMP/web" "$TMP/launcher"
+cp "$ROOT/scripts/"{build-game-launcher-bundle.sh,bundle-freshness-lib.sh,validate-release-platform-entrypoints.sh,package-native-stage.py} "$TMP/repo/scripts/"
+printf 'pub const VIEWER_PROTOCOL_VERSION: u32 = 1;\n' >"$TMP/repo/crates/oasis7_proto/src/viewer.rs"
+printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$TMP/web/index.html"
+printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
+printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
+printf '<!doctype html>\n' >"$TMP/launcher/index.html"
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_chain_runtime oasis7_client_launcher; do
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
+  chmod +x "$TMP/cache/debug/$binary"
+done
+# Target has no source-side symlink or ordinary target; only helper resolution
+# can find these artifacts. No operator binaries exist in this fixture.
+cat >"$TMP/repo/scripts/cargo-dev-lib.sh" <<'LIB'
+oasis7_cargo_dev_target_dir() { printf '%s\n' "$TEST_CACHE"; }
+oasis7_cargo_dev() { printf '%s\n' "$*" >>"$TEST_CALLS"; }
+LIB
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --out-dir "$TMP/output" --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 && {
+    echo 'cross-target fixture should require target-specific artifacts' >&2; exit 1;
+  }
+mkdir -p "$TMP/cache/x86_64-unknown-linux-gnu"
+mv "$TMP/cache/debug" "$TMP/cache/x86_64-unknown-linux-gnu/debug"
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --out-dir "$TMP/output" --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
+test -x "$TMP/output/bin/oasis7_game_launcher"
+grep -Fq 'build --target x86_64-unknown-linux-gnu' "$TMP/calls"
+if grep -Eq 'world_repair|registry_import|registry_audit' "$TMP/calls"; then exit 1; fi
+# Native compilation can finish without Web inputs. Assembly must consume the exact
+# stage without invoking Cargo, and must reject changed bytes/build tuples.
+git -C "$TMP/repo" init -q
+git -C "$TMP/repo" add scripts crates
+git -C "$TMP/repo" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --out-dir "$TMP/native" --native-only >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
+test -f "$TMP/native/native-build.json"
+test ! -f "$TMP/native/web/index.html"
+cp "$TMP/calls" "$TMP/calls-before"
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/assembled" \
+  --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
+cmp "$TMP/calls-before" "$TMP/calls"
+cmp "$TMP/native/bin/oasis7_viewer_live" "$TMP/assembled/bin/oasis7_viewer_live"
+# Existing verified native stage can assemble a canonical-only Viewer without
+# rebuilding native binaries; a compat alias in prebuilt input must fail.
+canonical_web="$TMP/canonical-web"
+cp -R "$TMP/web" "$canonical_web"
+rm -f "$canonical_web/software_safe.js"
+cp "$TMP/web/index.html" "$canonical_web/viewer.html"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* %s */\n' "$css" > "$canonical_web/$css"
+done
+mkdir -p "$canonical_web/pixel-world-bridge" "$canonical_web/browser-game-client"
+printf 'claim\n' > "$canonical_web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' > "$canonical_web/favicon.ico"
+printf 'bridge\n' > "$canonical_web/pixel-world-bridge/pixel_world_bridge.js"
+printf 'client\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/rejected-canonical" \
+  --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-canonical.log" 2>&1; then
+  echo 'canonical-only assembly accepted a legacy alias prebuilt dist' >&2; exit 1
+fi
+# Reused prebuilt input must not bypass the archive's compressed old-route
+# policy, including a dangling symlink which -e alone does not detect.
+for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  for suffix in .gz .br; do
+    printf 'stale compressed legacy route\n' > "$canonical_web/$alias$suffix"
+    if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+      --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+      --native-binaries "$TMP/native" --out-dir "$TMP/rejected-precompressed" \
+      --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-precompressed.log" 2>&1; then
+      echo "canonical-only bundle accepted compressed legacy route: $alias$suffix" >&2; exit 1
+    fi
+    rm "$canonical_web/$alias$suffix"
+  done
+done
+ln -s missing-legacy-target "$canonical_web/software_safe.html.br"
+if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/rejected-broken-alias" \
+  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-broken-alias.log" 2>&1; then
+  echo 'canonical-only bundle accepted broken legacy alias symlink' >&2; exit 1
+fi
+rm "$canonical_web/software_safe.html.br"
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/canonical-assembled" \
+  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/canonical.log" 2>&1 || {
+    cat "$TMP/canonical.log" >&2; exit 1
+  }
+test ! -e "$TMP/canonical-assembled/web/software_safe.js"
+test -f "$TMP/canonical-assembled/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+  --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null
+# Final platform validation independently refuses precompressed old URLs even
+# if an alternate assembly path bypasses the prebuilt-input validator.
+for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent_claim_evidence.html.gz; do
+  printf 'retired route\n' > "$TMP/canonical-assembled/web/$stale"
+  if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
+    --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null 2>&1; then
+    echo "release validator accepted compressed legacy route: $stale" >&2; exit 1
+  fi
+  rm "$TMP/canonical-assembled/web/$stale"
+done
+# The actual launcher assembler must select the canonical source producer when
+# no prebuilt Viewer dist is supplied. Dry-run retains the real argv path while
+# avoiding the full WASM build; the producer's own invoked build mode is tested
+# separately by the Viewer wrapper contract.
+mkdir -p "$TMP/dry-run-bin"
+# Operational CI has no Node toolchain. Dry-run checks command presence but
+# must never actually execute npm; fail explicitly if that invariant changes.
+printf '#!/usr/bin/env bash\necho "unexpected npm execution during launcher dry-run" >&2\nexit 99\n' > "$TMP/dry-run-bin/npm"
+chmod +x "$TMP/dry-run-bin/npm"
+PATH="$TMP/dry-run-bin:$PATH" TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/canonical-dry" \
+  --web-launcher-dist "$TMP/launcher" --canonical-only --dry-run >"$TMP/canonical-dry.log" 2>&1 || {
+    cat "$TMP/canonical-dry.log" >&2; exit 1
+  }
+grep -Fq -- "+ $TMP/repo/scripts/build-viewer-software-safe.sh --canonical-only" "$TMP/canonical-dry.log"
+grep -Fq -- "+ $TMP/repo/scripts/copy-viewer-web-dist.sh --dist-dir $TMP/canonical-dry/web --canonical-only" "$TMP/canonical-dry.log"
+test ! -e "$TMP/canonical-dry"
+
+python3 "$ROOT/scripts/tests/package-native-stage.test.py"
+echo 'build-game-launcher-bundle-dev-cache.test: OK'

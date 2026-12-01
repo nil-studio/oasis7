@@ -731,7 +731,10 @@ run_rust_baseline
             out = root / 'output'
             for fixture, accepted in (
                     (report, True),
+                    (report | {'results': [{'status': 'covered_by_same_run'}],
+                               'timings': timings | {'build_profiles': 78, 'deduplicated_build_profiles': 1}}, True),
                     (report | {'timings': timings | {'build_profiles': 78}}, False),
+                    (report | {'timings': timings | {'build_profiles': 78, 'deduplicated_build_profiles': 0}}, False),
                     (report | {'evidence': evidence | {'selection': {'mode': 'targeted'}}}, False),
                     (report | {'evidence': evidence | {'tested_tree': 'e' * 40}}, False),
                     (report | {'results': [{'status': 'coverage_gap'}]}, False)):

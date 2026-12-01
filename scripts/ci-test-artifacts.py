@@ -1397,11 +1397,11 @@ def validate_plan_identity(plan):
 
 
 def reuse_ordinary_viewer_snapshot(plan):
-    # Without a saved ordinary plan or with an exact-target/full plan, keep
-    # the original contract. This predicate must not consult the checkout.
+    # Without a saved ordinary plan or with an exact-target/explicit-full plan,
+    # keep the original contract. This predicate must not consult the checkout.
     return (plan is not None
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') in ('targeted', 'full')
             and not plan.get('test_policy_changed', False)
             and ordinary_fast_targets(plan) is None)
 
@@ -1794,10 +1794,15 @@ def isolate_ordinary_builds(variants, isolated_packages):
         shared = [package for package in packages if package not in isolated_packages]
         groups = [('required', shared)] if shared else []
         groups.extend((_ISOLATED_ORDINARY_BUILD_PREFIX + package, [package]) for package in isolated)
+        manifests = workspace_package_manifests() if any('/' not in feature for feature in features) else {}
         for name, roots in groups:
-            # Legacy unqualified tier flags apply to both commands. Qualified
-            # flags (including policy-transition full tier) stay with their owner.
-            selected = [feature for feature in features if '/' not in feature or feature.split('/', 1)[0] in roots]
+            # Legacy unqualified tier flags apply only to split groups whose
+            # packages declare them. Qualified flags stay with their owner.
+            available = {feature for package in roots for feature in manifests.get(package, {}).get('features', ())}
+            selected = [
+                feature for feature in features
+                if (feature in available if '/' not in feature else feature.split('/', 1)[0] in roots)
+            ]
             options = list(suffix)
             if '--features' in options:
                 index = options.index('--features')
@@ -1827,7 +1832,10 @@ def batch_ordinary_viewer_build(variants):
         for f in req_features
         if '/' not in f or f.split('/', 1)[0] == viewer_pkg
     }
-    if req_viewer_features != set(viewer_features):
+    if any('/' in f and f.split('/', 1)[0] != viewer_pkg for f in viewer_features):
+        return variants
+    norm_viewer_features = {f.split('/', 1)[1] if '/' in f else f for f in viewer_features}
+    if req_viewer_features != norm_viewer_features:
         return variants
     batched_args = ['build', *[arg for arg in req_args[1:] if arg != '--no-run']]
     tests_idx = batched_args.index('--tests')
@@ -2119,7 +2127,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
                     try:
-                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and logical_variant in
+                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and variant in
                             ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')))
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         cache_state['error'] = str(error)
@@ -2866,9 +2874,12 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             manifest['binaries'][name].get('package'), manifest['binaries'][name].get('target'),
             manifest['binaries'][name].get('target_kind'), manifest['binaries'][name].get('variant')) == (
                 _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
-        if plan.get('ordinary_universal_sharding_version') == 1 and not runtime:
-            if len(shared) > 1 or any(ownership[name] != set(owners) for name in shared):
-                raise ValueError('universal ordinary delivery may share at most one complete batch target across all owners')
+        if plan.get('ordinary_universal_sharding_version') == 1:
+            split_entries = targeted_ordinary_split_entries(
+                manifest, plan, expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries']), owners)
+            expected_shared = {entry['binary'] for entry in split_entries}
+            if shared != expected_shared or any(ownership[name] != set(owners) for name in shared):
+                raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
             for name in shared:
                 if manifest['binaries'][name].get('ordinary') is not True:
                     raise ValueError('universal ordinary delivery shared binary must be an ordinary test target')
@@ -4111,24 +4122,15 @@ def expand_ordinary_batches(entries, binaries):
     return expanded
 
 
-def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
-    """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
-    effective_plan = manifest.get('execution_plan') if plan is None else plan
+def targeted_ordinary_split_entries(manifest, effective_plan, entries, owners):
+    """Use the same authorized shared harnesses for partitioning and delivery."""
     universal_sharding = (isinstance(effective_plan, dict)
                           and effective_plan.get('ordinary_universal_sharding_version') == 1)
-    owners = tuple(native_ordinary_partitions(effective_plan))
-    if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
-        raise ValueError('unsupported targeted ordinary native owners')
-    entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
 
     def behavior_count(entry):
-        target = manifest['binaries'][entry['binary']]
-        tests = set(target['tests']) - set(target['ignored_tests'])
-        if entry.get('batch'):
-            return len(tests - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
-        if 'filter' in entry:
-            return sum(entry['filter'] in name for name in tests)
-        return 1
+        binary = manifest['binaries'][entry['binary']]
+        return len(set(binary['tests']) - set(binary['ignored_tests'])
+                   - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
 
     runtime = [entry for entry in entries if entry.get('batch') and (
         manifest['binaries'][entry['binary']].get('package'),
@@ -4162,6 +4164,30 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             raise ValueError('targeted ordinary partitions have fewer harnesses than shards and no batch target')
         parent = max(batch_candidates, key=lambda item: (behavior_count(item), item['binary']))
         split_entries.append(parent)
+    return split_entries
+
+
+def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
+    """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
+    effective_plan = manifest.get('execution_plan') if plan is None else plan
+    universal_sharding = (isinstance(effective_plan, dict)
+                          and effective_plan.get('ordinary_universal_sharding_version') == 1)
+    owners = tuple(native_ordinary_partitions(effective_plan))
+    if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
+        raise ValueError('unsupported targeted ordinary native owners')
+    entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+
+    def behavior_count(entry):
+        target = manifest['binaries'][entry['binary']]
+        tests = set(target['tests']) - set(target['ignored_tests'])
+        if entry.get('batch'):
+            return len(tests - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
+        if 'filter' in entry:
+            return sum(entry['filter'] in name for name in tests)
+        return 1
+
+    split_entries = targeted_ordinary_split_entries(manifest, effective_plan, entries, owners)
+    parent = split_entries[0] if split_entries else None
 
     profile = (effective_plan or {}).get('ordinary_harness_costs')
     if profile is None:

@@ -194,14 +194,14 @@ class WorkflowCorePart11(unittest.TestCase):
 
     def test_governance_report_uses_real_entry_point(self):
         result = subprocess.run(
-            ['bash', str(ROOT / 'scripts/ci-rust-governance-report.test.sh')],
+            ['bash', str(ROOT / 'scripts/tests/ci-rust-governance-report.test.sh')],
             cwd=ROOT, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_ci_tests_warning_zero_contract(self):
         result = subprocess.run(
-            ['bash', str(ROOT / 'scripts/ci-tests-warning-zero-contract.test.sh')],
+            ['bash', str(ROOT / 'scripts/tests/ci-tests-warning-zero-contract.test.sh')],
             cwd=ROOT, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
