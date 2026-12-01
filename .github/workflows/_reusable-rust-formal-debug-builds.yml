@@ -1,0 +1,608 @@
+name: Reusable Rust Formal Debug Builds
+
+on:
+  workflow_call:
+    inputs:
+      role:
+        type: string
+        required: true
+      tested_sha:
+        type: string
+        required: false
+        default: ""
+      source_sha:
+        type: string
+        required: false
+        default: ""
+      selection_artifact:
+        type: string
+        required: false
+        default: ""
+      authority_artifact:
+        type: string
+        required: false
+        default: ""
+      formal_image_compatible:
+        type: string
+        required: false
+        default: "false"
+      selection_sha256:
+        type: string
+        required: false
+        default: ""
+    outputs:
+      cache_key:
+        value: ${{ jobs.formal-debug-build-trusted.outputs.cache_key }}
+      cache_confirmed:
+        value: ${{ jobs.formal-debug-build-trusted.outputs.cache_confirmed }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  PYTHONDONTWRITEBYTECODE: "1"
+  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"
+  CARGO_NET_RETRY: 10
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  RUST_TOOLCHAIN: 1.96.0
+  TRUNK_VERSION: 0.21.14
+  OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
+  OASIS7_WASM_TARGET: wasm32-unknown-unknown
+  OASIS7_WASM_BUILD_STD: "1"
+  OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+
+jobs:
+  formal-debug-build:
+    if: inputs.role == 'candidate'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
+    cache-mode: read
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    container: &formal-candidate-container
+      image: &formal-candidate-image ${{ inputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      FORMAL_CANDIDATE_IMAGE: *formal-candidate-image
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
+      CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
+    outputs:
+      artifact: ${{ steps.component-artifact.outputs.artifact }}
+    timeout-minutes: 35
+    steps:
+      - &formal-candidate-container-isolation
+        name: Verify candidate Formal container isolation
+        if: env.FORMAL_CANDIDATE_IMAGE != ''
+        run: |
+          set -euo pipefail
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+          case "$GITHUB_JOB" in
+            formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
+            *) exit 2 ;;
+          esac
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise SystemExit('candidate Formal image must not access the Docker daemon')
+          PY_SOCKET
+          printf 'RUST_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+      - name: Check out workflow linker setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ inputs.tested_sha != '' && github.workflow_sha == inputs.tested_sha && '0' || '1' }}
+          sparse-checkout: ${{ (inputs.tested_sha == '' || github.workflow_sha != inputs.tested_sha) && '.github/actions/setup-linux-mold' || '' }}
+      - &formal-debug-configure-linux-mold
+        name: Configure mold for Linux host linking
+        uses: ./.github/actions/setup-linux-mold
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.tested_sha == '' || github.workflow_sha != inputs.tested_sha }}
+        with:
+          ref: ${{ inputs.tested_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - &formal-verify-candidate-image
+        name: Verify the candidate Formal image and workspace
+        if: env.FORMAL_CANDIDATE_IMAGE != ''
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TESTED_SHA: ${{ inputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          test "$PWD" = "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test "$(RUSTUP_AUTO_INSTALL=0 rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
+          RUSTUP_AUTO_INSTALL=0 rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          RUSTUP_AUTO_INSTALL=0 rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+      - &formal-debug-download-selection-artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.selection_artifact }}
+          path: ${{ runner.temp }}
+      - &formal-debug-download-authority-artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.authority_artifact }}
+          path: ${{ runner.temp }}/ci-authority
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: env.FORMAL_CANDIDATE_IMAGE == ''
+        with:
+          python-version: '3.12'
+      - &formal-debug-report-formal-debug-workspace-cache-capacity
+        name: Report formal-debug workspace cache capacity
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-workspace-cache.py preflight --scope formal-debug --report "$RUNNER_TEMP/formal-debug-cache-preflight.json"
+      - name: Install pinned Rust toolchains
+        if: env.FORMAL_CANDIDATE_IMAGE == ''
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustup default "$RUST_TOOLCHAIN"
+          rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
+          rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
+          rustup target add wasm32-unknown-unknown
+      - name: Stabilize Rust cache toolchains
+        if: env.FORMAL_CANDIDATE_IMAGE == ''
+        shell: bash
+        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
+      - name: Install dependency cache admission
+        id: dependency-cache-tools
+        if: >-
+          github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+        continue-on-error: true
+        run: python3 scripts/ci-rust-cache-admission.py install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: >-
+          !(github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')))
+        env:
+          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
+        with:
+          save-if: false
+          shared-key: ${{ env.FORMAL_CANDIDATE_IMAGE != '' && 'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || 'ci-formal-debug-deps-trusted-v1' }}
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
+          cache-on-failure: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: >-
+          github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
+          steps.dependency-cache-tools.outcome == 'success'
+        env:
+          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
+          PATH: ${{ steps.dependency-cache-tools.outputs.path }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: formal-debug
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          shared-key: ci-formal-debug-deps-trusted-v1
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
+          save-if: >-
+            ${{ job.status == 'success' && github.job == 'formal-debug-build-trusted' &&
+            github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+            needs.select.outputs.trusted_source == 'true' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
+          cache-on-failure: false
+      - &formal-debug-formal-debug-cache-identity
+        name: Identify formal-debug workspace cache
+        id: formal-debug-cache-identity
+        run: python3 scripts/ci-workspace-cache.py identity --scope formal-debug
+      - &formal-debug-formal-debug-workspace-cache
+        name: Restore compatible formal-debug workspace cache
+        id: formal-debug-workspace-cache
+        if: steps.formal-debug-cache-identity.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/formal-debug-workspace-cache/workspace-units.tar.zst
+          key: ${{ steps.formal-debug-cache-identity.outputs.key }}
+          restore-keys: ${{ steps.formal-debug-cache-identity.outputs.prefix }}
+      - &formal-debug-validate-and-restore-formal-debug-workspace-units
+        name: Validate and restore formal-debug workspace units
+        env:
+          REQUESTED_KEY: ${{ steps.formal-debug-cache-identity.outputs.key }}
+          MATCHED_KEY: ${{ steps.formal-debug-workspace-cache.outputs.cache-matched-key }}
+          CACHE_HIT: ${{ steps.formal-debug-workspace-cache.outputs.cache-hit }}
+        run: |
+          python3 scripts/ci-workspace-cache.py restore --scope formal-debug --cache "$RUNNER_TEMP/formal-debug-workspace-cache" \
+            --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
+            --report "$RUNNER_TEMP/formal-debug-cache-restore.json"
+      - name: Install native libraries
+        if: env.FORMAL_CANDIDATE_IMAGE == ''
+        shell: bash
+        timeout-minutes: 11
+        run: |
+          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
+      - &formal-debug-component-artifact
+        id: component-artifact
+        shell: bash
+        run: |
+          printf 'artifact=formal-debug-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - &formal-debug-build-and-archive-formal-debug-component
+        name: Build and archive formal-debug component
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          python3 scripts/ci-test-artifacts.py build --scope formal-debug --plan "$RUNNER_TEMP/selection.json" --formal-config "$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json" --bundle "$RUNNER_TEMP/formal-debug-tests" --cache-state "$RUNNER_TEMP/formal-debug-cache-state.json" --build-diagnostics "$RUNNER_TEMP/formal-debug-build-diagnostics"
+          tar -C "$RUNNER_TEMP/formal-debug-tests" -I 'gzip -1' -cf "$RUNNER_TEMP/formal-debug-tests.tar.gz" .
+      - &formal-debug-actions-upload-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.component-artifact.outputs.artifact }}
+          path: ${{ runner.temp }}/formal-debug-tests.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
+      - &formal-debug-upload-formal-debug-build-diagnostics
+        name: Upload formal-debug build diagnostics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formal-debug-build-diagnostics-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/formal-debug-build-diagnostics
+          if-no-files-found: warn
+          retention-days: 2
+      - &formal-debug-measure-formal-debug-workspace-cache-footprint
+        name: Measure formal-debug workspace cache footprint
+        run: |
+          python3 scripts/ci-workspace-cache.py measure --scope formal-debug --cache "$RUNNER_TEMP/formal-debug-workspace-cache" \
+            --state "$RUNNER_TEMP/formal-debug-cache-state.json" --report "$RUNNER_TEMP/formal-debug-cache-measure.json"
+      - &formal-debug-formal-debug-cache-stage
+        name: Stage bounded formal-debug workspace units
+        id: formal-debug-cache-stage
+        if: >-
+          github.job == 'formal-debug-build-trusted' && steps.formal-debug-cache-identity.outputs.key != '' &&
+          steps.formal-debug-workspace-cache.outputs.cache-hit != 'true'
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ci-workspace-cache.py stage --scope formal-debug --cache "$RUNNER_TEMP/formal-debug-workspace-cache" \
+            --state "$RUNNER_TEMP/formal-debug-cache-state.json" --report "$RUNNER_TEMP/formal-debug-cache-stage.json"
+      - &formal-debug-formal-debug-cache-save
+        name: Save bounded trusted formal-debug workspace cache
+        id: formal-debug-cache-save
+        if: github.job == 'formal-debug-build-trusted' && steps.formal-debug-cache-stage.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/formal-debug-workspace-cache/workspace-units.tar.zst
+          key: ${{ steps.formal-debug-cache-identity.outputs.key }}
+      - &formal-debug-formal-debug-cache-observe
+        name: Confirm formal-debug workspace cache
+        id: formal-debug-cache-observe
+        if: >-
+          github.job == 'formal-debug-build-trusted' &&
+          ((steps.formal-debug-cache-stage.outputs.save == 'true' && steps.formal-debug-cache-save.outcome == 'success') ||
+           steps.formal-debug-workspace-cache.outputs.cache-hit == 'true')
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+          CACHE_KEY: ${{ steps.formal-debug-cache-identity.outputs.key }}
+        run: python3 scripts/ci-workspace-cache.py observe-save --scope formal-debug --key "$CACHE_KEY" --report "$RUNNER_TEMP/formal-debug-cache-save.json"
+      - &formal-debug-upload-formal-debug-workspace-cache-diagnostics
+        name: Upload formal-debug workspace cache diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formal-debug-workspace-cache-report-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/formal-debug-cache-*.json
+          if-no-files-found: ignore
+          retention-days: 2
+      - &reusable-formal-debug-observation
+        name: Record engineering job observation
+        if: always() && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          TELEMETRY_WORKFLOW_SHA: ${{ github.workflow_sha }}
+          TELEMETRY_SOURCE_SHA: ${{ inputs.source_sha || steps.select.outputs.source_sha }}
+          TELEMETRY_TESTED_SHA: ${{ inputs.tested_sha || steps.select.outputs.tested_sha }}
+          TELEMETRY_POLICY_SHA: ${{ needs.select.outputs.policy_sha || steps.select.outputs.policy_sha }}
+          TELEMETRY_NEEDS: ${{ toJSON(needs) }}
+          TELEMETRY_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 - <<'PY_OBSERVATION' # oasis7-reusable-formal-debug-observation/v1
+          import gzip, hashlib, json, os, pathlib, re, subprocess
+          E = os.environ
+          limit = 1024 * 1024
+          missing = []
+          def digest(raw):
+              return hashlib.sha256(raw).hexdigest()
+          def bounded(path):
+              path = pathlib.Path(path)
+              if any(p.is_symlink() for p in (path, *path.parents)):
+                  raise ValueError('symlink')
+              with path.open('rb') as stream:
+                  raw = stream.read(limit + 1)
+              if len(raw) > limit:
+                  raise ValueError('size')
+              return raw
+          def sha(value):
+              return value if isinstance(value, str) and re.fullmatch('[0-9a-f]{40}', value) else None
+          def token(value):
+              return isinstance(value, str) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', value) and not re.search(r'(?i)(password|secret|authorization|bearer|access.token|gh[pousr]_|github_pat_)', value)
+          def safe_json(name, fallback, max_bytes=65536):
+              raw = E.get(name, '')
+              if len(raw) > max_bytes or len(raw.encode('utf-8')) > max_bytes:
+                  raise ValueError('context_size')
+              return json.loads(raw) if raw else fallback
+          # needs includes upstream outputs such as the selection plan; only results survive.
+          needs = safe_json('TELEMETRY_NEEDS', {}, max_bytes=1024 * 1024)
+          matrix = safe_json('TELEMETRY_MATRIX', {}) or {}
+          if not isinstance(needs, dict) or not isinstance(matrix, dict):
+              raise ValueError('context_type')
+          if len(needs) > 100 or len(matrix) > 32 or any(not token(k) or not isinstance(v, dict) or v.get('result') not in ('success', 'failure', 'cancelled', 'skipped') for k, v in needs.items()):
+              raise ValueError('needs_values')
+          if any(not token(k) or not (type(v) is bool or (type(v) is int and abs(v) <= 2**31) or token(v)) for k, v in matrix.items()):
+              raise ValueError('matrix_values')
+          needs = {key: value.get('result') for key, value in needs.items()}
+          workspace = pathlib.Path(E['GITHUB_WORKSPACE'])
+          checkout = None
+          if (workspace / '.git').exists():
+              try:
+                  checkout = sha(subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=workspace,
+                                   timeout=5, stderr=subprocess.DEVNULL, text=True).strip())
+              except (OSError, subprocess.SubprocessError):
+                  missing.append('checkout_unavailable')
+          temp = pathlib.Path(E['RUNNER_TEMP'])
+          configs = {}
+          for label, path in [('checkout-test-config', workspace / 'scripts/ci-formal-process-suites.json'),
+                              ('checkout-scope-config', workspace / 'scripts/ci-required-scope.json'),
+                              ('formal-authority', temp / 'ci-authority/ci-formal-process-suites.json')]:
+              if path.exists():
+                  try:
+                      configs[label] = digest(bounded(path))
+                  except (OSError, ValueError):
+                      missing.append('configuration_unavailable')
+          job = E['GITHUB_JOB']
+          locations = []
+          if job in ('formal-debug-build', 'formal-debug-build-trusted'):
+              locations = [('produced', 'debug', temp / 'formal-debug-tests/manifest.json', False)]
+          elif job in ('formal-endpoint-build', 'formal-endpoint-build-trusted'):
+              locations = [('produced', 'endpoint', temp / 'formal-endpoint-tests/manifest.json', False)]
+          elif job in ('formal-test-build', 'formal-test-build-trusted'):
+              locations = [('observed-input', 'debug', temp / 'formal-debug-tests/manifest.json', False),
+                           ('observed-input', 'endpoint', temp / 'formal-endpoint-tests/manifest.json', False)]
+              for shard in ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli'):
+                  locations.append(('produced', shard, temp / 'formal-archives' / (shard + '.tar.gz'), True))
+          elif job == 'formal-process-tests':
+              locations = [('observed-input', matrix.get('shard'), temp / 'native-tests/manifest.json', False)]
+          manifests = []
+          for direction, label, path, archived in locations:
+              if not path.exists():
+                  continue
+              try:
+                  if archived:
+                      if any(p.is_symlink() for p in (path, *path.parents)):
+                          raise ValueError('symlink')
+                      with gzip.open(path, 'rb') as stream:
+                          header = stream.read(512)
+                          if (len(header) != 512 or header[:100].split(b'\0', 1)[0] != b'manifest.json'
+                                  or header[156:157] not in (b'0', b'\0')
+                                  or int(header[148:156].strip(b'\0 '), 8) != sum(header[:148]) + 256 + sum(header[156:])):
+                              raise ValueError('manifest_header')
+                          size = int(header[124:136].strip(b'\0 '), 8)
+                          if not 0 <= size <= limit:
+                              raise ValueError('manifest_size')
+                          raw = stream.read(size)
+                          if len(raw) != size:
+                              raise ValueError('manifest_truncated')
+                  else:
+                      raw = bounded(path)
+                  manifest = json.loads(raw)
+                  if type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2:
+                      raise ValueError('manifest_schema')
+                  if any(not isinstance(manifest.get(k), str) or not re.fullmatch('[1-9][0-9]{0,18}', manifest[k]) or int(manifest[k]) > 2**63-1 for k in ('producer_run_id', 'producer_attempt')):
+                      raise ValueError('manifest_producer')
+                  if not isinstance(manifest.get('config_sha256'), str) or not re.fullmatch('[0-9a-f]{64}', manifest['config_sha256']) or not token(label):
+                      raise ValueError('manifest_config')
+                  manifests.append(dict(direction=direction, label=label, manifest_sha256=digest(raw),
+                      source_sha=sha(manifest.get('source_sha')), tested_sha=sha(manifest.get('tested_sha')),
+                      producer_run_id=manifest.get('producer_run_id'), producer_attempt=manifest.get('producer_attempt'),
+                      config_digest=manifest.get('config_sha256')))
+              except (OSError, ValueError, EOFError, KeyError, TypeError):
+                  missing.append('manifest_observation_unavailable')
+          row = dict(schema_version='oasis7-engineering-job/v1', repository=E['GITHUB_REPOSITORY'],
+              run_id=int(E['GITHUB_RUN_ID']), run_attempt=int(E['GITHUB_RUN_ATTEMPT']), job_key=job,
+              workflow_sha=sha(E.get('TELEMETRY_WORKFLOW_SHA')), matrix=matrix, needs=needs,
+              target_source_sha=sha(E.get('TELEMETRY_SOURCE_SHA')), target_tested_sha=sha(E.get('TELEMETRY_TESTED_SHA')),
+              target_policy_sha=sha(E.get('TELEMETRY_POLICY_SHA')), checkout_sha=checkout,
+              configuration_digests=configs, manifests=manifests, missing_reasons=sorted(set(missing)))
+          print('OASIS7_' + 'ENGINEERING_JOB_V1=' + json.dumps(row, sort_keys=True, separators=(',', ':')))
+          PY_OBSERVATION
+
+
+  formal-debug-build-trusted:
+    if: inputs.role == 'trusted'
+    runs-on: ubuntu-24.04
+    cache-mode: write
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    container: &formal-trusted-container
+      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
+      CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
+    outputs:
+      artifact: ${{ steps.component-artifact.outputs.artifact }}
+      cache_key: ${{ steps.formal-debug-cache-identity.outputs.key }}
+      cache_confirmed: ${{ steps.formal-debug-cache-observe.outputs.saved_confirmed }}
+    timeout-minutes: 35
+    steps:
+      - &linux-mold-event-tools-checkout
+        name: Check out workflow linker setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ github.sha != '' && github.workflow_sha == github.sha && '0' || '1' }}
+          sparse-checkout: ${{ (github.sha == '' || github.workflow_sha != github.sha) && '.github/actions/setup-linux-mold' || '' }}
+      - *formal-debug-configure-linux-mold
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.sha == '' || github.workflow_sha != github.sha }}
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - &formal-verify-image
+        name: Verify the trusted Formal image and workspace
+        if: env.RUST_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TESTED_SHA: ${{ inputs.tested_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$WORKFLOW_SHA"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$TESTED_SHA" = "$GITHUB_SHA"
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise SystemExit('trusted Formal image must not access the Docker daemon')
+          PY_SOCKET
+          test "$PWD" = "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test "$(rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
+          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+      - *formal-debug-download-selection-artifact
+      - *formal-debug-download-authority-artifact
+      - *formal-debug-report-formal-debug-workspace-cache-capacity
+      - name: Install dependency cache admission
+        id: dependency-cache-tools
+        if: >-
+          github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+        continue-on-error: true
+        run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release
+      - name: Restore Formal image dependencies without saving
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: >-
+          !(github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')))
+        env:
+          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
+        with:
+          shared-key: ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          cache-provider: github
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
+          save-if: false
+          cache-on-failure: false
+      - name: Use admitted Formal image dependency cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: >-
+          github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
+          steps.dependency-cache-tools.outcome == 'success' &&
+          steps.dependency-cache-tools.outputs.guard_ready == 'true'
+        env:
+          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
+          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: formal-debug-image
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          shared-key: ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          cache-provider: github
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
+          save-if: >-
+            ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&
+            github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
+            github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
+          cache-on-failure: false
+      - *formal-debug-formal-debug-cache-identity
+      - *formal-debug-formal-debug-workspace-cache
+      - *formal-debug-validate-and-restore-formal-debug-workspace-units
+      - *formal-debug-component-artifact
+      - *formal-debug-build-and-archive-formal-debug-component
+      - *formal-debug-actions-upload-artifact
+      - *formal-debug-upload-formal-debug-build-diagnostics
+      - *formal-debug-measure-formal-debug-workspace-cache-footprint
+      - *formal-debug-formal-debug-cache-stage
+      - *formal-debug-formal-debug-cache-save
+      - *formal-debug-formal-debug-cache-observe
+      - *formal-debug-upload-formal-debug-workspace-cache-diagnostics
+      - *reusable-formal-debug-observation
