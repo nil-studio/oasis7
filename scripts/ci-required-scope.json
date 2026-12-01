@@ -1277,7 +1277,7 @@
     "scripts/ci-full-provider-producer.sh": ["workflow_governance"],
     "scripts/ci-governance-preview.py": ["workflow_governance"],
     "scripts/tests/ci-governance-preview.test.py": ["workflow_governance"],
-    "scripts/pr-review-threads.test.py": ["workflow_governance"],
+    "scripts/tests/pr-review-threads.test.py": ["workflow_governance"],
     "scripts/ci-apt-install.py": ["workflow_governance"],
     "scripts/tests/ci-apt-install.test.py": ["workflow_governance"],
     "scripts/ci-apt-dns.py": ["workflow_governance"],
@@ -1517,12 +1517,12 @@
     "scripts/tests/ci-tool-cache.test.py",
     "scripts/tests/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
-    "scripts/pr-review-threads.test.py",
+    "scripts/tests/pr-review-threads.test.py",
     "scripts/tests/ci-governance-preview.test.py"
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {
-    "scripts/pr-review-threads.test.py": {"group": "workflow_governance", "tests": ["scripts/pr-review-threads.test.py"]},
+    "scripts/tests/pr-review-threads.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/pr-review-threads.test.py"]},
     "scripts/tests/ci-workflow-package-runtime-container.test.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-workflow-package-runtime-container.test.py"]},
     "scripts/ci-trusted-full-regression-cache.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-tool-cache.test.py"]},
     "scripts/ci-trusted-full-provider.py": {"group": "workflow_governance", "tests": ["scripts/tests/ci-trusted-full-provider.test.py"]},
@@ -2614,7 +2614,6 @@
     {
       "match": [
         "scripts/pr-review-threads.py",
-        "scripts/pr-review-threads.test.py",
         "scripts/tests/pr-review-threads*.test.py"
       ],
       "groups": [

@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('threads', Path(__file__).with_name('pr-review-threads.py'))
+spec = importlib.util.spec_from_file_location('threads', Path(__file__).resolve().parents[1] / 'pr-review-threads.py')
 threads = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(threads)
 
