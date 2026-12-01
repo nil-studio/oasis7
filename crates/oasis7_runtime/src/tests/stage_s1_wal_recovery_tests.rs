@@ -157,3 +157,38 @@ fn wal_recovery_never_follows_a_segment_symlink() {
     assert_eq!(std::fs::read(target).unwrap(), b"untouched");
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn newest_segment_cannot_finish_below_the_confirmed_tick() {
+    let dir = std::env::temp_dir().join(format!("o7-missing-ack-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("segment");
+    for bytes in [
+        Vec::new(),
+        WalFrame {
+            epoch: 1,
+            tick: 1,
+            payload: vec![7],
+        }
+        .encode()
+        .unwrap(),
+    ] {
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(recover_segment(&path, true, 2, 0, |_| Ok(())).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let expected = if bytes.is_empty() { 0 } else { 1 };
+        assert_eq!(
+            recover_segment(&path, false, 2, 0, |_| Ok(())).unwrap(),
+            expected
+        );
+    }
+    std::fs::write(&path, []).unwrap();
+    assert_eq!(
+        recover_segment(&path, true, 2, 2, |_| panic!(
+            "empty suffix emitted a frame"
+        ))
+        .unwrap(),
+        2
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

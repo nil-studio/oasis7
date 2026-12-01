@@ -199,6 +199,9 @@ pub fn recover_segment(
         last_tick = tick;
         offset += (HEADER_BYTES + size) as u64;
     }
+    if newest && last_tick < durable_floor {
+        return Err(invalid("CorruptCommittedTailFrame"));
+    }
     file.seek(SeekFrom::End(0))?;
     Ok(last_tick)
 }
