@@ -754,6 +754,8 @@ def release_condition(name):
 
 def evaluate(predicate, context, cancelled=False):
     predicate = predicate.replace("always()", "True").replace("!cancelled()", str(not cancelled))
+    predicate = predicate.replace("!inputs.canonical_only_web",
+                                  str(not context.get("inputs.canonical_only_web", False)))
     for key in sorted(context, key=len, reverse=True):
         predicate = predicate.replace(key, repr(context[key]))
     return eval(predicate.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
@@ -793,6 +795,16 @@ assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist
 assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert not evaluate(release_condition("package-index"), base_context)
+# Canonical Web-only staging preserves release-gate qualification but may not
+# write caches, compile native installers, publish, or generate mainnet index.
+only_web = base_context | {"inputs.canonical_only_web": True}
+assert evaluate(release_condition("build-web-dist"), only_web)
+assert not evaluate(release_condition("build-web-dist"), only_web | {
+    "needs.release_gate.result": "failure"})
+for name in ("cache-bootstrap-maintenance", "cache-maintenance",
+             "package-native", "publish-release", "package-index"):
+    assert not evaluate(release_condition(name), only_web), name
+    assert "!inputs.canonical_only_web" in release_condition(name), name
 for name, required in (("build-web-dist", "release_gate"),
                        ("package-native", "build-web-dist"), ("publish-release", "package-native")):
     body = job_body(release, name)
