@@ -73,7 +73,7 @@ pub(super) fn start_chain_status_server(
     port: u16,
     prebound_listener: Option<TcpListener>,
     runtime: Arc<Mutex<NodeRuntime>>,
-    replication_network: Arc<Libp2pReplicationNetwork>,
+    replication_network: Option<Arc<Libp2pReplicationNetwork>>,
     options: CliOptions,
     node_id: String,
     world_id: String,
@@ -219,7 +219,7 @@ fn run_chain_status_server_loop(
     listener: TcpListener,
     stop_rx: Receiver<()>,
     runtime: Arc<Mutex<NodeRuntime>>,
-    replication_network: Arc<Libp2pReplicationNetwork>,
+    replication_network: Option<Arc<Libp2pReplicationNetwork>>,
     options: CliOptions,
     node_id: String,
     world_id: String,
@@ -253,7 +253,7 @@ fn run_chain_status_server_loop(
                     }
                 };
                 let runtime = Arc::clone(&runtime);
-                let replication_network = Arc::clone(&replication_network);
+                let replication_network = replication_network.clone();
                 let options = options.clone();
                 let node_id = node_id.clone();
                 let world_id = world_id.clone();
@@ -318,7 +318,7 @@ fn run_chain_status_server_loop(
 fn handle_chain_status_connection(
     mut stream: TcpStream,
     runtime: Arc<Mutex<NodeRuntime>>,
-    replication_network: Arc<Libp2pReplicationNetwork>,
+    replication_network: Option<Arc<Libp2pReplicationNetwork>>,
     options: &CliOptions,
     node_id: &str,
     world_id: &str,
@@ -528,6 +528,18 @@ fn handle_chain_status_connection(
         return Ok(());
     }
 
+    // Local service mode has no replication network. World service routes above
+    // remain available; chain diagnostics require an actual network instance.
+    if replication_network.is_none() && path.starts_with("/v1/chain/") {
+        write_json_response(
+            &mut stream,
+            404,
+            br#"{"error":"network_not_enabled"}"#,
+            head_only,
+        )
+        .map_err(|err| format!("failed to write local network response: {err}"))?;
+        return Ok(());
+    }
     match path {
         "/healthz" => {
             write_json_response(&mut stream, 200, b"{\"ok\":true}", head_only)
@@ -538,7 +550,10 @@ fn handle_chain_status_connection(
                 .lock()
                 .map_err(|_| "failed to read node runtime snapshot: lock poisoned".to_string())?
                 .snapshot();
-            let network = replication_network.debug_snapshot();
+            let network = replication_network
+                .as_ref()
+                .ok_or("network not enabled")?
+                .debug_snapshot();
             let checkpoint =
                 super::execution_bridge::load_latest_execution_checkpoint_status_evidence(
                     execution_records_dir,
@@ -583,13 +598,13 @@ fn handle_chain_status_connection(
                 }
             };
             attach_governance_slashing_receipts(&mut snapshot, execution_world_dir);
-            let live_snapshot = replication_network.reachability_snapshot();
+            let network = replication_network.as_ref().ok_or("network not enabled")?;
+            let live_snapshot = network.reachability_snapshot();
             let (p2p_recommendation, p2p_detection) =
                 build_live_node_network_policy_recommendation(options, Some(&live_snapshot))?;
             let applied_effective_user_mode =
                 applied_runtime_user_mode_label(options).map(str::to_string);
-            let replication_debug_status =
-                build_chain_replication_debug_status(replication_network.as_ref());
+            let replication_debug_status = build_chain_replication_debug_status(network.as_ref());
             let transactions =
                 match transfer_submit_api::try_build_chain_transfer_metrics_status(&runtime) {
                     Ok(Some(transactions)) => transactions,
@@ -627,7 +642,7 @@ fn handle_chain_status_connection(
                         loaded_network_tier_manifest,
                         options.node_role,
                     ),
-                    build_chain_traffic_status(replication_network.as_ref(), udp_gossip_traffic),
+                    build_chain_traffic_status(network.as_ref(), udp_gossip_traffic),
                     transactions,
                     replication_debug_status,
                     runtime_authority_binding,
