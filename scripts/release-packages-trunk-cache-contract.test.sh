@@ -14,7 +14,6 @@ import textwrap
 
 root = Path(sys.argv[1])
 workflow = (root / ".github/workflows/release-packages.yml").read_text()
-mainnet = (root / ".github/workflows/mainnet-packages.yml").read_text()
 testnet = (root / ".github/workflows/testnet-packages.yml").read_text()
 rust = (root / ".github/workflows/rust.yml").read_text()
 installer = (root / "scripts/install-ci-trunk.sh").read_text()
@@ -144,25 +143,9 @@ assert [testnet_web.index(name) for name in (
 for body in (testnet_preflight, testnet_cache, testnet_install, step(testnet_web, "Verify pinned trunk")):
     assert not re.search(r"^        (?:if|continue-on-error):", body, re.MULTILINE)
 
-mainnet_web = job(mainnet, "build-web-dist")
-assert field(mainnet_web, "TRUNK_VERSION", 6) == version
-assert "ref: ${{ github.workflow_sha }}" in mainnet_web
-assert "sparse-checkout: .github/actions/setup-linux-mold" in mainnet_web
-assert "sparse-checkout-cone-mode: false" not in mainnet_web
-stage_name = "Stage the executing workflow's pinned Trunk installer"
-assert mainnet_web.index("ref: ${{ github.workflow_sha }}") < mainnet_web.index(stage_name)
-assert mainnet_web.index(stage_name) < mainnet_web.index("ref: ${{ needs.plan.outputs.checkoutSha }}")
-stage = step(mainnet_web, stage_name)
-assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in stage
-assert 'test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"' in run(stage)
-assert 'git show HEAD:scripts/install-ci-trunk.sh > "$installer"' in run(stage)
-assert run(step(mainnet_web, "Install verified pinned Trunk")) == expected_install.replace(
-    "bash scripts/install-ci-trunk.sh", 'bash "$RUNNER_TEMP/oasis7-mainnet-install-trunk.sh"')
-assert run(step(mainnet_web, "Verify pinned trunk")) == run(verify)
-assert not re.search(r"\bcargo\s+install\s+trunk\b", mainnet_web)
 testnet_build = run(step(testnet_web, "Build web dists"))
 assert "./scripts/build-viewer-software-safe.sh" in testnet_build
-for package_job, profile in ((web, "release"), (mainnet_web, "mainnet")):
+for package_job, profile in ((web, "release"),):
     assert run(step(package_job, "Build web dists")) == f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {profile}'
     stage = step(package_job, "Stage the executing workflow\'s Web dist builder")
     assert 'WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}' in stage
@@ -170,9 +153,8 @@ for package_job, profile in ((web, "release"), (mainnet_web, "mainnet")):
     assert package_job.index("Stage the executing workflow\'s Web dist builder") < package_job.index("Verify planned source HEAD")
 
 legacy_name = "Keep the planned source's Rust toolchain"
-legacy_toolchain = run(step(mainnet_web, legacy_name))
-assert run(step(web, legacy_name)) == legacy_toolchain
-for package_job in (web, mainnet_web):
+legacy_toolchain = run(step(web, legacy_name))
+for package_job in (web,):
     assert package_job.index("Verify planned source HEAD") < package_job.index("Verify complete planned Web checkout")
     assert package_job.index("Verify complete planned Web checkout") < package_job.index("Install viewer web dependencies")
     assert 'git ls-files -t' in run(step(package_job, "Verify complete planned Web checkout"))

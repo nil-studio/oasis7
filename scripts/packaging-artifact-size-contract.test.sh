@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 python3 - \
   "$ROOT_DIR/.github/workflows/testnet-packages.yml" \
-  "$ROOT_DIR/.github/workflows/mainnet-packages.yml" \
   "$ROOT_DIR/.github/workflows/release-packages.yml" \
   "$ROOT_DIR/scripts/release-prepare-bundle.sh" \
   "$ROOT_DIR/scripts/build-game-launcher-bundle.sh" \
@@ -21,7 +20,7 @@ import re
 import subprocess
 import sys
 
-testnet, mainnet, release, prepare, build_bundle, build_viewer, copy_viewer, package_viewer, viewer_contract, root_cargo = map(
+testnet, release, prepare, build_bundle, build_viewer, copy_viewer, package_viewer, viewer_contract, root_cargo = map(
     lambda value: Path(value).read_text(encoding="utf-8"), sys.argv[1:-1]
 )
 matrix_script = Path(sys.argv[-1])
@@ -43,7 +42,7 @@ expected_platforms = [
     {"os": "windows-2022", "platform": "windows-x64",
      "asset_name": "oasis7-windows-x64.exe", "target_triple": "native"},
 ]
-for name, workflow in (("testnet", testnet), ("mainnet", mainnet), ("release", release)):
+for name, workflow in (("testnet", testnet), ("release", release)):
     # Invoke the real trusted matrix producer for all packaging workflows.
     # Testnet's all_existing scope is the same three-platform inventory,
     # while its other scopes remain explicitly tested by the arm64 contract.
@@ -107,7 +106,7 @@ require(
     "ops bundle must carry a manifest/checksum contract",
 )
 require(
-    re.search(r"ops[-_ ]?(?:bundle|artifact|package)", testnet + mainnet, re.I),
+    re.search(r"ops[-_ ]?(?:bundle|artifact|package)", testnet + release, re.I),
     "package workflows must publish the separate ops artifact",
 )
 
@@ -115,7 +114,7 @@ require(
 # package-native jobs consume only the web dist artifact and must not fold the
 # payload back into player installers. A separate final delivery archive keeps
 # the payload beside (not inside) web-dist so the relative manifest path works.
-for name, workflow in (("testnet", testnet), ("mainnet", mainnet), ("release", release)):
+for name, workflow in (("testnet", testnet), ("release", release)):
     require(
         ("--optional-payload-dir" in workflow if name == "testnet" else
          f'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" {name}' in workflow
@@ -151,8 +150,7 @@ require(
 require(
     "package-viewer-web-delivery.sh" in testnet and
     "package-viewer-web-delivery.sh" in (Path(sys.argv[-1]).parent / "package-build-web-dists.sh").read_text() and
-    'oasis7-package-build-web-dists.sh" release' in release and
-    'oasis7-package-build-web-dists.sh" mainnet' in mainnet,
+    'oasis7-package-build-web-dists.sh" release' in release,
     "all package workflows must build the final viewer web delivery archive",
 )
 require(
@@ -162,19 +160,13 @@ require(
     "release workflow must publish the final viewer delivery archive",
 )
 require(
-    "name: mainnet-viewer-web-delivery" in mainnet
-    and "name: package-index" in mainnet
-    and "output/mainnet-packages/index/oasis7-viewer-web-delivery.tar.gz" in mainnet,
-    "mainnet package index must carry the final viewer delivery archive",
-)
-require(
     "name: release-viewer-web-delivery" in release
     and "  package-index:" in release
     and "output/release/index/oasis7-viewer-web-delivery.tar.gz" in release,
     "release mainnet-readonly package index must carry the final viewer delivery archive",
 )
 require(
-    re.search(r"(?is)ops.*?(?:SHA256SUMS|checksum)", testnet + mainnet + release + prepare),
+    re.search(r"(?is)ops.*?(?:SHA256SUMS|checksum)", testnet + release + prepare),
     "ops package must publish a manifest/checksum alongside its payload",
 )
 

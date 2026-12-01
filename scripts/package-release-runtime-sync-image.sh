@@ -20,8 +20,7 @@ eligible_context() {
      "${RUNNER_ENVIRONMENT:-}" == github-hosted &&
      "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 ]] || return 1
   case "${GITHUB_EVENT_NAME:-}:${GITHUB_WORKFLOW_REF:-}" in
-    workflow_dispatch:nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main|\
-    workflow_dispatch:nil-studio/oasis7/.github/workflows/mainnet-packages.yml@refs/heads/main)
+    workflow_dispatch:nil-studio/oasis7/.github/workflows/release-packages.yml@refs/heads/main)
       [[ "${GITHUB_REF:-}" == refs/heads/main &&
          "${GITHUB_WORKFLOW_SHA:-}" =~ ^[0-9a-f]{40}$ &&
          "${GITHUB_SHA:-}" == "$GITHUB_WORKFLOW_SHA" ]]
