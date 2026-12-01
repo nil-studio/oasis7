@@ -97,6 +97,16 @@ pub(super) fn paid_business_index_path(
     budget: &mut RpcReadBudget<'_>,
 ) -> Result<(BusinessIndexPathV1, PaidBusinessPathRetention), FormalError> {
     const MAX_NODES: usize = BUSINESS_INDEX_DEPTH + 1;
+    // The canonical root walker clones its 257-element empty-hash table for
+    // both get and path.verify, even when the root is empty and read_node is
+    // never invoked. Reserve that heap workspace up front, independently of
+    // per-physical-node fees; otherwise an empty path can bypass the caller's
+    // Ordinary pool. Two tables conservatively cover overlapping phases.
+    let sentinel_table = MAX_NODES
+        .checked_mul(size_of::<String>() + 64)
+        .and_then(|n| n.checked_add(size_of::<Vec<String>>()))
+        .and_then(|n| n.checked_mul(2))
+        .ok_or_else(|| invalid("formal RPC business path sentinel layout"))?;
     let headers = MAX_NODES
         .checked_mul(
             size_of::<super::FormalArchiveReadOwnerV1>()
@@ -104,6 +114,7 @@ pub(super) fn paid_business_index_path(
                 + size_of::<oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeWriteV1>(),
         )
         .and_then(|n| n.checked_add(size_of::<BusinessIndexPathV1>() + 1024))
+        .and_then(|n| n.checked_add(sentinel_table))
         .ok_or_else(|| invalid("formal RPC business path header layout"))?;
     let mut ctx = budget.context();
     ctx.charge(1, (root.node_root.len() + key.len()) as u64)?;
