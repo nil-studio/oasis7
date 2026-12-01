@@ -142,3 +142,18 @@
 - **版本/访问语义**：正式入口只有 canonical URL，旧静态路由在切流后的新构建不再发布，且不得静默指向另一份 test/release bundle、绕过身份或给出第二玩家模式。旧发布产物和历史 evidence 原身份保留；历史 URL 失效的用户可转用本候选声明的 canonical URL，不能将缓存的旧页面当成当前候选。
 - **验收边界**：固定同候选 release/test 两类构建，各自验证 canonical 的 opt-in 开/关与 release 即使 `test_api=1` 也不安装 `__AW_TEST__`；正向执行 build/copy/freshness/packaging，负向证明旧 alias 在 **新产物** 不存在且 stale-dist 不回流；校验 CSS、WASM、manifest、公开站点引用与实际浏览器。工程 fixture 通过不能代签 Hosted 登录、真实 Viewer L4/L5 或发布 go。
 - **执行顺序**：#7611 的 2g0 文档与所有权收口 → 2g1 Viewer generator/fixture → 2g2 delivery/freshness/platform consumers → 2g3 公开站点及独立候选验收。每片只在本片强制 CI 与真实验收均达成后勾选，不以单纯 `rg` 数量代替交付。历史证据保留，原始全量零匹配验收与真实文件路径的冲突另按 2h 显式处置。
+
+<a id="entry-alias-reference-classification"></a>
+### 7.1 DEC-WS-039-3：旧静态名称的事实保留与可执行退役验收（#7611 2h）
+
+**决策**：撤销以 `rg "software_safe" doc/ scripts/ testing-manual.md` **字面零匹配**作为最终验收门槛的解释。保留该查询作为逐路径分类的审计输入，不能把源文件、历史证据和回归拒绝样本的真实名称改写为不存在；同时不放宽新候选的旧静态 URL 退役、唯一玩家主验收面或实际发布义务。
+
+| 匹配类别 | 处理与允许范围 | 必须执行的判据 |
+| --- | --- | --- |
+| `crates/oasis7_viewer/software_safe_src/**` 及引用该路径的活跃脚本/专业文档 | **保留**真实源目录与可编译的路径引用；源码名称不是当前玩家 mode 或可公开访问的别名路由 | 源构建、WASM、canonical Viewer 和跨包 owner 仍通过；不得仅为清空 grep 结果改名或删源码 |
+| `doc/**/evidence/**`、有日期/commit/URL 身份的历史验收与归档 | **保留**当时的 URL/名称、时间、候选与原结果身份；可用只读索引标注“历史，非当前有效入口”，不得替换原记录或声称旧样本是现行 L4/RC 证据 | QA 逐证据核当时候选与用途；新候选不接受历史 alias 成功截图或本地 mock 代签 |
+| `scripts/**`、`crates/**/scripts/**` 中的 retired route 拒绝逻辑、显式兼容迁移状态及负例 fixture | **保留**旧 HTML/JS/claim URL 的精确字符串以便真实检测 raw、gzip、Brotli、失效软链与 200/302/403/5xx；兼容合同只能存在于最终切流前或专门负例中 | 从产物、HTTP/浏览器及受信 CI 核验 fail-closed；删除负例字面串本身不能当作退役通过 |
+| 活跃 PRD/design、根速查卡、Pages CN/EN 首页与 Viewer 手册 | 切流前可明确标注“当前兼容产物仍存在”和后继退役条件，但**不得**把 alias 用作正式 `renderMode`、主 URL、L4/L5 玩家通行证；切流后必须同步替换当前兼容正例/公开承诺为“已退役”及 canonical URL | `site-manual-sync-check`、真实 release/test 构建/复制/归档和同候选 L4/RC/公开 URL 证据，不能仅凭 docs 声明升级 |
+
+**最终 2h 验收**：在目标切流提交上收集上述 grep 的**分类审计**、活跃入口/测试/API 的旧别名正向使用零项、所有 retained 源码/历史/负例引用的合理去向；核同一新候选的 release/test 编译身份、canonical CSS/WASM/claim、默认发布消费者、Pages/下载面和九条旧 raw/.gz/.br HTTP URL 404/410（无重定向），并保留真实 Viewer L4/RC 结果。任何未分类命中、缺少实际公开运行或同候选证据都保持 2h/2g3b 未验收；本决策的文档合入不自动勾选 2h 或改变公开 verdict。
+
