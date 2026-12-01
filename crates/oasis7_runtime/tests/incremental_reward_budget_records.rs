@@ -387,8 +387,20 @@ mod incremental_runtime_governance_controls;
 #[path = "suites/incremental_runtime_scheduler_controls.rs"]
 mod incremental_runtime_scheduler_controls;
 #[allow(clippy::duplicate_mod)]
+#[path = "suites/incremental_fixed_economy_records.rs"]
+mod incremental_fixed_economy_records;
+#[allow(clippy::duplicate_mod)]
+#[path = "suites/module_input_cbor.rs"]
+mod module_input_cbor;
+#[allow(clippy::duplicate_mod)]
+#[path = "suites/module_lifecycle.rs"]
+mod module_lifecycle;
+#[allow(clippy::duplicate_mod)]
 #[path = "suites/module_state.rs"]
 mod module_state;
+#[allow(clippy::duplicate_mod)]
+#[path = "suites/module_store.rs"]
+mod module_store;
 #[allow(clippy::duplicate_mod)]
 #[path = "suites/module_subscription_filters.rs"]
 mod module_subscription_filters;

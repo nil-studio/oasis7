@@ -3,11 +3,44 @@ name = "oasis7_runtime"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+autotests = false
+
+[[test]]
+name = "pr_fast_runtime"
+path = "tests/pr_fast_runtime.rs"
+
+[[test]]
+name = "pr_fast_incremental"
+path = "tests/pr_fast_incremental.rs"
 
 [[test]]
 name = "incremental_full_scales"
 path = "tests/incremental_full_scales.rs"
 required-features = ["test_tier_full"]
+
+[[test]]
+name = "wasm_executor"
+path = "tests/wasm_executor.rs"
+
+[[test]]
+name = "module_release_sla_triad"
+path = "tests/module_release_sla_triad.rs"
+
+[[test]]
+name = "incremental_diplomacy_records"
+path = "tests/incremental_diplomacy_records.rs"
+
+[[test]]
+name = "incremental_factory_authority_records"
+path = "tests/incremental_factory_authority_records.rs"
+
+[[test]]
+name = "incremental_main_token_policy_records"
+path = "tests/incremental_main_token_policy_records.rs"
+
+[[test]]
+name = "incremental_reward_budget_records"
+path = "tests/incremental_reward_budget_records.rs"
 
 [dependencies]
 oasis7_world_state = { path = "../oasis7_world_state" }
