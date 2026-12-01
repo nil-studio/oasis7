@@ -30,6 +30,7 @@ class CheckLocal(unittest.TestCase):
             'run_workflow_governance_remaining_contract_tests() { echo completed; }\n')
         for status in (0, 37):
             with self.subTest(status=status):
+                (self.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / path).write_text(f'print("adapter")\nraise SystemExit({status})\n')
                 result = subprocess.run([sys.executable, str(ENTRY.parent / 'ci-python-control-contracts.py'),
                                          'local-governance', '--repo-root', str(self.root)],
