@@ -590,6 +590,7 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertIn('required', names)
         self.assertIn('viewer-snapshot-tests', names)
         self.assertIn('required-isolated-oasis7_launcher_backend', names)
+        self.assertIn('required-isolated-scenario_test_runner', names)
         req_cmd = next(args for name, args, _ in batched if name == 'required')
         self.assertEqual(req_cmd[0], 'build')
         self.assertIn('--tests', req_cmd)
@@ -598,6 +599,21 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertNotIn('--no-run', req_cmd)
         snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
         self.assertNotIn('--features', snap_cmd)
+
+        # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
+        package = 'oasis7_viewer_runtime'
+        feature = package + '/test_tier_required'
+        qualified = [
+            ('viewer', ['build', '-p', package, '--bin', 'oasis7_viewer_live', '--features', feature], [feature]),
+            ('required', ['test', '-p', 'oasis7_chain_runtime', '-p', package, '--tests',
+                          '--features', 'oasis7_chain_runtime/test_tier_required,' + feature, '--no-run'],
+             ['oasis7_chain_runtime/test_tier_required', feature]),
+        ]
+        qualified_batched = artifacts.batch_ordinary_viewer_build(qualified)
+        self.assertEqual([name for name, _, _ in qualified_batched], ['required'])
+        self.assertEqual(qualified_batched[0][1][:1], ['build'])
+        self.assertIn('--bin', qualified_batched[0][1])
+        self.assertIn('oasis7_viewer_live', qualified_batched[0][1])
 
         # Preserve non-test 'viewer' alias and distinguish from test harness.
         target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
@@ -620,14 +636,24 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(mismatched_feat), mismatched_feat)
 
+        foreign_feat = [
+            ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
+                        '--features', 'other_pkg/extra,oasis7_viewer_runtime/test_tier_required'],
+             ['other_pkg/extra', 'oasis7_viewer_runtime/test_tier_required']),
+            ('required', ['test', '-p', 'oasis7_viewer_runtime', '--tests',
+                          '--features', 'oasis7_viewer_runtime/test_tier_required', '--no-run'],
+             ['oasis7_viewer_runtime/test_tier_required']),
+        ]
+        self.assertEqual(artifacts.batch_ordinary_viewer_build(foreign_feat), foreign_feat)
+
     def test_unbatched_ordinary_and_all_keep_distinct_viewer_identities(self):
         package = 'oasis7_viewer_runtime'
         target = {'name': 'oasis7_viewer_live', 'kind': ['bin']}
-        # This is the ordinary command shape observed in Hosted CI.
         feature = package + '/test_tier_required'
         unbatched = [
             ('viewer', ['build', '-p', package, '--bin', target['name'], '--features', feature], [feature]),
-            ('required', ['test', '-p', package, '--tests', '--features', feature, '--no-run'], [feature]),
+            ('required', ['test', '-p', package, '--tests', '--features', package + '/test_tier_full', '--no-run'],
+             [package + '/test_tier_full']),
         ]
         self.assertEqual(artifacts.batch_ordinary_viewer_build(unbatched), unbatched)
         self.assertTrue({'viewer', 'required'} <= {name for name, _, _ in artifacts.build_variants('all')})

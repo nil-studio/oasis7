@@ -386,7 +386,8 @@ class BuildAndBundles(unittest.TestCase):
                     self.assertTrue(state['complete'])
                     self.assertEqual(state['directories'], fingerprints)
                     if scope == 'ordinary':
-                        self.assertEqual(state['ordinary_baseline_units'], fingerprints[:-1])
+                        self.assertEqual(state['ordinary_baseline_units'],
+                                         [fingerprints[0], fingerprints[1], fingerprints[3], fingerprints[4]])
                     else:
                         self.assertNotIn('ordinary_baseline_units', state)
 
@@ -459,11 +460,28 @@ class BuildAndBundles(unittest.TestCase):
         for preserved in (dict(manifest, scope='all'), dict(manifest, execution_plan=None)):
             with self.assertRaisesRegex(ValueError, 'missing default-feature snapshot harness'):
                 artifacts.dependency_closure(preserved, {}, suite='ordinary')
+        for full_profile in ('main-fast', 'pr-fast'):
+            full_plan = dict(plan, execution_profile=full_profile, scope='full')
+            self.assertTrue(artifacts.reuse_ordinary_viewer_snapshot(full_plan))
+            self.assertNotIn('viewer-snapshot-tests', {name for name, _, _ in artifacts.build_variants('ordinary', full_plan)})
+            full_manifest = dict(manifest, execution_plan=full_plan)
+            self.assertEqual(artifacts.dependency_closure(full_manifest, {}, suite='ordinary'), {'viewer', owner})
+            self.assertEqual(artifacts.ordinary_entries(full_manifest), [dict(binary=owner, batch=True)])
+        main_fast_full = dict(plan, execution_profile='main-fast', scope='full')
+        self.assertFalse(artifacts.reuse_ordinary_viewer_snapshot(dict(main_fast_full, scope='unknown')))
+        for preserved_plan in (
+            dict(main_fast_full, scope='explicit-full'),
+            dict(main_fast_full, execution_profile='periodic-full'),
+            dict(main_fast_full, test_policy_changed=True),
+        ):
+            self.assertFalse(artifacts.reuse_ordinary_viewer_snapshot(preserved_plan))
+            self.assertIn('viewer-snapshot-tests', {name for name, _, _ in artifacts.build_variants('ordinary', preserved_plan)})
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'
+        scenario = 'scenario_test_runner'
         configured = artifacts.load_ordinary_artifact_isolated_packages()
-        self.assertEqual(configured, {launcher})
+        self.assertEqual(configured, {launcher, scenario})
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'scope.json'
             config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
@@ -476,14 +494,18 @@ class BuildAndBundles(unittest.TestCase):
         legacy = artifacts.build_variants('ordinary')
         split = list(artifacts.isolate_ordinary_builds(legacy, configured))
         original = next(args for name, args, _ in legacy if name == 'required')
-        root_index = original.index(launcher) - 1
-        expected = original[:root_index] + original[root_index + 2:]
+        expected = list(original)
+        for isolated_pkg in (launcher, scenario):
+            root_index = expected.index(isolated_pkg) - 1
+            expected = expected[:root_index] + expected[root_index + 2:]
         shared = next(args for name, args, _ in split if name == 'required')
         self.assertEqual(shared, expected)
-        isolated = 'required-isolated-oasis7_launcher_backend'
-        self.assertIn((isolated, ['test', '-p', launcher, '--tests', '--features',
-                                  'test_tier_required', '--no-run'], ['test_tier_required']), split)
-        self.assertEqual([v for v in split if v[0] not in ('required', isolated)],
+        isolated_launcher = 'required-isolated-oasis7_launcher_backend'
+        isolated_scenario = 'required-isolated-scenario_test_runner'
+        self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--features',
+                                           'test_tier_required', '--no-run'], ['test_tier_required']), split)
+        self.assertIn((isolated_scenario, ['test', '-p', scenario, '--tests', '--no-run'], []), split)
+        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_scenario)],
                          [v for v in legacy if v[0] != 'required'])
         chain = 'oasis7_chain_runtime'
         features = [chain + '/test_tier_required', launcher + '/test_tier_required',
@@ -493,7 +515,7 @@ class BuildAndBundles(unittest.TestCase):
         for (name, args, flags), owner in zip(artifacts.isolate_ordinary_builds(mixed, configured),
                                               (chain, launcher), strict=True):
             selected = [flag for flag in features if flag.startswith(owner + '/')]
-            self.assertEqual(name, 'required' if owner == chain else isolated)
+            self.assertEqual(name, 'required' if owner == chain else isolated_launcher)
             self.assertEqual(flags, selected)
             self.assertEqual(args, ['test', '-p', owner, '--tests', '--features',
                                     ','.join(selected), '--no-run'])

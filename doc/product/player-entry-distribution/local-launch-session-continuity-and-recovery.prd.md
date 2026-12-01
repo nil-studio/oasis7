@@ -7,7 +7,7 @@
 - 配对产品设计：[`local-launch-session-continuity-and-recovery.design.md`](local-launch-session-continuity-and-recovery.design.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-11-26
+- Last reviewed：2026-12-01
 - 公开状态权威：[`README.md`](../../../README.md)
 - 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Launcher 子域入口`](../../world-simulator/launcher/README.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -33,6 +33,7 @@
 ### 2.1 可理解的本地会话生命周期
 
 - 受支持本地编排与控制表面把本地路径组织为一条可理解的生命周期：选择当前入口与模式、准备或启动、确认当前可用或 blocked 状态、停止，以及恢复或重新进入。
+- **轻量终端与本地服务进程隔离**：本地单机或预览世界启动时，Launcher 宿主负责以后台独立子进程生命周期拉起单权威世界服务并经本地回环公开南北向协议连接；客户端（Web `viewer`、客户端 SDK 与 CLI）仅作为无共识权威的轻量协议终端提交小体积签名意图（`≤ 4 KiB`）与带外内容寻址引用并消费按权限裁剪的世界投影，客户端包体与前端运行时零服务端共识、分布式存储或硬件加密库依赖，不将机房级多节点运维设施设为本地启动前置条件（上位边界见[`prd.md`](prd.md#thin-client-process-isolation)）。
 - Launcher 是已声明 primary mode 的本地交付、控制和过渡支撑；本地 session、运行 lane、provider、浏览器或执行环境不会形成新的玩家模式、世界或发行等级。
 - 已启动的子过程、可见页面、旧输出或局部健康状态不能单独证明玩家已进入权威世界、已获得身份/权限或已达到可玩结论。
 
@@ -40,6 +41,7 @@
 
 - 会话被停止、启动失败、发现陈旧本地状态或无法恢复时，玩家能够读到当前可信状态、主要原因和适用的下一步，例如重试、修复配置、重新进入、等待或安全停止。
 - 重新启动、清理或恢复本地 session 必须与权威世界结果分开表达：它们可能改变本地进程或会话上下文，不自动撤销、确认、保存或重放玩家行动与世界后果。
+- **跨会话 `Continue` 幂等恢复口径**：玩家刷新页面、重启客户端或经历本地/受控单权威世界服务单点崩溃重启后，在当前 authority 重新通过恢复可服务闸门的前提下，依靠本地待发队列与服务端幂等序号表（按 `(actor_id, session_epoch, client_seq)` 核对原请求回执）自动对账接续，已确认成果不回退、未决意图不重复扣费或重复执行。
 - 没有安全恢复路径时，surface 明确返回受支持的入口或 blocked 决策面；不得静默复用旧 authority、旧 session 或旧配置结果。
 
 ### 2.3 设置与结果边界

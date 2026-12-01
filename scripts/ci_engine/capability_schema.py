@@ -7,6 +7,7 @@ ALLOWED_CAPABILITY_KEYS = frozenset({
     "ordinary_package", "support_profile", "inline_dedicated_partition", "compact_non_runtime_excluded",
     "required_wasm_build", "full_tier_requires_host_docker", "host_docker_wasm_fixtures",
     "splittable_lib_harness", "group_library_proof", "platform_cfg_assumptions",
+    "no_default_features_production_check",
 })
 ALLOWED_SUPPORT_KEYS = frozenset({"profile_id", "partition", "requires_host_runner", "extra_features", "wasm_compile_feature_sets"})
 ALLOWED_SUPPORT_PARTITIONS = frozenset({"custody", "other"})
@@ -49,6 +50,7 @@ def validate_package_capabilities_static(
         inline_ded = _req_bool(raw, "inline_dedicated_partition", False, pkg)
         compact_excl = _req_bool(raw, "compact_non_runtime_excluded", False, pkg)
         _req_bool(raw, "required_wasm_build", False, pkg)
+        _req_bool(raw, "no_default_features_production_check", False, pkg)
         host_docker = _req_bool(raw, "full_tier_requires_host_docker", False, pkg)
         if (inline_ded or compact_excl) and not ordinary:
             raise ValueError(f"{pkg}: inline_dedicated_partition/compact_non_runtime_excluded require ordinary_package=true")

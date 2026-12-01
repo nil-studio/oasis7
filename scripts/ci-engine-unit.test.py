@@ -159,6 +159,9 @@ class CapabilitySchemaTests(unittest.TestCase):
             }, known_groups={"g1"}, package_groups={"a_pkg": ["g1"], "b_pkg": ["g1"]})
         with self.assertRaises(ValueError):
             validate_package_capabilities_against_workspace(self._sample(), {"alpha_pkg"})
+        validate_package_capabilities_static({"a_pkg": {"ordinary_package": True, "no_default_features_production_check": True}})
+        with self.assertRaises(ValueError):
+            validate_package_capabilities_static({"a_pkg": {"ordinary_package": True, "no_default_features_production_check": "yes"}})
 
 
 class AuthorityLauncherTests(unittest.TestCase):

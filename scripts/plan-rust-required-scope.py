@@ -3385,7 +3385,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         narrow_unavailable=None, selected_targets=None, required_source_paths=(),
                         portable_paths=None, worker_wasm_compile=False, native_root_deltas=None,
                         pixel_platform_driver=False, unit_test_targets=(), unit_test_sources=None,
-                        required_group_source_targets=None, registered_ignored=None):
+                        required_group_source_targets=None, registered_ignored=None,
+                        no_default_compile_packages=()):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -3858,7 +3859,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 or (owner[0] == 'mod'
                     and (short_name == 'tests' or short_name.startswith('test_') or short_name.endswith('_tests'))))
 
-    def gate_value(attribute, native_linux, enabled=None, wasm_compile=False, test_build=True):
+    def gate_value(attribute, native_linux, enabled=None, wasm_compile=False, test_build=True,
+                   closed_features=None):
         # Accept only a known expression that is actually true in the expanded
         # driver feature and native target combination. Mentioning an allowed
         # feature is insufficient: all(feature="test_tier_full", any()) is false.
@@ -3881,6 +3883,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 if cursor + 2 >= len(values):
                     raise ValueError('missing cfg feature')
                 name = values[cursor + 2].strip('"')
+                if closed_features is not None and name in closed_features:
+                    return name in actual_features, cursor + 3
                 if wasm_compile and name in available_features.get('oasis7_custody_worker', ()):
                     return name in actual_features, cursor + 3
                 return (True if name in actual_features else None), cursor + 3
@@ -4572,6 +4576,33 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 return False
         return True
 
+    def no_default_production_proves(path, attribute, owner, test_owners):
+        owners = source_owners(path)
+        if len(owners) != 1:
+            return False
+        package = next(iter(owners))
+        if (package not in no_default_compile_packages
+                or attribute[0] != 'cfg'
+                or owner[0] == 'unresolved'
+                or any(applies_to(owner, test) for test in test_owners)
+                or ('test' in attribute and owner[0] != 'fn')
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))):
+            return False
+        routes = inherited_paths(path, True, roots=production_roots)
+        if not routes:
+            return False
+        closed = available_features.get(package, set())
+        default_feats = set(source_inputs.get('default_features', {}).get(package, ()))
+        for features in (set(), default_feats):
+            if gate_value(attribute, True, features, test_build=False, closed_features=closed) is not True:
+                continue
+            if any(proven and not opaque and packages == {package}
+                   and all(gate_value(gate, True, features, test_build=False, closed_features=closed) is True
+                           for gate in gates)
+                   for gates, proven, opaque, packages in routes):
+                return True
+        return False
+
     def production_import_proves(path, attribute, owner):
         # Only a direct sibling-module alias, mounted in both real Cargo
         # contexts, may use the production (test=false) compilation tuple.
@@ -4833,8 +4864,15 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if worker_compilation_proves(path, attribute, owner, test_owners):
                 production_cfg_paths.append(path)
                 continue
+            if no_default_production_proves(path, attribute, owner, test_owners):
+                production_cfg_paths.append(path)
+                continue
             if attribute[0] not in ('cfg', 'cfg_attr'):
                 continue
+            if not inherited and any(applies_to(owner, test) for test in test_owners):
+                inherited = inherited_execution(path, native)
+                inherited_defaults = set.intersection(*(entry[2] for entry in inherited)) if inherited else set()
+                inherited_expanded = inherited_defaults | enabled_features
             features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                         if value == 'feature' and attribute[index + 1] == '='}
             mapped_native_driver = (bool(feature_owners.get(path))
@@ -5740,6 +5778,17 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                 narrow_features_by_path.update((path, features) for path in rule['paths'])
     if native_fast_candidate is not None:
         narrow_features_by_path.update(native_fast_candidate[3])
+    eff_caps = _effective_caps(config) or {}
+    no_default_compile_packages = {
+        pkg for pkg, entry in eff_caps.items()
+        if isinstance(entry, dict) and entry.get('no_default_features_production_check')
+        and (conservative
+             or (entry.get('support_profile') is not None
+                 and pkg in plan.get('workspace_support_profiles', ()))
+             or (entry.get('support_profile') is None
+                 and entry.get('ordinary_package')
+                 and 'oasis7_required' in chosen))
+    }
     for before, after in comparisons or [(base, source)]:
         comparison_native_roots = set()
         changed_policy, changed_ignored, production_cfg = changed_test_policy(
@@ -5760,7 +5809,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                                    and pixel_pkg in config['package_groups'].get(pixel_pkg, ()) else False),
             required_group_source_targets=group_source_targets,
             registered_ignored=(postgres_test_contract(config)
-                                if 'distfs' in chosen else None))
+                                if 'distfs' in chosen else None),
+            no_default_compile_packages=no_default_compile_packages)
         native_root_comparisons.append(comparison_native_roots)
         policy_paths.update(changed_policy)
         ignored_risk |= changed_ignored

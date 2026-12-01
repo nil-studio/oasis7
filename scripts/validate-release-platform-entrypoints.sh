@@ -127,10 +127,12 @@ else
     require_path "$BUNDLE_DIR/web/$required" file
   done
   for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-    if [[ -e "$BUNDLE_DIR/web/$alias" || -L "$BUNDLE_DIR/web/$alias" ]]; then
-      echo "error: canonical-only release bundle contains retired alias: $alias" >&2
-      exit 1
-    fi
+    for suffix in "" .gz .br; do
+      if [[ -e "$BUNDLE_DIR/web/$alias$suffix" || -L "$BUNDLE_DIR/web/$alias$suffix" ]]; then
+        echo "error: canonical-only release bundle contains retired alias: $alias$suffix" >&2
+        exit 1
+      fi
+    done
   done
 fi
 require_path "$BUNDLE_DIR/README.txt" file

@@ -1,8 +1,9 @@
 # world-runtime 模块设计总览
 
-审计轮次: 6
+审计轮次: 7
 
 - 对应需求文档: `doc/world-runtime/prd.md`
+- 设计身份与审读基线：`Owner role：runtime_engineer`；审读基线：`3beaf64db62a95c33937aa960ccb7b1793c54ec7`，`2026-12-01`（对应 `#7777` `PR-2.1`）
 - 当前任务状态与变更过程：对应 GitHub task issue / Project 与 Git history
 - 对应文件级索引: `doc/world-runtime/prd.index.md`
 
@@ -118,30 +119,87 @@ Launcher 后端只消费启动配置、共享协议和进程控制接口，其 n
 
 所有生效守卫只消费同一已排序输入及可核验的政策、证据版本和世界时间。外部资料获取属于提交前准备，必须先绑定内容摘要及有权来源；不得以各节点即时 HTTP 结果、客户端时钟或模型重新生成的判定决定同一历史操作的效果。相同 canonical 输入的重放必须一致；不同合法提交顺序可以产生不同结果，仍须满足权限、守恒和单次消费不变量。
 
+<a id="des-runtime-layered-topology-v2"></a>
 ## 3. 目标设计结构
 
-- **分布式基础层（`doc/p2p/` authority）**：governance registry、validator set、Tendermint/CometBFT-style BFT finality、P2P、DistFS、checkpoint/source selection 与 state sync。它按合法激活 authority profile 决定何时 action batch 的正式提交证明及持久条件成立；首次开放目标为受控单权威，BFT 为后续经验证激活的 profile。
-- **版本化 consensus-execution protocol**：请求绑定 `world_id`、protocol/runtime-manifest version、parent committed height/hash、ordered action envelope 与 `action_root`；结果绑定 execution block/hash、`state_root`、receipt/journal references 和结构化 reject/fault。in-process adapter 是当前部署选择，future IPC adapter 是同一协议的另一 transport；两者必须跑同一 conformance 与 replay fixtures。
-- **确定性执行层（本模块 authority）**：从同一个 committed parent state 重放 action sequence，运行已治理激活的 runtime manifest，持久化结果与 checkpoint/replay anchors。proposer 的结果只是候选；`bft` 下每个 active validator 必须 independently re-execute，并只在 root/hash/result 相符时对 BFT vote/certificate 作出本地执行证明。
-- **消费者层**：ordinary player game + light companion、operator full infrastructure node、dev/local game + embedded/full local node 都使用同一协议。消费者只投影 finalized/verified state；light companion 可提交 signed intent，但不模拟权威状态。
-- **验证层**：determinism/replay, manifest/artifact compatibility, root mismatch, recovery and adapter conformance tests. 任何 root、artifact、certificate、continuity 或 replay mismatch 都 fail closed。
+### 3.1 四大架构第一性公理
+1. **极薄客户端零权威（Zero-Authority Thin Client）**：所有玩家与外部 Agent 客户端仅承担“裁剪投影渲染 + 本地委托密钥签名 + 离线待发队列（Outbox）按序重试”，编译期与运行期 100% 物理隔绝 `oasis7_runtime`、`oasis7_world_state`、`oasis7_node`、`oasis7_distfs` 及任何服务端数据库或硬件加密库。
+2. **控制面与数据面硬正交（Control Plane ≠ Blob Data Plane）**：实时命令准入通道严禁内联大体积字节数组，单条意图信封硬上限锁定 `MAX_INTENT_BYTES = 4,096 B`；任何大于 `4 KiB` 的资产（WASM 模块、工业蓝图、大段 Agent 归档、世界快照）必须先经带外内容寻址存储（`oasis7_cas`）完成 `256 KiB` 分块流式校验落盘，控制面仅传递定长 `32-byte BLAKE3 CID + byte_len`。
+3. **热状态机、温幂等窗与冷归档三分离（Hot State ≠ Warm Dedup ≠ Cold Archive）**：热 Tick 循环仅操作全内存确定性 `WorldState` 与顺序追加写 `CommandWal`（每 Tick 一次 Group Commit `fdatasync`）；温路径以固定容量内存哈希表 `DedupTable` 维护活跃会话最新序号与回执摘要；冷路径由后台独立线程基于零停顿结构共享（Copy-on-Write，`SnapshotView`）异步编码落入 CAS 并推进 WAL 截断水位，使单 Tick 延迟与历史累计规模 `O(1)` 解耦。
+4. **确定性执行与共识定序单向窄缝解耦（Execution ≠ Consensus Ordering）**：`oasis7_runtime` 仅消费由 `SequencerBackend` 拍板的有序批次 `OrderedBatch` 并输出确定性 `BatchCommitOutput`；底层定序器在本地单机 `flock`、云端单主 Epoch 租约与远期 M5 BFT 共识集群之间切换时，运行时内核、服务网关与客户端协议保持零代码变更。
+
+### 3.2 L0–L3 单向无环 Crate 拓扑与本地单机进程隔离
+
+| 层级 | Crate 集合（目标物理归属） | 权威职责 | 硬性依赖禁令 |
+| :--- | :--- | :--- | :--- |
+| **L0 原语与块存储** | `oasis7_primitives`（及现行 `oasis7_domain_types`）、`oasis7_cas` | `WorldId(16B)`、`ActorId(32B)`、`TickId(u64)`、`ClientSeq(u64)`、`Blake3Cid([u8; 32])`、确定性定点数/几何、规范二进制编解码、固定 `256 KiB` 分块与 Bao 树增量校验存储 | 禁止依赖状态机、异步网络服务、SQL 驱动或 PKCS#11 硬件接口 |
+| **L1 纯状态与公开契约** | `oasis7_world_state`、`oasis7_protocol`（收敛现行南北向 API/Formal Protocol） | 纯内存结构共享/页级 CoW 状态树（`SnapshotView`）、确定性 `state_root` 计算与纯函数 `step_tick()`；客户端与服务端唯一南北向协议类型（`SessionDelegationCert`、`IntentEnvelope`、`CommandReceipt`、`ProjectionDelta`、`BlobUploadTicket`） | 禁止系统时钟、随机数、磁盘 IO 或反向依赖 Runtime / Viewer / Simulator |
+| **L2 权威运行时与服务** | `oasis7_runtime`、`oasis7_world_projection`、`oasis7_world_service` | Tick 驱动、池化确定性 WASM 沙盒（Fuel + 线性内存硬限额）、内存 `DedupTable`、`CommandWal`、后台 `CheckpointWorker`、可插拔 `SequencerBackend` 窄接口、多线程按受众/视野（AOI）裁剪推送与 CAS 预上传鉴权 | 禁止耦合特定 P2P BFT 投票状态机或前端渲染逻辑 |
+| **L3 极薄客户端与宿主** | `oasis7_game_client`、`oasis7_viewer`、`oasis7_launcher`、`oasis7_client_cli` | 会话委托密钥管理、`< 1 MiB` 本地 Outbox 持久化、`50 ms` 断线对账重发与视图交互渲染 | **严禁直接链接 L1 `oasis7_world_state` 或 L2/P2P 任何服务端 crate**；本地单机模式一律由 Launcher 以独立子进程拉起 `oasis7-server --profile=local` 并经 `127.0.0.1` 标准 HTTP/WS 接口通信（当前 `oasis7_viewer_runtime` 存量后端传递依赖属待剥离演进项，不代表目标耦合合法） |
+
+> **L4 远期分布式共识与硬件签名旁路层**：`oasis7_bft_sequencer` 与独立守护进程 `oasis7-kms` 位于 M5 专用独立工作区边界，仅通过 L2 `SequencerBackend` 挂载，不进入 L0–L3 编译图与单权威日常门禁（详见 [`doc/p2p/`](../p2p/design.md)）。
 
 ## 4. Runtime activation, deployment, and recovery target
 
-- **Governed activation**：ordinary runtime upgrades are content-addressed manifests/version selected by governance and activated at a committed height. Validators prefetch and verify before activation; missing or mismatched artifacts block execution/voting. Node software delivery does not itself activate deterministic world semantics.
-- **Four release lanes**：(1) rolling node-software patches, (2) governance-activated runtime manifests, (3) independent client applications, and (4) coordinated foundational protocol upgrades/forks. The last lane is required when consensus rules, the consensus-execution protocol, or host ABI become incompatible; it needs coordinated binaries and migration proof.
-- **Fail-closed availability**：when finality is unavailable, player/light-companion profiles expose only the last verified state plus clearly pending intents with no world effect. Dev/local execution uses a separate `world_id` and is never reconciled into the global history.
-- **Recovery trust chain**：fixed world/chain/genesis identity -> legal historical profile/epoch/manifest activation chain -> verified committed checkpoint/header bound to the authority active at that height -> hash-bound snapshot -> canonical committed-log replay -> state-root verification -> serve/vote. Snapshot and DistFS are transport/cache material, not independent authority.
+- **Governed activation & four release lanes**：普通确定性 runtime 升级继续由治理确认的 content-addressed runtime manifest 在 committed height 激活，节点软件发布本身不激活世界语义；rolling node patches、governed runtime manifests、independent client applications 与 coordinated foundational protocol upgrades/forks 四条发布通道保持独立。
+- **Fail-closed availability & world scope**：当权威提交不可用时，极薄客户端只呈现最后已验证状态及明确无世界效果的本地待决项；本地/开发模式使用独立 `world_id`，绝不并入全局世界历史。
 
 <a id="runtime-authority-commit-recovery-target"></a>
+<a id="des-runtime-sequencer-seam-v2"></a>
+### 4.1 Authority-profile commit and recovery seam（目标契约）
 
-### Authority-profile commit and recovery seam（目标）
+运行时内核通过以下纯确定性窄接口与定序及持久化载体解耦（承接 [`prd.md#runtime-authority-profile-commit`](prd.md#runtime-authority-profile-commit)、[`PRD-WORLD_RUNTIME-014`](prd.md#prd-world-runtime-014) 并对接 [`P2P authority profiles`](../p2p/prd.md#p2p-authority-profiles)）：
 
-[执行需求](prd.md#runtime-authority-profile-commit) 对接 [P2P authority profiles](../p2p/prd.md#p2p-authority-profiles)；同一 ordered-input/receipt/replay seam 接受合法单权威证明或 BFT 证书，不新建第二套状态机。prepare 与 committed decision 分开；原子校验 writer epoch、parent/head、顺序后，完整输入、结果、事件、里程碑、去重与正式证明/决定在本机及独立故障域达到持久条件，才发布 committed。实际首轮路径适用，局部 prepared publication 和 local fsync 不证明该端到端合同。
+```rust
+pub struct OrderedBatch {
+    pub tick: u64,
+    pub deterministic_time_ms: u64, // 定序器唯一拍板的单调逻辑时间；内核严禁读取宿主机墙钟
+    pub leader_epoch: u64,          // 单调递增选主任期号（Fencing Token）
+    pub intents: Vec<VerifiedIntent>,
+}
 
-断连/超时而提交未知时查询原 identity 的持久决定，不能重新生成 action identity；恢复不从预备记录推导效果。已知无效果 pending 按当前权限/资源/manifest 重审，未知提交先核对。历史先验证只读，当前权威/head/版本/持久条件与旧 signer/写权隔离成立后再写入；replay 不回退 epoch、不重发外部行为。
+pub struct BatchCommitOutput {
+    pub tick: u64,
+    pub state_root: [u8; 32],       // 确定性世界状态树 BLAKE3 根哈希
+    pub receipts_root: [u8; 32],    // 当 Tick 回执默克尔根
+    pub events: Vec<DomainEvent>,   // 供只读投影层与冷归档异步消费的领域事件切片
+}
 
-H 交接记录的结果根必须与其正式证明相符；H 提交后 H+1 只允许新 BFT profile。新集合未产生首提交或重启不能回到旧权威。故障验证应分别注入副本写入、正式提交决定/证明写入、committed 回复前失败，并对账 root、receipt、资产、授权、里程碑及幂等；实际独立故障域恢复另取运行证据。
+pub trait SequencerBackend: Send {
+    fn poll_next_batch(&mut self, max_intents: usize) -> Option<OrderedBatch>;
+    fn commit_batch(&mut self, batch: &OrderedBatch, out: &BatchCommitOutput) -> Result<(), CommitError>;
+}
+
+pub trait RuntimeEngine {
+    fn apply_ordered_batch(&mut self, batch: &OrderedBatch) -> BatchCommitOutput;
+    fn snapshot_view(&self) -> SnapshotView; // O(1) 结构共享只读切面，主线程停顿 < 1 ms
+}
+```
+
+同一 `OrderedBatch` / `BatchCommitOutput` 窄缝同时服务 Stage S1 受控单权威与 Stage S2 M5 BFT（`H` 提交封板后 `H+1` 起只允许新 BFT profile，不可回退至旧单权威），不维护两套执行状态机。
+
+<a id="des-runtime-wal-cow-recovery-v2"></a>
+### 4.2 三层解耦存储物理布局（取代单行巨型事务信封）
+
+1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
+   - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7WL")][frame_len: u32][crc32c: u32][flags: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。
+   - **提交生效点**：当某 Tick 的 WAL 帧顺序写入当前段并完成一次 Group Commit `fdatasync`（每 Tick `50–100 ms` 仅一次物理落盘），该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。
+2. **温数据幂等去重窗 `DedupTable`**：
+   - 内存常驻紧凑表 `HashMap<(ActorId, u32), LastCommitRecord { last_seq: u64, receipt_hash: [u8; 32], outcome_code: u16 }>`（单条固定 `64 B`，`200,000` 活跃会话仅占约 `12.8 MiB`）。
+   - 准入语义：`client_seq == last_seq` 直接命中缓存返回原回执摘要（零重复扣费、零重复执行）；`client_seq == last_seq + 1` 准入执行并原子推进水位；`client_seq > last_seq + 1` 返回 `SeqGap { expected: last_seq + 1 }` 驱动客户端按序补齐。
+3. **异步检查点与冷归档 `CheckpointWorker`（承接 `PRD-WORLD_RUNTIME-013`、`PRD-WORLD_RUNTIME-015`）**：
+   - 每隔 `K` 个 Tick（默认 `1,000` Ticks），Tick 主线程调用 `snapshot_view()` 在 `< 1 ms` 内切出只读 `SnapshotView` 与 `DedupTable` 克隆，交由后台低优先级线程拆分为 `256 KiB` 内容寻址块写入 `oasis7_cas`。
+   - 全部块刷盘后，生成 `CheckpointManifest { tick, leader_epoch, state_root, dedup_table_cid, world_chunk_cids, module_store_cid, wal_next_offset }`，通过 `write tmp -> fsync -> atomic rename` 原子覆盖 `LATEST_CHECKPOINT`，并异步清理早于保留策略水位的旧 WAL 段。历史完整事件与账单明细按 `10,000` Ticks 区间独立归档为只读分段，绝不驻留热状态树。
+
+### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
+
+- **运行剖面一：`LocalFlockSequencer`（本地单机 / 单主机受控服）**：数据目录 `LOCK` 文件通过内核 `flock(LOCK_EX | LOCK_NB)` 强排他；外部守护进程在重启拉起新实例前须经 `waitpid` 确认旧进程已终止，单机内物理杜绝并发写者。
+- **运行剖面二：`EpochFencedSequencer`（云端共享存储高可用单主）**：选主协调层（轻量单行租约表或 etcd）仅保存 **`32 B` 租约元组 `(world_id, active_epoch: u64, lease_deadline_ms: u64)`**。新主上任先原子递增 `active_epoch`，WAL 存储层硬性拒绝任何 `frame.leader_epoch < active_epoch` 的写入（返回 `StaleEpochRejected`），即使旧进程从长时间 `SIGSTOP` 冻结苏醒也会在首次写盘边界被拦截并立即自毁退出，无需跨进程接管半完成请求。
+- **四步确定性恢复流程（目标冷启动耗时 `< 200 ms`，100% 纯内存字节流单测可穷举验证）**：
+  1. **Acquire & Fence**：获取排他 `flock` 或原子递增 `active_epoch` 隔离旧写者；
+  2. **Load Baseline**：读取 `LATEST_CHECKPOINT` 装载最近一次完整 `WorldState`、`ModuleStore` 引用与 `DedupTable`（无检查点则初始化创世态）；
+  3. **Scan & Self-Heal Torn Tail**：从 `wal_next_offset` 顺序扫描后续 WAL 段并逐帧验证 `frame_len` 与 `crc32c`；若末尾最后一帧因掉电或 `SIGKILL` 未写完导致长度不足或 `crc32c` 失配，直接执行 `ftruncate` 截断该残帧（因其从未完成 `fdatasync`，从未对外签发回执）；
+  4. **Deterministic Replay & Open Gate**：对所有完整帧依序调用 `apply_ordered_batch()` 追平至最新已提交 Tick，核对状态根无误且当前服务闸门全部通过后开启 `oasis7_world_service` 读写端口。
 
 ## 5. Current implementation boundary and target gap
 
@@ -458,16 +516,51 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 ### 状态、事务与持久化的独立边界
 语义状态包括 no-effect pending、有效 effect winner/terminal disposition、版本历史 binding 及 readonly/serving/isolation；这是接受语义而非新增 wire enum。事务边界复用 §6.2.1 root buffer/prepare/infallible install/无 inner commit，将业务效果及适用 winner/receipt/loser 一次发布；当前 cloned step、raw event/specialized command、旁路字段及单独失败 audit 的限定保持原文，不从目标推导全部当前 atomic。
 
-持久化边界复用 §6.2.3 generation pointer commit，完整 journal/module/receipt/outbox/history 一致恢复，GC 在业务 commit 外；canonical replay 只消费历史、不调用 LLM/sandbox/dispatcher，不再发送外部效果。现有 ingest_receipt DTO 缺完整 receipt-domain descriptor ledger，at-least-once external dispatch 不声称物理 exactly-once。字段、schema/migration 未批准时保留 target gap，不能从状态图推导实现。
+持久化边界的目标收敛方向见 §4.2 的 `CommandWal` + `DedupTable` + `SnapshotView` 异步检查点架构（兼容过渡期仍维持 §6.2.3 generation pointer 与 canonical replay 不调 LLM/sandbox/dispatcher、不重发外部效果的不变量）。现有 ingest_receipt DTO 缺完整 receipt-domain descriptor ledger，at-least-once external dispatch 不声称物理 exactly-once。字段、schema/migration 未落地前保留 target gap，不从目标状态图推导当前已实现。
 
-### 接口、容量、可观测与演进
-接口输入仍是 §3 的版本化请求/context 与既有 API，输出为绑定 execution/root/journal/receipt 的 accepted/rejected/faulted；新增 pending/lineage/service 外部 DTO 尚待 owner。Kernel 校验权限、资源预算、capability/output/schema/artifact，WASM owns ABI；工业 buffer/hold 和 queue 以现有 domain/limit authority 作界，不复制数值。status/metrics 只投影真实 committed/pending/blocked/partial，read 不推进；高基数/敏感 payload 保持原有限制。incremental migration、savepoint、failure injection、serde/legacy replay、retain-more rollback 服从 §6.2.4/§6.3/§9，不能把当前 snapshot shape 强改成 target-v2。
+<a id="des-runtime-orthogonal-wire-v2"></a>
+### 南北向正交协议、带外 CAS 预上传与跨会话恢复（目标）
 
-风险是 generic pending/lineage/version/service/industrial schemas 和跨域执行证据尚缺。解除条件为 runtime/P2P/WASM/domain/consumer/QA 同候选审读及真实证据；SN1 后续变更必须消费精确已批准 delta 重验证；没有相关算法/字段/消费者批准时不开放目标能力。
+1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
+   - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
+   - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
+
+```rust
+pub struct IntentEnvelope {
+    pub world_id: [u8; 16],              // 防跨世界/跨测试网重放
+    pub actor_id: [u8; 32],              // 主身份标识
+    pub session_epoch: u32,              // 委托会话代次
+    pub client_seq: u64,                 // 单 (actor_id, session_epoch) 内严格从 1 连续单调递增
+    pub max_tick_expiry: u64,            // 超时失效 Tick，防止陈旧指令无限滞留
+    pub action: ActionCommand,           // 纯参数指令（移动/建造/配方/交易/引用 CID）
+    pub blob_refs: SmallVec<[BlobRef; 4]>, // 最多 8 个外部 CAS 引用：{ cid: [u8; 32], byte_len: u32, kind: BlobKind }
+    pub signature: [u8; 64],             // Ed25519 签名（覆盖规范编码域前缀与负载）
+}
+```
+
+   - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3_bao_root(data)`（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
+2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
+   - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
+   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对未超 `max_tick_expiry` 的剩余在途项按原签名原字节重发（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
+
+<a id="des-runtime-resource-budget-v2"></a>
+### 全链路确定性资源硬预算与背压矩阵（目标）
+
+| 子系统环节 | 硬上限指标 | 常态 / 峰值驻留内存预算 | 超限确定性背压与保护行为 |
+| :--- | :--- | :--- | :--- |
+| 单条控制面意图（`IntentEnvelope`） | `≤ 4,096 B`（最多 `8` 个 `BlobRef`） | 单请求验签解码 `< 16 KiB` | 网关流式读取超 `4 KiB` 立即返回 HTTP `413` 并关闭请求流 |
+| 单 Tick 定序批次（`OrderedBatch`） | `≤ 1,024` 条意图 / Tick | 批次缓冲与解码堆 `≤ 8 MiB` | 超出进入有界待定序队列；队列达高水位直接返回 `429 Retry-After` |
+| 带外 CAS 预上传 / 拉取流 | `256 KiB` / 块，最多 `16` 路并发流 | 全局流式双缓冲封顶 `≤ 8 MiB` | 单块 Bao 校验失败或超配额立即中止流，零脏文件残留且不修改世界状态 |
+| 温幂等去重表（`DedupTable`） | `64 B` / 会话，上限 `200,000` 会话 | 常驻内存 `≤ 16 MiB` | 冷会话按 Tick 水位平滑淘汰归档至只读回执分段 |
+| WASM 确定性沙盒池（`oasis7_runtime`） | 单模块线性内存 `≤ 16 MiB` + 固定 Fuel | 实例池预分配上限 `64 MiB` | 单动作超 Fuel 或越界仅回滚该意图并记结构化失败回执，不中断 Tick |
+| 游戏客户端 SDK（`oasis7_game_client`） | Outbox `≤ 64` 条，本地持久状态 `< 1 MiB` | 客户端核心态 `≤ 16 MiB` | 离线队列满向交互层暴露明确背压提示，不无限堆积内存 |
+| Chain Observer 本地只读加载 | 单文件 `≤ 64 MiB`、单缓冲 `≤ 128 MiB` | 离线工具累计组装上限 `512 MiB` | 仅限离线观察/审计 CLI 工具使用；预算不足立即拒收且不触碰在线 Runtime |
+
+status/metrics 只投影真实 committed/pending/blocked/partial，read 不推进；高基数/敏感 payload 保持原有限制。上述硬预算与目标接口在对应代码演进单完成前保持为 target 合同，不改变当前兼容路径快照解码。
 
 ### 2.1 需求承接与分配表
 
-原承接视图输入身份为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次普通 generation 增补按[保存合同](#runtime-generation-persistence-design)所列基线。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
+原承接视图输入身份为 eng-cc/oasis7@f9d5a552d9af04c1b1398262808198a58e560230；本次理想态分层、正交协议与 WAL+CoW 恢复增补审读基线为 `3beaf64db62a95c33937aa960ccb7b1793c54ec7`（2026-12-01）。local anchors 是本文技术接受关系，非机器 schema。每行范围独立，外部未决保留。
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
@@ -494,6 +587,11 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 | Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；[入口 SC-9 独立义务](../product/player-entry-distribution/prd.md#sc-entry-009) | 会话中断不重开原 admission；未知先核对，固定原决定按原身份续接；不把缺响应当无效果 | [原决定恢复](#runtime-controlled-candidate-recovery-receiver) | 入口/session/读取权限/Agent owner 与 QA；本专业只接收原请求恢复子范围 | 不定义登录、授权字段或 UI；全入口状态/授权组合尚未闭合 |
 | Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[根 SC-5](../product/world-infrastructure/prd.md#sc-infra-005) | 已知无效果 pending 与未知提交/固定原决定分开；不因无响应而重新 admission | [已有接收](#runtime-controlled-candidate-recovery-receiver) | 原 SC 的 P2P/runtime、运维、消费者及 QA 分工 | 本条只承接所列子义务；不替代根全部组合或未批准字段 |
 | Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；[根 SC-7](../product/world-infrastructure/prd.md#sc-infra-007) | 合法非空后缀后的新请求身份与模块行动时点独立续跑，对照结算和合法新配方 | [已有接收](#runtime-journal-suffix-recovery-design) | 原 SC 的 P2P/runtime、运维、消费者及 QA 分工 | 本条只承接所列子义务；不替代根全部组合或未批准字段 |
+| Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001](../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | L0–L3 无环依赖边界与客户端零服务端存储耦合（关联 `PRD-WORLD_RUNTIME-026` ~ `028`）；本地单机由 Launcher 以独立子进程拉起本地世界服务 | [分层无环拓扑](#des-runtime-layered-topology-v2) | `oasis7_game_client`、`oasis7_launcher` 及架构依赖门禁 | 当前 `oasis7_viewer_runtime` 存量后端传递依赖待后续轻量演进单剥离 |
+| Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；[REQ-DCS-001](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-001) | `OrderedBatch` / `SequencerBackend` 纯确定性窄缝同时服务 Stage S1 单权威与 Stage S2 BFT，内核零墙钟/网络依赖 | [定序窄缝契约](#des-runtime-sequencer-seam-v2) | `oasis7_runtime`；M5 共识定序由 `doc/p2p/` 及其分册承接 | 目标态接口；不宣称 M5 BFT 共识集群已落地 |
+| Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) | `PRD-WORLD_RUNTIME-014` / `024`：GC 裁剪旧段后从 `LATEST_CHECKPOINT` 与后续 `CommandWal` 四步自愈恢复至最新已提交 Tick，保持 `DedupTable` 幂等与结构化错误 | [WAL+CoW 恢复引擎](#des-runtime-wal-cow-recovery-v2) | `oasis7_cas`（L0 块存储）与 `oasis7_runtime` | 热路径不保存全量历史回执原字节；未完成 `fdatasync` 的崩溃残尾帧按 `crc32c` 截断丢弃 |
+| Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；[入口 SC-9 独立义务](../product/player-entry-distribution/prd.md#sc-entry-009) | 双层委托会话密钥、`≤ 4,096 B` `IntentEnvelope` + 带外 `256 KiB` Bao CAS 预上传及 `< 50 ms` `GET /v1/sessions/resume` 对账续玩 | [正交协议与会话续玩](#des-runtime-orthogonal-wire-v2) | `oasis7_protocol`、`oasis7_world_service`、`oasis7_game_client` | 控制面严禁内联 `> 4 KiB` 对象；目标态协议待代码演进单落地 |
+| Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；[REQ-DCS-003](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-003) | `PRD-WORLD_RUNTIME-013` / `015`：控制面、定序批次、带外 CAS 流、`DedupTable` 与 WASM 沙盒受硬内存/磁盘预算与确定性背压保护，异步快照不阻塞 Tick 主循环 | [全链路硬资源预算](#des-runtime-resource-budget-v2) | `oasis7_world_service`、`oasis7_cas`、`oasis7_runtime` | M5 验证人远程签名哨兵 `oasis7-kms` 的 `128 B` 水位预算由 `doc/p2p/` 分册独立承载 |
 
 ### 11.1 验证映射表
 
@@ -524,3 +622,8 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 | Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；[入口 SC-9 独立义务](../product/player-entry-distribution/prd.md#sc-entry-009) | [原决定恢复](#runtime-controlled-candidate-recovery-receiver) | 原结果与会话正交，查询/原身份重试不产生第二效果 | [验证执行入口](../../testing-manual.md)；仅复用该手册的分层/实际执行记录要求，以下为未运行目标用例：入口 U1～U5（../product/player-entry-distribution/prd.md#player-session-unknown-outcome-acceptance） 中的原请求/回复丢失/错误归属子范围；原 test_tier_full，每个 primary mode 同候选/世界/主体分别成案 | PR 中原请求、持久结果、故障窗口、查询返回及副作用次数 | 本次未运行；不代签 Agent 委托、读取授权或真实 hosted/player surface |
 | Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[根 SC-5](../product/world-infrastructure/prd.md#sc-infra-005) | [已有接收](#runtime-controlled-candidate-recovery-receiver) | 已知无效果 pending 与未知提交/固定原决定分开；不因无响应而重新 admission | [验证执行入口](../../testing-manual.md)；仅复用该手册的分层/实际执行记录要求，以下为未运行目标用例：QA 场景（../testing/prd.md#qa-infrastructure-scene-families） `V-EXECUTION / V-CONSUMER`；根 test_tier_required 同候选条件，局部层级不代签组合 | PR 独立记录前置、故障/续跑条件、原始结果和未执行项 | 本次未运行；产品与专业原剩余边界继续有效 |
 | Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；[根 SC-7](../product/world-infrastructure/prd.md#sc-infra-007) | [已有接收](#runtime-journal-suffix-recovery-design) | 合法非空后缀后的新请求身份与模块行动时点独立续跑，对照结算和合法新配方 | [验证执行入口](../../testing-manual.md)；仅复用该手册的分层/实际执行记录要求，以下为未运行目标用例：日志后缀独立验收（#runtime-journal-suffix-validation）与GWSC 续跑设计（../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery）；根 test_tier_full 同候选条件，局部层级不代签组合 | PR 独立记录前置、故障/续跑条件、原始结果和未执行项 | 本次未运行；产品与专业原剩余边界继续有效 |
+| Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001](../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | [分层无环拓扑](#des-runtime-layered-topology-v2) | 静态构建图断言客户端与前端视图包对 `oasis7_runtime`、`oasis7_node`、`oasis7_distfs` 零传递依赖；本地单机模式经独立子进程回环通信 | [验证执行入口](../../testing-manual.md)；planned 仓库架构依赖边界门禁脚本与 Launcher 本地子进程会话集成回归（普通 PR `test_tier_required` 门禁） | 未来演进 PR 中的 `cargo metadata` 无环断言与本地子进程对账结果 | 本次仅固化目标设计；`oasis7_viewer_runtime` 存量后端耦合待代码演进单剥离 |
+| Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；[REQ-DCS-001](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-001) | [定序窄缝契约](#des-runtime-sequencer-seam-v2) | 同一 `OrderedBatch` 输入在不同 `SequencerBackend` 适配下产出字节全等的 `state_root`、`receipts_root` 与 `SnapshotView` | [现有执行事务回归](../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs) 与 [验证执行入口](../../testing-manual.md)；planned `RuntimeEngine::apply_ordered_batch` 确定性 conformance 单测（`test_tier_required`） | 未来演进 PR 中的批次重放摘要与 `SnapshotView` 停顿观测 | 本次未实现新 trait；单机 conformance 不替代 M5 多验证人网络验收 |
+| Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) | [WAL+CoW 恢复引擎](#des-runtime-wal-cow-recovery-v2) | 覆盖 `LATEST_CHECKPOINT` 装载、跨段 `CommandWal` 重放、末尾半截帧 `crc32c` 截断自愈及 `StaleEpochRejected` 旧任期写拦截 | [现有恢复测试](../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)；planned `oasis7_runtime` 纯内存字节流故障注入确定性单测（纳入普通 PR `test_tier_required`，零特权信号依赖） | 未来演进 PR 中的四步恢复状态机单测输出与 `state_root` 对账记录 | 本次未实现 `O7WL` WAL；纯内存单测不代替跨主机共享存储演练 |
+| Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；[入口 SC-9 独立义务](../product/player-entry-distribution/prd.md#sc-entry-009) | [正交协议与会话续玩](#des-runtime-orthogonal-wire-v2) | 验证 `SessionDelegationCert` 作用域/额度边界、`> 4,096 B` 控制面请求硬拒收、`256 KiB` Bao 坏块即刻断流及 `GET /v1/sessions/resume` 同 `client_seq` 重发零双扣费 | [验证执行入口](../../testing-manual.md)；planned `oasis7_protocol`、`oasis7_cas` 与 `oasis7_world_service` 契约与恢复对账单测（普通 PR `test_tier_required`） | 未来演进 PR 中的协议边界负例与 Outbox 四步对账回归结果 | 本次未实现新 HTTP 路由；单测不替代真实浏览器/桌面端 E2E |
+| Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；[REQ-DCS-003](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-003) | [全链路硬资源预算](#des-runtime-resource-budget-v2) | 验证 `413` 超长拒收、`429` 待定序队列背压、`DedupTable` `200,000` 会话封顶、WASM 单意图回滚及离线 Observer 预算拒收 | [现有持久化测试](../../crates/oasis7_runtime/src/tests/persistence.rs) 与 [验证执行入口](../../testing-manual.md)；planned 容量水位与确定性背压回归套件（`test_tier_required`） | 未来演进 PR 中的各项硬预算超限拒绝与内存峰值断言 | 本次仅定义预算矩阵；未运行真实高并发压测 |

@@ -265,7 +265,7 @@
     ]
   },
   "ordinary_artifact_delivery_version": 2,
-  "ordinary_artifact_isolated_packages": ["oasis7_launcher_backend"],
+  "ordinary_artifact_isolated_packages": ["oasis7_launcher_backend", "scenario_test_runner"],
   "ordinary_viewer_snapshot_minimum_cases": [
     "accepted_intent_identity_requires_current_canonical_runtime_projection",
     "compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable",
@@ -2325,9 +2325,9 @@
     "oasis7_domain_types": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_domain_types", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_executable_image": {"ordinary_package": true},
     "oasis7_formal_protocol": {"ordinary_package": true},
-    "oasis7_game_client": {"ordinary_package": true, "support_profile": {"profile_id": "oasis7_game_client", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
+    "oasis7_game_client": {"ordinary_package": true, "no_default_features_production_check": true, "support_profile": {"profile_id": "oasis7_game_client", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_hosted_access": {"ordinary_package": true},
-    "oasis7_launcher_backend": {"ordinary_package": true},
+    "oasis7_launcher_backend": {"ordinary_package": true, "no_default_features_production_check": true},
     "oasis7_local_signer": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_signer", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_model_provider": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_model_provider", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_net": {"ordinary_package": false},

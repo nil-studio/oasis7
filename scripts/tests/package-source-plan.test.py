@@ -120,7 +120,9 @@ for name in ("testnet-packages", "release-packages"):
             assert "plan" in re.search(r"    needs:[^\n]*(?:\n      - [^\n]+)*", block)[0]
     assert ("SOURCE_PLAN: ${{ needs.plan.outputs.sourcePlan }}" in workflow
             or "source_plan: ${{ needs.plan.outputs.sourcePlan }}" in workflow)
-    assert "trusted-v2" in workflow
+    assert ("trusted-v2" in workflow
+            or ("uses: ./.github/workflows/_reusable-package-native.yml" in workflow
+                and "trusted-v2" in (repo / ".github/workflows/_reusable-package-native.yml").read_text()))
     if name != "release-packages":
         assert "cache-mode: read" in workflow
         for cache in re.findall(r"uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=      - |\Z)", workflow, re.S):
