@@ -688,6 +688,48 @@ with tempfile.TemporaryDirectory() as temporary:
     )
     assert bad_mode.returncode != 0, "unknown package mode must fail closed"
     release_text = (repo / ".github/workflows/release-packages.yml").read_text()
+    # No public Release/Mainnet side effect may accompany opt-in Web-only artifacts.
+    # Check the actual workflow consumers and reject independent guard bypasses.
+    def verify_web_only_stage(workflow):
+        dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+        assert ("      canonical_only_web:\n"
+                "        description: Stage canonical-only Web artifacts only (no native installer, release publish or index)\n"
+                "        type: boolean\n"
+                "        default: false\n") in dispatch
+        def job(name):
+            match = re.search(r"^  " + re.escape(name) +
+                              r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)
+            assert match, name
+            return match[1]
+        web = job("build-web-dist")
+        assert "needs: [plan, release_gate, cache-bootstrap-maintenance]" in web
+        assert "needs.release_gate.result == 'success'" in web
+        assert "stage_trusted_web_builder: true" in web
+        assert "web_builder_profile: release" in web
+        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in web
+        assert "web_dist_artifact_name: release-web-dists" in web
+        assert "web_delivery_artifact_name: release-viewer-web-delivery" in web
+        for name in ("cache-bootstrap-maintenance", "cache-maintenance",
+                     "package-native", "publish-release", "package-index"):
+            candidate = job(name)
+            predicate = re.search(r"^    if: >-\n(.*?)(?=^    \S)", candidate, re.M | re.S)
+            assert predicate and "!inputs.canonical_only_web" in predicate[1], name
+        assert "contents: write" in job("publish-release")
+        assert "needs.plan.outputs.readOnly == 'true'" in job("package-index")
+    verify_web_only_stage(release_text)
+    for previous, changed in (
+        ("        default: false\n\npermissions:", "        default: true\n\npermissions:"),
+        ("canonical_only_web: ${{ inputs.canonical_only_web }}", "canonical_only_web: true"),
+        ("needs.release_gate.result == 'success'", "true"),
+        ("!inputs.canonical_only_web", "true"),
+    ):
+        assert previous in release_text, previous
+        try:
+            verify_web_only_stage(release_text.replace(previous, changed, 1))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("Release Web-only artifact guard drift not rejected: " + previous)
     assert "- mainnet-readonly" in release_text
     assert "mode: ${{ steps.source.outputs.packageMode }}" in release_text
     assert "readOnly: ${{ steps.source.outputs.readOnly }}" in release_text
