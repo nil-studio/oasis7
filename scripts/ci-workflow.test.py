@@ -1374,8 +1374,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertGreater((Path(directory) / 'selection.json').stat().st_size, 128 * 1024)
                 repo = Path(directory) / 'repo'
                 subprocess.run(['git', '-C', str(repo), 'checkout', '-q', policy], check=True)
-                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})}
-                           if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set())
+                retired = ({group.replace('_', '-') for group in CONFIG.get('group_jobs', {})} if plan.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) else set()) | ({'consensus', 'node'} if plan.get('native_domain_consolidation_version') == 1 else set())
                 needs = {group.replace('_', '-'): {'result': 'skipped' if group.replace('_', '-') in retired else 'success'}
                          for group in CONFIG['groups']}
                 trusted = source == policy

@@ -279,7 +279,12 @@ def validate_candidate_graph(workflow, config):
         if job_name in retired_zombie_jobs and job_name not in jobs:
             if config.get('contract_job_consolidation_version') in (1, 2, 3, 4, 5, 6) and group in config.get('group_jobs', {}):
                 host_job = jobs[config['group_jobs'][group]]
-                if f'needs.select.outputs.run_{group}' not in host_job.split('    steps:', 1)[0]:
+                expected_output = (
+                    'needs.select.outputs.run_oasis7_required'
+                    if group in ('consensus', 'node') and config.get('native_domain_consolidation_version') == 1
+                    else f'needs.select.outputs.run_{group}'
+                )
+                if expected_output not in host_job.split('    steps:', 1)[0]:
                     raise ValueError(f'host job missing run_{group} for retired consolidated group')
                 if group in ('operational_contracts', 'packaging_contracts') and f'required --group "{group}"' not in host_job:
                     raise ValueError(f'host job missing execution for {group}')
@@ -323,11 +328,19 @@ def validate_candidate_graph(workflow, config):
             host_job = jobs[config['group_jobs'][group]]
             if group == 'command_center' and config.get('command_center_offline_version') == 1:
                 version_guard = 'fromJSON(needs.select.outputs.plan).command_center_offline_version != 1'
+                if version_guard not in job or f'needs.select.outputs.run_{group}' not in host_job:
+                    raise ValueError('consolidated contract group must gate legacy job and bind its select output on host job')
+            elif group in ('consensus', 'node') and config.get('native_domain_consolidation_version') == 1:
+                if group == 'node':
+                    version_guard = 'fromJSON(needs.select.outputs.plan).native_domain_consolidation_version != 1'
+                    if version_guard not in job:
+                        raise ValueError('consolidated contract group must gate legacy job and bind its select output on host job')
+                if 'needs.select.outputs.run_oasis7_required' not in host_job:
+                    raise ValueError('consolidated contract group must gate legacy job and bind its select output on host job')
             else:
                 version_guard = f"fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != {config['contract_job_consolidation_version']}"
-            if (version_guard not in job
-                    or f'needs.select.outputs.run_{group}' not in host_job):
-                raise ValueError('consolidated contract group must gate legacy job and bind its select output on host job')
+                if version_guard not in job or f'needs.select.outputs.run_{group}' not in host_job:
+                    raise ValueError('consolidated contract group must gate legacy job and bind its select output on host job')
         if ("needs.select.result == 'success'" not in job
                 or "fromJSON(needs.select.outputs.plan).scope == 'full'" not in job):
             raise ValueError('group requires successful select and full migration fallback')

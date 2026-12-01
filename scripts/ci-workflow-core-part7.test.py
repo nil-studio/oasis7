@@ -485,6 +485,7 @@ class WorkflowCorePart7(unittest.TestCase):
                 'fromJSON(needs.select.outputs.plan).ordinary_main_fast_cache_writer_version': 0,
                 'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version': consolidation,
                 'fromJSON(needs.select.outputs.plan).command_center_offline_version': offline,
+                'fromJSON(needs.select.outputs.plan).native_domain_consolidation_version': 0,
                 'fromJSON(needs.select.outputs.plan).workspace_support_direct_gate_version': direct_support,
                 'fromJSON(needs.select.outputs.plan).fast_execution_version': 1,
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': 'artifact',
