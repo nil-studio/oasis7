@@ -17,7 +17,7 @@ on:
           - packaging
           - dev
       canonical_only_web:
-        description: Stage canonical-only Viewer Web artifacts without native/installers
+        description: Stage canonical-only Viewer Web and native installer artifacts without cache writes
         type: boolean
         default: false
       package_scope:
@@ -127,7 +127,7 @@ jobs:
     needs:
       - plan
     if: >-
-      !inputs.canonical_only_web &&
+      inputs.canonical_only_web ||
       (github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' ||
        needs.plan.outputs.checkoutSha != github.sha || github.workflow_sha != github.sha ||
        inputs.package_scope != 'linux_only' || inputs.build_profile != 'packaging')
@@ -187,8 +187,9 @@ jobs:
       - package-native
       - package-native-trusted
     if: >-
-      !cancelled() && !inputs.canonical_only_web &&
+      !cancelled() &&
       needs.plan.result == 'success' && needs.build-web-dist.result == 'success' &&
+      (!inputs.canonical_only_web || needs.package-native-trusted.result == 'skipped') &&
       ((needs.package-native.result == 'success' && needs.package-native-trusted.result == 'skipped') ||
        (needs.package-native.result == 'skipped' && needs.package-native-trusted.result == 'success'))
     permissions:
@@ -272,7 +273,11 @@ jobs:
       - name: Assemble launcher bundle without compiling
         shell: bash
         run: |
-          ./scripts/build-game-launcher-bundle.sh \
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          ./scripts/build-game-launcher-bundle.sh "${web_mode_args[@]}" \
             --platform "${{ matrix.platform }}" \
             --target-triple "${{ matrix.target_triple }}" \
             --native-binaries "$GITHUB_WORKSPACE/output/native-stage" \
@@ -287,7 +292,11 @@ jobs:
       - name: Validate bundle entrypoints
         shell: bash
         run: |
-          ./scripts/validate-release-platform-entrypoints.sh \
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          ./scripts/validate-release-platform-entrypoints.sh "${web_mode_args[@]}" \
             --platform "${{ matrix.platform }}" \
             --bundle-dir "output/testnet-packages/assets/oasis7-${{ matrix.platform }}" \
             | tee "output/testnet-packages/assets/${{ matrix.platform }}-entrypoint-validation.log"
@@ -335,7 +344,11 @@ jobs:
       - name: Package native installer
         shell: bash
         run: |
-          ./scripts/package-native-installer.sh \
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          ./scripts/package-native-installer.sh "${web_mode_args[@]}" \
             --platform "${{ matrix.platform }}" \
             --bundle-dir "output/testnet-packages/assets/oasis7-${{ matrix.platform }}" \
             --out-dir output/testnet-packages/assets \
