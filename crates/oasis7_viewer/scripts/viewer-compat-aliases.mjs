@@ -35,6 +35,18 @@ export function createSoftwareSafeClaimEvidenceAlias(canonicalHtml) {
   );
 }
 
+// Keep the full build's output mode explicit until the release/Preview
+// consumers have been migrated. Invalid or repeated flags fail closed.
+export function parseViewerFinalizationArgs(args) {
+  const canonicalFlags = args.filter((arg) => arg === "--canonical-only");
+  const profiles = args.filter((arg) => arg !== "--canonical-only");
+  if (canonicalFlags.length > 1 || profiles.length > 1
+      || (profiles.length && !["release", "visual-test"].includes(profiles[0]))) {
+    throw new Error("usage: finalize-software-safe-build.mjs [release|visual-test] [--canonical-only]");
+  }
+  return { profile: profiles[0] || "release", canonicalOnly: canonicalFlags.length === 1 };
+}
+
 export async function writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly = false } = {}) {
   const canonicalHtmlPath = resolve(viewerRoot, "viewer.html");
   const canonicalClaimEvidencePath = resolve(viewerRoot, "viewer_first_agent_claim_evidence.html");
