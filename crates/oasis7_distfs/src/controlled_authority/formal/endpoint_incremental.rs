@@ -349,50 +349,57 @@ impl FileFormalEndpoint {
             })
         })?;
         physical_core_charge?;
-        // ClosedRecord explicitly excludes external native chunk references.
-        // Fetch the exact signed descriptor and all repeated native chunks
-        // from the real physical ObjectStore. The source has a finite physical
-        // and logical IO loan, while the original Core byte/object quota,
-        // continuing Work, and Ordinary pool are not replaced.
-        let mut native_page_io = limits.native_object_page_io.clone();
-        let mut native_value_io = limits.native_object_value_io.clone();
-        let stopped = AtomicBool::new(cancelled());
-        if stopped.load(Ordering::Acquire) {
-            return Err(invalid("IWS native original cancelled"));
-        }
-        let native_result = (|| {
-            let store = IncrementalObjectStore::open(
-                pages,
-                MemoryClass::Ordinary,
-                &mut native_page_io,
-                &stopped,
-            )
-            .map_err(page_store_formal_error)?;
-            let mut io = ObjectIo {
-                physical: &mut native_page_io,
-                logical: &mut native_value_io,
-                class: MemoryClass::Ordinary,
-                cancelled: &stopped,
-            };
-            let mut originals = store.original_reader(&mut io);
-            verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
-                let stop = cancelled();
-                if stop {
-                    stopped.store(true, Ordering::Release);
-                }
-                stop
-            })
-            .map_err(|error| invalid(format!("IWS native external original: {error}")))
-        })();
-        // Even on failure the physical reads have occurred; debit the caller
-        // once, preserve the first native source error, and never grant receipt.
-        let native_charge = charge_iws_physical_reads(
-            &limits.native_object_page_io,
-            &native_page_io,
-            bounded.as_deref_mut(),
-        );
-        let _checked_native = native_result?;
-        native_charge?;
+        // GEN alone requires full native originals; ordinary commits must
+        // rely on a qualified parent's durability lease, never rescan them.
+        let _checked_native = if core.transition().is_none() {
+            // ClosedRecord explicitly excludes external native chunk references.
+            // Fetch the exact signed descriptor and all repeated native chunks
+            // from the real physical ObjectStore. The source has a finite physical
+            // and logical IO loan, while the original Core byte/object quota,
+            // continuing Work, and Ordinary pool are not replaced.
+            let mut native_page_io = limits.native_object_page_io.clone();
+            let mut native_value_io = limits.native_object_value_io.clone();
+            let stopped = AtomicBool::new(cancelled());
+            if stopped.load(Ordering::Acquire) {
+                return Err(invalid("IWS native original cancelled"));
+            }
+            let native_result = (|| {
+                let store = IncrementalObjectStore::open(
+                    pages,
+                    MemoryClass::Ordinary,
+                    &mut native_page_io,
+                    &stopped,
+                )
+                .map_err(page_store_formal_error)?;
+                let mut io = ObjectIo {
+                    physical: &mut native_page_io,
+                    logical: &mut native_value_io,
+                    class: MemoryClass::Ordinary,
+                    cancelled: &stopped,
+                };
+                let mut originals = store.original_reader(&mut io);
+                verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
+                    let stop = cancelled();
+                    if stop {
+                        stopped.store(true, Ordering::Release);
+                    }
+                    stop
+                })
+                .map_err(|error| invalid(format!("IWS native external original: {error}")))
+            })();
+            // Even on failure the physical reads have occurred; debit the caller
+            // once, preserve the first native source error, and never grant receipt.
+            let native_charge = charge_iws_physical_reads(
+                &limits.native_object_page_io,
+                &native_page_io,
+                bounded.as_deref_mut(),
+            );
+            let checked_native = native_result?;
+            native_charge?;
+            Some(checked_native)
+        } else {
+            None
+        };
         if core.body().roots
             != core
                 .roots()
