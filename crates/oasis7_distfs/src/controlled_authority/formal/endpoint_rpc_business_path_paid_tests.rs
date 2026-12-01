@@ -120,6 +120,38 @@ fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
         drop(owner);
         assert_eq!(memory.used(), 0, "all original/copy fees released");
 
+        // Physically read this same 257-node path with a separate caller Work
+        // to measure the successful complete source + both canonical walks.
+        // One byte less cannot silently execute the second legacy verify:
+        // physical reads, decode, re-encode and path copies are all prepaid.
+        let full = FormalArchiveReadWorkV1::new(5_000_000, 128 << 20).unwrap();
+        let full_before = full.remaining_read_bytes();
+        let (qualified_path, fee) = paid_business_index_path(
+            &endpoint.store,
+            &root,
+            &key,
+            &mut RpcReadBudget::new(&memory, &full, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(qualified_path.nodes.len(), BUSINESS_INDEX_DEPTH + 1);
+        drop(qualified_path);
+        drop(fee);
+        assert_eq!(memory.used(), 0);
+        let paid_bytes = full_before - full.remaining_read_bytes();
+        assert!(paid_bytes > 1);
+        let short = FormalArchiveReadWorkV1::new(5_000_000, paid_bytes - 1).unwrap();
+        let rejected = paid_business_index_path(
+            &endpoint.store,
+            &root,
+            &key,
+            &mut RpcReadBudget::new(&memory, &short, &mut || false),
+        )
+        .err()
+        .expect("the second canonical path traversal must be paid");
+        assert!(matches!(rejected, FormalError::Invalid(_) | FormalError::Io(_)));
+        assert!(short.remaining_read_bytes() < paid_bytes - 1);
+        assert_eq!(memory.used(), 0);
+
         let tiny = FormalArchiveReadWorkV1::new(100, 0).unwrap();
         let mut no_cancel = || false;
         let error = paid_business_index_path(
