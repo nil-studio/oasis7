@@ -539,6 +539,7 @@ pub struct IntentEnvelope {
 ```
 
    - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3::hash(raw_bytes)`（另携带 `bao_tree_root` 与 `byte_len`，逐块验证树证明，尾块后再强验标准 CID）（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
+   - **当前 S1 分块证明 profile（O7 chunk-proof v1）**：承接 #7864 的零新增依赖实施约束，逐块证明采用独立二叉 Merkle 树，不是标准 Bao wire 编码，不与外部 Bao 工具互操作。`bao_tree_root` 是本 profile 树根，不能作为 CID。叶哈希用 BLAKE3 derive-key 域 `oasis7.cas.chunk.v1`，输入为 LE64 块索引、LE64 块长及原字节；父哈希用域 `oasis7.cas.parent.v1`，输入为左右各32B哈希。块数向上补齐到2的幂，缺省叶为全零32B；证明自叶向根给出同层兄弟，索引位决定左右，深度必须恰好匹配声明长度。完整对象另按标准 `blake3::hash(raw_bytes)` 校验；标准 Bao 互操作不由本 profile 声称。
 2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
    - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
    - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对全部剩余在途项按序按原签名原字节重发；服务端对已过期项持久记录零扣费、零状态副作用的 `OUTCOME_EXPIRED_NOOP` 墓碑并推进连续序号，再处理后继有效项（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。

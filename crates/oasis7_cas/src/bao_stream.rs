@@ -1,4 +1,4 @@
-//! Bounded chunk proofs with an independent standard BLAKE3 content identifier.
+//! O7 chunk-proof v1 (not standard Bao wire), with independent BLAKE3 CID.
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
