@@ -87,6 +87,20 @@ pub(crate) struct PhasePeak {
     pub(crate) reserved_bytes: Option<u64>,
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn complete_observation(
+    mut peak: PhasePeak,
+    elapsed: Duration,
+    _timeout: Duration,
+) -> io::Result<PhasePeak> {
+    if peak.samples == 0 {
+        return Err(invalid("child exited without a memory sample"));
+    }
+    peak.elapsed_ns =
+        u64::try_from(elapsed.as_nanos()).map_err(|_| invalid("elapsed time overflow"))?;
+    Ok(peak)
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn observe(command: &mut Command, phase: &str, timeout: Duration) -> io::Result<PhasePeak> {
     if timeout.is_zero() || phase.is_empty() {
@@ -116,12 +130,7 @@ pub(crate) fn observe(command: &mut Command, phase: &str, timeout: Duration) -> 
             if !status.success() {
                 return Err(io::Error::other("measurement child failed"));
             }
-            if peak.samples == 0 {
-                return Err(invalid("child exited without a memory sample"));
-            }
-            peak.elapsed_ns = u64::try_from(start.elapsed().as_nanos())
-                .map_err(|_| invalid("elapsed time overflow"))?;
-            return Ok(peak);
+            return complete_observation(peak, start.elapsed(), timeout);
         }
         if start.elapsed() >= timeout {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "measurement child"));
@@ -224,4 +233,3 @@ pub(crate) fn observe_legacy(
         serde_json::to_vec_pretty(&observation).map_err(io::Error::other)?,
     )
 }
-

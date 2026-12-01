@@ -69,6 +69,55 @@ fn missing_proc_is_not_reported_as_zero() {
     assert!(sample(Path::new("/nonexistent-iws-proc")).is_err());
 }
 
+fn completion_peak() -> observation::PhasePeak {
+    observation::PhasePeak {
+        phase: "deadline-boundary".into(),
+        samples: 1,
+        elapsed_ns: 0,
+        sampled_rss_kib: 1,
+        sampled_pss_kib: 1,
+        observed_hwm_kib: 1,
+        live_heap_bytes: None,
+        reserved_bytes: None,
+    }
+}
+
+#[test]
+fn completion_before_deadline_succeeds() {
+    use std::time::Duration;
+    let peak = observation::complete_observation(
+        completion_peak(),
+        Duration::from_nanos(99),
+        Duration::from_nanos(100),
+    )
+    .unwrap();
+    assert_eq!(peak.elapsed_ns, 99);
+}
+
+#[test]
+fn completion_at_deadline_is_timed_out() {
+    use std::time::Duration;
+    let error = observation::complete_observation(
+        completion_peak(),
+        Duration::from_nanos(100),
+        Duration::from_nanos(100),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn completion_after_deadline_is_timed_out() {
+    use std::time::Duration;
+    let error = observation::complete_observation(
+        completion_peak(),
+        Duration::from_nanos(101),
+        Duration::from_nanos(100),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
 #[test]
 fn bound_observation_rejects_timeout_changed_input_and_existing_output() {
     use observation::observe_legacy;
