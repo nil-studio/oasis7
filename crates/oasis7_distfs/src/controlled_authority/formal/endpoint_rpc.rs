@@ -5,8 +5,11 @@ use super::super::transport::{
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+#[path = "endpoint_rpc_business_path_paid.rs"]
+mod business_path_paid;
 #[path = "endpoint_rpc_minimum_paid.rs"]
 mod minimum_paid;
+use business_path_paid::{PaidBusinessPathRetention, paid_business_index_path};
 use minimum_paid::MinimumSource;
 pub(crate) use minimum_paid::RpcReadBudget;
 
@@ -15,6 +18,7 @@ pub(crate) struct RpcResponseOwner {
     response: Response,
     // Paid raw Original and its exact wire copy outlive response signing.
     _archive_object: Option<ArchiveObjectRetention>,
+    _business_path: Option<PaidBusinessPathRetention>,
     _checkpoint: Option<CheckpointRetention>,
     _ancestry: Option<minimum_paid::AncestryRetention>,
     // The protected endpoint signature copy stays paid until response drop.
@@ -250,6 +254,7 @@ impl FileFormalEndpoint {
         let mut guard = self.guard()?;
         let ancestry = self.minimum_witness_under_guard(&minimum, budget.as_mut())?;
         let mut archive_retention = None;
+        let mut business_path_retention = None;
         let result = match command {
             Command::Head => Ok(Value::Complete),
             Command::ArchiveChunk { id, offset, limit } => self
@@ -277,10 +282,21 @@ impl FileFormalEndpoint {
                     Err(error) => Err(error),
                 }
             }
-            Command::BusinessIndexPath { root, key_digest } => root
-                .path_nodes(key_digest, &self.store)
-                .map(|path| Value::BusinessIndexPath(Box::new(path)))
-                .map_err(invalid),
+            Command::BusinessIndexPath { root, key_digest } => match budget.as_mut() {
+                Some(budget) => {
+                    match paid_business_index_path(&self.store, root, key_digest, budget) {
+                        Ok((path, retained)) => {
+                            business_path_retention = Some(retained);
+                            Ok(Value::BusinessIndexPath(Box::new(path)))
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                None => root
+                    .path_nodes(key_digest, &self.store)
+                    .map(|path| Value::BusinessIndexPath(Box::new(path)))
+                    .map_err(invalid),
+            },
             _ => Err(invalid("formal RPC guarded read command")),
         };
         if self.poisoned {
@@ -296,6 +312,7 @@ impl FileFormalEndpoint {
             budget,
         )?;
         response._archive_object = archive_retention;
+        response._business_path = business_path_retention;
         Ok(response)
     }
 
@@ -426,6 +443,7 @@ impl FileFormalEndpoint {
                 protected_signature,
             },
             _archive_object: None,
+            _business_path: None,
             _checkpoint: checkpoint_retention,
             _ancestry: ancestry_retention,
             _signature_copy_fee: signature_copy_fee,
