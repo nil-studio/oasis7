@@ -41,6 +41,9 @@ mod hosted_model_client;
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
 mod hosted_strong_auth;
+#[path = "oasis7_game_launcher/managed_local_server.rs"]
+#[allow(dead_code, reason = "Adapter retained until local launcher cutover")]
+mod managed_local_server;
 #[path = "oasis7_game_launcher/runtime_paths.rs"]
 mod runtime_paths;
 #[path = "oasis7_game_launcher/runtime_presence.rs"]
