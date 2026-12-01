@@ -145,11 +145,26 @@ def normalized_env(target, jobs):
     return env
 
 
-def build_command():
+def production_roots(checkout):
+    moved = (checkout / 'crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs').is_file()
+    return [('oasis7_chain_runtime' if moved and binary == 'oasis7_viewer_live' else package, binary)
+            for package, binary in ROOTS.items()]
+
+
+def viewer_source_path(checkout):
+    moved = 'crates/oasis7_chain_runtime/src/viewer/runtime_live/world_view_source.rs'
+    return moved if (checkout / moved).is_file() else VIEWER_PATH
+
+
+def build_command(checkout=None):
+    checkout = checkout or ROOT
+    roots = production_roots(checkout)
     return ['cargo', 'build', '--offline', '--locked', '--timings', '--profile', 'ecs',
             '--message-format=json-render-diagnostics',
-            *[arg for package in ROOTS for arg in ('-p', package)],
-            *[arg for binary in ROOTS.values() for arg in ('--bin', binary)]]
+            *[arg for package in dict.fromkeys(p for p, _ in roots) for arg in ('-p', package)],
+            *(['--features', 'oasis7_chain_runtime/legacy-viewer-host']
+              if roots[-1][0] == 'oasis7_chain_runtime' else []),
+            *[arg for _, binary in roots for arg in ('--bin', binary)]]
 
 
 def configuration(checkout, env):
@@ -193,10 +208,11 @@ def inspect_checkout(checkout, source, target, jobs, out):
     env = normalized_env(target, jobs)
     before = source_fingerprint(checkout)
     config = configuration(checkout, env)
-    viewer = checkout / VIEWER_PATH
+    viewer_path = viewer_source_path(checkout)
+    viewer = checkout / viewer_path
     if viewer.is_symlink() or not viewer.is_file() or PATCH_BYTES in viewer.read_bytes():
-        raise MeasurementError('missing, symbolic or already modified Viewer source fixture: ' + VIEWER_PATH)
-    if git(checkout, 'ls-files', '--error-unmatch', '--', VIEWER_PATH) != VIEWER_PATH:
+        raise MeasurementError('missing, symbolic or already modified Viewer source fixture: ' + viewer_path)
+    if git(checkout, 'ls-files', '--error-unmatch', '--', viewer_path) != viewer_path:
         raise MeasurementError('Viewer source fixture must be tracked')
     with (out / 'prefetch.log').open('w') as log:
         subprocess.run(['cargo', 'fetch', '--locked', '--target', config['host']], cwd=checkout,
@@ -205,7 +221,7 @@ def inspect_checkout(checkout, source, target, jobs, out):
                                   '--format-version=1'], checkout, env))
     packages = {package['id']: package for package in metadata['packages']
                 if Path(package['manifest_path']).resolve().is_relative_to(checkout)}
-    for package, binary in ROOTS.items():
+    for package, binary in production_roots(checkout):
         owners = [p for p in packages.values() if p['name'] == package]
         if len(owners) != 1 or not any(t['name'] == binary and t['kind'] == ['bin'] for t in owners[0]['targets']):
             raise MeasurementError(f'missing production binary target: {package}/{binary}')
@@ -225,6 +241,7 @@ def inspect_checkout(checkout, source, target, jobs, out):
 def read_artifacts(path, fixture):
     units, binaries, finished = [], {}, []
     checkout, target = fixture['checkout'], fixture['target']
+    roots = {binary: package for package, binary in production_roots(checkout)}
     with path.open() as stream:
         for line in stream:
             try:
@@ -242,9 +259,9 @@ def read_artifacts(path, fixture):
             unit['local_package'] = package['name'] if package else None
             unit['manifest_path'] = (str(Path(package['manifest_path']).relative_to(checkout)) if package else None)
             units.append(unit)
-            if package and package['name'] in ROOTS and message['target']['kind'] == ['bin']:
-                name = ROOTS[package['name']]
-                if message['target']['name'] != name or name in binaries:
+            if package and package['name'] in roots.values() and message['target']['kind'] == ['bin']:
+                name = message['target']['name']
+                if roots.get(name) != package['name'] or name in binaries:
                     raise MeasurementError('unexpected or duplicate ECS binary artifact')
                 raw = message.get('executable')
                 executable = Path(raw) if isinstance(raw, str) else None
@@ -297,7 +314,7 @@ def stop_process(process):
 
 def measure_build(fixture, phase, out, expected_source):
     out.mkdir()
-    command = build_command()
+    command = build_command(fixture['checkout'])
     result = {'phase': phase, 'success': False, 'command': command,
               'source': fixture['identity']['source'], 'expected_source_fingerprint': expected_source,
               'started_at': datetime.now(timezone.utc).isoformat()}
@@ -345,7 +362,7 @@ def measure_build(fixture, phase, out, expected_source):
         result.update(read_artifacts(out / 'cargo.jsonl', fixture))
         if phase == 'no_op' and result['rebuilt'] != 0:
             raise MeasurementError('same-source no-op unexpectedly rebuilt Cargo units')
-        viewer_units = [u for u in result['units'] if u['local_package'] == 'oasis7_viewer_runtime'
+        viewer_units = [u for u in result['units'] if u['local_package'] == production_roots(fixture['checkout'])[-1][0]
                         and 'lib' in u['target']['kind']]
         if phase.startswith('viewer_touch') and not any(not u['fresh'] for u in viewer_units):
             raise MeasurementError('Viewer source mutation did not rebuild the Viewer library')
@@ -392,7 +409,8 @@ def measure_build(fixture, phase, out, expected_source):
 
 
 @contextmanager
-def viewer_mutation(checkout, out, source_path=VIEWER_PATH):
+def viewer_mutation(checkout, out, source_path=None):
+    source_path = source_path or viewer_source_path(checkout)
     path = checkout / source_path
     original, info = path.read_bytes(), path.stat()
     before = source_fingerprint(checkout)
@@ -509,7 +527,7 @@ def measure(args):
                 cost_source = fixture['checkout'] / 'crates/oasis7_viewer_codec/examples/codec_cost.rs'
                 if cost_source.is_file():
                     # Retain all production roots so feature unification matches the timed build.
-                    command = [*build_command(), '-p', 'oasis7_viewer_codec', '--example', 'codec_cost']
+                    command = [*build_command(fixture['checkout']), '-p', 'oasis7_viewer_codec', '--example', 'codec_cost']
                     with (out / label / 'codec-cost-build.jsonl').open('w') as log:
                         subprocess.run(command, cwd=fixture['checkout'], env=fixture['env'],
                                        stdout=log, check=True)

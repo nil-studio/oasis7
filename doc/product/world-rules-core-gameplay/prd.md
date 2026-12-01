@@ -91,7 +91,7 @@ Trace ID: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f
 - 系统设计依据：[事实叙事边界](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-fact-boundaries)规定来源、归因、未知与虚构内容的处理，并提供完整组合样例。
 - 验证方法：[事实核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-fact-check)覆盖没有因果、主体、位置或个人结果依据的反例。
 - 实现状态：部分实现
-- 实现与验证依据：固定基线的[公共事件投影](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/world_feed.rs)、[公共事件来源](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/world_feed_source.rs)与[World Feed 面板](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)已有受限公共投影、来源与回执区分；这只证明相应消费子范围存在，不代表四类长期历史记录或全部摘要已经实现。本次未运行 Viewer 或真实世界验收。
+- 实现与验证依据：固定基线的[公共事件投影](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/world_feed.rs)、[公共事件来源](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/world_feed_source.rs)与[World Feed 面板](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)已有受限公共投影、来源与回执区分；这只证明相应消费子范围存在，不代表四类长期历史记录或全部摘要已经实现。本次未运行 Viewer 或真实世界验收。
 - 核对日期与基线：2026-11-03；`74867d54d92a771d968e91be8ba991abc81e5775`；新设计与方法随本次变更审查。
 - 剩余范围：新稿在各消费入口的实际采用、消息与结果绑定、实时及历史组合的运行验收；专业历史记录的实现范围另行验证。
 - 验收：[AC-WR-NARRATIVE-002](#ac-wr-narrative-002)

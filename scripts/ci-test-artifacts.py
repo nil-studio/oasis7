@@ -1703,6 +1703,10 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     formal_req_pkg = build_contracts.get('formal_required_package')
     storage_lib_pkgs = build_contracts.get('storage_lib_packages', ())
     viewer_snapshot_pkg = snapshot_owners.get('viewer-snapshot-tests')
+    # The moved host is an explicit assembly profile, including for default-only
+    # snapshot regressions. Do not turn on either test tier to obtain the host.
+    host_features = ['legacy-viewer-host'] if viewer_snapshot_pkg == 'oasis7_chain_runtime' else []
+    host_args = ['--features', ','.join(host_features)] if host_features else []
     # Full and legacy snapshot variants preserve the original default features.
     variants = [
         ('viewer', ['build', '-p', viewer_spec['package'], '--bin', viewer_spec['bin'], '--features', 'test_tier_required'], required_features),
@@ -1711,7 +1715,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         ('endpoint', ['build', '-p', endpoint_spec['package'], '--bin', endpoint_spec['bin'], '--release'], []),
         ('distfs-tests', ['test', '-p', distfs_lib_pkg, '--lib', '--no-run'], []),
         *( [('snapshot-tests', ['test', '-p', 'oasis7', '--lib', '--no-run'], [])] if 'oasis7' in required_pkgs else [] ),
-        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib', '--no-run'], []),
+        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib', *host_args, '--no-run'], host_features),
     ]
     if scope == 'all':
         return variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')

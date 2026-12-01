@@ -250,7 +250,8 @@ class Transition(unittest.TestCase):
         self.assertFalse(plan.selected(dict(scope='full', groups=['baseline']), ['baseline', 'formal_process']))
         self.assertTrue(plan.selected(dict(scope='targeted', groups=['formal_process']), ['formal_process']))
 
-    def test_ordinary_formal_deferral_requires_exact_trusted_plan_and_target(self):
+    @patch.object(artifacts, 'snapshot_regressions', return_value=())
+    def test_ordinary_formal_deferral_requires_exact_trusted_plan_and_target(self, _snapshots):
         selection = FastExecutionSelection().selection(('oasis7_chain_runtime',)) | dict(
             formal_full_profiles_only_version=1, formal_shards=[],
             formal_deferred_ordinary_cases={'runtime-tests': ['formal::heavy']})
@@ -506,13 +507,13 @@ class FastExecutionSelection(unittest.TestCase):
             self.assertIn('viewer-snapshot-tests', {name for name, _, _ in artifacts.build_variants('ordinary', preserved)})
         manifest = dict(execution_plan=plan)
         self.assertEqual(artifacts.snapshot_regressions(manifest), (artifacts.DEFAULT_SNAPSHOT_REGRESSIONS[0],))
-        non_viewer = self.selection(('oasis7_chain_runtime',))
+        non_viewer = self.selection(('oasis7_viewer_runtime',))
         self.assertEqual(artifacts.snapshot_regressions(dict(execution_plan=non_viewer)), ())
 
     def test_legacy_viewer_process_consumer_registry_is_shared_and_fail_closed(self):
         expected = {
             'oasis7', 'oasis7_chain_runtime', 'oasis7_launcher_backend',
-            'oasis7_simulator', 'oasis7_viewer_runtime',
+            'oasis7_simulator',
         }
         self.assertEqual(artifacts.load_legacy_viewer_process_consumers(), expected)
         # Legacy root remains declared for historical package-wide plans, while
@@ -521,7 +522,7 @@ class FastExecutionSelection(unittest.TestCase):
             with self.subTest(package=pkg):
                 self.assertIn('viewer', [name for name, _, _ in
                                          artifacts.build_variants('ordinary', self.selection((pkg,)))])
-        plan = self.selection(('oasis7_chain_runtime',))
+        plan = self.selection(('oasis7_launcher_backend',))
         manifest = {'execution_plan': plan, 'binaries': {}}
         with self.assertRaisesRegex(ValueError, 'missing selected Viewer process dependency'):
             artifacts.dependency_closure(manifest, {}, suite='ordinary')

@@ -129,12 +129,12 @@ env -u RUSTC_WRAPPER cargo run -p oasis7_ops_tools --bin oasis7_generate_world_a
 
 生成器使用默认 WorldConfig 和内置 spec，不接受 demo 的外部文件参数。保存实际命令/退出码、生成程序版本、spec 与有效配置、manifest、输出 snapshot/journal 和 provenance；具体文件集合沿 `save_to_dir` 的原格式，不手工删减日志。
 
-原 [Viewer CLI](../../../crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs)的 `--generated-world-dir` 读取上述父目录，检查 `generated-scenario-world/snapshot.json`、`journal.json` 与 provenance 存在，并拒绝同时给 named scenario。实际启用前先核该任务采用的是本地消费者还是 world-service，按 §8 对账；本段不授权启动正式世界。若制作的是 governed 组合，直接复用 [UWS-V-ARTIFACT](../../../testing-manual.md#uws-v-artifact) 的现有 build/validate 方法与其真实前置，不用 sidecar 替代 audited world。
+原 [Viewer CLI](../../../crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)的 `--generated-world-dir` 读取上述父目录，检查 `generated-scenario-world/snapshot.json`、`journal.json` 与 provenance 存在，并拒绝同时给 named scenario。实际启用前先核该任务采用的是本地消费者还是 world-service，按 §8 对账；本段不授权启动正式世界。若制作的是 governed 组合，直接复用 [UWS-V-ARTIFACT](../../../testing-manual.md#uws-v-artifact) 的现有 build/validate 方法与其真实前置，不用 sidecar 替代 audited world。
 
 <a id="asc-consumer"></a>
 ## 8. ASC-CONSUMER：目标消费者的内容对账
 
-先沿[实际分流](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/support.rs)确定 world-service、generated sidecar、named scenario 或本地默认入口，再读 [原生 World bootstrap](../../../crates/oasis7_runtime_host/src/bootstrap.rs)（原 `crates/oasis7/src/runtime_host/bootstrap.rs` generated-sidecar 入口已并入 `oasis7_runtime_host`）。源模型和目标 snapshot 要属于同一候选和明确时间点；记录转换后的内容，不要求不同消费者强行相同。
+先沿[实际分流](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/support.rs)确定 world-service、generated sidecar、named scenario 或本地默认入口，再读 [原生 World bootstrap](../../../crates/oasis7_runtime_host/src/bootstrap.rs)（原 `crates/oasis7/src/runtime_host/bootstrap.rs` generated-sidecar 入口已并入 `oasis7_runtime_host`）。源模型和目标 snapshot 要属于同一候选和明确时间点；记录转换后的内容，不要求不同消费者强行相同。
 
 | 核查项 | 当前应如何解释 | 目标环境追加判据 |
 | --- | --- | --- |
@@ -144,7 +144,7 @@ env -u RUSTC_WRAPPER cargo run -p oasis7_ops_tools --bin oasis7_generate_world_a
 | 本地默认 starter | 程序内 seed model 与固定工业准备，非四 JSON 的别名 | 核实际程序输入与 seed Agent；工业资格沿原工业手册。 |
 | world-service/formal 工件 | 权威读取/外部准备入口 | 缺真实工件或授权材料时保留未核实，不用本地 seed 常量代填。 |
 
-现有 `generated_world_sidecar_initializes_runtime_live_snapshot_map` 位于 [snapshot_generated_world.rs](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/snapshot_generated_world.rs)，检查保留地点/profile、Agent 地点引用与初始化 chunk config，并明确 live refill preview 不启用。它不覆盖四个场景全部内容、零 Agent 保留或 provenance 绑定。本地默认测试沿 [UWS-V-LOCAL-SPAWN](../../../testing-manual.md#uws-v-local-spawn)；正式统一消费者按[已选方案的实施边界](unified-world-seed-fragment-runtime.design.md#unified-decision-profile)与 [UWS-V-CONSUMERS](../../../testing-manual.md#uws-v-consumers)逐项核对真实工件、正式写端和消费者接线，局部测试不代签正式组合验收。
+现有 `generated_world_sidecar_initializes_runtime_live_snapshot_map` 位于 [snapshot_generated_world.rs](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/snapshot_generated_world.rs)，检查保留地点/profile、Agent 地点引用与初始化 chunk config，并明确 live refill preview 不启用。它不覆盖四个场景全部内容、零 Agent 保留或 provenance 绑定。本地默认测试沿 [UWS-V-LOCAL-SPAWN](../../../testing-manual.md#uws-v-local-spawn)；正式统一消费者按[已选方案的实施边界](unified-world-seed-fragment-runtime.design.md#unified-decision-profile)与 [UWS-V-CONSUMERS](../../../testing-manual.md#uws-v-consumers)逐项核对真实工件、正式写端和消费者接线，局部测试不代签正式组合验收。
 
 <a id="asc-provenance"></a>
 ## 9. ASC-PROVENANCE：来源声明分层

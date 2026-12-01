@@ -399,7 +399,7 @@ build_test_tier_binaries() {
     build
     -p oasis7_provider_tools
     -p oasis7_launcher_backend
-    -p oasis7_viewer_runtime
+    -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
     --features test_tier_required
     --locked
     --bin oasis7_llm_provider_probe

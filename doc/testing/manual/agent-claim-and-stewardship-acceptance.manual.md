@@ -15,7 +15,7 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf、O7-REQ-8b94a27c-bbae-4
 
 每个案例保存原输入和预期，再执行受测 action。使用原 ledger、policy、来源证明及世界事实独立计算金额、时间和权限；不直接调用待测 quote/helper 生成 expected。记录前后 liquid/restricted、原资金池、bond provenance、burn/treasury/upkeep sink、取得容量/预留、identity/source generation、请求/结果/事件及未决义务。经济费用与实际 Runtime/模型/存储调用费用分账，不把预览本身无经济效果解释为全链运行免费。
 
-既有源码基线可用于选择真实切点：[claim runway 测试](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/claim_runway.rs)、[claim choice 测试](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/claim_choice.rs)、[epoch 处理器](../../../crates/oasis7_runtime/src/world/agent_claims.rs)及[原子 claim 准备器](../../../crates/oasis7_world_state/src/world/agent_claim_economic_publication.rs)。这些源码及历史测试名称不是本手册已执行的证据；当前单候选理由与多候选比较缺项须分别验证。
+既有源码基线可用于选择真实切点：[claim runway 测试](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/claim_runway.rs)、[claim choice 测试](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/claim_choice.rs)、[epoch 处理器](../../../crates/oasis7_runtime/src/world/agent_claims.rs)及[原子 claim 准备器](../../../crates/oasis7_world_state/src/world/agent_claim_economic_publication.rs)。这些源码及历史测试名称不是本手册已执行的证据；当前单候选理由与多候选比较缺项须分别验证。
 
 ## 2. 方法与证据
 

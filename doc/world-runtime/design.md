@@ -199,7 +199,8 @@ World 的会话权威视图从当前注册表读取原证书、epoch、key、sco
 
 ### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
 
-- **运行剖面一：`LocalFlockSequencer`（本地单机 / 单主机受控服）**：数据目录 `LOCK` 文件通过内核 `flock(LOCK_EX | LOCK_NB)` 强排他；外部守护进程在重启拉起新实例前须经 `waitpid` 确认旧进程已终止，单机内物理杜绝并发写者。
+- **运行剖面一：`LocalFlockSequencer`（本地单机 / 单主机受控服）**：世界 execution 目录复用既有 `ExclusiveDirectoryProcessLock` 内核排他锚（当前为 `<execution-world>.lock.guard` 及其 owner 记录），非阻塞获取失败即拒绝第二个写者；不得再增加保护另一命名空间的独立 `LOCK` 形成表面互斥；外部守护进程在重启拉起新实例前须经 `waitpid` 确认旧进程已终止，单机内物理杜绝并发写者。
+- **旧宿主迁移边界**：历史 live/replay 权威宿主完整归属 `oasis7_chain_runtime` 的显式 `legacy-viewer-host` profile；`oasis7_viewer_runtime` 只保留客户端 DTO/transport。旧 generated-world profile 与独立 local profile 对同一世界根统一使用 `root/world` execution 目录锁，必须在任何 bootstrap/恢复写入前获取，并贯穿宿主完整生命周期；只读 execution observer 不获取写锁。双向进程冲突、持有者退出后的原世界恢复可服务与客户端完整切流分别验证，源码归属迁移不代签后两项。
 - **运行剖面二：`EpochFencedSequencer`（云端共享存储高可用单主）**：选主协调层（轻量单行租约表或 etcd）仅保存 **`32 B` 租约元组 `(world_id, active_epoch: u64, lease_deadline_ms: u64)`**。新主上任先原子递增 `active_epoch`，WAL 存储层硬性拒绝任何 `frame.leader_epoch < active_epoch` 的写入（返回 `StaleEpochRejected`），即使旧进程从长时间 `SIGSTOP` 冻结苏醒也会在首次写盘边界被拦截并立即自毁退出，无需跨进程接管半完成请求。
 - **四步确定性恢复流程（目标冷启动耗时 `< 200 ms`，100% 纯内存字节流单测可穷举验证）**：
   1. **Acquire & Fence**：获取排他 `flock` 或原子递增 `active_epoch` 隔离旧写者；

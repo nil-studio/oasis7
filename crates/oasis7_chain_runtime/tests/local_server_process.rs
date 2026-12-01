@@ -14,19 +14,24 @@ impl Drop for Running {
         let _ = self.0.wait();
     }
 }
+fn local_command(root: &Path, key: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"));
+    command
+        .args(["--profile=local", "--world-dir"])
+        .arg(root)
+        .args([
+            "--world-id",
+            "local-process",
+            "--node-id",
+            "local-process",
+            "--node-config",
+        ])
+        .arg(key);
+    command
+}
 fn spawn(root: &Path, key: &Path) -> (Running, Value) {
     let mut process = Running(
-        Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
-            .args(["--profile=local", "--world-dir"])
-            .arg(root)
-            .args([
-                "--world-id",
-                "local-process",
-                "--node-id",
-                "local-process",
-                "--node-config",
-            ])
-            .arg(key)
+        local_command(root, key)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -126,17 +131,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     .unwrap();
     client.describe().expect("actual signed world service read");
     let mut duplicate = Running(
-        Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
-            .arg("--world-dir")
-            .arg(&world)
-            .args([
-                "--world-id",
-                "local-process",
-                "--node-id",
-                "local-process",
-                "--node-config",
-            ])
-            .arg(&key)
+        local_command(&world, &key)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -150,9 +145,117 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     client
         .describe()
         .expect("second writer did not disturb original world");
+    #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+    {
+        oasis7_chain_runtime::viewer::generate_viewer_demo(
+            world.join("generated-scenario-world"),
+            oasis7_simulator::WorldScenario::Minimal,
+        )
+        .unwrap();
+        // Same native archive fixture marker as runtime_host's canonical loader test.
+        std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
+        let observer = oasis7_chain_runtime::viewer::ViewerRuntimeLiveServer::new(
+            oasis7_chain_runtime::viewer::ViewerRuntimeLiveServerConfig::new(
+                oasis7_simulator::WorldScenario::Minimal,
+            )
+            .with_world_id("local-process")
+            .with_chain_execution_world_dir(world.join("world")),
+        )
+        .expect("read-only execution observer does not acquire the writer guard");
+        drop(observer);
+        let (mut legacy, _) = start_legacy(&world);
+        assert_eq!(
+            wait_exit(&mut legacy.0, Duration::from_secs(5)).code(),
+            Some(75)
+        );
+        client
+            .describe()
+            .expect("legacy rejection leaves the live local world readable");
+    }
     orderly_stop(process);
+    #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+    {
+        let (legacy, address) = start_legacy(&world);
+        let original = legacy_hello(&address, &legacy);
+        let mut rejected = Running(
+            local_command(&world, &key)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap(),
+        );
+        assert_eq!(
+            wait_exit(&mut rejected.0, Duration::from_secs(5)).code(),
+            Some(75)
+        );
+        assert_eq!(legacy_hello(&address, &legacy), original);
+        drop(legacy); // Kill/wait exercises recovery of the real process-owned guard.
+        let (again, address) = start_legacy(&world);
+        assert_eq!(legacy_hello(&address, &again), original);
+        drop(again);
+    }
     let (resumed, after) = spawn(&world, &key);
     assert_eq!(after["world"], ready["world"]);
     orderly_stop(resumed);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+fn start_legacy(root: &Path) -> (Running, String) {
+    let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = reservation.local_addr().unwrap().to_string();
+    drop(reservation);
+    let process = Running(
+        Command::new(env!("CARGO_BIN_EXE_oasis7_viewer_live"))
+            .args(["--generated-world-dir"])
+            .arg(root)
+            .args([
+                "--bind",
+                &address,
+                "--no-web-bind",
+                "--no-llm",
+                "--no-auto-play",
+                "--allow-debug-scenario",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    (process, address)
+}
+#[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+fn legacy_hello(address: &str, _holder: &Running) -> Value {
+    use std::io::Write;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut stream = loop {
+        if let Ok(stream) = std::net::TcpStream::connect(address) {
+            break stream;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "bounded legacy listener readiness"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let request = oasis7_chain_runtime::viewer::ViewerRequest::HelloV2 {
+        client: "cross-profile-writer-test".into(),
+        version: oasis7_chain_runtime::viewer::VIEWER_PROTOCOL_VERSION,
+        capabilities: Vec::new(),
+    };
+    writeln!(stream, "{}", serde_json::to_string(&request).unwrap()).unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["type"], "hello_ack");
+    assert_eq!(reply["control_profile"], "live");
+    reply["world_id"].clone()
 }

@@ -141,7 +141,7 @@
   "targeted_policy_required_packages": {
     "runtime_host_packages": ["oasis7_runtime_host", "oasis7"],
     "anchor_packages": ["oasis7_chain_runtime"],
-    "viewer_runtime_package": "oasis7_viewer_runtime"
+    "viewer_runtime_package": "oasis7_chain_runtime"
   },
   "provider_artifact_checker": {
     "package": "oasis7_distfs",
@@ -150,10 +150,10 @@
   },
   "snapshot_regression_owners": {
     "snapshot-tests": "oasis7",
-    "viewer-snapshot-tests": "oasis7_viewer_runtime"
+    "viewer-snapshot-tests": "oasis7_chain_runtime"
   },
   "artifact_build_contracts": {
-    "viewer_binary": {"package": "oasis7_viewer_runtime", "bin": "oasis7_viewer_live"},
+    "viewer_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_viewer_live"},
     "runtime_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_chain_runtime"},
     "endpoint_binary": {"package": "oasis7_distfs", "bin": "oasis7_durability_endpoint"},
     "distfs_lib_package": "oasis7_distfs",
@@ -297,8 +297,7 @@
     "oasis7",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
-    "oasis7_simulator",
-    "oasis7_viewer_runtime"
+    "oasis7_simulator"
   ],
   "distfs_clippy_contract_version": 1,
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
@@ -360,12 +359,18 @@
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::execution_tests::wire3_formal_read_signed_execution_lie_and_private_input_tampering_are_rejected",
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::wire3_formal_read_actual_node_tcp_provider_cold_object_restart_continues",
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_actual_node_pending_apply_recovers_after_publication_failure",
-        "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion"
+        "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion",
+        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_same_phase_dispatches_once_with_exact_identity",
+        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_config_or_full_phase_changes_release_no_job",
+        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_queue_failure_keeps_exact_original_and_lookup_recovery",
+        "viewer::runtime_live::stream_budget_diagnostics::tests::numeric_ring_is_bounded_and_disabled_after_snapshot"
       ],
       "case_prefixes": [
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::",
         "execution_bridge_real_tests::real_execution_bridge::formal_node_hook::tests::",
-        "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::"
+        "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::",
+        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::",
+        "viewer::runtime_live::stream_budget_diagnostics::tests::"
       ]
     },
     "game-client-lib": {
@@ -613,21 +618,6 @@
         "tests::resolve_trace_session_id_is_stable_within_process"
       ]
     },
-    "viewer-runtime-lib": {
-      "package": "oasis7_viewer_runtime",
-      "target_kind": "lib",
-      "target_name": "oasis7_viewer_runtime",
-      "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
-      "cases": [
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_same_phase_dispatches_once_with_exact_identity",
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_config_or_full_phase_changes_release_no_job",
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_queue_failure_keeps_exact_original_and_lookup_recovery",
-        "viewer::runtime_live::stream_budget_diagnostics::tests::numeric_ring_is_bounded_and_disabled_after_snapshot"
-      ]
-    },
     "executable-image-lib": {
       "package": "oasis7_executable_image",
       "target_kind": "lib",
@@ -812,16 +802,6 @@
         "pub use world::incremental_commit::{CommitPreparationRequest, ParentCommitView, PreparedRuntimeCommit,};",
         "pub use world::incremental_allocators::{RuntimeAllocatorV1, RuntimeSequenceV1};"
       ]
-    },
-    {
-      "paths": [
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live.rs"
-      ],
-      "targets": [
-        "viewer-runtime-lib"
-      ],
-      "reason": "additive_native_viewer_service_module_wiring",
-      "static_module_additions": true
     }
   ],
   "ordinary_fast_component_rules": [
@@ -837,12 +817,12 @@
     },
     {
       "match": [
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live/agent_service_*.rs",
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live/stream_budget_diagnostics.rs"
+        "crates/oasis7_chain_runtime/src/viewer/runtime_live/agent_service_*.rs",
+        "crates/oasis7_chain_runtime/src/viewer/runtime_live/stream_budget_diagnostics.rs"
       ],
       "exclude": [],
       "targets": [
-        "viewer-runtime-lib"
+        "chain-authority"
       ],
       "reason": "native_viewer_agent_io_phase_and_stream_diagnostics_with_complete_library_tests"
     },

@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[lib]
+path = "src/client.rs"
+
 [dependencies]
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
