@@ -19,6 +19,10 @@ on:
         options:
           - release
           - mainnet-readonly
+      canonical_only_web:
+        description: Stage canonical-only Web artifacts only (no native installer, release publish or index)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -116,7 +120,7 @@ jobs:
       always() && !cancelled() && needs.plan.result == 'success' &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     permissions:
       contents: read
@@ -841,11 +845,12 @@ jobs:
       allow_historical_toolchain: true
       stage_trusted_web_builder: true
       web_builder_profile: release
+      canonical_only_web: ${{ inputs.canonical_only_web }}
 
   package-native:
     needs: [plan, build-web-dist]
     if: >-
-      always() && !cancelled() && needs.plan.result == 'success' &&
+      always() && !cancelled() && !inputs.canonical_only_web && needs.plan.result == 'success' &&
       needs.build-web-dist.result == 'success'
     permissions:
       contents: read
@@ -1183,7 +1188,7 @@ jobs:
       (needs.build-web-dist.result == 'success' || needs.package-native.result == 'success') &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       needs.plan.outputs.checkoutSha == github.sha && github.workflow_sha == github.sha &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     permissions:
       contents: read
@@ -1221,7 +1226,7 @@ jobs:
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       needs.package-native.result == 'success' &&
-      needs.plan.outputs.readOnly != 'true'
+      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web
     cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1332,7 +1337,7 @@ jobs:
       always() && !cancelled() && needs.plan.result == 'success' &&
       needs.package-native.result == 'success' &&
       needs.build-web-dist.result == 'success' &&
-      needs.plan.outputs.readOnly == 'true'
+      needs.plan.outputs.readOnly == 'true' && !inputs.canonical_only_web
     cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 5
