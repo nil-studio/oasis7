@@ -2337,7 +2337,7 @@
     "oasis7_protocol_tools": {"ordinary_package": true},
     "oasis7_provider_local_bridge": {"ordinary_package": true},
     "oasis7_provider_tools": {"ordinary_package": true},
-    "oasis7_runtime": {"ordinary_package": true, "inline_dedicated_partition": true, "full_tier_requires_host_docker": true, "host_docker_wasm_fixtures": ["builtin_test_modules"]},
+    "oasis7_runtime": {"ordinary_package": true, "inline_dedicated_partition": true, "full_tier_requires_host_docker": true, "host_docker_wasm_fixtures": ["builtin_test_modules"], "splittable_lib_harness": {"logical_alias": "required-test-oasis7_runtime-lib-oasis7_runtime", "universal_v2_anchor": false}},
     "oasis7_runtime_host": {"ordinary_package": true},
     "oasis7_secure_envelope": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_secure_envelope", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_signer_protocol": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_signer_protocol", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
