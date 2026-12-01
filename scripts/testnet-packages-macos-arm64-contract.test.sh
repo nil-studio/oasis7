@@ -4,83 +4,48 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="$ROOT_DIR/.github/workflows/testnet-packages.yml"
 
-python3 - "$WORKFLOW" <<'PY'
+python3 - "$WORKFLOW" "$ROOT_DIR/scripts/package-platform-matrix.py" <<'PY'
 from pathlib import Path
 import json
 import re
+import subprocess
 import sys
 
 workflow = Path(sys.argv[1]).read_text(encoding="utf-8")
+matrix_script = Path(sys.argv[2])
 assert "INPUT_SCOPE: ${{ inputs.package_scope }}" in workflow, "package scope must enter shell through env"
-plan = re.search(
-    r"case \"\$\{INPUT_SCOPE\}\" in(?P<body>.*?)^          esac",
-    workflow,
-    re.MULTILINE | re.DOTALL,
-)
-assert plan, "missing Testnet Packages package-scope matrix"
-matrix = plan.group("body")
+assert 'scripts/package-platform-matrix.py --profile testnet --scope "$INPUT_SCOPE" --github-output "$GITHUB_OUTPUT"' in workflow
+assert "matrix: ${{ steps.plan.outputs.matrix }}" in workflow
+assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in workflow
 
 
 def scope_entries(scope: str) -> list[dict[str, str]]:
-    entry = re.search(
-        rf"^            {re.escape(scope)}\)\n"
-        r"              matrix='(?P<matrix>[^']+)'",
-        matrix,
-        re.MULTILINE,
-    )
-    assert entry, f"missing package scope: {scope}"
-    return json.loads(entry.group("matrix"))["include"]
+    result = subprocess.run([sys.executable, str(matrix_script), "--profile", "testnet", "--scope", scope],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)["include"]
 
 
-assert scope_entries("linux_macos_x64") == [
-    {
-        "os": "ubuntu-24.04",
-        "platform": "linux-x64",
-        "asset_name": "oasis7-linux-x64.deb",
-        "target_triple": "native",
-    },
-    {
-        "os": "macos-14",
-        "platform": "macos-x64",
-        "asset_name": "oasis7-macos-x64.dmg",
-        "target_triple": "x86_64-apple-darwin",
-    },
-], "linux_macos_x64 must remain the exact existing x64 contract"
-assert scope_entries("all_existing") == [
-    {
-        "os": "ubuntu-24.04",
-        "platform": "linux-x64",
-        "asset_name": "oasis7-linux-x64.deb",
-        "target_triple": "native",
-    },
-    {
-        "os": "macos-14",
-        "platform": "macos-x64",
-        "asset_name": "oasis7-macos-x64.dmg",
-        "target_triple": "x86_64-apple-darwin",
-    },
-    {
-        "os": "windows-2022",
-        "platform": "windows-x64",
-        "asset_name": "oasis7-windows-x64.exe",
-        "target_triple": "native",
-    },
-], "all_existing must remain the exact existing x64/Windows contract"
+linux = {"os": "ubuntu-24.04", "platform": "linux-x64",
+         "asset_name": "oasis7-linux-x64.deb", "target_triple": "native"}
+mac_x64 = {"os": "macos-14", "platform": "macos-x64",
+           "asset_name": "oasis7-macos-x64.dmg", "target_triple": "x86_64-apple-darwin"}
+mac_arm64 = {"os": "macos-14", "platform": "macos-arm64",
+             "asset_name": "oasis7-macos-arm64.dmg", "target_triple": "aarch64-apple-darwin"}
+windows = {"os": "windows-2022", "platform": "windows-x64",
+           "asset_name": "oasis7-windows-x64.exe", "target_triple": "native"}
+assert scope_entries("linux_only") == [linux]
+assert scope_entries("linux_macos_x64") == [linux, mac_x64]
+assert scope_entries("all_existing") == [linux, mac_x64, windows]
+assert scope_entries("linux_macos_arm64") == [linux, mac_arm64]
+for invalid in ("", "linux_macos_arm64; echo unsafe", "linux_windows", "ALL"):
+    result = subprocess.run([sys.executable, str(matrix_script), "--profile", "testnet", "--scope", invalid],
+                            capture_output=True, text=True)
+    assert result.returncode != 0, "unknown Testnet scope accepted"
+for profile in ("release", "mainnet"):
+    result = subprocess.run([sys.executable, str(matrix_script), "--profile", profile,
+                             "--scope", "linux_only"], capture_output=True)
+    assert result.returncode != 0, "Testnet scope accepted for publishing workflow"
 
-assert scope_entries("linux_macos_arm64") == [
-    {
-        "os": "ubuntu-24.04",
-        "platform": "linux-x64",
-        "asset_name": "oasis7-linux-x64.deb",
-        "target_triple": "native",
-    },
-    {
-        "os": "macos-14",
-        "platform": "macos-arm64",
-        "asset_name": "oasis7-macos-arm64.dmg",
-        "target_triple": "aarch64-apple-darwin",
-    },
-], "linux_macos_arm64 must add the native Apple Silicon package contract"
 
 validation = re.search(
     r"^      - name: Validate bundle entrypoints\n(?P<body>.*?)(?=^      - name: |\Z)",

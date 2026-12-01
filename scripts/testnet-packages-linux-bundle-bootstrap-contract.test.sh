@@ -4,12 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="$ROOT_DIR/.github/workflows/testnet-packages.yml"
 
-python3 - "$WORKFLOW" <<'PY'
+python3 - "$WORKFLOW" "$ROOT_DIR/scripts/package-platform-matrix.py" <<'PY'
 from pathlib import Path
+import json
 import re
+import subprocess
 import sys
 
 workflow = Path(sys.argv[1]).read_text(encoding="utf-8")
+matrix_script = Path(sys.argv[2])
 
 
 def step(name: str) -> tuple[int, str]:
@@ -28,10 +31,28 @@ _, outer_checksums = step("Generate checksums")
 assert buildinfo_offset < package_offset, (
     "BUILDINFO must be staged before package-native-installer runs"
 )
-assert '"platform":"linux-x64"' in workflow
-assert '"asset_name":"oasis7-linux-x64.deb"' in workflow, (
-    "Linux package must publish the Debian installer as the sole primary asset"
-)
+# C3b moved all four Testnet scope matrices into one trusted producer.
+# Check the real runtime output, not an obsolete inline YAML implementation.
+assert 'scripts/package-platform-matrix.py --profile testnet --scope "$INPUT_SCOPE" --github-output "$GITHUB_OUTPUT"' in workflow
+assert "INPUT_SCOPE: ${{ inputs.package_scope }}" in workflow
+assert "matrix: ${{ steps.plan.outputs.matrix }}" in workflow
+assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in workflow
+for scope in ("linux_only", "all_existing"):
+    result = subprocess.run(
+        [sys.executable, str(matrix_script), "--profile", "testnet", "--scope", scope],
+        check=True, capture_output=True, text=True,
+    )
+    matrix = json.loads(result.stdout)
+    assert isinstance(matrix, dict) and set(matrix) == {"include"}
+    entries = matrix["include"]
+    assert isinstance(entries, list) and entries
+    linux = [entry for entry in entries if entry.get("platform", "").startswith("linux")]
+    assert linux == [{
+        "os": "ubuntu-24.04",
+        "platform": "linux-x64",
+        "asset_name": "oasis7-linux-x64.deb",
+        "target_triple": "native",
+    }], f"Testnet scope {scope} must have exactly one Debian Linux asset"
 assert "AppImage" not in workflow, "Linux AppImage must not remain a published artifact"
 assert "Archive raw Linux bundle" not in workflow, "raw Linux tar must not remain a release artifact"
 assert "Package secondary Linux .deb" not in workflow, "duplicate Linux deb step must be removed"
