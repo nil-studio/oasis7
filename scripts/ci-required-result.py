@@ -209,13 +209,6 @@ def validate(plan, needs, group_jobs, *, retired_jobs=()):
         if job not in expected_jobs:
             if not isinstance(entry, dict) or entry.get('result') != 'success':
                 raise ValueError(f'{job}: extra dependency did not explicitly succeed')
-    dark_plan = plan.get('dark_slice_plan') if isinstance(plan, dict) else None
-    if (isinstance(dark_plan, dict) and dark_plan.get('mode') == 'enforced'
-            and dark_plan.get('tier') in ('D1', 'D2')):
-        if (plan.get('execution_profile') != 'pr-fast'
-                or 'rust_baseline' not in chosen
-                or needs.get('rust-baseline', {}).get('result') != 'success'):
-            raise ValueError('dark-slice enforced plan requires pr-fast and successful rust-baseline')
     return True
 
 

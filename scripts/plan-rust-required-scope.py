@@ -2150,20 +2150,6 @@ def validate_config(config):
                        for key in targets)
                 or len(targets) != len(set(targets))):
             raise ValueError('invalid private unit-test source contract')
-    if 'dark_slice_contract' in config:
-        dsc = config['dark_slice_contract']
-        allowed_excl = {'required_wasm_build', 'required_host_docker_wasm_fixtures'}
-        if (not isinstance(dsc, dict)
-                or set(dsc) != {'version', 'mode', 'max_owner_packages', 'allow_d2_public_additive', 'excluded_capabilities'}
-                or type(dsc['version']) is not int or dsc['version'] not in (1, 2)
-                or (dsc['version'] == 2 and dsc['mode'] != 'shadow')
-                or dsc['mode'] not in ('shadow', 'enforced')
-                or type(dsc['max_owner_packages']) is not int or not 1 <= dsc['max_owner_packages'] <= 3
-                or type(dsc['allow_d2_public_additive']) is not bool
-                or not isinstance(dsc['excluded_capabilities'], list)
-                or len(dsc['excluded_capabilities']) != len(set(dsc['excluded_capabilities']))
-                or any(not isinstance(cap, str) or cap not in allowed_excl for cap in dsc['excluded_capabilities'])):
-            raise ValueError('invalid dark_slice_contract')
     return config
 
 
@@ -5654,12 +5640,6 @@ def materialize_execution_contracts(config, plan):
         'deferred_cases': dict(sorted((plan.get('formal_deferred_ordinary_cases') or {}).items())),
         'delegated_clippy': delegated_clippy,
     }
-    dark_targets = plan.pop('_dark_slice_targets', None)
-    dark_plan = plan.get('dark_slice_plan')
-    if (isinstance(dark_targets, dict) and isinstance(dark_plan, dict)
-            and dark_plan.get('mode') == 'enforced' and dark_plan.get('tier') in ('D1', 'D2')):
-        plan['ordinary_execution_contract']['mode'] = 'dark-inline-v1'
-        plan['ordinary_execution_contract']['dark_targets'] = dark_targets
 
     selected_support = sorted(plan.get('workspace_support_profiles', ()))
     if engine is not None and selected_support and set(selected_support) <= set(support_map):
@@ -5730,8 +5710,7 @@ def full_plan(config, profile, source_head, test_head=None, policy_ref=None, for
 def fast_plan(config, plan, base, source, tested, paths, affected, path_affected,
               path_rules, additions, profile, formal_inventory=None, policy_ref=None,
               comparisons=None, feature_owners=None, feature_manifests=None, test_target_roots=None,
-              source_inputs=None, *, scope_config_policy_changed=False, member_manifest_paths=(),
-              pr_slice_type=''):
+              source_inputs=None, *, scope_config_policy_changed=False, member_manifest_paths=()):
     if config.get('fast_scope_version') != FAST_PLAN_VERSION:
         # The version capability comes from BASE. Candidate metadata cannot opt in.
         raise ValueError('fast profiles require trusted baseline fast_scope_version')
@@ -6225,402 +6204,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     plan.update(fleet_health_subcontracts(config, chosen, affected, path_rules,
                                           full=conservative, additions=additions))
     postgres_execution_proof(config, plan)
-    apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
-                              pr_slice_type=pr_slice_type, additions=additions)
     return materialize_execution_contracts(config, plan)
-
-
-PR_SLICE_TYPES = ('', 'Dark', 'Adapter', 'Cutover', 'Bugfix', 'Docs', 'Chore')
-
-
-# Dark v2 is staged separately from the ordinary plan. This positive list is
-# the only state allowed to cross the activation boundary; unknown ordinary
-# execution switches, partitions and payloads never reach the dark consumer.
-DARK_V2_PLAN_FIELDS = frozenset({
-    'scope', 'execution_profile', 'fast_plan_version', 'source_sha', 'tested_sha', 'policy_sha',
-    'reasons', 'paths', 'changed_paths', 'affected_packages', 'test_policy_changed',
-    'test_policy_paths', 'fast_plan_exceptions', 'architecture',
-})
-DARK_V2_ARCH_FIELDS = frozenset({'source', 'tested', 'base'})
-DARK_V2_OUTPUT_GROUPS = frozenset({'baseline', 'rust_baseline', 'doc_checker_contracts'})
-DARK_V2_SAFE_PRIOR_GROUPS = DARK_V2_OUTPUT_GROUPS | {'oasis7_required'}
-
-
-def project_dark_v2(config, prior, candidate):
-    """Stage a fresh execution plan instead of deleting stale ordinary keys."""
-    if (prior.get('scope') != 'targeted' or prior.get('execution_profile') != 'pr-fast'
-            or set(prior['groups']) - DARK_V2_SAFE_PRIOR_GROUPS
-            or not {'baseline', 'rust_baseline'} <= set(prior['groups'])):
-        return None
-    view = {key: prior[key] for key in DARK_V2_PLAN_FIELDS if key in prior}
-    groups = sorted(set(prior['groups']) & DARK_V2_OUTPUT_GROUPS)
-    view.update(
-        groups=groups,
-        resources=sorted({resource for group in groups for resource in config['resources'][group]}),
-        architecture={key: value for key, value in prior.get('architecture', {}).items()
-                      if key in DARK_V2_ARCH_FIELDS},
-        oasis7_required_packages=[], oasis7_required_wasm_packages=[],
-        workspace_support_profiles=[], formal_suites=[], formal_shards=[],
-        command_center_package=False,
-        dark_slice_plan=dict(version=2, mode='enforced', tier='D1',
-                             owner_packages=candidate['clippy_packages'], fallback_reason=None),
-        _dark_slice_targets=candidate,
-    )
-    return view
-
-
-def _dark_v2_docs_only(config, path):
-    if (not path.endswith('.md') or not path.startswith(('doc/', 'crates/'))
-            or path in FORBIDDEN_SCOPED_CONTROL_PATHS
-            or any(fnmatch.fnmatchcase(path, pattern) for pattern in CONTROL)):
-        return False
-    matches = [r for r in config['rules'] if _rule_matches_path(r, path)]
-    return bool(matches) and set().union(*(set(r['groups']) for r in matches)) == {'doc_checker_contracts'}
-
-
-def _dark_v2_crate_inputs(info, owner, needed_paths):
-    directory = info['directories'][owner]
-    prefix = directory + '/' if directory else ''
-    manifest = info['manifests'][owner]
-    # Rust-only facts cannot certify a changed manifest, uninspected local
-    # target, dynamic include, generated source, or symlink.
-    sources = info['sources']
-    if not directory or not isinstance(sources, dict):
-        return None
-    crate_sources = {p: text for p, text in sources.items() if p.startswith(prefix)}
-    if (len(crate_sources) > 256 or not crate_sources
-            or sum(len(text) for text in crate_sources.values()) > 4 * 1024 * 1024
-            or any(p.startswith(prefix) for key in ('symlink_sources', 'uncertain_modules',
-                                                    'unresolved_includes', 'opaque_test_modules')
-                   for p in info.get(key, ()))):
-        return None
-    library = manifest.get('lib', {})
-    if (owner in info.get('host_execution_inputs', ()) or owner in info.get('unresolved_includes', ())
-            or library.get('proc-macro') or library.get('proc_macro')
-            or 'proc-macro' in library.get('crate-type', library.get('crate_type', ()))
-            or library.get('path', 'src/lib.rs') != 'src/lib.rs'
-            or manifest.get('package', {}).get('build') not in (None, False)
-            or any(p.startswith(prefix) for p in build_script_roots(sources, {owner: directory}, {owner: manifest}))):
-        return None
-    if (any(p.startswith(prefix) for p in info.get('includes', ()))
-            or any(path in needed_paths and any(not reader.startswith(prefix) for reader in readers)
-                   for path, readers in info.get('data_readers', {}).items())):
-        return None
-    # A cross-package #[path] import can mount an unchanged mod.rs and
-    # read changed descendants through implicit declarations. Use the full
-    # library-reader directory closure already computed by cargo_graph.
-    for mounted, readers in info.get('library_readers', {}).items():
-        if ((not mounted or directory == mounted or directory.startswith(mounted + '/')
-             or mounted.startswith(prefix)) and set(readers) - {owner}):
-            return None
-    # Other packages' declared roots cannot silently mount a file in the
-    # proved package, or vice versa. All configured and inferred targets are
-    # kept here, irrespective of cfg/default feature/harness eligibility.
-    own_roots = all_cargo_target_roots(sources, {owner: directory}, {owner: manifest})
-    for package, other in info['manifests'].items():
-        if package == owner:
-            continue
-        otherdir = info['directories'][package]
-        for key in ('lib', 'bin', 'test', 'example', 'bench'):
-            declarations = [other.get('lib', {})] if key == 'lib' else other.get(key, [])
-            if any(isinstance(d.get('path'), str) and
-                   posixpath.normpath(posixpath.join(otherdir, d['path'])).startswith(prefix)
-                   for d in declarations):
-                return None
-    if any(p not in crate_sources for p in own_roots):
-        return None
-    for path in needed_paths:
-        if path in sources and path not in crate_sources:
-            return None
-    decoded = {path: text.decode('utf-8') if isinstance(text, bytes) else text
-               for path, text in crate_sources.items()}
-    if any(not isinstance(text, str) for text in decoded.values()):
-        return None
-    return directory, manifest, decoded, own_roots
-
-
-def _dark_v2_test_helpers(engine, directory, manifest, sources, roots, changed):
-    """Map helper paths to actual Cargo test identities, not file stems."""
-    targets = integration_test_targets(sources, directory, manifest)
-    prefix = directory + '/'
-    target_paths = {root for root, decl in targets.values()}
-    # Unknown configured targets are present in roots even if they could not
-    # witness execution; do not treat successful partial resolution as proof.
-    if (not targets or changed & set(roots)
-            or any(kind == 'test' and root not in target_paths
-                   for root, owners in roots.items() for _, kind, _ in owners)):
-        return None
-    all_sources = {p.removeprefix(prefix): text for p, text in sources.items()}
-    routes, covered = set(), set()
-    for root, owners in roots.items():
-        graph = engine.CrateModuleGraph.from_sources(all_sources, entry=root.removeprefix(prefix))
-        reached = {p for p in changed if p.removeprefix(prefix) in graph.files}
-        # An include, proc macro or opaque token generator could introduce
-        # another edge; the graph's negative evidence must be transparent.
-        if not engine.dark_module_graph_is_transparent(graph):
-            return None
-        if reached:
-            matches = [(name, decl) for name, (target, decl) in targets.items() if target == root]
-            if (not matches or any(kind != 'test' for _, kind, _ in owners)
-                    or any(not decl.get('test', True) or not decl.get('harness', True)
-                           or decl.get('required-features') for _, decl in matches)):
-                return None
-            routes.update(name for name, _ in matches)
-            covered.update(reached)
-    return routes if covered == changed and routes else None
-
-
-def prepare_dark_v2(config, plan, paths, pairs, source_inputs, engine):
-    """Prepare bounded Dark inputs from every exact comparison; None keeps ordinary CI."""
-    if (not source_inputs or not pairs or len(pairs) > 2 or _LOCAL_INPUT_TREES.get()
-            or plan.get('formal_suites') or plan.get('workspace_support_profiles')
-            or set(plan.get('groups', ())) - DARK_V2_SAFE_PRIOR_GROUPS):
-        return None
-    contract = config['dark_slice_contract']
-    caps = _effective_caps(config) or {}
-    owners, filters, tests, wasm = set(), {}, {}, set()
-    seen = set()
-    try:
-        for before, after in pairs:
-            old, new = (source_inputs[resolve_commit(ref)] for ref in (before, after))
-            edits = set(changed_paths(before, after))
-            if not edits <= set(paths):
-                return None
-            seen.update(edits)
-            changed = {p for p in edits if not _dark_v2_docs_only(config, p)}
-            if any(not p.endswith('.rs') or p in FORBIDDEN_SCOPED_CONTROL_PATHS
-                   or any(fnmatch.fnmatchcase(p, pat) for pat in CONTROL) for p in changed):
-                return None
-            by_owner = {}
-            for path in sorted(changed):
-                matches = [pkg for pkg, root in new['directories'].items()
-                           if root and path.startswith(root + '/')]
-                if not matches:
-                    return None
-                owner = max(matches, key=lambda p: len(new['directories'][p]))
-                if old['directories'].get(owner) != new['directories'][owner]:
-                    return None
-                by_owner.setdefault(owner, set()).add(path)
-            for owner, affected in sorted(by_owner.items()):
-                c = caps.get(owner)
-                if not isinstance(c, dict) or c.get('host_docker_wasm_fixtures'):
-                    return None
-                snapshots = [_dark_v2_crate_inputs(info, owner, affected) for info in (old, new)]
-                if any(item is None for item in snapshots):
-                    return None
-                (directory, manifest, base_src, base_roots), (_, other_manifest, head_src, head_roots) = snapshots
-                if manifest != other_manifest or base_roots != head_roots:
-                    return None
-                prefix = directory + '/'
-                if any(path not in base_src and path not in head_src for path in affected):
-                    return None
-                # In this version the focused executor only runs default lib
-                # features. Do not replace other locked feature obligations.
-                if manifest.get('lib', {}).get('required-features'):
-                    return None
-                if all(p.startswith(prefix + 'tests/') for p in affected):
-                    if not all(p in base_src and p in head_src for p in affected):
-                        return None
-                    routes = [_dark_v2_test_helpers(engine, directory, manifest, contents, roots, affected)
-                              for contents, roots in ((base_src, base_roots), (head_src, head_roots))]
-                    if any(r is None for r in routes):
-                        return None
-                    tests.setdefault(owner, set()).update(set.union(*routes))
-                else:
-                    if (set(base_roots) != {prefix + 'src/lib.rs'}
-                            or not all(p.startswith(prefix + 'src/') for p in affected)
-                            or not manifest.get('lib', {}).get('test', True)
-                            or not manifest.get('lib', {}).get('harness', True)):
-                        return None
-                    local = [{k.removeprefix(prefix): v for k, v in s.items()}
-                             for s in (base_src, head_src)]
-                    actual_paths = {prefix + k for k in local[0].keys() | local[1].keys()
-                                    if local[0].get(k) != local[1].get(k)}
-                    if affected != actual_paths:
-                        return None
-                    proven = engine.prove_existing_dark_subtrees(*local)
-                    if not proven:
-                        return None
-                    filters.setdefault(owner, set()).update(proven)
-                if c.get('required_wasm_build'):
-                    if 'required_wasm_build' in contract['excluded_capabilities']:
-                        return None
-                    wasm.add(owner)
-                owners.add(owner)
-    except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
-        return None
-    if seen != set(paths) or not owners or len(owners) > contract['max_owner_packages']:
-        return None
-    # The planner has not established parity for unrelated WASM targets.
-    if set(plan.get('oasis7_required_wasm_packages', ())) - wasm:
-        return None
-    return {
-        'tier': 'D1',
-        'clippy_packages': sorted(owners),
-        'lib_test_filters': {p: sorted(targets) for p, targets in sorted(filters.items())},
-        'integration_test_targets': {p: sorted(targets) for p, targets in sorted(tests.items())},
-        'require_nonempty_lib_tests': {p: True for p in sorted(filters)},
-        'direct_rdeps_check_packages': [],
-        'wasm_check_packages': sorted(wasm),
-    }
-
-
-def apply_dark_slice_contract(config, plan, base, source, tested, paths, comparisons, source_inputs,
-                              pr_slice_type='', additions=()):
-    """Evaluate L1 Dark-slice isolation proof, emit dark_slice_plan telemetry, and narrow when enforced."""
-    contract = config.get('dark_slice_contract')
-    if plan.get('execution_profile') != 'pr-fast' or pr_slice_type != 'Dark' or not isinstance(contract, dict):
-        return
-    mode = contract['mode']
-    max_owners = contract['max_owner_packages']
-    allow_d2 = contract['allow_d2_public_additive']
-    excluded_caps = set(contract['excluded_capabilities'])
-
-    def record(tier, owners=(), fallback_reason=None):
-        plan['dark_slice_plan'] = {
-            'version': 1,
-            'mode': mode,
-            'tier': tier,
-            'owner_packages': list(sorted(owners)),
-            'fallback_reason': fallback_reason,
-        }
-
-    engine = _load_sibling_ci_engine()
-    if engine is None or not hasattr(engine, 'prove_dark_slice_isolation'):
-        record('fallback', fallback_reason='engine_unavailable')
-        return
-    if (plan.get('scope') != 'targeted' or plan.get('test_policy_changed')
-            or plan.get('fast_plan_exceptions') or additions or not paths):
-        record('fallback', fallback_reason='test_policy_or_full_scope')
-        return
-
-    if contract['version'] == 2:
-        candidate = prepare_dark_v2(config, plan, paths, comparisons or [(base, tested or source)],
-                                    source_inputs, engine)
-        record('D1' if candidate else 'fallback', candidate['clippy_packages'] if candidate else (),
-               None if candidate else 'v2_inputs_not_proven')
-        plan['dark_slice_plan']['version'] = 2
-        return
-
-    ref_info = ((source_inputs or {}).get(resolve_commit(tested or source))
-                or (source_inputs or {}).get(resolve_commit(source)) or {})
-    package_roots = dict(ref_info.get('directories') or {})
-    manifests = ref_info.get('manifests') or {}
-    proc_macro_pkgs = frozenset(
-        pkg for pkg, manifest in manifests.items()
-        if isinstance(manifest, dict) and isinstance(manifest.get('lib'), dict)
-        and manifest['lib'].get('proc-macro') is True
-    )
-    forbidden_paths = frozenset(
-        p for p in paths if any(fnmatch.fnmatchcase(p, pat) for pat in CONTROL)
-    )
-    pairs = list(comparisons) if comparisons else [(base, tested or source)]
-    final_tier = 'D1'
-    owners = set()
-    merged_filters: dict[str, set[str]] = {}
-    merged_tests: dict[str, set[str]] = {}
-    merged_nonempty: dict[str, bool] = {}
-
-    for cmp_base, cmp_head in pairs:
-        changed_files = {}
-        try:
-            for path in paths:
-                b_raw = _git_regular_blob_bytes(cmp_base, path)
-                h_raw = _git_regular_blob_bytes(cmp_head, path)
-                if b_raw is None and h_raw is None:
-                    continue
-                b_txt = None if b_raw is None else b_raw.decode('utf-8')
-                h_txt = None if h_raw is None else h_raw.decode('utf-8')
-                changed_files[path] = (b_txt, h_txt)
-        except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
-            record('fallback', owners, 'manifest_or_control_path_changed')
-            return
-        if not changed_files:
-            continue
-        res = engine.prove_dark_slice_isolation(
-            changed_files=changed_files,
-            package_roots=package_roots,
-            forbidden_paths=forbidden_paths,
-            max_owner_packages=max_owners,
-            proc_macro_packages=proc_macro_pkgs,
-            allow_d2_public_additive=allow_d2,
-        )
-        owners.update(res.owner_packages)
-        if res.tier == 'fallback':
-            record('fallback', owners, res.fallback_reason or 'proof_failed')
-            return
-        if res.tier == 'D2':
-            final_tier = 'D2'
-        for pkg, prefs in res.dark_module_filters.items():
-            merged_filters.setdefault(pkg, set()).update(prefs)
-        for pkg, tgts in res.added_test_targets.items():
-            merged_tests.setdefault(pkg, set()).update(tgts)
-        for pkg, nonempty in res.expect_nonempty_lib_tests.items():
-            merged_nonempty[pkg] = merged_nonempty.get(pkg, False) or bool(nonempty)
-
-    if not owners or len(owners) > max_owners:
-        record('fallback', owners, 'manifest_or_control_path_changed')
-        return
-    caps = _effective_caps(config) or {}
-    for pkg in sorted(owners):
-        pkg_caps = caps.get(pkg) or {}
-        if (('required_wasm_build' in excluded_caps and pkg_caps.get('required_wasm_build'))
-                or ('required_host_docker_wasm_fixtures' in excluded_caps and pkg_caps.get('host_docker_wasm_fixtures'))):
-            record('fallback', owners, 'excluded_capability')
-            return
-
-    sorted_owners = sorted(owners)
-    record(final_tier, sorted_owners, None)
-    if mode != 'enforced':
-        return
-
-    rust_pkg_groups = {g for gs in config.get('package_groups', {}).values() for g in gs}
-    drop_groups = rust_pkg_groups | {'oasis7_required', 'workspace_support', 'formal_process', 'fleet_health'}
-    narrowed_groups = sorted((set(plan['groups']) - drop_groups) | {'baseline', 'rust_baseline'})
-    plan['groups'] = narrowed_groups
-    plan['resources'] = sorted({resource for group in narrowed_groups for resource in config['resources'][group]})
-    plan['oasis7_required_packages'] = []
-    plan['oasis7_required_wasm_packages'] = []
-    plan['workspace_support_profiles'] = []
-    plan['formal_suites'] = []
-    plan['formal_shards'] = []
-    for stale_key in (
-        'fast_execution_version', 'ordinary_execution', 'ordinary_fast_targets', 'ordinary_full_fast_targets',
-        'ordinary_fast_group_contract_version', 'ordinary_fast_retained_groups', 'ordinary_case_prefix_contract_version',
-        'ordinary_unit_test_contract_version', 'ordinary_unit_test_sources', 'ordinary_unit_test_proof_refs',
-        'ordinary_unit_test_excluded_groups', 'ordinary_unit_test_excluded_targets', 'ordinary_support_contract_version',
-        'ordinary_support_handoffs', 'ordinary_support_deferred', 'ordinary_partition_version',
-        'ordinary_artifact_partition_version', 'ordinary_partitions', 'ordinary_artifact_partitions',
-        'ordinary_artifact_delivery_version', 'ordinary_harness_costs', 'ordinary_dynamic_partition_version',
-        'ordinary_universal_sharding_version', 'ordinary_controls_in_rust_baseline_version', 'ordinary_clippy_group',
-        'ordinary_wasm_group', 'distfs_clippy_contract_version', 'distfs_clippy_group', 'risk_test_inventory_version',
-        'ordinary_risk_targets', 'formal_deferred_ordinary_cases', 'workspace_support_partition_version',
-        'workspace_support_partitions', 'workspace_support_direct_gate_version', 'custody_execution_version',
-        'custody_node_shards', 'custody_policy_tests_version', 'custody_compile_proof_version',
-        'fleet_health_subcontracts_version', 'fleet_health_checks', 'fleet_health_oses',
-    ):
-        plan.pop(stale_key, None)
-    if isinstance(plan.get('architecture'), dict):
-        for arch_key in ('build_policy_version', 'build_policy', 'consumer_groups'):
-            plan['architecture'].pop(arch_key, None)
-    reverse = ref_info.get('reverse') or {}
-    direct_rdeps = (
-        sorted({dep for pkg in sorted_owners for dep in (reverse.get(pkg) or ()) if dep not in owners})
-        if final_tier == 'D2' else []
-    )
-    plan['_dark_slice_targets'] = {
-        'tier': final_tier,
-        'clippy_packages': sorted_owners,
-        'direct_rdeps_check_packages': direct_rdeps,
-        'lib_test_filters': {pkg: sorted(prefs) for pkg, prefs in sorted(merged_filters.items())},
-        'integration_test_targets': {pkg: sorted(tgts) for pkg, tgts in sorted(merged_tests.items())},
-        'require_nonempty_lib_tests': {pkg: bool(merged_nonempty.get(pkg, False)) for pkg in sorted_owners},
-    }
-    plan['reasons'] = list(dict.fromkeys([
-        *plan.get('reasons', ()),
-        f'dark-slice isolation proof ({final_tier}) narrowed pr-fast to rust_baseline dark-inline-v1 for '
-        + ', '.join(sorted_owners),
-    ]))
 
 
 def validate_local_inputs(base, source_head, test_head, local_inputs):
@@ -6693,10 +6277,10 @@ def validate_local_inputs(base, source_head, test_head, local_inputs):
 
 
 def select(config, base, source_head, test_head=None, additions=(), profile=None,
-           formal_inventory=None, policy_ref=None, local_inputs=None, *, pr_slice_type=''):
+           formal_inventory=None, policy_ref=None, local_inputs=None):
     if local_inputs is None:
         return _select(config, base, source_head, test_head, additions, profile,
-                       formal_inventory, policy_ref, pr_slice_type=pr_slice_type)
+                       formal_inventory, policy_ref)
     snapshot = validate_local_inputs(base, source_head, test_head, local_inputs)
     if policy_ref is not None:
         try:
@@ -6706,7 +6290,7 @@ def select(config, base, source_head, test_head=None, additions=(), profile=None
     token = _LOCAL_INPUT_TREES.set(frozenset((snapshot['index_tree'], snapshot['worktree_tree'])))
     try:
         plan = _select(config, snapshot['comparisons'][0][0], snapshot['worktree_tree'], None, additions, profile,
-                       formal_inventory, policy_ref, snapshot, pr_slice_type=pr_slice_type)
+                       formal_inventory, policy_ref, snapshot)
     finally:
         _LOCAL_INPUT_TREES.reset(token)
     # The driver still executes the current worktree of this real source commit;
@@ -6721,7 +6305,7 @@ def select(config, base, source_head, test_head=None, additions=(), profile=None
 
 
 def _select(config, base, source_head, test_head=None, additions=(), profile=None,
-            formal_inventory=None, policy_ref=None, snapshot=None, *, pr_slice_type=''):
+            formal_inventory=None, policy_ref=None, snapshot=None):
     validate_config(config)
     ord_pkg_set = set(_ordinary_packages(config))
     sup_profiles = _support_profiles(config)
@@ -7158,8 +6742,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
-                         member_manifest_paths=sorted(member_manifests),
-                         pr_slice_type=pr_slice_type)
+                         member_manifest_paths=sorted(member_manifests))
     return plan
 
 
@@ -7169,8 +6752,6 @@ def explain_plan_fallbacks(plan):
         tier = 'explicit-full'
     elif scope == 'full':
         tier = 'scope-full'
-    elif (plan.get('ordinary_execution_contract') or {}).get('mode') == 'dark-inline-v1':
-        tier = 'targeted-dark-inline'
     elif plan.get('ordinary_execution') == 'inline':
         tier = 'targeted-inline'
     elif plan.get('ordinary_artifact_partition_version') == 2:
@@ -7200,8 +6781,6 @@ def explain_plan_fallbacks(plan):
         'architecture_build_policy': plan.get('architecture', {}).get('build_policy', 'matrix'),
         'reasons': list(plan.get('reasons', ())),
     }
-    if 'dark_slice_plan' in plan:
-        result['dark_slice_plan'] = plan['dark_slice_plan']
     return result
 
 
@@ -7216,8 +6795,6 @@ def main():
     parser.add_argument('--formal-config', default=str(Path(__file__).with_name('ci-formal-process-suites.json')))
     parser.add_argument('--config', default=str(Path(__file__).with_name('ci-required-scope.json')))
     parser.add_argument('--add-group', action='append', default=[])
-    parser.add_argument('--pr-slice-type', choices=PR_SLICE_TYPES, default='',
-                        help='candidate PR slice type for pr-fast dark-slice isolation proof')
     parser.add_argument('--github-output')
     parser.add_argument('--output')
     parser.add_argument('--explain-fallbacks', action='store_true',
@@ -7241,8 +6818,7 @@ def main():
             if not args.base_ref:
                 raise ValueError('--base-ref is required for changed-files planning')
             plan = select(config, args.base_ref, args.head_ref, args.test_ref, args.add_group,
-                          args.profile, formal_inventory, args.policy_ref, local_inputs,
-                          pr_slice_type=args.pr_slice_type)
+                          args.profile, formal_inventory, args.policy_ref, local_inputs)
     except (UnknownInputsError, TestPolicyError, ValueError, OSError) as error:
         parser.exit(2, f"CI scope planning failed: {error}\n")
     encoded = json.dumps(plan, ensure_ascii=True, separators=(',', ':'))
