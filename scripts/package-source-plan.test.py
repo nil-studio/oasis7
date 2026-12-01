@@ -378,7 +378,7 @@ def validate_release_publisher(text):
     assert 'needs: [plan, package-native]\n' in header
     assert ("if: >-\n      always() && !cancelled() && needs.plan.result == 'success' &&\n"
             "      needs.package-native.result == 'success' &&\n"
-            "      needs.plan.outputs.readOnly != 'true'\n") in header
+            "      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web\n") in header
     assert '    cache-mode: none\n' in header and '    timeout-minutes: 10\n' in header
     assert '    runs-on: ubuntu-24.04\n' in header and '    env:' not in header
     image = '    container:' in header
@@ -434,6 +434,8 @@ if '    container:' in publisher_text.split('  publish-release:\n',1)[1]:
             publisher_text.replace('      packages: read', '      packages: write'),
             publisher_text.replace('      contents: write', '      contents: read'),
             publisher_text.replace('timeout-minutes: 10', 'timeout-minutes: 11'),
+            publisher_text.replace("needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web",
+                                   "needs.plan.outputs.readOnly != 'true'"),
             publisher_text.replace('test "$object" = "$PLANNED_SHA"', ':'),
             publisher_text.replace('pattern: release-asset-*', 'pattern: *'),
             publisher_text.replace('            output/release/assets/oasis7-checksums.txt\n', '')):
