@@ -387,7 +387,7 @@ jobs:
             --out-dir output/release/assets \
             --profile "${{ inputs.build_profile }}" "${canonical_args[@]}"
       - name: Validate bundle entrypoints
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           canonical_args=()
@@ -399,7 +399,7 @@ jobs:
             --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" "${canonical_args[@]}" \
             | tee "output/release/assets/${{ inputs.platform }}-entrypoint-validation.log"
       - name: Stage bundle manifest
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           cp \
@@ -460,7 +460,7 @@ jobs:
             --asset-name "${{ inputs.asset_name }}" \
             --version "${{ steps.release_version.outputs.value }}" "${canonical_args[@]}"
       - name: Generate mainnet checksums
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           set -euo pipefail
@@ -488,7 +488,7 @@ jobs:
           done
           checksum "${files[@]}" > "${{ inputs.platform }}-SHA256SUMS"
       - name: Generate mainnet ops package checksum
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           set -euo pipefail
@@ -501,7 +501,7 @@ jobs:
             shasum -a 256 "${archive}" > "${{ inputs.platform }}-ops-tools-SHA256SUMS"
           fi
       - name: Stage mainnet upload directory
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           set -euo pipefail
@@ -516,7 +516,7 @@ jobs:
           cp "output/release/assets/oasis7-${{ inputs.platform }}-ops-tools.tar.gz" "${upload_dir}/"
           cp "output/release/assets/${{ inputs.platform }}-ops-tools-SHA256SUMS" "${upload_dir}/"
       - name: Verify mainnet read-only installer upload inventory
-        if: inputs.mode == 'release-package' && inputs.read_only
+        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
         shell: bash
         run: |
           set -euo pipefail
@@ -576,6 +576,13 @@ jobs:
               echo "error: mainnet ops checksum inventory mismatch" >&2; exit 1;
             }
           )
+      - name: Upload canonical-only Release native staging artifact
+        if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}
+          path: output/release/upload/${{ inputs.platform }}
+          if-no-files-found: error
       - name: Upload mainnet package artifacts
         if: inputs.mode == 'release-package' && inputs.read_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
