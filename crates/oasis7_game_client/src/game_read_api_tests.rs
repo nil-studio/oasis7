@@ -1,6 +1,6 @@
 use super::*;
+use crate::remote_world_service::WorldServiceClientConfig;
 use oasis7_client_api::world_service::*;
-use oasis7_game_client::remote_world_service::WorldServiceClientConfig;
 use std::{net::TcpListener, thread};
 
 fn client(endpoint: String) -> GameReadClient {

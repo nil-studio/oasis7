@@ -50,17 +50,18 @@ pub use oasis7_simulator::GeoPos;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_service as world_service;
 #[cfg(not(target_arch = "wasm32"))]
-mod game_read_api;
-#[cfg(not(target_arch = "wasm32"))]
 mod server;
 pub mod viewer;
-#[cfg(not(target_arch = "wasm32"))]
-mod web_bridge;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::{ViewerServer, ViewerServerConfig, ViewerServerError};
 #[cfg(not(target_arch = "wasm32"))]
-pub use web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig, ViewerWebBridgeError};
+pub use oasis7_game_client::viewer_web_bridge::{
+    ViewerWebBridge, ViewerWebBridgeConfig, ViewerWebBridgeError,
+};
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod web_bridge_runtime_tests;
 
 #[cfg(test)]
 mod native_geometry_owner_tests {
