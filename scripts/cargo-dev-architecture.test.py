@@ -1010,6 +1010,105 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
                 self.inspect(v4 | bad)
 
+    def test_deduplicates_only_exact_covered_builds_and_preserves_non_default_cfg_rs_only_changes(self):
+        # Simulate a .rs-only edit in non-default cfg branches (without touching Cargo.toml)
+        # where ordinary_targets is False (e.g., scope='full' or test_policy_changed=True).
+        self.write(
+            'middle/Cargo.toml',
+            '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[features]\ndefault=["wasmtime"]\nwasmtime=[]\ntest_tier_required=[]\ntest_tier_full=[]\n'
+            '[dependencies]\n',
+        )
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { 1 }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { 1 }\n',
+        )
+        self.write('scripts/ci-required-scope.json', json.dumps({'oasis7_required_packages': ['oasis7_runtime']}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.rule['roots'] = [dict(name='oasis7_runtime', source=None)]
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=True, features=[], mode='production'),
+            dict(id='lightweight', target='host', default_features=False, features=[], mode='production'),
+            dict(id='test_tier_required', target='host', default_features=True, features=['test_tier_required'], mode='test'),
+            dict(id='test_tier_full', target='host', default_features=True, features=['test_tier_full'], mode='test'),
+        ]
+        self.rule['required_profiles'] = ['native', 'lightweight', 'test_tier_required', 'test_tier_full']
+        self.commit()
+        plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='full',
+            ordinary_artifact_partition_version=1,
+            ordinary_artifact_delivery_version=1,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            affected_packages=['oasis7_runtime'],
+            oasis7_required_packages=['oasis7_runtime'],
+            oasis7_required_wasm_packages=[],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+            ),
+        )
+        # When test_policy_changed=False, candidate builds ('test_tier_required',),
+        # so test_tier_required IS deduplicated as covered_by_same_run.
+        report = self.inspect(plan)
+        by_profile = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'build'}
+        self.assertEqual(by_profile['test_tier_required']['status'], 'covered_by_same_run')
+        self.assertEqual(by_profile['test_tier_full']['status'], 'pass')
+        self.assertEqual(by_profile['lightweight']['status'], 'pass')
+        self.assertEqual(by_profile['native']['status'], 'pass')
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 1)
+        self.assertEqual(report['timings']['build_profiles'], 3)
+        self.assertEqual(self.cli(plan).returncode, 0)
+
+        # P2: When test_policy_changed=True on a package with test_tier_required, test_tier_full,
+        # and wasmtime, candidate builds ('test_tier_full', 'test_tier_required', 'wasmtime').
+        # Therefore test_tier_full-only profile is NOT deduplicated (stays pass).
+        expanded_plan = dict(plan, test_policy_changed=True)
+        expanded_report = self.inspect(expanded_plan)
+        expanded_by_profile = {row['profile']['id']: row for row in expanded_report['results'] if row.get('view') == 'build'}
+        self.assertEqual(expanded_by_profile['test_tier_full']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['test_tier_required']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['lightweight']['status'], 'pass')
+        self.assertEqual(expanded_by_profile['native']['status'], 'pass')
+        self.assertEqual(expanded_report['timings']['deduplicated_build_profiles'], 0)
+        self.assertEqual(expanded_report['timings']['build_profiles'], 4)
+        self.assertEqual(self.cli(expanded_plan).returncode, 0)
+
+        # Inject a compile error ONLY in #[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]
+        # and in #[cfg(not(feature = "wasmtime"))] (pure .rs edit, Cargo.toml untouched):
+        # test_tier_full and lightweight MUST both catch them!
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { broken_symbol }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { broken_full_only_symbol }\n',
+        )
+        self.commit()
+        expanded_plan['source_sha'] = expanded_plan['tested_sha'] = expanded_plan['architecture']['source'] = expanded_plan['architecture']['tested'] = self.sha
+        failing = self.inspect(expanded_plan)
+        failing_profiles = {row['profile']['id'] for row in failing['results'] if row['status'] == 'inspection_error'}
+        self.assertIn('lightweight', failing_profiles)
+        self.assertIn('test_tier_full', failing_profiles)
+
 
 if __name__ == '__main__':
     unittest.main()

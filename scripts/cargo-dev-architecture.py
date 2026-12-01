@@ -194,6 +194,57 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
     return clean
 
 
+def covered_ordinary_build_identities(root, plan, host, *, clean=True):
+    """Return exact (package, target, default_features, features, mode) tuples compiled in this run."""
+    if not clean or not isinstance(plan, dict):
+        return set()
+    try:
+        spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
+                                                      Path(__file__).with_name('ci-test-artifacts.py'))
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        artifacts.ROOT = root
+        selected = artifacts.fast_plan(plan)
+        if (selected is None
+                or selected.get('execution_profile') not in ('pr-fast', 'main-fast')
+                or selected.get('scope') not in ('targeted', 'full')):
+            return set()
+        artifacts.validate_plan_identity(selected)
+        covered = set()
+        groups = set(selected.get('groups') or ())
+        manifests = artifacts.workspace_package_manifests()
+        if ('oasis7_required' in groups
+                and selected.get('ordinary_artifact_partition_version') in (1, 2)
+                and artifacts.ordinary_fast_targets(selected) is None):
+            for pkg in artifacts.required_packages(selected):
+                if pkg not in manifests:
+                    continue
+                features = tuple(sorted(
+                    feature.split('/', 1)[1]
+                    for feature in artifacts.package_features([pkg], selected)
+                ))
+                covered.add((pkg, host, True, features, 'test'))
+        if (selected.get('ordinary_clippy_group') == 'rust_baseline'
+                and 'rust_baseline' in groups
+                and 'oasis7_required' in groups
+                and artifacts.ordinary_fast_targets(selected) is None):
+            for pkg in artifacts.required_packages(selected):
+                if pkg not in manifests:
+                    continue
+                features = tuple(sorted(
+                    feature.split('/', 1)[1]
+                    for feature in artifacts.package_features([pkg], selected)
+                ))
+                covered.add((pkg, host, True, features, 'test'))
+        if (selected.get('ordinary_wasm_group') == 'rust_baseline'
+                and 'rust_baseline' in groups):
+            for pkg in (selected.get('oasis7_required_wasm_packages') or ()):
+                covered.add((pkg, 'wasm32-unknown-unknown', True, (), 'production'))
+        return covered
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
 def run(root, command):
     env = dict(os.environ, CARGO_TERM_COLOR='never')
     env.pop('RUSTC_WRAPPER', None)
@@ -447,8 +498,10 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                              'inputs': sorted(inputs), 'plan': architecture,
                              'build_policy': 'ordinary-targets' if ordinary_targets else 'profile-matrix',
                              'reason': 'trusted input/profile graph intersection' if targeted else 'full or no compatible trusted plan'}
+    covered_builds = (set() if ordinary_targets
+                      else covered_ordinary_build_identities(root, plan, host, clean=not evidence['tracked_changes']))
     timings = {'graph_seconds': 0.0, 'build_seconds': 0.0, 'graph_profiles': 0, 'build_profiles': 0,
-               'deferred_build_profiles': 0}
+               'deferred_build_profiles': 0, 'deduplicated_build_profiles': 0}
     results = []
     for rule in config['rules']:
         upstream_path, anchor = rule['upstream'].split('#')
@@ -556,6 +609,13 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             deferred_command=build_command,
                                             required_groups=['rust_baseline', 'oasis7_required'],
                                             deferred_profiles=['periodic-full', 'candidate-full']))
+                    elif (package['name'], scope['target'], profile['default_features'], tuple(sorted(features)), profile['mode']) in covered_builds:
+                        timings['deduplicated_build_profiles'] += 1
+                        results.append(dict(scope, status='covered_by_same_run', view='build',
+                                            reason='exact (package, target, default_features, features, mode) covered by same-run candidate/baseline build',
+                                            build_policy='covered-build-dedup',
+                                            deferred_command=build_command,
+                                            required_groups=['rust_baseline', 'oasis7_required']))
                     else:
                         command = build_command
                         commands.append(command)
@@ -593,7 +653,7 @@ def main():
     except (InspectionError, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as error:
         report = {'results': [{'status': 'inspection_error', 'reason': str(error)}]}
     print(json.dumps(report, indent=2))
-    return int(any(r['status'] not in ('pass', 'not_required', 'deferred_to_full') for r in report['results']))
+    return int(any(r['status'] not in ('pass', 'not_required', 'deferred_to_full', 'covered_by_same_run') for r in report['results']))
 
 
 if __name__ == '__main__':
