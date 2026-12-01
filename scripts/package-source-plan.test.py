@@ -556,3 +556,44 @@ with tempfile.TemporaryDirectory() as temporary:
                           cwd=fixture_root, env=dict(env, SOAK_EXIT="37"), capture_output=True)
     assert proc.returncode == 37 and output.exists(), "shared soak gate must propagate the real failure"
 print("ok: strict soak release gate exact argv is shared without widening profile permissions")
+
+
+# C3d: preserve Release/Mainnet strict Web gate exact argv and xvfb ownership.
+web_gate_helper = repo / "scripts/package-release-web-gate.sh"
+for profile, workflow in (("release", release_workflow), ("mainnet", mainnet_workflow)):
+    expected_call = "run: xvfb-run -a bash ./scripts/package-release-web-gate.sh " + profile
+    web_job = workflow.split("  release_gate_web:\n", 1)[1].split("  release_gate_soak:\n", 1)[0]
+    assert web_job.count(expected_call) == 1, (profile, "missing xvfb shared Web gate invocation")
+    assert "./scripts/release-gate.sh" not in web_job, (profile, "Web gate duplicated in YAML")
+    assert "Upload web gate summary" in web_job
+with tempfile.TemporaryDirectory() as temporary:
+    fixture_root = Path(temporary)
+    (fixture_root / "scripts").mkdir()
+    subprocess.run(["cp", str(web_gate_helper), str(fixture_root / "scripts/package-release-web-gate.sh")], check=True)
+    stub = fixture_root / "scripts/release-gate.sh"
+    stub.write_text("#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\0' \"$@\" > \"$WEB_GATE_ARGS_LOG\"\nexit \"$WEB_GATE_EXIT\"\n")
+    stub.chmod(0o755)
+    output = fixture_root / "argv"
+    env = dict(os.environ, WEB_GATE_ARGS_LOG=str(output), WEB_GATE_EXIT="0")
+    for profile in ("release", "mainnet"):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), profile],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, (profile, proc.stderr)
+        observed = [part.decode() for part in output.read_bytes().split(bytes([0])) if part]
+        assert observed == [
+            "--out-dir", ".tmp/release_gate_web",
+            "--skip-ci-full", "--skip-ci-full-reason", profile + "-workflow-runtime-shard-runs-ci-full",
+            "--skip-sync", "--skip-sync-reason", profile + "-workflow-sync-shards-run-wasm-sync",
+            "--skip-s9", "--skip-s9-reason", profile + "-workflow-soak-shard-runs-s9",
+            "--skip-s10", "--skip-s10-reason", profile + "-workflow-soak-shard-runs-s10",
+            "--web-headed",
+        ], (profile, observed)
+        output.unlink()
+    for invalid in ([], ["unknown"], ["release", "--skip-sync"], ["mainnet; touch marker"]):
+        proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), *invalid],
+                              cwd=fixture_root, env=env, capture_output=True, text=True)
+        assert proc.returncode != 0 and not output.exists(), (invalid, proc.stderr)
+    proc = subprocess.run(["bash", str(fixture_root / "scripts/package-release-web-gate.sh"), "mainnet"],
+                          cwd=fixture_root, env=dict(env, WEB_GATE_EXIT="37"), capture_output=True)
+    assert proc.returncode == 37 and output.exists(), "Web gate must preserve real failure"
+print("ok: strict Release/Mainnet Web gate shares argv and retains xvfb job boundary")

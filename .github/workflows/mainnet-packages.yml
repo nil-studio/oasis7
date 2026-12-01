@@ -629,18 +629,7 @@ jobs:
           save-if: false
           cache-on-failure: false
       - name: Run web strict release gate
-        run: |
-          xvfb-run -a ./scripts/release-gate.sh \
-            --out-dir .tmp/release_gate_web \
-            --skip-ci-full \
-            --skip-ci-full-reason mainnet-workflow-runtime-shard-runs-ci-full \
-            --skip-sync \
-            --skip-sync-reason mainnet-workflow-sync-shards-run-wasm-sync \
-            --skip-s9 \
-            --skip-s9-reason mainnet-workflow-soak-shard-runs-s9 \
-            --skip-s10 \
-            --skip-s10-reason mainnet-workflow-soak-shard-runs-s10 \
-            --web-headed
+        run: xvfb-run -a bash ./scripts/package-release-web-gate.sh mainnet
       - name: Upload web gate summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
