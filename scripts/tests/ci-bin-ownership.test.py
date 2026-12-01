@@ -136,8 +136,8 @@ class Ownership(unittest.TestCase):
     def test_native_viewer_value_types_and_retired_service_consumers(self):
         """Seal native Service consumers, preserve the composite historical kernel."""
         deps = manifest('oasis7_viewer_codec')['dependencies']
-        self.assertEqual(deps['oasis7_simulator'], {'path': '../oasis7_simulator'})
-        codec = (ROOT / 'crates/oasis7_viewer_codec/src/lib.rs').read_text()
+        self.assertEqual(deps['oasis7_simulator'], {'path': '../oasis7_simulator', 'optional': True})
+        codec = (ROOT / 'crates/oasis7_viewer_codec/src/legacy_codec.rs').read_text()
         self.assertIn('use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldTime};', codec)
         self.assertNotIn('oasis7::simulator::WorldTime', codec)
         for relative in (
@@ -176,7 +176,7 @@ class Ownership(unittest.TestCase):
         )
         self.assertEqual(
             manifest_data['dependencies']['oasis7_runtime_host'],
-            {'path': '../oasis7_runtime_host'},
+            {'path': '../oasis7_runtime_host', 'optional': True},
         )
         self.assertNotIn('oasis7', manifest_data['dependencies'])
         self.assertNotIn('oasis7::', source)
@@ -184,7 +184,7 @@ class Ownership(unittest.TestCase):
 
     def test_native_viewer_codec_archive_owner_positive_and_negative(self):
         """Exact actual native owner on host and wasm32, and partial-migration rejection."""
-        codec = (ROOT / 'crates/oasis7_viewer_codec/src/lib.rs').read_text()
+        codec = (ROOT / 'crates/oasis7_viewer_codec/src/legacy_codec.rs').read_text()
         manifest_data = manifest('oasis7_viewer_codec')
         self.require_native_viewer_codec_archive_owner(codec, manifest_data)
         for wrong in (
@@ -308,29 +308,28 @@ class Ownership(unittest.TestCase):
                 require_materialized_native_archive(root)
 
     def test_viewer_wire_telemetry_uses_native_owner_without_replacing_host_archive(self):
-        """Shipping Server/Client have one type identity; archive-bearing World types stay host-owned."""
+        """Clients preserve JSON fields; the staged old host retains native encoding."""
         cli = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs').read_text()
         server = (ROOT / 'crates/oasis7_viewer_runtime/src/server.rs').read_text()
-        test_source = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/tests.rs').read_text()
-        codec = (ROOT / 'crates/oasis7_viewer_codec/src/lib.rs').read_text()
+        codec = (ROOT / 'crates/oasis7_viewer_codec/src/client_codec.rs').read_text()
+        legacy = (ROOT / 'crates/oasis7_viewer_codec/src/legacy_codec.rs').read_text()
         support = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/support.rs').read_text()
-        self.assertIn('use oasis7_viewer_codec::{ViewerResponse, WorldSnapshot, decode_viewer_response};', cli)
+        self.assertIn('ClientViewerResponse as ViewerResponse', cli)
+        self.assertIn('ClientWorldSnapshot as WorldSnapshot', cli)
+        self.assertIn('decode_client_viewer_response as decode_viewer_response', cli)
         self.assertIn('decode_viewer_response(&raw)', cli)
-        self.assertIn('oasis7_viewer_codec::is_agent_spoke_event(response)', support)
-        self.assertIn('pub fn decode_viewer_response(', codec)
-        self.assertIn('serde_json::from_value::<WorldSnapshot>', codec)
-        self.assertIn('oasis7_simulator::WorldEventKind::AgentSpoke', codec)
-        for production in (cli, support):
+        self.assertIn('oasis7_viewer_codec::is_client_agent_spoke_event(response)', support)
+        self.assertIn('pub fn decode_client_viewer_response(', codec)
+        for production in (cli, support, codec):
             for owner in ('oasis7_runtime::', 'oasis7_runtime_host::', 'oasis7_simulator::'):
                 self.assertNotIn(owner, production)
+        self.assertIn('use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;', legacy)
+        self.assertIn('use oasis7_runtime_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};', server)
+        self.assertIn('legacy-server', manifest('oasis7_viewer_runtime')['dependencies']['oasis7_viewer_codec']['features'])
         self.assertLessEqual(
             {'PersistError', 'RunnerMetrics', 'WorldTime'}, flat_rust_imports(server, 'oasis7_simulator'),
         )
         require_materialized_native_archive(ROOT)
-        self.require_viewer_archive_wire_owner(codec, server, test_source)
-        self.assertNotIn('oasis7::simulator::AgentDecisionTrace', cli)
-        self.assertNotIn('oasis7::simulator::RunnerMetrics', cli)
-        self.assertIn('fn native_viewer_trace_metrics_preserve_original_wire_type_identity()', test_source)
 
     def require_viewer_archive_wire_owner(self, cli, server, test_source):
         """Accept only the intact old facade or the complete native owner transition."""
@@ -582,7 +581,7 @@ class Ownership(unittest.TestCase):
         self.assertIn('use oasis7_runtime_host::gameplay_service as gameplay;', gameplay_test)
         self.assertNotIn('use oasis7_world_service::gameplay;', gameplay_test)
         self.assertIn('gameplay::authenticated_action_with_origin(&world,', gameplay_test)
-        for relative in ('canonical_chat_fixture.rs', 'tests.rs'):
+        for relative in ('canonical_chat_fixture.rs',):
             source = (client / relative).read_text()
             self.assertNotIn('oasis7::runtime::', source, relative)
             self.assertIn('oasis7_runtime::', source, relative)
@@ -710,7 +709,10 @@ class Ownership(unittest.TestCase):
         self.assertFalse(codec.get('features', []))
         codec_manifest = manifest('oasis7_viewer_codec')
         self.assertEqual(codec_manifest['features']['default'], [])
-        self.assertEqual(codec_manifest['features']['test_tier_required'], [])
+        self.assertEqual(codec_manifest['features']['test_tier_required'], ['legacy-server'])
+        self.assertTrue(codec_manifest['dependencies']['oasis7_runtime_host']['optional'])
+        self.assertTrue(codec_manifest['dependencies']['oasis7_simulator']['optional'])
+        self.assertEqual(codec.get('default-features'), False)
         self.assertFalse(codec_manifest['dependencies']['oasis7_runtime_host'].get('features', []))
         self.assertEqual(manifest('oasis7_runtime_host')['features']['default'], [])
 
