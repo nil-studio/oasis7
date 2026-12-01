@@ -586,7 +586,7 @@ class Selection(unittest.TestCase):
 
     def test_component_architecture_policy_preserves_mixed_support_owner_compilation(self):
         config = self.component_config()
-        support = 'oasis7_custody_core'
+        support = 'oasis7_proto'
         self.write('crates/other/Cargo.toml',
                    f'[package]\nname="{support}"\nversion="0.1.0"\n')
         self.write('crates/other/src/lib.rs', 'pub fn capability() -> u8 { 1 }\n')

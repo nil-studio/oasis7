@@ -15,6 +15,66 @@ selector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(selector)
 
 
+class RequiredIntegrationHostDocker(unittest.TestCase):
+    def setUp(self):
+        self.config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.dependency = dict(package='oasis7_chain_runtime', target_kind='test',
+                               target_name='iws_legacy_workload')
+        self.config['ordinary_host_docker_targets'] = [self.dependency]
+        self.plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
+                         test_policy_changed=False, groups=['oasis7_required'],
+                         oasis7_required_packages=['oasis7_chain_runtime'],
+                         oasis7_required_wasm_packages=[], workspace_support_profiles=[],
+                         ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+                         ordinary_universal_sharding_version=1,
+                         ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'])
+
+    def eligible(self, **changes):
+        result = selector.materialize_execution_contracts(self.config, self.plan | changes)
+        self.assertEqual(result['ordinary_artifact_partition_version'], 2)
+        self.assertEqual(result['ordinary_partitions'], self.plan['ordinary_partitions'])
+        return result['ordinary_execution_contract']['candidate_container_eligible']
+
+    def test_required_package_and_exact_fast_risk_targets_require_host(self):
+        self.assertFalse(self.eligible())
+        lib = dict(package='oasis7_chain_runtime', target_kind='lib',
+                   target_name='oasis7_chain_runtime')
+        fast = dict(fast_test_inventory_version=1, ordinary_fast_targets=[lib])
+        self.assertTrue(self.eligible(**fast))
+        self.assertFalse(self.eligible(**(fast | {'ordinary_fast_targets': [self.dependency]})))
+        self.assertFalse(self.eligible(**(fast | {'ordinary_risk_targets': [self.dependency]})))
+        self.assertFalse(self.eligible(**(fast | {'ordinary_full_fast_targets': [self.dependency]})))
+        self.assertFalse(self.eligible(ordinary_fast_targets=[lib]))  # No narrowing version.
+        self.assertFalse(self.eligible(**(fast | {'test_policy_changed': True})))
+
+    def test_missing_names_and_empty_narrowing_cannot_hide_required_target(self):
+        fast = dict(fast_test_inventory_version=1)
+        for target in (dict(package='oasis7_chain_runtime', target_kind='test'),
+                       dict(package='oasis7_chain_runtime', target_kind='test', target_name=''),
+                       dict(package='oasis7_chain_runtime')):
+            with self.subTest(target=target):
+                self.assertFalse(self.eligible(**fast, ordinary_fast_targets=[target]))
+        self.assertFalse(self.eligible(**fast, ordinary_fast_targets=[]))
+        self.assertTrue(self.eligible(**fast, ordinary_fast_targets=[], oasis7_required_packages=[]))
+        other = self.dependency | {'package': 'oasis7_runtime'}
+        self.assertTrue(self.eligible(**fast, ordinary_fast_targets=[other],
+                                     oasis7_required_packages=['oasis7_runtime']))
+        self.assertTrue(self.eligible(oasis7_required_packages=['oasis7_runtime'],
+                                     ordinary_risk_targets=[other]))
+
+    def test_dependency_config_is_closed_unique_and_ordinary_owned(self):
+        selector.validate_config(self.config)
+        bad = (None, {}, [True], [self.dependency, self.dependency],
+               [self.dependency | {'unknown': True}],
+               [self.dependency | {'package': 'unknown_package'}],
+               [self.dependency | {'target_kind': 'lib'}],
+               [self.dependency | {'target_name': '../escape'}],
+               [{key: value for key, value in self.dependency.items() if key != 'target_name'}])
+        for targets in bad:
+            with self.subTest(targets=targets), self.assertRaises(ValueError):
+                selector.validate_config(self.config | {'ordinary_host_docker_targets': targets})
+
+
 class _ScopeFixtureBase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

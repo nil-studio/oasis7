@@ -1,5 +1,8 @@
 {
   "fast_scope_version": 1,
+  "ordinary_host_docker_targets": [
+    {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "iws_legacy_workload"}
+  ],
   "postgres_test_contract": {
     "version": 1,
     "group": "distfs",
@@ -950,7 +953,7 @@
     "oasis7_viewer_codec", "oasis7_observability", "oasis7_hosted_access",
     "oasis7_wasm_materializer",
     "oasis7_game_client", "oasis7_browser_game_client", "oasis7_cas", "oasis7_formal_protocol",
-    "oasis7_consensus", "oasis7_node"
+    "oasis7_consensus", "oasis7_node", "oasis7_custody_core"
   ],
   "oasis7_required_wasm_packages": [
     "oasis7_agent_api", "oasis7_simulator", "oasis7_viewer_codec", "oasis7_viewer_runtime"
@@ -2309,7 +2312,7 @@
     "oasis7_client_storage": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_client_storage", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_consensus": {"ordinary_package": true},
     "oasis7_context": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_context", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
-    "oasis7_custody_core": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_custody_core", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
+    "oasis7_custody_core": {"ordinary_package": true},
     "oasis7_dev_test_worker": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_dev_test_worker", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_distfs": {"ordinary_package": false},
     "oasis7_domain_types": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_domain_types", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2351,7 +2354,7 @@
     "wasm_module_observe": {"ordinary_package": false, "support_profile": {"profile_id": "wasm_module_observe", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}}
   },
   "package_groups": {
-    "oasis7_custody_core": ["workspace_support"],
+    "oasis7_custody_core": ["oasis7_required"],
     "oasis7_dev_test_worker": ["workspace_support"],
     "scenario_test_runner": ["oasis7_required"],
     "oasis7_world_state": ["oasis7_required"],

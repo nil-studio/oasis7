@@ -162,7 +162,7 @@ ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION = 1
 SCOPED_PRODUCTION_CFG_VERSION = 1
 MAIN_FAST_COALESCE_CONCURRENCY_VERSION = 1
 WORKSPACE_SUPPORT_DIRECT_GATE_VERSION = 2
-WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS = (1, 2)
+WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS = (1, 2, 3)
 FLEET_HEALTH_SUBCONTRACTS_VERSION = 1
 COMMAND_CENTER_OFFLINE_VERSION = 1
 NATIVE_DOMAIN_CONSOLIDATION_VERSION = 1
@@ -332,6 +332,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/plan-rust-required-scope-targeted-plans.test.py',
            'scripts/tests/plan-rust-required-scope-worker-local.test.py',
            'scripts/tests/plan-rust-required-scope.test.py',
+           'scripts/tests/pr-review-threads.test.py',
 ))
 
 
@@ -1843,7 +1844,72 @@ def validate_distfs_clippy_commands(config):
         raise ValueError('invalid DistFS Clippy command argv')
 
 
+def ordinary_host_docker_targets(config):
+    """Trusted exact required integration dependencies; never a test exclusion list."""
+    targets = config.get('ordinary_host_docker_targets', [])
+    if not isinstance(targets, list):
+        raise ValueError('ordinary_host_docker_targets must be a list')
+    caps = config.get('package_capabilities')
+    ordinary = ({package for package, cap in caps.items()
+                 if isinstance(cap, dict) and cap.get('ordinary_package') is True}
+                if isinstance(caps, dict) else set(config.get('oasis7_required_packages', ())))
+    seen = set()
+    for target in targets:
+        if (not isinstance(target, dict)
+                or set(target) != {'package', 'target_kind', 'target_name'}
+                or not isinstance(target['package'], str) or target['package'] not in ordinary
+                or target['target_kind'] != 'test'
+                or not isinstance(target['target_name'], str)
+                or re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', target['target_name']) is None):
+            raise ValueError('invalid ordinary host Docker target')
+        identity = target['package'], target['target_kind'], target['target_name']
+        if identity in seen:
+            raise ValueError('duplicate ordinary host Docker target')
+        seen.add(identity)
+    return targets
+
+
+def ordinary_selects_host_docker_target(config, plan):
+    dependencies = ordinary_host_docker_targets(config)
+    packages = set(plan.get('oasis7_required_packages') or ())
+
+    def matches(target, dependency):
+        if not isinstance(target, dict):
+            return dependency['package'] in packages
+        if target.get('package') != dependency['package']:
+            return False
+        # An incomplete inventory cannot authorize moving work into a no-daemon image.
+        return (target.get('target_kind') in (None, 'test')
+                and (not target.get('target_name')
+                     or target['target_name'] == dependency['target_name']))
+
+    bounded = (type(plan.get('fast_test_inventory_version')) is int
+               and plan['fast_test_inventory_version'] == 1
+               and plan.get('scope') == 'targeted'
+               and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+               and plan.get('test_policy_changed') is False)
+    fast = plan.get('ordinary_fast_targets')
+    for dependency in dependencies:
+        # Supplements may add work; they never narrow the original package build.
+        for key in ('ordinary_risk_targets', 'ordinary_full_fast_targets'):
+            rows = plan.get(key, [])
+            if not isinstance(rows, list):
+                if dependency['package'] in packages:
+                    return True
+            elif any(matches(target, dependency) for target in rows):
+                return True
+        if dependency['package'] in set(plan.get('ordinary_support_handoffs') or ()) | set(plan.get('ordinary_support_deferred') or ()):
+            return True  # These owners run --all-targets even beside a bounded inventory.
+        if bounded and isinstance(fast, list) and fast:
+            if any(matches(target, dependency) for target in fast):
+                return True
+        elif dependency['package'] in packages:
+            return True
+    return False
+
+
 def validate_config(config):
+    ordinary_host_docker_targets(config)
     postgres_test_contract(config)
     groups = config['groups']
     if (not isinstance(groups, list) or len(groups) != len(set(groups))
@@ -5411,18 +5477,27 @@ def complete_ordinary_partitions(config, plan):
     if config.get('workspace_support_partition_version') == 1 and 'workspace_support' in plan['groups']:
         plan.update(workspace_support_partition_version=1,
                     workspace_support_partitions=support_partitions(plan['workspace_support_profiles']))
-        if (type(config.get('workspace_support_direct_gate_version')) is int
-                and config['workspace_support_direct_gate_version'] in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS
+        direct_ver = config.get('workspace_support_direct_gate_version')
+        profile = plan.get('execution_profile')
+        if (type(direct_ver) is int
+                and direct_ver in WORKSPACE_SUPPORT_DIRECT_GATE_VERSIONS
                 and plan.get('fast_plan_version') == FAST_PLAN_VERSION
-                and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-                and plan.get('workspace_support_partitions') == ['other']
+                and plan.get('workspace_support_partitions') == ['other']):
+            fast_eligible = (
+                profile in ('pr-fast', 'main-fast')
                 and (not workspace_support_requires_host(plan, config)
-                     or workspace_support_selects_signer_image(plan, config))):
-            direct_ver = config['workspace_support_direct_gate_version']
-            if direct_ver == 2 and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2):
-                plan['workspace_support_direct_gate_version'] = 2
-            elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
-                plan['workspace_support_direct_gate_version'] = 1
+                     or workspace_support_selects_signer_image(plan, config))
+            )
+            full_eligible = profile in ('periodic-full', 'candidate-full')
+            if (direct_ver == 3
+                    and (fast_eligible or full_eligible)
+                    and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 3)):
+                plan['workspace_support_direct_gate_version'] = 3
+            elif fast_eligible:
+                if direct_ver >= 2 and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 2):
+                    plan['workspace_support_direct_gate_version'] = 2
+                elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
+                    plan['workspace_support_direct_gate_version'] = 1
     if (type(config.get('ordinary_controls_in_rust_baseline_version')) is int
             and config['ordinary_controls_in_rust_baseline_version'] == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
             and plan.get('fast_plan_version') == FAST_PLAN_VERSION
@@ -5549,9 +5624,11 @@ def materialize_execution_contracts(config, plan):
     caps = _caps_of(config)
     risk_targets = plan.get('ordinary_risk_targets')
     unregistered_added = bool(plan.get('unregistered_candidate_packages'))
+    host_docker_target = ordinary_selects_host_docker_target(config, plan)
     if caps is not None and engine is not None:
         engine_eligible = (
             not unregistered_added
+            and not host_docker_target
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False
@@ -5579,6 +5656,7 @@ def materialize_execution_contracts(config, plan):
     else:
         engine_eligible = (
             not unregistered_added
+            and not host_docker_target
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False

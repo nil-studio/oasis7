@@ -84,14 +84,14 @@ class Profiles(unittest.TestCase):
     def test_support_partitions_preserve_complete_profiles_and_reject_missing_owners(self):
         selected = dict(scope='targeted', groups=['workspace_support'],
                         workspace_support_profile_version=1,
-                        workspace_support_profiles=['oasis7_custody_core', 'oasis7_context'],
+                        workspace_support_profiles=['oasis7_proto', 'oasis7_context'],
                         workspace_support_partition_version=1,
                         workspace_support_partitions=['other'])
         other = self.invoke('plan:' + json.dumps(selected), environment={'support_partition': 'other'})
         self.assertEqual(other.returncode, 0, other.stderr)
         self.assertCountEqual(
             [line for line in other.stdout.splitlines() if line.startswith('+ support profile: ')],
-            ['+ support profile: oasis7_custody_core', '+ support profile: oasis7_context'],
+            ['+ support profile: oasis7_proto', '+ support profile: oasis7_context'],
         )
         for change in ({'workspace_support_partition_version': True}, {'workspace_support_partitions': ['custody']},
                        {'workspace_support_partitions': ['custody', 'custody']}, {'workspace_support_partitions': ['all']}):
@@ -109,12 +109,12 @@ class Profiles(unittest.TestCase):
     def test_other_support_host_and_image_cover_the_exact_selected_profiles(self):
         plan = dict(scope='targeted', groups=['workspace_support'],
                     workspace_support_profile_version=1,
-                    workspace_support_profiles=['oasis7_custody_core', 'oasis7_context', 'oasis7_game_client', 'oasis7_local_signer'],
+                    workspace_support_profiles=['oasis7_proto', 'oasis7_context', 'oasis7_game_client', 'oasis7_local_signer'],
                     workspace_support_partition_version=1,
                     workspace_support_partitions=['other'])
         planned = 'plan:' + json.dumps(plan)
         for mode, profiles in [('host', ['oasis7_game_client', 'oasis7_local_signer']),
-                               ('image', ['oasis7_context', 'oasis7_custody_core'])]:
+                               ('image', ['oasis7_context', 'oasis7_proto'])]:
             with self.subTest(mode=mode):
                 result = self.invoke(planned, environment={'support_partition': 'other',
                                                           'support_execution': mode})
@@ -126,7 +126,7 @@ class Profiles(unittest.TestCase):
                                                       'support_execution': mode})
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn('+ support profile: ', result.stdout)
-        plan['workspace_support_profiles'] = ['oasis7_custody_core', 'oasis7_context']
+        plan['workspace_support_profiles'] = ['oasis7_proto', 'oasis7_context']
         result = self.invoke('plan:' + json.dumps(plan), environment={'support_partition': 'other',
                                                                      'support_execution': 'host'})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -200,7 +200,7 @@ class Profiles(unittest.TestCase):
 
     def test_unpartitioned_support_plan_runs_all_profiles_and_keeps_validation(self):
         for profiles, partitions in ((['oasis7_context'], ['other']),
-                                     (['oasis7_custody_core', 'oasis7_context'], ['other'])):
+                                     (['oasis7_proto', 'oasis7_context'], ['other'])):
             selected = dict(scope='targeted', groups=['workspace_support'],
                             workspace_support_profile_version=1, workspace_support_profiles=profiles,
                             workspace_support_partition_version=1, workspace_support_partitions=partitions)
@@ -447,10 +447,10 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertNotEqual(failed.returncode, 0)
         self.assertNotIn('support profile completed', failed.stdout)
 
-    def test_custody_core_retains_all_target_schema_tests(self):
-        result = self.invoke(json.dumps(['oasis7_custody_core']))
+    def test_secure_envelope_retains_all_target_tests(self):
+        result = self.invoke(json.dumps(['oasis7_secure_envelope']))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('cargo test -p oasis7_custody_core --all-targets --locked', result.stdout)
+        self.assertIn('cargo test -p oasis7_secure_envelope --all-targets --locked', result.stdout)
         self.assertNotIn('verify.sh', result.stdout)
 
     def test_harness_isolated_and_strict(self):
