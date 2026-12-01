@@ -132,7 +132,24 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 assert_eq!(signatures.load(Ordering::SeqCst), 1);
                 let signature_fee = owner.response().signature.len();
                 assert!(signature_fee > 0);
-                assert_eq!(memory.used(), retained + signature_fee);
+                assert_eq!(
+                    owner.response().body.authority_id,
+                    fixture.authority.authority_id().unwrap()
+                );
+                assert_eq!(
+                    owner.response().body.instance_digest,
+                    fixture
+                        .authority
+                        .definition()
+                        .primary
+                        .instance
+                        .digest()
+                        .unwrap()
+                );
+                assert_eq!(
+                    memory.used(),
+                    retained + signature_fee + 2 * (64 + size_of::<String>())
+                );
                 drop(owner);
             }
             assert_eq!(memory.used(), 0);

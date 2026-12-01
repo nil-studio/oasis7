@@ -1,6 +1,7 @@
 use super::super::transport::{
     Command, RESPONSE_DIGEST_DOMAIN, RESPONSE_DOMAIN, Response, ResponseBody, Value,
-    matches_paid_pinned_identity, paid_response_digest, verify_paid_server_custody,
+    matches_paid_pinned_identity, paid_authority_digest, paid_instance_digest, paid_response_digest,
+    verify_paid_server_custody,
 };
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
@@ -27,6 +28,8 @@ pub(crate) struct RpcResponseOwner {
     _ancestry: Option<minimum_paid::AncestryRetention>,
     // The protected endpoint signature copy stays paid until response drop.
     _signature_copy_fee: Option<MemoryReservation>,
+    // The original pinned response identity digests stay paid until wire drop.
+    _identity_fees: Option<[MemoryReservation; 2]>,
 }
 impl RpcResponseOwner {
     pub(crate) fn response(&self) -> &Response {
@@ -401,24 +404,37 @@ impl FileFormalEndpoint {
         let ancestry = paid.wire;
         let mut context = budget.as_mut().map(RpcReadBudget::context);
         let mut checkpoint_retention = None;
+        let mut identity_fees = None;
+        let world = self.authority.definition().world.clone();
+        let (authority_id, instance_digest, checkpoint_bytes) = match context.as_mut() {
+            Some(ctx) => {
+                // Admit the real HOT original and wire copy first, then the
+                // pinned response identity using the existing paid validators.
+                let (checkpoint_bytes, retention) = paid_checkpoint_copy(&self.store, ctx)?;
+                checkpoint_retention = Some(retention);
+                let (authority_id, authority_fee) =
+                    paid_authority_digest(self.authority.definition(), ctx)?;
+                let (instance_digest, instance_fee) = paid_instance_digest(self.instance(), ctx)?;
+                identity_fees = Some([authority_fee, instance_fee]);
+                (authority_id, instance_digest, checkpoint_bytes)
+            }
+            None => (
+                self.authority.authority_id()?,
+                self.instance().digest().map_err(fencing_error)?,
+                self.store.checkpoint_bytes()?,
+            ),
+        };
         let body = ResponseBody {
             schema_version: 1,
             request_digest,
             challenge,
-            world: self.authority.definition().world.clone(),
-            authority_id: self.authority.authority_id()?,
-            instance_digest: self.instance().digest().map_err(fencing_error)?,
+            world,
+            authority_id,
+            instance_digest,
             minimum,
             head: self.store.body.head.clone(),
             checkpoint: self.store.checkpoint.clone(),
-            checkpoint_bytes: match context.as_mut() {
-                Some(ctx) => {
-                    let (bytes, retention) = paid_checkpoint_copy(&self.store, ctx)?;
-                    checkpoint_retention = Some(retention);
-                    bytes
-                }
-                None => self.store.checkpoint_bytes()?,
-            },
+            checkpoint_bytes,
             ancestry,
             provider: guard.evidence().map_err(fencing_error)?,
             result,
@@ -497,6 +513,7 @@ impl FileFormalEndpoint {
             _checkpoint: checkpoint_retention,
             _ancestry: ancestry_retention,
             _signature_copy_fee: signature_copy_fee,
+            _identity_fees: identity_fees,
         })
     }
 

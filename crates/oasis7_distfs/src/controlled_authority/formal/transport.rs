@@ -22,7 +22,9 @@ pub(crate) use client::VerifiedNativeRpcContextV1;
 pub(super) use client::verify_paid_server_custody;
 pub use client::{PaidRemoteFormalQueryV1, RemoteFormalEndpoint, VerifiedEndpointObservationV1};
 pub use durable_set::{DurableSetCandidateServerV1, RemoteDurableSetCandidateV1};
-pub(super) use request_auth::{matches_paid_pinned_identity, verify_paid_signature};
+pub(super) use request_auth::{
+    matches_paid_pinned_identity, paid_authority_digest, paid_instance_digest, verify_paid_signature,
+};
 pub use server::{FormalEndpointServer, FormalRpcFrameAdmissionLimitsV1};
 pub(crate) use wire::{Command, Request, RequestBody, Response, ResponseBody, Value};
 pub(crate) const REQUEST_DOMAIN: &str = "oasis7.formal.endpoint.rpc.request.v1";
