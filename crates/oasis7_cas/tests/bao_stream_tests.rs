@@ -215,3 +215,43 @@ fn raw_magic_prefixes_remain_verified_and_bad_compressed_headers_rejected() {
     assert_eq!(std::fs::read(&file).unwrap(), corrupt);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn failed_publish_removes_only_its_new_pin() {
+    for existing_pin in [false, true] {
+        let root = path();
+        let store = oasis7_cas::LocalCasStore::new(&root);
+        let bytes = b"verified publication";
+        let hash = store.put_bytes(bytes).unwrap();
+        let cid = *blake3::hash(bytes).as_bytes();
+        let pin = store.pin_scope_shard_path("failed-upload", &hash).unwrap();
+        if existing_pin {
+            store
+                .replace_pin_scope_shard(
+                    "failed-upload",
+                    &hash,
+                    &std::collections::BTreeSet::from([hash.clone()]),
+                )
+                .unwrap();
+        }
+        // An existing corrupt object fails the final create-if-absent branch.
+        std::fs::write(root.join("blobs").join(format!("{hash}.blob")), b"corrupt").unwrap();
+        let mut writer =
+            BaoVerifiedStreamWriter::new(path(), cid, leaf_hash(0, bytes), bytes.len() as u64)
+                .unwrap();
+        writer.push_chunk(bytes, &[]).unwrap();
+        assert!(writer.publish(&store, "failed-upload").is_err());
+        assert_eq!(pin.exists(), existing_pin);
+        if existing_pin {
+            store
+                .verify_pin_scope_shard(
+                    "failed-upload",
+                    &hash,
+                    &std::collections::BTreeSet::from([hash.clone()]),
+                )
+                .unwrap();
+        }
+        drop(writer);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

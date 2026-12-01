@@ -66,27 +66,49 @@ impl BaoVerifiedStreamWriter {
         let _guard = store.acquire_retention_guard()?;
         let cid = blake3::Hash::from(self.cid).to_hex().to_string();
         let destination = store.blob_path(&cid)?;
-        durable_pin(store, &cid, pin_scope)?;
-        // hard_link is create-if-absent: a concurrent publisher is never overwritten.
-        match std::fs::hard_link(&self.path, &destination) {
-            Ok(()) => {
-                #[cfg(unix)]
-                File::open(&store.blobs_dir)?.sync_all()?;
-                Ok(())
+        let pin_path = store.pin_scope_shard_path(pin_scope, &cid)?;
+        let had_pin = match std::fs::symlink_metadata(&pin_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        let published: Result<(), oasis7_proto::world_error::WorldError> = (|| {
+            durable_pin(store, &cid, pin_scope)?;
+            // hard_link is create-if-absent: a concurrent publisher is never overwritten.
+            match std::fs::hard_link(&self.path, &destination) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    File::open(&store.blobs_dir)?.sync_all()?;
+                    Ok(())
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    crate::local_blob_codec::decode_local_blob_with(
+                        crate::HashAlgorithm::Blake3,
+                        &cid,
+                        crate::store::open_existing_blob(&destination)?.ok_or_else(invalid)?,
+                        self.length as usize,
+                        Some(18),
+                        |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
+                    )
+                    .map(|_| ())
+                }
+                Err(error) => Err(error.into()),
+            }?;
+            Ok(())
+        })();
+        if let Err(error) = published {
+            if !had_pin {
+                match std::fs::remove_file(&pin_path) {
+                    Ok(()) => {
+                        #[cfg(unix)]
+                        File::open(pin_path.parent().ok_or_else(invalid)?)?.sync_all()?;
+                    }
+                    Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => {}
+                    Err(cleanup) => return Err(cleanup.into()),
+                }
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                crate::local_blob_codec::decode_local_blob_with(
-                    crate::HashAlgorithm::Blake3,
-                    &cid,
-                    crate::store::open_existing_blob(&destination)?.ok_or_else(invalid)?,
-                    self.length as usize,
-                    Some(18),
-                    |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
-                )
-                .map(|_| ())
-            }
-            Err(error) => Err(error.into()),
-        }?;
+            return Err(error);
+        }
         Ok(PublishedBlob {
             cid: self.cid,
             byte_len: self.length as u32,
