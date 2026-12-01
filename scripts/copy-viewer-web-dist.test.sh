@@ -517,21 +517,54 @@ wrapper_root="$TMPDIR/viewer-wrapper-fixture"
 mkdir -p "$wrapper_root/scripts" \
   "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
 cp "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "$wrapper_root/scripts/"
-printf 'viewer_web_dist_check_freshness() { return 0; }\n' > "$wrapper_root/scripts/viewer-web-dist-contract.sh"
+cat > "$wrapper_root/scripts/viewer-web-dist-contract.sh" <<'SH'
+viewer_web_dist_check_freshness() {
+  printf '%s\n' "${3:-compat}" >> "$FRESHNESS_MODE_LOG"
+  case "${FAKE_FRESHNESS_MODE:-}" in
+    compat) [[ $# == 2 ]] ;;
+    canonical) [[ $# == 3 && "$3" == --canonical-only ]] ;;
+    none) return 1 ;;
+    *) return 2 ;;
+  esac
+}
+SH
 printf 'viewer_dependency_preflight() { return 0; }\n' > "$wrapper_root/scripts/viewer-dependency-preflight.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
   > "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 : > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
-OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
+FAKE_FRESHNESS_MODE=compat FRESHNESS_MODE_LOG="$TMPDIR/default-freshness-modes" \
+COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+diff -u <(printf 'compat\n') "$TMPDIR/default-freshness-modes"
 if grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"; then
   echo 'default Viewer wrapper unexpectedly switched to canonical-only' >&2; exit 1
 fi
-OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
+FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/canonical-freshness-modes" \
+COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
   --canonical-only --optional-payload-dir "$TMPDIR/optional" >/dev/null
+diff -u <(printf '%s\n' --canonical-only) "$TMPDIR/canonical-freshness-modes"
 grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
+# A fresh legacy source is valid input to a canonical-only consumer. It strips
+# aliases and rewrites the manifest, without recomputing the WASM build.
+OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
+FAKE_FRESHNESS_MODE=compat FRESHNESS_MODE_LOG="$TMPDIR/compat-to-canonical-modes" \
+COPY_ARGS_LOG="$TMPDIR/compat-to-canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+  --canonical-only >/dev/null
+diff -u <(printf '%s\n' --canonical-only compat) "$TMPDIR/compat-to-canonical-modes"
+grep -Fxq -- '--canonical-only' "$TMPDIR/compat-to-canonical-copy-args"
+# Default compat must never silently reuse canonical-only output.
+if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
+  FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/canonical-to-compat-modes" \
+  COPY_ARGS_LOG="$TMPDIR/canonical-to-compat-copy-args" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null 2>&1; then
+  echo 'default wrapper incorrectly reused a canonical-only dist' >&2; exit 1
+fi
+diff -u <(printf 'compat\n') "$TMPDIR/canonical-to-compat-modes"
+[[ ! -e "$TMPDIR/canonical-to-compat-copy-args" ]]
 if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
   "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
   >/dev/null 2>&1; then
