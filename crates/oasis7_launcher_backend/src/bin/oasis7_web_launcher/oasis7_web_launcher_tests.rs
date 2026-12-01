@@ -273,6 +273,7 @@ fn parse_chain_replication_bootstrap_peers_rejects_non_multiaddr_text() {
     assert!(err.contains("multiaddr"));
 }
 
+#[cfg(feature = "hosted-custody")]
 #[test]
 fn build_launcher_args_includes_chain_disable_when_off() {
     let config = LauncherConfig {

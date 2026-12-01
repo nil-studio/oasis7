@@ -333,7 +333,6 @@ fn dispatch_reloading(
     deadline: &mut std::time::Instant,
     body_size: usize,
 ) -> Response {
-    use std::time::{Duration, Instant};
     let now = match unix_now() {
         Ok(now) => now,
         Err(status) => return response(status, None),
@@ -342,6 +341,7 @@ fn dispatch_reloading(
     dispatch_with(received, request, now, |caller| {
         #[cfg(feature = "hosted-custody")]
         {
+            use std::time::{Duration, Instant};
             // The shared ledger lock may block behind another adapter.
             // Reload and reauthenticate inside that lock, immediately
             // before changing usage, not only before waiting for it.
