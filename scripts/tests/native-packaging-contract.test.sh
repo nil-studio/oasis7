@@ -61,6 +61,59 @@ if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux
   echo "canonical-only platform check accepted missing client WASM" >&2; exit 1
 fi
 
+# Exercise the real installer entrypoint and pre-packaging validator. The
+# portable dpkg-deb test double captures the actual staged tree; it is not
+# native installer or public candidate evidence.
+printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+mkdir -p "$TMP_DIR/packager-bin"
+cat > "$TMP_DIR/packager-bin/dpkg-deb" <<'PACKAGER'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 4 && "$1" == --build && "$2" == --root-owner-group ]]
+tar -cf "$4" -C "$3" .
+PACKAGER
+chmod +x "$TMP_DIR/packager-bin/dpkg-deb"
+installer_out="$TMP_DIR/canonical-installers"
+installer_asset="$installer_out/oasis7-linux-x64.deb"
+installer() {
+  PATH="$TMP_DIR/packager-bin:$PATH" "$ROOT_DIR/scripts/package-native-installer.sh" \
+    --platform linux-x64 --bundle-dir "$canonical_bundle" \
+    --out-dir "$installer_out" --asset-name oasis7-linux-x64.deb --version v1.2.3 "$@"
+}
+installer --canonical-only > "$TMP_DIR/installer-ok.log"
+grep -Fq 'Release bundle entrypoints validated' "$TMP_DIR/installer-ok.log"
+mkdir -p "$TMP_DIR/installer-extracted"
+tar -xf "$installer_asset" -C "$TMP_DIR/installer-extracted"
+cmp "$canonical_bundle/web/viewer.js" "$TMP_DIR/installer-extracted/opt/oasis7/web/viewer.js"
+cmp "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm" \
+  "$TMP_DIR/installer-extracted/opt/oasis7/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+for legacy in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  for suffix in '' .gz .br; do
+    test ! -e "$TMP_DIR/installer-extracted/opt/oasis7/web/$legacy$suffix"
+  done
+done
+cp "$installer_asset" "$TMP_DIR/expected-installer"
+reject_installer() {
+  if installer "$@" > "$TMP_DIR/installer-fail.log" 2>&1; then
+    echo "installer accepted invalid canonical-only invocation: $*" >&2; exit 1
+  fi
+  cmp "$installer_asset" "$TMP_DIR/expected-installer"
+}
+# The legacy default must not silently reinterpret a canonical-only bundle.
+reject_installer
+reject_installer --canonical-only --canonical-only
+grep -Fq 'duplicate --canonical-only' "$TMP_DIR/installer-fail.log"
+printf 'stale\n' > "$canonical_bundle/web/software_safe.js.br"
+reject_installer --canonical-only
+grep -Fq 'software_safe.js.br' "$TMP_DIR/installer-fail.log"
+rm "$canonical_bundle/web/software_safe.js.br"
+rm "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+reject_installer --canonical-only
+grep -Fq 'oasis7_browser_game_client_bg.wasm' "$TMP_DIR/installer-fail.log"
+printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+installer --canonical-only > "$TMP_DIR/installer-restored.log"
+echo 'native installer canonical-only staging contract: OK'
+
 set +e
 rm "$bundle/run-game.sh"
 "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
