@@ -259,7 +259,7 @@ def verify_native_web_mode_receipt(workflow_text, workflow_name, asset_dir):
             fake_git.chmod(0o755)
             env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ["PATH"],
                        SOURCE_PLAN='{"checkoutSha":"fixture-source-sha"}',
-                       GITHUB_RUN_ID="123", GITHUB_RUN_NUMBER="12",
+                       REQUESTED_REF="main", GITHUB_RUN_ID="123", GITHUB_RUN_NUMBER="12",
                        GITHUB_REPOSITORY="nil-studio/oasis7", RUNNER_OS="macOS")
             result = subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
                                     cwd=checkout, env=env, text=True, capture_output=True)
