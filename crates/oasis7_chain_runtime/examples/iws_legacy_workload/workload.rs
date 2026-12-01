@@ -32,6 +32,7 @@ fn require(ok: bool, reason: &str) -> Result<()> {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Report {
+    pub compilation_policy: &'static str,
     pub completed_ticks: u64,
     pub bootstrap_tick: u64,
     pub bootstrap_events: usize,
@@ -93,6 +94,11 @@ impl Workload {
             max_cache_entries: 32,
             compiled_cache_dir: None,
         })?;
+        // Keep cold compilation before the first bounded guest call. Whole-process
+        // observation still includes preparation; the call deadline is unchanged.
+        sandbox
+            .prepare_module(&input.wasm_sha256, &wasm)
+            .map_err(|error| Failure::from(format!("WASM preparation: {error:?}")))?;
         register(&mut world, PUBLISHER);
         world.step_with_modules(&mut sandbox)?;
         // Explicit finite legacy fixture setup, not a journaled funding grant.
@@ -393,6 +399,7 @@ impl Workload {
             .journal_events_evicted;
         require(evicted == 0, "history evicted")?;
         Ok(Report {
+            compilation_policy: "verified module precompiled before bootstrap guest calls; included in whole-process observation",
             completed_ticks: self.completed,
             bootstrap_tick: self.bootstrap_tick,
             bootstrap_events: self.bootstrap_events,

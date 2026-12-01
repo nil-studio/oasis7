@@ -998,18 +998,24 @@ fn wasm_executor_disk_cache_hits_when_memory_cache_disabled() {
 #[test]
 fn wasm_executor_rejects_wasm_hash_bytes_mismatch_before_cache_hit() {
     let cache_dir = unique_temp_cache_dir("hash-mismatch");
-    let executor = test_executor(WasmExecutorConfig {
-        compiled_cache_dir: Some(cache_dir.clone()),
-        ..WasmExecutorConfig::default()
-    });
+    let executor = test_executor_with_metrics(
+        WasmExecutorConfig {
+            compiled_cache_dir: Some(cache_dir.clone()),
+            ..WasmExecutorConfig::default()
+        },
+        init_shared_wasm_executor_metrics(),
+    );
     let wasm = trivial_success_wasm();
     let wasm_hash = sha256_hex_for_test(&wasm);
+    let calls_before = executor.metrics_snapshot().calls_total;
     executor
-        .compile_module_cached(wasm_hash.as_str(), &wasm)
-        .expect("populate compiled cache");
+        .prepare_module(wasm_hash.as_str(), &wasm)
+        .expect("populate compiled cache without calling guest");
+    assert_eq!(executor.compiled_cache_len(), 1);
+    assert_eq!(executor.metrics_snapshot().calls_total, calls_before);
 
     let err = executor
-        .compile_module_cached(wasm_hash.as_str(), &[0x01, 0x02, 0x03])
+        .prepare_module(wasm_hash.as_str(), &[0x01, 0x02, 0x03])
         .expect_err("mismatched bytes must not hit compiled cache");
     assert_eq!(err.code, ModuleCallErrorCode::Trap);
     assert!(
@@ -1018,6 +1024,8 @@ fn wasm_executor_rejects_wasm_hash_bytes_mismatch_before_cache_hit() {
         err.detail
     );
 
+    assert_eq!(executor.compiled_cache_len(), 1);
+    assert_eq!(executor.metrics_snapshot().calls_total, calls_before);
     let _ = fs::remove_dir_all(cache_dir);
 }
 

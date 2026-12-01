@@ -34,6 +34,7 @@
 - pure policy hook 只判定，不产生递归副作用；cap slot 未声明或冲突时 fail closed。
 - `max_gas=0` 回退到配置 fuel；epoch 与 memory limiter 保证可抢占和有界资源。
 - compiled cache 按 engine/OS/arch 隔离，损坏缓存降级为 miss；storage lifecycle 仍由 root world-runtime authority 拥有。
+- `WasmExecutor::prepare_module` 可在测量和调用前校验原 WASM hash 并填充同一执行器的 compiled cache；只编译，不执行 guest、不注册模块或授予权限。实际 `call` 保留原校验与限额，缓存 miss 的冷编译仍计入调用耗时。legacy 固定输入基线在 bootstrap 首次调用前准备模块，保留 2 秒调用限额；报告范围仍包含 bootstrap 和准备耗时。
 
 ### Wasmtime Cargo 功能选择与执行兼容
 
