@@ -423,7 +423,7 @@ def verify_mainnet_readonly_upload():
         for canonical in (False, True):
             variables = {"inputs.platform": platform, "inputs.asset_name": asset,
                          "inputs.canonical_only_web": str(canonical).lower()}
-            rendered = re.sub(r"\${${\s*([^}]+?)\s*}}",
+            rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
                               lambda m: variables[m.group(1).strip()], shell)
             assert "${{" not in rendered
             with tempfile.TemporaryDirectory() as temp:
