@@ -5,10 +5,13 @@ use super::super::transport::{
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+#[path = "endpoint_rpc_archive_chunk_paid.rs"]
+mod archive_chunk_paid;
 #[path = "endpoint_rpc_business_path_paid.rs"]
 mod business_path_paid;
 #[path = "endpoint_rpc_minimum_paid.rs"]
 mod minimum_paid;
+use archive_chunk_paid::{PaidArchiveChunkRetention, paid_archive_chunk};
 use business_path_paid::{PaidBusinessPathRetention, paid_business_index_path};
 use minimum_paid::MinimumSource;
 pub(crate) use minimum_paid::RpcReadBudget;
@@ -18,6 +21,7 @@ pub(crate) struct RpcResponseOwner {
     response: Response,
     // Paid raw Original and its exact wire copy outlive response signing.
     _archive_object: Option<ArchiveObjectRetention>,
+    _archive_chunk: Option<PaidArchiveChunkRetention>,
     _business_path: Option<PaidBusinessPathRetention>,
     _checkpoint: Option<CheckpointRetention>,
     _ancestry: Option<minimum_paid::AncestryRetention>,
@@ -254,13 +258,25 @@ impl FileFormalEndpoint {
         let mut guard = self.guard()?;
         let ancestry = self.minimum_witness_under_guard(&minimum, budget.as_mut())?;
         let mut archive_retention = None;
+        let mut archive_chunk_retention = None;
         let mut business_path_retention = None;
         let result = match command {
             Command::Head => Ok(Value::Complete),
-            Command::ArchiveChunk { id, offset, limit } => self
-                .store
-                .object_range(id, *offset, *limit)
-                .map(Value::ArchiveChunk),
+            Command::ArchiveChunk { id, offset, limit } => match budget.as_mut() {
+                Some(budget) => {
+                    match paid_archive_chunk(&self.store, id, *offset, *limit, budget) {
+                        Ok((chunk, retention)) => {
+                            archive_chunk_retention = retention;
+                            Ok(Value::ArchiveChunk(chunk))
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                None => self
+                    .store
+                    .object_range(id, *offset, *limit)
+                    .map(Value::ArchiveChunk),
+            },
             Command::ArchiveObject(id) => {
                 let read = match budget.as_mut() {
                     Some(budget) => paid_archive_object(&self.store, id, budget),
@@ -312,6 +328,7 @@ impl FileFormalEndpoint {
             budget,
         )?;
         response._archive_object = archive_retention;
+        response._archive_chunk = archive_chunk_retention;
         response._business_path = business_path_retention;
         Ok(response)
     }
@@ -443,6 +460,7 @@ impl FileFormalEndpoint {
                 protected_signature,
             },
             _archive_object: None,
+            _archive_chunk: None,
             _business_path: None,
             _checkpoint: checkpoint_retention,
             _ancestry: ancestry_retention,
