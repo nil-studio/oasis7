@@ -1,6 +1,6 @@
 //! Caller-paid admission before the existing signed HOT verification.
 //! The actual signature and durable-set predicates remain Store::verify_public.
- //! This graph/copy reservation is conservative, not full escaping-error ownership.
+//! This graph/copy reservation is conservative, not full escaping-error ownership.
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::{
     self as cbor, BoundedCborDataErrorV1, CborDataLayoutV1, CborDataLimitsV1,
