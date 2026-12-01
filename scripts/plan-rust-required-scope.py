@@ -32,7 +32,7 @@ def _load_sibling_ci_engine():
         raise ValueError('refusing symlinked planner or authority directory')
     engine_dir = self_path.parent / 'ci_engine'
     if not engine_dir.exists() and not engine_dir.is_symlink():
-        return None
+        raise ValueError(f'missing sibling ci_engine directory: {engine_dir}')
     if engine_dir.is_symlink() or not engine_dir.is_dir():
         raise ValueError('refusing symlinked or invalid sibling ci_engine directory')
     for dirpath, dirnames, filenames in os.walk(engine_dir, followlinks=False):
@@ -115,7 +115,6 @@ def _group_libraries(config):
 
 _DEFAULT_SCOPE_CONFIG = _load_default_scope_config()
 _DEFAULT_CAPS = _load_default_capabilities()
-_BOOT_ENGINE = _load_sibling_ci_engine() if _DEFAULT_CAPS is not None else None
 _PIXEL_PLATFORM_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('pixel_platform_package')
 _ARTIFACT_CONSUMER_EXTRA_GROUPS = frozenset(_DEFAULT_SCOPE_CONFIG.get('artifact_consumer_extra_groups', ()))
 _TARGETED_POLICY_REQUIRED_PACKAGES = _DEFAULT_SCOPE_CONFIG.get('targeted_policy_required_packages', {})
@@ -130,12 +129,10 @@ FAST_EXECUTION_VERSION = 1
 # These independent groups execute complete default-feature lib tests and
 # Clippy in ci-tests.sh. Their targets are proof inputs, never duplicate builds
 # in the ordinary inventory.
-ORDINARY_GROUP_LIBRARIES = (_BOOT_ENGINE.derive_group_library_map(_DEFAULT_CAPS)
-                            if _BOOT_ENGINE is not None else {})
+ORDINARY_GROUP_LIBRARIES = _load_sibling_ci_engine().derive_group_library_map(_DEFAULT_CAPS or {})
 ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION = 1
 ORDINARY_PARTITION_VERSION = 1
-ORDINARY_PARTITION_PACKAGES = (_BOOT_ENGINE.derive_inline_dedicated_packages(_DEFAULT_CAPS)
-                               if _BOOT_ENGINE is not None else frozenset())
+ORDINARY_PARTITION_PACKAGES = _load_sibling_ci_engine().derive_inline_dedicated_packages(_DEFAULT_CAPS or {})
 DISTFS_CLIPPY_CONTRACT_VERSION = 1
 ARCHITECTURE_BUILD_POLICY_VERSION = 1
 ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION = 1
@@ -227,7 +224,7 @@ ADDITIVE_GOVERNANCE_ALLOWED_GITHUB_PREFIXES = (
     '.github/instructions/',
 )
 FORMAL_SUITES = ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli')
-SUPPORT_PROFILES = tuple(sorted(_BOOT_ENGINE.derive_support_profiles(_DEFAULT_CAPS))) if _BOOT_ENGINE is not None else ()
+SUPPORT_PROFILES = tuple(sorted(_load_sibling_ci_engine().derive_support_profiles(_DEFAULT_CAPS or {})))
 # The distfs group runs these lib harnesses and the registered industry
 # integration target with Cargo defaults on Ubuntu.
 # This proves native target predicates only, never expanded feature activation.
@@ -1956,8 +1953,6 @@ def validate_config(config):
         if type(config.get('package_capabilities_version')) is not int or config['package_capabilities_version'] != 1:
             raise ValueError('invalid package_capabilities_version')
         engine = _load_sibling_ci_engine()
-        if engine is None:
-            raise ValueError('package_capabilities requires sibling ci_engine')
         engine.validate_package_capabilities_static(
             config.get('package_capabilities'),
             package_groups=config.get('package_groups'),
@@ -5515,6 +5510,12 @@ def complete_ordinary_partitions(config, plan):
                     plan['workspace_support_direct_gate_version'] = 2
                 elif tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 1):
                     plan['workspace_support_direct_gate_version'] = 1
+    elif (config.get('workspace_support_direct_gate_version') == 3
+            and 'workspace_support' not in plan['groups']
+            and plan.get('fast_plan_version') == FAST_PLAN_VERSION
+            and plan.get('execution_profile') in ('pr-fast', 'main-fast', 'periodic-full', 'candidate-full')
+            and tested_source_supports_capability(plan, 'workspace_support_direct_gate_version', 3)):
+        plan['workspace_support_direct_gate_version'] = 3
     if (type(config.get('ordinary_controls_in_rust_baseline_version')) is int
             and config['ordinary_controls_in_rust_baseline_version'] == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
             and plan.get('fast_plan_version') == FAST_PLAN_VERSION
@@ -5557,8 +5558,7 @@ def tested_source_supports_capability(plan, field, expected_version):
     return True
 
 
-WORKSPACE_SUPPORT_HOST_PROFILES = (_BOOT_ENGINE.derive_support_host_profiles(_DEFAULT_CAPS)
-                                   if _BOOT_ENGINE is not None else frozenset())
+WORKSPACE_SUPPORT_HOST_PROFILES = _load_sibling_ci_engine().derive_support_host_profiles(_DEFAULT_CAPS or {})
 
 
 def workspace_support_requires_host(plan, config=None):
@@ -5642,7 +5642,7 @@ def materialize_execution_contracts(config, plan):
     risk_targets = plan.get('ordinary_risk_targets')
     unregistered_added = bool(plan.get('unregistered_candidate_packages'))
     host_docker_target = ordinary_selects_host_docker_target(config, plan)
-    if caps is not None and engine is not None:
+    if caps is not None:
         engine_eligible = (
             not unregistered_added
             and not host_docker_target
@@ -5698,7 +5698,7 @@ def materialize_execution_contracts(config, plan):
     selected_ord = sorted(plan.get('oasis7_required_packages', ()))
     if 'ordinary_partitions' in plan:
         partitions = list(plan['ordinary_partitions'])
-        if caps is not None and engine is not None and mode == 'inline':
+        if caps is not None and mode == 'inline':
             fast_pkgs = [t['package'] for t in plan.get('ordinary_fast_targets', ()) if isinstance(t, dict) and 'package' in t]
             if list(engine.compute_inline_partitions(fast_pkgs, dedicated_inline)) != partitions:
                 raise ValueError('ordinary inline partitions mismatch between engine and legacy reference')
@@ -5738,7 +5738,7 @@ def materialize_execution_contracts(config, plan):
     }
 
     selected_support = sorted(plan.get('workspace_support_profiles', ()))
-    if engine is not None and selected_support and set(selected_support) <= set(support_map):
+    if selected_support and set(selected_support) <= set(support_map):
         sp_part = engine.compute_support_partitions(selected_support, support_map)
     else:
         host_set = (_support_host_profiles(config) if _effective_caps(config) is not None

@@ -1741,15 +1741,10 @@ run_full_required_superset() {
   run_cargo test -p oasis7_viewer_runtime --lib snapshot_progress::
   run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
   run_scenario_regression_tests
-  run_oasis7_consensus_clippy
-  run_oasis7_consensus_tests
-  run_oasis7_distfs_clippy
-  run_oasis7_distfs_tests
-  run_oasis7_node_clippy
-  run_oasis7_node_tests
-  run_oasis7_net_clippy
-  run_oasis7_net_tests
-  run_oasis7_net_libp2p_tests --skip-native
+  run_group consensus
+  run_group distfs
+  run_group node
+  run_group net
   run_oasis7_viewer_software_safe_feedback_contract_tests --source-only
   run_oasis7_viewer_software_safe_build --with-ui
   run node crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs
@@ -1759,8 +1754,7 @@ run_full_required_superset() {
   # group, including the actual compiled canonical Viewer HTTP witness.
   run_oasis7_viewer_canonical_compiled_http_smoke
   run_oasis7_viewer_performance_smoke_report_only
-  run_pixel_world_bridge_lib_tests
-  run_pixel_world_bridge_wasm_check
+  run_group pixel_world_bridge
   run_oasis7_client_launcher_web_build
   run_oasis7_workspace_support_crate_tests
 }

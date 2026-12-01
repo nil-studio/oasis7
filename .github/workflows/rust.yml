@@ -311,7 +311,8 @@ jobs:
           args=(--head-ref "$source_sha" --test-ref "$tested_sha" --github-output "$RUNNER_TEMP/selection-outputs.txt" --output "$RUNNER_TEMP/selection.json")
           bootstrap_full=false
           has_profile=false
-          if run_authority_py "$authority/plan-rust-required-scope.py" --help | grep -q -- '--profile'; then
+          planner_help="$(run_authority_py "$authority/plan-rust-required-scope.py" --help)"
+          if grep -q -- '--profile' <<<"$planner_help"; then
             has_profile=true
             args+=(--profile "$profile" --policy-ref "$policy_sha" --formal-config "$authority/ci-formal-process-suites.json")
           elif [[ "$profile" == periodic-full || "$profile" == candidate-full ]]; then
@@ -855,6 +856,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Preview jobs scheduled for split into pr-fast-preview.yml (#7747 WP 3.3).
   pr-fast-preview-plan:
     if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')
     runs-on: ubuntu-24.04
