@@ -538,5 +538,54 @@ if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG=
   echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
 fi
 
+# The trusted workflow helper runs against the selected business checkout.
+# Exercise its real argument forwarding and failure propagation for both profiles.
+delivery_root="$TMPDIR/release-web-builder-fixture"
+mkdir -p "$delivery_root/scripts"
+for consumer in build-viewer-software-safe.sh copy-viewer-web-dist.sh package-viewer-web-delivery.sh; do
+  cat > "$delivery_root/scripts/$consumer" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+consumer="${0##*/}"
+printf "%s\n" "$@" > "$DELIVERY_LOG/$consumer"
+if [[ "${FAIL_CONSUMER:-}" == "$consumer" ]]; then exit 23; fi
+SH
+  chmod +x "$delivery_root/scripts/$consumer"
+done
+delivery_helper="$ROOT_DIR/scripts/package-build-web-dists.sh"
+for profile in release mainnet; do
+  output_dir=output/release
+  if [[ "$profile" == mainnet ]]; then output_dir=output/mainnet-packages; fi
+  for mode in default canonical; do
+    log="$TMPDIR/$profile-$mode-delivery-log"
+    mkdir -p "$log"
+    args=()
+    if [[ "$mode" == canonical ]]; then args+=(--canonical-only); fi
+    (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" "$profile" "${args[@]}")
+    diff -u <(printf "%s\n" --optional-payload-dir "$output_dir/viewer-optional-payload" "${args[@]}") "$log/build-viewer-software-safe.sh"
+    diff -u <(printf "%s\n" --dist-dir "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload" "${args[@]}") "$log/copy-viewer-web-dist.sh"
+    diff -u <(printf "%s\n" --web-dist "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload" --out-file "$output_dir/oasis7-viewer-web-delivery.tar.gz" "${args[@]}") "$log/package-viewer-web-delivery.sh"
+    [[ -d "$delivery_root/$output_dir/web-dist" && -d "$delivery_root/$output_dir/viewer-optional-payload" ]]
+  done
+done
+log="$TMPDIR/invalid-delivery-log"
+mkdir -p "$log"
+for invalid in --unknown mainnet; do
+  if (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" release "$invalid") >/dev/null 2>&1; then
+    echo "release Web helper accepted invalid argument: $invalid" >&2; exit 1
+  fi
+done
+if (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" release --canonical-only --canonical-only) >/dev/null 2>&1; then
+  echo "release Web helper accepted duplicate mode" >&2; exit 1
+fi
+[[ -z "$(ls -A "$log")" ]]
+if (cd "$delivery_root" && DELIVERY_LOG="$log" FAIL_CONSUMER=build-viewer-software-safe.sh bash "$delivery_helper" release --canonical-only); then
+  echo "release Web helper continued after source consumer failure" >&2; exit 1
+else
+  [[ $? == 23 ]]
+fi
+[[ -f "$log/build-viewer-software-safe.sh" && ! -e "$log/copy-viewer-web-dist.sh" && ! -e "$log/package-viewer-web-delivery.sh" ]]
+echo "release/mainnet Web builder forwarding: OK"
+
 ((failures == 0))
 echo "copy-viewer-web-dist isolated outputs: OK"
