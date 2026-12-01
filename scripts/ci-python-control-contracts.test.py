@@ -234,6 +234,23 @@ REQUIRED_FIXED_TESTS = json.loads(r'''
 
 class TrustedContracts(unittest.TestCase):
 
+    def test_fixed_registry_moves_keep_exact_trusted_safety_identity(self):
+        # The trusted policy_sha may contain a completed scripts/tests/ move.
+        # Old immutable safety case names remain mandatory; only the exact
+        # registered path is resolved, never a candidate-provided alias.
+        legacy = 'scripts/ci-full-result.test.py'
+        moved = 'scripts/tests/ci-full-result.test.py'
+        with patch.object(controls, 'FIXED_TESTS', {legacy: ['Check.test_required']}):
+            self.assertEqual(controls.fixed_registered_paths({legacy}), {legacy: legacy})
+            self.assertEqual(controls.fixed_registered_paths({moved}), {legacy: moved})
+            for invalid in (
+                set(), {legacy, moved}, {'scripts/tests/unrelated.test.py'},
+            ):
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                    ValueError, 'fixed safety assertions are missing or duplicated'
+                ):
+                    controls.fixed_registered_paths(invalid)
+
     def test_governance_move_requires_exact_registered_path_and_unchanged_test_bodies(self):
         old = 'scripts/example.test.py'
         new = 'scripts/tests/example.test.py'

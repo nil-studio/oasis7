@@ -979,6 +979,32 @@ def validated_governance_renames(root, policy_sha, baseline, candidate, migratio
     return renames
 
 
+def fixed_registered_paths(registered):
+    """Resolve immutable historical safety IDs only against the trusted policy inventory.
+
+    A previously checked-in suite may have moved exactly from scripts/ to
+    scripts/tests/. Resolve that alias at policy_sha, never from candidate
+    configuration; accepting a missing or duplicate registration would lose
+    the baseline safety invariant.
+    """
+    resolved = {}
+    for historical in FIXED_TESTS:
+        moved = (
+            'scripts/tests/' + historical.removeprefix('scripts/')
+            if historical.startswith('scripts/') and historical.count('/') == 1
+            else None
+        )
+        candidates = [path for path in (historical, moved)
+                      if path is not None and path in registered]
+        if len(candidates) != 1:
+            raise ValueError(
+                'fixed safety assertions are missing or duplicated in the hashed contract inventory: '
+                + historical
+            )
+        resolved[historical] = candidates[0]
+    return resolved
+
+
 def run_contracts(root, policy_sha, plan, *, governance=False):
     config = json.loads(git_source(root, policy_sha, 'scripts/ci-required-scope.json'))
     selected = contract_selection(config, plan)
@@ -990,8 +1016,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         raise ValueError('Python contract plan identity mismatch')
     migration = migration_paths(root, policy_sha, plan, config)
     all_tests = {test for spec in config['python_control_contracts'].values() for test in spec['tests']}
-    if not set(FIXED_TESTS) <= all_tests:
-        raise ValueError('fixed safety assertions are missing from the hashed contract inventory')
+    fixed_policy_paths = fixed_registered_paths(all_tests)
     governed = set()
     retired_custody_governance = {
         path for path in (
@@ -1019,7 +1044,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             for spec in candidate_cfg.get('python_control_contracts', {}).values()
             for test in spec.get('tests', ())
         }
-        for old in sorted((all_tests | set(FIXED_TESTS)) - set(renames)):
+        for old in sorted(all_tests - set(renames)):
             if old.startswith('scripts/') and old.count('/') == 1:
                 moved = 'scripts/tests/' + old.removeprefix('scripts/')
                 if not (root / old).exists() and (root / moved).is_file() and moved in candidate_registered:
@@ -1039,7 +1064,8 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
                     raise ValueError('candidate Python test is not a regular contained file: ' + path)
                 destination.write_text((root / path).read_text())
         baseline_tasks, candidate_tasks, retain = {}, {}, set()
-        for path, identifiers in FIXED_TESTS.items():
+        for historical_path, identifiers in FIXED_TESTS.items():
+            path = fixed_policy_paths[historical_path]
             baseline_tasks[path] = identifiers
             required = identifiers or test_inventory((snapshot / path).read_text())[1]
             candidate_path = renames.get(path, path)
@@ -1078,7 +1104,7 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
             # safety, selected non-governance contracts, and newly added cases.
             candidate_tasks = {
                 path: None
-                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(path, path) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
+                for path in sorted((governed | {renames.get(path, path) for path in selected} | {renames.get(fixed_policy_paths[path], fixed_policy_paths[path]) for path in FIXED_TESTS}) - retired_custody_governance - retired_governance_tests)
             }
         cases = 0
         cases += run_contract_batch(root, snapshot, baseline_tasks, retain=retain)
