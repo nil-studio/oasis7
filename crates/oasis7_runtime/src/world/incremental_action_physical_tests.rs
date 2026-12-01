@@ -168,3 +168,134 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
     ).is_err());
     assert_eq!(memory.used(), before);
 }
+
+#[test]
+fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources() {
+    use oasis7_formal_protocol::incremental_artifacts::OriginalArtifactRefV1;
+    let dir = Directory::new();
+    let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
+    let pages = IncrementalPageStore::create(
+        &dir.0.join("pages"),
+        memory.clone(),
+        PageCompression::Raw,
+    )
+    .unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut physical = physical();
+    let mut logical = logical();
+    let store = IncrementalObjectStore::create(&pages, &mut physical, &cancelled).unwrap();
+    let mut io = ObjectIo {
+        physical: &mut physical,
+        logical: &mut logical,
+        class: MemoryClass::Ordinary,
+        cancelled: &cancelled,
+    };
+    let input = action();
+    let expected = oasis7_wasm_abi::encode_canonical_cbor(&input).unwrap();
+    // The original is actually written through the existing physical writer,
+    // then reloaded through a separate read-only ObjectStore session.
+    let receipt = {
+        let mut writer = store.provisional_read_write_session(&mut io).unwrap();
+        persist_action_original_to_physical_v1(
+            &input,
+            &memory,
+            &mut work(),
+            &mut || false,
+            1024,
+            &mut writer,
+        )
+        .unwrap()
+    };
+    let reference = OriginalArtifactRefV1 {
+        id: receipt.original_id(),
+        byte_len: receipt.original_bytes(),
+    };
+    let before = memory.used();
+    let mut reader = store.original_reader(&mut io);
+    let mut read_work = work();
+    let previous_work = read_work.bytes_remaining;
+    let data = read_pending_action_original_data_v1(
+        reference,
+        &memory,
+        &mut read_work,
+        &mut || false,
+        1024,
+        &mut reader,
+    )
+    .unwrap();
+    assert_eq!(data.original(), reference);
+    assert_eq!(data.as_bytes(), expected);
+    assert!(data.uses_budget(&memory));
+    assert!(memory.used() > before, "raw original DATA retains its caller fee");
+    assert!(read_work.bytes_remaining < previous_work);
+    drop(data);
+    assert_eq!(memory.used(), before);
+
+    let wrong_pool = MemoryBudget::new(4 << 20, 0).unwrap();
+    assert!(
+        read_pending_action_original_data_v1(
+            reference,
+            &wrong_pool,
+            &mut work(),
+            &mut || false,
+            1024,
+            &mut reader,
+        )
+        .is_err()
+    );
+    let mut tight = work();
+    tight.bytes_remaining = reference.byte_len * 2 - 1;
+    assert!(
+        read_pending_action_original_data_v1(
+            reference,
+            &memory,
+            &mut tight,
+            &mut || false,
+            1024,
+            &mut reader,
+        )
+        .is_err()
+    );
+    assert_eq!(tight.bytes_remaining, reference.byte_len * 2 - 1);
+
+    assert!(
+        read_pending_action_original_data_v1(
+            OriginalArtifactRefV1 {
+                id: [9; 32],
+                byte_len: reference.byte_len,
+            },
+            &memory,
+            &mut work(),
+            &mut || false,
+            1024,
+            &mut reader,
+        )
+        .is_err()
+    );
+    assert!(
+        read_pending_action_original_data_v1(
+            OriginalArtifactRefV1 {
+                id: reference.id,
+                byte_len: reference.byte_len - 1,
+            },
+            &memory,
+            &mut work(),
+            &mut || false,
+            1024,
+            &mut reader,
+        )
+        .is_err()
+    );
+    assert!(
+        read_pending_action_original_data_v1(
+            reference,
+            &memory,
+            &mut work(),
+            &mut || true,
+            1024,
+            &mut reader,
+        )
+        .is_err()
+    );
+    assert_eq!(memory.used(), before);
+}

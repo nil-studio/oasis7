@@ -145,6 +145,10 @@ where
     )
 }
 
+#[path = "incremental_action_physical_reader.rs"]
+mod reader;
+pub use reader::{PendingActionOriginalDataV1, read_pending_action_original_data_v1};
+
 #[cfg(all(test, unix))]
 #[path = "incremental_action_physical_tests.rs"]
 mod tests;
