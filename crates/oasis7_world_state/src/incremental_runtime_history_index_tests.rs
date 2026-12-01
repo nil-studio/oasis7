@@ -1,7 +1,6 @@
 use super::*;
 use crate::incremental_semantic_key::SemanticKeyBudget;
-#[path = "../tests/support/crisis_current_pages.rs"]
-mod pages;
+use crate::incremental_test_pages as pages;
 use oasis7_formal_protocol::incremental_value::ValueReadContext;
 use pages::{Pages, Writer, io};
 fn work() -> RuntimeHistoryIndexWorkV1 {
