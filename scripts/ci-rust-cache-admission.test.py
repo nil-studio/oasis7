@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -14,6 +15,8 @@ from urllib.error import HTTPError
 
 
 HERE = Path(__file__).resolve().parent
+# Keep sibling production helpers importable before and after scripts/tests relocation.
+sys.path.insert(0, str(HERE))
 ROOT = HERE.parent
 spec = importlib.util.spec_from_file_location('admission', Path(__file__).with_name('ci-rust-cache-admission.py'))
 admission = importlib.util.module_from_spec(spec)
