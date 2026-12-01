@@ -9,6 +9,10 @@ on:
         default: package
         type: choice
         options: [package, release-deps]
+      canonical_only_web:
+        description: "Build and verify a canonical-only Hosted Viewer package artifact"
+        type: boolean
+        default: false
       build_profile:
         description: "Cargo profile for the hosted login launcher binary"
         required: true
@@ -168,6 +172,7 @@ jobs:
       trunk_version: "0.21.14"
       mold_install_dir_name: oasis7-hosted-login-mold
       mode: hosted-login-stage
+      canonical_only_web: ${{ inputs.canonical_only_web }}
       web_dist_artifact_name: hosted-login-viewer-stage-${{ github.run_attempt }}
       package_manager_cache: false
       verify_linux_build_deps: true
@@ -226,7 +231,11 @@ jobs:
         env:
           BUILD_PROFILE: ${{ inputs.build_profile }}
         run: |
-          python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE"
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}"
           mkdir -p output
           tar -czf output/hosted-login-linux-x86_64.tar.gz -C "$RUNNER_TEMP/hosted-login" .
 

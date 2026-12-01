@@ -285,8 +285,12 @@ jobs:
       - name: Stage viewer web dist
         if: inputs.mode == 'hosted-login-stage'
         run: |
-          ./scripts/build-viewer-software-safe.sh
-          ./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web
+          web_mode_args=()
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            web_mode_args+=(--canonical-only)
+          fi
+          ./scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"
+          ./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web "${web_mode_args[@]}"
           stage=output/hosted-login-stage
           mkdir -p "$stage"
           tar -czf "$stage/stage.tar.gz" -C output/hosted-login web
