@@ -97,7 +97,7 @@ def verify_native(destination, source, profile):
     require((destination / "SHA256SUMS").read_text() == sums, "native SHA256SUMS mismatch")
 
 
-def verify_viewer(web):
+def verify_viewer(web, *, canonical_only=False):
     require(not (web / "optional-payloads.json").exists(), "Hosted Viewer requires unsplit delivery")
     actual_files = {
         path.relative_to(web).as_posix(): {"size": path.stat().st_size}
@@ -107,12 +107,17 @@ def verify_viewer(web):
     require(type(manifest) is dict and manifest.get("distFiles") == actual_files, "Viewer manifest inventory mismatch")
     for name in ("index.html", VIEWER_PAYLOAD, VIEWER_BROWSER_WASM, *VIEWER_RENDER_FILES):
         require(actual_files.get(name, {}).get("size", 0) > 0, f"Viewer output missing or empty: {name}")
+    if canonical_only:
+        for alias in ("software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"):
+            for suffix in ("", ".gz", ".br"):
+                require(alias + suffix not in actual_files and not (web / (alias + suffix)).exists(),
+                        f"canonical-only Hosted Viewer retains retired alias: {alias + suffix}")
     for name in (VIEWER_PAYLOAD, VIEWER_BROWSER_WASM):
         with (web / name).open("rb") as stream:
             require(stream.read(8) == b"\x00asm\x01\x00\x00\x00", f"invalid Viewer WASM: {name}")
     subprocess.run(
-        ["bash", "-ec", 'source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2"',
-         "check-viewer-dist", ROOT, web], check=True,
+        ["bash", "-ec", 'source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" "$3"',
+         "check-viewer-dist", ROOT, web, "--canonical-only" if canonical_only else "compat"], check=True,
     )
 
 
@@ -122,7 +127,10 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("identity")
     parser.add_argument("selection")
+    parser.add_argument("--canonical-only", action="store_true",
+                        help="require canonical-only Viewer output when assembling")
     args = parser.parse_args()
+    require(not args.canonical_only or args.mode == "assemble", "--canonical-only requires assemble")
     source = args.selection if args.mode == "seal" else args.identity
     require(re.fullmatch(r"[0-9a-f]{40}", source), "expected a full Git source SHA")
     if args.mode == "seal":
@@ -135,7 +143,7 @@ def main():
         for kind in ("native", "viewer"):
             unpack(args.directory / f"hosted-{kind}", kind, source, destination)
         verify_native(destination, source, args.selection)
-        verify_viewer(destination / "web")
+        verify_viewer(destination / "web", canonical_only=args.canonical_only)
 
 
 if __name__ == "__main__":

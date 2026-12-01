@@ -77,13 +77,25 @@ try {
   // dist, while every canonical artifact and source input remains unchanged.
   await writeFile(join(distDir, "viewer.js"), 'console.log("canonical");\n', "utf8");
   await writeFile(join(distDir, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
+  // Reused source dist can contain separately precompressed legacy routes.
+  for (const name of [
+    "software_safe.html",
+    "software_safe.js",
+    "software_safe_first_agent_claim_evidence.html",
+  ]) {
+    for (const suffix of [".gz", ".br"]) {
+      await writeFile(join(distDir, name + suffix), "stale compressed alias");
+    }
+  }
   await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
   for (const name of [
     "software_safe.html",
     "software_safe.js",
     "software_safe_first_agent_claim_evidence.html",
   ]) {
-    await assert.rejects(access(join(distDir, name)), { code: "ENOENT" });
+    for (const suffix of ["", ".gz", ".br"]) {
+      await assert.rejects(access(join(distDir, name + suffix)), { code: "ENOENT" });
+    }
   }
   assert.equal(await readFile(join(distDir, "viewer.js"), "utf8"), 'console.log("canonical");\n');
   assert.equal(await readFile(join(distDir, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);

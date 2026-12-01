@@ -344,12 +344,13 @@ payload = manifest["pixel_world_bridge_bindgen_bg.wasm"]
 assert payload == {"available": False, "reason": "source_missing"}, payload
 PY
 
+# Drain complete producer output: grep -q can cause SIGPIPE under pipefail.
 for css_file in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
-  if ! viewer_web_dist_contract_pairs | grep -Fxq "${css_file} ${css_file}"; then
+  if ! viewer_web_dist_contract_pairs | grep -Fx "${css_file} ${css_file}" >/dev/null; then
     echo "viewer dist contract must include ${css_file}" >&2
     failures=1
   fi
-  if ! viewer_web_dist_required_files | grep -Fxq "${css_file}"; then
+  if ! viewer_web_dist_required_files | grep -Fx "${css_file}" >/dev/null; then
     echo "viewer dist required files must include ${css_file}" >&2
     failures=1
   fi
@@ -427,14 +428,19 @@ fi
 # when they were present in a reused destination, without losing canonical assets.
 canonical_only_dir="$TMPDIR/canonical-only-dist"
 cp -R "$dist_dir" "$canonical_only_dir"
+# Old precompressed artifacts may survive a prior copy into the same directory.
+printf 'stale gzip alias\n' > "$canonical_only_dir/software_safe.js.gz"
+printf 'stale brotli alias\n' > "$canonical_only_dir/software_safe_first_agent_claim_evidence.html.br"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --canonical-only --optional-payload-dir "$optional_payload_dir"
 for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-  [[ ! -e "$canonical_only_dir/$alias" && ! -L "$canonical_only_dir/$alias" ]] || {
-    echo "retired generated alias still present after canonical-only delivery: $alias" >&2
-    exit 1
-  }
-  if viewer_web_dist_required_files --canonical-only | grep -Fxq "$alias"; then
+  for suffix in "" .gz .br; do
+    [[ ! -e "$canonical_only_dir/$alias$suffix" && ! -L "$canonical_only_dir/$alias$suffix" ]] || {
+      echo "retired generated alias still present after canonical-only delivery: $alias$suffix" >&2
+      exit 1
+    }
+  done
+  if viewer_web_dist_required_files --canonical-only | grep -Fx "$alias" >/dev/null; then
     echo "retired generated alias remains a canonical required file: $alias" >&2
     exit 1
   fi
@@ -445,6 +451,14 @@ expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
 viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+# Unknown modes must not bypass the required-file iterator via process
+# substitution and accidentally accept a manifest-valid canonical-only dist.
+for invalid_mode in canonical-only --bogus "compat --canonical-only"; do
+  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" "$invalid_mode" >/dev/null 2>&1; then
+    echo "viewer freshness accepted invalid mode: $invalid_mode" >&2
+    exit 1
+  fi
+done
 if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo "compatibility contract must reject a canonical-only dist" >&2
   exit 1
@@ -505,6 +519,21 @@ if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical
   exit 1
 fi
 rm "$canonical_only_dir/software_safe.html"
+for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent_claim_evidence.html.gz; do
+  printf 'stale compressed alias\n' > "$canonical_only_dir/$stale"
+  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+    echo "canonical-only freshness accepted old compressed alias: $stale" >&2
+    exit 1
+  fi
+  rm "$canonical_only_dir/$stale"
+done
+# Even a broken legacy link must not be treated as an absent old route.
+ln -s missing-legacy-source "$canonical_only_dir/software_safe.js.br"
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo "canonical-only freshness accepted broken alias symlink" >&2
+  exit 1
+fi
+rm "$canonical_only_dir/software_safe.js.br"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
 expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"
@@ -570,6 +599,46 @@ if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG=
   >/dev/null 2>&1; then
   echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
 fi
+
+# A forced/cold build must select the source mode before the copy consumer.
+# Stub only the external build command; execute the actual production wrapper.
+mkdir -p "$wrapper_root/bin"
+cat > "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" <<'SH'
+#!/usr/bin/env bash
+printf '/fixture/wasm-bindgen\n'
+SH
+cat > "$wrapper_root/bin/npm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" > "$NPM_ARGS_LOG"
+printf '%s\n' "$WASM_BINDGEN_BIN" > "$BINDGEN_LOG"
+if [[ "${FAIL_BUILD:-0}" == 1 ]]; then exit 23; fi
+SH
+chmod +x "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" "$wrapper_root/bin/npm"
+for mode in default canonical; do
+  args=()
+  build_script=build:software-safe
+  if [[ "$mode" == canonical ]]; then
+    args+=(--canonical-only)
+    build_script=build:viewer:canonical-only
+  fi
+  PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
+    OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR= FAKE_FRESHNESS_MODE=none \
+    NPM_ARGS_LOG="$TMPDIR/$mode-build-npm" BINDGEN_LOG="$TMPDIR/$mode-build-bindgen" \
+    COPY_ARGS_LOG="$TMPDIR/$mode-build-copy" \
+    "$wrapper_root/scripts/build-viewer-software-safe.sh" "${args[@]}" >/dev/null
+  diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run "$build_script") "$TMPDIR/$mode-build-npm"
+  diff -u <(printf '/fixture/wasm-bindgen\n') "$TMPDIR/$mode-build-bindgen"
+  diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist" "${args[@]}") "$TMPDIR/$mode-build-copy"
+done
+if PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
+  FAIL_BUILD=1 NPM_ARGS_LOG="$TMPDIR/failed-build-npm" BINDGEN_LOG="$TMPDIR/failed-build-bindgen" \
+  COPY_ARGS_LOG="$TMPDIR/failed-build-copy" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only >/dev/null 2>&1; then
+  echo 'canonical source build failure was swallowed' >&2; exit 1
+fi
+[[ ! -e "$TMPDIR/failed-build-copy" ]]
+echo 'Viewer wrapper source build mode forwarding: OK'
 
 # The trusted workflow helper runs against the selected business checkout.
 # Exercise its real argument forwarding and failure propagation for both profiles.
