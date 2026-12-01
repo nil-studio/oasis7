@@ -62,7 +62,7 @@ on:
       linux_cache_shared_key:
         required: true
         type: string
-      non_linux_cache_shared_key:
+      non_linux_cache_shared_key_prefix:
         required: true
         type: string
       non_linux_cache_save_enabled:
@@ -267,7 +267,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           save-if: ${{ inputs.non_linux_cache_save_enabled && job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.checkout_sha == github.sha && github.workflow_sha == github.sha && !inputs.read_only }}
-          shared-key: ${{ inputs.non_linux_cache_shared_key }}
+          shared-key: ${{ inputs.non_linux_cache_shared_key_prefix }}-${{ runner.os }}-${{ inputs.target_triple }}-trusted-v2
           cache-provider: github
           cache-on-failure: ${{ inputs.non_linux_cache_on_failure }}
       - name: Compile native binaries
