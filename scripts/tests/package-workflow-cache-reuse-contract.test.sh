@@ -225,6 +225,30 @@ for target, old, new in (
 
 reusable_native = (root / ".github/workflows/_reusable-package-native.yml").read_text(encoding="utf-8")
 
+# GitHub Actions supports direct YAML aliases but rejects merge keys (<<:).
+# Preserve native lane input parity while keeping trusted_writer as the
+# sole differing authority bit across the read-only and trusted lanes.
+def testnet_native_caller_inputs(workflow, job):
+    body = re.search(
+        rf"^  {job}:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+        workflow, re.M | re.S)["body"]
+    with_body = body.split("    with:\n", 1)[1]
+    pairs = re.findall(r"^      ([a-z_]+): ([^\n]+)$", with_body, re.M)
+    assert pairs and len(pairs) == len(dict(pairs)), job
+    return dict(pairs)
+
+assert "<<:" not in testnet and "&testnet-native-with" not in testnet
+candidate_native = testnet_native_caller_inputs(testnet, "package-native")
+trusted_native = testnet_native_caller_inputs(testnet, "package-native-trusted")
+assert candidate_native["trusted_writer"] == "false"
+assert trusted_native["trusted_writer"] == "true"
+assert (candidate_native | {"trusted_writer": "true"}) == trusted_native
+for key in ("checkout_sha", "platform", "target_triple", "asset_name",
+            "build_profile", "mode", "linux_cache_shared_key",
+            "stage_artifact_name", "non_linux_cache_save_enabled"):
+    assert key in candidate_native and candidate_native[key] == trusted_native[key]
+
+
 # Execute the real BUILDINFO shell fragments from both package workflows in
 # both opt-in modes. An inspector must distinguish a staged canonical-only
 # installer from a compat installer without inferring it from filenames.
