@@ -1,6 +1,6 @@
 use super::super::transport::{
     Command, RESPONSE_DIGEST_DOMAIN, RESPONSE_DOMAIN, Response, ResponseBody, Value,
-    paid_response_digest, verify_paid_server_custody,
+    matches_paid_pinned_identity, paid_response_digest, verify_paid_server_custody,
 };
 use super::*;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1;
@@ -148,23 +148,35 @@ pub(crate) fn verify_formal_rpc_checkpoint_with_context(
             &legacy
         }
     };
-    let (binding, _binding_fee) = match paid {
+    let (binding, _binding_fee) = match paid.as_deref_mut() {
         Some(ctx) => {
             let (binding, fee) = paid_checkpoint_binding(body, &response.checkpoint_bytes, ctx)?;
             (binding, Some(fee))
         }
         None => (Store::binding(body, &response.checkpoint_bytes), None),
     };
-    if binding != response.checkpoint
-        || body.head != response.head
-        || body.authority_id != authority.authority_id()?
-        || body.instance_digest != instance.digest().map_err(fencing_error)?
+    let mismatch = || invalid("formal RPC signed checkpoint/authority/ancestry bridge");
+    if binding != response.checkpoint || body.head != response.head {
+        return Err(mismatch());
+    }
+    let identities_match = match paid {
+        Some(ctx) => matches_paid_pinned_identity(
+            &body.authority_id,
+            &body.instance_digest,
+            authority.definition(),
+            instance,
+            ctx,
+        )?,
+        None => {
+            body.authority_id == authority.authority_id()?
+                && body.instance_digest == instance.digest().map_err(fencing_error)?
+        }
+    };
+    if !identities_match
         || body.activation_ref != authority.activation_ref()
         || body.epoch != authority.definition().epoch
     {
-        return Err(invalid(
-            "formal RPC signed checkpoint/authority/ancestry bridge",
-        ));
+        return Err(mismatch());
     }
     // This is the authenticated native request slot, not the provider
     // checkpoint publication intent and not proof of new-write eligibility.
