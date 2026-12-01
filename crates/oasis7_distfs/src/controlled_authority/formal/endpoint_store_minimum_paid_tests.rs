@@ -280,3 +280,85 @@ fn remote_minimum_borrows_original_witness_and_preserves_signed_bridge() {
         assert!(Store::verify_remote_minimum(&bad_hot, key, min, &witness).is_err());
     });
 }
+
+#[test]
+fn paid_remote_minimum_verifies_original_signed_skip_bridge_in_caller_pool() {
+    with_minimum_history_fixture(|ep, min| {
+        let store = &ep.store;
+        let bytes = store.checkpoint_bytes().unwrap();
+        let key = &ep.instance().endpoint_public_key;
+        let witness = store.minimum_witness(min).unwrap();
+        let (pool, work) = resources();
+        let before = work.remaining_read_bytes();
+        let peak = Cell::new(0);
+        let mut stop = || {
+            peak.set(peak.get().max(pool.used()));
+            false
+        };
+        let verified = Store::verify_remote_minimum_with_context(
+            &bytes,
+            key,
+            min,
+            &witness,
+            Some(&mut work.bounded_context(&pool, &mut stop)),
+        )
+        .unwrap();
+        assert_eq!(verified, store.body);
+        assert!(peak.get() > 0);
+        assert!(work.remaining_read_bytes() < before);
+        assert_eq!(pool.used(), 0);
+        assert!(!child_active(&work, &pool));
+
+        let mut extra = witness.clone();
+        extra.push(witness[0].clone());
+        let mut corrupt = witness.clone();
+        corrupt[1][0] ^= 1;
+        for input in [&witness[..1], extra.as_slice(), corrupt.as_slice()] {
+            let old = Store::verify_remote_minimum(&bytes, key, min, input).unwrap_err();
+            let actual = Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                min,
+                input,
+                Some(&mut work.bounded_context(&pool, &mut || false)),
+            )
+            .unwrap_err();
+            assert_eq!(actual, old);
+            assert_eq!(pool.used(), 0);
+        }
+        let low = Work::new(1000, 1).unwrap();
+        refused(
+            Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                min,
+                &witness,
+                Some(&mut low.bounded_context(&pool, &mut || false)),
+            ),
+            "bounded archive read bytes",
+        );
+        refused(
+            Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                min,
+                &witness,
+                Some(&mut work.bounded_context(&pool, &mut || true)),
+            ),
+            "bounded archive read cancelled",
+        );
+        let gate = leave(&pool, 0);
+        refused(
+            Store::verify_remote_minimum_with_context(
+                &bytes,
+                key,
+                min,
+                &witness,
+                Some(&mut work.bounded_context(&pool, &mut || false)),
+            ),
+            "formal minimum clone admission",
+        );
+        drop(gate);
+        assert_eq!(pool.used(), 0);
+    });
+}
