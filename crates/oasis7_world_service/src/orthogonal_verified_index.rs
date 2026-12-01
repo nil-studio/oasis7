@@ -191,10 +191,13 @@ impl VerifiedIndex {
                 return Err(RetainedCommitError::Index(GatewayError::MissingBlob));
             }
         }
-        let result = commit().map_err(RetainedCommitError::Host)?;
         for reference in refs.iter() {
             entries.get_mut(&reference.cid).unwrap().expires_at_tick = None;
         }
+        // An error may occur after WAL sync but before its receipt is returned.
+        // Keep uncertain commits pinned for this process too; only recovery or
+        // an authoritative checkpoint reconciliation can retire them safely.
+        let result = commit().map_err(RetainedCommitError::Host)?;
         // The synced WAL owns this upgrade. Recovered WAL references override
         // staging TTLs in prepare(), without scanning this index per intent.
         Ok(result)
@@ -264,14 +267,40 @@ mod tests {
         })
         .unwrap();
         assert!(matches!(
-            index.with_verified_refs(&refs, 9, || Err::<(), _>("host failed")),
-            Err(RetainedCommitError::Host("host failed"))
+            index.with_verified_refs(&refs, 9, || {
+                use oasis7_runtime::stage_s1::command_wal::{CommandWal, WalFrame};
+                let mut wal = CommandWal::create(&root.join("wal"), 0, 0).unwrap();
+                wal.commit(&WalFrame {
+                    epoch: 1,
+                    tick: 1,
+                    payload: cid.to_vec(),
+                })
+                .unwrap();
+                Err::<(), _>("receipt failed after WAL sync")
+            }),
+            Err(RetainedCommitError::Host("receipt failed after WAL sync"))
         ));
-        assert!(index.contains(&cid, bytes.len() as u32, 9).unwrap());
-        // This closure tests the retention seam only; actual Host WAL durability
-        // and slot validation are exercised by the Host integration suite.
+        assert_eq!(index.expire(100).unwrap(), 0);
+        store.prune_orphan_blobs().unwrap();
+        assert_eq!(store.get_verified(&hash).unwrap(), bytes);
+        let mut recovered = Vec::new();
+        oasis7_runtime::stage_s1::command_wal::recover_segment(
+            &root.join("wal/wal_00000000000000000000.seg"),
+            true,
+            1,
+            0,
+            |frame| {
+                recovered.push(frame);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].payload, cid);
+        // Host state/receipt slot validation remains a separate integration
+        // obligation; this test proves actual WAL sync and pin error ordering.
         index
-            .with_verified_refs(&refs, 9, || Ok::<_, ()>(()))
+            .with_verified_refs(&refs, 100, || Ok::<_, ()>(()))
             .unwrap();
         assert_eq!(index.expire(100).unwrap(), 0);
         drop(index);
