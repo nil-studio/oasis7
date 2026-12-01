@@ -248,7 +248,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 continue
             jobs = workflow_jobs(wf_path.read_text())
             for name in names:
-                if filename == 'rust.yml' and name in ('viewer-performance-report', 'doc-checker-contracts') and name not in jobs:
+                if filename == 'rust.yml' and name in ('viewer-performance-report', 'doc-checker-contracts', 'launcher-web', 'packaging-contracts') and name not in jobs:
                     continue
                 with self.subTest(workflow=filename, job=name):
                     steps = jobs[name].split('    steps:', 1)[1]
@@ -421,7 +421,7 @@ class WorkflowCorePart8(unittest.TestCase):
 
     def test_historical_source_builds_load_mold_from_the_workflow_revision(self):
         # A historical product checkout may predate the local action entirely.
-        for filename in ('rust.yml', 'mainnet-packages.yml', 'release-packages.yml', 'testnet-packages.yml'):
+        for filename in ('rust.yml', 'release-packages.yml', 'testnet-packages.yml'):
             jobs = workflow_jobs((ROOT / '.github/workflows' / filename).read_text())
             for name, job in jobs.items():
                 if 'uses: ./.github/actions/setup-linux-mold' not in job:
@@ -430,7 +430,7 @@ class WorkflowCorePart8(unittest.TestCase):
                     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                     setup = next(i for i, step in enumerate(steps)
                                  if 'uses: ./.github/actions/setup-linux-mold' in step)
-                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                    if (filename == 'release-packages.yml'
                             and name in ('release_gate_runtime_core', 'release_gate_runtime_support')
                             and '    container:' in job):
                         self.assert_package_runtime_linker_checkout(steps, setup)
@@ -448,7 +448,7 @@ class WorkflowCorePart8(unittest.TestCase):
                             with self.assertRaises(AssertionError):
                                 self.assert_package_runtime_linker_checkout(broken, setup)
                         continue
-                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                    if (filename == 'release-packages.yml'
                             and name == 'release_gate_web' and '    container:' in job):
                         self.assert_release_web_linker_checkout(steps, setup)
                         direct = next(step for step in steps if 'setup-linux-mold/setup.py' in step)
@@ -469,7 +469,7 @@ class WorkflowCorePart8(unittest.TestCase):
                     tools = steps[tools_index]
                     self.assertIn('uses: actions/checkout@', tools)
                     self.assertIn('ref: ${{ github.workflow_sha }}', tools)
-                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
+                    if (filename == 'release-packages.yml'
                             and name == 'release_gate_runtime_sync' and '    container:' in job):
                         self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
                         self.assertNotIn('sparse-checkout-cone-mode: false', tools)
@@ -495,27 +495,9 @@ class WorkflowCorePart8(unittest.TestCase):
                     else:
                         self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
                     self.assertNotIn('sparse-checkout-cone-mode: false', tools)
-                    if (filename == 'mainnet-packages.yml' and name == 'build-web-dist'
-                            and '    container:\n' in job):
-                        self.assertIn('persist-credentials: false', tools)
-                        self.assertEqual([line for line in steps[source_index].splitlines()
-                                          if line.strip() and not line.lstrip().startswith("#")], [
-                            "      - name: Stage the executing workflow's pinned Trunk installer",
-                            '        env:',
-                            '          WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}',
-                            '        run: |',
-                            '          git config --global --add safe.directory "$GITHUB_WORKSPACE"',
-                            '          test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"',
-                            '          installer="$RUNNER_TEMP/oasis7-mainnet-install-trunk.sh"',
-                            '          git show HEAD:scripts/install-ci-trunk.sh > "$installer"',
-                            '          test -s "$installer"',
-                            '          chmod 700 "$installer"',
-                        ])
-                        source_index += 1
-                    # Release/Mainnet Web packaging stages one immutable workflow
+                    # Release Web packaging stages one immutable workflow
                     # helper before checking out an (optionally historical) product tag.
-                    if (filename in ('mainnet-packages.yml', 'release-packages.yml')
-                            and name == 'build-web-dist'):
+                    if filename == 'release-packages.yml' and name == 'build-web-dist':
                         stage = steps[source_index]
                         self.assertIn("name: Stage the executing workflow's Web dist builder", stage)
                         self.assertIn('WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}', stage)
@@ -527,7 +509,7 @@ class WorkflowCorePart8(unittest.TestCase):
                         self.assertLess(source_index, len(steps) - 1)
                         source_index += 1
                     self.assertIn('uses: actions/checkout@', steps[source_index])
-                    if filename in ('mainnet-packages.yml', 'release-packages.yml') and name == 'build-web-dist':
+                    if filename == 'release-packages.yml' and name == 'build-web-dist':
                         self.assertIn('persist-credentials: false', steps[source_index])
                     self.assertNotIn('sparse-checkout:', steps[source_index])
                     if 'runs-on: ${{ matrix.' in job:

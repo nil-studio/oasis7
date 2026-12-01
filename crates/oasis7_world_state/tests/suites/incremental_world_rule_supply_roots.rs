@@ -1,4 +1,3 @@
-#![cfg(all(unix, not(target_arch = "wasm32")))]
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
@@ -24,7 +23,7 @@ use oasis7_world_state::{
     world_rules::{SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, WorldRulesStateV1},
 };
 #[allow(dead_code)]
-#[path = "support/incremental_inventory_fixture.rs"]
+#[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
 fn physical() -> PageIoBudget {
@@ -34,7 +33,7 @@ fn physical() -> PageIoBudget {
     }
 }
 #[allow(dead_code)]
-#[path = "support/incremental_world_rules_fixture.rs"]
+#[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
 const KEY: &str = "outer-record\0é";
@@ -42,7 +41,7 @@ const OLD: &str = "old-member\0é";
 use oasis7_formal_protocol::{
     incremental_execution::TransitionVerifier, incremental_value::ValueNodeWriter,
 };
-#[path = "support/incremental_world_rule_supply_fixture.rs"]
+#[path = "../support/incremental_world_rule_supply_fixture.rs"]
 mod supply_fixture;
 use supply_fixture::{authorization, batch};
 // The new fixed RootRef payload is 165 bytes; the old leaf fixture admitted only 128.
@@ -496,29 +495,3 @@ fn fresh_supply_records_same_transaction_and_root_only_cold_successors() {
         );
     }
 }
-
-// Consolidated sibling incremental integration suites (4-shard LPT balanced).
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_inventory_read.rs"]
-mod incremental_inventory_read;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_id_sets.rs"]
-mod incremental_world_id_sets;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_authorizations.rs"]
-mod incremental_world_rule_authorizations;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_supply_creation.rs"]
-mod incremental_world_rule_supply_creation;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_supply_failures.rs"]
-mod incremental_world_rule_supply_failures;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_supply_genesis.rs"]
-mod incremental_world_rule_supply_genesis;

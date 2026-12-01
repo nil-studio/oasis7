@@ -19,7 +19,7 @@
   "ordinary_dynamic_partition_version": 1,
   "ordinary_universal_sharding_version": 1,
   "architecture_artifact_build_policy_version": 1,
-  "contract_job_consolidation_version": 5,
+  "contract_job_consolidation_version": 6,
   "ordinary_scope_config_slice_version": 2,
   "standalone_cargo_manifest_scope_version": 1,
   "workspace_support_direct_gate_version": 2,
@@ -37,7 +37,8 @@
     "packaging_contracts": "baseline",
     "cargo_tooling_contracts": "scenario-regression",
     "windows_rollout": "fleet-health",
-    "operational_contracts": "workflow-governance"
+    "operational_contracts": "workflow-governance",
+    "launcher_web": "baseline"
   },
   "ordinary_case_prefix_contract_version": 1,
   "ordinary_fast_group_contract_version": 1,
@@ -103,6 +104,76 @@
   "ordinary_controls_in_rust_baseline_version": 1,
   "scoped_production_cfg_version": 1,
   "fleet_health_subcontracts_version": 1,
+  "native_default_test_packages": [
+    "oasis7_cas",
+    "oasis7_distfs",
+    "oasis7_formal_protocol",
+    "oasis7_net",
+    "oasis7_node"
+  ],
+  "distfs_industry_target": {
+    "package": "oasis7_distfs",
+    "target_kind": "test",
+    "target_name": "incremental_industry_jobs"
+  },
+  "fleet_health_subcontract_packages": {
+    "hosted_access": ["oasis7_hosted_access"],
+    "macos_signer": [
+      "oasis7_context",
+      "oasis7_local_signer",
+      "oasis7_secure_envelope",
+      "oasis7_signer_protocol"
+    ]
+  },
+  "workspace_support_signer_image_profile_sets": [
+    ["oasis7_local_signer"],
+    ["oasis7_context", "oasis7_local_signer"],
+    ["oasis7_local_signer", "oasis7_signer_protocol"],
+    ["oasis7_context", "oasis7_local_signer", "oasis7_signer_protocol"]
+  ],
+  "standalone_cargo_manifest_scopes": {
+    "builtin_wasm_module_packages": ["oasis7_wasm_build", "wasm_build_suite"],
+    "minimal_module_template_packages": ["wasm_build_suite"]
+  },
+  "pixel_platform_package": "pixel_world_bridge",
+  "artifact_consumer_extra_groups": [
+    "consensus",
+    "distfs",
+    "fleet_health",
+    "net",
+    "node",
+    "pixel_world_bridge",
+    "viewer_js_required"
+  ],
+  "targeted_policy_required_packages": {
+    "runtime_host_packages": ["oasis7_runtime_host", "oasis7"],
+    "anchor_packages": ["oasis7_chain_runtime"],
+    "viewer_runtime_package": "oasis7_viewer_runtime"
+  },
+  "provider_artifact_checker": {
+    "package": "oasis7_distfs",
+    "features": ["sync-builtin-wasm-identity"],
+    "bin": "sync_builtin_wasm_identity"
+  },
+  "snapshot_regression_owners": {
+    "snapshot-tests": "oasis7",
+    "viewer-snapshot-tests": "oasis7_viewer_runtime"
+  },
+  "artifact_build_contracts": {
+    "viewer_binary": {"package": "oasis7_viewer_runtime", "bin": "oasis7_viewer_live"},
+    "runtime_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_chain_runtime"},
+    "endpoint_binary": {"package": "oasis7_distfs", "bin": "oasis7_durability_endpoint"},
+    "distfs_lib_package": "oasis7_distfs",
+    "formal_required_package": "oasis7_chain_runtime",
+    "storage_lib_packages": [
+      "oasis7_cas",
+      "oasis7_formal_protocol",
+      "oasis7_runtime",
+      "oasis7_world_state",
+      "oasis7_world_projection",
+      "oasis7_world_service"
+    ]
+  },
   "dark_slice_contract": {
     "version": 1,
     "mode": "enforced",
@@ -137,11 +208,8 @@
       {"package": "oasis7_game_client", "target_kind": "bin", "target_name": "oasis7_dev_test_remote", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 72},
       {"package": "oasis7_game_client", "target_kind": "bin", "target_name": "oasis7_dev_test_remote_tools", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 72},
       {"package": "oasis7_game_client", "target_kind": "lib", "target_name": "oasis7_game_client", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 21336},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_catalog_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 760},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_local_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 52},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_local_transport", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_service_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 144},
-      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "identity_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 252},
+      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "catalog_and_identity_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1012},
+      {"package": "oasis7_game_client", "target_kind": "test", "target_name": "dev_test_cli", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 197},
       {"package": "oasis7_game_client", "target_kind": "test", "target_name": "legacy_profile", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 17},
       {"package": "oasis7_hosted_access", "target_kind": "lib", "target_name": "oasis7_hosted_access", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 594},
       {"package": "oasis7_launcher_backend", "target_kind": "bin", "target_name": "oasis7_game_launcher", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 8452},
@@ -159,40 +227,12 @@
       {"package": "oasis7_provider_tools", "target_kind": "bin", "target_name": "oasis7_llm_provider_probe", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 79},
       {"package": "oasis7_provider_tools", "target_kind": "bin", "target_name": "oasis7_provider_parity_bench", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 86},
       {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 53589},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_agent_authority_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 57736},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_agent_event", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 8810},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_agent_genesis", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 287},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_agent_subtree", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 28148},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_authenticated_nonces", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10044},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_cognition_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 77024},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_diplomacy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 76088},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_due_module_batch", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5496},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_factory_authority_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 50798},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_factory_record_closure", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 37630},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_factory_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 27980},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_fixed_economy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 18838},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_full_scales", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 52049},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_full_scales", "variant": "required-risk-0", "mode": "batch", "selector": "", "elapsed_ms": 61234},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_governance_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 33662},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_installed_module_targets", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5228},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_inventory_change", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4776},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_logistics_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 15264},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_main_token_policy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 95016},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_material_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 37650},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_module_marketplace_physical", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 16404},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_reward_budget_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 46108},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_allocators", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4770},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_artifact_resources", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 21776},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_capability_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 26977},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_commit", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 3256},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_effect_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 25000},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_governance_controls", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2904},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_runtime_scheduler_controls", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 32490},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "module_input_cbor", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 8},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "module_lifecycle", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "module_state", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 16},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "module_store", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "module_subscription_filters", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 12},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "pr_fast_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6535},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "pr_fast_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 22},
       {"package": "oasis7_runtime_host", "target_kind": "lib", "target_name": "oasis7_runtime_host", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 30},
@@ -215,24 +255,19 @@
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_inventory_read", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2322},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_json_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 482},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_ledger_value", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1500},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_balances", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7252},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_id_sets", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4846},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_number_maps", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 3376},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_authorizations", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 951},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_batches", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2387},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_effects", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7384},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_lineages", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5701},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_organization_pages", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 45343},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_organization_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 31762},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_organization_root_closure", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10254},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_shipments", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4970},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_bad_roots", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 11221},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_cold_point", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2364},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_creation", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 810},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_failures", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7382},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_genesis", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5980},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_pages", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 30360},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_rule_supply_roots", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 8216},
+      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 134154},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_text_maps", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6204},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_u64", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 3308},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "pr_fast_reducers", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 4},
@@ -310,10 +345,9 @@
         "crates/oasis7_game_client/src/bin/oasis7_game_client.rs": "f0e672b7b81c4b6259ce3c6286ec2345558b9f7c3b5e1c87e4dd26cc2ed87587"
       },
       "tests": [
-        "crates/oasis7_game_client/tests/identity_cli.rs",
-        "crates/oasis7_game_client/tests/dev_test_catalog_cli.rs",
+        "crates/oasis7_game_client/tests/catalog_and_identity_cli.rs",
         "crates/oasis7_game_client/tests/legacy_profile.rs",
-        "crates/oasis7_game_client/tests/dev_test_service_cli.rs"
+        "crates/oasis7_game_client/tests/dev_test_cli.rs"
       ],
       "deferred_consumers": ["oasis7_agent_harness", "oasis7_model_provider"]
     }
@@ -367,23 +401,16 @@
         "dev_test_service::tests::capabilities_enforce_credential_and_closed_methods"
       ]
     },
-    "game-client-identity-cli": {
+    "game-client-catalog-and-identity-cli": {
       "package": "oasis7_game_client",
       "target_kind": "test",
-      "target_name": "identity_cli",
-      "default_features": true,
-      "features": [],
-      "cases": ["executable_initializes_and_reopens_encrypted_identity_without_network_or_secret_output"]
-    },
-    "game-client-catalog-cli": {
-      "package": "oasis7_game_client",
-      "target_kind": "test",
-      "target_name": "dev_test_catalog_cli",
+      "target_name": "catalog_and_identity_cli",
       "default_features": true,
       "features": [],
       "cases": [
-        "operator_cli_rejects_public_directory_and_lists_without_credential_references",
-        "trusted_tls_registration_is_idempotent_and_rejects_subject_replacement"
+        "identity_cli::executable_initializes_and_reopens_encrypted_identity_without_network_or_secret_output",
+        "dev_test_catalog_cli::operator_cli_rejects_public_directory_and_lists_without_credential_references",
+        "dev_test_catalog_cli::trusted_tls_registration_is_idempotent_and_rejects_subject_replacement"
       ]
     },
     "game-client-legacy-profile": {
@@ -400,13 +427,13 @@
     "game-client-service-cli": {
       "package": "oasis7_game_client",
       "target_kind": "test",
-      "target_name": "dev_test_service_cli",
+      "target_name": "dev_test_cli",
       "default_features": true,
       "features": [],
       "cases": [
-        "real_service_cli_preserves_credentials_closed_methods_and_usage",
-        "cli_rejects_public_symlink_and_invalid_configurations",
-        "cli_enforces_exact_input_boundaries_and_argument_errors"
+        "dev_test_service_cli::real_service_cli_preserves_credentials_closed_methods_and_usage",
+        "dev_test_service_cli::cli_rejects_public_symlink_and_invalid_configurations",
+        "dev_test_service_cli::cli_enforces_exact_input_boundaries_and_argument_errors"
       ]
     },
     "runtime-basic": {
@@ -686,15 +713,13 @@
     {
       "paths": [
         "crates/oasis7_game_client/src/dev_test_service_cli.rs",
-        "crates/oasis7_game_client/tests/identity_cli.rs",
-        "crates/oasis7_game_client/tests/dev_test_catalog_cli.rs",
+        "crates/oasis7_game_client/tests/catalog_and_identity_cli.rs",
         "crates/oasis7_game_client/tests/legacy_profile.rs",
-        "crates/oasis7_game_client/tests/dev_test_service_cli.rs"
+        "crates/oasis7_game_client/tests/dev_test_cli.rs"
       ],
       "targets": [
         "game-client-lib",
-        "game-client-identity-cli",
-        "game-client-catalog-cli",
+        "game-client-catalog-and-identity-cli",
         "game-client-legacy-profile",
         "game-client-service-cli"
       ],
@@ -1294,7 +1319,6 @@
     ".github/workflows/ecs-packages.yml": ["workflow_governance", "packaging_contracts"],
     ".github/workflows/ecs-build-metrics.yml": ["workflow_governance", "compile_metrics"],
     ".github/workflows/hosted-login-linux-build.yml": ["workflow_governance"],
-    ".github/workflows/mainnet-packages.yml": ["workflow_governance", "packaging_contracts"],
     ".github/workflows/pages.yml": ["workflow_governance", "site_quality"],
     ".github/workflows/pr-boundary-gate.yml": ["workflow_governance"],
     ".github/workflows/release-packages.yml": ["workflow_governance", "packaging_contracts"],

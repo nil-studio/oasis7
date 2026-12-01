@@ -27,15 +27,21 @@ import tomllib
 import shlex
 
 
-def _load_scope_capabilities(scope_config=None):
+def _load_scope_config(scope_config=None):
     config_path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
     if not config_path.is_file():
         return {}
-    caps = json.loads(config_path.read_text(encoding='utf-8')).get('package_capabilities')
+    loaded = json.loads(config_path.read_text(encoding='utf-8'))
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _load_scope_capabilities(scope_config=None):
+    caps = _load_scope_config(scope_config).get('package_capabilities')
     return caps if isinstance(caps, dict) else {}
 
 
-_DEFAULT_CAPS = _load_scope_capabilities()
+_DEFAULT_SCOPE_CONFIG = _load_scope_config()
+_DEFAULT_CAPS = _DEFAULT_SCOPE_CONFIG.get('package_capabilities') if isinstance(_DEFAULT_SCOPE_CONFIG.get('package_capabilities'), dict) else {}
 _BUILTIN_TEST_FIXTURE_OWNERS = frozenset(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and 'builtin_test_modules' in (cap.get('host_docker_wasm_fixtures') or ())
@@ -63,6 +69,7 @@ _SPLITTABLE_LIB_PACKAGES = frozenset(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and isinstance(cap.get('splittable_lib_harness'), dict)
 )
+_PRIMARY_RUNTIME_PACKAGE = next(iter(sorted(_UNIVERSAL_V2_ANCHORS)), None)
 
 
 class ProviderArtifact:
@@ -123,10 +130,18 @@ class ProviderArtifact:
         directory = bundle / relative_directory
         directory.mkdir(parents=True, exist_ok=True)
         files = {}
-        subprocess.run(['cargo', 'build', '--locked', '-p', 'oasis7_distfs', '--features',
-                        'sync-builtin-wasm-identity', '--bin', 'sync_builtin_wasm_identity'],
-                       cwd=root, check=True, env={key:value for key,value in os.environ.items() if key != 'RUSTC_WRAPPER'})
-        checker = 'sync_builtin_wasm_identity' + ('.exe' if os.name == 'nt' else '')
+        checker_spec = _load_scope_config().get('provider_artifact_checker') or _DEFAULT_SCOPE_CONFIG.get('provider_artifact_checker', {})
+        checker_pkg = checker_spec.get('package')
+        checker_bin = checker_spec.get('bin')
+        checker_features = checker_spec.get('features') or ()
+        if not isinstance(checker_pkg, str) or not checker_pkg or not isinstance(checker_bin, str) or not checker_bin:
+            raise ValueError('missing provider_artifact_checker in ci-required-scope.json')
+        cmd = ['cargo', 'build', '--locked', '-p', checker_pkg]
+        if checker_features:
+            cmd.extend(['--features', ','.join(checker_features)])
+        cmd.extend(['--bin', checker_bin])
+        subprocess.run(cmd, cwd=root, check=True, env={key: value for key, value in os.environ.items() if key != 'RUSTC_WRAPPER'})
+        checker = checker_bin + ('.exe' if os.name == 'nt' else '')
         files['checker'] = f'{relative_directory}/{checker}'
         shutil.copy2(root / 'target/debug' / checker, bundle / files['checker'])
         libraries = []
@@ -699,6 +714,9 @@ def validate_ordinary_partitions(plan):
     # Match the trusted planner's bounded v1 policy-migration layout without
     # calling required_packages(), which re-enters fast_plan validation.
     contract = resolve_ordinary_execution_contract(plan) if 'ordinary_execution_contract' in plan else None
+    policy_req = _load_scope_config().get('targeted_policy_required_packages') or _DEFAULT_SCOPE_CONFIG.get('targeted_policy_required_packages', {})
+    host_pkgs = policy_req.get('runtime_host_packages', ())
+    viewer_pkg = policy_req.get('viewer_runtime_package')
     targeted_policy = (
         plan.get('scope') == 'targeted'
         and plan.get('execution_profile') in ('pr-fast', 'main-fast')
@@ -706,9 +724,10 @@ def validate_ordinary_partitions(plan):
         and not {'fast_execution_version', 'ordinary_partition_version',
                  'ordinary_fast_targets', 'ordinary_full_fast_targets'}.intersection(plan)
         and isinstance(plan.get('oasis7_required_packages'), list)
-        and ('oasis7_runtime_host' in plan['oasis7_required_packages'] or 'oasis7' in plan['oasis7_required_packages'])
+        and bool(host_pkgs) and bool(viewer_pkg)
+        and any(pkg in plan['oasis7_required_packages'] for pkg in host_pkgs)
         and bool(_UNIVERSAL_V2_ANCHORS.intersection(plan['oasis7_required_packages']))
-        and 'oasis7_viewer_runtime' in plan['oasis7_required_packages']
+        and viewer_pkg in plan['oasis7_required_packages']
     )
     if 'ordinary_controls_in_rust_baseline_version' in plan or 'ordinary_wasm_group' in plan:
         if (type(plan.get('ordinary_controls_in_rust_baseline_version')) is not int
@@ -1078,10 +1097,14 @@ def package_features(packages, plan=None, *, include_full=False):
 def required_arguments(plan=None, phase='native'):
     if phase == 'distfs-industry':
         targets = ordinary_fast_targets(plan)
+        industry = _load_scope_config().get('distfs_industry_target') or _DEFAULT_SCOPE_CONFIG.get('distfs_industry_target', {})
+        industry_pkg = industry.get('package')
+        industry_kind = industry.get('target_kind')
+        industry_name = industry.get('target_name')
         selected = targets is None or any(
-            target['package'] in ('oasis7', 'oasis7_distfs')
-            and target['target_kind'] == 'test'
-            and target['target_name'] == 'incremental_industry_jobs'
+            target['package'] in ('oasis7', industry_pkg)
+            and target['target_kind'] == industry_kind
+            and target['target_name'] == industry_name
             for target in targets)
         return ['run' if selected else 'skip']
     if phase == 'distfs-clippy-group':
@@ -1414,7 +1437,7 @@ def snapshot_regressions(manifest):
     if plan is None:
         return DEFAULT_SNAPSHOT_REGRESSIONS
     packages = set(required_packages(plan))
-    owners = {'viewer-snapshot-tests': 'oasis7_viewer_runtime', 'snapshot-tests': 'oasis7'}
+    owners = _load_scope_config().get('snapshot_regression_owners') or _DEFAULT_SCOPE_CONFIG.get('snapshot_regression_owners', {})
     selected = tuple((owner, pattern) for owner, pattern in DEFAULT_SNAPSHOT_REGRESSIONS if owners[owner] in packages)
     viewer = 'viewer-snapshot-tests'
     if (owners[viewer] in packages and manifest.get('scope') == 'ordinary' and reuse_ordinary_viewer_snapshot(plan)
@@ -1676,15 +1699,25 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     required_features = ['test_tier_required']
     required_pkgs = load_oasis7_required_packages()
     required_package_args = [arg for package in required_pkgs for arg in ('-p', package)]
+    scope_cfg = _load_scope_config()
+    build_contracts = scope_cfg.get('artifact_build_contracts') or _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {})
+    snapshot_owners = scope_cfg.get('snapshot_regression_owners') or _DEFAULT_SCOPE_CONFIG.get('snapshot_regression_owners', {})
+    viewer_spec = build_contracts.get('viewer_binary', {})
+    runtime_spec = build_contracts.get('runtime_binary', {})
+    endpoint_spec = build_contracts.get('endpoint_binary', {})
+    distfs_lib_pkg = build_contracts.get('distfs_lib_package')
+    formal_req_pkg = build_contracts.get('formal_required_package')
+    storage_lib_pkgs = build_contracts.get('storage_lib_packages', ())
+    viewer_snapshot_pkg = snapshot_owners.get('viewer-snapshot-tests')
     # Full and legacy snapshot variants preserve the original default features.
     variants = [
-        ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live', '--features', 'test_tier_required'], required_features),
+        ('viewer', ['build', '-p', viewer_spec['package'], '--bin', viewer_spec['bin'], '--features', 'test_tier_required'], required_features),
         ('required', ['test', *required_package_args, '--tests', '--features', 'test_tier_required', '--no-run'], required_features),
-        ('runtime', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_chain_runtime', '--features', 'test_tier_required'], required_features),
-        ('endpoint', ['build', '-p', 'oasis7_distfs', '--bin', 'oasis7_durability_endpoint', '--release'], []),
-        ('distfs-tests', ['test', '-p', 'oasis7_distfs', '--lib', '--no-run'], []),
+        ('runtime', ['build', '-p', runtime_spec['package'], '--bin', runtime_spec['bin'], '--features', 'test_tier_required'], required_features),
+        ('endpoint', ['build', '-p', endpoint_spec['package'], '--bin', endpoint_spec['bin'], '--release'], []),
+        ('distfs-tests', ['test', '-p', distfs_lib_pkg, '--lib', '--no-run'], []),
         *( [('snapshot-tests', ['test', '-p', 'oasis7', '--lib', '--no-run'], [])] if 'oasis7' in required_pkgs else [] ),
-        ('viewer-snapshot-tests', ['test', '-p', 'oasis7_viewer_runtime', '--lib', '--no-run'], []),
+        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib', '--no-run'], []),
     ]
     if scope == 'all':
         return variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
@@ -1702,10 +1735,10 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             features = native_args[native_args.index('--features') + 1].split(',') if '--features' in native_args else []
             selected = [('required', ['test', *native_args, '--no-run'], features)]
             if packages & load_legacy_viewer_process_consumers():
-                viewer_features = package_features(['oasis7_viewer_runtime'], plan)
-                selected.insert(0, ('viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin', 'oasis7_viewer_live',
+                viewer_features = package_features([viewer_spec['package']], plan)
+                selected.insert(0, ('viewer', ['build', '-p', viewer_spec['package'], '--bin', viewer_spec['bin'],
                                                '--features', ','.join(viewer_features)], viewer_features))
-            owners = {'snapshot-tests': 'oasis7', 'viewer-snapshot-tests': 'oasis7_viewer_runtime'}
+            owners = snapshot_owners
             selected.extend(v for v in variants if owners.get(v[0]) in packages
                             and (v[0] != 'viewer-snapshot-tests' or not reuse_ordinary_viewer_snapshot(plan)
                                  or owners[v[0]] + '/test_tier_required' not in features))
@@ -1720,16 +1753,16 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         # required roots without compiling their unrelated harnesses.
         features = ['test_tier_required', 'ci_formal_required_features']
         if scope == 'storage-required':
-            features.append('oasis7_chain_runtime/ci_storage_acceptance')
+            features.append(f'{formal_req_pkg}/ci_storage_acceptance')
         roots = ['-p', 'oasis7'] if 'oasis7' in workspace_package_manifests() else []
-        core = ('formal-required', ['test', *roots, '-p', 'oasis7_chain_runtime',
+        core = ('formal-required', ['test', *roots, '-p', formal_req_pkg,
                 '--lib', '--bins', '--features', ','.join(features), '--no-run'], features)
         result = [core, *(v for v in variants if v[0] in ('runtime', 'endpoint', 'distfs-tests'))]
         if scope in FORMAL_COMPONENTS:
             return [variant for variant in result if (variant[0] == 'endpoint') == (scope == 'formal-endpoint')]
         if scope == 'storage' or scope in STORAGE_COMPONENTS:
-            result.append(('storage-libs', ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol',
-                '-p', 'oasis7_runtime', '-p', 'oasis7_world_state', '-p', 'oasis7_world_projection', '-p', 'oasis7_world_service', '--lib', '--no-run'], []))
+            storage_args = [arg for pkg in storage_lib_pkgs for arg in ('-p', pkg)]
+            result.append(('storage-libs', ['test', *storage_args, '--lib', '--no-run'], []))
         return [v for v in result if v[0] in STORAGE_COMPONENTS[scope]] if scope in STORAGE_COMPONENTS else result
     raise ValueError('unknown build scope: ' + scope)
 
@@ -2246,16 +2279,19 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants):
         return
     if 'test_tier_required' not in parsed.get('features', {}):
         return
+    runtime_pkg = _PRIMARY_RUNTIME_PACKAGE
+    if not runtime_pkg:
+        return
     if any(variant == 'required' and args == [
-            'test', '-p', 'oasis7_chain_runtime', '--tests',
-            '--features', 'oasis7_chain_runtime/test_tier_required', '--no-run']
+            'test', '-p', runtime_pkg, '--tests',
+            '--features', f'{runtime_pkg}/test_tier_required', '--no-run']
            for variant, args, _ in variants):
         return
     lightest_test = ROOT / 'crates/oasis7_chain_runtime/tests/incremental_cognition_history_original.rs'
     selector = (['--test', 'incremental_cognition_history_original']
                 if lightest_test.is_file() else ['--tests'])
-    command = ['cargo', 'test', '-p', 'oasis7_chain_runtime', *selector,
-               '--features', 'oasis7_chain_runtime/test_tier_required',
+    command = ['cargo', 'test', '-p', runtime_pkg, *selector,
+               '--features', f'{runtime_pkg}/test_tier_required',
                '--no-run', '--locked', '--message-format=json-render-diagnostics']
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -2439,7 +2475,7 @@ def ordinary_candidate_image_eligible(plan):
         return False
     return all(
         isinstance(t, dict) and t.get('target_kind') == 'test'
-        and (t.get('package') != 'oasis7_chain_runtime' or plan.get('scope') not in ('full', 'explicit-full'))
+        and (t.get('package') not in _PREVIEW_PROVIDER_FIXTURE_OWNERS or plan.get('scope') not in ('full', 'explicit-full'))
         for t in risk_targets
     )
 
@@ -2829,7 +2865,7 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
         runtime = {name for name in included if (
             manifest['binaries'][name].get('package'), manifest['binaries'][name].get('target'),
             manifest['binaries'][name].get('target_kind'), manifest['binaries'][name].get('variant')) == (
-                'oasis7_chain_runtime', 'oasis7_chain_runtime', ['lib'], 'required')}
+                _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
         if plan.get('ordinary_universal_sharding_version') == 1 and not runtime:
             if len(shared) > 1 or any(ownership[name] != set(owners) for name in shared):
                 raise ValueError('universal ordinary delivery may share at most one complete batch target across all owners')
@@ -3981,7 +4017,7 @@ def ordinary_entries(manifest):
             continue
         ordinary = set(binary['tests']) - set(binary['ignored_tests'])
         runtime_library = ((binary.get('package'), binary.get('target_kind'), binary.get('target')) ==
-                           ('oasis7_chain_runtime', ['lib'], 'oasis7_chain_runtime'))
+                           (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE))
         deferred_cases = set(deferred.get(name, ()))
         if targets is not None and runtime_library:
             # A bounded fast build has a generated logical name, but it still
@@ -4031,7 +4067,7 @@ def ordinary_artifact_entries(manifest, plan, partition):
         if entry.get('batch') and binary['target_kind'] == ['lib']:
             owner = 'component-libs'
             if (binary.get('variant') == 'required'
-                    and binary['package'] == binary['target'] == 'oasis7_chain_runtime'):
+                    and binary['package'] == binary['target'] == _PRIMARY_RUNTIME_PACKAGE):
                 owner = 'runtime'
         else:
             integration_index += 1
@@ -4061,7 +4097,7 @@ def expand_ordinary_batches(entries, binaries):
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
         exclusive = sorted(tests & ORDINARY_EXCLUSIVE_RUNTIME_CASES) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
-            and binary.get('package') == binary.get('target') == 'oasis7_chain_runtime') else []
+            and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
         if not exclusive:
             expanded.append(entry)
             continue
@@ -4099,7 +4135,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         manifest['binaries'][entry['binary']].get('target'),
         manifest['binaries'][entry['binary']].get('target_kind'),
         manifest['binaries'][entry['binary']].get('variant')) == (
-            'oasis7_chain_runtime', 'oasis7_chain_runtime', ['lib'], 'required')]
+            _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')]
     splittable_packages = set(_SPLITTABLE_LIB_PACKAGES)
     if universal_sharding and isinstance(effective_plan, dict) and 'ordinary_execution_contract' in effective_plan:
         splittable_packages.update(resolve_ordinary_execution_contract(effective_plan)['logical_harness_aliases'])
@@ -4368,7 +4404,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                     (item['count'] or 0) * 800
                     if entry.get('batch') and (
                         binary.get('package'), binary.get('target'), kinds, binary.get('variant')) == (
-                            'oasis7_chain_runtime', 'oasis7_chain_runtime', ['lib'], 'required')
+                            _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')
                     else 0
                 )
                 return (

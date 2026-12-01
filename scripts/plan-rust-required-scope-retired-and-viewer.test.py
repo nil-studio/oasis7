@@ -497,7 +497,7 @@ class MainFastHistoricalRetiredPathsTests(_ScopeFixtureBase):
         for profile in ('periodic-full', 'candidate-full'):
             full = selector.full_plan(real_cfg, profile, self.base)
             self.assertEqual(full.get('command_center_offline_version'), 1)
-            self.assertEqual(full.get('contract_job_consolidation_version'), 5)
+            self.assertEqual(full.get('contract_job_consolidation_version'), 6)
             self.assertIn('command_center', full['groups'])
 
         self.git('checkout', '-q', self.base)

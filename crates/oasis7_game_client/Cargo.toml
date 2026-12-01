@@ -3,6 +3,7 @@ name = "oasis7_game_client"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+autotests = false
 
 [dependencies]
 oasis7_client_storage = { path = "../oasis7_client_storage" }
@@ -34,3 +35,15 @@ libc = "0.2"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "legacy_profile"
+path = "tests/legacy_profile.rs"
+
+[[test]]
+name = "dev_test_cli"
+path = "tests/dev_test_cli.rs"
+
+[[test]]
+name = "catalog_and_identity_cli"
+path = "tests/catalog_and_identity_cli.rs"

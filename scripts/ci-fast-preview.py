@@ -41,8 +41,8 @@ SAMPLES = {
     'game-client-private-unix': dict(
         paths=('crates/oasis7_game_client/src/dev_test_service_cli.rs',),
         targets=frozenset(('oasis7_game_client', kind, name) for kind, name in (
-            ('lib', 'oasis7_game_client'), ('test', 'identity_cli'), ('test', 'dev_test_catalog_cli'),
-            ('test', 'legacy_profile'), ('test', 'dev_test_service_cli'))),
+            ('lib', 'oasis7_game_client'), ('test', 'catalog_and_identity_cli'),
+            ('test', 'legacy_profile'), ('test', 'dev_test_cli'))),
         packages=['oasis7_game_client'], default_features=True, features=[], consumer_groups=frozenset()),
     'executable-image': dict(
         paths=('crates/oasis7_executable_image/src/digest.rs',),

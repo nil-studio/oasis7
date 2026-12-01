@@ -166,7 +166,8 @@ def validate_candidate_graph(workflow, config):
         'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
         'codex-agent-config-validation', 'compile-metrics', 'site-quality',
         'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-        'macos-package-contract',
+        'macos-package-contract', 'launcher-web', 'operational-contracts',
+        'packaging-contracts',
     }
     expected -= {job for job in retired_zombie_jobs if job not in jobs}
     if config.get('workspace_support_direct_gate_version') in (1, 2):
@@ -192,7 +193,8 @@ def validate_candidate_graph(workflow, config):
         'fromJSON(needs.select.outputs.plan).scope == \'explicit-full\' || '
         '(fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 3 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && '
-        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5)) && '
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && '
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && '
         'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\') || fromJSON(\'["windows-2022"]\')) }}'
     )
     if (subcontract_fleet_os not in fleet

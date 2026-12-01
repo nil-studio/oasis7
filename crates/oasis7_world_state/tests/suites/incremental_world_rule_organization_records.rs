@@ -1,4 +1,3 @@
-#![cfg(all(unix, not(target_arch = "wasm32")))]
 use oasis7_agent_api::world_action::{
     OrganizationEstateRightV1 as Right, OrganizationEstateScopeV1 as Scope,
 };
@@ -28,7 +27,7 @@ use oasis7_world_state::{
     },
 };
 #[allow(dead_code)]
-#[path = "support/incremental_inventory_fixture.rs"]
+#[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
 // The rich owner fixture has55 original leaves and at most19 fixed query paths.
@@ -40,7 +39,7 @@ fn physical() -> PageIoBudget {
     }
 }
 #[allow(dead_code)]
-#[path = "support/incremental_world_rules_fixture.rs"]
+#[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
 const CASE: &str = " outer-case\0\u{e9} ";
@@ -565,51 +564,33 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
     }
 }
 
-#[path = "support/incremental_world_rule_organization_relative_bad_roots.rs"]
+#[path = "../support/incremental_world_rule_organization_relative_bad_roots.rs"]
 mod relative_bad_roots;
 #[test]
 fn nested_markers_and_required_columns_are_mandatory_in_complete_raw_scan() {
     relative_bad_roots::exercise();
 }
 
-#[path = "support/incremental_world_rule_organization_relative_transitions.rs"]
+#[path = "../support/incremental_world_rule_organization_relative_transitions.rs"]
 mod relative_transitions;
 #[test]
 fn qualified_scope_changes_and_closed_deletes_have_independent_receiver_and_cold_successors() {
     relative_transitions::exercise();
 }
 
-#[path = "support/incremental_world_rule_organization_relative_failures.rs"]
+#[path = "../support/incremental_world_rule_organization_relative_failures.rs"]
 mod relative_failures;
 #[test]
 fn qualified_point_failures_and_final_noop_cancellation_poison_successful_prefix() {
     relative_failures::exercise();
 }
 
-#[path = "support/incremental_world_rule_organization_relative_genesis_failures.rs"]
+#[path = "../support/incremental_world_rule_organization_relative_genesis_failures.rs"]
 mod relative_genesis_failures;
 #[test]
 fn qualified_genesis_failures_discard_the_combined_prefix() {
     relative_genesis_failures::exercise();
 }
 
-#[path = "support/incremental_world_rule_organization_relative_fields.rs"]
+#[path = "../support/incremental_world_rule_organization_relative_fields.rs"]
 mod typed_fields;
-
-// Consolidated sibling incremental integration suites (4-shard LPT balanced).
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_field_presence.rs"]
-mod incremental_field_presence;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_inventory_genesis.rs"]
-mod incremental_inventory_genesis;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_batches.rs"]
-mod incremental_world_rule_batches;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_world_rule_shipments.rs"]
-mod incremental_world_rule_shipments;

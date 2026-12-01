@@ -3,7 +3,7 @@ use oasis7_agent_api::identity::{NativeIdentityChallengeV1, NativeIdentityPurpos
 #[test]
 fn identity_codec_matches_independent_cross_language_vectors() {
     let vectors: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/native_identity_v1.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/native_identity_v1.json")).unwrap();
     for v in vectors.as_array().unwrap() {
         let purpose = match v["purpose"].as_str().unwrap() {
             "login" => NativeIdentityPurposeV1::Login,
