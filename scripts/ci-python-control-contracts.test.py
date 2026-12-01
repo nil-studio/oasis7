@@ -1344,7 +1344,7 @@ class GovernanceOwnership(unittest.TestCase):
         lines = trace_file.read_text().splitlines()
         self.assertEqual(lines[0], 'telemetry')
         self.assertIn('python3 ./scripts/security/codeql-plan.test.py', lines)
-        self.assertIn('python3 ./scripts/safe-git-archive.test.py', lines)
+        self.assertIn('python3 ./scripts/tests/safe-git-archive.test.py', lines)
         self.assertEqual(len(lines), 16)
 
         bad_jobs = subprocess.run(

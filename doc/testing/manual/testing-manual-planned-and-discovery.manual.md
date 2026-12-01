@@ -337,7 +337,7 @@ This is best-effort process-local refresh, not a guarantee of uninterrupted disc
 <a id="traffic-durable-attempt"></a>
 ### 独立 traffic 持久尝试与历史事务：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[traffic 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#traffic-durable-attempt)。执行 `bash scripts/p2p-real-env-observability-monitor.test.sh`，其中应包含实际入口 `scripts/p2p-real-env-traffic-durable.test.py`；另保留现有流量归约和新鲜度回归。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[traffic 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#traffic-durable-attempt)。执行 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`，其中应包含实际入口 `scripts/tests/p2p-real-env-traffic-durable.test.py`；另保留现有流量归约和新鲜度回归。
 
 - 实际 wrapper 与隔离 HTTP／SSH／接口替身覆盖 pre-probe pending、SIGKILL、同钟、旧 A 对新 B pending／失败、预发布／终态失败、损坏状态及恢复；类型误用／旧无类型外层兼容沿共享 helper 回归。
 - 用固定来源的真实旧 wrapper 先生成历史及时间戳 run，再用新入口在同一 root 初始化；核对 seq1 pending 不采用旧成功、旧工件逐字节保留、后续 seq2 可继续，以及混入孤立版本化工件仍拒绝。
@@ -347,7 +347,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[traffic 持�
 <a id="snapshot-durable-attempt"></a>
 ### 独立 snapshot 持久尝试：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[snapshot 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#snapshot-durable-attempt)。执行 `bash scripts/p2p-real-env-triad-snapshot.test.sh` 与 `bash scripts/p2p-real-env-observability-monitor.test.sh`；实际入口回归为 `scripts/p2p-real-env-snapshot-durable.test.py`，应接入普通运维合同选测入口。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[snapshot 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#snapshot-durable-attempt)。执行 `bash scripts/tests/p2p-real-env-triad-snapshot.test.sh` 与 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`；实际入口回归为 `scripts/tests/p2p-real-env-snapshot-durable.test.py`，应接入普通运维合同选测入口。
 
 - 实际 snapshot 入口通过隔离 HTTP／SSH／服务替身验证 pending 先于探测、SIGKILL、同钟独占与 A 慢于 B pending／失败；不能只测 helper。
 - 核对错误输入不写入不采样、显式节点清单／样本计数、失败后恢复和 last-success；预发布／终态故障、锁／锚／状态缺失及摘要损坏均不能返回旧成功。三类 collector 类型不可互用，旧无类型外层状态保持兼容。
@@ -356,7 +356,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[snapshot 持
 <a id="host-durable-attempt"></a>
 ### 独立 host 持久尝试：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[host 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#host-durable-attempt)。执行 `bash scripts/p2p-real-env-host-monitor.test.sh` 与 `bash scripts/p2p-real-env-observability-monitor.test.sh`；实际入口套件为 `scripts/p2p-real-env-host-durable.test.py`。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[host 持久尝试](../../../doc/p2p/node/node-triad-operations-observability.design.md#host-durable-attempt)。执行 `bash scripts/tests/p2p-real-env-host-monitor.test.sh` 与 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`；实际入口套件为 `scripts/tests/p2p-real-env-host-durable.test.py`。
 
 - 以实际 host wrapper 和隔离 probe／SSH 驱动正常采集、最新失败／恢复、pending 先于采样、SIGKILL、慢 A／新 B pending 或失败、同钟独占目录与 last-success 保留。
 - 预留／工件／状态提交失败不得提前采样或恢复旧成功；共享机制继续覆盖锁替换、序号／锚损坏、摘要与 generation 不匹配。分别核对 host 与 observability 类型不能交叉使用，旧无类型外层状态仍按原边界兼容。
@@ -365,7 +365,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[host 持久�
 <a id="host-failure-report"></a>
 ### Host 失败续采与报告：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[失败样本](../../../doc/p2p/node/node-triad-operations-observability.design.md#run-failure-report)。执行 `bash scripts/p2p-real-env-host-monitor.test.sh` 与 `bash scripts/p2p-real-env-observability-monitor.test.sh`。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[失败样本](../../../doc/p2p/node/node-triad-operations-observability.design.md#run-failure-report)。执行 `bash scripts/tests/p2p-real-env-host-monitor.test.sh` 与 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`。
 
 - 实际 host 入口使用隔离 probe／SSH 替身，分别注入首个、后续、全部节点失败和成功后的失败／恢复；核对所有请求轮次仍执行，失败行准确保留 label、时点、序号与有界原因，JSON／Markdown 生成后非零退出。
 - 空响应、部分字段、无效数字及 shell 文本不得成为有效样本，也不得执行响应内容；节点间不串用变量或旧成功值。正常原 helper 输出须兼容，包括空值、空格及转义字符；不增加远端运行时依赖。
@@ -375,7 +375,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[失败样本
 <a id="observability-consumer-routing"></a>
 ### 外层三节点参数路由：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[消费者路由](../../../doc/p2p/node/node-triad-operations-observability.design.md#run-routing)。执行 `bash scripts/p2p-real-env-observability-monitor.test.sh`，路由套件为 `scripts/p2p-real-env-observability-routing.test.py`。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[消费者路由](../../../doc/p2p/node/node-triad-operations-observability.design.md#run-routing)。执行 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`，路由套件为 `scripts/tests/p2p-real-env-observability-routing.test.py`。
 
 - 驱动实际 outer wrapper，逐项及组合覆盖 service、status、target、storage、health/env/public fallback、world 和流量专属选项；验证参数只到声明支持的消费者，WASM 仍只消费本 run 的 snapshot 样本。
 - 用实际子 collector／reducer 加隔离底层采样替身验证配置路径可完成报告；严格 argv stub 用于完整路由矩阵，不能代签真实 SSH、服务状态或任意拓扑。
@@ -385,7 +385,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[消费者路
 <a id="durable-observability-attempt"></a>
 ### 外层 observability 持久尝试：离线验证
 
-Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[持久尝试与条件发布](../../../doc/p2p/node/node-triad-operations-observability.design.md#durable-observability-attempt)。执行 `bash scripts/p2p-real-env-observability-monitor.test.sh`，其中包含 `scripts/p2p-real-env-observability-attempt.test.py` 的实际外层入口／发布 helper 回归。
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[持久尝试与条件发布](../../../doc/p2p/node/node-triad-operations-observability.design.md#durable-observability-attempt)。执行 `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`，其中包含 `scripts/tests/p2p-real-env-observability-attempt.test.py` 的实际外层入口／发布 helper 回归。
 
 - 正向：正常采集／归约、带 blocked 模块的执行完成、失败后的新尝试，核对 JSON／Markdown、严格递增序号与独立 last-success。
 - 并发／恢复：固定墙钟并发不覆盖 run，旧 A 晚于 B 的失败或 pending 完成不更新 latest；B 预发布后 SIGKILL 留下 pending，不能回退旧成功。
@@ -398,7 +398,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；合同见[持久尝试
 
 Trace refs: `O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b`; [schema 2 policy](../../../doc/p2p/node/node-triad-operations-observability.design.md#traffic-freshness-v2).
 
-Use offline collector stubs and the actual reducer→merged JSON/Markdown chain. Run `bash scripts/traffic-monitor-summary.test.sh` and `bash scripts/p2p-real-env-observability-monitor.test.sh`, plus their freshness regression suites. Validate shell syntax and Python modules. Do not contact historic fleet hosts for these tests.
+Use offline collector stubs and the actual reducer→merged JSON/Markdown chain. Run `bash scripts/tests/traffic-monitor-summary.test.sh` and `bash scripts/tests/p2p-real-env-observability-monitor.test.sh`, plus their freshness regression suites. Validate shell syntax and Python modules. Do not contact historic fleet hosts for these tests.
 
 - Success at 00:00/00:10 followed by failures through 00:30 must retain latest failure and last success separately. At as-of 00:30 the last ten minutes are not a full current window.
 - Cover all failures, recovery, normal dense full-window samples, two sparse endpoints, exact age/gap boundaries, reset or changed identity, malformed/future/regressing timestamps and per-node capture completion times.
@@ -413,7 +413,7 @@ These checks do not prove persistent pending/terminal publication, SIGKILL safet
 
 Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；范围见[单节点正式 CLI 报告](../../../doc/p2p/node/node-triad-operations-observability.design.md#single-node-profile-report)。
 
-- `bash scripts/tests/oasis7-node-observability-report.test.sh` 与 `python3 scripts/p2p-profile-readiness.test.py`：实际 file report 入口、旧 HTTP 兼容、未知 schema/profile、实例绑定、停止／阻断、缺字段、陈旧／未来观察和恢复；保留 JSON／Markdown 只读角色边界，不输出私有配置和原始 error。现有 observability 合同入口同时执行它。
+- `bash scripts/tests/oasis7-node-observability-report.test.sh` 与 `python3 scripts/tests/p2p-profile-readiness.test.py`：实际 file report 入口、旧 HTTP 兼容、未知 schema/profile、实例绑定、停止／阻断、缺字段、陈旧／未来观察和恢复；保留 JSON／Markdown 只读角色边界，不输出私有配置和原始 error。现有 observability 合同入口同时执行它。
 - `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib schema2_process_hook_reports_verified_public_readiness_and_stops_cleanly`：真实 observer supervisor 与 `process::status` 正／停止状态进入报告；这不是外部 CLI 进程证明。
 - `env -u RUSTC_WRAPPER cargo build -p oasis7_chain_runtime --bin oasis7_chain_runtime`，再设置 `OASIS7_FORMAL_NODE_TEST_BIN` 为该候选二进制，执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_full_state_sync_cli_ -- --ignored --test-threads=1`：shipping CLI 的首次就绪、重启、停止及 epoch 演进后的旧 grant 拒绝状态送入实际报告。普通不带 ignored 的 cargo test 不代签此项；沿现有 formal process CI suite 执行。
 
@@ -425,8 +425,8 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；范围见[本地采集
 
 使用绝对可执行文件和已有 data-dir：`bash scripts/p2p-node-profile-monitor.sh --node-binary /absolute/oasis7_chain_runtime --data-dir /absolute/node-data --out-dir /absolute/profile-output`；再用 `python3 scripts/p2p-real-env-observability-attempt.py read --collector node-profile --out-dir /absolute/profile-output --format markdown` 读取当前状态。采集成功不表示角色 ready；读取时重新计算采集年龄与 producer 观察年龄，静态 latest 文件仅是历史发布物。
 
-- `python3 scripts/p2p-node-profile-monitor.test.py`：实际入口的参数和路径隔离、固定 argv、pending、成功／失败／恢复、超时、输出限额、继承 stdout 的子进程、SIGTERM／SIGKILL、并发条件发布与协议损坏；fixture executable 不代替 shipping CLI。
-- `python3 scripts/p2p-node-profile-publication.test.py`：真实 publisher 的读取时过期、时钟回退、读取不写盘、失败保留显式历史身份、scope 变化清除当前成功引用、跨 collector 与 artifact 损坏拒绝。两组测试由现有 observability 合同入口执行。
+- `python3 scripts/tests/p2p-node-profile-monitor.test.py`：实际入口的参数和路径隔离、固定 argv、pending、成功／失败／恢复、超时、输出限额、继承 stdout 的子进程、SIGTERM／SIGKILL、并发条件发布与协议损坏；fixture executable 不代替 shipping CLI。
+- `python3 scripts/tests/p2p-node-profile-publication.test.py`：真实 publisher 的读取时过期、时钟回退、读取不写盘、失败保留显式历史身份、scope 变化清除当前成功引用、跨 collector 与 artifact 损坏拒绝。两组测试由现有 observability 合同入口执行。
 - 上述 `formal_full_state_sync_cli_` ignored shipping CLI 测试同时覆盖直接采集与 canonical read：首次 ready、旧 epoch grant 拒绝、重开和停止；collector 本身只调用 status，不启停节点。
 
 不执行生产采集或远程节点操作；不扩大为 triad profile 接线、BFT 或 P/R 验收。

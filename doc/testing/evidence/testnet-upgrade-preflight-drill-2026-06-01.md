@@ -162,7 +162,7 @@ Script follow-up:
 
 - `scripts/p2p-real-env-triad-snapshot.sh` now supports `--sequencer-public-status-url`, `--sequencer-public-health-url`, `--storage-public-status-url`, and `--storage-public-health-url`.
 - When SSH collection fails but a public fallback succeeds, the sample is marked with `status.fallback.txt` / `healthz.fallback.txt` and still contributes real node status to the summary.
-- `scripts/p2p-real-env-triad-snapshot.test.sh` covers the SSH-fail/public-fallback path.
+- `scripts/tests/p2p-real-env-triad-snapshot.test.sh` covers the SSH-fail/public-fallback path.
 - `scripts/p2p-upgrade-preflight.sh` now treats `replication_gap_sync_blocked_height` as the minimum trusted-checkpoint requirement even when the live status payload does not yet set `state_sync_fallback_required`. This prevents recovery plans from reporting `mode=not_required` while a node is actually gap-blocked.
 
 Static restore-plan drill:

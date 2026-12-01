@@ -193,12 +193,12 @@ Remaining observed blockers:
 
 During deployment verification, `scripts/p2p-public-testnet-package-node-upgrade.sh` was found to rewrite `runtime_build.git_commit` and `runtime_build.sha256`, but not `runtime_build.package_version` or `runtime_build.run_id`.
 
-The script now writes both fields, and `scripts/p2p-public-testnet-package-node-upgrade.test.sh` asserts them.
+The script now writes both fields, and `scripts/tests/p2p-public-testnet-package-node-upgrade.test.sh` asserts them.
 
 Verification:
 
 ```bash
-bash scripts/p2p-public-testnet-package-node-upgrade.test.sh
+bash scripts/tests/p2p-public-testnet-package-node-upgrade.test.sh
 ```
 
 Result:

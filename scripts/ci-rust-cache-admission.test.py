@@ -678,7 +678,7 @@ class AdmissionTests(unittest.TestCase):
                          'upstream pin and reviewed Node bundle manifest must be upgraded together')
 
     def test_node_preload_checkpoint_contract(self):
-        result = subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
+        result = subprocess.run(['node', str(Path(__file__).with_name('tests') / 'ci-rust-cache-admission.test.cjs')],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

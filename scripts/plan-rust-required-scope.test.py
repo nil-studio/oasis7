@@ -168,7 +168,7 @@ class Selection(unittest.TestCase):
 
     def test_rendezvous_patch_inputs_select_network_consumers(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        for path in ('scripts/libp2p-security-source.test.py',
+        for path in ('scripts/tests/libp2p-security-source.test.py',
                      '.dockerignore', 'docker/wasm-builder/Dockerfile'):
             with self.subTest(path=path):
                 case_base = self.git('rev-parse', 'HEAD')
@@ -2052,23 +2052,21 @@ class PythonControlContracts(unittest.TestCase):
 
     def test_dark_full_cache_roles_use_the_trusted_exact_control_paths(self):
         config = self.trusted()
-        paths = ('scripts/ci-trusted-full-regression-cache-roles.mjs',
-                 'scripts/ci-trusted-full-regression-cache-roles.test.mjs')
+        control_path = 'scripts/ci-trusted-full-regression-cache-roles.mjs'
+        test_path = 'scripts/tests/ci-trusted-full-regression-cache-roles.test.mjs'
         old = json.loads(json.dumps(config))
-        for path in paths:
-            del old['scoped_control_paths'][path]
-            self.write(path, 'export {};\n')
+        del old['scoped_control_paths'][control_path]
+        self.write(control_path, 'export {};\n')
+        self.write(test_path, 'export {};\n')
         self.write('scripts/tests/ci-cache-sdk.test.py', '# SDK executes its Node fixture\n')
         head = self.commit()
         plan = selector.select(old, self.base, head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'full')
-        for path in paths:
-            self.assertIn('shared build or CI control changed: ' + path, plan['reasons'])
+        self.assertIn('shared build or CI control changed: ' + control_path, plan['reasons'])
         plan = selector.select(config, self.base, head, profile='pr-fast')
         self.assertEqual(plan['scope'], 'targeted')
         self.assertEqual(set(plan['groups']), {'baseline', 'workflow_governance'})
-        for path in paths:
-            self.assertIn('scoped CI control changed: ' + path, plan['reasons'])
+        self.assertIn('scoped CI control changed: ' + control_path, plan['reasons'])
         self.assertIn('scripts/tests/ci-cache-sdk.test.py', plan['python_control_tests']['workflow_governance'])
 
         for path in ('scripts/ci-trusted-full-regression-cache-roles-other.mjs',
@@ -2150,11 +2148,11 @@ class PythonControlContracts(unittest.TestCase):
             'scripts/doc_content_warnings.py': {'doc_checker_contracts'},
             'scripts/pr-review-threads.py': {'workflow_governance'},
             'scripts/pr-review-threads.test.py': {'workflow_governance'},
-            'scripts/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
+            'scripts/tests/runtime-module-routing-perf-harness.test.py': {'cargo_tooling_contracts'},
             'scripts/safe_git_archive.py': {'workflow_governance', 'packaging_contracts'},
-            'scripts/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
+            'scripts/tests/safe-git-archive.test.py': {'workflow_governance', 'packaging_contracts'},
             'scripts/release-web-fixture-process.py': {'operational_contracts'},
-            'scripts/release-web-startup.test.py': {'operational_contracts'},
+            'scripts/tests/release-web-startup.test.py': {'operational_contracts'},
         }
         for path, groups in cases.items():
             with self.subTest(path=path):

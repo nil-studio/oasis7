@@ -413,7 +413,7 @@ def _classify_path(
         # neighboring unclassified files as registered or excluded.
         add('rust-repo', path)
     elif path in VENDOR_PROVENANCE_INPUTS:
-        # Consumed by scripts/libp2p-security-source.test.py and paired with
+        # Consumed by scripts/tests/libp2p-security-source.test.py and paired with
         # the fixed Rust vendor packages; neighboring files stay closed.
         add('python-repo', path)
         add('rust-repo', path)

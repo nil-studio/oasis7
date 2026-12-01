@@ -95,10 +95,14 @@ if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
   bindgen_args+=(--check)
 fi
 viewer_wasm_bindgen_bin="$("$ROOT_DIR/scripts/ensure-wasm-bindgen-cli.sh" "${bindgen_args[@]}")"
-echo "+ WASM_BINDGEN_BIN=$viewer_wasm_bindgen_bin npm --prefix crates/oasis7_viewer run build:software-safe"
+viewer_build_script=build:software-safe
+if [[ "$canonical_only" == 1 ]]; then
+  viewer_build_script=build:viewer:canonical-only
+fi
+echo "+ WASM_BINDGEN_BIN=$viewer_wasm_bindgen_bin npm --prefix crates/oasis7_viewer run $viewer_build_script"
 (
   cd "$ROOT_DIR"
-  WASM_BINDGEN_BIN="$viewer_wasm_bindgen_bin" npm --prefix crates/oasis7_viewer run build:software-safe
+  WASM_BINDGEN_BIN="$viewer_wasm_bindgen_bin" npm --prefix crates/oasis7_viewer run "$viewer_build_script"
 )
 
 copy_viewer_dist

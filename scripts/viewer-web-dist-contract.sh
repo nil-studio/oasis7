@@ -199,6 +199,12 @@ viewer_web_dist_check_freshness() {
   local dist_dir=$2
   local mode="${3:-compat}"
   local manifest_path current_json
+  # Process substitution hides a failed required-files generator. Refuse an
+  # unknown mode before walking the manifest, never treating a typo as a pass.
+  case "$mode" in
+    compat|--canonical-only) ;;
+    *) echo "viewer dist freshness invalid mode: $mode" >&2; return 2 ;;
+  esac
   manifest_path="$dist_dir/$(viewer_web_dist_manifest_name)"
   if [[ ! -f "$manifest_path" ]]; then
     echo "viewer dist freshness manifest missing: $manifest_path" >&2
@@ -211,12 +217,14 @@ viewer_web_dist_check_freshness() {
     fi
   done < <(viewer_web_dist_required_files "$mode")
   if [[ "$mode" == --canonical-only ]]; then
-    local old_alias
+    local old_alias suffix
     for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-      if [[ -e "$dist_dir/$old_alias" || -L "$dist_dir/$old_alias" ]]; then
-        echo "viewer canonical-only dist contains retired alias: $old_alias" >&2
-        return 1
-      fi
+      for suffix in "" .gz .br; do
+        if [[ -e "$dist_dir/$old_alias$suffix" || -L "$dist_dir/$old_alias$suffix" ]]; then
+          echo "viewer canonical-only dist contains retired alias: $old_alias$suffix" >&2
+          return 1
+        fi
+      done
     done
   fi
   current_json=$(viewer_web_dist_source_metadata_json "$repo_root")

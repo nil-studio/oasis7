@@ -37,6 +37,10 @@ on:
         required: false
         type: string
         default: ""
+      legacy_mainnet_web_artifacts:
+        required: false
+        type: boolean
+        default: false
       rust_cache_shared_key:
         required: false
         type: string
@@ -280,6 +284,20 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.web_delivery_artifact_name }}
+          path: output/${{ inputs.output_subdir }}/oasis7-viewer-web-delivery.tar.gz
+          if-no-files-found: error
+      - name: Upload legacy Mainnet web dist artifacts
+        if: inputs.mode == 'package-delivery' && inputs.legacy_mainnet_web_artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mainnet-web-dists
+          path: output/${{ inputs.output_subdir }}/web-dist
+          if-no-files-found: error
+      - name: Upload legacy Mainnet viewer web delivery
+        if: inputs.mode == 'package-delivery' && inputs.legacy_mainnet_web_artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mainnet-viewer-web-delivery
           path: output/${{ inputs.output_subdir }}/oasis7-viewer-web-delivery.tar.gz
           if-no-files-found: error
       - name: Stage viewer web dist

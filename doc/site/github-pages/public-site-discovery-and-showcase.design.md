@@ -116,7 +116,7 @@ Release 元数据 -> 现有下载刷新层 -> 同候选版本/资产展示
 <a id="des-site-publishing"></a>
 ### DES-SITE-PUBLISHING：编辑、发布与纠正
 
-每条内容的详情 HTML 是公开正文与元数据的唯一编辑源。发布正文放在唯一 `data-content-body` 区域；撤回必须移除此区域并提供 `data-content-correction`，同 GUID 的 RSS 描述与纠正正文一致；关联的 CN/EN 内容必须在同一变更中撤回并同步状态，不能让另一语言继续发布旧正文。首页/列表/RSS 保留必要摘要，作为派生副本，在同一变更中同步并由检查核对 id、标题、类型、日期、语言、版本、链接及状态；不在 PRD 中另存文章台账。静态派生一致性检查消费 `scripts/site-discovery-check.py`，负例覆盖 `scripts/site-discovery-check.test.py`；当前不引入生成器依赖，未来批量化再单独决定。
+每条内容的详情 HTML 是公开正文与元数据的唯一编辑源。发布正文放在唯一 `data-content-body` 区域；撤回必须移除此区域并提供 `data-content-correction`，同 GUID 的 RSS 描述与纠正正文一致；关联的 CN/EN 内容必须在同一变更中撤回并同步状态，不能让另一语言继续发布旧正文。首页/列表/RSS 保留必要摘要，作为派生副本，在同一变更中同步并由检查核对 id、标题、类型、日期、语言、版本、链接及状态；不在 PRD 中另存文章台账。静态派生一致性检查消费 `scripts/site-discovery-check.py`，负例覆盖 `scripts/tests/site-discovery-check.test.py`；当前不引入生成器依赖，未来批量化再单独决定。
 
 发布顺序为核对上游事实与可公开性、编写详情、同步 CN/EN 与摘要、运行适用检查、沿现有 Pages 发布链部署。文档通过、合入和部署是不同事实。
 
@@ -221,7 +221,7 @@ Release 元数据 -> 现有下载刷新层 -> 同候选版本/资产展示
 ## 11. 验证设计与可追溯性
 
 <a id="verification"></a>
-下表是验证方法与证据目标，不是执行结果。沿用 [testing-manual](../../../testing-manual.md) 的 Site/S6 和现有站点脚本；操作方法见[官网发现验证手册](public-site-discovery-validation.manual.md)。静态检查与故障回归分别由现有站点门禁和 `scripts/site-discovery-browser.test.cjs` 承担；实际运行结果只在实施 PR 记录。本轮新增细化另按[补充验证](#refinement-verification)覆盖；007 按[沉浸验证](#immersion-verification)覆盖，不以既有脚本存在宣称新断言已实现。
+下表是验证方法与证据目标，不是执行结果。沿用 [testing-manual](../../../testing-manual.md) 的 Site/S6 和现有站点脚本；操作方法见[官网发现验证手册](public-site-discovery-validation.manual.md)。静态检查与故障回归分别由现有站点门禁和 `scripts/tests/site-discovery-browser.test.cjs` 承担；实际运行结果只在实施 PR 记录。本轮新增细化另按[补充验证](#refinement-verification)覆盖；007 按[沉浸验证](#immersion-verification)覆盖，不以既有脚本存在宣称新断言已实现。
 
 ### 11.1 验证映射表
 
@@ -335,7 +335,7 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 <a id="refinement-verification"></a>
 ### 13.1 补充验证与实施顺序
 
-以下对应原 REQ/AC 与 S6-DISC-01–06，只细化验证场景，不新增 mandatory workflow 或通用门禁。后续实施在同候选静态服务器上扩充现有 `scripts/site-discovery-check.py`、其负例测试与 `scripts/site-discovery-browser.test.cjs` 的适用覆盖；已有脚本是否覆盖新增场景必须实际检查，不预写通过结论。
+以下对应原 REQ/AC 与 S6-DISC-01–06，只细化验证场景，不新增 mandatory workflow 或通用门禁。后续实施在同候选静态服务器上扩充现有 `scripts/site-discovery-check.py`、其负例测试与 `scripts/tests/site-discovery-browser.test.cjs` 的适用覆盖；已有脚本是否覆盖新增场景必须实际检查，不预写通过结论。
 
 | 上游 REQ / AC | 本节条款 | 同候选检查与负例 | 证据与未证明范围 |
 | --- | --- | --- | --- |

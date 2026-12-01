@@ -2866,9 +2866,12 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             manifest['binaries'][name].get('package'), manifest['binaries'][name].get('target'),
             manifest['binaries'][name].get('target_kind'), manifest['binaries'][name].get('variant')) == (
                 _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
-        if plan.get('ordinary_universal_sharding_version') == 1 and not runtime:
-            if len(shared) > 1 or any(ownership[name] != set(owners) for name in shared):
-                raise ValueError('universal ordinary delivery may share at most one complete batch target across all owners')
+        if plan.get('ordinary_universal_sharding_version') == 1:
+            split_entries = targeted_ordinary_split_entries(
+                manifest, plan, expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries']), owners)
+            expected_shared = {entry['binary'] for entry in split_entries}
+            if shared != expected_shared or any(ownership[name] != set(owners) for name in shared):
+                raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
             for name in shared:
                 if manifest['binaries'][name].get('ordinary') is not True:
                     raise ValueError('universal ordinary delivery shared binary must be an ordinary test target')
@@ -4111,24 +4114,15 @@ def expand_ordinary_batches(entries, binaries):
     return expanded
 
 
-def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
-    """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
-    effective_plan = manifest.get('execution_plan') if plan is None else plan
+def targeted_ordinary_split_entries(manifest, effective_plan, entries, owners):
+    """Use the same authorized shared harnesses for partitioning and delivery."""
     universal_sharding = (isinstance(effective_plan, dict)
                           and effective_plan.get('ordinary_universal_sharding_version') == 1)
-    owners = tuple(native_ordinary_partitions(effective_plan))
-    if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
-        raise ValueError('unsupported targeted ordinary native owners')
-    entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
 
     def behavior_count(entry):
-        target = manifest['binaries'][entry['binary']]
-        tests = set(target['tests']) - set(target['ignored_tests'])
-        if entry.get('batch'):
-            return len(tests - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
-        if 'filter' in entry:
-            return sum(entry['filter'] in name for name in tests)
-        return 1
+        binary = manifest['binaries'][entry['binary']]
+        return len(set(binary['tests']) - set(binary['ignored_tests'])
+                   - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
 
     runtime = [entry for entry in entries if entry.get('batch') and (
         manifest['binaries'][entry['binary']].get('package'),
@@ -4162,6 +4156,30 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             raise ValueError('targeted ordinary partitions have fewer harnesses than shards and no batch target')
         parent = max(batch_candidates, key=lambda item: (behavior_count(item), item['binary']))
         split_entries.append(parent)
+    return split_entries
+
+
+def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
+    """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
+    effective_plan = manifest.get('execution_plan') if plan is None else plan
+    universal_sharding = (isinstance(effective_plan, dict)
+                          and effective_plan.get('ordinary_universal_sharding_version') == 1)
+    owners = tuple(native_ordinary_partitions(effective_plan))
+    if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
+        raise ValueError('unsupported targeted ordinary native owners')
+    entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+
+    def behavior_count(entry):
+        target = manifest['binaries'][entry['binary']]
+        tests = set(target['tests']) - set(target['ignored_tests'])
+        if entry.get('batch'):
+            return len(tests - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
+        if 'filter' in entry:
+            return sum(entry['filter'] in name for name in tests)
+        return 1
+
+    split_entries = targeted_ordinary_split_entries(manifest, effective_plan, entries, owners)
+    parent = split_entries[0] if split_entries else None
 
     profile = (effective_plan or {}).get('ordinary_harness_costs')
     if profile is None:
