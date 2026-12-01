@@ -21,6 +21,25 @@ pub fn parent_hash(left: [u8; 32], right: [u8; 32]) -> [u8; 32] {
     hash.update(&right);
     *hash.finalize().as_bytes()
 }
+/// Minted only after full CID validation and durable publication under a pin.
+#[derive(Debug)]
+pub struct PublishedBlob {
+    cid: [u8; 32],
+    byte_len: u32,
+    root: PathBuf,
+    scope: String,
+}
+impl PublishedBlob {
+    pub fn cid(&self) -> [u8; 32] {
+        self.cid
+    }
+    pub fn byte_len(&self) -> u32 {
+        self.byte_len
+    }
+    pub fn belongs_to(&self, store: &crate::LocalCasStore, scope: &str) -> bool {
+        self.root == store.root() && self.scope == scope
+    }
+}
 /// Owns a private staging file. No object is published before full CID verification.
 pub struct BaoVerifiedStreamWriter {
     file: File,
@@ -39,7 +58,7 @@ impl BaoVerifiedStreamWriter {
         &mut self,
         store: &crate::LocalCasStore,
         pin_scope: &str,
-    ) -> Result<(), oasis7_proto::world_error::WorldError> {
+    ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
         if store.hash_algorithm() != crate::HashAlgorithm::Blake3 {
             return Err(invalid().into());
         }
@@ -67,7 +86,13 @@ impl BaoVerifiedStreamWriter {
                 .map(|_| ())
             }
             Err(error) => Err(error.into()),
-        }
+        }?;
+        Ok(PublishedBlob {
+            cid: self.cid,
+            byte_len: self.length as u32,
+            root: store.root().into(),
+            scope: pin_scope.into(),
+        })
     }
     pub fn new(path: PathBuf, cid: [u8; 32], root: [u8; 32], length: u64) -> io::Result<Self> {
         if length == 0 || length > u32::MAX as u64 {
