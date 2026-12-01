@@ -525,6 +525,7 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
+   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件幂等回原结果，同nonce异原件拒绝，撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
 
 ```rust

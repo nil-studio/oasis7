@@ -83,3 +83,25 @@ fn wire_world_identity_binds_both_unambiguous_tuple_fields() {
         world_wire_id("other", "genesis")
     );
 }
+
+#[test]
+fn revocation_binds_world_actor_epoch_and_nonce() {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let mut revoke = SessionRevocation {
+        world_id: [1; 16],
+        actor_id: key.verifying_key().to_bytes(),
+        revoked_epoch: 2,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revoke.sign(&key).unwrap();
+    revoke.verify_signature().unwrap();
+    assert_eq!(SessionRevocation::decode(&revoke.encode()).unwrap(), revoke);
+    for len in 0..128 {
+        assert!(SessionRevocation::decode(&revoke.encode()[..len]).is_err());
+    }
+    revoke.revoked_epoch += 1;
+    assert!(revoke.verify_signature().is_err());
+    revoke.revocation_nonce = 0;
+    assert!(revoke.verify_signature().is_err());
+}

@@ -5,6 +5,73 @@ pub const MAX_INTENT_BYTES: usize = 4096;
 pub const MAX_BLOB_REFS_PER_INTENT: usize = 8;
 pub const SESSION_CERT_DOMAIN: &[u8] = b"oasis7.session_delegation.v1";
 pub const INTENT_SIGN_DOMAIN: &[u8] = b"oasis7.intent_envelope.v1";
+pub const SESSION_REVOKE_DOMAIN: &[u8] = b"oasis7.session_revoke.v1";
+pub const SCOPE_GAMEPLAY: u64 = 1;
+pub const SCOPE_BLOB_UPLOAD: u64 = 2;
+pub const SCOPE_PROJECTION_READ: u64 = 4;
+pub const KNOWN_SCOPE_MASK: u64 = SCOPE_GAMEPLAY | SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ;
+
+/// Master-authorized revocation. The host persists a strictly increasing nonce;
+/// identical nonce+request retries return the durable original result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRevocation {
+    pub world_id: [u8; 16],
+    pub actor_id: [u8; 32],
+    pub revoked_epoch: u32,
+    pub revocation_nonce: u64,
+    pub signature: [u8; 64],
+}
+impl SessionRevocation {
+    fn payload(&self) -> [u8; 64] {
+        let mut bytes = [0; 64];
+        bytes[..4].copy_from_slice(b"O7R1");
+        bytes[4..20].copy_from_slice(&self.world_id);
+        bytes[20..52].copy_from_slice(&self.actor_id);
+        bytes[52..56].copy_from_slice(&self.revoked_epoch.to_le_bytes());
+        bytes[56..64].copy_from_slice(&self.revocation_nonce.to_le_bytes());
+        bytes
+    }
+    pub fn encode(&self) -> [u8; 128] {
+        let mut bytes = [0; 128];
+        bytes[..64].copy_from_slice(&self.payload());
+        bytes[64..].copy_from_slice(&self.signature);
+        bytes
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        if bytes.len() != 128 || &bytes[..4] != b"O7R1" {
+            return Err(WireError::Invalid);
+        }
+        Ok(Self {
+            world_id: bytes[4..20].try_into().map_err(|_| WireError::Invalid)?,
+            actor_id: bytes[20..52].try_into().map_err(|_| WireError::Invalid)?,
+            revoked_epoch: u32::from_le_bytes(
+                bytes[52..56].try_into().map_err(|_| WireError::Invalid)?,
+            ),
+            revocation_nonce: u64::from_le_bytes(
+                bytes[56..64].try_into().map_err(|_| WireError::Invalid)?,
+            ),
+            signature: bytes[64..].try_into().map_err(|_| WireError::Invalid)?,
+        })
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut bytes = SESSION_REVOKE_DOMAIN.to_vec();
+        bytes.extend(self.payload());
+        bytes
+    }
+    pub fn sign(&mut self, master: &SigningKey) -> Result<(), WireError> {
+        if master.verifying_key().to_bytes() != self.actor_id {
+            return Err(WireError::Unauthorized);
+        }
+        self.signature = master.sign(&self.signing_bytes()).to_bytes();
+        Ok(())
+    }
+    pub fn verify_signature(&self) -> Result<(), WireError> {
+        if self.revocation_nonce == 0 {
+            return Err(WireError::Invalid);
+        }
+        verify(self.actor_id, &self.signing_bytes(), self.signature)
+    }
+}
 
 /// Stable wire identity. Signed descriptors must also bind the original tuple.
 pub fn world_wire_id(world_id: &str, genesis_digest: &str) -> [u8; 16] {
@@ -178,35 +245,44 @@ impl IntentEnvelope {
         Ok(out)
     }
     fn payload(&self) -> Result<Vec<u8>, WireError> {
+        self.payload_prefixed(&[])
+    }
+    fn payload_prefixed(&self, prefix: &[u8]) -> Result<Vec<u8>, WireError> {
         if self.client_seq == 0 {
             return Err(WireError::Invalid);
         }
-        let action = serde_cbor::to_vec(&self.action).map_err(|_| WireError::Invalid)?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(MAX_INTENT_BYTES + prefix.len());
+        out.extend_from_slice(prefix);
         out.extend_from_slice(b"O7I1");
         out.extend_from_slice(&self.world_id);
         out.extend_from_slice(&self.actor_id);
         out.extend_from_slice(&self.session_epoch.to_le_bytes());
         out.extend_from_slice(&self.client_seq.to_le_bytes());
         out.extend_from_slice(&self.max_tick_expiry.to_le_bytes());
-        out.extend_from_slice(
-            &(u32::try_from(action.len()).map_err(|_| WireError::Oversized)?).to_le_bytes(),
-        );
-        out.extend_from_slice(&action);
+        let length_offset = out.len();
+        out.extend_from_slice(&[0; 4]);
+        let action_start = out.len();
+        let limit = prefix.len() + MAX_INTENT_BYTES - 64 - 1 - self.blob_refs.len * 37;
+        serde_cbor::to_writer(
+            &mut BoundedWriter {
+                bytes: &mut out,
+                limit,
+            },
+            &self.action,
+        )
+        .map_err(|_| WireError::Oversized)?;
+        let length = (out.len() - action_start) as u32;
+        out[length_offset..length_offset + 4].copy_from_slice(&length.to_le_bytes());
         out.push(self.blob_refs.len as u8);
         for blob in self.blob_refs.iter() {
             out.extend_from_slice(&blob.cid);
             out.extend_from_slice(&blob.byte_len.to_le_bytes());
             out.push(blob.kind as u8);
         }
-        if out.len() + 64 > MAX_INTENT_BYTES {
-            return Err(WireError::Oversized);
-        }
         Ok(out)
     }
     pub fn sign(&mut self, key: &SigningKey) -> Result<(), WireError> {
-        let mut bytes = INTENT_SIGN_DOMAIN.to_vec();
-        bytes.extend(self.payload()?);
+        let bytes = self.payload_prefixed(INTENT_SIGN_DOMAIN)?;
         self.signature = key.sign(&bytes).to_bytes();
         Ok(())
     }
@@ -229,8 +305,7 @@ impl IntentEnvelope {
         {
             return Err(WireError::Unauthorized);
         }
-        let mut bytes = INTENT_SIGN_DOMAIN.to_vec();
-        bytes.extend(self.payload()?);
+        let bytes = self.payload_prefixed(INTENT_SIGN_DOMAIN)?;
         verify(cert.session_pubkey, &bytes, self.signature)
     }
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
@@ -293,5 +368,22 @@ impl IntentEnvelope {
             return Err(WireError::Invalid);
         }
         Ok(value)
+    }
+}
+
+struct BoundedWriter<'a> {
+    bytes: &'a mut Vec<u8>,
+    limit: usize,
+}
+impl std::io::Write for BoundedWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            return Err(std::io::Error::other("intent byte limit"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
