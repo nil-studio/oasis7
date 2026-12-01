@@ -753,8 +753,8 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
-    "scripts/plan-rust-required-scope.py": 34,
-    "scripts/ci-test-artifacts.py": 34,
+    "scripts/plan-rust-required-scope.py": 0,
+    "scripts/ci-test-artifacts.py": 0,
 }
 
 
