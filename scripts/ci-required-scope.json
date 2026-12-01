@@ -26,7 +26,7 @@
   "native_domain_consolidation_version": 1,
   "ordinary_scope_config_slice_version": 2,
   "standalone_cargo_manifest_scope_version": 1,
-  "workspace_support_direct_gate_version": 2,
+  "workspace_support_direct_gate_version": 3,
   "command_center_offline_version": 1,
   "group_jobs": {
     "command_center": "baseline",

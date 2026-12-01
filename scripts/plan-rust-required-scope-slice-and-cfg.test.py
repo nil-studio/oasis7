@@ -609,12 +609,12 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
                 selector.validate_config(bad)
 
     def test_workspace_support_direct_gate_capability_emits_only_for_non_custody_image_profiles(self):
-        # Live config (v2): image-only non-custody support crate (oasis7_context) -> direct gate v2 emitted
+        # Live config (v3): image-only non-custody support crate (oasis7_context) -> direct gate v3 emitted
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn changed() {}\n')
         ctx_head = self.commit()
         plan = selector.select(self.config, self.base, ctx_head, profile='pr-fast')
         self.assertEqual(plan['workspace_support_partitions'], ['other'])
-        self.assertEqual(plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(plan.get('workspace_support_direct_gate_version'), 3)
         self.assertNotIn('custody_execution_version', plan)
 
         # Exact targeted signer support can execute directly in the non-root image.
@@ -623,7 +623,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         signer_head = self.commit()
         signer_plan = selector.select(self.config, self.base, signer_head, profile='pr-fast')
         self.assertEqual(signer_plan['workspace_support_profiles'], ['oasis7_local_signer'])
-        self.assertEqual(signer_plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(signer_plan.get('workspace_support_direct_gate_version'), 3)
         self.assertTrue(selector.workspace_support_selects_signer_image(signer_plan))
 
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn changed_context() {}\n')
@@ -631,7 +631,7 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         mixed_plan = selector.select(self.config, self.base, mixed_head, profile='pr-fast')
         self.assertEqual(mixed_plan['workspace_support_profiles'], ['oasis7_context', 'oasis7_local_signer'])
         self.assertTrue(selector.workspace_support_selects_signer_image(mixed_plan))
-        self.assertEqual(mixed_plan.get('workspace_support_direct_gate_version'), 2)
+        self.assertEqual(mixed_plan.get('workspace_support_direct_gate_version'), 3)
         for profiles in (['oasis7_local_signer', 'oasis7_signer_protocol'],
                          ['oasis7_context', 'oasis7_local_signer', 'oasis7_signer_protocol']):
             with self.subTest(profiles=profiles):
