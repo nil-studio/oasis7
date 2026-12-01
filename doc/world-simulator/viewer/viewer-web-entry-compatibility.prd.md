@@ -131,3 +131,14 @@
 | --- | --- | --- | --- |
 | `DEC-WS-039-1` | `viewer` 成为唯一 canonical Web / UI 入口，`software_safe` 仅保留兼容 alias | 保留已删实现的第二 Viewer 口径，或继续让 `software_safe` 作为 canonical 名称 | 当前仓库已无第二条正式 UI 入口，实现与公开命名必须一致。 |
 | `DEC-WS-039-2` | 同一入口兼容合同覆盖 release/test，测试 API 仅属于显式测试产物和 opt-in | 由 `test_api` URL 参数把正式发布物变成测试构建 | 与当前编译期隔离一致，并使 release UI 证据和受限测试证据可分别验收。 |
+
+<a id="entry-alias-retirement-gate"></a>
+## 7. #7611 兼容静态入口退役门禁（未实施）
+
+此节定义 **后继切流条件**，不是现状公告。当前版本仍按 AC-1/5/6 保留 `software_safe.html`、`software_safe.js` 与历史 first-agent compat evidence 路由；在完整切流 PR 合入且验证前，不允许删除生成文件、取消 dist 必需项或修改站点对外合同。真正退役完成时，应同步替换本 PRD 的 AC-1/5/6 与 §4.4 四格矩阵，不能让“必须保留”与“已移除”两个规范同时生效。
+
+- **最终产物范围**：release 与显式 visual-test 各自只交付 canonical `index.html` / `viewer.html` / `viewer.js`、canonical claim evidence 及实际 CSS、pixel-world bridge、browser-game-client/WASM、资源/manifest；旧 compat HTML/JS/claim route 不再生成或被复制，重用旧 dist 时也必须清理旧文件并使 manifest/freshness 对账拒绝陈旧副本。
+- **切流边界**：先让 `viewer-compat-aliases.mjs` / finalize 与真实 Viewer build 消费者一致，再迁移 `viewer-web-dist-contract.sh`、copy、delivery、launcher bundle、agent-browser stale fallback、平台发布/preview、站点镜像/手册及已登记的回归。源码 `software_safe_src/**` 是真实实现路径，不等于要在本次静态资产切流中重命名。
+- **版本/访问语义**：正式入口只有 canonical URL，旧静态路由在切流后的新构建不再发布，且不得静默指向另一份 test/release bundle、绕过身份或给出第二玩家模式。旧发布产物和历史 evidence 原身份保留；历史 URL 失效的用户可转用本候选声明的 canonical URL，不能将缓存的旧页面当成当前候选。
+- **验收边界**：固定同候选 release/test 两类构建，各自验证 canonical 的 opt-in 开/关与 release 即使 `test_api=1` 也不安装 `__AW_TEST__`；正向执行 build/copy/freshness/packaging，负向证明旧 alias 在 **新产物** 不存在且 stale-dist 不回流；校验 CSS、WASM、manifest、公开站点引用与实际浏览器。工程 fixture 通过不能代签 Hosted 登录、真实 Viewer L4/L5 或发布 go。
+- **执行顺序**：#7611 的 2g0 文档与所有权收口 → 2g1 Viewer generator/fixture → 2g2 delivery/freshness/platform consumers → 2g3 公开站点及独立候选验收。每片只在本片强制 CI 与真实验收均达成后勾选，不以单纯 `rg` 数量代替交付。历史证据保留，原始全量零匹配验收与真实文件路径的冲突另按 2h 显式处置。

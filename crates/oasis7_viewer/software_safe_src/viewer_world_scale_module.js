@@ -7,7 +7,6 @@ export function createViewerWorldScaleModule({
   trimFixed,
   getSearchParams,
   softwareRendererMarkers,
-  softwareSafeRenderModeAlias,
   viewerRenderMode,
 }) {
   function trimDisplayValue(value, digits) {
@@ -212,12 +211,8 @@ export function createViewerWorldScaleModule({
   function detectRendererMeta() {
     const params = getSearchParams();
     const reasonFromQuery = params.get("viewer_reason") || params.get("software_safe_reason");
-    const requestedRenderMode = String(params.get("render_mode") || "").trim().toLowerCase();
     const meta = {
-      renderMode:
-        requestedRenderMode === softwareSafeRenderModeAlias || requestedRenderMode === viewerRenderMode
-          ? viewerRenderMode
-          : viewerRenderMode,
+      renderMode: viewerRenderMode,
       rendererClass: "none",
       viewerReason: reasonFromQuery || "direct_viewer_entry",
       renderer: null,

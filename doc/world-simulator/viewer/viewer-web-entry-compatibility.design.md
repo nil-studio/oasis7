@@ -58,6 +58,17 @@
 
 - When agent-browser rebuilds stale Viewer output, the fallback copies compatibility assets from the generated source dist.
 
+
+<a id="compat-retirement-transition"></a>
+### 3.7 条件性退役切流与跨消费者锁定（#7611 2g）
+
+关联 [退役门禁](viewer-web-entry-compatibility.prd.md#entry-alias-retirement-gate)。**现行** §3.1/3.4/3.5 的兼容副本仍必须保留；本节只把下一次独立切流的真实消费者锁定，不把设计意图记作已交付。
+
+1. Viewer generator/finalize 仅从 canonical 手写 HTML、bundle 与 claim fixture 产生目标输出；release 与 visual-test 分离，默认 release 永不安装测试 API，旧 generated alias 不再进入新构建目录。
+2. Dist contract、copy、delivery、agent-browser stale rebuild 与 launcher bundle 同候选切换，旧输出目录先去除过期 alias，校验完整 canonical CSS、WASM、bridge、favicon 与 manifest；不得只删 required-file 清单使丢失资产不再报错。
+3. 平台 release/preview 及 CN/EN site 文案/链接在正式切流时同步升级。对旧入口采取新候选缺席（静态站默认 404）与明确 canonical 迁移文案，保留旧候选/历史 evidence 的内容身份。
+4. 受信验证至少执行 alias 缺席负例、canonical 正例、copy/freshness/manifest/bundle 实物检查、release/test 编译隔离矩阵，以及当前真实浏览器；环境缺失必须 blocked。原 §11.1 兼容路径正向用例在切流前继续执行，切流 PR 必须把它们改成新合同的正反例，禁止直接删除用例。
+
 <a id="compat-build-profile-boundary"></a>
 ### 3.6 构建类型与 API 安装
 

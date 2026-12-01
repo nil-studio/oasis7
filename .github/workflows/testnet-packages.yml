@@ -86,37 +86,11 @@ jobs:
         run: python3 scripts/package-source-plan.py
       - id: plan
         env:
-          INPUT_REF: ${{ inputs.ref_or_sha }}
           INPUT_SCOPE: ${{ inputs.package_scope }}
         shell: bash
         run: |
           set -euo pipefail
-
-          ref="${INPUT_REF}"
-          if [[ -z "${ref}" ]]; then
-            ref="${GITHUB_REF}"
-          fi
-
-          case "${INPUT_SCOPE}" in
-            linux_only)
-              matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux-x64","asset_name":"oasis7-linux-x64.deb","target_triple":"native"}]}'
-              ;;
-            linux_macos_x64)
-              matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux-x64","asset_name":"oasis7-linux-x64.deb","target_triple":"native"},{"os":"macos-14","platform":"macos-x64","asset_name":"oasis7-macos-x64.dmg","target_triple":"x86_64-apple-darwin"}]}'
-              ;;
-            linux_macos_arm64)
-              matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux-x64","asset_name":"oasis7-linux-x64.deb","target_triple":"native"},{"os":"macos-14","platform":"macos-arm64","asset_name":"oasis7-macos-arm64.dmg","target_triple":"aarch64-apple-darwin"}]}'
-              ;;
-            all_existing)
-              matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux-x64","asset_name":"oasis7-linux-x64.deb","target_triple":"native"},{"os":"macos-14","platform":"macos-x64","asset_name":"oasis7-macos-x64.dmg","target_triple":"x86_64-apple-darwin"},{"os":"windows-2022","platform":"windows-x64","asset_name":"oasis7-windows-x64.exe","target_triple":"native"}]}'
-              ;;
-            *)
-              echo "error: unsupported package_scope=${INPUT_SCOPE}" >&2
-              exit 1
-              ;;
-          esac
-
-          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+          python3 scripts/package-platform-matrix.py --profile testnet --scope "$INPUT_SCOPE" --github-output "$GITHUB_OUTPUT"
       - name: Require complete CI for the exact package source
         env:
           GH_TOKEN: ${{ github.token }}

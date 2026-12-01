@@ -170,6 +170,8 @@ Trace refs: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6；既有产品结果由 
   - `site/skills/oasis7.md`
 ### 当前 Pages、下载与镜像合同
 - `site/index.html` 与 `site/en/index.html` 是公开 CN/EN 首页；`site/assets/app.js` 和 `site/assets/styles.css` 是其静态交互与无脚本降级的实现面。它们必须继续把 `viewer` 表达为默认 Web 验证入口、把 `software_safe` 限定为兼容 alias，并保持 `limited playable technical preview` 的公开边界。
+- #7611 2g 的 [静态兼容入口退役](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md#entry-alias-retirement-gate) 为 **后继条件性切流**；现行 AC-9 与上述双语文案在正式发行/站点切流前仍有效。实际退役 PR 必须同时修正 CN/EN 首页与手册镜像中兼容 URL 的承诺和链接，核对 Pages/CDN 与构建产物，公开表述只指向 canonical Viewer 且保持技术预览边界；不能因本计划提前宣告旧静态路由已不可达。
+
 - 首页不初始化已隐藏的 Canvas；保留的滚动高亮等交互仅是渐进增强，不能改变无 JS、键盘或 reduced-motion 访问下的内容、导航、CTA 与公开 claim；共享架构图必须保留稳定 SVG 引用和可访问语义。具体视觉层级、响应式和页面覆盖规则以 `doc/site/design.md` 为准。
 - Pages 发布在 `.github/workflows/pages.yml` 中先执行四个当前门禁：`scripts/site-link-check.sh`、`scripts/site-homepage-claim-check.sh`、`scripts/site-manual-sync-check.sh` 与 `scripts/site-download-check.sh`；任一失败都不应部署静态站点。前两个分别守本地资源可达性与 CN/EN claim/no-JS 导航，后两个分别守 Viewer 手册镜像和下载面。
 - 公开入口以 Web `viewer` 预览说明及带 manifest/checksum 的受支持无头/运维工具资产（如 `oasis7-linux-x64-ops-tools.tar.gz` 或受支持无头归档包）为准，不分发未签名的桌面图形安装包。首页与下载区须在下载前保留版本、checksum、信任与支持边界；资产存在或门禁通过不构成普通桌面用户广泛发行、Windows codesigning 或 macOS notarization 已就绪的声明。
