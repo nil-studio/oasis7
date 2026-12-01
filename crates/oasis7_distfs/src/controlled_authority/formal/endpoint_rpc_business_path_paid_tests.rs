@@ -148,7 +148,10 @@ fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
         )
         .err()
         .expect("the second canonical path traversal must be paid");
-        assert!(matches!(rejected, FormalError::Invalid(_) | FormalError::Io(_)));
+        assert!(matches!(
+            rejected,
+            FormalError::Invalid(_) | FormalError::Io(_)
+        ));
         assert!(short.remaining_read_bytes() < paid_bytes - 1);
         assert_eq!(memory.used(), 0);
 
