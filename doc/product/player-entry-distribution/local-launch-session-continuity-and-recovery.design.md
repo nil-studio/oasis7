@@ -6,8 +6,8 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-11-26
-- 专业域权威：[`Launcher 专业入口`](../../world-simulator/launcher/README.md)、[`world-runtime PRD`](../../world-runtime/prd.md)、[`testing PRD`](../../testing/prd.md)
+- Last reviewed：2026-12-01
+- 专业域权威：[`Launcher 专业入口`](../../world-simulator/launcher/README.md)、[`world-runtime PRD`](../../world-runtime/prd.md)、[`world-runtime 系统设计`](../../world-runtime/design.md#des-runtime-layered-topology-v2)、[`testing PRD`](../../testing/prd.md)
 
 配对产品 PRD 的 canonical 路径为 `doc/product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md`。
 
@@ -55,6 +55,16 @@
 - D-LSC-2：启动子步骤成功、Web 初始化失败、配置尚未应用和停止后重新进入四个样例，均不会被表达为世界已恢复、玩家行动已确认或旧 session 可直接复用。
 - D-LSC-3：当没有安全恢复路径时，产品只保持 blocked、停止或返回受支持入口，不展示会复用旧 authority、session、配置或 primary mode 的假动作。
 
+<a id="thin-client-continue-reconciliation"></a>
+### 2.3 轻量终端本地隔离与跨会话 `Continue` 四步对账顺序
+
+- **极薄终端与本地服务隔离阅读边界**：客户端（Web `viewer`、客户端 SDK 与 CLI）在产品体验中始终呈现为无共识权威的轻量接入终端，仅持有本地身份与短期委托会话授权凭证、有界本地待发队列与已验证裁剪视图；本地单人/预览世界由受支持 Launcher 宿主作为独立后台服务生命周期管理，客户端不内嵌服务端共识、分布式存储或硬件加密模块，也不会把机房级多节点运维前置暴露为玩家本地启动门槛（底层 L0–L3 无环拓扑与南北向正交协议由 [`world-runtime 系统设计`](../../world-runtime/design.md#des-runtime-layered-topology-v2) 唯一定义）。
+- **跨会话 `Continue` 四步对账恢复顺序**：玩家刷新页面、重开客户端，或在本地/受控单权威服务完成恢复可服务校验后执行 `Continue` 时，恢复过程在“恢复中 -> 可用 / blocked”状态转换内遵循固定四步可解释顺序：
+  1. **核对权威已提交进度**：向当前已就绪的同世界 authority 查询当前逻辑进度、最新已提交序号与最近回执摘要；authority 尚未通过可服务闸门时保持恢复中或明确展示主要 blocker。
+  2. **清理本地已确认待发项**：本地对照权威已提交水位裁除已确认待发意图并核验回执摘要，保留全部已确认世界成果，不把断线前未知状态回退为失败。
+  3. **按原幂等标识续发有效在途项**：对仍处于有效窗口内的未决在途意图按原请求身份与单调幂等序号续发对账，保证严格单次生效与零重复扣费；已超有效期限的陈旧意图明确提示玩家或 Agent 重新确认/重规划，离线待发队列达到有界上限时给出明确背压提示而非静默丢弃。
+  4. **补齐裁剪视图后开放交互**：在增量窗口内补齐按受众裁剪的增量状态，超出窗口则加载最新裁剪基准快照，经权威状态与当前会话匹配确认后进入“可用”态（具体协议帧、容量阈值与服务端四步恢复状态机见 [`world-runtime 正交协议与预算设计`](../../world-runtime/design.md#des-runtime-orthogonal-wire-v2) 及 [`WAL+CoW 恢复设计`](../../world-runtime/design.md#des-runtime-wal-cow-recovery-v2)）。
+
 ## 3. 设置边界
 
 - 设置按“当前来源 → 草稿/暂存 → 提交 → 权威结果 → 恢复”组织。
@@ -68,7 +78,7 @@
 
 ### 4.1 验证边界与未决
 
-- 验证证据必须把本地 session、primary mode、当前 authority 与世界结果分别对账，覆盖启动失败、陈旧状态、Web 初始化失败、停止后重新进入和没有安全恢复路径的 blocked 样例；进程存在或页面可见不能单独证明可用。
+- 验证证据必须把本地 session、primary mode、当前 authority 与世界结果分别对账，覆盖启动失败、陈旧状态、Web 初始化失败、停止后重新进入、跨会话 `Continue` 幂等对账和没有安全恢复路径的 blocked 样例；进程存在或页面可见不能单独证明可用。
 - 未决：具体 Launcher 控件、错误分类、存储和恢复协议仍由 Launcher、runtime、WASM、Viewer 与 QA authority 决定；产品层只保留可理解状态、禁止推断和安全下一步。
 
 ## 5. 非承诺
