@@ -119,12 +119,14 @@ validate_web_dist_source() {
         exit 1
       }
     done
-    local alias
+    local alias suffix
     for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-      if [[ -e "$web_dist/$alias" || -L "$web_dist/$alias" ]]; then
-        echo "error: canonical-only web dist contains retired alias: $alias" >&2
-        exit 1
-      fi
+      for suffix in "" .gz .br; do
+        if [[ -e "$web_dist/$alias$suffix" || -L "$web_dist/$alias$suffix" ]]; then
+          echo "error: canonical-only web dist contains retired alias: $alias$suffix" >&2
+          exit 1
+        fi
+      done
     done
   fi
 }
@@ -414,7 +416,7 @@ else
   ensure_command npm
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
-  run "$ROOT_DIR/scripts/build-viewer-software-safe.sh"
+  run "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "${copy_viewer_mode[@]}"
   run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR" "${copy_viewer_mode[@]}"
 fi
 
