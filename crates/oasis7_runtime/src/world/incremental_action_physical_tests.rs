@@ -64,6 +64,31 @@ fn action() -> ActionEnvelope {
 }
 
 #[test]
+fn readback_digest_stops_mid_stream_on_actual_caller_cancellation() {
+    let mut polls = 0;
+    let mut stop = || {
+        polls += 1;
+        polls >= 2
+    };
+    let mut digest = ReadbackDigest {
+        hasher: blake3::Hasher::new(),
+        bytes: 0,
+        limit: 6,
+        cancelled: &mut stop,
+        cancelled_during_readback: false,
+    };
+    assert_eq!(digest.write(&[1, 2, 3]).unwrap(), 3);
+    assert!(digest.write(&[4, 5, 6]).is_err());
+    assert!(digest.cancelled_during_readback);
+    assert_eq!(digest.bytes, 3, "cancelled bytes are not hashed or counted");
+    assert_eq!(
+        digest.hasher.finalize().as_bytes(),
+        blake3::hash(&[1, 2, 3]).as_bytes(),
+        "no cancelled suffix contributes to a physical original receipt"
+    );
+}
+
+#[test]
 fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_cannot_write() {
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();

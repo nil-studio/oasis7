@@ -10,13 +10,22 @@ use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::ActionEnvelope;
 use std::io::{self, Write};
 
-struct ReadbackDigest {
+struct ReadbackDigest<'a> {
     hasher: blake3::Hasher,
     bytes: u64,
     limit: u64,
+    cancelled: &'a mut dyn FnMut() -> bool,
+    cancelled_during_readback: bool,
 }
-impl Write for ReadbackDigest {
+impl Write for ReadbackDigest<'_> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        // ObjectStore checks its own atomic cancellation; this is the actual
+        // caller's live cancellation source, which can change during readback.
+        // Abort before hashing/copying another byte or returning a receipt.
+        if (self.cancelled)() {
+            self.cancelled_during_readback = true;
+            return Err(io::Error::other("Action original readback cancelled"));
+        }
         let next = self
             .bytes
             .checked_add(input.len() as u64)
@@ -108,10 +117,20 @@ where
                 hasher: blake3::Hasher::new(),
                 bytes: 0,
                 limit: length as u64,
+                cancelled: stop,
+                cancelled_during_readback: false,
             };
-            let claimed = originals
-                .stream_original(&id, length as u64, memory, &mut readback)
-                .map_err(|error| BodyMutationError::Original(Box::new(error)))?;
+            let read_result = originals.stream_original(&id, length as u64, memory, &mut readback);
+            // Preserve cancellation as cancellation, not an arbitrary I/O
+            // error from the sink. Any written provisional CAS remains only
+            // provisional and cannot yield an accepted Action receipt.
+            if readback.cancelled_during_readback {
+                return Err(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into(),
+                );
+            }
+            let claimed =
+                read_result.map_err(|error| BodyMutationError::Original(Box::new(error)))?;
             if claimed != length as u64
                 || readback.bytes != claimed
                 || readback.hasher.finalize().as_bytes() != &id
