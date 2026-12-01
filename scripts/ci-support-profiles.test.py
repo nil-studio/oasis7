@@ -489,8 +489,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('clippy -p oasis7_game_client --all-targets', result.stdout)
         self.assertIn('cargo test -p oasis7_game_client --lib', result.stdout)
-        self.assertIn('cargo test -p oasis7_game_client --test dev_test_service_cli '
-                      '--test dev_test_local_transport --test dev_test_local_cli --locked', result.stdout)
+        self.assertIn('cargo test -p oasis7_game_client --test dev_test_cli --locked', result.stdout)
         self.assertNotIn('cargo test -p oasis7 ', result.stdout)
         self.assertNotIn('full-inventory', result.stdout)
 

@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use std::{os::unix::fs::PermissionsExt, process::Command};
 #[test]
 fn operator_cli_rejects_public_directory_and_lists_without_credential_references() {

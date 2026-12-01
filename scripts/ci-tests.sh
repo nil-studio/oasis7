@@ -606,7 +606,7 @@ run_signed_read_protocol_contract_tests() {
 
 run_game_client_cli_contracts() {
   local phase=${1:-all}
-  run_cargo test -p oasis7_game_client --test dev_test_service_cli --test dev_test_local_transport --test dev_test_local_cli --locked
+  run_cargo test -p oasis7_game_client --test dev_test_cli --locked
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
       echo "game-client cross-UID fixture requires an isolated GitHub-hosted Linux runner" >&2
