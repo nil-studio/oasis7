@@ -153,8 +153,8 @@ class MoldReadOnlyCacheContract(unittest.TestCase):
         self.assertIn('default: "false"', action.split("  cache_read_only:\n", 1)[1].split("outputs:\n", 1)[0])
         self.assertEqual(release.count('uses: ./.github/actions/setup-linux-mold'), 6)
         for block in release.split('uses: ./.github/actions/setup-linux-mold')[1:]:
-            self.assertIn('cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}', block.split('\n      - ', 1)[0])
-        self.assertIn('mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}', release)
+            self.assertIn("cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", block.split('\n      - ', 1)[0])
+        self.assertIn("mold_cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}", release)
         self.assertIn('mold_cache_read_only:\n        required: false\n        type: boolean\n        default: false', reusable)
         self.assertIn('cache_read_only: ${{ inputs.mold_cache_read_only }}', reusable)
         self.assertIn('cache-mode: read', reusable)
