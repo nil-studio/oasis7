@@ -527,7 +527,8 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         self.assertTrue(sup_profiles["oasis7_game_client"]["requires_host_runner"])
         self.assertFalse(sup_profiles["oasis7_browser_game_client"]["requires_host_runner"])
 
-        # 1) oasis7_chain_runtime: universal-v2 odd/even 2-shard anchor vs policy-changed host Docker provider_preview_wasm
+        # 1) Package-wide chain tests include the required legacy harness:
+        # keep universal-v2's two shards, but prepare/consume on the Docker host.
         ch_fast = planner.materialize_execution_contracts(cfg, {
             "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
             "test_policy_changed": False, "ordinary_artifact_partition_version": 2,
@@ -540,9 +541,9 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         self.assertEqual(
             (ch_fast["mode"], ch_fast["supports_universal_v2"], ch_fast["candidate_container_eligible"],
              ch_fast["logical_harness_aliases"], ch_fast["required_host_docker_wasm_fixtures"], ch_fast["artifact_partitions"]),
-            ("artifact-v2", True, True,
+            ("artifact-v2", True, False,
              {"oasis7_chain_runtime": "runtime-tests", "oasis7_runtime": "required-test-oasis7_runtime-lib-oasis7_runtime"},
-             [], ["native-0", "native-1"]),
+             ["provider_preview_wasm"], ["native-0", "native-1"]),
         )
         ch_policy = planner.materialize_execution_contracts(cfg, {
             "scope": "targeted", "execution_profile": "pr-fast", "fast_plan_version": 1,
