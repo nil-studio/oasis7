@@ -11,6 +11,14 @@ fn wal_standard_crc_and_corruption_policy() {
     };
     let path = dir.join("frame");
     let bytes = frame.encode().unwrap();
+    for index in 0..32 {
+        let mut bad = bytes.clone();
+        bad[index] ^= 1;
+        std::fs::write(&path, &bad).unwrap();
+        assert!(recover_segment(&path, true, 0, 0, |_| Ok(())).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bad);
+    }
+
     std::fs::write(&path, &bytes).unwrap();
     let mut replay = Vec::new();
     assert_eq!(
@@ -32,6 +40,13 @@ fn wal_standard_crc_and_corruption_policy() {
         std::fs::write(&path, &bytes[..len]).unwrap();
         assert!(recover_segment(&path, true, 1, 0, |_| Ok(())).is_err());
         assert_eq!(std::fs::metadata(&path).unwrap().len(), len as u64);
+    }
+    for index in 0..32 {
+        let mut corrupt = bytes.clone();
+        corrupt[index] ^= 1;
+        std::fs::write(&path, &corrupt).unwrap();
+        assert!(recover_segment(&path, true, 0, 0, |_| Ok(())).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
     }
     let mut bad = bytes.clone();
     bad[40] ^= 1;
