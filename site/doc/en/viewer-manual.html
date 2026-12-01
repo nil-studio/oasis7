@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="oasis7 Viewer manual for the canonical viewer web entry, the software_safe compatibility alias, browser regression flows, and troubleshooting." />
+    <meta name="description" content="oasis7 Viewer manual for the canonical viewer web entry, browser regression flows, and troubleshooting." />
     <meta property="og:title" content="Viewer User Manual | oasis7" />
-    <meta property="og:description" content="The repository now keeps viewer as the formal Viewer web surface, with software_safe only as a compatibility alias." />
+    <meta property="og:description" content="viewer is the sole formal Viewer web surface; compatibility artifacts are not current entry points." />
     <meta property="og:type" content="article" />
     <meta property="og:image" content="../../assets/images/og-cover.png" />
     <meta property="og:locale" content="en_US" />
@@ -52,7 +52,7 @@
       <section class="section docs-hero" data-reveal>
         <p class="eyebrow">Viewer Manual</p>
         <h1>oasis7 Viewer User Manual</h1>
-        <p class="subtitle">This repository now keeps <code>viewer</code> as the formal Viewer web surface, with <code>software_safe</code> only as a compatibility alias.</p>
+        <p class="subtitle"><code>viewer</code> is the sole formal Viewer web surface. This manual covers startup, validation, and troubleshooting.</p>
       </section>
 
       <section id="quickstart" class="section" data-reveal>
@@ -70,7 +70,7 @@
         <h3>2) Start the web viewer</h3>
         <pre><code>env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173</code></pre>
         <p>Open: <code>http://127.0.0.1:4173/?ws=ws://127.0.0.1:5011</code></p>
-        <p>The repo now ships only the formal <code>viewer</code> web surface; <code>software_safe</code> remains a compatibility alias and no other Viewer entry is maintained.</p>
+        <p>Use only the canonical <code>viewer</code> entry. Older releases and default compatibility builds may still contain aliases; explicit canonical-only builds omit those routes. Actual deployment must verify candidate cutover and retirement of old URLs; this manual does not claim that they are complete.</p>
       </section>
 
       <section id="web-loop" class="section" data-reveal>

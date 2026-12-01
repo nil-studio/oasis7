@@ -205,6 +205,13 @@ with tempfile.TemporaryDirectory(prefix="site-manual-contract-") as directory:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
+    # The real Pages checker also scans the CN/EN homepages. Preserve those
+    # inputs in its isolated fixture instead of accepting a missing-file error.
+    pages = ("site/index.html", "site/en/index.html")
+    for name in pages:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((repo / name).read_text(encoding="utf-8"), encoding="utf-8")
 
     def check(label, expected):
         result = subprocess.run(["bash", str(checker)], text=True, capture_output=True)
@@ -214,8 +221,22 @@ with tempfile.TemporaryDirectory(prefix="site-manual-contract-") as directory:
             raise SystemExit(f"manual checker failed without its own diagnostic: {label}\n{result.stderr}")
 
     check("current source and both mirrors", True)
-    count = 0
-    positives = 2
+    # Verify the new real-site guard rather than allowing a missing fixture
+    # or merely grepping the checker source to stand in for route rejection.
+    for name in pages:
+        target = root / name
+        original = target.read_text(encoding="utf-8")
+        for label, value in (
+            ("retired HTML", '<a href="/software_safe.html">old player</a>'),
+            ("encoded mode", '<a href="/viewer.html?renderMode=software%5Fsafe">old mode</a>'),
+            ("compressed JS", '<script src="/software_safe.js.br"></script>'),
+        ):
+            target.write_text(original + "\\n" + value, encoding="utf-8")
+            check(f"{name}: {label}", False)
+            target.write_text(original, encoding="utf-8")
+    check("restored Pages and mirrors", True)
+    count = 6
+    positives = 3
     for name, original in originals.items():
         target = root / name
         # A harmless mutation through the same encoding path must still pass;

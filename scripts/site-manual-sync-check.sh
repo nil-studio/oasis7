@@ -106,6 +106,43 @@ for mirror in "${MIRROR_MANUALS[@]}"; do
     '(or the compatibility alias <code>software_safe</code>)'
 done
 
+# The Pages gate checks the actual active CN/EN entry surfaces. Preserve
+# historical evidence elsewhere, but do not advertise or teach retired routes.
+python3 - "${REPO_ROOT}/site/index.html" "${REPO_ROOT}/site/en/index.html" "${MIRROR_MANUALS[@]}" <<'PYTHON'
+import html
+from pathlib import Path
+import re
+import sys
+from urllib.parse import unquote
+
+retired_route = re.compile(
+    r"\bsoftware_safe(?:_first_agent_claim_evidence\.html|\.html|\.js)\b"
+    r"|[?&]render_?mode=software_safe\b",
+    re.IGNORECASE,
+)
+
+def find_retired_route(text):
+    return retired_route.search(unquote(html.unescape(text)))
+
+for sample in (
+    '<a href="/software_safe.html">old entry</a>',
+    '<script src="software_safe.js.br"></script>',
+    '/software_safe_first_agent_claim_evidence.html',
+    'viewer.html?connect=0&amp;render_mode=software_safe',
+    'viewer.html?renderMode=software%5Fsafe',
+):
+    if not find_retired_route(sample):
+        raise SystemExit(f"error: retired Viewer route guard missed {sample}")
+for sample in ('viewer.html?render_mode=viewer', 'software_safe_src', 'viewer.js',
+               'viewer_first_agent_claim_evidence.html', 'software-safe-historical-evidence.md'):
+    if find_retired_route(sample):
+        raise SystemExit(f"error: retired Viewer route guard rejected {sample}")
+for name in sys.argv[1:]:
+    match = find_retired_route(Path(name).read_text(encoding="utf-8"))
+    if match:
+        raise SystemExit(f"error: retired Viewer route in active Pages entry {name}: {match.group()}")
+PYTHON
+
 # Check the actual capture/build code blocks, not prose elsewhere on the page.
 # HTML decoding gives the source and both mirrors the same shell contract.
 python3 - "$SOURCE_MANUAL" "${MIRROR_MANUALS[@]}" <<'PYTHON'
