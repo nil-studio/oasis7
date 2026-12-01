@@ -477,6 +477,7 @@ jobs:
           files=(
             "${{ inputs.asset_name }}"
             "${{ inputs.platform }}-BUILDINFO"
+            "${{ inputs.platform }}-SOURCEPLAN.json"
             "${{ inputs.platform }}-bundle-manifest.json"
             "${{ inputs.platform }}-entrypoint-validation.log"
             "oasis7-${{ inputs.platform }}-ops-tools.tar.gz"
@@ -514,6 +515,67 @@ jobs:
           cp "output/release/assets/${{ inputs.platform }}-entrypoint-validation.log" "${upload_dir}/"
           cp "output/release/assets/oasis7-${{ inputs.platform }}-ops-tools.tar.gz" "${upload_dir}/"
           cp "output/release/assets/${{ inputs.platform }}-ops-tools-SHA256SUMS" "${upload_dir}/"
+      - name: Verify mainnet read-only installer upload inventory
+        if: inputs.mode == 'release-package' && inputs.read_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          platform="${{ inputs.platform }}"
+          asset="${{ inputs.asset_name }}"
+          expected_mode=compat
+          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
+            expected_mode=canonical-only
+          fi
+          upload="output/release/upload/$platform"
+          [[ -d "$upload" && ! -L "$upload" ]] || {
+            echo "error: mainnet upload directory missing or symlinked" >&2; exit 1;
+          }
+          files=(
+            "$asset"
+            "$platform-BUILDINFO"
+            "$platform-SOURCEPLAN.json"
+            "$platform-bundle-manifest.json"
+            "$platform-entrypoint-validation.log"
+            "oasis7-$platform-ops-tools.tar.gz"
+          )
+          required=("${files[@]}" "$platform-SHA256SUMS" "$platform-ops-tools-SHA256SUMS")
+          for item in "${required[@]}"; do
+            [[ -f "$upload/$item" && -s "$upload/$item" && ! -L "$upload/$item" ]] || {
+              echo "error: missing, empty or symlinked mainnet upload artifact $item" >&2; exit 1;
+            }
+          done
+          (
+            cd "$upload"
+            [[ -z "$(find . -type l -print -quit)" ]] || {
+              echo "error: symlink in mainnet upload directory" >&2; exit 1;
+            }
+            actual_inventory="$(find . -type f -print | sed 's#^\./##' | LC_ALL=C sort)"
+            expected_inventory="$(printf '%s\n' "${required[@]}" | LC_ALL=C sort)"
+            [[ "$actual_inventory" == "$expected_inventory" ]] || {
+              echo "error: mainnet upload inventory differs from staging contract" >&2; exit 1;
+            }
+            info="$platform-BUILDINFO"
+            [[ "$(grep -c '^web_delivery_mode=' "$info" || true)" == 1 &&
+               "$(grep -Fxc "web_delivery_mode=$expected_mode" "$info" || true)" == 1 &&
+               "$(grep -c '^published=' "$info" || true)" == 1 &&
+               "$(grep -Fxc 'published=false' "$info" || true)" == 1 ]] || {
+              echo "error: mainnet upload BUILDINFO mode or publication state invalid" >&2; exit 1;
+            }
+            checksum() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$@"
+              else
+                shasum -a 256 "$@"
+              fi
+            }
+            [[ "$(checksum "${files[@]}")" == "$(cat "$platform-SHA256SUMS")" ]] || {
+              echo "error: mainnet upload checksum inventory or file bytes mismatch" >&2; exit 1;
+            }
+            ops_archive="oasis7-$platform-ops-tools.tar.gz"
+            [[ "$(checksum "$ops_archive")" == "$(cat "$platform-ops-tools-SHA256SUMS")" ]] || {
+              echo "error: mainnet ops checksum inventory mismatch" >&2; exit 1;
+            }
+          )
       - name: Upload mainnet package artifacts
         if: inputs.mode == 'release-package' && inputs.read_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
