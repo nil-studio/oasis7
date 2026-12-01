@@ -375,11 +375,12 @@ if soak_selector.is_file():
 import re
 
 def validate_release_publisher(text):
-    job = text.split('  publish-release:\n', 1)[1]
+    job = re.split(r'\n  [a-z][a-z0-9_-]+:\n', text.split('  publish-release:\n', 1)[1], 1)[0]
     header, steps = job.split('    steps:\n', 1)
     assert 'needs: [plan, package-native]\n' in header
     assert ("if: >-\n      always() && !cancelled() && needs.plan.result == 'success' &&\n"
-            "      needs.package-native.result == 'success'\n") in header
+            "      needs.package-native.result == 'success' &&\n"
+            "      needs.plan.outputs.readOnly != 'true'\n") in header
     assert '    cache-mode: none\n' in header and '    timeout-minutes: 10\n' in header
     assert '    runs-on: ubuntu-24.04\n' in header and '    env:' not in header
     image = '    container:' in header
@@ -420,7 +421,7 @@ def validate_release_publisher(text):
     assert 'tag_name: ${{ steps.tag.outputs.value }}' in steps
     assert 'generate_release_notes: true' in steps
     assert 'continue-on-error:' not in steps
-    files = steps.split('          files: |\n',1)[1]
+    files = steps.split('          files: |\n',1)[1].rstrip('\n')
     assert files.splitlines() == ['            output/release/assets/' + name for name in (
         '*-SOURCEPLAN.json', '*-BUILDINFO', 'oasis7-linux-x64.deb', 'oasis7-macos-x64.dmg',
         'oasis7-windows-x64.exe', 'oasis7-linux-x64-ops-tools.tar.gz', 'oasis7-macos-x64-ops-tools.tar.gz',
@@ -656,3 +657,57 @@ with tempfile.TemporaryDirectory() as temporary:
         del bad_env[key]
         assert run_aggregate(bad_env).returncode != 0, key
 print("ok: strict Release/Mainnet gate aggregation preserves all gate results and sync proofs")
+
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    def git(*args): return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+    git("init", "-q")
+    (root / "a").write_text("fixture")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "fixture")
+    sha = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", sha)
+    git("tag", "v1.2.3")
+    mode_env = dict(os.environ, REQUESTED_REF="v1.2.3", GITHUB_SHA=sha,
+                    GITHUB_WORKFLOW_SHA=sha, GITHUB_REPOSITORY="nil-studio/oasis7",
+                    GITHUB_EVENT_NAME="workflow_dispatch")
+    readonly_output = root / "readonly-output"
+    subprocess.run([sys.executable, str(repo / "scripts/package-source-plan.py"),
+                    "--release", "--mode", "mainnet-readonly"],
+                   cwd=root, env=mode_env | {"GITHUB_OUTPUT": str(readonly_output)}, check=True)
+    readonly_values = dict(line.split("=", 1) for line in readonly_output.read_text().splitlines())
+    assert readonly_values["packageMode"] == "mainnet-readonly"
+    assert readonly_values["readOnly"] == "true"
+    assert json.loads(readonly_values["sourcePlan"])["packageMode"] == "mainnet-readonly"
+    assert json.loads(readonly_values["sourcePlan"])["readOnly"] is True
+    push_readonly = subprocess.run(
+        [sys.executable, str(repo / "scripts/package-source-plan.py"),
+         "--release", "--mode", "mainnet-readonly"],
+        cwd=root, env=mode_env | {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": str(root / "push-out")},
+        capture_output=True, text=True,
+    )
+    assert push_readonly.returncode != 0, "push must reject mainnet-readonly mode"
+    bad_mode = subprocess.run(
+        [sys.executable, str(repo / "scripts/package-source-plan.py"),
+         "--release", "--mode", "invalid"],
+        cwd=root, env=mode_env | {"GITHUB_OUTPUT": str(root / "bad-out")},
+        capture_output=True, text=True,
+    )
+    assert bad_mode.returncode != 0, "unknown package mode must fail closed"
+    release_text = (repo / ".github/workflows/release-packages.yml").read_text()
+    assert "- mainnet-readonly" in release_text
+    assert "mode: ${{ steps.source.outputs.packageMode }}" in release_text
+    assert "readOnly: ${{ steps.source.outputs.readOnly }}" in release_text
+    index_job = re.search(r"(?ms)^  package-index:\n.*", release_text)[0]
+    assert "contents: read" in index_job and "contents: write" not in index_job
+    assert "needs.plan.outputs.readOnly == 'true'" in index_job
+    assert "name: mainnet-package-index-${{ needs.plan.outputs.version }}" in index_job
+    native_job = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:\n|\Z)", release_text)[0]
+    assert "./scripts/validate-release-platform-entrypoints.sh" in native_job
+    assert "-entrypoint-validation.log" in native_job
+    assert ".oasis7-bundle-manifest.json" in native_job
+    assert "-bundle-manifest.json" in native_job
+    assert native_job.index("name: Validate bundle entrypoints") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Stage bundle manifest") < native_job.index("name: Generate mainnet checksums")
+    assert native_job.index("name: Generate mainnet checksums") < native_job.index("name: Stage mainnet upload directory")
+print("ok: release-packages.yml supports explicit mainnet-readonly mode without expanding permissions")
