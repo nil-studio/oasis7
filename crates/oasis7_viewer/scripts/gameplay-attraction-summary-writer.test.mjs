@@ -19,7 +19,7 @@ writeFileSync(
       outDir: tempDir,
       commands: {
         viewer_semantic_contract: { status: "pass", log: "viewer.log" },
-        software_safe_ui: { status: "pass", log: "ui.log" },
+        viewer_ui: { status: "pass", log: "ui.log" },
         runtime_control_feeling: { status: "pass", log: "runtime-control.log" },
         runtime_no_progress_recovery: { status: "pass", log: "runtime-recovery.log" },
         runtime_chain_sync_blocker: { status: "pass", log: "runtime-chain.log" },
@@ -45,6 +45,8 @@ execFileSync("node", [
 ]);
 
 const summary = JSON.parse(readFileSync(summaryJsonPath, "utf8"));
+assert.equal(summary.commands.viewer_ui.status, "pass");
+assert.ok(!Object.hasOwn(summary.commands, "software_safe_ui"));
 assert.equal(summary.overall_status, "pass");
 assert.equal(summary.attraction_sufficiency_status, "attraction_pass");
 assert.equal(summary.attraction_evidence.content_volume_card.status, "content_volume_pass");
@@ -114,6 +116,16 @@ assert.equal(summary.evidence_sources.fixture_structure.scope, "fixture_structur
 assert.equal(summary.evidence_sources.live_operations.status, "unverified");
 assert.equal(summary.evidence_sources.human_observation.status, "unverified");
 assert.equal(summary.evidence_sources.human_observation.meaningful_decision_count, null);
+// A legacy-only command report must not satisfy current Viewer UI obligations.
+const originalInputJson = readFileSync(inputPath, "utf8");
+const legacyOnlyInput = JSON.parse(originalInputJson);
+legacyOnlyInput.commands.software_safe_ui = legacyOnlyInput.commands.viewer_ui;
+delete legacyOnlyInput.commands.viewer_ui;
+writeFileSync(inputPath, JSON.stringify(legacyOnlyInput));
+execFileSync("node", ["crates/oasis7_viewer/scripts/write-gameplay-attraction-automation-summary.mjs", inputPath, summaryJsonPath, summaryMdPath]);
+const legacySummary = JSON.parse(readFileSync(summaryJsonPath, "utf8"));
+assert.ok(legacySummary.beats.find((beat) => beat.beat === "identity_goal_landing").missing_or_failed_commands.includes("viewer_ui"));
+writeFileSync(inputPath, originalInputJson);
 const observedInput = JSON.parse(readFileSync(inputPath, "utf8"));
 observedInput.tier = "live";
 observedInput.commands.live_pure_api_gameplay = { status: "pass", log: "candidate-api.log" };

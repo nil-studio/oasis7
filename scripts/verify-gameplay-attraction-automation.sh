@@ -316,7 +316,7 @@ run_or_record_failure() {
 run_or_record_failure viewer_semantic_contract \
   npm --prefix crates/oasis7_viewer run test:feedback-contract
 
-run_or_record_failure software_safe_ui \
+run_or_record_failure viewer_ui \
   npm --prefix crates/oasis7_viewer run test:ui -- software_safe_src/main.test.jsx
 
 if [[ "$skip_runtime_unit" -eq 0 ]]; then
