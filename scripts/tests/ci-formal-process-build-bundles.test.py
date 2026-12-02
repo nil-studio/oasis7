@@ -821,7 +821,10 @@ class BuildAndBundles(unittest.TestCase):
                     'variant': 'required',
                     'ordinary': True,
                     'test': True,
-                    'tests': [f'case_{i}' for i in range(16)],
+                    'tests': [f'case_{i}' for i in range(16)]
+                    + sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases()),
+                    'default_features': True,
+                    'features': ['test_tier_required', 'legacy-viewer-host'],
                     'ignored_tests': [],
                 },
                 'iws-legacy': {
