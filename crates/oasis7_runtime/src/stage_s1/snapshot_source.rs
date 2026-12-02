@@ -45,7 +45,6 @@ impl RetainedPageSource {
         &self,
         id: &[u8; 32],
         max: usize,
-        class: MemoryClass,
     ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
         let mut io = self
             .io
@@ -53,7 +52,7 @@ impl RetainedPageSource {
             .map_err(|_| ValueTreeError::Invalid("snapshot IO poisoned"))?;
         let page = self
             .store
-            .read_page(id, max, class, &mut io, &self.cancelled)
+            .read_page(id, max, MemoryClass::Ordinary, &mut io, &self.cancelled)
             .map_err(|e| match e {
                 PageStoreError::Cancelled => ValueTreeError::Cancelled,
                 PageStoreError::UnsupportedPlatform => {
@@ -94,7 +93,7 @@ impl MerkleNodeReader for RetainedPageSource {
             .map_err(|e| e.to_string())?
             .try_into()
             .map_err(|_| "snapshot page ID".to_string())?;
-        self.read(&id, max, MemoryClass::Ordinary)
+        self.read(&id, max)
             .map(|page| Some(RetainedPage(page)))
             .map_err(|e| e.to_string())
     }
@@ -107,10 +106,13 @@ impl ValueNodeReader for RetainedPageSource {
         memory: &MemoryBudget,
         class: MemoryClass,
     ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+        if class != MemoryClass::Ordinary {
+            return Err(ValueTreeError::Invalid("snapshot caller class"));
+        }
         if !memory.same_pool(self.store.memory_budget()) {
             return Err(ValueTreeError::Invalid("snapshot caller pool"));
         }
-        self.read(id, max, class)
+        self.read(id, max)
     }
 }
 
