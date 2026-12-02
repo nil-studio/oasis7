@@ -40,6 +40,7 @@ impl AnchoredWriter {
         mut sync: impl FnMut(&File) -> io::Result<()>,
     ) -> io::Result<Self> {
         supported()?;
+        super::local_files::validate_path(directory)?;
         fence.run(|permit| {
             let directory = directory.canonicalize()?;
             let parent = directory.parent().ok_or_else(invalid)?;
@@ -188,7 +189,10 @@ impl AnchoredWriter {
                     // Complete a prior writer's uncertain flush/rename even
                     // when validation found no bytes to repair.
                     sync(&file)?;
-                    sync_directory(&directory)?;
+                    super::local_files::confirm_namespace(
+                        &directory,
+                        &directory.join("INVENTORY"),
+                    )?;
                     file.seek(SeekFrom::Start(latest.end))?;
                     return Ok(Self {
                         directory,

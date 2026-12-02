@@ -26,16 +26,22 @@ pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
 }
 pub(super) fn same_file(held: &File, path: &Path) -> io::Result<()> {
     let named = fs::symlink_metadata(path)?;
-    let held = held.metadata()?;
-    if !named.is_file() || !held.is_file() {
+    let held_metadata = held.metadata()?;
+    if !named.is_file() || !held_metadata.is_file() {
         return Err(invalid());
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if named.dev() != held.dev() || named.ino() != held.ino() {
+        if named.dev() != held_metadata.dev() || named.ino() != held_metadata.ino() {
             return Err(invalid());
         }
+    }
+    #[cfg(windows)]
+    if super::local_files::windows::identity(held)?
+        != super::local_files::windows::identity(&open_regular(path, false)?)?
+    {
+        return Err(invalid());
     }
     Ok(())
 }
@@ -46,14 +52,16 @@ pub(super) struct Binding {
     file: File,
     path: PathBuf,
     record: Vec<u8>,
-    coordination_id: [u8; 8],
+    coordination_id: Vec<u8>,
 }
 impl Binding {
     pub fn acquire(directory: &Path, leaf: Option<&str>, coordination: &File) -> io::Result<Self> {
         let directory = directory.canonicalize()?;
         #[cfg(unix)]
         super::command_wal::sync_ancestors(&directory, sync_directory)?;
-        Self::acquire_with_sync(&directory, leaf, coordination, sync_directory)
+        Self::acquire_with_sync(&directory, leaf, coordination, |directory| {
+            super::local_files::confirm_namespace(directory, &directory.join("BINDING"))
+        })
     }
     fn acquire_with_sync(
         directory: &Path,
@@ -69,7 +77,7 @@ impl Binding {
         }
         same_file(coordination, &directory.join("LOCK"))?;
         let coordination_id = coordination_identity(coordination)?;
-        let mut record = b"O7F1".to_vec();
+        let mut record = if cfg!(windows) { b"O7F2" } else { b"O7F1" }.to_vec();
         record.extend_from_slice(&coordination_id);
         record.push(u8::from(leaf.is_some()));
         record.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -93,7 +101,7 @@ impl Binding {
                     .open(&temporary)?;
                 file.write_all(&record)?;
                 file.sync_all()?;
-                fs::rename(&temporary, &path)?;
+                super::local_files::publish(&temporary, &path)?;
                 sync(directory)?;
             }
             Err(error) => return Err(error),
@@ -130,13 +138,17 @@ impl Binding {
     }
 }
 
-fn coordination_identity(file: &File) -> io::Result<[u8; 8]> {
+pub(super) fn coordination_identity(file: &File) -> io::Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Ok(file.metadata()?.ino().to_le_bytes())
+        Ok(file.metadata()?.ino().to_le_bytes().to_vec())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        super::local_files::windows::identity(file)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = file;
         Err(io::Error::new(
@@ -145,19 +157,9 @@ fn coordination_identity(file: &File) -> io::Result<[u8; 8]> {
         ))
     }
 }
+#[cfg(unix)]
 pub(super) fn sync_directory(directory: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        super::command_wal::sync_directory(directory)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = directory;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "WAL fence durability backend",
-        ))
-    }
+    super::command_wal::sync_directory(directory)
 }
 
 #[cfg(all(test, unix))]
