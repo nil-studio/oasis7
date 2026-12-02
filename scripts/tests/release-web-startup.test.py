@@ -42,7 +42,7 @@ class StartupTests(unittest.TestCase):
         # writer together. Passing full state directly to the summary would
         # conceal a dropped renderMode in the real sampling path.
         # This is a test-API contract, not a playtest.
-        serializer = source.split('python3 - "$elapsed_ms" "$sample_state" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        serializer = source.split('python3 - "$elapsed_ms" "$sample_state" <<\'PY\' >>"$play_samples_jsonl_path"\n', 1)[1].split("\nPY\n", 1)[0]
         timeline_writer = source.split('"$final_state" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         writer = source.split('"$console_errors_log" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         state = {
