@@ -1,0 +1,274 @@
+//! Genesis-only durable ACK protection. No checkpoint retirement or GC API.
+pub use super::anchored_metadata::WalScope;
+use super::{
+    anchored_metadata::*,
+    command_wal::{self, WalFrame},
+    sequencer::{EpochFencedSequencer, LocalFlockSequencer, WalWritePermit},
+};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+};
+pub enum WalFence<'a> {
+    Local(&'a LocalFlockSequencer),
+    Fenced(&'a EpochFencedSequencer, u64),
+}
+impl WalFence<'_> {
+    pub(super) fn run<T>(
+        &self,
+        action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
+    ) -> io::Result<T> {
+        match self {
+            Self::Local(local) => action(local.wal_permit()),
+            Self::Fenced(epoch, now) => epoch.with_wal_write(*now, action),
+        }
+    }
+}
+pub struct AnchoredWriter {
+    pub(super) directory: PathBuf,
+    pub(super) scope: WalScope,
+    pub(super) header: Header,
+    pub(super) guard: Guard,
+    pub(super) file: File,
+    pub(super) poisoned: bool,
+}
+pub(super) use super::sequencer::open_regular;
+pub(super) fn supported() -> io::Result<()> {
+    if cfg!(unix) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "anchored WAL durability backend",
+        ))
+    }
+}
+pub(super) use super::fence_identity::sync_directory;
+pub(super) fn segment_path(directory: &Path, index: u64) -> PathBuf {
+    directory.join(format!("wal_{index:020}.seg"))
+}
+pub(super) fn read_inventory(directory: &Path, scope: WalScope) -> io::Result<Inventory> {
+    let mut file = open_regular(&directory.join("INVENTORY"), false)?;
+    if file.metadata()?.len() != INVENTORY_LEN as u64 {
+        return Err(invalid());
+    }
+    let mut bytes = [0; INVENTORY_LEN];
+    file.read_exact(&mut bytes)?;
+    let inventory = Inventory::decode(bytes)?;
+    if inventory.scope != scope.digest {
+        return Err(invalid());
+    }
+    Ok(inventory)
+}
+pub(super) fn read_prefix(
+    file: &mut File,
+    scope: WalScope,
+    index: u64,
+) -> io::Result<(Header, Guard)> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut h = [0; HEADER_LEN];
+    file.read_exact(&mut h)?;
+    let header = Header::decode(h)?;
+    if header.scope != scope.digest || header.index != index {
+        return Err(invalid());
+    }
+    let mut g = [0; GUARD_LEN];
+    file.read_exact(&mut g)?;
+    Ok((header, Guard::decode(g, header)?))
+}
+impl AnchoredWriter {
+    /// Only for explicit new-profile bootstrap. Existing missing metadata is an
+    /// error. This writer has no reopen path and cannot bypass recovery.
+    pub fn create_genesis(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        fence: WalFence<'_>,
+    ) -> io::Result<Self> {
+        Self::create_with_io(directory, scope, initial_ledger, fence, &mut |_| Ok(()))
+    }
+    pub(super) fn create_with_io(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        fence: WalFence<'_>,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        supported()?;
+        fence.run(|permit| {
+            let parent = directory.parent().ok_or_else(invalid)?.canonicalize()?;
+            if parent != permit.directory() {
+                return Err(invalid());
+            }
+            permit.check(&parent, scope.wire, None)?;
+            let directory = parent.join(directory.file_name().ok_or_else(invalid)?);
+            fs::create_dir(&directory).map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    io::Error::other("RecoveryRequired: existing anchored profile")
+                } else {
+                    error
+                }
+            })?;
+            #[cfg(unix)]
+            command_wal::sync_ancestors(&directory, sync_directory)?;
+            let header = Header {
+                scope: scope.digest,
+                index: 1,
+                previous: 0,
+                previous_seal: [0; 32],
+                base_tick: 0,
+                base_epoch: 0,
+                base_ledger: initial_ledger,
+            };
+            let file = Self::prepare_segment(&directory, header, hook)?;
+            let wal = Self {
+                directory,
+                scope,
+                header,
+                guard: Guard::initial(header),
+                file,
+                poisoned: false,
+            };
+            wal.publish_inventory(hook)?;
+            Ok(wal)
+        })
+    }
+    fn prepare_segment(
+        directory: &Path,
+        header: Header,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<File> {
+        let path = segment_path(directory, header.index);
+        // New-only writer: an existing segment always needs the Reader.
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        file.write_all(&header.encode())?;
+        file.write_all(&Guard::initial(header).encode(header))?;
+        file.sync_all()?;
+        hook(0)?;
+        file.seek(SeekFrom::Start(PREFIX_LEN))?;
+        Ok(file)
+    }
+    fn publish_inventory(&self, hook: &mut dyn FnMut(u8) -> io::Result<()>) -> io::Result<()> {
+        let temporary = self.directory.join("INVENTORY.tmp");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(
+            &Inventory {
+                scope: self.scope.digest,
+                active: self.header.index,
+                header_digest: self.header.digest(),
+            }
+            .encode(),
+        )?;
+        file.sync_all()?;
+        hook(1)?;
+        fs::rename(temporary, self.directory.join("INVENTORY"))?;
+        hook(2)?;
+        sync_directory(&self.directory)?;
+        hook(3)
+    }
+    fn check_live(&mut self) -> io::Result<()> {
+        let inventory = read_inventory(&self.directory, self.scope)?;
+        if inventory.active != self.header.index || inventory.header_digest != self.header.digest()
+        {
+            return Err(invalid());
+        }
+        let path = segment_path(&self.directory, self.header.index);
+        super::fence_identity::same_file(&self.file, &path)?;
+        let mut named = open_regular(&path, false)?;
+        if read_prefix(&mut named, self.scope, self.header.index)? != (self.header, self.guard)
+            || named.metadata()?.len() != self.guard.end
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+    pub fn commit(
+        &mut self,
+        frame: &WalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        self.commit_with_io(frame, ledger, fence, |file| file.sync_data(), &mut |_| {
+            Ok(())
+        })
+    }
+    pub(super) fn commit_with_io(
+        &mut self,
+        frame: &WalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        mut sync: impl FnMut(&File) -> io::Result<()>,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        supported()?;
+        if self.poisoned
+            || Some(frame.tick) != self.guard.tick.checked_add(1)
+            || frame.epoch < self.guard.epoch
+        {
+            return Err(invalid());
+        }
+        fence.run(|permit| {
+            let parent = self.directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, self.scope.wire, Some(frame.epoch))?;
+            let bytes = frame.encode()?;
+            if let Err(error) = self.check_live() {
+                self.poisoned = true;
+                return Err(error);
+            }
+            self.poisoned = true;
+            if self.guard.end + bytes.len() as u64 > command_wal::SEGMENT_BYTES {
+                let header = Header {
+                    scope: self.scope.digest,
+                    index: self.header.index.checked_add(1).ok_or_else(invalid)?,
+                    previous: self.header.index,
+                    previous_seal: self.guard.seal(self.header),
+                    base_tick: self.guard.tick,
+                    base_epoch: self.guard.epoch,
+                    base_ledger: self.guard.ledger,
+                };
+                let file = Self::prepare_segment(&self.directory, header, hook)?;
+                let old = std::mem::replace(&mut self.file, file);
+                self.header = header;
+                self.guard = Guard::initial(header);
+                self.publish_inventory(hook)?;
+                drop(old);
+            }
+            self.file.seek(SeekFrom::Start(self.guard.end))?;
+            self.file.write_all(&bytes)?;
+            hook(4)?;
+            let guard = Guard {
+                tick: frame.tick,
+                epoch: frame.epoch,
+                end: self.guard.end + bytes.len() as u64,
+                frame_digest: hash(&[], &bytes),
+                ledger,
+            };
+            self.file.seek(SeekFrom::Start(HEADER_LEN as u64))?;
+            self.file.write_all(&guard.encode(self.header))?;
+            hook(5)?;
+            sync(&self.file)?;
+            hook(6)?;
+            self.guard = guard;
+            self.poisoned = false;
+            Ok(())
+        })
+    }
+    pub fn last_tick(&self) -> u64 {
+        self.guard.tick
+    }
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "anchored_writer_tests.rs"]
+mod tests;

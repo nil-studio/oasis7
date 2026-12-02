@@ -145,7 +145,7 @@ fn coordination_identity(file: &File) -> io::Result<[u8; 8]> {
         ))
     }
 }
-fn sync_directory(directory: &Path) -> io::Result<()> {
+pub(super) fn sync_directory(directory: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         super::command_wal::sync_directory(directory)
