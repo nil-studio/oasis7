@@ -79,42 +79,51 @@ beforeEach(async () => {
   await page.evaluate(async () => { await new Promise((ok, no) => { const r = indexedDB.deleteDatabase("oasis7-orthogonal-outbox-v1"); r.onsuccess = ok; r.onerror = r.onblocked = no; }); });
 });
 after(async () => { await context?.close(); await new Promise(ok => server?.close(ok)); if (profile) await rm(profile, { recursive: true, force: true }); });
-test("lost outcome persists before HTTP and reopens byte-identical originals", async () => {
+test("lost outcome persists before HTTP and reopens byte-identical originals", { timeout: 15000 }, async () => {
   mode = "lost";
   await assert.rejects(page.evaluate(() => s.execute({ createNew: true, action: s.action, maxTickExpiry: "1000" })));
-  assert.equal(sent.length, 1); const original = sent[0];
+  assert.ok(sent.length >= 1); const original = sent[0], attempts = sent.length;
+  assert.ok(sent.every(raw => raw === original));
   await page.reload(); await boot(); mode = "normal";
   const result = await page.evaluate(() => s.execute({}));
-  assert.equal(sent[1], original); assert.equal(result.retained, 0); assert.equal(result.nextSequence, "41");
+  assert.ok(sent.length > attempts); assert.ok(sent.every(raw => raw === original)); assert.equal(result.retained, 0); assert.equal(result.nextSequence, "41");
 });
-test("ACK without per-original resume proof retains the immutable packet", async () => {
+test("ACK without per-original resume proof retains the immutable packet", { timeout: 15000 }, async () => {
   mode = "bare";
   const result = await page.evaluate(() => s.execute({ createNew: true, action: s.action, maxTickExpiry: "1000" }));
   assert.equal(result.acknowledgments, 1); assert.equal(result.retained, 1);
 });
-test("valid signed mismatching original proof retains the durable original", async () => {
+test("valid signed mismatching original proof retains the durable original", { timeout: 15000 }, async () => {
   mode = "badproof";
-  const result = await page.evaluate(() => s.execute({ createNew: true, action: s.action, maxTickExpiry: "1000" }));
-  assert.equal(result.acknowledgments, 1); assert.equal(result.retained, 1);
+  await assert.rejects(page.evaluate(() => s.execute({ createNew: true, action: s.action, maxTickExpiry: "1000" })));
+  const retained = await page.evaluate(async () => { const p = await s.provider.openBrowserOrthogonalOutbox(s.config.partitionJson); try { return (await p.pending()).length; } finally { p.close(); } });
+  assert.equal(sent.length, 1); assert.equal(retained, 1);
 });
-test("transaction abort prevents sending an unpersisted action", async () => {
+test("transaction abort prevents sending an unpersisted action", { timeout: 15000 }, async () => {
   await page.evaluate(() => s.execute({ createNew: true }));
   await page.evaluate(() => { globalThis.originalTransaction = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function(...args) { const tx = originalTransaction.apply(this, args); if (args[1] === "readwrite") queueMicrotask(() => tx.abort()); return tx; }; });
   try { await assert.rejects(page.evaluate(() => s.execute({ action: s.action, maxTickExpiry: "1000" }))); }
   finally { await page.evaluate(() => { IDBDatabase.prototype.transaction = originalTransaction; }); }
   assert.equal(sent.length, 0);
 });
-test("missing state and invalid signer never perform a network request", async () => {
+test("missing state and invalid signer never perform a network request", { timeout: 15000 }, async () => {
   await assert.rejects(page.evaluate(() => s.execute({}))); assert.equal(requests, 0);
   await assert.rejects(page.evaluate(() => s.execute({ createNew: true, endpoint: "http://localhost" }))); assert.equal(requests, 0);
+  await assert.rejects(page.evaluate(async () => { const { executeBrowserIntent } = await import("/src/orthogonal_browser_client.js"); return executeBrowserIntent({ ...s.config, createNew: true }, { ...s.master, publicKeyHex: "00".repeat(32) }, s.session); }));
+  await assert.rejects(page.evaluate(async () => { const { executeBrowserIntent } = await import("/src/orthogonal_browser_client.js"); return executeBrowserIntent({ ...s.config, createNew: true, timeoutMs: 100 }, s.master, { ...s.session, sign: () => new Promise(() => {}) }); }));
+  assert.equal(requests, 0);
+  await page.evaluate(() => { globalThis.realOpen = IDBFactory.prototype.open; IDBFactory.prototype.open = () => ({}); });
+  try { await assert.rejects(page.evaluate(() => s.execute({ timeoutMs: 100 }))); }
+  finally { await page.evaluate(() => { IDBFactory.prototype.open = realOpen; }); }
+  assert.equal(requests, 0);
 });
-test("bad full-world signature, oversized response and absolute timeout fail closed", async () => {
+test("bad full-world signature, oversized response and absolute timeout fail closed", { timeout: 15000 }, async () => {
   for (const fault of ["bad", "oversize", "idle"]) {
     mode = fault; await assert.rejects(page.evaluate(() => s.execute({ createNew: true, timeoutMs: 100 })));
   }
   assert.equal(sent.length, 0);
 });
-test("typed bridge rejects noncanonical counters, unknown action fields and wrong signer", async () => {
+test("typed bridge rejects noncanonical counters, unknown action fields and wrong signer", { timeout: 15000 }, async () => {
   const refused = await page.evaluate(async () => {
     const { loadBrowserGameProtocol } = await import("/src/browser_game_protocol.js");
     const bridge = await loadBrowserGameProtocol(), signer = new bridge.OrthogonalSigner(s.config.partitionJson, s.config.certificate);
@@ -127,7 +136,7 @@ test("typed bridge rejects noncanonical counters, unknown action fields and wron
   });
   assert.deepEqual(refused, [true, true, true, true]); assert.equal(requests, 0);
 });
-test("MAX nonce has typed numeric CBOR and real nonextractable WebCrypto signature", async () => {
+test("MAX nonce has typed numeric CBOR and real nonextractable WebCrypto signature", { timeout: 15000 }, async () => {
   const vector = JSON.parse(await readFile(resolve(root, "fixtures/orthogonal-control/authority-nonce-v1.json"), "utf8"));
   const result = await page.evaluate(async vector => {
     const vectorKey = await crypto.subtle.importKey("pkcs8", s.decode("302e020100300506032b657004220420" + "07".repeat(32)), "Ed25519", false, ["sign"]);

@@ -1047,6 +1047,8 @@ if role=='rustup' and args==['target','list','--installed']:
  print('' if os.environ.get('LOCAL_VIEWER_FIXTURE_NO_WASM') else 'wasm32-unknown-unknown');sys.exit(0)
 if role=='cargo' and args==['metadata','--no-deps','--format-version','1','--locked','--offline']:
  print(json.dumps({{'target_directory':str(root/'target')}}));sys.exit(0)
+if role=='cargo' and args==['build','--locked','-p','oasis7_browser_game_client','--example','orthogonal_browser_fixture']:
+ (root/'target/sender.complete').write_text('complete');sys.exit(0)
 def tap(n):print('TAP version 13\\n1..'+str(n)+'\\n'+'\\n'.join('ok '+str(i)+' fixture assertion' for i in range(1,n+1))+'\\n# tests '+str(n)+'\\n# pass '+str(n))
 if role=='node' and args and args[0].endswith('viewer-local-output.mjs'):
  assert args[1:]==['dist','release']
@@ -1064,7 +1066,8 @@ if role=='npm' and 'build:viewer:visual-test' in args:
 if role=='node' and '--test' in args:
  assert '--test-reporter=tap' in args;assert 'OASIS7_LOCAL_CHECK' not in os.environ
  if any(arg.endswith('browser-orthogonal-outbox.test.mjs') for arg in args):
-  assert (root/'target/build.complete').exists();tap(6);sys.exit(0)
+  assert (root/'target/build.complete').exists() and (root/'target/sender.complete').exists()
+  assert any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in args);tap(14);sys.exit(0)
  tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
  assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
@@ -1157,9 +1160,9 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 26)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [22, 4])
-        self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
+        self.assertEqual(result['checks_executed'], 27)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [23, 4])
+        self.assertEqual(result['groups'][0]['business_tests_executed'], 37)
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
         for group in result['groups']:

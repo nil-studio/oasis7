@@ -1,4 +1,4 @@
-//! Typed preimages for non-extractable WebCrypto keys; no storage or live authority.
+//! Typed preimages for non-extractable `WebCrypto` keys; no storage or live authority.
 use oasis7_client_api::{
     orthogonal_control::{AuthorityRequest, ResumeRequest},
     orthogonal_response::{
@@ -7,7 +7,13 @@ use oasis7_client_api::{
     world_service::{self as ws, SignedReadRequest},
 };
 use oasis7_client_storage::operation_store::orthogonal_outbox::OutboxPartition;
-use oasis7_proto::{orthogonal_intent::*, viewer::GameplayActionRequest};
+use oasis7_proto::{
+    orthogonal_intent::{
+        BlobRefList, INTENT_SIGN_DOMAIN, IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert,
+        world_wire_id,
+    },
+    viewer::GameplayActionRequest,
+};
 use serde::de::IntoDeserializer;
 use wasm_bindgen::prelude::*;
 
@@ -31,8 +37,8 @@ fn encode_control<T: serde::Serialize>(
     request: T,
     key: [u8; 32],
     signature: Option<[u8; 64]>,
-) -> Result<(Vec<u8>, Vec<u8>)> {
-    let preimage = ws::signing_bytes(kind.path(), &request).map_err(error)?;
+) -> std::result::Result<(Vec<u8>, Vec<u8>), String> {
+    let preimage = ws::signing_bytes(kind.path(), &request)?;
     let Some(signature) = signature else {
         return Ok((preimage, Vec::new()));
     };
@@ -41,10 +47,15 @@ fn encode_control<T: serde::Serialize>(
         subject_public_key: hex::encode(key),
         signature_hex: hex::encode(signature),
     };
-    ws::verify_read_request(kind.path(), &signed).map_err(error)?;
-    let raw = serde_json::to_vec(&signed).map_err(error)?;
+    ws::private_goal::verify_owner_signature_strict(
+        kind.path(),
+        &signed.request,
+        &signed.subject_public_key,
+        &signed.signature_hex,
+    )?;
+    let raw = serde_json::to_vec(&signed).map_err(|_| "control serialization".to_owned())?;
     if raw.len() > MAX_INTENT_BYTES {
-        return Err(error("control bound"));
+        return Err("control bound".into());
     }
     Ok((preimage, raw))
 }
@@ -77,12 +88,15 @@ impl BrowserOrthogonalSigner {
             certificate,
         })
     }
+    #[must_use]
     pub fn actor_key(&self) -> String {
         hex::encode(self.certificate.actor_id)
     }
+    #[must_use]
     pub fn session_key(&self) -> String {
         hex::encode(self.certificate.session_pubkey)
     }
+    #[must_use]
     pub fn epoch(&self) -> String {
         self.certificate.session_epoch.to_string()
     }
@@ -144,7 +158,7 @@ impl BrowserOrthogonalSigner {
         Ok(preimage)
     }
     /// # Errors
-    /// Verifies the external WebCrypto signature against the pinned certificate key.
+    /// Verifies the external `WebCrypto` signature against the pinned certificate key.
     pub fn finish_intent(&self, original: &[u8], signed: &[u8]) -> Result<Vec<u8>> {
         let mut intent = self.intent(original)?;
         intent.signature = signature(signed)?;
@@ -206,7 +220,8 @@ impl BrowserOrthogonalSigner {
                 },
                 cert.actor_id,
                 signature,
-            ),
+            )
+            .map_err(error),
             "resume" => encode_control(
                 ControlKind::Resume,
                 ResumeRequest {
@@ -218,7 +233,8 @@ impl BrowserOrthogonalSigner {
                 },
                 cert.session_pubkey,
                 signature,
-            ),
+            )
+            .map_err(error),
             _ => Err(error("control kind")),
         }
     }
@@ -259,6 +275,19 @@ mod tests {
             actual,
             ws::signing_bytes(ControlKind::Authority.path(), &generic).unwrap()
         );
+    }
+    #[test]
+    fn completion_rejects_identity_key_and_forged_identity_signature() {
+        let mut key = [0; 32];
+        key[0] = 1;
+        let mut forged = [0; 64];
+        forged[0] = 1;
+        let request = AuthorityRequest {
+            world_wire_id: [1; 16],
+            actor_pubkey: key,
+            nonce: 1.into(),
+        };
+        assert!(encode_control(ControlKind::Authority, request, key, Some(forged)).is_err());
     }
     #[test]
     fn public_bridge_finishes_real_session_intent_without_changing_l0_image() {

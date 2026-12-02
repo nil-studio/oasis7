@@ -1,48 +1,34 @@
 //! Test-only signer for raw HTTP fixtures, not a running World or Host.
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
-    orthogonal_response::*,
-    world_service::{self as ws, WorldIdentity},
+    orthogonal_response::{
+        ControlKind, ControlResult, ExpectedResponse, IntentReceipt, ResumeResult,
+        SessionAuthority, sign_response,
+    },
+    world_service as ws,
 };
-use oasis7_proto::orthogonal_intent::*;
+use oasis7_proto::orthogonal_intent::{IntentEnvelope, SessionDelegationCert};
 use serde_json::{Value, json};
 use std::io::{self, Read};
+#[allow(clippy::too_many_lines)] // One bounded stdin-to-signed-fixture operation.
 fn main() {
     let mut input = String::new();
     io::stdin().take(65536).read_to_string(&mut input).unwrap();
     let input: Value = serde_json::from_str(&input).unwrap();
-    let actor = SigningKey::from_bytes(&[9; 32]);
-    let session = SigningKey::from_bytes(&[8; 32]);
+    let shared: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/orthogonal-outbox/browser-v1.json"
+    ))
+    .unwrap();
+    let certificate = hex::decode(shared["certificate"].as_str().unwrap()).unwrap();
+    let cert = SessionDelegationCert::decode(&certificate).unwrap();
+    cert.verify(100, 0, 1, 0).unwrap();
+    let actor = cert.actor_id;
+    let world = serde_json::from_value(shared["partition"]["world"].clone()).unwrap();
     let service = SigningKey::from_bytes(&[7; 32]);
-    let world = WorldIdentity {
-        world_id: "browser-world".into(),
-        genesis_digest: "genesis".into(),
-    };
-    let actor = actor.verifying_key().to_bytes();
-    let mut cert = SessionDelegationCert {
-        world_id: world_wire_id(&world.world_id, &world.genesis_digest),
-        actor_id: actor,
-        session_pubkey: session.verifying_key().to_bytes(),
-        session_epoch: 0,
-        issued_at_tick: 0,
-        expires_at_tick: 1000,
-        allowed_scope_mask: 1,
-        max_quota_spend: 10000,
-        master_signature: [0; 64],
-    };
-    cert.sign(&SigningKey::from_bytes(&[9; 32])).unwrap();
-    let certificate = cert.encode();
     if input.get("kind").is_none() {
-        let partition =
-            oasis7_client_storage::operation_store::orthogonal_outbox::OutboxPartition::new(
-                world,
-                hex::encode(service.verifying_key().to_bytes()),
-                actor,
-            )
-            .unwrap();
         println!(
             "{}",
-            json!({"partition":partition,"certificate":hex::encode(certificate)})
+            json!({"partition":shared["partition"],"certificate":shared["certificate"]})
         );
         return;
     }
