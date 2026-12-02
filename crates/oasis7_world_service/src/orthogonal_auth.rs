@@ -1,0 +1,202 @@
+//! Strict controls over the borrowed canonical World; this module never commits it.
+use oasis7_client_api::{
+    orthogonal_control::{self, AuthorityRequest, PRESIGN_PATH, PresignRequest, ResumeRequest},
+    orthogonal_response::{
+        self, ControlKind, ControlResponse, ControlResult, ExpectedResponse, SessionAuthority,
+    },
+    world_service::{
+        SignedReadRequest, SignedServiceResponse, WorldIdentity,
+        private_goal::verify_owner_signature_strict,
+    },
+};
+use oasis7_proto::orthogonal_intent::{
+    SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ, SessionDelegationCert, world_wire_id,
+};
+use oasis7_runtime::{World, stage_s1::host_contract::SessionAuthorityView};
+use serde::{Serialize, de::DeserializeOwned};
+type Result<T> = std::result::Result<T, String>;
+/// The owner must supply its durable Host commit tick, never WorldTime or request claims.
+pub struct WorldAuthority<'a> {
+    world: &'a World,
+    identity: WorldIdentity,
+    tick: u64,
+}
+pub struct AuthorizedBlob {
+    request: PresignRequest,
+    certificate: Vec<u8>,
+}
+impl AuthorizedBlob {
+    pub fn request(&self) -> &PresignRequest {
+        &self.request
+    }
+}
+impl<'a> WorldAuthority<'a> {
+    pub fn at_host_tick(world: &'a World, tick: u64) -> Result<Self> {
+        let manifest = world.chain_resource_manifest();
+        let identity = WorldIdentity {
+            world_id: manifest.world_id.clone(),
+            genesis_digest: manifest
+                .genesis_ref
+                .clone()
+                .ok_or("missing World genesis")?,
+        };
+        identity.validate()?;
+        Ok(Self {
+            world,
+            identity,
+            tick,
+        })
+    }
+    pub fn identity(&self) -> &WorldIdentity {
+        &self.identity
+    }
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+    pub fn wire_id(&self) -> [u8; 16] {
+        world_wire_id(&self.identity.world_id, &self.identity.genesis_digest)
+    }
+    fn view(&self, actor: [u8; 32]) -> Result<Option<SessionAuthorityView>> {
+        self.world
+            .stage_s1_session_authority(self.wire_id(), actor, self.tick)
+            .map_err(|e| format!("{e:?}"))
+    }
+    fn session(
+        &self,
+        certificate: &[u8],
+        world: [u8; 16],
+        actor: [u8; 32],
+        epoch: u32,
+        scope: u64,
+    ) -> Result<SessionAuthorityView> {
+        let cert =
+            SessionDelegationCert::decode(certificate).map_err(|_| "certificate encoding")?;
+        let view = self.view(actor)?.ok_or("unregistered actor")?;
+        if world != self.wire_id()
+            || cert.world_id != world
+            || cert.actor_id != actor
+            || cert.session_epoch != epoch
+            || !view.active
+            || view.active_session_epoch != epoch
+            || view.session_pubkey != cert.session_pubkey
+            || view.certificate_digest != *blake3::hash(&cert.encode()).as_bytes()
+            || view.allowed_scope_mask & scope != scope
+            || view.cumulative_quota_spend > view.max_quota_spend
+        {
+            return Err("registered session differs".into());
+        }
+        cert.verify(self.tick, epoch, scope, view.cumulative_quota_spend)
+            .map_err(|_| "delegation invalid")?;
+        Ok(view)
+    }
+    fn control<T: Serialize + DeserializeOwned>(
+        &self,
+        raw: &[u8],
+        path: &str,
+    ) -> Result<SignedReadRequest<T>> {
+        let signed = orthogonal_control::decode_control::<T>(raw)?;
+        verify_owner_signature_strict(
+            path,
+            &signed.request,
+            &signed.subject_public_key,
+            &signed.signature_hex,
+        )?;
+        Ok(signed)
+    }
+    pub fn authority_response(
+        &self,
+        raw: &[u8],
+        service_public_key: &str,
+        secret: &str,
+    ) -> Result<SignedServiceResponse<ControlResponse>> {
+        let signed = self.control::<AuthorityRequest>(raw, ControlKind::Authority.path())?;
+        let request = signed.request;
+        if request.world_wire_id != self.wire_id()
+            || request.nonce.get() == 0
+            || signed.subject_public_key != hex::encode(request.actor_pubkey)
+        {
+            return Err("authority subject differs".into());
+        }
+        let view = self.view(request.actor_pubkey)?;
+        let result = ControlResult::Authority {
+            actor_pubkey: request.actor_pubkey,
+            next_registration_epoch: view.map_or(Some(0), |v| v.next_registration_epoch),
+            next_revocation_nonce: view
+                .map_or(Some(1), |v| v.next_revocation_nonce)
+                .map(Into::into),
+            authority: view.map(|v| SessionAuthority {
+                active: v.active,
+                active_session_epoch: v.active_session_epoch,
+                session_pubkey: v.session_pubkey,
+                certificate_digest: v.certificate_digest,
+                allowed_scope_mask: v.allowed_scope_mask.into(),
+                cumulative_quota_spend: v.cumulative_quota_spend.into(),
+                max_quota_spend: v.max_quota_spend.into(),
+            }),
+        };
+        let expected = ExpectedResponse::new(
+            ControlKind::Authority,
+            self.identity.clone(),
+            service_public_key.into(),
+            raw,
+        )?;
+        orthogonal_response::sign_response(&expected, self.tick, result, secret)
+    }
+    pub fn authorize_blob(&self, raw: &[u8], certificate: &[u8]) -> Result<AuthorizedBlob> {
+        let signed = self.control::<PresignRequest>(raw, PRESIGN_PATH)?;
+        let request = signed.request;
+        if request.nonce.get() == 0
+            || request.byte_len == 0
+            || ![
+                oasis7_proto::orthogonal_intent::BlobKind::WasmModule,
+                oasis7_proto::orthogonal_intent::BlobKind::Blueprint,
+                oasis7_proto::orthogonal_intent::BlobKind::AgentArchive,
+            ]
+            .into_iter()
+            .any(|kind| kind as u8 == request.kind)
+        {
+            return Err("presign metadata invalid".into());
+        }
+        let view = self.session(
+            certificate,
+            request.world_wire_id,
+            request.actor_pubkey,
+            request.session_epoch,
+            SCOPE_BLOB_UPLOAD,
+        )?;
+        if signed.subject_public_key != hex::encode(view.session_pubkey) {
+            return Err("session signing key differs".into());
+        }
+        Ok(AuthorizedBlob {
+            request,
+            certificate: certificate.to_vec(),
+        })
+    }
+    pub fn refresh_blob(&self, request: &AuthorizedBlob) -> Result<()> {
+        let r = &request.request;
+        self.session(
+            &request.certificate,
+            r.world_wire_id,
+            r.actor_pubkey,
+            r.session_epoch,
+            SCOPE_BLOB_UPLOAD,
+        )
+        .map(|_| ())
+    }
+    /// Authenticates a ledger read only; no slot is converted into historical proofs.
+    pub fn authorize_resume(&self, raw: &[u8], certificate: &[u8]) -> Result<ResumeRequest> {
+        let signed = self.control::<ResumeRequest>(raw, ControlKind::Resume.path())?;
+        let r = signed.request;
+        let view = self.session(
+            certificate,
+            r.world_wire_id,
+            r.actor_pubkey,
+            r.session_epoch,
+            SCOPE_PROJECTION_READ,
+        )?;
+        if r.nonce.get() == 0 || signed.subject_public_key != hex::encode(view.session_pubkey) {
+            return Err("resume subject differs".into());
+        }
+        Ok(r)
+    }
+}
