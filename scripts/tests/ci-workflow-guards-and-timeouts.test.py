@@ -158,7 +158,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'build-components': 125,
                 'build': 10,
                 'verify': 130,
-                'attempt-release-reference': 50,
                 'capacity-long': 360,
                 'full-node-long': 360,
                 'summary': 5,

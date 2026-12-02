@@ -105,7 +105,7 @@ artifact 名字及快照绑定 source、run、attempt、component 和递增序�
 
 ### Storage 正常验收的镜像消费边界
 
-默认 verify 的九个无需准备宿主故障的分片与两个 long 消费者使用同一正式固定 digest。保持 130/360 分钟 job 预算、既有规模、同次 run/attempt 完整 bundle、编译时绝对 checkout 和原结果目录。Docker init 与 runner UID/GID 1001 保持同 PID namespace 内的原 driver 和子进程回收；预检拒绝 daemon 连接，tc 网络故障、真实 ENOSPC 和独立宿主 reference 使用原宿主准备与清理。
+默认 verify 的九个无需准备宿主故障的分片与两个 long 消费者使用同一正式固定 digest。保持 130/360 分钟 job 预算、既有规模、同次 run/attempt 完整 bundle、编译时绝对 checkout 和原结果目录。Docker init 与 runner UID/GID 1001 保持同 PID namespace 内的原 driver 和子进程回收；预检拒绝 daemon 连接，tc 网络故障和真实 ENOSPC 使用原宿主准备与清理。
 
 普通消费者在 runner 已有的 workspace bind 使用私有 TMPDIR。通过实际 mountinfo 与从 workspace mount 打开的目录 FD 分别核对物理 checkout、临时目录和结果父目录的 device/inode，拒绝 overlay、tmpfs、路径别名和额外挂载。数据与结果同一设备，容量观察仍针对实际写入的 runner 文件系统。普通 TMPDIR 位于上传树之外。
 
@@ -118,7 +118,7 @@ artifact 名字及快照绑定 source、run、attempt、component 和递增序�
 proc 预检必须先等待子进程完成 exec 后发出的显式 ready 字节（最多 10 秒），再读取同 UID、原 marker、PID namespace、PPid 和 RSS；Popen 返回本身不代替 exec 后就绪。ready 缺失、EOF、超时或任何身份检查失败仍拒绝验收，并真实 kill/wait 清理子进程。
 
 
-dispatch 的 attempt_release_host_reference 默认 false；启用时新增同源、同 run、同完整 bundle 的宿主参考分片，汇总必须额外验证该结果与其 job 成功，未启用时必须 skipped，默认 12 组不变。只增加一次宿主 case，复用原三分区 producer，不另起生产或改写归档身份。镜像冷拉取、预检、原 case 和总耗时分别记录。同源 host/image 对照必须消费各自身份校验通过的完整归档；新 workflow 提交不得冒用旧 source/run 的 bundle。capacity 和 full-node 的 1000/10000 规模与内核故障路径各自保留实际验收，不由规模 10 的结果代签。
+原 `attempt_release_host_reference` / `attempt-release-reference` 宿主对照节点在 `#6399` 与 `#7651` 完成同源宿主/镜像对照验证后已退役，默认 12 组不再保留额外裸机对照分片。`capacity` 和 `full-node` 的 1000/10000 规模与内核故障路径各自保留实际验收，不由规模 10 的结果代签。
 
 
 ### Trusted full regression

@@ -57,7 +57,7 @@ $$\text{内层脚本监督器 deadline} < \text{Step } \texttt{timeout-minutes} 
    - 若 Job 级已收紧至 `10m`，而内部某构建/测试步骤仍写 `timeout-minutes: 15`，一旦该步骤卡死，Job 级超时会直接强杀整个 Runner 进程，导致后续 `if: always()` 的故障日志收集、崩溃栈抓取（如 `workerd` gdb capture）与缓存/临时目录清理步骤全部被跳过。
    - **硬约束**：同一 Job 内任一 Step 的 `timeout-minutes` 必须严格小于该 Job `timeout-minutes` 的最小可能取值（至少预留 `1–2m` 给 `if: always()` 收尾步骤）。
 2. **严禁外层 YAML 超时 `<=` 脚本内部监督器预算**：
-   - 如 `storage-acceptance.yml` 的 `verify`（内层 `7200s = 120m`，外层 Job 须保持 `130m`）、`attempt-release-reference`（内层 `2400s = 40m`，外层须保持 `50m`）、`codeql.yml`（内层 `codeql-rust-action-deadline.cjs` 预留收尾窗口）及 `ci_process_runner.py` 监督组。若未同步下调内层脚本秒级上限，不得单方面压低外层 YAML `timeout-minutes`。
+   - 如 `storage-acceptance.yml` 的 `verify`（内层 `7200s = 120m`，外层 Job 须保持 `130m`）、`codeql.yml`（内层 `codeql-rust-action-deadline.cjs` 预留收尾窗口）及 `ci_process_runner.py` 监督组。若未同步下调内层脚本秒级上限，不得单方面压低外层 YAML `timeout-minutes`。
 
 ---
 
