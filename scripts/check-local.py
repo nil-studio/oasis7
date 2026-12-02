@@ -598,6 +598,7 @@ def viewer_commands(group, bindgen):
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/agent-browser-visual-runner-lifecycle.test.mjs'),
             ('./scripts/tests/bundle-freshness-lib.test.sh',),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:ui', '--', '--reporter=tap-flat'), build,
+            ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs'),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'build:viewer:bundle', '--', '--mode', 'visual-test'),
             ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build'),
             ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'),

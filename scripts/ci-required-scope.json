@@ -2557,6 +2557,9 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "oasis7_browser_game_client": [
+      "fixtures/orthogonal-outbox/**"
+    ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
@@ -3696,6 +3699,16 @@
         "workflow_governance"
       ],
       "reason": "llm_baseline_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/orthogonal-outbox/**"
+      ],
+      "groups": [
+        "workspace_support",
+        "viewer_js_required"
+      ],
+      "reason": "browser_orthogonal_outbox_fixtures"
     },
     {
       "match": [
