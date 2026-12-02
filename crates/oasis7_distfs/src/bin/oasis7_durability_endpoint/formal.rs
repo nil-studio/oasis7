@@ -255,7 +255,6 @@ fn open_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn iws_source_configuration_requires_explicit_finite_io_for_each_namespace() {
         let physical = serde_json::json!({
