@@ -1,4 +1,5 @@
 //! Actual HTTP metadata transport, actual cache clock, and delayed capsule delivery.
+//! Each scenario owns its process environment: snapshot readers do not take test locks.
 use super::*;
 use std::{
     io::{Read, Write},
@@ -177,8 +178,63 @@ fn run_probe(sidecar: &mut RuntimeLlmSidecar) {
     let result = job.execute();
     sidecar.apply_provider_metadata_probe(result).unwrap();
 }
+// Reuse the exact-current-executable pattern of fragmented_request_tcp. Drain
+// both pipes concurrently and reap on timeout, so a failed child cannot block CI.
+fn isolated_metadata_scenario(case: &str) -> bool {
+    const CHILD: &str = "OASIS7_METADATA_HTTP_SCENARIO";
+    if std::env::var(CHILD).is_ok_and(|selected| selected == case) {
+        return false;
+    }
+    let name = format!("{}::{case}", module_path!());
+    let name = name.split_once("::").unwrap().1;
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(CHILD, case)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let drain = |mut pipe: Box<dyn Read + Send>| {
+        thread::spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).unwrap();
+            bytes
+        })
+    };
+    let stdout = drain(Box::new(child.stdout.take().unwrap()));
+    let stderr = drain(Box::new(child.stderr.take().unwrap()));
+    let began = Instant::now();
+    let (status, timed_out) = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break (status, false),
+            Ok(None) if began.elapsed() < Duration::from_secs(20) => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            result => {
+                let _ = child.kill();
+                let status = child.wait().unwrap();
+                assert!(result.is_ok(), "metadata child status inspection failed");
+                break (status, true);
+            }
+        }
+    };
+    let stdout = String::from_utf8(stdout.join().unwrap()).unwrap();
+    let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();
+    assert!(
+        !timed_out && status.success(),
+        "isolated metadata scenario {case} failed (timeout={timed_out}): {stdout} {stderr}"
+    );
+    assert!(stdout.contains(&format!("test {name} ... ok")), "{stdout}");
+    assert!(stdout.contains("1 passed; 0 failed; 0 ignored"), "{stdout}");
+    true
+}
+
 #[test]
 fn actual_http_metadata_ready_cache_expires_and_reprobes_after_ttl() {
+    if isolated_metadata_scenario("actual_http_metadata_ready_cache_expires_and_reprobes_after_ttl")
+    {
+        return;
+    }
     let _lock = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|p| p.into_inner());
@@ -208,6 +264,11 @@ fn actual_http_metadata_ready_cache_expires_and_reprobes_after_ttl() {
 }
 #[test]
 fn actual_http_metadata_failure_stays_failed_until_ttl_then_recovers() {
+    if isolated_metadata_scenario(
+        "actual_http_metadata_failure_stays_failed_until_ttl_then_recovers",
+    ) {
+        return;
+    }
     let _lock = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|p| p.into_inner());
@@ -243,6 +304,11 @@ fn actual_http_metadata_failure_stays_failed_until_ttl_then_recovers() {
 }
 #[test]
 fn actual_http_old_config_completion_preserves_new_inflight_and_ready_cache() {
+    if isolated_metadata_scenario(
+        "actual_http_old_config_completion_preserves_new_inflight_and_ready_cache",
+    ) {
+        return;
+    }
     let _lock = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|p| p.into_inner());
@@ -293,4 +359,34 @@ fn actual_http_old_config_completion_preserves_new_inflight_and_ready_cache() {
     ));
     assert_eq!(a.counts(), (1, 1));
     assert_eq!(b.counts(), (1, 1));
+}
+
+#[test]
+fn unrelated_metadata_reader_shares_process_environment_but_not_probe_cache() {
+    if isolated_metadata_scenario(
+        "unrelated_metadata_reader_shares_process_environment_but_not_probe_cache",
+    ) {
+        return;
+    }
+    let _lock = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let _env = EnvRestore::capture();
+    let http = HttpMetadata::start(false);
+    configure(&http.endpoint);
+    let mut original = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    run_probe(&mut original);
+    assert_eq!(http.counts(), (1, 1));
+    // This is the production refresh used by a concurrent compat snapshot. The
+    // test mutex is not a capability restricting other readers of global env.
+    let mut unrelated = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    unrelated.refresh_provider_check_snapshot();
+    assert_eq!(http.counts(), (2, 2));
+    assert!(
+        original
+            .prepare_provider_metadata_probe()
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(http.counts(), (2, 2));
 }
