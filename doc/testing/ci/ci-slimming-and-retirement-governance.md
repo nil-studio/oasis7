@@ -27,8 +27,8 @@
 
 - **秒级前置阻断**：轻量守卫（`pr-boundary-gate.yml`、`rust.yml` 的 `fast-preflight`）固定前置执行，在半分钟级拦截越界切片、元数据缺失与 `rustfmt` 错误，阻断下游重型编译与分片矩阵空跑。
 - **同主干 SHA 幂等熔断与健康合同对齐**：重型定时全量任务（`rust-full.yml`）在维持活跃变更期 4 小时目标 cadence 与在途运行去重的基础上，按完整验证身份 `(source_sha, policy_sha, definition_digest, workflow_id)` 执行同源幂等判定：
-  1. **同源已成功抑制**：当 `main` 无新提交且同一完整验证身份在有效新鲜度上限（如 `<= 24h` 日级保鲜窗）内已存在真实成功 `oasis7.ci-full-result/v1` 回执时，`periodic-admission` 输出显式 `same_sha_verified` 观察回执并跳过重复重回归；实施切片必须**同步更新 `scripts/ci-full-result.py::health()`**，使无新提交窗口内的合法 `same_sha_verified` 观察不因原 `5h` 启动间隔阈值误报 stale，而发布校验 `ci-full-result.py::verify()` 继续严格核验 30 天内真实全量成功回执（绝不将跳过观察产物本身视为发布资格；手动 `workflow_dispatch` 始终允许强制重验）。
-  2. **确定性失败熔断与瞬态退避**：同一完整验证身份已确认为代码、配置或缺失脚本导致的确定性失败且 `main` 无新提交时，后续 cron 时隙熔断跳过重复重跑，**同时 `health()` 与 `verify()` 必须持续保持失败（red）状态**，直至新提交合入或人工修复重跑成功；平台/网络瞬态故障仅允许有界单次重试，严禁用熔断跳过掩盖主线不健康。
+  1. **同源已成功抑制**：当 `main` 无新提交且同一完整验证身份在 `24h` 日级保鲜窗（`SAME_SHA_FRESHNESS_SECONDS = 86400`）内已存在真实成功 `oasis7.ci-full-result/v1` 回执时，`periodic-admission` 输出显式 `same_sha_verified` 观察回执并跳过重复重回归；`scripts/ci-full-result.py::health()` 同步识别 `24h` 无新提交窗口内的有效 `same_sha_verified` 观察（不因原 `5h` 启动间隔阈值误报 stale），而发布校验 `ci-full-result.py::verify()` 继续严格核验 30 天内真实全量成功回执（绝不将跳过观察产物本身视为发布资格；手动 `workflow_dispatch` 始终允许强制重验）。
+  2. **确定性失败熔断与瞬态退避**：同一完整验证身份已确认为代码、配置或缺失脚本导致的确定性失败且 `main` 无新提交时，后续 cron 时隙熔断跳过重复重跑（`deterministic_failure_circuit_break`），**同时 `health()` 与 `verify()` 持续保持失败（red）状态**，直至新提交合入或人工修复重跑成功；平台/网络瞬态故障（`timed_out`/`cancelled`/`startup_failure` 或无失败 step 的 runner 丢失）仅允许有界单次重试后熔断（`transient_failure_circuit_break`），严禁用熔断跳过掩盖主线不健康。
 - **连续失败止血**：定时全量或发版前置链路因缺失脚本、镜像漂移、YAML 语法错误或 OOM 连续失败并阻塞下游（如 `ecs-packages.yml`、`release-packages.yml`、`testnet-packages.yml`）时，必须优先止血修复或显式收口故障分支入口，禁止无人值守连续空转烧算力。
 
 ### 3. 严防元治理自锁与过度设计（Zero Self-Locking Meta-Tests）

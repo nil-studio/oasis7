@@ -65,6 +65,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       run_full: ${{ steps.admit.outputs.run_full }}
+      reason: ${{ steps.admit.outputs.reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
