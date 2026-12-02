@@ -19,7 +19,6 @@ use oasis7_formal_protocol::controlled_authority::formal::{
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_formal_protocol::{
     controlled_authority::replicated_protocol::ClosedRecord,
-    incremental_artifacts::{ExecutionManifestModeV1, IwsExecutionManifestV1},
     incremental_material::{
         CoreBudget, CoreRequest, OriginalObjectReader, WrittenValueBudget, verify_commit_core,
         verify_native_environment, verify_state_values, verify_written_values,
@@ -34,6 +33,10 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "endpoint_incremental_gen.rs"]
+mod gen_artifacts;
 
 /// Explicit total allowances for one page-backed IWS candidate verification.
 /// State scan allowances are shared across generic closure and typed-owner
@@ -352,7 +355,7 @@ impl FileFormalEndpoint {
         physical_core_charge?;
         // GEN alone requires full native originals; ordinary commits must
         // rely on a qualified parent's durability lease, never rescan them.
-        let checked_native = if core.transition().is_none() {
+        if core.transition().is_none() {
             // ClosedRecord explicitly excludes external native chunk references.
             // Fetch the exact signed descriptor and all repeated native chunks
             // from the real physical ObjectStore. The source has a finite physical
@@ -364,7 +367,7 @@ impl FileFormalEndpoint {
             if stopped.load(Ordering::Acquire) {
                 return Err(invalid("IWS native original cancelled"));
             }
-            let native_result = (|| {
+            let native_result = (|| -> Result<_, FormalError> {
                 let store = IncrementalObjectStore::open(
                     pages,
                     MemoryClass::Ordinary,
@@ -379,99 +382,68 @@ impl FileFormalEndpoint {
                     cancelled: &stopped,
                 };
                 let mut originals = store.original_reader(&mut io);
-                verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
-                    let stop = cancelled();
-                    if stop {
-                        stopped.store(true, Ordering::Release);
-                    }
-                    stop
-                })
-                .map_err(|error| invalid(format!("IWS native external original: {error}")))
+                let native = verify_native_environment(
+                    &core,
+                    &mut originals,
+                    memory,
+                    &mut core_budget,
+                    || {
+                        let stop = cancelled();
+                        if stop {
+                            stopped.store(true, Ordering::Release);
+                        }
+                        stop
+                    },
+                )
+                .map_err(|error| invalid(format!("IWS native external original: {error}")))?;
+                Ok((store, native))
             })();
-            // Even on failure the physical reads have occurred; debit the caller
-            // once, preserve the first native source error, and never grant receipt.
             let native_charge = charge_iws_physical_reads(
                 &limits.native_object_page_io,
                 &native_page_io,
                 bounded.as_deref_mut(),
             );
-            let checked_native = native_result?;
+            let (store, native) = native_result?;
             native_charge?;
-            Some(checked_native)
-        } else {
-            None
-        };
-        // GEN: consume the *signed* manifest original from the exact
-        // ClosedRecord/CheckedCommitCore identity before any incomplete-owner
-        // gate. This checks real source bytes and the original caller's Work,
-        // not a caller-supplied manifest DTO or accepted GEN receipt.
-        if core.transition().is_none() {
-            let native = checked_native
-                .as_ref()
-                .ok_or_else(|| invalid("IWS GEN native owner missing"))?;
-            if core_budget.objects_remaining == 0 || core_budget.original_bytes_remaining == 0 {
-                return Err(invalid("IWS GEN manifest original allowance"));
-            }
-            let manifest_id = core.execution_artifacts().manifest;
-            let max_bytes = core_budget.original_bytes_remaining.min(1024) as usize;
-            let mut original_work_error = None;
-            let loaded = {
-                let mut debit = |bytes: usize| -> Result<(), String> {
-                    if let Some(ctx) = bounded.as_deref_mut() {
-                        ctx.charge(1, bytes as u64).map_err(|error| {
-                            if original_work_error.is_none() {
-                                original_work_error = Some(error);
-                            }
-                            "IWS GEN manifest source Work".to_owned()
-                        })
-                    } else {
-                        Ok(())
-                    }
-                };
-                ClosedRecordOriginalReader {
-                    record: &candidate.material,
-                    memory,
-                    debit: &mut debit,
-                }
-                .read_original(&manifest_id, max_bytes, memory)
+
+            let before_objects = native_page_io.clone();
+            let before_pages = state.remaining_io().map_err(page_store_formal_error)?;
+            let mut io = ObjectIo {
+                physical: &mut native_page_io,
+                logical: &mut native_value_io,
+                class: MemoryClass::Ordinary,
+                cancelled: &stopped,
             };
-            let original = loaded.map_err(|error| {
-                original_work_error.take().unwrap_or_else(|| {
-                    invalid(format!("IWS signed GEN manifest original: {error}"))
-                })
-            })?;
-            if original.is_empty() || original.len() > max_bytes || cancelled() {
-                return Err(invalid("IWS GEN manifest original admission/cancelled"));
-            }
-            // This is the final CoreBudget source consumer in this narrow
-            // endpoint phase. Its remaining quota bounds the read above; the
-            // original caller's continuing Work is irrevocably debited by the
-            // source and parser. No downstream artifact phase is invoked here.
-            // The canonical parser's string/layout scratch and traversal are
-            // separate from the physical source owner and remain in Ordinary.
-            let _parse_fee = memory
-                .reserve(4096 + original.len(), MemoryClass::Ordinary)
-                .map_err(|_| invalid("IWS GEN manifest parse admission"))?;
-            if let Some(ctx) = bounded.as_deref_mut() {
-                ctx.charge(1, original.len() as u64)?;
-            }
-            let manifest = IwsExecutionManifestV1::from_canonical_bytes(&original)
-                .map_err(|error| invalid(format!("IWS signed GEN manifest decode: {error}")))?;
-            let refs = core.execution_artifacts();
-            if !matches!(manifest.mode, ExecutionManifestModeV1::Genesis)
-                || manifest.scope != core.body().scope
-                || manifest.format_profile != core.config().format_profile
-                || manifest.native != refs.native
-                || manifest.executable != native.executable_id()
-                || manifest.wasm != refs.wasm
-                || manifest.rules != refs.rules
-                || manifest.policy.id != core.original_execution_policy_id()
-            {
-                return Err(invalid("IWS signed GEN manifest binding"));
-            }
-            if cancelled() {
-                return Err(invalid("IWS GEN manifest cancelled"));
-            }
+            let result = gen_artifacts::verify(
+                &core,
+                &native,
+                oasis7_formal_protocol::incremental_material::ExecutionArtifactReadContext {
+                    objects: &mut store.original_reader(&mut io),
+                    pages: &state,
+                    memory,
+                },
+                &candidate.material,
+                core_budget,
+                bounded.as_deref_mut(),
+                || {
+                    let stop = cancelled();
+                    if stop {
+                        stopped.store(true, Ordering::Release);
+                    }
+                    stop
+                },
+            );
+            let object_charge =
+                charge_iws_physical_reads(&before_objects, &native_page_io, bounded.as_deref_mut());
+            let page_charge = state
+                .remaining_io()
+                .map_err(page_store_formal_error)
+                .and_then(|used| {
+                    charge_iws_physical_reads(&before_pages, &used, bounded.as_deref_mut())
+                });
+            result?;
+            object_charge?;
+            page_charge?;
         }
         if core.body().roots
             != core
