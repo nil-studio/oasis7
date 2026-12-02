@@ -278,7 +278,7 @@ class WorkflowCorePart11(unittest.TestCase):
                 f"fromJSON('{heavy_list}')": json.loads(heavy_list),
                 'matrix.partition': owner,
             }
-            expect_heavy = execution == 'inline' or owner in ('all', 'component-libs', 'runtime')
+            expect_heavy = execution == 'inline' or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
             with self.subTest(execution=execution, owner=owner):
                 self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
 

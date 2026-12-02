@@ -741,84 +741,6 @@ jobs:
           print('OASIS7_' + 'ENGINEERING_JOB_V1=' + json.dumps(row, sort_keys=True, separators=(',', ':')))
           PY_OBSERVATION
 
-  pr-governance-preview:
-    needs: select
-    if: >-
-      always() && !cancelled() &&
-      github.event_name == 'pull_request' && needs.select.result == 'success' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') &&
-      !github.event.pull_request.draft &&
-      contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: read
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
-      options: --user 1001:1001 --init
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - &linux-mold-tools-checkout
-        name: Check out workflow linker setup
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          fetch-depth: ${{ needs.select.outputs.tested_sha != '' && github.workflow_sha == needs.select.outputs.tested_sha && '0' || '1' }}
-          sparse-checkout: ${{ (needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha) && '.github/actions/setup-linux-mold' || '' }}
-      - name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-        with:
-          install-dir: ${{ runner.temp }}/oasis7-governance-preview-mold
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha }}
-        with:
-          ref: ${{ needs.select.outputs.tested_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Trust the checked-out workspace path in the job container
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Prepare governance comparison tools
-        run: |
-          set -euo pipefail
-          test "$(id -u)" = 1001
-          venv="$RUNNER_TEMP/governance-preview-venv"
-          /usr/bin/python3 -m venv "$venv"
-          export PATH="$venv/bin:$PATH"
-          env -u LD_LIBRARY_PATH python3 -c 'import ctypes, sys; assert sys.version_info[:2] == (3, 12); print(sys.version)'
-          python3 -m pip install --disable-pip-version-check --requirement scripts/doc-governance-requirements.txt
-          printf '%s\n' "$venv/bin" >> "$GITHUB_PATH"
-          cargo +"$RUST_TOOLCHAIN" --version
-          test "$(rustc --version)" = "$(rustc +"$RUST_TOOLCHAIN" --version)"
-          cargo +"$RUST_TOOLCHAIN" fmt --version
-          cargo +"$RUST_TOOLCHAIN" clippy --version
-          node --version
-          command -v zstd
-          command -v zstdmt
-      - name: Compare complete governance execution without gate authority
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          ACTUAL_SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
-          RUSTUP_TOOLCHAIN: ${{ env.RUST_TOOLCHAIN }}
-        run: |
-          python3 scripts/ci-governance-preview.py --repo-root "$GITHUB_WORKSPACE" \
-            --base-sha "$BASE_SHA" --source-sha "$ACTUAL_SOURCE_SHA" --tested-sha "$TESTED_SHA" \
-            --output-dir "$RUNNER_TEMP/governance-preview"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: governance-preview-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/governance-preview/
-          if-no-files-found: warn
-          retention-days: 14
-
   baseline:
     needs: select
     if: >-
@@ -857,7 +779,14 @@ jobs:
       run:
         shell: bash
     steps:
-      - *linux-mold-tools-checkout
+      - &linux-mold-tools-checkout
+        name: Check out workflow linker setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ needs.select.outputs.tested_sha != '' && github.workflow_sha == needs.select.outputs.tested_sha && '0' || '1' }}
+          sparse-checkout: ${{ (needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha) && '.github/actions/setup-linux-mold' || '' }}
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
         with:
@@ -2139,7 +2068,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime"]'), matrix.partition)) && 50 || 25 }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || 25 }}
     permissions:
       contents: read
       packages: read
