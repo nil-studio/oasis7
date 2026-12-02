@@ -1394,6 +1394,35 @@ def all_cargo_target_roots(sources, directories, manifests):
     return roots
 
 
+def scheduled_viewer_production_binary(config, inputs):
+    """Resolve a trusted logical build name through this immutable Cargo tree.
+
+    The plan forces this exact production build and its artifact verification;
+    a candidate capability declaration alone is never compilation evidence.
+    """
+    name = config.get('artifact_build_contracts', {}).get('viewer_binary', {}).get('bin')
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', name):
+        return None
+    owners = [(package, target) for package, manifest in inputs.get('manifests', {}).items()
+              for target in manifest.get('bin', []) if target.get('name') == name]
+    if len(owners) != 1:
+        return None
+    package, target = owners[0]
+    manifest = inputs['manifests'][package]
+    directory = inputs.get('directories', {}).get(package)
+    path = target.get('path')
+    required = target.get('required-features', [])
+    if (directory is None or not isinstance(path, str) or posixpath.isabs(path)
+            or posixpath.normpath(path) != path or '..' in path.split('/')
+            or posixpath.join(directory, path) not in inputs.get('sources', {})
+            or 'test_tier_required' not in manifest.get('features', {})
+            or not isinstance(required, list) or any(not isinstance(value, str) for value in required)
+            or not set(required) <= default_feature_closure(manifest, initial=['default', 'test_tier_required'])):
+        return None
+    return dict(version=1, package=package, binary=name,
+                features=['test_tier_required'], default_features=True)
+
+
 def default_feature_closure(manifest, *, initial=None):
     features = manifest.get('features', {})
     enabled, pending = set(), (list(initial) if initial is not None else
@@ -3451,7 +3480,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         portable_paths=None, worker_wasm_compile=False, native_root_deltas=None,
                         pixel_platform_driver=False, unit_test_targets=(), unit_test_sources=None,
                         required_group_source_targets=None, registered_ignored=None,
-                        no_default_compile_packages=()):
+                        no_default_compile_packages=(), production_binary=None,
+                        production_proof_paths=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4626,6 +4656,26 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         return bool(owners and owners.issubset(feature_packages | NATIVE_DEFAULT_TEST_PACKAGES)
                     and ordinary_source_context(path, True))
 
+    def compilation_local_gates(path, attribute, owner, strict_metadata=False):
+        info = parsed(path, True)
+        positions = [index if inner else target
+                     for gate, target_owner, index, target, inner in info[12]
+                     if gate == attribute and target_owner == owner]
+        module_braces = {left for left, _, _ in info[10]}
+        if (not positions or (owner[0] != 'module' and owner not in info[11])
+                or any(left < position < right and info[7][left][1] == '{'
+                       and left not in module_braces
+                       for position in positions for left, right in info[8].items())):
+            return None  # Nested fn/impl/trait/macro scopes have no compile proof.
+        if strict_metadata and any(not (gate[0] == 'cfg' or conditional_metadata(gate)
+                                       or ordinary_attribute(gate, True))
+                                   for position in positions
+                                   for gate, _ in lexical_attributes(info, position)):
+            return None
+        return [[gate for gate, target in lexical_attributes(info, position)
+                               if (gate, target) in info[0] and gate[0] in ('cfg', 'cfg_attr')]
+                              for position in positions]
+
     def worker_compilation_proves(path, attribute, owner, test_owners):
         # A successful compile is evidence only for production Rust. It cannot
         # execute #[test], an ignored case, or a native/opaque module route.
@@ -4638,19 +4688,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # unchanged local attributes, inline ancestors and file-inner gates;
         # separate successful tuples cannot witness their conjunction. The
         # selection parser excludes cfg_attr payloads that are only lint/derive.
-        info = parsed(path, True)
-        positions = [index if inner else target
-                     for gate, target_owner, index, target, inner in info[12]
-                     if gate == attribute and target_owner == owner]
-        module_braces = {left for left, _, _ in info[10]}
-        if (not positions or (owner[0] != 'module' and owner not in info[11])
-                or any(left < position < right and info[7][left][1] == '{'
-                       and left not in module_braces
-                       for position in positions for left, right in info[8].items())):
-            return False  # Nested fn/impl/trait/macro scopes have no compile proof.
-        local_combinations = [[gate for gate, target in lexical_attributes(info, position)
-                               if (gate, target) in info[0] and gate[0] in ('cfg', 'cfg_attr')]
-                              for position in positions]
+        local_combinations = compilation_local_gates(path, attribute, owner)
+        if local_combinations is None:
+            return False
         routes = inherited_paths(path, True, roots=production_roots)
         manifest = source_inputs.get('manifests', {}).get(package, {})
         for local_gates in local_combinations:
@@ -4670,6 +4710,85 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                     break
             if not witnessed:
                 return False
+        return True
+
+    production_walks = {}
+    def production_reaches(path, package, features):
+        key = package, frozenset(features)
+        if key not in production_walks:
+            manifest, directory = source_inputs['manifests'][package], directories[package]
+            roots = [posixpath.join(directory, target['path']) for target in manifest.get('bin', [])
+                     if target.get('name') == production_binary['binary'] and 'path' in target]
+            if 'lib' in manifest or manifest.get('package', {}).get('autolib', True):
+                roots.append(posixpath.join(directory, manifest.get('lib', {}).get('path', 'src/lib.rs')))
+            production_walks[key] = ([(root, posixpath.dirname(root)) for root in roots], set(), set())
+        pending, visited, reachable = production_walks[key]
+        def compiled(gates):
+            return all(gate_value(gate, True, features, test_build=False) is True
+                       if gate[0] == 'cfg' else conditional_metadata(gate)
+                       or gate[0] == 'path' or ordinary_attribute(gate, True) for gate in gates)
+        while path not in reachable and pending:
+            current, module_dir = pending.pop()
+            if ((current, module_dir) in visited or current not in sources
+                    or current in source_inputs.get('symlink_sources', ())
+                    or source_owners(current) != {package}):
+                continue
+            visited.add((current, module_dir))
+            info = parsed(current, True)
+            tokens, closing, items, modules, context = info[7:12]
+            reachable.add(current)
+            directory = posixpath.dirname(current)
+            for index, owner in items.items():
+                if owner not in context or any(left < index < right for left, right, _ in modules):
+                    continue
+                attrs = [gate for gate, _ in lexical_attributes(info, index)]
+                if not compiled(attrs):
+                    continue
+                kind = tokens[index][1]
+                if kind == 'mod' and index + 2 < len(tokens) and tokens[index + 2][1] == ';':
+                    paths = [gate for gate in attrs if gate[0] == 'path']
+                    if paths:
+                        literal = rust_literal_path(paths[0][2]) if len(paths) == 1 and len(paths[0]) == 3 else None
+                        if literal is not None:
+                            target = posixpath.normpath(posixpath.join(directory, literal))
+                            pending.append((target, posixpath.dirname(target)))
+                    else:
+                        name = tokens[index + 1][1].removeprefix('r#')
+                        prefix = posixpath.join(module_dir, name)
+                        targets = [target for target in (prefix + '.rs', prefix + '/mod.rs') if target in sources]
+                        if len(targets) == 1 and name != 'mod':
+                            pending.append((targets[0], prefix))
+                elif kind == 'include' and module_dir == directory:
+                    end = closing.get(index + 2)
+                    values = [value for _, value, _ in tokens[index + 3:end]] if end is not None else []
+                    if values and values[-1] == ',':
+                        values.pop()
+                    literal = rust_literal_path(values[0]) if len(values) == 1 else None
+                    if literal is not None and '/' not in literal and '\\' not in literal:
+                        pending.append((posixpath.join(directory, literal), directory))
+        return path in reachable
+
+    def scheduled_production_proves(path, attribute, owner, test_owners):
+        if (not production_binary or attribute[0] != 'cfg' or owner[0] not in ('fn', 'impl')
+                or any(applies_to(owner, test) or test[1].startswith(owner[1] + '::')
+                       for test in test_owners)
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))):
+            return False
+        package = production_binary['package']
+        if source_owners(path) != {package}:
+            return False
+        manifest = source_inputs.get('manifests', {}).get(package, {})
+        features = default_feature_closure(manifest, initial=['default', *production_binary['features']])
+        local = compilation_local_gates(path, attribute, owner, strict_metadata=True)
+        # All lexical gates must hold in the same production tuple. Missing
+        # features remain unknown because dependency unification can add them.
+        if local is None or any(gate_value(gate, True, features, test_build=False) is not True
+                                for gates in local for gate in gates):
+            return False
+        if not production_reaches(path, package, features):
+            return False
+        if production_proof_paths is not None:
+            production_proof_paths.add(path)
         return True
 
     def no_default_production_proves(path, attribute, owner, test_owners):
@@ -4945,6 +5064,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             raise TestPolicyError('new ignored test lacks a trusted execution mapping: ' + path
                                   + '; keep it executable or register its actual ignored-test runner')
         for attribute, owner in added_attrs:
+            if scheduled_production_proves(path, attribute, owner, test_owners):
+                production_cfg_paths.append(path)
+                continue
             if production_import_proves(path, attribute, owner):
                 production_cfg_paths.append(path)
                 continue
@@ -5891,6 +6013,10 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     }
     for before, after in comparisons or [(base, source)]:
         comparison_native_roots = set()
+        production_proof_paths = set()
+        production_binary = (scheduled_viewer_production_binary(
+            config, (source_inputs or {}).get(resolve_commit(after), {}))
+            if 'oasis7_required' in chosen else None)
         changed_policy, changed_ignored, production_cfg = changed_test_policy(
             before, after, paths, feature_owners or {},
             ord_pkgs | sup_pkgs,
@@ -5910,7 +6036,12 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             required_group_source_targets=group_source_targets,
             registered_ignored=(postgres_test_contract(config)
                                 if 'distfs' in chosen else None),
-            no_default_compile_packages=no_default_compile_packages)
+            no_default_compile_packages=no_default_compile_packages,
+            production_binary=production_binary, production_proof_paths=production_proof_paths)
+        if production_proof_paths:
+            previous = plan.setdefault('ordinary_production_binary', production_binary)
+            if previous != production_binary:
+                raise TestPolicyError('source/tested production build tuples differ')
         native_root_comparisons.append(comparison_native_roots)
         policy_paths.update(changed_policy)
         ignored_risk |= changed_ignored
