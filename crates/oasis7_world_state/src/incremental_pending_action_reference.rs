@@ -24,7 +24,7 @@ use std::collections::VecDeque;
 
 #[path = "incremental_pending_action_scalar_record.rs"]
 mod scalar_record;
-pub use scalar_record::RecoveredPendingScalarRecordV1;
+pub use scalar_record::RecoveredPendingActionRecordV1;
 pub use scalar_record::prepare_mixed_pending_action_references_genesis_v1;
 
 /// One immutable ordered row in the Scheduler namespace, not an execution token.
@@ -181,7 +181,7 @@ pub fn read_pending_action_reference_v1<
 
 pub enum PendingActionRecordDataV1 {
     Legacy(PendingActionReferenceV1),
-    Scalar(Box<RecoveredPendingScalarRecordV1>),
+    Typed(Box<RecoveredPendingActionRecordV1>),
 }
 
 /// Recover an original locator from a legacy row or all closed columns from
@@ -203,7 +203,7 @@ where
         position,
         |ctx, key, bytes| {
             scalar_record::recover_selected(ctx, key, bytes, scan, max_heap_per_tree)
-                .map(|record| PendingActionRecordDataV1::Scalar(Box::new(record)))
+                .map(|record| PendingActionRecordDataV1::Typed(Box::new(record)))
         },
         PendingActionRecordDataV1::Legacy,
     )

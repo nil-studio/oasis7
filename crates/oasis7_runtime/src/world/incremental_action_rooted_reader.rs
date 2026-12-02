@@ -12,7 +12,7 @@ use oasis7_world_state::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_pending_action_reference::{
         PendingActionPositionV1, PendingActionReferenceV1, PendingActionRecordDataV1,
-        RecoveredPendingScalarRecordV1, read_pending_action_reference_v1, read_pending_action_record_data_v1,
+        RecoveredPendingActionRecordV1, read_pending_action_reference_v1, read_pending_action_record_data_v1,
     },
 };
 
@@ -132,14 +132,14 @@ where
 /// canonical encoding matches the independent physical original.
 pub struct RootedPendingActionRecordDataV1 {
     original: RootedPendingActionOriginalDataV1,
-    scalar: Option<Box<RecoveredPendingScalarRecordV1>>,
+    typed: Option<Box<RecoveredPendingActionRecordV1>>,
 }
 impl RootedPendingActionRecordDataV1 {
     pub fn original(&self) -> &RootedPendingActionOriginalDataV1 {
         &self.original
     }
     pub fn envelope(&self) -> Option<&ActionEnvelope> {
-        self.scalar.as_ref().map(|row| row.envelope())
+        self.typed.as_ref().map(|row| row.envelope())
     }
     pub fn actor_id(&self) -> Option<&str> {
         self.envelope()?.action.actor_id()
@@ -189,9 +189,9 @@ where
         position, scan, max_heap_per_tree,
     )?;
     let Some(row) = row else { return Ok(None) };
-    let (reference, scalar) = match row {
+    let (reference, typed) = match row {
         PendingActionRecordDataV1::Legacy(reference) => (reference, None),
-        PendingActionRecordDataV1::Scalar(record) => (
+        PendingActionRecordDataV1::Typed(record) => (
             PendingActionReferenceV1 {
                 position,
                 action_id: record.envelope().id,
@@ -203,12 +203,12 @@ where
     let original = read_bound_original(
         reference, memory, work, &mut stop, max_action_bytes, originals,
     )?;
-    if let Some(record) = &scalar
+    if let Some(record) = &typed
         && !crate::world::incremental_body_event::original::compare_original(
             record.envelope(), original.as_bytes(), memory, work, &mut stop,
         )?
     {
         return Err(BodyMutationError::Invalid("rooted pending Action canonical mismatch"));
     }
-    Ok(Some(RootedPendingActionRecordDataV1 { original, scalar }))
+    Ok(Some(RootedPendingActionRecordDataV1 { original, typed }))
 }

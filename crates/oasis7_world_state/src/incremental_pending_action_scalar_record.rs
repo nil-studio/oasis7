@@ -15,7 +15,7 @@ use oasis7_proto::memory_budget::MemoryClass;
 mod recovery;
 #[path = "incremental_pending_action_scalar_schema.rs"]
 mod schema;
-pub use recovery::RecoveredPendingScalarRecordV1;
+pub use recovery::RecoveredPendingActionRecordV1;
 pub(super) use recovery::recover_selected;
 use recovery::{Cells, take};
 #[path = "incremental_pending_action_scalar_writer.rs"]

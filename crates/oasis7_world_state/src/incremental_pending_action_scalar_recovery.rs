@@ -6,11 +6,11 @@ use oasis7_formal_protocol::incremental_state::StateScanBudget;
 use std::collections::BTreeMap;
 /// A cold typed value and locator. All three physically recovered column sets
 /// keep their Ordinary reservations until the reconstructed fields are dropped.
-pub struct RecoveredPendingScalarRecordV1 {
+pub struct RecoveredPendingActionRecordV1 {
     envelope: ReservedValue<ActionEnvelope>,
     original: OriginalArtifactRefV1,
 }
-impl RecoveredPendingScalarRecordV1 {
+impl RecoveredPendingActionRecordV1 {
     pub fn envelope(&self) -> &ActionEnvelope {
         &self.envelope
     }
@@ -41,7 +41,7 @@ pub(in crate::incremental_pending_action_reference) fn recover_selected<M, R, E,
     bytes: &[u8],
     scan: &mut StateScanBudget,
     max_heap_per_tree: usize,
-) -> Result<RecoveredPendingScalarRecordV1, ValueTreeError>
+) -> Result<RecoveredPendingActionRecordV1, ValueTreeError>
 where
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -88,7 +88,7 @@ where
     }
     let (mut action, action_fee) = columns(&action_root)?;
     let mut fee = ctx.values.memory.reserve(
-        std::mem::size_of::<RecoveredPendingScalarRecordV1>(),
+        std::mem::size_of::<RecoveredPendingActionRecordV1>(),
         MemoryClass::Ordinary,
     )?;
     let result = schema::restore(&mut action)?;
@@ -96,7 +96,7 @@ where
     for mut charge in [stored_fee, envelope_fee, action_fee] {
         fee.merge(&mut charge).map_err(ValueTreeError::Invalid)?;
     }
-    Ok(RecoveredPendingScalarRecordV1 {
+    Ok(RecoveredPendingActionRecordV1 {
         envelope: fee.retain(ActionEnvelope {
             id: number,
             action: result,
