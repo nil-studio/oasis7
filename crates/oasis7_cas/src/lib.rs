@@ -501,6 +501,13 @@ fn write_file_atomic(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<(), WorldError> {
+    write_file_atomic_with_temp(path, || unique_atomic_temp_path(path), write)
+}
+fn write_file_atomic_with_temp(
+    path: &Path,
+    mut temporary: impl FnMut() -> PathBuf,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<(), WorldError> {
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -508,7 +515,7 @@ fn write_file_atomic(
         }
     }
     for _ in 0..16 {
-        let tmp = unique_atomic_temp_path(path);
+        let tmp = temporary();
         let mut file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -575,3 +582,5 @@ mod restore_verified;
 mod segmentation_tests;
 
 pub mod bao_stream;
+
+pub mod verified_retention;
