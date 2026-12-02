@@ -512,9 +512,11 @@ class WorkflowCorePart14(unittest.TestCase):
                      (WORKFLOW, WORKFLOW.replace('needs.select.outputs.run_packaging_contracts', 'needs.select.outputs.run_other_contracts')),
                      (WORKFLOW, WORKFLOW.replace('required --group "operational_contracts"', 'required --group "other_contracts"', 1)),
                      (WORKFLOW, WORKFLOW.replace('required --group "packaging_contracts"', 'required --group "other_contracts"'))]
+        self.assertEqual(windows_gate_dependencies({}, ''), set())
         if 'windows-local-wal' in JOBS:
             mutations.extend((WORKFLOW, WORKFLOW.replace(before, after, 1)) for before, after in (
                 (', windows-local-wal]', ']'),
+                (', windows-local-wal]', ', windows-local-wal, unrelated-extra]'),
                 ('  windows-local-wal:\n', '  unrelated-extra:\n'),
                 ("wal = needs.pop('windows-local-wal')", "wal = needs['windows-local-wal']"),
                 ("wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')", "False"),
