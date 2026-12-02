@@ -327,6 +327,27 @@ class Coverage(unittest.TestCase):
         self.assertEqual(sum(e.get('ignored', False) for entries in suites.values() for e in entries), 29)
         self.assertEqual(sum('script' in e for entries in suites.values() for e in entries), 2)
 
+    def test_formal_shell_cases_use_migrated_test_paths(self):
+        scripts = self.config['shell_tests']['lifecycle-cli']
+        self.assertEqual(set(scripts), {'local-node-lifecycle.test.sh',
+                                       'legacy-observer-migration.test.sh'})
+        entries = [dict(script=script, suite='lifecycle-cli') for script in scripts]
+        manifest = dict(scope='formal', formal_execution_version=1, binaries={})
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(artifacts, 'load', return_value=(manifest, {})), \
+             patch.object(artifacts, 'selected_entries', return_value=entries), \
+             patch.object(artifacts, 'execute_inline_jobs') as pool:
+            artifacts.execute(Path(temporary), None, Path(temporary) / 'results',
+                              shard='lifecycle-cli')
+        pool.assert_called_once()
+        jobs = pool.call_args.args[0]
+        self.assertEqual([job['name'] for job in jobs], scripts)
+        for job, script in zip(jobs, scripts):
+            path = HERE / 'tests' / script
+            self.assertTrue(path.is_file(), path)
+            self.assertEqual(job['command'], ['bash', str(path)])
+            self.assertEqual(job['cwd'], HERE.parent)
+
     def test_rename_duplicate_and_new_unassigned_acceptance_fail(self):
         for mutation in ['rename', 'duplicate', 'missing']:
             config, binaries = copy.deepcopy(self.config), copy.deepcopy(self.binaries)
