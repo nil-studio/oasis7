@@ -59,6 +59,20 @@ impl BaoVerifiedStreamWriter {
         store: &crate::LocalCasStore,
         pin_scope: &str,
     ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
+        self.publish_with_sync(store, pin_scope, |directory| {
+            #[cfg(unix)]
+            File::open(directory)?.sync_all()?;
+            #[cfg(not(unix))]
+            let _ = directory;
+            Ok(())
+        })
+    }
+    fn publish_with_sync(
+        &mut self,
+        store: &crate::LocalCasStore,
+        pin_scope: &str,
+        mut sync_directory: impl FnMut(&std::path::Path) -> io::Result<()>,
+    ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
         if store.hash_algorithm() != crate::HashAlgorithm::Blake3 {
             return Err(invalid().into());
         }
@@ -76,11 +90,7 @@ impl BaoVerifiedStreamWriter {
             durable_pin(store, &cid, pin_scope)?;
             // hard_link is create-if-absent: a concurrent publisher is never overwritten.
             match std::fs::hard_link(&self.path, &destination) {
-                Ok(()) => {
-                    #[cfg(unix)]
-                    File::open(&store.blobs_dir)?.sync_all()?;
-                    Ok(())
-                }
+                Ok(()) => Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     crate::local_blob_codec::decode_local_blob_with(
                         crate::HashAlgorithm::Blake3,
@@ -94,6 +104,9 @@ impl BaoVerifiedStreamWriter {
                 }
                 Err(error) => Err(error.into()),
             }?;
+            // An existing entry may be left by an earlier failed directory sync.
+            // Both publication paths must establish durability before a receipt.
+            sync_directory(&store.blobs_dir)?;
             Ok(())
         })();
         if let Err(error) = published {
@@ -332,6 +345,45 @@ fn sync_ancestors(
 
 #[cfg(all(test, unix))]
 mod durability_tests {
+    #[test]
+    fn retry_existing_blob_requires_successful_directory_sync() {
+        use crate::BlobStore;
+        let root = std::env::temp_dir().join(format!("o7-publication-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = crate::LocalCasStore::new(&root);
+        let data = b"durable retry";
+        let cid = *blake3::hash(data).as_bytes();
+        let mut writer = super::BaoVerifiedStreamWriter::new(
+            root.join("upload"),
+            cid,
+            super::leaf_hash(0, data),
+            data.len() as u64,
+        )
+        .unwrap();
+        writer.push_chunk(data, &[]).unwrap();
+        let fail = |_: &std::path::Path| Err(std::io::Error::other("injected blob directory sync"));
+        assert!(writer.publish_with_sync(&store, "retry", fail).is_err());
+        assert_eq!(
+            store
+                .get_bytes(&blake3::Hash::from(cid).to_hex().to_string())
+                .unwrap(),
+            data
+        );
+        // The second attempt takes AlreadyExists and must still fail closed.
+        assert!(writer.publish_with_sync(&store, "retry", fail).is_err());
+        let mut synced = false;
+        writer
+            .publish_with_sync(&store, "retry", |directory| {
+                assert_eq!(directory, store.blobs_dir);
+                synced = true;
+                std::fs::File::open(directory)?.sync_all()
+            })
+            .unwrap();
+        assert!(synced);
+        drop(writer);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn pin_ancestors_sync_leaf_to_root_and_stop_on_failure() {
         use std::path::Path;
