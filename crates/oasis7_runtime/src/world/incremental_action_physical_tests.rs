@@ -621,3 +621,6 @@ fn check_rooted_pending_actions(mixed: bool) {
     }
     assert_eq!(memory.used(), before);
 }
+
+#[path = "incremental_action_historical_scalar_bank_tests.rs"]
+mod historical_scalar_oracle;
