@@ -103,7 +103,10 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     let source = VecDeque::from([action(21), second]); // same ID, distinct canonical originals
     let first_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[0]).unwrap();
     let second_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[1]).unwrap();
-    assert_ne!(first_bytes, second_bytes, "the physical originals must differ");
+    assert_ne!(
+        first_bytes, second_bytes,
+        "the physical originals must differ"
+    );
     assert_ne!(blake3::hash(&first_bytes), blake3::hash(&second_bytes));
     let mut writes: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
     let mut io_budget = io();
@@ -213,10 +216,14 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
             oasis7_wasm_abi::encode_canonical_cbor(&source[ordinal as usize]).unwrap()
         );
     }
-    assert_eq!(rooted_ids, vec![
-        *blake3::hash(&first_bytes).as_bytes(),
-        *blake3::hash(&second_bytes).as_bytes(),
-    ], "each ordinal resolves its own committed physical original");
+    assert_eq!(
+        rooted_ids,
+        vec![
+            *blake3::hash(&first_bytes).as_bytes(),
+            *blake3::hash(&second_bytes).as_bytes(),
+        ],
+        "each ordinal resolves its own committed physical original"
+    );
     assert!(
         read_pending_action_reference_v1(
             &mut context,
