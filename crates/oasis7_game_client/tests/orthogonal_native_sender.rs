@@ -129,7 +129,7 @@ impl Fixture {
                 let (path, raw, headers) = request(&mut stream);
                 let count = self.originals.lock().unwrap().len();
                 let tick = self.tick.load(Ordering::Acquire);
-                let (kind, result) = if path == ControlKind::Authority.path() {
+                let (kind, mut result) = if path == ControlKind::Authority.path() {
                     let r: AuthorityRequest = check(&path, &raw, 7);
                     assert_eq!(r.actor_pubkey, self.cert.actor_id);
                     assert!(r.nonce.get() > 0);
@@ -196,6 +196,12 @@ impl Fixture {
                     }
                     (ControlKind::Intent, ControlResult::Intent(self.receipt(41)))
                 };
+                let wrong_ack = kind == ControlKind::Intent && bad == 5;
+                if wrong_ack {
+                    if let ControlResult::Intent(receipt) = &mut result {
+                        receipt.original_intent_digest = [99; 32];
+                    }
+                }
                 let invalid = kind == ControlKind::Resume && count > 0 && bad > 0 && bad != 99;
                 let expected = ExpectedResponse::new(
                     kind,
@@ -235,7 +241,7 @@ impl Fixture {
                 )
                 .unwrap();
                 stream.write_all(&body).unwrap();
-                if invalid || (kind == ControlKind::Resume && count >= 2) {
+                if invalid || wrong_ack || (kind == ControlKind::Resume && count >= 2) {
                     break;
                 }
             }
@@ -324,11 +330,11 @@ fn actual_sdk_persists_before_http_ack_does_not_trim_and_recovery_keeps_original
         let (f, listener) = Fixture::new();
         let server = f.clone().serve(listener, lost, 0);
         let first = f.sdk(true, true);
-        assert_eq!(first.is_ok(), !lost, "{}", format!("{first:?}"));
+        assert_eq!(first.is_ok(), !lost, "{first:?}");
         assert_eq!(f.pending().len(), 1);
         f.tick.store(200, Ordering::Release);
         let recovered = f.sdk(false, false);
-        assert!(recovered.is_ok(), "{}", format!("{recovered:?}"));
+        assert!(recovered.is_ok(), "{recovered:?}");
         server.join().unwrap();
         let originals = f.originals.lock().unwrap();
         assert_eq!(originals.len(), 2);
@@ -341,10 +347,10 @@ fn wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet
     for bad in 1..=4 {
         let (f, listener) = Fixture::new();
         let server = f.clone().serve(listener, true, bad);
-        assert!(!f.sdk(true, true).is_ok());
+        assert!(f.sdk(true, true).is_err());
         let before = f.pending();
         assert_eq!(before.len(), 1);
-        assert!(!f.sdk(false, false).is_ok());
+        assert!(f.sdk(false, false).is_err());
         server.join().unwrap();
         assert_eq!(f.pending(), before);
         assert_eq!(f.originals.lock().unwrap().len(), 1);
@@ -354,16 +360,26 @@ fn wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet
 fn missing_existing_state_is_not_recreated_and_never_reaches_the_transport() {
     let (f, listener) = Fixture::new();
     let server = f.clone().serve(listener, true, 99);
-    assert!(!f.sdk(true, true).is_ok());
+    assert!(f.sdk(true, true).is_err());
     server.join().unwrap();
     assert_eq!(f.pending().len(), 1);
     std::fs::rename(f.root.join("state"), f.root.join("saved")).unwrap();
     let failed = f.sdk(false, false);
-    assert!(!failed.is_ok());
+    assert!(failed.is_err());
     assert!(
         failed
             .unwrap_err()
             .contains("original operation directory missing")
     );
     assert!(!f.root.join("state").exists());
+}
+
+#[test]
+fn a_valid_service_signature_over_another_intent_digest_is_not_an_ack() {
+    let (f, listener) = Fixture::new();
+    let server = f.clone().serve(listener, false, 5);
+    assert!(f.sdk(true, true).is_err());
+    server.join().unwrap();
+    assert_eq!(f.pending().len(), 1);
+    assert_eq!(f.originals.lock().unwrap().len(), 1);
 }
