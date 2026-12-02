@@ -4,13 +4,22 @@ import copy
 from datetime import datetime, timedelta, timezone
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-_BASE_SPEC = importlib.util.spec_from_file_location("ci_full_result_test_base", Path(__file__).with_name("ci-full-result.test.py"))
-_base = importlib.util.module_from_spec(_BASE_SPEC)
-_BASE_SPEC.loader.exec_module(_base)
+_BASE_PATH = Path(__file__).with_name("ci-full-result.test.py").resolve()
+_base = next(
+    (m for m in list(sys.modules.values())
+     if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _BASE_PATH),
+    None,
+)
+if _base is None:
+    _BASE_SPEC = importlib.util.spec_from_file_location("ci_full_result_test_base", _BASE_PATH)
+    _base = importlib.util.module_from_spec(_BASE_SPEC)
+    sys.modules["ci_full_result_test_base"] = _base
+    _BASE_SPEC.loader.exec_module(_base)
 
 A = _base.A
 B = _base.B

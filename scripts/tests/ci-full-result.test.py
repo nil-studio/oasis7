@@ -2494,6 +2494,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
         self.assertEqual(([i["run"]["id"] for i in history], [i["id"] for i in observed]), ([88], [88]))
 
-
-if __name__ == "__main__":
-    unittest.main()
+_IDEM_SPEC = importlib.util.spec_from_file_location("ci_full_result_idempotency", Path(__file__).with_name("ci-full-result-idempotency.test.py"))
+_idem = importlib.util.module_from_spec(_IDEM_SPEC); _IDEM_SPEC.loader.exec_module(_idem)
+SameShaIdempotencyAndCircuitBreakerTests = _idem.SameShaIdempotencyAndCircuitBreakerTests
+if __name__ == "__main__": unittest.main()
