@@ -119,14 +119,14 @@ impl Write for HashOutput<'_> {
         self.output.flush()
     }
 }
-fn encode<T: Serialize + ?Sized, C: FnMut() -> bool>(
-    event: &T,
+fn with_canonical_context<T>(
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
-    cancel: &mut C,
-    max: u64,
-    output: &mut dyn Write,
-) -> Result<([u8; 32], u64), BodyMutationError> {
+    cancel: &mut dyn FnMut() -> bool,
+    apply: impl FnOnce(
+        &mut CanonicalCborStreamContextV1<'_, Allocator<'_>, &mut dyn FnMut() -> bool>,
+    ) -> Result<T, CanonicalCborStreamError>,
+) -> Result<T, BodyMutationError> {
     if cancel() {
         return Err(ValueTreeError::Cancelled.into());
     }
@@ -142,12 +142,45 @@ fn encode<T: Serialize + ?Sized, C: FnMut() -> bool>(
         max_key_bytes: work.max_key_bytes,
     };
     // Keep the full WorldEvent serializer independent of each caller closure.
-    let stop: &mut dyn FnMut() -> bool = &mut *cancel;
     let mut encoding = CanonicalCborStreamContextV1::new(
         &allocator,
         std::mem::replace(work, placeholder),
-        stop,
+        cancel,
     );
+    let result = apply(&mut encoding);
+    *work = encoding.work;
+    if let Some(memory) = allocator.error.borrow_mut().take() {
+        return Err(ExecutionError::Memory(memory).into());
+    }
+    result.map_err(error)
+}
+
+pub(in crate::world) fn compare_original<T: Serialize + ?Sized>(
+    value: &T,
+    bytes: &[u8],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancel: &mut dyn FnMut() -> bool,
+) -> Result<bool, BodyMutationError> {
+    let _scratch = memory
+        .reserve(8 << 10, MemoryClass::Ordinary)
+        .map_err(ExecutionError::Memory)?;
+    let matches = with_canonical_context(memory, work, cancel, |ctx| {
+        oasis7_wasm_abi::compare_canonical_cbor_v1(value, bytes, ctx)
+    })?;
+    if cancel() {
+        return Err(ValueTreeError::Cancelled.into());
+    }
+    Ok(matches)
+}
+fn encode<T: Serialize + ?Sized, C: FnMut() -> bool>(
+    event: &T,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancel: &mut C,
+    max: u64,
+    output: &mut dyn Write,
+) -> Result<([u8; 32], u64), BodyMutationError> {
     let mut sink = HashOutput {
         output,
         hash: blake3::Hasher::new(),
@@ -155,15 +188,13 @@ fn encode<T: Serialize + ?Sized, C: FnMut() -> bool>(
         max,
         exceeded: false,
     };
-    let result = stream_canonical_cbor_v1(event, &mut encoding, &mut sink);
-    *work = encoding.work;
-    if let Some(memory) = allocator.error.borrow_mut().take() {
-        return Err(ExecutionError::Memory(memory).into());
-    }
+    let result = with_canonical_context(memory, work, cancel, |ctx| {
+        stream_canonical_cbor_v1(event, ctx, &mut sink)
+    });
     if sink.exceeded {
         return Err(ExecutionError::ResourceLimited("original event bytes").into());
     }
-    let summary = result.map_err(error)?;
+    let summary = result?;
     if summary.encoded_bytes != sink.length {
         return Err(BodyMutationError::Invalid("agent original length"));
     }

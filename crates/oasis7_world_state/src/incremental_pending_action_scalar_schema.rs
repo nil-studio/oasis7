@@ -1,21 +1,41 @@
 //! Closed scalar Action fields from the versioned pending record projection.
 use super::*;
+use crate::incremental_record_columns_read::ColumnCellV1;
 use oasis7_agent_api::world_action::Action;
 
-trait Scalar {
+pub(super) trait Scalar: Sized {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError>;
     fn payload(&self) -> MemberPayloadRefV1<'_>;
 }
 impl Scalar for String {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Text(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
     fn payload(&self) -> MemberPayloadRefV1<'_> {
         MemberPayloadRefV1::Text(self)
     }
 }
 impl Scalar for bool {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Bool(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
     fn payload(&self) -> MemberPayloadRefV1<'_> {
         MemberPayloadRefV1::Bool(*self)
     }
 }
 impl Scalar for i64 {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::I64(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
     fn payload(&self) -> MemberPayloadRefV1<'_> {
         MemberPayloadRefV1::I64(*self)
     }
@@ -23,6 +43,12 @@ impl Scalar for i64 {
 macro_rules! unsigned {
     ($($ty:ty),+) => {$(
         impl Scalar for $ty {
+            fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+                match cell {
+                    ColumnCellV1::U64(value) => Self::try_from(value).map_err(|_| invalid()),
+                    _ => Err(invalid()),
+                }
+            }
             fn payload(&self) -> MemberPayloadRefV1<'_> {
                 MemberPayloadRefV1::U64(u64::from(*self))
             }
@@ -31,6 +57,12 @@ macro_rules! unsigned {
 }
 unsigned!(u8, u32, u64);
 impl<T: Scalar> Scalar for Option<T> {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Unit => Ok(None),
+            other => T::restore(other).map(Some),
+        }
+    }
     fn payload(&self) -> MemberPayloadRefV1<'_> {
         self.as_ref()
             .map_or(MemberPayloadRefV1::Unit, Scalar::payload)
@@ -40,6 +72,18 @@ impl<T: Scalar> Scalar for Option<T> {
 macro_rules! schema {
     (scalar {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
      compound { $($other:ident),* $(,)? }) => {
+        pub(super) fn restore(cells: &mut Cells) -> Result<Action, ValueTreeError> {
+            let action = match u64::restore(take(cells, "tag")?)? {
+                $($tag => Action::$variant {
+                    $($field: Scalar::restore(take(cells, stringify!($field))?)?),+
+                },)*
+                _ => return Err(invalid()),
+            };
+            if !cells.is_empty() {
+                return Err(invalid());
+            }
+            Ok(action)
+        }
         pub(super) fn supported(action: &Action) -> bool {
             match action {
                 $(Action::$variant { $($field: _),+ } => true,)*
@@ -127,5 +171,33 @@ schema! {
         ValidateProduct, ValidateProductWithModule, GovernMaterialProfile,
         GovernProductProfile, GovernRecipeProfile, GovernFactoryProfile,
         RotateGovernanceValidatorFinalityKeyV1, RotateGovernanceBootstrapFinalityKeyV1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::incremental_record_columns_read::ColumnKeyV1;
+
+    #[test]
+    fn cold_pending_scalar_schema_rejects_unknown_missing_extra_and_out_of_range_columns() {
+        let tag = ColumnKeyV1::Text("tag".into());
+        let fields = [
+            (tag.clone(), ColumnCellV1::U64(5)),
+            (
+                ColumnKeyV1::Text("agent_id".into()),
+                ColumnCellV1::Text("a".into()),
+            ),
+            (ColumnKeyV1::Text("extra".into()), ColumnCellV1::Unit),
+        ];
+        assert!(restore(&mut Cells::from(fields)).is_err());
+        for value in [5, 91, 92, u64::MAX] {
+            assert!(restore(&mut Cells::from([(tag.clone(), ColumnCellV1::U64(value))])).is_err());
+        }
+        assert!(u8::restore(ColumnCellV1::U64(256)).is_err());
+        assert!(u32::restore(ColumnCellV1::U64(u64::MAX)).is_err());
+        assert!(bool::restore(ColumnCellV1::U64(1)).is_err());
+        assert!(Option::<i64>::restore(ColumnCellV1::U64(0)).is_err());
+        assert_eq!(Option::<i64>::restore(ColumnCellV1::Unit).unwrap(), None);
     }
 }

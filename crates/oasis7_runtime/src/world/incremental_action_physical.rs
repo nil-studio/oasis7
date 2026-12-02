@@ -151,7 +151,7 @@ pub use reader::{PendingActionOriginalDataV1, read_pending_action_original_data_
 #[path = "incremental_action_rooted_reader.rs"]
 mod rooted_reader;
 pub use rooted_reader::{
-    RootedPendingActionOriginalDataV1, read_rooted_pending_action_original_data_v1,
+    RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1, read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
 };
 
 #[cfg(all(test, unix))]
