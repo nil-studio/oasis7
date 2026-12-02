@@ -15,6 +15,9 @@ use oasis7_world_state::{
     },
 };
 
+#[path = "incremental_action_original_id.rs"]
+mod original_id;
+
 /// Physically reloaded, paid original DATA held with its rooted reference.
 /// This cannot be cloned into an independent selection or execution token.
 pub struct RootedPendingActionOriginalDataV1 {
@@ -88,6 +91,10 @@ where
     // the exact rooted reference. This pairing is still DATA, not a FIFO head.
     if data.original() != reference.original {
         return Err(BodyMutationError::Invalid("rooted pending Action original mismatch"));
+    }
+    let action_id = original_id::read_id(data.as_bytes(), ctx.values.memory, work, cancelled)?;
+    if action_id != reference.action_id {
+        return Err(BodyMutationError::Invalid("rooted pending Action business ID mismatch"));
     }
     Ok(Some(RootedPendingActionOriginalDataV1 {
         reference,
