@@ -3475,6 +3475,32 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         return (bool(values) and values[0] in names
                 and (len(values) == 1 or values[1] in ('(', '=')))
 
+    def cfg_attr_payload(values):
+        if len(values) < 5 or values[:2] != ('cfg_attr', '(') or values[-1] != ')':
+            return None
+        nesting = 0
+        for offset, value in enumerate(values[2:-1], 2):
+            if value == ',' and nesting == 0:
+                return values[offset + 1:-1] if offset > 2 else None
+            nesting += (value == '(') - (value == ')')
+        return None
+
+    def conditional_metadata(values):
+        payload = cfg_attr_payload(values)
+        if not payload:
+            return False
+        parts, start, nesting = [], 0, 0
+        for offset, value in enumerate(payload):
+            if value == ',' and nesting == 0:
+                parts.append(payload[start:offset])
+                start = offset + 1
+            nesting += (value == '(') - (value == ')')
+        if start < len(payload):
+            parts.append(payload[start:])
+        # Qualified/procedural and nested execution attributes remain unknown.
+        return (nesting == 0 and bool(parts) and all(builtin_attribute(
+            part, ('allow', 'warn', 'deny', 'forbid', 'expect', 'doc')) for part in parts))
+
     def ordinary_attribute(values, native_linux=False):
         return (values == ('test',)
                 or enabled_gate(values, native_linux, set())
@@ -3716,14 +3742,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if values[0] == 'cfg_attr':
                 # Lint/derive attributes do not select test execution. A nested
                 # cfg/cfg_attr/test/ignore payload does and needs proof below.
-                nesting = 0
-                comma = None
-                for offset, value in enumerate(values[2:], 2):
-                    if value == ',' and nesting == 0:
-                        comma = offset
-                        break
-                    nesting += (value == '(') - (value == ')')
-                if comma is not None and not set(values[comma + 1:]) & {'cfg', 'cfg_attr', 'test', 'ignore'}:
+                payload = cfg_attr_payload(values)
+                if payload is not None and not set(payload) & {'cfg', 'cfg_attr', 'test', 'ignore'}:
                     continue
             selection.add((values, owner))
             if values[0] not in ('cfg', 'cfg_attr') and 'test' in values:
@@ -3926,6 +3946,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
 
     def gate_value(attribute, native_linux, enabled=None, wasm_compile=False, test_build=True,
                    closed_features=None):
+        if conditional_metadata(attribute):
+            return True  # A conditional lint/doc attribute never selects execution.
         # Accept only a known expression that is actually true in the expanded
         # driver feature and native target combination. Mentioning an allowed
         # feature is insufficient: all(feature="test_tier_full", any()) is false.
