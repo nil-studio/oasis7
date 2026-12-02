@@ -103,7 +103,9 @@ pub(super) fn prepay_response_header_copies(
     fields: [&str; 6],
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<MemoryReservation, FormalError> {
-    let total = fields.iter().try_fold(0usize, |sum, field| sum.checked_add(field.len()))
+    let total = fields
+        .iter()
+        .try_fold(0usize, |sum, field| sum.checked_add(field.len()))
         .ok_or_else(|| invalid("formal RPC response header layout"))?;
     let allocation = total
         .checked_add(6 * std::mem::size_of::<String>())
