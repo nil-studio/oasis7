@@ -350,6 +350,7 @@ mod durability_tests {
         let root = std::env::temp_dir().join(format!("o7-publication-sync-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = crate::LocalCasStore::new(&root);
+        std::fs::create_dir_all(&root).unwrap();
         let data = b"durable retry";
         let cid = *blake3::hash(data).as_bytes();
         let mut writer = super::BaoVerifiedStreamWriter::new(
