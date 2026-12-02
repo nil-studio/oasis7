@@ -1437,6 +1437,9 @@ jobs:
       authority_artifact: ${{ needs.select.outputs.authority_artifact }}
       formal_image_compatible: ${{ needs.select.outputs.formal_image_compatible }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      trusted_source: ${{ needs.select.outputs.trusted_source }}
+      run_mode: ${{ inputs.run_mode }}
+      policy_sha: ${{ needs.select.outputs.policy_sha }}
     secrets: inherit
 
   formal-debug-build-trusted:
@@ -1463,6 +1466,9 @@ jobs:
       authority_artifact: ${{ needs.select.outputs.authority_artifact }}
       formal_image_compatible: ${{ needs.select.outputs.formal_image_compatible }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      trusted_source: ${{ needs.select.outputs.trusted_source }}
+      run_mode: ${{ inputs.run_mode }}
+      policy_sha: ${{ needs.select.outputs.policy_sha }}
     secrets: inherit
 
   formal-endpoint-build:

@@ -30,6 +30,18 @@ on:
         type: string
         required: false
         default: ""
+      trusted_source:
+        type: string
+        required: false
+        default: "false"
+      run_mode:
+        type: string
+        required: false
+        default: ""
+      policy_sha:
+        type: string
+        required: false
+        default: ""
     outputs:
       artifact:
         value: ${{ jobs.formal-debug-build.outputs.artifact || jobs.formal-debug-build-trusted.outputs.artifact }}
@@ -188,14 +200,14 @@ jobs:
         id: dependency-cache-tools
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
         continue-on-error: true
         run: python3 scripts/ci-rust-cache-admission.py install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           !(github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')))
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
@@ -208,7 +220,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
           steps.dependency-cache-tools.outcome == 'success'
         env:
@@ -224,7 +236,7 @@ jobs:
           save-if: >-
             ${{ job.status == 'success' && github.job == 'formal-debug-build-trusted' &&
             github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-            needs.select.outputs.trusted_source == 'true' &&
+            inputs.trusted_source == 'true' &&
             (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
           cache-on-failure: false
       - &formal-debug-formal-debug-cache-identity
@@ -342,7 +354,7 @@ jobs:
           TELEMETRY_WORKFLOW_SHA: ${{ github.workflow_sha }}
           TELEMETRY_SOURCE_SHA: ${{ inputs.source_sha || steps.select.outputs.source_sha }}
           TELEMETRY_TESTED_SHA: ${{ inputs.tested_sha || steps.select.outputs.tested_sha }}
-          TELEMETRY_POLICY_SHA: ${{ needs.select.outputs.policy_sha || steps.select.outputs.policy_sha }}
+          TELEMETRY_POLICY_SHA: ${{ inputs.policy_sha }}
           TELEMETRY_NEEDS: ${{ toJSON(needs) }}
           TELEMETRY_MATRIX: ${{ toJSON(matrix) }}
         run: |
@@ -550,7 +562,7 @@ jobs:
         id: dependency-cache-tools
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
         continue-on-error: true
         run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release
@@ -558,7 +570,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           !(github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')))
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
@@ -573,7 +585,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
           (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
           steps.dependency-cache-tools.outcome == 'success' &&
           steps.dependency-cache-tools.outputs.guard_ready == 'true'
@@ -592,7 +604,7 @@ jobs:
           save-if: >-
             ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' &&
             github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-            github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
+            github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
             (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
           cache-on-failure: false
       - *formal-debug-formal-debug-cache-identity
