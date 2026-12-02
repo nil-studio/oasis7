@@ -168,6 +168,12 @@ DistFS workflow 显式通过 `OASIS7_CI_DISTFS_PLAN_FILE` 传递完整 selection
 
 例如 [共识用例](../../../crates/oasis7_consensus/src/quorum/tests.rs)中的冲突拒绝和提交后发布可作为快速层的真实不变量检查；[成员恢复认证矩阵](../../../crates/oasis7_consensus/src/membership_restore_auth_tests.rs)使用真实签名并检查拒绝后原状态不变，不能用“只保留成功 smoke”替代。Formal 的 `protected_endpoint_children_world_long_history_prunes_reopens_and_retains_original` 和 `protected_endpoint_children_sigkill_runtime_durable_phases_resume_original_once` 均在定期或显式候选 full 执行，历史裁剪、重开、durable 阶段及 crash/retry 修改也不改变其所属层。完整选择依据逻辑合同和实际 case，不按物理 shard 名推断覆盖。
 
+### required 生产证明的受控编译上下文
+
+沿用 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。`profile.test=false` 和 Cargo features 不足以排除额外 CFG：已选 required 生产证明的 bin 必须独立构建，以既有可信 PATH/toolchain 的 compiler 固定 `build.rustc` / `RUSTC` / `CARGO_BUILD_RUSTC` 选择，最高优先空 encoded flags 与显式空 wrappers 关闭正常配置注入，受信 mold linker 环境保留。JSON 流按实际 compiler-artifact 完整 package_id 收集 root build-script 的所有 CFG，额外或不完整数据拒绝；依赖包不冒充 root。固定 typed context 由 producer、pack/load 共同核验，不能复用同 target 内先前错误编译的原件。PATH/toolchain 主信任沿既有可信 CI，不声称通用恶意 compiler attestation。
+
+使用生产证明的计划将既有 `ordinary_execution_contract.version` 提升为 2；旧 decoder 必须拒绝，不能因不认识新字段而静默放行。无证明的计划保持版本 1，原 fn/impl 白名单、全部测试/receipt/预算均不扩不减。新增默认生产 tuple 与 statement/pattern 证明由独立后继承接，不在此修复中授能力。Cargo [flags 优先级](https://doc.rust-lang.org/stable/cargo/reference/config.html#buildrustflags)与[compiler/wrapper 入口](https://doc.rust-lang.org/stable/cargo/reference/environment-variables.html)按真实受控 fixture 验证。
+
 ### 快速基础检查与编译范围
 
 #### 独立快速 target 库存

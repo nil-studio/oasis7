@@ -206,6 +206,22 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         spec.loader.exec_module(mod)
         return mod
 
+    def test_production_proof_requires_upgraded_execution_contract(self):
+        planner = self._load_mod("_required_context_planner", "plan-rust-required-scope.py")
+        art = self._load_mod("_required_context_art", "ci-test-artifacts.py")
+        for proof in (False, True):
+            with self.subTest(proof=proof):
+                plan = dict(fast_plan_version=1, execution_profile="pr-fast",
+                            test_policy_changed=False, oasis7_required_packages=[])
+                if proof:
+                    plan["ordinary_production_binary"] = {}
+                planner.materialize_execution_contracts({}, plan)
+                self.assertEqual(plan["ordinary_execution_contract"]["version"], 2 if proof else 1)
+                art.resolve_ordinary_execution_contract(plan)
+                plan["ordinary_execution_contract"]["version"] = 1 if proof else 2
+                with self.assertRaises(ValueError):
+                    art.resolve_ordinary_execution_contract(plan)
+
     def test_artifacts_consumes_materialized_contract_and_capabilities(self):
         import json
         art = self._load_mod("_art_test", "ci-test-artifacts.py")
