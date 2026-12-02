@@ -1482,7 +1482,7 @@ with tempfile.TemporaryDirectory(prefix='oasis7-viewer-checks-') as temporary:
 if not result['passed']:
     raise SystemExit(1)
 PY_VIEWER_PARALLEL
-  run_cargo build -p oasis7_browser_game_client --example orthogonal_browser_fixture
+  run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_browser_game_client --example orthogonal_browser_fixture
   run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs
 }
 
