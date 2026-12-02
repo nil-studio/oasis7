@@ -30,6 +30,8 @@ pub(crate) struct RpcResponseOwner {
     _signature_copy_fee: Option<MemoryReservation>,
     // The original pinned response identity digests stay paid until wire drop.
     _identity_fees: Option<[MemoryReservation; 2]>,
+    // Paid original response world/head/checkpoint deep String copies live until wire Drop.
+    _header_copy_fee: Option<MemoryReservation>,
 }
 impl RpcResponseOwner {
     pub(crate) fn response(&self) -> &Response {
@@ -91,6 +93,29 @@ fn prepay_protected_rpc_request(
     ctx.memory()
         .reserve(allocation, MemoryClass::Ordinary)
         .map_err(|_| invalid("formal RPC signing request admission"))
+}
+
+/// Admit all six source-backed String clones in the signed response before
+/// copying world/head/checkpoint into the actual ResponseBody. The hash/digest
+/// second walk is billed separately; this is the source allocation phase.
+/// Do not infer acceptance or GEN authority from a paid response envelope.
+pub(super) fn prepay_response_header_copies(
+    fields: [&str; 6],
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<MemoryReservation, FormalError> {
+    let total = fields.iter().try_fold(0usize, |sum, field| sum.checked_add(field.len()))
+        .ok_or_else(|| invalid("formal RPC response header layout"))?;
+    let allocation = total
+        .checked_add(6 * std::mem::size_of::<String>())
+        .ok_or_else(|| invalid("formal RPC response header layout"))?;
+    ctx.consume_steps(0)?;
+    ctx.charge(
+        1,
+        u64::try_from(total).map_err(|_| invalid("formal RPC response header layout"))?,
+    )?;
+    ctx.memory()
+        .reserve(allocation, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC response header admission"))
 }
 
 struct ArchiveObjectRetention {
@@ -444,6 +469,28 @@ impl FileFormalEndpoint {
         let mut context = budget.as_mut().map(RpcReadBudget::context);
         let mut checkpoint_retention = None;
         let mut identity_fees = None;
+        // Source-backed deep clones are real allocations, separate from the
+        // subsequent response digest/serialization. Charge the same original
+        // caller before the first world clone, and retain the fee until Drop.
+        let header_copy_fee = match context.as_mut() {
+            Some(ctx) => {
+                let world = &self.authority.definition().world;
+                let head = &self.store.body.head;
+                let checkpoint = &self.store.checkpoint;
+                Some(prepay_response_header_copies(
+                    [
+                        &world.world_id,
+                        &world.chain_id,
+                        &world.genesis_digest,
+                        &head.record_id,
+                        &checkpoint.commitment,
+                        &checkpoint.head.decision_hash,
+                    ],
+                    ctx,
+                )?)
+            }
+            None => None,
+        };
         let world = self.authority.definition().world.clone();
         let (authority_id, instance_digest, checkpoint_bytes) = match context.as_mut() {
             Some(ctx) => {
@@ -569,6 +616,7 @@ impl FileFormalEndpoint {
             _ancestry: ancestry_retention,
             _signature_copy_fee: signature_copy_fee,
             _identity_fees: identity_fees,
+            _header_copy_fee: header_copy_fee,
         })
     }
 
