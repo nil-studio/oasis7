@@ -14,6 +14,8 @@ use std::{
 };
 #[path = "verified_lease_store.rs"]
 mod lease_store;
+#[path = "verified_owner.rs"]
+mod owner;
 #[path = "verified_read.rs"]
 mod read;
 pub use read::VerifiedAssetReadReceipt;
@@ -54,7 +56,7 @@ pub struct VerifiedAssetScope {
     state: Mutex<State>,
     failed: AtomicBool,
     _memory: MemoryReservation,
-    _owner: File,
+    _owner: owner::Owner,
 }
 fn storage(error: impl std::fmt::Debug) -> RetentionError {
     Error::Storage(format!("{error:?}"))
@@ -99,23 +101,7 @@ impl VerifiedAssetScope {
         let lease_path = lease_store::path(store.root(), world);
         let scope = format!("orthogonal-verified-{}", hex::encode(world));
         let owner_path = lease_path.with_extension("owner");
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let owner = options.open(&owner_path).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::RecoveryRequired
-            } else {
-                storage(error)
-            }
-        })?;
-        owner.try_lock().map_err(storage)?;
-        owner.sync_all().map_err(storage)?;
-        lease_store::sync_parent(&owner_path)?;
+        let owner = owner::Owner::acquire(owner_path, world, true)?;
         for path in [
             &lease_path,
             &lease_path.with_extension("pending"),
@@ -129,6 +115,7 @@ impl VerifiedAssetScope {
         }
         let entries = HashMap::with_capacity(MAX_VERIFIED_BLOBS);
         initialize(&lease_path, &entries)?;
+        owner.check()?;
         Ok(Self {
             store,
             budget: budget.clone(),
@@ -151,6 +138,9 @@ impl VerifiedAssetScope {
     fn lock_observed(&self, before_lock: impl FnOnce()) -> Result<MutexGuard<'_, State>> {
         before_lock();
         let state = self.state.lock().map_err(|_| Error::Invalid)?;
+        if self._owner.check().is_err() {
+            self.require_recovery();
+        }
         if self.failed.load(Ordering::Acquire) {
             return Err(Error::RecoveryRequired);
         }
@@ -158,6 +148,7 @@ impl VerifiedAssetScope {
     }
     fn persist(&self, state: &State) -> Result<()> {
         lease_store::save_with_checkpoint(&self.lease_path, state.checkpoint, &state.entries)
+            .and_then(|()| self._owner.check())
             .inspect_err(|_| self.failed.store(true, Ordering::Release))
     }
     /// Fail closed after an unknown external commit or storage outcome.

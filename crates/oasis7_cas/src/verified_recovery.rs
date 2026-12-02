@@ -61,30 +61,7 @@ impl VerifiedAssetScope {
         let _scratch = reserve(budget, PREPARATION_BYTES, MemoryClass::Recovery)?;
         create_directory_durable(store.root())?;
         let owner_path = lease_path.with_extension("owner");
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        let owner = options.open(&owner_path).map_err(storage)?;
-        owner.try_lock().map_err(|_| Error::Backpressure)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let named = std::fs::symlink_metadata(&owner_path).map_err(storage)?;
-            let held = owner.metadata().map_err(storage)?;
-            if !named.is_file()
-                || named.dev() != held.dev()
-                || named.ino() != held.ino()
-                || held.nlink() != 1
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        owner.sync_all().map_err(storage)?;
-        lease_store::sync_parent(&owner_path)?;
+        let owner = owner::Owner::acquire(owner_path, world, false)?;
         let store_for_lock = store.clone();
         let _retention = store_for_lock.acquire_retention_guard().map_err(storage)?;
         let (old_checkpoint, previous) =
@@ -151,6 +128,7 @@ impl VerifiedAssetScope {
         }
         lease_store::save_with_checkpoint(&lease_path, Some(proof.checkpoint), &entries)?;
         scan_pins(&store, &scope, Some(&entries))?;
+        owner.check()?;
         Ok(Self {
             store,
             budget: budget.clone(),
