@@ -31,6 +31,9 @@ impl Fixture {
         Self::with_scope(SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ)
     }
     fn with_scope(scope: u64) -> Self {
+        Self::with_expiry(scope, 100)
+    }
+    fn with_expiry(scope: u64, expiry: u64) -> Self {
         let master = SigningKey::from_bytes(&[7; 32]);
         let mut world = World::new();
         world.submit_action(Action::RegisterAgent {
@@ -72,7 +75,7 @@ impl Fixture {
             session_pubkey: SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes(),
             session_epoch: 0,
             issued_at_tick: 0,
-            expires_at_tick: 100,
+            expires_at_tick: expiry,
             allowed_scope_mask: scope,
             max_quota_spend: 10,
             master_signature: [0; 64],

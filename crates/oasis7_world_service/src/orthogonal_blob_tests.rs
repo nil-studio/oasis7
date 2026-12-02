@@ -38,6 +38,9 @@ struct Storage {
 }
 impl Storage {
     fn new() -> Self {
+        Self::with_fixture(Fixture::new())
+    }
+    fn with_fixture(fixture: Fixture) -> Self {
         let path = std::env::temp_dir().join(format!(
             "o7-transfer-{}",
             hex::encode({
@@ -53,7 +56,7 @@ impl Storage {
         )
         .unwrap();
         let current = Current {
-            fixture: Mutex::new(Fixture::new()),
+            fixture: Mutex::new(fixture),
             tick: AtomicU64::new(2),
         };
         let identity = current.with_current(|a| Ok(a.identity().clone())).unwrap();
@@ -371,4 +374,50 @@ fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary()
             .unwrap(),
         data
     );
+}
+
+#[test]
+fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
+    let f = Storage::with_fixture(Fixture::with_expiry(
+        SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ,
+        10000,
+    ));
+    let data = vec![19; 65536];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, &data, &[]).unwrap();
+    f.current.tick.store(650, Ordering::Release);
+    assert!(
+        upload.finish(&f.current).is_err(),
+        "expired publication must not ACK"
+    );
+    struct Advance<'a>(&'a Current, std::sync::atomic::AtomicUsize);
+    impl CurrentWorld for Advance<'_> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            if self.1.fetch_add(1, Ordering::AcqRel) != 0 {
+                self.0.tick.store(1300, Ordering::Release);
+            }
+            self.0.with_current(read)
+        }
+    }
+    let existing = vec![20; 65536];
+    f.store.put_bytes(&existing).unwrap();
+    let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
+    assert!(
+        f.provider
+            .presign(&current, f.authorize(&existing))
+            .is_err(),
+        "expired import must not ACK"
+    );
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&existing)),
+        Ok(BlobAdmission::Existing(_))
+    ));
+    assert_eq!(f.provider.expire(1899).unwrap(), 0);
 }
