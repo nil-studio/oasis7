@@ -357,11 +357,11 @@ jobs:
           TELEMETRY_WORKFLOW_SHA: ${{ github.workflow_sha }}
           TELEMETRY_SOURCE_SHA: ${{ inputs.source_sha || steps.select.outputs.source_sha }}
           TELEMETRY_TESTED_SHA: ${{ inputs.tested_sha || steps.select.outputs.tested_sha }}
-          TELEMETRY_POLICY_SHA: ${{ inputs.policy_sha }}
+          TELEMETRY_POLICY_SHA: ${{ inputs.policy_sha || steps.select.outputs.policy_sha }}
           TELEMETRY_NEEDS: ${{ toJSON(needs) }}
           TELEMETRY_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 - <<'PY_OBSERVATION' # oasis7-reusable-formal-debug-observation/v1
+          python3 - <<'PY_OBSERVATION' # oasis7-engineering-job-observation/v1
           import gzip, hashlib, json, os, pathlib, re, subprocess
           E = os.environ
           limit = 1024 * 1024

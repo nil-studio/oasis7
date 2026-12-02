@@ -295,7 +295,8 @@ class WorkflowCorePart6(unittest.TestCase):
             self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', verifier)
             return
         for name in ('formal-endpoint-build-trusted', 'formal-test-build-trusted'):
-            self.assertIn('container: *formal-trusted-container', JOBS[name])
+            self.assertTrue('container: *formal-trusted-container' in JOBS[name]
+                            or 'container: &formal-trusted-container' in JOBS[name])
             self.assertIn('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image', JOBS[name])
         trusted = "needs.formal-test-build-trusted.result == 'success'"
         candidate = ("needs.formal-test-build.result == 'success' && "
