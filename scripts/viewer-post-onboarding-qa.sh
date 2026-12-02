@@ -158,6 +158,7 @@ write_summary() {
 import json
 import pathlib
 import sys
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 summary_json_path = pathlib.Path(sys.argv[1])
 summary_md_path = pathlib.Path(sys.argv[2])
@@ -193,7 +194,32 @@ renderer = browser_env.get("renderer") or ""
 render_mode = (browser_env.get("state") or {}).get("renderMode")
 is_software_renderer = "SwiftShader" in renderer or "Software" in renderer
 
+def canonical_viewer_url(value):
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        path = parsed.path or "/"
+        # Decode twice-encoded route aliases before making the entry decision.
+        for _ in range(3):
+            decoded = unquote(path)
+            if decoded == path:
+                break
+            path = decoded
+        if path not in ("/", "/viewer.html", "/index.html"):
+            return False
+        modes = [v for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+                 if k in ("render_mode", "renderMode")]
+        return len(modes) <= 1 and (not modes or modes[0] in ("viewer", "auto"))
+    except (ValueError, TypeError):
+        return False
+
 checks = {
+    "canonicalViewerEntry": (
+        canonical_viewer_url(game_url) and canonical_viewer_url(browser_env.get("url"))
+    ),
     "canonicalViewerMode": all(
         isinstance(state, dict) and state.get("renderMode") == "viewer"
         for state in (

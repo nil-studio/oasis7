@@ -180,7 +180,7 @@ import sys
 
 root = pathlib.Path(sys.argv[1])
 fixtures = {
-    "browser-env.json": {"renderer": "NVIDIA GeForce", "state": {"renderMode": "viewer"}},
+    "browser-env.json": {"renderer": "NVIDIA GeForce", "url": "http://127.0.0.1:4173/viewer.html?render_mode=viewer", "state": {"renderMode": "viewer"}},
     "state-initial.json": {"renderMode": "viewer", "connectionStatus": "connected"},
     "state-feedback.json": {
         "renderMode": "viewer",
@@ -200,7 +200,7 @@ for name, payload in fixtures.items():
 PY
 qa_runner="$ROOT_DIR/scripts/viewer-post-onboarding-qa.sh"
 qa_out="$lifecycle_tmp/post-summary-pass"
-if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$qa_out" >"$lifecycle_tmp/qa-pass.log" 2>&1; then
+if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$qa_out" --url "http://127.0.0.1:4173/viewer.html?render_mode=viewer" >"$lifecycle_tmp/qa-pass.log" 2>&1; then
   fail "canonical Viewer PostOnboarding fixture did not pass"
 else
   python3 - "$qa_out" <<'PY'
@@ -208,7 +208,7 @@ import json, pathlib, sys
 receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
 assert len(receipts) == 1, receipts
 data = json.loads(receipts[0].read_text())
-assert data["result"] == "pass" and data["checks"]["canonicalViewerMode"]
+assert data["result"] == "pass" and data["checks"]["canonicalViewerMode"] and data["checks"]["canonicalViewerEntry"]
 assert "canonicalViewerMode" not in data["failedChecks"]
 PY
 fi
@@ -233,7 +233,7 @@ else:
 path.write_text(json.dumps(payload) + "\n")
 PY
     case_out="$lifecycle_tmp/qa-$qa_mode-$(basename "$qa_file" .json)"
-    if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" >"$lifecycle_tmp/qa-negative.log" 2>&1; then
+    if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "http://127.0.0.1:4173/viewer.html?render_mode=viewer" >"$lifecycle_tmp/qa-negative.log" 2>&1; then
       fail "PostOnboarding QA accepted noncanonical $qa_file renderMode=$qa_mode"
     else
       python3 - "$case_out" <<'PY'
@@ -249,6 +249,65 @@ PY
     cp "$qa_dir/$qa_file.clean" "$qa_dir/$qa_file"
   done
   rm "$qa_dir/$qa_file.clean"
+done
+
+
+# Old aliases and ambiguous query modes must never sign canonical player QA,
+# even if a page internally reports renderMode=viewer.
+qa_good_url="http://127.0.0.1:4173/viewer.html?render_mode=viewer"
+url_cases=(
+  "http://127.0.0.1:4173/software_safe.html"
+  "http://127.0.0.1:4173/software_safe.js"
+  "http://127.0.0.1:4173/software_safe_first_agent_claim_evidence.html"
+  "http://127.0.0.1:4173/software_safe.html.gz"
+  "http://127.0.0.1:4173/software_safe.html.br"
+  "http://127.0.0.1:4173/%2573oftware_safe.html"
+  "http://127.0.0.1:4173/viewer.html?render_mode=software_safe"
+  "http://127.0.0.1:4173/viewer.html?render_mode=observer"
+  "http://127.0.0.1:4173/viewer.html?render_mode=viewer&render_mode=viewer"
+  "http://127.0.0.1:4173/viewer.html?renderMode=observer"
+  "http://127.0.0.1:4173/viewer.html?render_mode="
+)
+for source in requested observed; do
+  for i in "${!url_cases[@]}"; do
+    bad_url="${url_cases[$i]}"
+    if [[ "$source" == observed ]]; then
+      python3 - "$qa_dir/browser-env.json" "$bad_url" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+payload = json.loads(path.read_text())
+payload["url"] = sys.argv[2]
+path.write_text(json.dumps(payload) + "\n")
+PY
+      requested_url="$qa_good_url"
+    else
+      requested_url="$bad_url"
+    fi
+    case_out="$lifecycle_tmp/qa-legacy-url-$source-$i"
+    if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$requested_url" >"$lifecycle_tmp/qa-url-negative.log" 2>&1; then
+      fail "PostOnboarding QA accepted retired or ambiguous $source URL: $bad_url"
+    else
+      python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1, receipts
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "block"
+assert data["checks"]["canonicalViewerMode"] is True
+assert data["checks"]["canonicalViewerEntry"] is False
+assert "canonicalViewerEntry" in data["failedChecks"]
+PY
+    fi
+    if [[ "$source" == observed ]]; then
+      python3 - "$qa_dir/browser-env.json" "$qa_good_url" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+payload = json.loads(path.read_text())
+payload["url"] = sys.argv[2]
+path.write_text(json.dumps(payload) + "\n")
+PY
+    fi
+  done
 done
 
 if [[ "$failures" -ne 0 ]]; then
