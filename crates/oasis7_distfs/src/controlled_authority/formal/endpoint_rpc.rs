@@ -54,6 +54,45 @@ pub(super) fn paid_signature_copy(
     Ok((signature, fee))
 }
 
+// The protected RPC preimage is a fixed domain plus a 64-byte hex digest.
+// Reserve conservative encoder/allocator workspace as well as both owned
+// request copies. Provider-internal workspace is a separate admission phase.
+fn prepay_protected_rpc_request(
+    instance_digest: &str,
+    checkpoint: &fencing::EndpointCheckpointBindingV1,
+    response_digest: &str,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<MemoryReservation, FormalError> {
+    if response_digest.len() != 64 || instance_digest.len() != 64 {
+        return Err(invalid("formal RPC signing request digest layout"));
+    }
+    let layout = || invalid("formal RPC signing request layout");
+    let fields = instance_digest
+        .len()
+        .checked_add(checkpoint.commitment.len())
+        .and_then(|n| n.checked_add(checkpoint.head.decision_hash.len()))
+        .and_then(|n| n.checked_add(64)) // original fresh challenge
+        .ok_or_else(layout)?;
+    let frame = 8 + RESPONSE_DOMAIN.len() + 2 + response_digest.len();
+    let allocation = fields
+        .checked_add(std::mem::size_of::<
+            fencing::ProtectedEndpointSigningRequestV1,
+        >())
+        .and_then(|n| n.checked_add(4096)) // framing Vec and allocator growth
+        .and_then(|n| n.checked_mul(2))
+        .and_then(|n| n.checked_add(4096)) // transient encoder workspace
+        .ok_or_else(layout)?;
+    let copy_work = fields
+        .checked_add(frame)
+        .and_then(|n| n.checked_mul(2))
+        .and_then(|n| n.checked_add(frame + 64))
+        .ok_or_else(layout)?;
+    ctx.charge(1, u64::try_from(copy_work).map_err(|_| layout())?)?;
+    ctx.memory()
+        .reserve(allocation, MemoryClass::Ordinary)
+        .map_err(|_| invalid("formal RPC signing request admission"))
+}
+
 struct ArchiveObjectRetention {
     _original: super::FormalArchiveReadOwnerV1,
     _copy_fee: MemoryReservation,
@@ -453,25 +492,41 @@ impl FileFormalEndpoint {
         };
         // The digest owner spans the original preimage/signing operations.
         // Response DTO/source reads and signer workspace are separate phases.
-        let preimage = bytes(RESPONSE_DOMAIN, response_digest)?;
         let (signature, protected_signature, signature_copy_fee) = if self.key.is_some() {
             (
                 self.sign_at_checkpoint(
                     guard,
                     fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
-                    preimage,
+                    bytes(RESPONSE_DOMAIN, response_digest)?,
                 )?,
                 None,
                 None,
             )
         } else {
+            // Both the request and the copy sent to the original provider
+            // must be admitted before allocating the signing preimage.
+            let signing_request_fee = match context.as_mut() {
+                Some(ctx) => Some(prepay_protected_rpc_request(
+                    &body.instance_digest,
+                    guard.checkpoint(),
+                    response_digest,
+                    ctx,
+                )?),
+                None => None,
+            };
+            let instance_digest = if signing_request_fee.is_some() {
+                // Same immutable instance already validated for this envelope.
+                body.instance_digest.clone()
+            } else {
+                self.instance().digest().map_err(fencing_error)?
+            };
             let request = fencing::ProtectedEndpointSigningRequestV1 {
                 schema_version: 1,
-                instance_digest: self.instance().digest().map_err(fencing_error)?,
+                instance_digest,
                 checkpoint: guard.checkpoint().clone(),
                 challenge: fencing::fresh_challenge().map_err(fencing_error)?,
                 purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
-                preimage,
+                preimage: bytes(RESPONSE_DOMAIN, response_digest)?,
             };
             let signed = guard
                 .sign_endpoint(request.clone())

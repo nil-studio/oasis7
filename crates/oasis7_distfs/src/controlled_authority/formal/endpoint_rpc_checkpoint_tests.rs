@@ -329,6 +329,74 @@ fn protected_signature_copy_has_original_bytes_and_owner_lifetime() {
 }
 
 #[test]
+fn protected_signing_request_refusal_precedes_real_provider_signature() {
+    with_checkpoint_endpoint(|fixture, endpoint, acquisitions, signatures| {
+        let minimum = fixture.authority.definition().world.genesis_head().unwrap();
+        let checkpoint = endpoint.store.checkpoint_bytes().unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
+        let empty = endpoint
+            .store
+            .minimum_witness_bounded(&minimum, &memory, &work, &mut || false)
+            .unwrap();
+        assert!(empty.is_empty());
+        let before_signing = empty.reserved_bytes()
+            + size_of::<Vec<Vec<u8>>>()
+            + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
+            + 3 * (64 + size_of::<String>());
+        drop(empty);
+        assert_eq!(memory.used(), 0);
+        let mut pressure = None;
+        let result = {
+            let mut stop = || {
+                if pressure.is_none() && !work.is_child_active() && memory.used() == before_signing
+                {
+                    pressure = Some(
+                        memory
+                            .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
+                            .unwrap(),
+                    );
+                }
+                false
+            };
+            endpoint.sign_formal_rpc_response(
+                h(31),
+                h(32),
+                minimum.clone(),
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut stop)),
+            )
+        };
+        assert!(pressure.is_some(), "response digest must be live");
+        assert_eq!(
+            result.err().unwrap(),
+            invalid("formal RPC signing request admission")
+        );
+        assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
+        assert_eq!(signatures.load(Ordering::SeqCst), 0);
+        drop(pressure);
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+
+        let owner = endpoint
+            .sign_formal_rpc_response(
+                h(31),
+                h(32),
+                minimum,
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut || false)),
+            )
+            .unwrap();
+        assert_eq!(signatures.load(Ordering::SeqCst), 1);
+        let signed = owner.response().protected_signature.as_ref().unwrap();
+        assert_eq!(owner.response().signature, signed.body.endpoint_signature);
+        drop(owner);
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    });
+}
+
+#[test]
 fn real_protected_response_keeps_signature_copy_fee_until_drop() {
     with_checkpoint_endpoint(|fixture, endpoint, _, signatures| {
         let minimum = fixture.authority.definition().world.genesis_head().unwrap();
