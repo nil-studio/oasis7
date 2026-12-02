@@ -275,7 +275,7 @@ class Ownership(unittest.TestCase):
         self.assertNotIn('use oasis7_simulator::{WorldEvent, WorldSnapshot};', source)
 
     def test_native_viewer_codec_archive_owner_positive_and_negative(self):
-        """Exact actual native owner on host and wasm32, and partial-migration rejection."""
+        """Exact native owner on host, wasm exclusion, and partial-migration rejection."""
         codec = (ROOT / 'crates/oasis7_chain_runtime/src/native_viewer_codec.rs').read_text()
         manifest_data = manifest('oasis7_chain_runtime')
         self.require_native_viewer_codec_archive_owner(codec, manifest_data)
