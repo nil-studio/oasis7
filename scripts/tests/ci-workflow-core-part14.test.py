@@ -243,21 +243,42 @@ def validate_workerd_capture(node, summary):
 
 
 def windows_gate_dependencies(jobs, gate):
+    required = set()
+    def section(name):
+        marker = re.escape(name)
+        match = re.search(r'^[ ]*# ' + marker + r'/v1\n(.*?)^[ ]*# ' + marker + r'-end$', gate, re.M | re.S)
+        if match is None:
+            raise ValueError('missing independent Windows gate section')
+        return match[1]
     if 'windows-local-wal' in jobs:
         native = jobs['windows-local-wal']
+        wal_gate = section('windows-wal-gate')
         if (not re.search(r'^    needs: select$', native, re.M)
                 or not re.search(r'^    runs-on: windows-2022$', native, re.M)
                 or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'" not in native
                 or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
                 or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
             raise ValueError('Windows qualification requires the actual native consumer')
-        if ("wal = needs.pop('windows-local-wal')" not in gate
-                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in gate
-                or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in gate
-                or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in gate):
+        if ("wal = needs.pop('windows-local-wal')" not in wal_gate
+                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in wal_gate
+                or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in wal_gate
+                or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in wal_gate):
             raise ValueError('Windows qualification must be independently verified before legacy validation')
-        return {'windows-local-wal'}
-    return set()
+        required.add('windows-local-wal')
+    if 'windows-client-libraries' in jobs:
+        client = jobs['windows-client-libraries']
+        client_gate = section('windows-client-gate')
+        if (not re.search(r'^    needs: select$', client, re.M)
+                or not re.search(r'^    runs-on: windows-2022$', client, re.M)
+                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_client == 'true'" not in client
+                or 'cargo test "${args[@]}" -- --list' not in client
+                or 'cargo test "${args[@]}" -- --test-threads=1' not in client
+                or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in client
+                or "client = needs.pop('windows-client-libraries')" not in client_gate
+                or "client.get('result') != ('success' if client_selected == 'true' else 'skipped')" not in client_gate):
+            raise ValueError('Windows client qualification requires its real independently checked libraries')
+        required.add('windows-client-libraries')
+    return required
 
 
 def validate_candidate_graph(workflow, config):
@@ -455,8 +476,7 @@ class WorkflowCorePart14(unittest.TestCase):
             expected_gate.add('workspace-support-other')
         if 'rust-architecture' in JOBS:
             expected_gate.add('rust-architecture')
-        if 'windows-local-wal' in JOBS:
-            expected_gate.add('windows-local-wal')
+        expected_gate.update(windows_gate_dependencies(JOBS, gate))
         self.assertEqual(set(dependencies), expected_gate)
         self.assertIn('always()', gate)
         self.assertIn('ci-required-result.py', gate)
@@ -515,8 +535,8 @@ class WorkflowCorePart14(unittest.TestCase):
         self.assertEqual(windows_gate_dependencies({}, ''), set())
         if 'windows-local-wal' in JOBS:
             mutations.extend((WORKFLOW, WORKFLOW.replace(before, after, 1)) for before, after in (
-                (', windows-local-wal]', ']'),
-                (', windows-local-wal]', ', windows-local-wal, unrelated-extra]'),
+                (', windows-local-wal', ''),
+                (', windows-local-wal', ', windows-local-wal, unrelated-extra'),
                 ('  windows-local-wal:\n', '  unrelated-extra:\n'),
                 ("wal = needs.pop('windows-local-wal')", "wal = needs['windows-local-wal']"),
                 ("wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')", "False"),
@@ -527,6 +547,17 @@ class WorkflowCorePart14(unittest.TestCase):
             mutations.extend((WORKFLOW, WORKFLOW.replace(native, native.replace(before, after, 1), 1))
                              for before, after in (('runs-on: windows-2022', 'runs-on: ubuntu-24.04'),
                                                    ('always() && !cancelled() && ', '')))
+        if 'windows-client-libraries' in JOBS:
+            mutations.extend((WORKFLOW, WORKFLOW.replace(before, after, 1)) for before, after in (
+                (', windows-client-libraries]', ']'),
+                (', windows-client-libraries]', ', windows-client-libraries, unrelated-extra]'),
+                ('  windows-client-libraries:\n', '  unrelated-extra:\n'),
+                ("client = needs.pop('windows-client-libraries')", "client = needs['windows-client-libraries']"),
+                ("client.get('result') != ('success' if client_selected == 'true' else 'skipped')", 'False'),
+            ))
+            client = JOBS['windows-client-libraries']
+            mutations.append((WORKFLOW, WORKFLOW.replace(client, client.replace(
+                'runs-on: windows-2022', 'runs-on: ubuntu-24.04'), 1)))
         for base_workflow, workflow in mutations:
             self.assertNotEqual(workflow, base_workflow, 'mutation must exercise the current workflow')
             with self.subTest(workflow=workflow[-100:]), self.assertRaises(ValueError):
