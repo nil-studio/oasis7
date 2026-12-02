@@ -567,9 +567,9 @@ fn references_iterator_cannot_bypass_owner_confirmation_or_retire_pins() {
         f.publish(&scope, 0);
         let path = scope.lease_path.clone();
         let before = std::fs::read(&path).unwrap();
-        let references = std::iter::once_with(|| {
+        let references = std::iter::from_fn(|| {
             std::fs::remove_file(path.with_extension("binding")).unwrap();
-            live(&f)
+            None::<BlobDescriptor>
         });
         let result = if recovery {
             drop(scope);
