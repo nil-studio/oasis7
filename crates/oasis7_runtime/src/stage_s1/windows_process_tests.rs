@@ -228,15 +228,27 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
         fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
         wal_bytes
     );
+    let replacement_path = path.join("replacement-lock");
+    let replacement = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&replacement_path)
+        .unwrap();
+    assert_ne!(
+        super::super::fence_identity::coordination_identity(&replacement).unwrap(),
+        identity
+    );
     drop(lock);
     fs::remove_file(path.join("LOCK")).unwrap();
-    File::create(path.join("LOCK")).unwrap();
+    fs::rename(&replacement_path, path.join("LOCK")).unwrap();
     assert!(LocalFlockSequencer::acquire(&path).is_err());
     assert_eq!(fs::read(path.join("BINDING")).unwrap(), binding);
     assert_eq!(
         fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
         wal_bytes
     );
+    drop(replacement);
     fs::remove_dir_all(path).unwrap();
     for damage in 0..3 {
         let path = root();
