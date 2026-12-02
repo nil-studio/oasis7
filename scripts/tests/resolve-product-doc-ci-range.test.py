@@ -195,7 +195,8 @@ class RangeTests(unittest.TestCase):
         self.assertNotIn('OASIS7_PRODUCT_DOC_HEAD:', baseline)
         selector = workflow.split('\n  select:', 1)[1].split('\n  baseline:', 1)[0]
         self.assertIn('BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}', selector)
-        self.assertEqual(workflow.count("base_oid=\"$(git rev-parse --verify 'HEAD^1')\""), 2)
+        full_workflow = (ROOT / '.github/workflows/rust-full.yml').read_text() if (ROOT / '.github/workflows/rust-full.yml').is_file() else workflow
+        self.assertEqual(full_workflow.count("base_oid=\"$(git rev-parse --verify 'HEAD^1')\""), 2)
         driver = (SCRIPTS / 'ci-tests.sh').read_text()
         group = driver.split('run_doc_checker_contract_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertEqual(group.count('run python3 ./scripts/tests/resolve-product-doc-ci-range.test.py'), 1)
