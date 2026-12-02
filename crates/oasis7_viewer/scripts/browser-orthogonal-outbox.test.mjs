@@ -13,7 +13,10 @@ const wasm = process.env.OASIS7_OUTBOX_WASM_DIR ?? join(viewerBuildPaths("releas
 const fixture = resolve(root, "fixtures/orthogonal-outbox/browser-v1.json");
 let server, profile, origin, context, page;
 const { chromium } = loadPlaywright(import.meta.url);
-const launch = () => chromium.launchPersistentContext(profile, { ...fullBrowserLaunchOptions(browserExecutablePath()), headless: true });
+const chrome = browserExecutablePath(
+  process.env.OASIS7_PLAYWRIGHT_CHROME_PATH ?? process.env.AGENT_BROWSER_EXECUTABLE_PATH,
+);
+const launch = () => chromium.launchPersistentContext(profile, { ...fullBrowserLaunchOptions(chrome), headless: true });
 async function boot(target) {
   await target.goto(origin);
   await target.evaluate(async () => {
