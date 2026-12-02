@@ -53,6 +53,14 @@ fn corrupt_chunk_and_wrong_cid_never_finish() {
     assert!(writer.push_chunk(&[4; 99], &[]).is_err());
     assert!(writer.finish().is_err());
     assert!(!staging.exists());
+    drop(writer);
+    let staging = path();
+    let mut writer =
+        BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], leaf_hash(0, &data), 99).unwrap();
+    // Valid chunk proof alone must never substitute for the independent CID.
+    writer.push_chunk(&data, &[]).unwrap();
+    assert!(writer.finish().is_err());
+    assert!(!staging.exists());
 }
 
 #[test]
