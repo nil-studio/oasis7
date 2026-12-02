@@ -58,11 +58,13 @@ fn wal_append_lock_and_epoch_fence() {
     assert!(LocalFlockSequencer::acquire(&dir).is_err());
     drop(guard);
     let _guard = LocalFlockSequencer::acquire(&dir).unwrap();
-    let path = dir.join("LEASE");
+    let epoch_dir = dir.join("epoch-owner");
+    std::fs::create_dir(&epoch_dir).unwrap();
+    let path = epoch_dir.join("LEASE");
     let old = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
     assert_eq!(old.lease().encode().len(), 32);
     assert!(EpochFencedSequencer::acquire(&path, [1; 16], 5, 20).is_err());
-    let mut wal = CommandWal::create(&dir, 1, 0).unwrap();
+    let mut wal = CommandWal::create(&epoch_dir, 1, 0).unwrap();
     let frame = WalFrame {
         epoch: 1,
         tick: 1,
