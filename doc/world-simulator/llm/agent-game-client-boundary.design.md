@@ -351,4 +351,4 @@ Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；承接 [DES-AGC-001](#
 
 `oasis7_agent_api` 唯一声明 ModelProvider trait、请求/响应/错误、history/trace/tool-call 值类型及默认模型常量。Harness 原公开路径 re-export 同一声明，保持类型身份、Serde 和默认方法语义；`oasis7_model_provider` 直接依赖 API，不通过正常或 build 依赖引入 Harness、NativeTask、SDK 或 Game Client。NativeTask 执行、HTTP 适配、配置和执行授权仍属于原实现层；API 不反向依赖实现。
 
-Native实现将partition编码为AEAD AAD，并以namespace key派生独立记录名及32B锁绑定标记；完整OS锁跨读、静态验证、状态更新与加密替换，临时文件sync→rename→目录sync之后才交付opaque DurablePacket。锁文件标记或密文任一缺失均不自愈；create初始化中断留下的现场必须显式恢复。未知写入结果停止该实例交付packet，重新open-existing只读取并验证实际现场，不重签或重建原件。并发调用者在同一锁中重新分配序号，SDK须在锁外准备签名字节，再以预期next sequence入队，冲突不得发送。持久packet仅证明本地原件已保存，不证明服务端仍授权；40/41/42文件恢复测试仅证保留与逐proof裁剪，不代签服务端过期no-op执行。
+当前持久provider沿既有OperationStore的Unix能力提供；其他Native平台不得伪造本地持久成功，Web仍由IndexedDB实际事务消费者承担。Native实现将partition编码为AEAD AAD，并以namespace key派生独立记录名及32B锁绑定标记；完整OS锁跨读、静态验证、状态更新与加密替换，临时文件sync→rename→目录sync之后才交付opaque DurablePacket。锁文件标记或密文任一缺失均不自愈；create初始化中断留下的现场必须显式恢复。未知写入结果停止该实例交付packet，重新open-existing只读取并验证实际现场，不重签或重建原件。并发调用者在同一锁中重新分配序号，SDK须在锁外准备签名字节，再以预期next sequence入队，冲突不得发送。持久packet仅证明本地原件已保存，不证明服务端仍授权；40/41/42文件恢复测试仅证保留与逐proof裁剪，不代签服务端过期no-op执行。
