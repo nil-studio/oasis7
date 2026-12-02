@@ -64,7 +64,37 @@ impl<'a> DeadlineStream<'a> {
 
 impl Read for DeadlineStream<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(remaining(self.deadline)?))?;
+        let configured = self
+            .stream
+            .set_read_timeout(Some(remaining(self.deadline)?));
+        #[cfg(not(target_os = "macos"))]
+        configured?;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = configured {
+            if error.raw_os_error() == Some(libc::EINVAL) {
+                use std::os::fd::AsRawFd;
+                // Darwin rejects SO_RCVTIMEO after the Unix peer closes even
+                // while a complete reply remains buffered. Per-call nonblocking
+                // recv can drain it without changing flags shared with clones.
+                // SAFETY: the borrowed UnixStream owns a live descriptor and
+                // buffer is writable for exactly buffer.len() bytes. recv does
+                // not retain either borrow; MSG_DONTWAIT forbids blocking.
+                let count = unsafe {
+                    libc::recv(
+                        self.stream.as_raw_fd(),
+                        buffer.as_mut_ptr().cast(),
+                        buffer.len(),
+                        libc::MSG_DONTWAIT,
+                    )
+                };
+                if count < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                remaining(self.deadline)?;
+                return Ok(count as usize);
+            }
+            return Err(error);
+        }
         let count = self.stream.read(buffer)?;
         remaining(self.deadline)?;
         Ok(count)
@@ -115,9 +145,45 @@ mod tests {
     }
 
     #[test]
+    fn complete_buffered_frame_survives_peer_close() {
+        let (mut accepted, mut client) = UnixStream::pair().unwrap();
+        write_message(&mut client, &serde_json::json!({"reply": "original"})).unwrap();
+        drop(client);
+        let mut bounded =
+            DeadlineStream::new(&mut accepted, Instant::now() + Duration::from_secs(2));
+        let frame: serde_json::Value = read_message(&mut bounded).unwrap();
+        assert_eq!(frame, serde_json::json!({"reply": "original"}));
+    }
+
+    #[test]
+    fn partial_buffered_frame_and_eof_never_become_a_reply() {
+        for bytes in [&b""[..], &b"\0\0\0\x04tr"[..]] {
+            let (mut accepted, mut client) = UnixStream::pair().unwrap();
+            client.write_all(bytes).unwrap();
+            drop(client);
+            let mut bounded =
+                DeadlineStream::new(&mut accepted, Instant::now() + Duration::from_secs(2));
+            let frame: Result<serde_json::Value, _> = read_message(&mut bounded);
+            assert!(frame.is_err());
+        }
+    }
+
+    #[test]
+    fn live_peer_without_data_exhausts_the_original_deadline() {
+        let (mut accepted, _client) = UnixStream::pair().unwrap();
+        let started = Instant::now();
+        let mut bounded = DeadlineStream::new(&mut accepted, started + Duration::from_millis(50));
+        let frame: Result<serde_json::Value, _> = read_message(&mut bounded);
+        assert!(frame.is_err());
+        assert!(started.elapsed() >= Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
     fn expired_deadline_rejects_ready_read_and_write() {
         let (mut accepted, mut client) = UnixStream::pair().unwrap();
         write_message(&mut client, &serde_json::json!({"ready": true})).unwrap();
+        drop(client);
         let mut bounded = DeadlineStream::new(&mut accepted, Instant::now());
         let result: Result<serde_json::Value, _> = read_message(&mut bounded);
         assert!(result.unwrap_err().contains("deadline exhausted"));
