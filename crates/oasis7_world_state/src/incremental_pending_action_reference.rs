@@ -16,7 +16,7 @@ use crate::{
 use oasis7_formal_protocol::{
     incremental_artifacts::OriginalArtifactRefV1,
     incremental_execution::ExecutionWriteV1,
-    incremental_state::{MerkleNodeReader, StateNamespaceV1, StateRootV1},
+    incremental_state::{MerkleNodeReader, StateNamespaceV1},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
@@ -119,7 +119,7 @@ pub fn prepare_pending_action_references_genesis_v1<
             &(0u64, ordinal),
             MemberPayloadRefV1::FixedU64x7(payload),
             ctx,
-        )?
+        )?;
         crate::incremental_field_write::emit(member.field_key, member.value_root, ctx, sink)?;
     }
     Ok(())
@@ -151,14 +151,22 @@ pub fn read_pending_action_reference_v1<
         .lookup(&metadata)?
         .ok_or(ValueTreeError::Invalid("pending metadata missing"))?;
     ctx.records().presence(&meta_root, &metadata, 0)?;
-    let (key, semantic_bytes) =
-        ctx.key(PENDING_ACTIONS_FIELD_V1, WorldFieldRecordKindV1::Entry, &(position.era, position.ordinal))?;
+    let (key, semantic_bytes) = ctx.key(
+        PENDING_ACTIONS_FIELD_V1,
+        WorldFieldRecordKindV1::Entry,
+        &(position.era, position.ordinal),
+    )?;
     let Some(root) = ctx.lookup(&key)? else {
         return Ok(None);
     };
     let bytes: [u8; ROW_BYTES] = ctx
         .records()
-        .fixed(&root, &key, semantic_bytes, MemberPayloadCodecV1::FixedU64x7)?;
+        .fixed(
+            &root,
+            &key,
+            semantic_bytes,
+            MemberPayloadCodecV1::FixedU64x7,
+        )?;
     if u64::from_be_bytes(bytes[48..].try_into().unwrap()) != 1 {
         return Err(ValueTreeError::Invalid("pending reference schema"));
     }
