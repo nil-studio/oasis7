@@ -14,6 +14,15 @@ pub fn probe_cbor_data_shape_v1(
     max_depth: usize,
     common: &mut FormalBoundedContextV1<'_>,
 ) -> Result<CborDataShapeV1, BoundedCborDataErrorV1> {
+    probe_cbor_data_prefix_v1(raw, max_depth, common).map(|(shape, _)| shape)
+}
+/// The bool reports whether the first value was fully traversed. An incomplete
+/// container can contain unvisited child hints even when its own hint was read.
+pub fn probe_cbor_data_prefix_v1(
+    raw: &[u8],
+    max_depth: usize,
+    common: &mut FormalBoundedContextV1<'_>,
+) -> Result<(CborDataShapeV1, bool), BoundedCborDataErrorV1> {
     struct Scan<'a, 'b, 'c> {
         raw: &'a [u8],
         at: usize,
@@ -149,8 +158,7 @@ pub fn probe_cbor_data_shape_v1(
         max_depth,
         common,
     };
-    let _valid = scanner.value(0)?;
+    let complete = scanner.value(0)?;
     // The original decoder decides malformed/trailing bytes and all predicates.
-    // The prefix plus every observed declared hint already bounds its attempts.
-    Ok(scanner.out)
+    Ok((scanner.out, complete))
 }

@@ -1,10 +1,11 @@
 //! Single-writer guards. The local lock is held through recovery and all writes.
+use super::fence_identity::{Binding, coordinate};
 use std::{
     fs::{File, OpenOptions},
     io,
     path::Path,
 };
-fn open_regular(path: &Path, create: bool) -> io::Result<File> {
+pub(super) fn open_regular(path: &Path, create: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -29,21 +30,26 @@ fn open_regular(path: &Path, create: bool) -> io::Result<File> {
 /// ```
 pub struct LocalFlockSequencer {
     lock: File,
+    binding: Binding,
     directory: std::path::PathBuf,
 }
 impl LocalFlockSequencer {
     pub fn acquire(directory: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(directory)?;
-        let lock = open_regular(&directory.join("LOCK"), true)?;
-        lock.try_lock().map_err(io::Error::other)?;
+        let directory = directory.canonicalize()?;
+        let lock = coordinate(&directory)?;
+        let binding = Binding::acquire(&directory, None, &lock)?;
         Ok(Self {
             lock,
-            directory: directory.canonicalize()?,
+            binding,
+            directory,
         })
     }
     pub(super) fn wal_permit(&self) -> WalWritePermit<'_> {
         WalWritePermit {
             file: &self.lock,
+            binding: &self.binding,
+            coordination: None,
             path: self.directory.join("LOCK"),
             directory: self.directory.clone(),
             lease: None,
@@ -61,12 +67,20 @@ impl LocalFlockSequencer {
 /// Borrowed evidence that the actual local/lease lock outlives WAL sync.
 pub(super) struct WalWritePermit<'a> {
     file: &'a File,
+    binding: &'a Binding,
+    coordination: Option<&'a File>,
     path: std::path::PathBuf,
     directory: std::path::PathBuf,
     lease: Option<EpochLease>,
 }
 impl WalWritePermit<'_> {
     pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
+        self.binding.check()?;
+        self.binding
+            .check_coordination(self.coordination.unwrap_or(self.file))?;
+        if let Some(coordination) = self.coordination {
+            super::fence_identity::same_file(coordination, &self.directory.join("LOCK"))?;
+        }
         let canonical = directory.canonicalize()?;
         if canonical != self.directory {
             return Err(io::Error::other("WAL fence directory mismatch"));
@@ -117,6 +131,7 @@ impl EpochLease {
 /// Deploy only on storage that provides coherent cross-host locking and durable writes.
 pub struct EpochFencedSequencer {
     identity: File,
+    binding: Binding,
     lease_path: std::path::PathBuf,
     lease: EpochLease,
 }
@@ -131,10 +146,22 @@ impl EpochFencedSequencer {
         if deadline_ms <= now_ms {
             return Err(io::Error::other("invalid lease deadline"));
         }
-        let mut file = open_regular(path, true)?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("lease directory"))?
+            .canonicalize()?;
+        let coordination = coordinate(&parent)?;
+        let new_profile = !parent.join("BINDING").try_exists()?;
+        let leaf = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or_else(|| io::Error::other("lease filename"))?;
+        let binding = Binding::acquire(&parent, Some(leaf), &coordination)?;
+        let path = parent.join(leaf);
+        let mut file = open_regular(&path, new_profile)?;
         file.lock()?;
         let len = file.metadata()?.len();
-        let epoch = if len == 0 {
+        let epoch = if len == 0 && new_profile {
             1
         } else {
             if len != 32 {
@@ -143,6 +170,9 @@ impl EpochFencedSequencer {
             let mut bytes = [0; 32];
             file.read_exact(&mut bytes)?;
             let current = EpochLease::decode(bytes);
+            if current.active_epoch == 0 {
+                return Err(io::Error::other("corrupt zero epoch"));
+            }
             if current.world_id != world_id || now_ms <= current.lease_deadline_ms {
                 return Err(io::Error::other("lease active or world mismatch"));
             }
@@ -164,9 +194,11 @@ impl EpochFencedSequencer {
             File::open(parent)?.sync_all()?;
         }
         file.unlock()?;
+        drop(coordination);
         Ok(Self {
             identity: file,
-            lease_path: path.into(),
+            binding,
+            lease_path: path,
             lease,
         })
     }
@@ -199,6 +231,13 @@ impl EpochFencedSequencer {
         action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
         use std::io::Read;
+        let parent = self
+            .lease_path
+            .parent()
+            .ok_or_else(|| io::Error::other("lease directory"))?;
+        let _coordination = coordinate(parent)?;
+        self.binding.check_coordination(&_coordination)?;
+        self.binding.check()?;
         let mut file = open_regular(&self.lease_path, false)?;
         file.lock()?;
         #[cfg(unix)]
@@ -227,6 +266,8 @@ impl EpochFencedSequencer {
             .ok_or_else(|| io::Error::other("lease directory"))?;
         action(WalWritePermit {
             file: &file,
+            binding: &self.binding,
+            coordination: Some(&_coordination),
             path: self.lease_path.clone(),
             directory: parent.canonicalize()?,
             lease: Some(current),

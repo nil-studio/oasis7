@@ -217,7 +217,7 @@ pub fn recover_segment(
 }
 
 #[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
+pub(super) fn sync_directory(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .read(true)
@@ -226,7 +226,10 @@ fn sync_directory(path: &Path) -> io::Result<()> {
         .sync_all()
 }
 #[cfg(unix)]
-fn sync_ancestors(path: &Path, mut sync: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn sync_ancestors(
+    path: &Path,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     for directory in path.ancestors() {
         sync(directory)?;
     }

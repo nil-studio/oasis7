@@ -161,7 +161,10 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 assert_eq!(owner.response().body.checkpoint_bytes, original);
                 assert!(owner.response().protected_signature.is_some());
                 assert_eq!(signatures.load(Ordering::SeqCst), 1);
-                let signature_fee = owner.response().signature.len();
+                let signature_fee = owner.response().signature.len()
+                    + retained_attestation_bytes(
+                        owner.response().protected_signature.as_ref().unwrap(),
+                    );
                 assert!(signature_fee > 0);
                 assert_eq!(
                     owner.response().body.authority_id,
@@ -483,6 +486,24 @@ fn response_header_original_clones_pay_the_caller_before_real_signing() {
     });
 }
 
+fn retained_attestation_bytes(signed: &fencing::ProtectedEndpointSignatureV1) -> usize {
+    let body = &signed.body;
+    let contents = [
+        &signed.provider_signature,
+        &body.instance_digest,
+        &body.resource_binding,
+        &body.checkpoint.commitment,
+        &body.checkpoint.head.decision_hash,
+        &body.request_digest,
+        &body.challenge,
+        &body.endpoint_signature,
+    ]
+    .into_iter()
+    .map(String::capacity)
+    .sum::<usize>();
+    size_of::<fencing::ProtectedEndpointSignatureV1>() + contents
+}
+
 #[test]
 fn real_protected_response_keeps_signature_copy_fee_until_drop() {
     with_checkpoint_endpoint(|fixture, endpoint, _, signatures| {
@@ -507,6 +528,36 @@ fn real_protected_response_keeps_signature_copy_fee_until_drop() {
             memory.used() >= copy_fee,
             "signed response copy must be charged while owner is live"
         );
+        assert_eq!(
+            owner.signature_owner_bytes(),
+            copy_fee + retained_attestation_bytes(signed)
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let retained = memory.used();
+        let mut peak = retained;
+        owner
+            .write_prepaid_before_deadline(
+                &mut client,
+                std::time::Instant::now() + Duration::from_secs(3),
+                &memory,
+                &work,
+                &mut || {
+                    peak = peak.max(memory.used());
+                    assert!(memory.used() >= retained);
+                    false
+                },
+            )
+            .unwrap();
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut wire = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut wire).unwrap();
+        assert_eq!(wire, serde_cbor::to_vec(owner.response()).unwrap());
+        assert!(peak >= retained + wire.len());
+        assert_eq!(memory.used(), retained);
         drop(owner);
         assert_eq!(memory.used(), 0);
     });
@@ -550,7 +601,7 @@ fn paid_oracle_outbound_refusal_retires_real_guard_and_fresh_lease_can_sign() {
 
         let mut fresh = endpoint.guard().unwrap();
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let signed = sign_with_paid_oracle(
+        let (signed, signature_fee) = sign_with_paid_oracle(
             fresh.as_mut(),
             request.clone(),
             &mut Context::new(&memory, &work, &mut || false),
@@ -559,6 +610,11 @@ fn paid_oracle_outbound_refusal_retires_real_guard_and_fresh_lease_can_sign() {
         assert_eq!(signed.body.challenge, request.challenge);
         assert_eq!(signatures.load(Ordering::SeqCst), 1);
         assert!(fresh.evidence().is_ok());
+        assert!(memory.used() > signature_fee.bytes());
+        drop(fresh);
+        assert_eq!(memory.used(), signature_fee.bytes());
+        drop(signed);
+        drop(signature_fee);
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
     });
@@ -779,5 +835,67 @@ fn paid_oracle_verifies_original_reply_identity_evidence_and_both_signatures() {
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
         assert_eq!(signatures.load(Ordering::SeqCst), cases.len());
+    });
+}
+
+#[test]
+fn retained_oracle_state_overlaps_its_replacement_and_rejects_foreign_callers() {
+    with_checkpoint_endpoint(|_, endpoint, _, _| {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let other_memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = Work::new(1_000_000, 1 << 26).unwrap();
+        let other_work = Work::new(1_000_000, 1 << 26).unwrap();
+        for (swap_memory, cancelled) in [(true, false), (false, false), (true, true)] {
+            let mut guard = endpoint.guard().unwrap();
+            let request = oracle_signing_request(endpoint, &*guard);
+            let sign = |guard: &mut dyn fencing::MonotonicEndpointGuard, ctx: &mut Context<'_>| {
+                sign_with_paid_oracle(guard, request.clone(), ctx)
+            };
+            drop(
+                sign(
+                    &mut *guard,
+                    &mut Context::new(&memory, &work, &mut || false),
+                )
+                .unwrap(),
+            );
+            let previous = memory.used();
+            assert!(previous > 0);
+            let mut peak = 0;
+            drop(
+                sign(
+                    &mut *guard,
+                    &mut Context::new(&memory, &work, &mut || {
+                        let live = memory.used();
+                        assert!(live >= previous);
+                        peak = peak.max(live);
+                        false
+                    }),
+                )
+                .unwrap(),
+            );
+            assert!(peak >= 2 * previous);
+            assert_eq!(memory.used(), previous);
+            let (pool, meter) = if swap_memory {
+                (&other_memory, &work)
+            } else {
+                (&memory, &other_work)
+            };
+            let error = sign(
+                &mut *guard,
+                &mut Context::new(pool, meter, &mut || cancelled),
+            )
+            .unwrap_err();
+            let message = if cancelled {
+                "bounded archive read cancelled"
+            } else {
+                "protected Oracle previous reply owner"
+            };
+            assert_eq!(error, invalid(message));
+            assert!(guard.evidence().is_err());
+            assert_eq!(other_memory.used(), 0);
+            assert_eq!(memory.used(), previous);
+            drop(guard);
+            assert_eq!(memory.used(), 0);
+        }
     });
 }

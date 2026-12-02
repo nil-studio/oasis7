@@ -455,3 +455,139 @@ fn paid_oracle_outbound_admits_every_byte_before_real_socket_writes() {
         assert!(!work.is_child_active());
     }
 }
+
+#[test]
+fn decoded_oracle_reply_preserves_original_wire_error_and_precedes_hinted_allocation() {
+    use oasis7_formal_protocol::controlled_authority::formal::{
+        FormalError,
+        bounded_context::{FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work},
+    };
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryReservation};
+    struct Caller<'a> {
+        ctx: Context<'a>,
+        failure: Option<FormalError>,
+    }
+    impl ProtectedOracleReplyBudgetV1 for Caller<'_> {
+        fn request_work(&mut self) -> Option<ProtectedOracleRequestWorkV1<'_>> {
+            Some(ProtectedOracleRequestWorkV1::borrow(&mut self.ctx))
+        }
+        fn reject_request(&mut self, error: FormalError) -> FencingError {
+            self.failure = Some(error);
+            FencingError::FencingUnproven
+        }
+        fn reserve_frame(&mut self, _: usize) -> Result<MemoryReservation, FencingError> {
+            unreachable!("this test begins with an existing TCP frame")
+        }
+        fn charge_io(&mut self, bytes: usize) -> Result<(), FencingError> {
+            self.ctx
+                .charge(1, bytes as u64)
+                .map_err(|error| self.reject_request(error))
+        }
+    }
+    let (instance, initial, request) = protected_request();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client =
+        connect_oracle(&listener.local_addr().unwrap(), Duration::from_secs(3)).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    request_wire::send(
+        &mut client,
+        &instance,
+        &key(1),
+        None,
+        MonotonicOracleCommandV1::ProtectedSign(request),
+        None,
+    )
+    .unwrap();
+    let signed = receive(&mut peer);
+    reply(&mut peer, &signed, &initial, None, false);
+    let mut length = [0; 4];
+    client.read_exact(&mut length).unwrap();
+    let mut raw = vec![0; u32::from_be_bytes(length) as usize];
+    client.read_exact(&mut raw).unwrap();
+
+    let work = Work::new(1_000_000, 1 << 26).unwrap();
+    let parse = |wire: &[u8], memory: &MemoryBudget| {
+        let mut stop = || false;
+        let mut caller = Caller {
+            ctx: Context::new(memory, &work, &mut stop),
+            failure: None,
+        };
+        let output = decoded_reply::decode(wire, &mut Some(&mut caller));
+        (output, caller.failure)
+    };
+    let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+    let (decoded, cause) = parse(&raw, &pool);
+    let original = decoded.unwrap();
+    assert!(cause.is_none());
+    assert_eq!(serde_cbor::to_vec(&original.signed).unwrap(), raw);
+    let needed = pool.used();
+    assert!(needed > raw.len());
+    let retained = decoded_reply::State::authenticated(original);
+    assert_eq!(retained.checkpoint, initial);
+    assert_eq!(pool.used(), needed);
+    drop(retained);
+    assert_eq!(pool.used(), 0);
+    let short = MemoryBudget::new(needed - 1, 0).unwrap();
+    let expected = FormalError::Invalid("protected Oracle decoded reply admission".into());
+    let (refused, cause) = parse(&raw, &short);
+    assert_eq!(refused.unwrap_err(), FencingError::FencingUnproven);
+    assert_eq!(cause, Some(expected.clone()));
+    assert_eq!(short.used(), 0);
+    let exact = MemoryBudget::new(needed, 0).unwrap();
+    drop(parse(&raw, &exact).0.unwrap());
+    assert_eq!(exact.used(), 0);
+
+    let mut huge = vec![0xa1];
+    huge.extend(serde_cbor::to_vec(&"body").unwrap());
+    huge.push(0xa1);
+    huge.extend(serde_cbor::to_vec(&"native_checkpoint_bytes").unwrap());
+    huge.extend([0x9a, 0x00, 0x40, 0x00, 0x00]); // Declares four MiB in a short prefix.
+    let incomplete = [0x85, 0x83, 0x00];
+    // An incomplete enclosing sequence can hide child hints from the probe.
+    assert_eq!(parse(&incomplete, &pool).1, Some(expected.clone()));
+    assert_eq!(parse(&huge, &pool).1, Some(expected));
+    let wide = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut trailing = raw.clone();
+    trailing.push(0);
+    let mut duplicate = vec![0xa2];
+    for _ in 0..2 {
+        duplicate.extend(serde_cbor::to_vec(&"signature").unwrap());
+        duplicate.extend(serde_cbor::to_vec(&"00").unwrap());
+    }
+    for problem in [
+        &huge[..],
+        &incomplete[..],
+        &trailing[..],
+        &duplicate[..],
+        &raw[..raw.len() - 1],
+        b"\xa1\x63bad\x00",
+    ] {
+        let old = decoded_reply::decode(problem, &mut None).unwrap_err();
+        let (paid, cause) = parse(problem, &wide);
+        assert_eq!(paid.unwrap_err(), old);
+        assert_eq!(cause, None);
+        assert_eq!(wide.used(), 0);
+    }
+    for (wire, valid) in [(&raw, true), (&trailing, false)] {
+        let mut stop = || wide.used() > 0;
+        let mut caller = Caller {
+            ctx: Context::new(&wide, &work, &mut stop),
+            failure: None,
+        };
+        let error = decoded_reply::decode(wire, &mut Some(&mut caller)).unwrap_err();
+        if valid {
+            assert_eq!(error, FencingError::FencingUnproven);
+            assert_eq!(
+                caller.failure,
+                Some(FormalError::Invalid(
+                    "bounded archive read cancelled".into()
+                ))
+            );
+        } else {
+            assert_eq!(error, decoded_reply::decode(wire, &mut None).unwrap_err());
+            assert!(caller.failure.is_none());
+        }
+        assert_eq!(wide.used(), 0);
+    }
+    assert!(!work.is_child_active());
+}
