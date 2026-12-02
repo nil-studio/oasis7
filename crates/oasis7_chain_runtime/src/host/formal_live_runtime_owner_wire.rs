@@ -64,11 +64,13 @@ impl<'a> DeadlineStream<'a> {
 
 impl Read for DeadlineStream<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if let Err(error) = self
+        let configured = self
             .stream
-            .set_read_timeout(Some(remaining(self.deadline)?))
-        {
-            #[cfg(target_os = "macos")]
+            .set_read_timeout(Some(remaining(self.deadline)?));
+        #[cfg(not(target_os = "macos"))]
+        configured?;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = configured {
             if error.raw_os_error() == Some(libc::EINVAL) {
                 use std::os::fd::AsRawFd;
                 // Darwin rejects SO_RCVTIMEO after the Unix peer closes even
