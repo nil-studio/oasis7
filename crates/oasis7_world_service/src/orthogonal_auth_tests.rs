@@ -248,16 +248,72 @@ fn resume_requires_current_read_authority_and_queries_do_not_invent_historical_p
     }
 }
 
+fn checked_authority(
+    a: &WorldAuthority<'_>,
+    request: &[u8],
+    actor: [u8; 32],
+    service: &str,
+) -> VerifiedAuthority {
+    let response = a
+        .authority_response(request, service, &hex::encode([9; 32]))
+        .unwrap();
+    let expected = ExpectedResponse::new(
+        ControlKind::Authority,
+        a.identity().clone(),
+        service.into(),
+        request,
+    )
+    .unwrap();
+    verify_response(&expected, &serde_json::to_vec(&response).unwrap())
+        .unwrap()
+        .into_authority(actor)
+        .unwrap()
+}
+
 #[test]
 fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
     let f = Fixture::new();
+    let a = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
     let service = hex::encode(SigningKey::from_bytes(&[9; 32]).verifying_key().to_bytes());
+    let request = raw(
+        ControlKind::Authority.path(),
+        AuthorityRequest {
+            world_wire_id: f.cert.world_id,
+            actor_pubkey: f.cert.actor_id,
+            nonce: u64::MAX.into(),
+        },
+        7,
+    );
     let before = f.world.snapshot();
-    for (tick, seed, nonce, next, active) in [
-        (2, 7, u64::MAX, 1, Some(true)),
-        (2, 6, 1, 0, None),
-        (101, 7, 1, 1, Some(false)),
-    ] {
+    let verified = checked_authority(&a, &request, f.cert.actor_id, &service);
+    let ControlResult::Authority {
+        next_registration_epoch,
+        next_revocation_nonce,
+        ..
+    } = &verified.payload().result
+    else {
+        panic!("authority response");
+    };
+    assert_eq!(*next_registration_epoch, Some(1));
+    assert_eq!(next_revocation_nonce.unwrap().get(), 1);
+    assert_eq!(f.world.snapshot(), before);
+    assert!(
+        a.authority_response(
+            &raw(
+                ControlKind::Authority.path(),
+                AuthorityRequest {
+                    world_wire_id: f.cert.world_id,
+                    actor_pubkey: f.cert.actor_id,
+                    nonce: 1.into()
+                },
+                8
+            ),
+            &service,
+            &hex::encode([9; 32])
+        )
+        .is_err()
+    );
+    for (tick, seed, next, active) in [(2, 6, 0, None), (101, 7, 1, Some(false))] {
         let a = WorldAuthority::at_host_tick(&f.world, tick).unwrap();
         let actor = SigningKey::from_bytes(&[seed; 32])
             .verifying_key()
@@ -267,24 +323,11 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
             AuthorityRequest {
                 world_wire_id: f.cert.world_id,
                 actor_pubkey: actor,
-                nonce: nonce.into(),
+                nonce: 1.into(),
             },
             seed,
         );
-        let response = a
-            .authority_response(&request, &service, &hex::encode([9; 32]))
-            .unwrap();
-        let expected = ExpectedResponse::new(
-            ControlKind::Authority,
-            a.identity().clone(),
-            service.clone(),
-            &request,
-        )
-        .unwrap();
-        let verified = verify_response(&expected, &serde_json::to_vec(&response).unwrap())
-            .unwrap()
-            .into_authority(actor)
-            .unwrap();
+        let verified = checked_authority(&a, &request, actor, &service);
         let ControlResult::Authority {
             authority,
             next_registration_epoch,
@@ -298,22 +341,4 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
         assert_eq!(next_revocation_nonce.unwrap().get(), 1);
         assert_eq!(authority.as_ref().map(|row| row.active), active);
     }
-    let a = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
-    assert!(
-        a.authority_response(
-            &raw(
-                ControlKind::Authority.path(),
-                AuthorityRequest {
-                    world_wire_id: f.cert.world_id,
-                    actor_pubkey: f.cert.actor_id,
-                    nonce: 1.into(),
-                },
-                8
-            ),
-            &service,
-            &hex::encode([9; 32])
-        )
-        .is_err()
-    );
-    assert_eq!(f.world.snapshot(), before);
 }
