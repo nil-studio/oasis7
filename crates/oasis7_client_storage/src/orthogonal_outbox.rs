@@ -242,6 +242,7 @@ impl OutboxState {
             .find(|old| old.epoch == record.epoch && old.seq == record.seq)
         {
             return if old.original == record.original && old.certificate == record.certificate {
+                self.0.last_tick = payload.current_tick.get();
                 Ok(old.clone())
             } else {
                 Err(OutboxError::Conflict)

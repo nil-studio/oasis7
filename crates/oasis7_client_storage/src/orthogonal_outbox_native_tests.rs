@@ -250,3 +250,29 @@ fn missing_lock_and_linked_records_are_never_adopted() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn duplicate_original_persists_the_latest_verified_tick_before_new_admission() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    let original = raw(0, 1, 0);
+    native.enqueue(&authority(0), &cert(0), &original).unwrap();
+    let packet = native
+        .enqueue(&authority_for(&cert(0), 100), &cert(0), &original)
+        .unwrap();
+    assert_eq!(packet.original(), original);
+    let reopened = store.open_outbox(part()).unwrap();
+    let tick = reopened.last_service_tick().unwrap();
+    let stale = reopened
+        .enqueue(&authority_for(&cert(0), 80), &cert(0), &raw(0, 2, 0))
+        .is_ok();
+    assert_eq!(
+        (tick, stale, reopened.pending().unwrap().len()),
+        (100, false, 1)
+    );
+    reopened
+        .enqueue(&authority_for(&cert(0), 100), &cert(0), &raw(0, 2, 0))
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
