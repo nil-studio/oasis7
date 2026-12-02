@@ -74,6 +74,10 @@ pub(super) struct WalWritePermit<'a> {
     lease: Option<EpochLease>,
 }
 impl WalWritePermit<'_> {
+    pub fn maximum_epoch(&self) -> Option<u64> {
+        self.lease.map(|value| value.active_epoch)
+    }
+
     pub fn directory(&self) -> &Path {
         &self.directory
     }
