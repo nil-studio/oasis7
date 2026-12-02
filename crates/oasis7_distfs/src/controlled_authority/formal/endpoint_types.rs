@@ -10,6 +10,28 @@ pub struct FormalCandidateMaterialV1 {
     pub frozen_material: Option<ClosedRecord>,
     pub branch: FormalCompletionBranchV1,
 }
+impl FormalCandidateMaterialV1 {
+    /// Compare the original material from the recorded request. A
+    /// CompletePrepared retry may select its recovery branch while keeping
+    /// every signed field, certificate and original byte identical.
+    pub(in crate::controlled_authority::formal) fn matches_retained_request(
+        &self,
+        retained: &Self,
+    ) -> bool {
+        let Self {
+            candidate,
+            material,
+            frozen,
+            frozen_material,
+            branch,
+        } = self;
+        (*branch == retained.branch || *branch == FormalCompletionBranchV1::CompletePrepared)
+            && candidate == &retained.candidate
+            && material == &retained.material
+            && frozen == &retained.frozen
+            && frozen_material == &retained.frozen_material
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormalPrepareReceiptBodyV1 {
     pub final_receipt: FormalFinalReceiptBodyV1,

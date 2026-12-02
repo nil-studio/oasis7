@@ -386,6 +386,44 @@ fn native_formal_dual_material_qualification_and_permanent_original_query() {
 }
 
 #[test]
+fn dual_query_complete_prepared_retry_compares_all_retained_material() {
+    let fixture = Fixture::new();
+    let mut coordinator = fixture.coordinator();
+    let activation = coordinator.submit(fixture.initial.clone()).unwrap();
+    let parent = verify_formal_qualified(&activation, &fixture.authority, None, None).unwrap();
+    let (input, original) = fixture.frozen(&parent, 60);
+    let frozen = coordinator.freeze(input, original).unwrap();
+    let mut retry = fixture.candidate(&frozen);
+    let recorded = coordinator.submit(retry.clone()).unwrap();
+    retry.branch = FormalCompletionBranchV1::CompletePrepared;
+    assert_eq!(coordinator.submit(retry.clone()).unwrap(), recorded);
+
+    let mut check_conflict = |changed| {
+        assert!(matches!(
+            coordinator.submit(changed),
+            Err(FormalCoordinatorErrorV1::Rejected(FormalError::Conflict(message)))
+                if message == "formal original candidate retained"
+        ));
+    };
+    let mut changed = retry.clone();
+    changed.candidate.writer_signature_hex.push('0');
+    check_conflict(changed);
+    let mut changed = retry.clone();
+    changed.material.objects[0].bytes.push(0);
+    check_conflict(changed);
+    let mut changed = retry.clone();
+    changed.frozen = None;
+    check_conflict(changed);
+    let mut changed = retry.clone();
+    changed.frozen_material.as_mut().unwrap().objects[0]
+        .bytes
+        .push(0);
+    check_conflict(changed);
+    retry.branch = FormalCompletionBranchV1::ReplayFrozen;
+    check_conflict(retry);
+}
+
+#[test]
 fn local_coordinator_forwards_cancellation_to_endpoint_before_prepare_write() {
     let fixture = Fixture::new();
     let request = fixture.initial.candidate.record.request_digest.clone();
