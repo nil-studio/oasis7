@@ -2452,7 +2452,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants):
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
     try:
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
             for line in process.stdout:
                 try:
                     artifact = json.loads(line)
