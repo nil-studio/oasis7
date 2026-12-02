@@ -149,7 +149,7 @@ impl VerifiedAssetScope {
         before_lock();
         let state = self.state.lock().map_err(|_| Error::Invalid)?;
         if self.failed.load(Ordering::Acquire) {
-            return Err(storage("retention requires recovery"));
+            return Err(Error::RecoveryRequired);
         }
         Ok(state)
     }

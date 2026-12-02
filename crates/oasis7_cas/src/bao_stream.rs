@@ -328,7 +328,8 @@ impl crate::LocalCasStore {
         }
         let hash = hex::encode(cid);
         let path = self.blob_path(&hash).map_err(Other)?;
-        let Some(file) = crate::store::open_existing_blob(&path).map_err(Other)? else {
+        let Some(file) = crate::store::open_existing_blob(&path).map_err(|e| Other(e.into()))?
+        else {
             return Ok(None);
         };
         let receipt = crate::local_blob_codec::verify_online(&hash, file, byte_len)?;
