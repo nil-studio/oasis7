@@ -10,6 +10,10 @@ path = "src/bin/oasis7_chain_runtime.rs"
 required-features = ["node-libp2p"]
 
 [[example]]
+name = "codec_cost"
+required-features = ["legacy-viewer-host"]
+
+[[example]]
 name = "iws_legacy_workload"
 required-features = ["wasmtime"]
 
@@ -33,7 +37,6 @@ path = "src/bin/oasis7_viewer_demo.rs"
 required-features = ["legacy-viewer-host"]
 
 [dependencies]
-oasis7_viewer_codec = { path = "../oasis7_viewer_codec", features = ["legacy-server"], optional = true }
 oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness", optional = true }
 url = { version = "2", optional = true }
 unicode-normalization = { version = "0.1", optional = true }
@@ -99,18 +102,18 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
-legacy-viewer-host = ["dep:oasis7_viewer_codec", "dep:oasis7_agent_harness", "dep:url", "dep:unicode-normalization", "dep:tungstenite", "dep:tracing-subscriber"]
+legacy-viewer-host = ["dep:oasis7_agent_harness", "dep:url", "dep:unicode-normalization", "dep:tungstenite", "dep:tracing-subscriber"]
 viewer_live_integration = ["legacy-viewer-host"]
 default = ["wasmtime", "node-libp2p"]
 node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_net", "oasis7_net/libp2p"]
 # Preserve the historical umbrella's effective feature closure through its
 # native owners. Keep the normal/dev umbrella edges until the actual H1/H2
 # Chain consumers and their recovery tests have been cut over separately.
-wasmtime = ["oasis7_wasm_executor/wasmtime", "oasis7_runtime/wasmtime", "oasis7_world_service/wasmtime"]
+wasmtime = ["oasis7_runtime_host/runtime_wasmtime", "oasis7_wasm_executor/wasmtime", "oasis7_runtime/wasmtime", "oasis7_world_service/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["legacy-viewer-host", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_runtime/test_tier_required", "oasis7_world_service/test_tier_required"]
-test_tier_full = ["test_tier_required", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_runtime/test_tier_full", "oasis7_world_service/test_tier_full"]
+test_tier_required = ["oasis7_runtime_host/runtime_test_tier_required", "legacy-viewer-host", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_runtime/test_tier_required", "oasis7_world_service/test_tier_required"]
+test_tier_full = ["oasis7_runtime_host/runtime_test_tier_full", "test_tier_required", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_runtime/test_tier_full", "oasis7_world_service/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
     "dep:ci_formal_host_indexmap",
@@ -128,7 +131,7 @@ ci_formal_required_features = [
 ci_storage_acceptance = []
 
 [dev-dependencies]
-oasis7_viewer_codec = { path = "../oasis7_viewer_codec", features = ["legacy-server"] }
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 url = "2"
 unicode-normalization = "0.1"

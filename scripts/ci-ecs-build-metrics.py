@@ -156,6 +156,20 @@ def viewer_source_path(checkout):
     return moved if (checkout / moved).is_file() else VIEWER_PATH
 
 
+def codec_source_path(checkout):
+    moved = 'crates/oasis7_chain_runtime/src/native_viewer_codec.rs'
+    return moved if (checkout / moved).is_file() else CODEC_PATH
+
+
+def codec_cost_owner(checkout):
+    sources = sorted(checkout.glob('crates/*/examples/codec_cost.rs'))
+    if len(sources) > 1:
+        raise MeasurementError('codec cost example must have one actual owner')
+    if not sources:
+        return None
+    return tomllib.loads((sources[0].parents[1] / 'Cargo.toml').read_text())['package']['name']
+
+
 def build_command(checkout=None):
     checkout = checkout or ROOT
     roots = production_roots(checkout)
@@ -366,12 +380,16 @@ def measure_build(fixture, phase, out, expected_source):
                         and 'lib' in u['target']['kind']]
         if phase.startswith('viewer_touch') and not any(not u['fresh'] for u in viewer_units):
             raise MeasurementError('Viewer source mutation did not rebuild the Viewer library')
-        codec_units = [u for u in result['units'] if u['local_package'] == 'oasis7_viewer_codec'
+        codec_owner = Path(codec_source_path(fixture['checkout'])).parts[1]
+        result['codec_owner'] = codec_owner
+        result['codec_shares_viewer_unit'] = codec_owner == production_roots(fixture['checkout'])[-1][0]
+        codec_units = [u for u in result['units'] if u['local_package'] == codec_owner
                        and 'lib' in u['target']['kind']]
-        codec_exists = (fixture['checkout'] / CODEC_PATH).is_file()
+        codec_exists = (fixture['checkout'] / codec_source_path(fixture['checkout'])).is_file()
         if codec_exists and not codec_units:
             raise MeasurementError('new codec is missing from the production Cargo unit set')
-        if phase.startswith('viewer_touch') and codec_exists and not all(u['fresh'] for u in codec_units):
+        if (phase.startswith('viewer_touch') and codec_exists
+                and not result['codec_shares_viewer_unit'] and not all(u['fresh'] for u in codec_units)):
             raise MeasurementError('Viewer orchestration touch unexpectedly rebuilt the codec')
         if phase == 'codec_touch' and (not codec_units or all(u['fresh'] for u in codec_units)
                                        or all(u['fresh'] for u in viewer_units)):
@@ -516,18 +534,19 @@ def measure(args):
                         record['phases'][f'viewer_touch_{sample}'] = measure_build(
                             fixture, f'viewer_touch_{sample}', sample_out / 'build',
                             mutation['source_fingerprint'])
-                if (fixture['checkout'] / CODEC_PATH).is_file():
+                codec_source = codec_source_path(fixture['checkout'])
+                if (fixture['checkout'] / codec_source).is_file():
                     codec_out = out / label / 'codec_mutation'
                     codec_out.mkdir()
-                    with viewer_mutation(fixture['checkout'], codec_out, CODEC_PATH) as mutation:
+                    with viewer_mutation(fixture['checkout'], codec_out, codec_source) as mutation:
                         record['codec_mutation'] = mutation
                         record['phases']['codec_touch'] = measure_build(
                             fixture, 'codec_touch', out / label / 'codec_touch',
                             mutation['source_fingerprint'])
-                cost_source = fixture['checkout'] / 'crates/oasis7_viewer_codec/examples/codec_cost.rs'
-                if cost_source.is_file():
+                cost_owner = codec_cost_owner(fixture['checkout'])
+                if cost_owner is not None:
                     # Retain all production roots so feature unification matches the timed build.
-                    command = [*build_command(fixture['checkout']), '-p', 'oasis7_viewer_codec', '--example', 'codec_cost']
+                    command = [*build_command(fixture['checkout']), '-p', cost_owner, '--example', 'codec_cost']
                     with (out / label / 'codec-cost-build.jsonl').open('w') as log:
                         subprocess.run(command, cwd=fixture['checkout'], env=fixture['env'],
                                        stdout=log, check=True)

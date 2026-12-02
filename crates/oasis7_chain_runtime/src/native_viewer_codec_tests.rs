@@ -352,10 +352,10 @@ fn independent_client_preserves_original_server_snapshot_event_and_error_frames(
                 object.insert("future_presentation".into(), serde_json::json!({"id":"340282366920938463463374607431768211455","epoch":u64::MAX}));
             }
         }
-        let decoded = crate::decode_client_viewer_response(&original).unwrap();
+        let decoded = oasis7_viewer_codec::decode_client_viewer_response(&original).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), original);
         assert_eq!(
-            crate::is_client_agent_spoke_event(&decoded),
+            oasis7_viewer_codec::is_client_agent_spoke_event(&decoded),
             is_agent_spoke_event(&frame)
         );
     }

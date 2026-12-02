@@ -25,6 +25,28 @@ RUST_AVAILABLE = bool(shutil.which('cargo') and shutil.which('rustc')
 
 
 class Contracts(unittest.TestCase):
+    def test_codec_measurement_tracks_one_real_native_owner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old = root / METRICS.CODEC_PATH
+            old.parent.mkdir(parents=True)
+            old.write_text('client codec')
+            self.assertEqual(METRICS.codec_source_path(root), METRICS.CODEC_PATH)
+            native = root / 'crates/oasis7_chain_runtime/src/native_viewer_codec.rs'
+            native.parent.mkdir(parents=True)
+            native.write_text('native codec')
+            self.assertEqual(METRICS.codec_source_path(root), str(native.relative_to(root)))
+            self.assertIsNone(METRICS.codec_cost_owner(root))
+            for package in ('oasis7_chain_runtime', 'oasis7_viewer_codec'):
+                folder = root / 'crates' / package
+                (folder / 'Cargo.toml').write_text(f'[package]\nname="{package}"\n')
+                (folder / 'examples').mkdir()
+                (folder / 'examples/codec_cost.rs').write_text('fn main() {}')
+                if package == 'oasis7_chain_runtime':
+                    self.assertEqual(METRICS.codec_cost_owner(root), package)
+            with self.assertRaises(METRICS.MeasurementError):
+                METRICS.codec_cost_owner(root)
+
     def test_external_outputs_reject_checkout_and_ancestors(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
