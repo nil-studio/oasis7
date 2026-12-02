@@ -6,7 +6,7 @@ use oasis7_client_api::{
     orthogonal_response::*,
     world_service::{WorldIdentity, private_goal::verify_owner_signature_strict},
 };
-use oasis7_client_storage::{operation_store::OperationStore, orthogonal_outbox::OutboxPartition};
+use oasis7_client_storage::operation_store::{OperationStore, orthogonal_outbox::OutboxPartition};
 use oasis7_proto::orthogonal_intent::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};

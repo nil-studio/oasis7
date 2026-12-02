@@ -5,8 +5,8 @@ use oasis7_client_api::{
     orthogonal_response::*,
     world_service::{WorldIdentity, sign_read_request},
 };
-use oasis7_client_storage::{
-    operation_store::OperationStore,
+use oasis7_client_storage::operation_store::{
+    OperationStore,
     orthogonal_outbox::{DurablePacket, OutboxError, OutboxPartition},
 };
 use oasis7_proto::{orthogonal_intent::*, viewer::GameplayActionRequest};
