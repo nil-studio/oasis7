@@ -22,6 +22,11 @@ fn open_regular(path: &Path, create: bool) -> io::Result<File> {
     }
     Ok(file)
 }
+/// Owns the lock file without exposing an unlockable raw handle.
+/// ```compile_fail
+/// # use oasis7_runtime::stage_s1::sequencer::LocalFlockSequencer;
+/// fn unlock(lock: &LocalFlockSequencer) { lock.lock_file().unlock().unwrap(); }
+/// ```
 pub struct LocalFlockSequencer {
     lock: File,
     directory: std::path::PathBuf,
@@ -51,9 +56,6 @@ impl LocalFlockSequencer {
     ) -> io::Result<()> {
         self.wal_permit().check(wal.directory(), [0; 16], None)?;
         wal.commit(frame)
-    }
-    pub fn lock_file(&self) -> &File {
-        &self.lock
     }
 }
 /// Borrowed evidence that the actual local/lease lock outlives WAL sync.
