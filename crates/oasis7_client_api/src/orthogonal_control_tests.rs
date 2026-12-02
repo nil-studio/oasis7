@@ -4,8 +4,10 @@ use crate::world_service::{
 };
 #[test]
 fn node_bigint_vector_preserves_numeric_cbor_and_the_existing_signature() {
-    let vector: serde_json::Value =
-        serde_json::from_str(include_str!("orthogonal_control_vector.json")).unwrap();
+    let vector: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/orthogonal-control/authority-nonce-v1.json"
+    ))
+    .unwrap();
     let request: AuthorityRequest = serde_json::from_value(vector["request"].clone()).unwrap();
     assert_eq!(request.nonce.get(), u64::MAX);
     let path = crate::orthogonal_response::ControlKind::Authority.path();

@@ -2557,6 +2557,9 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "oasis7_client_api": [
+      "fixtures/orthogonal-control/**"
+    ],
     "oasis7_browser_game_client": [
       "fixtures/orthogonal-outbox/**"
     ],
@@ -3699,6 +3702,15 @@
         "workflow_governance"
       ],
       "reason": "llm_baseline_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/orthogonal-control/**"
+      ],
+      "groups": [
+        "workspace_support"
+      ],
+      "reason": "orthogonal_control_conformance_fixtures"
     },
     {
       "match": [

@@ -2,7 +2,7 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createPrivateKey, createPublicKey, sign, verify} from 'node:crypto';
 import assert from 'node:assert/strict';
-const path = new URL('./orthogonal_control_vector.json', import.meta.url);
+const path = new URL('../../../fixtures/orthogonal-control/authority-nonce-v1.json', import.meta.url);
 function head(major, n) {
   n = BigInt(n);
   if (n < 24n) return Buffer.from([major * 32 + Number(n)]);
