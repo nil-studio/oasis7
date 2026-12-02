@@ -387,3 +387,40 @@ fn missing_staging_metadata_never_becomes_an_empty_scope() {
         "missing metadata opened/recreated scope in cases {failures:?}"
     );
 }
+
+#[test]
+fn missing_or_replaced_owner_never_grants_a_second_live_scope() {
+    let mut rejected = Vec::new();
+    for replace in [false, true] {
+        let mut f = fixture();
+        f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
+        let original = f.create().unwrap();
+        f.publish(&original, 0);
+        let path = lease_store::path(f.store.root(), WORLD).with_extension("owner");
+        let held_inode = std::fs::metadata(&path).unwrap().ino();
+        if replace {
+            let replacement = path.with_extension("replacement");
+            std::fs::write(&replacement, []).unwrap();
+            assert_ne!(std::fs::metadata(&replacement).unwrap().ino(), held_inode);
+            std::fs::rename(replacement, &path).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        // Public recovery must not establish another owner while original is
+        // still alive. A per-transaction retention lock cannot replace it.
+        let second = recover(&f, [], 0, cp(0));
+        eprintln!(
+            "replace={replace} accepted={} failure={:?}",
+            second.is_ok(),
+            second.as_ref().err()
+        );
+        rejected.push(matches!(second, Err(Error::RecoveryRequired)));
+        drop(second);
+        drop(original);
+    }
+    assert_eq!(
+        rejected,
+        [true, true],
+        "missing/replaced live owner accepted"
+    );
+}
