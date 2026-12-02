@@ -269,7 +269,10 @@ def _darwin_owned_processes(marker, group):
 
 
 def owned_processes(marker, group=None):
-    """Linux environment marker survives double-fork/setsid; identity includes starttime."""
+    """Linux/Darwin group or readable inherited marker ownership, with native start identity.
+
+    Hidden environments outside the group provide no ownership proof; UID alone never does.
+    """
     if sys.platform == 'darwin':
         return _darwin_owned_processes(marker, group)
     found = {}
@@ -314,7 +317,7 @@ def cleanup(process, marker):
                 time.sleep(0.3)
         process.poll()
         return ('unresolved' if owned_processes(marker, process.pid) else 'clean'), bool(initial)
-    # macOS: inspect only this new process group; zombies need no signal.
+    # Other POSIX hosts: inspect only this process group; zombies need no signal.
     def members():
         rows = subprocess.check_output(['ps', '-axo', 'pid=,pgid=,stat='], text=True)
         return [int(pid) for pid, group, state in (row.split() for row in rows.splitlines())

@@ -148,6 +148,8 @@ class ProcessPart2(unittest.TestCase):
             foreign = real_popen([sys.executable, '-c', 'import time; time.sleep(20)'])
             def start(*args, **kwargs):
                 process = real_popen(*args, **kwargs)
+                if args[0] == ['/bin/ps', '-axo', 'pid=,uid=']:
+                    return process  # Native ownership inspection is not a supervised fixture role.
                 children.append(process)
                 role = kwargs['env']['OASIS7_NATIVE_FIXTURE_ROLE']
                 owners[role] = process
