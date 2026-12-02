@@ -285,6 +285,33 @@ jobs:
         run: |
           python3 scripts/ci-workspace-cache.py measure --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
             --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-measure.json"
+      - name: Stage bounded ordinary workspace units
+        id: ordinary-cache-stage
+        if: >-
+          github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-identity.outputs.key != '' &&
+          steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ci-workspace-cache.py stage --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
+            --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
+      - name: Save bounded trusted ordinary workspace cache
+        id: ordinary-cache-save
+        if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
+          key: ${{ steps.ordinary-cache-identity.outputs.key }}
+      - name: Confirm ordinary workspace cache
+        id: ordinary-cache-observe
+        if: >-
+          github.job == 'oasis7-test-build-trusted' &&
+          ((steps.ordinary-cache-stage.outputs.save == 'true' && steps.ordinary-cache-save.outcome == 'success') ||
+           steps.ordinary-workspace-cache.outputs.cache-hit == 'true')
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+          CACHE_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
+        run: python3 scripts/ci-workspace-cache.py observe-save --scope ordinary --key "$CACHE_KEY" --report "$RUNNER_TEMP/ordinary-cache-save.json"
       - name: Upload ordinary workspace cache diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
