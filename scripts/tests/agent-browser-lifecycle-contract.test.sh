@@ -167,6 +167,90 @@ assert_not_contains "$PRODUCER_SCRIPT" 'SESSION_NAME="producer-playtest"' \
 assert_not_contains "$LAUNCHER_SCRIPT" 'AGENT_BROWSER_SESSION=game-test-open' \
   "launcher browser example is scoped/generated"
 
+
+# #7611: the real PostOnboarding summary writer must only claim QA PASS
+# when every observed test-API snapshot has canonical renderMode=viewer.
+# Use its existing --summary-fixture execution path, not a textual grep.
+qa_dir="$lifecycle_tmp/post-onboarding"
+mkdir -p "$qa_dir"
+python3 - "$qa_dir" <<'PY'
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+fixtures = {
+    "browser-env.json": {"renderer": "NVIDIA GeForce", "state": {"renderMode": "viewer"}},
+    "state-initial.json": {"renderMode": "viewer", "connectionStatus": "connected"},
+    "state-feedback.json": {
+        "renderMode": "viewer",
+        "lastControlFeedback": {"stage": "completed_advanced", "deltaLogicalTime": 1},
+    },
+    "state-post-onboarding-entry.json": {
+        "renderMode": "viewer", "selectedKind": "agent", "selectedId": "agent-fixture",
+    },
+    "state-post-onboarding-followup.json": {
+        "renderMode": "viewer",
+        "lastControlFeedback": {"stage": "completed_advanced"},
+        "lastError": None,
+    },
+}
+for name, payload in fixtures.items():
+    (root / name).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+PY
+qa_runner="$ROOT_DIR/scripts/viewer-post-onboarding-qa.sh"
+qa_out="$lifecycle_tmp/post-summary-pass"
+if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$qa_out" >"$lifecycle_tmp/qa-pass.log" 2>&1; then
+  fail "canonical Viewer PostOnboarding fixture did not pass"
+else
+  python3 - "$qa_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1, receipts
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "pass" and data["checks"]["canonicalViewerMode"]
+assert "canonicalViewerMode" not in data["failedChecks"]
+PY
+fi
+
+# Each observed point is independently required. A missing mode must block as
+# firmly as a retired alias or observer mode, even when all world deltas pass.
+for qa_file in \
+  browser-env.json state-initial.json state-feedback.json \
+  state-post-onboarding-entry.json state-post-onboarding-followup.json; do
+  cp "$qa_dir/$qa_file" "$qa_dir/$qa_file.clean"
+  for qa_mode in software_safe observer missing; do
+    python3 - "$qa_dir/$qa_file" "$qa_mode" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+mode = sys.argv[2]
+payload = json.loads(path.read_text())
+target = payload["state"] if path.name == "browser-env.json" else payload
+if mode == "missing":
+    target.pop("renderMode", None)
+else:
+    target["renderMode"] = mode
+path.write_text(json.dumps(payload) + "\n")
+PY
+    case_out="$lifecycle_tmp/qa-$qa_mode-$(basename "$qa_file" .json)"
+    if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" >"$lifecycle_tmp/qa-negative.log" 2>&1; then
+      fail "PostOnboarding QA accepted noncanonical $qa_file renderMode=$qa_mode"
+    else
+      python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1, receipts
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "block", data
+assert data["checks"].get("canonicalViewerMode") is False, data
+assert "canonicalViewerMode" in data["failedChecks"], data
+PY
+    fi
+    cp "$qa_dir/$qa_file.clean" "$qa_dir/$qa_file"
+  done
+  rm "$qa_dir/$qa_file.clean"
+done
+
 if [[ "$failures" -ne 0 ]]; then
   printf 'agent-browser lifecycle contract: RED (%s failure(s))\n' "$failures" >&2
   exit 1
