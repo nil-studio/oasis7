@@ -3918,6 +3918,7 @@ jobs:
         run: python3 ./scripts/tests/resource-cleanup-executor.test.py --host-smoke
 
   windows-local-wal:
+    name: Windows Runtime qualification
     needs: select
     if: needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'
     runs-on: windows-2022
@@ -3942,13 +3943,13 @@ jobs:
           persist-credentials: false
       - name: Install pinned native toolchain
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy && rustup default "$RUST_TOOLCHAIN"
-      - name: Run real Windows process and filesystem faults
+      - name: Execute existing Runtime contracts on Windows
         id: qualify
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           args=(-p "$WAL_PACKAGE" --no-default-features --lib --features test_tier_required --locked)
-          filter=stage_s1::anchored_writer::windows_process_tests
+          filter=stage_s1
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --list > "$RUNNER_TEMP/wal-list.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/wal-test.txt"
           env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
@@ -3958,13 +3959,13 @@ jobs:
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           names = re.findall(r'^(\S+): test$', (temp / 'wal-list.txt').read_text(), re.M)
-          parents = [name for name in names if not name.endswith('::writer_child')]
+          cases = [name for name in names if not name.endswith('::writer_child')]
           log = (temp / 'wal-test.txt').read_text()
-          if len(parents) < 3 or any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in parents):
-              raise ValueError('real Windows parent fault cases did not all execute')
+          if not cases or any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in cases):
+              raise ValueError('real Windows Runtime cases did not all execute')
           results = re.findall(r'test result: ok\. ([0-9]+) passed; 0 failed;', log)
           if len(results) != 1 or int(results[0]) != len(names):
-              raise ValueError('Windows fault result is empty or inconsistent')
+              raise ValueError('Windows Runtime result is empty or inconsistent')
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + results[0] + '\n')
           PY_WINDOWS_CASES

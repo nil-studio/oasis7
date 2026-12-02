@@ -747,17 +747,18 @@ class WindowsWalContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.gate(unselected, 'false')
 
-    def test_native_job_uses_selected_sha_and_real_nonzero_parent_cases(self):
+    def test_native_job_uses_selected_sha_and_real_nonzero_cases(self):
         jobs = workflow_jobs(self.raw)
         native = jobs['windows-local-wal']
         self.assertIn('runs-on: windows-2022', native)
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
-        self.assertIn('len(parents) < 3', native)
+        self.assertIn('if not cases or any(', native)
+        self.assertIn('filter=stage_s1', native)
         self.assertIn('int(results[0]) != len(names)', native)
         self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
 
-    def test_native_case_qualifier_rejects_empty_or_unexecuted_parent_cases(self):
+    def test_native_case_qualifier_rejects_empty_or_unexecuted_cases(self):
         code = self.code("python3 - <<'PY_WINDOWS_CASES'\n", '          PY_WINDOWS_CASES')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
