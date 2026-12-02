@@ -4,7 +4,7 @@ use oasis7_client_api::{
     world_service::WorldIdentity,
 };
 use oasis7_proto::orthogonal_intent::{
-    IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert, world_wire_id,
+    IntentEnvelope, MAX_INTENT_BYTES, SCOPE_GAMEPLAY, SessionDelegationCert, world_wire_id,
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -366,7 +366,8 @@ impl OutboxState {
             bytes,
             &mut CborPreflightWorkV1 {
                 bytes_remaining: MAX_FILE as u64,
-                values_remaining: MAX_FILE as u64,
+                // Closed schema: raw+cert values per record plus epoch/header metadata.
+                values_remaining: (MAX_PENDING * (MAX_INTENT_BYTES + 256) + 2048) as u64,
                 max_depth: 16,
             },
             || false,
