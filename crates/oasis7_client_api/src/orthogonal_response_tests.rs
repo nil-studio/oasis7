@@ -226,6 +226,22 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
             .is_err()
     );
     assert!(checked(&e, &wire(&response)).into_resume(ACTOR, 4).is_err());
+    let empty = signed(
+        &e,
+        ControlResult::Resume(ResumeResult {
+            actor_pubkey: ACTOR,
+            session_epoch: 3,
+            last_committed_seq: None,
+            records: vec![],
+        }),
+    );
+    assert!(verify_response(&e, &wire(&empty)).is_ok());
+    let mut value = serde_json::to_value(empty).unwrap();
+    value["payload"]["result"]["value"]
+        .as_object_mut()
+        .unwrap()
+        .remove("last_committed_seq");
+    assert!(verify_response(&e, &serde_json::to_vec(&value).unwrap()).is_err());
 }
 #[test]
 fn forty_to_forty_two_require_each_original_proof() {
@@ -339,7 +355,11 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
     assert!(checked(&e, &exhausted).into_authority(ACTOR).is_ok());
     assert!(checked(&e, &exhausted).into_authority([0; 32]).is_err());
     for original in [wire(&initial), exhausted] {
-        for field in ["next_registration_epoch", "next_revocation_nonce"] {
+        for field in [
+            "next_registration_epoch",
+            "next_revocation_nonce",
+            "authority",
+        ] {
             let mut value: serde_json::Value = serde_json::from_slice(&original).unwrap();
             value
                 .pointer_mut("/payload/result/value")

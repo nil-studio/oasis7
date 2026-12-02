@@ -153,7 +153,7 @@ authority、delegate、revoke、intent、resume 各有明确 typed 结果与路�
 
 authority 结果总是显式返回下一注册 epoch 和下一撤销 nonce：无 row 时为 0/1，现存 row 从真实存储状态推导，计数耗尽才为 null。它们不放在可缺失的 authority row 内，也不让客户端根据 absence 或 effective active 推断；证书过期造成的 active=false 不等于存储 row 已撤销。
 
-resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 cold-ledger 证明，每条绑定 actor、session epoch、client sequence、原 intent 字节摘要、原 receipt 摘要、outcome 与原提交 tick。只有严格验证后的 opaque resume 值才能用于 Outbox；每个待提交原件还须逐项核对 world/actor/epoch/seq 与原字节摘要。低于水位但缺历史证明的项保持未知，继续查询冷原件/回执或按原件重投，不按裸水位删除，不只核最后一项，不重签替代操作。真实 Host 冷索引与原回执查询须提供这些材料，不能用 DedupSlot64 的 receipt_hash 推断 original_intent_digest。
+resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 cold-ledger 证明，每条绑定 actor、session epoch、client sequence、原 intent 字节摘要、原 receipt 摘要、outcome 与原提交 tick。只有严格验证后的 opaque resume 值才能用于 Outbox，应用前还须确认 payload 的完整 world/genesis tuple 与 pinned service key 精确等于本地账本分区；每个待提交原件还须逐项核对 world/actor/epoch/seq 与原字节摘要。低于水位但缺历史证明的项保持未知，继续查询冷原件/回执或按原件重投，不按裸水位删除，不只核最后一项，不重签替代操作。真实 Host 冷索引与原回执查询须提供这些材料，不能用 DedupSlot64 的 receipt_hash 推断 original_intent_digest。
 
 原始响应字节上限 64 KiB、请求关联输入上限 8 KiB，校验先于构造 verified consumer 值。持久 Outbox、IndexedDB 完成事务后发送、真实 40/41/42 收敛及性能分别由客户端存储/SDK 与实际服务集成验证；该共享合同不代签它们。
 

@@ -369,6 +369,8 @@ impl VerifiedResume {
         &self.payload
     }
     /// A watermark alone never proves any pending original was committed.
+    /// Before applying proofs, the Outbox must match this payload's complete
+    /// world and pinned service key to its own durable partition.
     pub fn proves(&self, client_seq: u64, original: &[u8]) -> Option<&IntentReceipt> {
         if original.len() > MAX_INTENT_BYTES {
             return None;
