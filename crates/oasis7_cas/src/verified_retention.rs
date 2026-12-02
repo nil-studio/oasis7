@@ -36,6 +36,7 @@ pub struct BlobDescriptor {
 }
 type Entries = HashMap<[u8; 32], BlobDescriptor>;
 struct State {
+    checkpoint: Option<RetentionCheckpoint>,
     entries: Entries,
     leases: usize,
     publications: usize,
@@ -129,6 +130,7 @@ impl VerifiedAssetScope {
             scope,
             lease_path,
             state: Mutex::new(State {
+                checkpoint: None,
                 entries,
                 leases: 0,
                 publications: 0,
@@ -150,7 +152,7 @@ impl VerifiedAssetScope {
         Ok(state)
     }
     fn persist(&self, state: &State) -> Result<()> {
-        lease_store::save(&self.lease_path, &state.entries)
+        lease_store::save_with_checkpoint(&self.lease_path, state.checkpoint, &state.entries)
             .inspect_err(|_| self.failed.store(true, Ordering::Release))
     }
     /// Fail closed after an unknown external commit or storage outcome.
@@ -355,3 +357,7 @@ fn create_directory_durable(path: &std::path::Path) -> Result<()> {
 #[cfg(all(test, unix))]
 #[path = "verified_publication_tests.rs"]
 mod tests;
+
+#[path = "verified_recovery.rs"]
+mod recovery;
+pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};

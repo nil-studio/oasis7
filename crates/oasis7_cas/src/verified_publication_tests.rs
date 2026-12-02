@@ -4,14 +4,14 @@ use crate::{
     bao_stream::{BaoVerifiedStreamWriter, leaf_hash},
 };
 use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
-const WORLD: [u8; 16] = [2; 16];
-const DATA: &[u8] = b"original";
-struct Fixture {
-    store: LocalCasStore,
-    budget: MemoryBudget,
+pub(super) const WORLD: [u8; 16] = [2; 16];
+pub(super) const DATA: &[u8] = b"original";
+pub(super) struct Fixture {
+    pub(super) store: LocalCasStore,
+    pub(super) budget: MemoryBudget,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             store: LocalCasStore::new(std::env::temp_dir().join(format!(
@@ -22,10 +22,10 @@ impl Fixture {
             budget: MemoryBudget::new(8 << 20, 0).unwrap(),
         }
     }
-    fn create(&self) -> Result<VerifiedAssetScope> {
+    pub(super) fn create(&self) -> Result<VerifiedAssetScope> {
         VerifiedAssetScope::create_new(self.store.clone(), &self.budget, WORLD)
     }
-    fn writer(&self) -> BaoVerifiedStreamWriter {
+    pub(super) fn writer(&self) -> BaoVerifiedStreamWriter {
         BaoVerifiedStreamWriter::new(
             self.store.root().join("upload"),
             *blake3::hash(DATA).as_bytes(),
@@ -34,14 +34,14 @@ impl Fixture {
         )
         .unwrap()
     }
-    fn publish(&self, scope: &VerifiedAssetScope, tick: u64) {
+    pub(super) fn publish(&self, scope: &VerifiedAssetScope, tick: u64) {
         let mut writer = self.writer();
         writer.push_chunk(DATA, &[]).unwrap();
         let mut permit = scope.begin_publication(tick).unwrap();
         let receipt = writer.publish(&self.store, permit.scope()).unwrap();
         permit.commit(receipt).unwrap();
     }
-    fn refs(&self) -> BlobRefList {
+    pub(super) fn refs(&self) -> BlobRefList {
         let mut refs = BlobRefList::default();
         refs.push(BlobRef {
             cid: *blake3::hash(DATA).as_bytes(),
@@ -51,7 +51,7 @@ impl Fixture {
         .unwrap();
         refs
     }
-    fn alive(&self) {
+    pub(super) fn alive(&self) {
         self.store.prune_orphan_blobs().unwrap();
         assert_eq!(
             self.store

@@ -155,8 +155,16 @@ impl LocalCasStore {
         shard: &str,
         expected: &BTreeSet<String>,
     ) -> Result<(), WorldError> {
-        use std::io::Read;
         let _retention = self.lock_retention()?;
+        self.verify_pin_scope_shard_unlocked(scope, shard, expected)
+    }
+    pub(super) fn verify_pin_scope_shard_unlocked(
+        &self,
+        scope: &str,
+        shard: &str,
+        expected: &BTreeSet<String>,
+    ) -> Result<(), WorldError> {
+        use std::io::Read;
         let invalid = || WorldError::DistributedValidationFailed {
             reason: "published CAS pin shard is missing, malformed or differs from its record"
                 .into(),
@@ -174,7 +182,7 @@ impl LocalCasStore {
         if !metadata.file_type().is_file() || metadata.len() > maximum as u64 {
             return Err(invalid());
         }
-        let file = fs::File::open(&path)?;
+        let file = crate::store::open_existing_blob(&path)?.ok_or_else(invalid)?;
         let opened = file.metadata()?;
         #[cfg(unix)]
         {

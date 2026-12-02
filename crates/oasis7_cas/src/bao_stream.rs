@@ -225,6 +225,13 @@ impl crate::LocalCasStore {
             return Err(invalid().into());
         }
         let _guard = self.acquire_retention_guard()?;
+        self.normalize_legacy_blob_unlocked(cid, byte_len)
+    }
+    pub(super) fn normalize_legacy_blob_unlocked(
+        &self,
+        cid: &[u8; 32],
+        byte_len: u32,
+    ) -> Result<bool, oasis7_proto::world_error::WorldError> {
         let hash = blake3::Hash::from(*cid).to_hex().to_string();
         let destination = self.blob_path(&hash)?;
         let Some(input) = crate::store::open_existing_blob(&destination)? else {
@@ -310,7 +317,7 @@ impl crate::LocalCasStore {
     }
 }
 
-fn durable_pin(
+pub(super) fn durable_pin(
     store: &crate::LocalCasStore,
     hash: &str,
     scope: &str,
