@@ -12,10 +12,13 @@ mod archive_chunk_paid;
 mod business_path_paid;
 #[path = "endpoint_rpc_minimum_paid.rs"]
 mod minimum_paid;
+#[path = "endpoint_rpc_oracle_reply.rs"]
+mod oracle_reply;
 use archive_chunk_paid::{PaidArchiveChunkRetention, paid_archive_chunk};
 use business_path_paid::{PaidBusinessPathRetention, paid_business_index_path};
 use minimum_paid::MinimumSource;
 pub(crate) use minimum_paid::RpcReadBudget;
+pub(super) use oracle_reply::sign_with_paid_oracle_reply;
 
 pub(crate) struct RpcResponseOwner {
     // Drop the serialized fields before their source/copy reservations.
@@ -577,9 +580,12 @@ impl FileFormalEndpoint {
                 purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
                 preimage: bytes(RESPONSE_DOMAIN, response_digest)?,
             };
-            let signed = guard
-                .sign_endpoint(request.clone())
-                .map_err(fencing_error)?;
+            let signed = match context.as_mut() {
+                Some(ctx) => sign_with_paid_oracle_reply(guard, request.clone(), ctx)?,
+                None => guard
+                    .sign_endpoint(request.clone())
+                    .map_err(fencing_error)?,
+            };
             let (signature, fee) = match context.as_mut() {
                 Some(ctx) => {
                     let verified = verify_paid_server_custody(

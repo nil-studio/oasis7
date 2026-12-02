@@ -43,6 +43,7 @@ pub(super) fn initialize(
 pub(super) fn protected_sign(
     guard: &mut RemoteGuard,
     request: ProtectedEndpointSigningRequestV1,
+    mut budget: Option<&mut dyn ProtectedOracleReplyBudgetV1>,
 ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
     request.validate()?;
     if guard
@@ -71,6 +72,7 @@ pub(super) fn protected_sign(
         &guard.policy,
         Some(&guard.state.lease),
         MonotonicOracleCommandV1::ProtectedSign(Box::new(request)),
+        &mut budget,
     )?;
     let MonotonicOracleCommandV1::ProtectedSign(request) = command else {
         return Err(FencingError::FencingUnproven);
@@ -98,6 +100,11 @@ pub(super) fn protected_sign(
         &guard.instance,
         &guard.policy,
     )?;
+    // The authenticated reply and its protected signature have now both been
+    // verified. Observe cancellation before publishing the new live lease.
+    if let Some(budget) = budget {
+        budget.charge_io(0)?;
+    }
     guard.state = state;
     Ok(signature)
 }

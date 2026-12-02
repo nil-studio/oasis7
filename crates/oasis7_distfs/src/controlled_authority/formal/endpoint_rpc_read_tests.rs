@@ -43,6 +43,20 @@ impl fencing::MonotonicEndpointGuard for CountingGuard {
         }
         self.inner.sign_endpoint(request)
     }
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        request: fencing::ProtectedEndpointSigningRequestV1,
+        budget: &mut dyn fencing::ProtectedOracleReplyBudgetV1,
+    ) -> Result<fencing::ProtectedEndpointSignatureV1, fencing::FencingError> {
+        let rpc = request.purpose == fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse;
+        let signed = self
+            .inner
+            .sign_endpoint_with_reply_budget(request, budget)?;
+        if rpc {
+            self.signatures.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(signed)
+    }
     fn protected_native_checkpoint(&self) -> Option<&[u8]> {
         self.inner.protected_native_checkpoint()
     }

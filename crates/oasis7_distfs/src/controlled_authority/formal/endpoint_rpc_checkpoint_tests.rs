@@ -1,6 +1,6 @@
 use super::*;
 use crate::controlled_authority::formal::endpoint::native_rpc::{
-    paid_signature_copy, prepay_response_header_copies,
+    paid_signature_copy, prepay_response_header_copies, sign_with_paid_oracle_reply,
 };
 use crate::controlled_authority::formal::transport::Value;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
@@ -500,6 +500,124 @@ fn real_protected_response_keeps_signature_copy_fee_until_drop() {
             "signed response copy must be charged while owner is live"
         );
         drop(owner);
+        assert_eq!(memory.used(), 0);
+    });
+}
+
+#[test]
+fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() {
+    with_checkpoint_endpoint(|_, endpoint, _, _| {
+        let mut guard = endpoint.guard().unwrap();
+        let request = fencing::ProtectedEndpointSigningRequestV1 {
+            schema_version: 1,
+            instance_digest: endpoint.instance().digest().unwrap(),
+            checkpoint: guard.checkpoint().clone(),
+            challenge: h(34),
+            purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
+            preimage: fencing::encoding_bytes(
+                fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse.domain(),
+                &h(35),
+            )
+            .unwrap(),
+        };
+        let work = Work::new(1000, 1 << 20).unwrap();
+        let tight = MemoryBudget::new(0, 0).unwrap();
+        let error = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&tight, &work, &mut || false),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            invalid("formal protected oracle reply frame admission")
+        );
+        assert_eq!(tight.used(), 0);
+        assert!(guard.evidence().is_err());
+        drop(guard);
+
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut guard = endpoint.guard().unwrap();
+        let short_work = Work::new(1000, 4).unwrap();
+        let error = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&memory, &short_work, &mut || false),
+        )
+        .unwrap_err();
+        assert_eq!(error, invalid("bounded archive read bytes"));
+        assert_eq!(short_work.remaining_read_bytes(), 0);
+        assert_eq!(memory.used(), 0);
+        assert!(guard.evidence().is_err());
+        drop(guard);
+
+        let mut guard = endpoint.guard().unwrap();
+        let error = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&memory, &work, &mut || memory.used() > 0),
+        )
+        .unwrap_err();
+        assert_eq!(error, invalid("bounded archive read cancelled"));
+        assert_eq!(memory.used(), 0);
+        assert!(guard.evidence().is_err());
+        drop(guard);
+
+        let mut guard = endpoint.guard().unwrap();
+        let peak = Cell::new(0);
+        let before = work.remaining_read_bytes();
+        let signed = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&memory, &work, &mut || {
+                peak.set(peak.get().max(memory.used()));
+                false
+            }),
+        )
+        .unwrap();
+        assert_eq!(signed.body.challenge, request.challenge);
+        assert!(peak.get() > 0);
+        assert_eq!(before - work.remaining_read_bytes(), 4 + peak.get() as u64);
+        assert_eq!(memory.used(), 0);
+        assert!(guard.evidence().is_ok());
+        drop(guard);
+
+        // One poll for each body read followed by a final poll while the
+        // original frame is still owned, before decoding its last bytes.
+        let mut guard = endpoint.guard().unwrap();
+        let mut observed = 0;
+        let last_read = peak.get().div_ceil(8192);
+        let error = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&memory, &work, &mut || {
+                if memory.used() > 0 {
+                    observed += 1;
+                }
+                observed > last_read
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(error, invalid("bounded archive read cancelled"));
+        assert!(guard.evidence().is_err());
+        assert_eq!(memory.used(), 0);
+        drop(guard);
+
+        // The original frame is gone, but the guard is not committed until
+        // the final cancellation check after protected-signature verification.
+        let mut guard = endpoint.guard().unwrap();
+        let mut saw_frame = false;
+        let error = sign_with_paid_oracle_reply(
+            guard.as_mut(),
+            request,
+            &mut Context::new(&memory, &work, &mut || {
+                saw_frame |= memory.used() > 0;
+                saw_frame && memory.used() == 0
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(error, invalid("bounded archive read cancelled"));
+        assert!(guard.evidence().is_err());
         assert_eq!(memory.used(), 0);
     });
 }

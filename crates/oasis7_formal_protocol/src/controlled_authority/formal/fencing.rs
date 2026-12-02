@@ -568,12 +568,31 @@ pub struct CheckpointIntentV1 {
     pub checkpoint_bytes: Vec<u8>,
     pub seal: Option<EpochSealBodyV1>,
 }
+/// Caller-owned admission for the raw inbound oracle frame. The provider keeps
+/// the socket, authenticates the original reply and retires a failed lease.
+pub trait ProtectedOracleReplyBudgetV1 {
+    fn reserve_frame(
+        &mut self,
+        bytes: usize,
+    ) -> Result<oasis7_proto::memory_budget::MemoryReservation, FencingError>;
+    /// Debit frame IO before reading; a zero-byte step polls the same caller.
+    fn charge_io(&mut self, bytes: usize) -> Result<(), FencingError>;
+}
+
 /// Held across checkpoint publication AND receipt signing. Production providers
 /// must guarantee nonrollback progress and exclusive signer/storage identity.
 pub trait MonotonicEndpointGuard: Send {
     fn sign_endpoint(
         &mut self,
         _request: ProtectedEndpointSigningRequestV1,
+    ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+        Err(FencingError::FencingUnproven)
+    }
+    /// A paid RPC cannot silently use a provider without an admitted reply path.
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        _request: ProtectedEndpointSigningRequestV1,
+        _budget: &mut dyn ProtectedOracleReplyBudgetV1,
     ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
         Err(FencingError::FencingUnproven)
     }

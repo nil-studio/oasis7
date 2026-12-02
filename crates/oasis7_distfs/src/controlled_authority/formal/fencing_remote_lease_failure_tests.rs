@@ -308,6 +308,7 @@ fn signed_oracle_exchange_retains_exact_protected_request_allocation() {
         &policy,
         Some(&"f".repeat(64)),
         MonotonicOracleCommandV1::ProtectedSign(request),
+        &mut None,
     )
     .unwrap();
     assert_eq!(state.checkpoint, initial);
