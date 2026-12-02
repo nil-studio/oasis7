@@ -699,8 +699,8 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#
 
 | 操作 | Method/path与原件 | HTTP载体 |
 | --- | --- | --- |
-| Authority | `GET /v1/sessions/authority`；主密钥签署正式`AuthorityRequest` JSON原件 | 唯一`X-Oasis7-Signed-Request`，值为原JSON字节的lower-hex；无证书、无query/body |
-| Resume | `GET /v1/sessions/resume`；当前session签署正式`ResumeRequest`，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
+| Authority | `GET /v1/sessions/authority`；主密钥按原canonical CBOR域签署请求；载体为`SignedReadRequest<AuthorityRequest>`原JSON字节 | 唯一`X-Oasis7-Signed-Request`，值为原JSON字节的lower-hex；无证书、无query/body |
+| Resume | `GET /v1/sessions/resume`；当前session按原canonical CBOR域签署请求；载体为`SignedReadRequest<ResumeRequest>`原JSON字节，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
 | Intent | `POST /v1/intents`；L0 `IntentEnvelope::encode`原binary bytes | `Content-Type: application/octet-stream`，body是原字节，不再包JSON/hex/base64；唯一证书header同上 |
 
 控制原件仍硬限4096B，GET签名header编码后限8192 ASCII字节，证书解码后必须恰为固定L0证书长度。HTTP请求头（含请求行/行分隔）总限16384B。生产者只构造单一合法header；服务端必须在归一化/合并前拒绝重复的签名/证书/Content-Length/Transfer-Encoding字段（即使相同值），拒绝奇数/非lower-hex/值内空白/逗号合并/非法UTF-8 JSON和原件重复字段；GET只接受无body、无TE、缺CL或单个CL=0。POST只接受单个精确CL、无TE，超4096原件早拒HTTP413，不读满大body。载体解码不得trim或重编码JSON原件；numeric CBOR nonce签名域沿正式DTO不变，服务端响应`ExpectedResponse`绑定解码后的exact raw请求字节。密钥和可重放签名材料不进URL；endpoint必须为无userinfo/query/fragment/path的受信HTTPS origin，只有数字loopback允许HTTP。Sender不经代理、不跟重定向、不自动重试、不透明解压；服务端14/20仍须独立实施总头限额与重复/歧义拒绝，不能拿SDK单一合法输出代签接收负例。
