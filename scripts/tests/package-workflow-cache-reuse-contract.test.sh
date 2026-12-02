@@ -921,7 +921,8 @@ ecs = (root / ".github/workflows/ecs-packages.yml").read_text()
 repository_budget = '20000000000'
 budget_entries = {
     'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
-                 2 if 'uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml' in (root / '.github/workflows/rust.yml').read_text() else 3),
+                 1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in rust
+                 else (2 if 'uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml' in rust else 3)),
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
@@ -931,6 +932,8 @@ budget_entries = {
     '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
     **({'_reusable-rust-ordinary-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
        if (root / '.github/workflows/_reusable-rust-ordinary-builds.yml').is_file() else {}),
+    **({'_reusable-rust-formal-debug-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2)}
+       if (root / '.github/workflows/_reusable-rust-formal-debug-builds.yml').is_file() else {}),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
 }
 budget_assignment = re.compile(
@@ -948,7 +951,14 @@ def check_repository_cache_budgets(workflows):
         reference = '${{ env.' + variable + ' }}'
         expected = [(2, variable, repository_budget)]
         if name == 'rust.yml':
-            formal = {role: job_body(text, f'formal-{role}-build-trusted') for role in ('debug', 'endpoint')}
+            formal = {
+                role: (
+                    job_body(workflows['_reusable-rust-formal-debug-builds.yml'], 'formal-debug-build-trusted')
+                    if role == 'debug' and '_reusable-rust-formal-debug-builds.yml' in workflows
+                    else job_body(text, f'formal-{role}-build-trusted')
+                )
+                for role in ('debug', 'endpoint')
+            }
             image_bound = {role for role, body in formal.items()
                            if 'RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body}
             if image_bound:
@@ -959,7 +969,7 @@ def check_repository_cache_budgets(workflows):
                     assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
                     assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
                     assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
-                dependency_steps += len(formal)
+                dependency_steps += (1 if '_reusable-rust-formal-debug-builds.yml' in workflows else len(formal))
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
         if name == 'ecs-packages.yml':
             expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))

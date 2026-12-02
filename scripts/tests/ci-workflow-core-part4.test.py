@@ -122,6 +122,9 @@ def without_optional_dependency_cache_install(workflow, config=None):
                          workflow, re.M | re.S)
         if policy == expected and step and step[0].rstrip('\n') == bindings.workflow_step().rstrip('\n'):
             workflow = workflow[:step.start()] + workflow[step.end():]
+        if policy == expected:
+            inline_step = bindings.workflow_step().replace('&engineering-job-observation\n        ', '', 1).rstrip('\n')
+            workflow = workflow.replace(inline_step + '\n', '').replace(inline_step, '')
     return workflow
 
 
