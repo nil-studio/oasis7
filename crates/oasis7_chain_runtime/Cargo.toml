@@ -17,7 +17,26 @@ required-features = ["wasmtime"]
 name = "iws_legacy_workload"
 required-features = ["wasmtime", "test_tier_full"]
 
+[[bin]]
+name = "oasis7_viewer_live"
+path = "src/bin/oasis7_viewer_live.rs"
+required-features = ["legacy-viewer-host"]
+
+[[bin]]
+name = "oasis7_viewer_server"
+path = "src/bin/oasis7_viewer_server.rs"
+required-features = ["legacy-viewer-host"]
+
+[[bin]]
+name = "oasis7_viewer_demo"
+path = "src/bin/oasis7_viewer_demo.rs"
+required-features = ["legacy-viewer-host"]
+
 [dependencies]
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", features = ["legacy-server"], optional = true }
+oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness", optional = true }
+url = { version = "2", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_projection = { path = "../oasis7_world_projection" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
@@ -41,6 +60,8 @@ ed25519-dalek = { version = "3", features = ["rand_core"] }
 getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = { version = "0.30.0", optional = true }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"], optional = true }
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client = { path = "../oasis7_game_client" }
@@ -64,7 +85,6 @@ ci_formal_idna = { package = "idna", version = "1", optional = true }
 ci_formal_rand_chacha = { package = "rand_chacha", version = "0.9", optional = true }
 ci_formal_sha2 = { package = "sha2", version = "0.10", optional = true }
 ci_formal_tokio_rustls = { package = "tokio-rustls", version = "0.26", default-features = false, features = ["ring"], optional = true }
-ci_formal_url = { package = "url", version = "2", features = ["serde"], optional = true }
 ci_formal_uuid = { package = "uuid", version = "1", features = ["serde", "v4"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.build-dependencies]
@@ -78,6 +98,8 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
+legacy-viewer-host = ["dep:oasis7_viewer_codec", "dep:oasis7_agent_harness", "dep:url", "dep:unicode-normalization", "dep:tungstenite", "dep:tracing-subscriber"]
+viewer_live_integration = ["legacy-viewer-host"]
 default = ["wasmtime", "node-libp2p"]
 node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_net", "oasis7_net/libp2p"]
 # Preserve the historical umbrella's effective feature closure through its
@@ -86,7 +108,7 @@ node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_
 wasmtime = ["oasis7_wasm_executor/wasmtime", "oasis7_runtime/wasmtime", "oasis7_world_service/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_runtime/test_tier_required", "oasis7_world_service/test_tier_required"]
+test_tier_required = ["legacy-viewer-host", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_runtime/test_tier_required", "oasis7_world_service/test_tier_required"]
 test_tier_full = ["test_tier_required", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_runtime/test_tier_full", "oasis7_world_service/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
@@ -96,7 +118,8 @@ ci_formal_required_features = [
     "dep:ci_formal_rand_chacha",
     "dep:ci_formal_sha2",
     "dep:ci_formal_tokio_rustls",
-    "dep:ci_formal_url",
+    "dep:url",
+    "url/serde",
     "dep:ci_formal_uuid",
     "rustls/logging",
     "tokio/full",
@@ -105,13 +128,20 @@ ci_formal_required_features = [
 ci_storage_acceptance = []
 
 [dev-dependencies]
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", features = ["legacy-server"] }
+oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
+url = "2"
+unicode-normalization = "0.1"
 # Signed History fixtures use the existing test authority; no production feature changes.
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
-oasis7_viewer_runtime = { path = "../oasis7_viewer_runtime", default-features = false, features = ["test_tier_required"] }
-oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required"] }
+oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
+tungstenite = "0.30.0"
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support", "test_tier_required"] }
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }
 

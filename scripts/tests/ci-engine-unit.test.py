@@ -383,10 +383,12 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                     self.assertEqual(invoke(without_projection, "partition", "native-0").returncode, 0)
                     # Exercise the actual shard consumer under both trusted budgets,
                     # including a contract without its legacy partition projection.
-                    cases = [f"case_{i}" for i in range(12)]
+                    cases = [f"case_{i}" for i in range(12)] + sorted(
+                        art.load_ordinary_viewer_snapshot_minimum_cases())
                     binaries = {
                         "runtime-tests": dict(package="oasis7_chain_runtime", target="oasis7_chain_runtime",
                             target_kind=["lib"], variant="required", ordinary=True, test=True,
+                            default_features=True, features=["test_tier_required"],
                             tests=cases + ["ignored"], ignored_tests=["ignored"]),
                         "integration": dict(package="oasis7_chain_runtime", target="fixture",
                             target_kind=["test"], variant="required", ordinary=True, test=True,

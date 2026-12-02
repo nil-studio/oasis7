@@ -64,7 +64,7 @@
 
         <h2>Lower-Level Viewer Debug Quick Start</h2>
         <h3>1) Start the live server</h3>
-        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_viewer_runtime --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
+        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
         <p>This route is Viewer/debug only. If you switch to <code>--no-llm</code>, it remains observer/debug only.</p>
 
         <h3>2) Start the web viewer</h3>

@@ -5,7 +5,7 @@ use oasis7_agent_api::world_action::Action;
 #[path = "incremental_pending_action_fixed_fields.rs"]
 mod fields;
 use fields::ActionField;
-pub(super) use fields::{Field, FixedChild, ReadChild};
+pub(super) use fields::{Child, Field, ReadChild};
 
 pub(super) trait Scalar: Sized {
     fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError>;
@@ -59,7 +59,7 @@ macro_rules! unsigned {
         }
     )+};
 }
-unsigned!(u8, u32, u64);
+unsigned!(u8, u16, u32, u64);
 impl<T: Scalar> Scalar for Option<T> {
     fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
         match cell {
@@ -76,7 +76,7 @@ impl<T: Scalar> Scalar for Option<T> {
 macro_rules! schema {
     (typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
      compound { $($other:ident),* $(,)? }) => {
-        pub(super) fn restore(cells: &mut Cells, child: &mut ReadChild<'_>) -> Result<Action, ValueTreeError> {
+        pub(super) fn restore(cells: &mut Cells, child: &mut dyn ReadChild) -> Result<Action, ValueTreeError> {
             let action = match u64::restore(take(cells, "tag")?)? {
                 $($tag => Action::$variant {
                     $($field: ActionField::read_field(take(cells, stringify!($field))?, child)?),+
@@ -119,6 +119,7 @@ schema! {
         ModuleReleaseShadow { operator_agent_id, request_id } = 19,
         ModuleReleaseSubmitAttestation { operator_agent_id, request_id, signer_node_id, platform, build_manifest_hash, source_hash, wasm_hash, proof_cid, builder_image_digest, container_platform, canonicalizer_version } = 20,
         ModuleReleaseApproveRole { approver_agent_id, request_id, role } = 21,
+        ModuleReleaseBindRoles { operator_agent_id, target_agent_id, roles } = 22,
         ModuleReleaseReject { rejector_agent_id, request_id, reason } = 23,
         ModuleReleaseApply { operator_agent_id, request_id } = 24,
         RollbackModuleInstance { operator_agent_id, instance_id, target_module_version } = 26,
@@ -146,13 +147,17 @@ schema! {
         ClaimStarterOc { agent_id, player_id, public_key } = 53,
         ReleaseAgentClaim { claimer_agent_id, target_agent_id } = 54,
         SetLogisticsRouteAvailability { requester_agent_id, route_id, available } = 57,
+        FormAlliance { proposer_agent_id, alliance_id, members, charter } = 58,
         JoinAlliance { operator_agent_id, alliance_id, member_agent_id } = 59,
         LeaveAlliance { operator_agent_id, alliance_id, member_agent_id } = 60,
         DissolveAlliance { operator_agent_id, alliance_id, reason } = 61,
         DeclareWar { initiator_agent_id, war_id, aggressor_alliance_id, defender_alliance_id, objective, intensity } = 62,
+        OpenGovernanceProposal { proposer_agent_id, proposal_key, title, description, options, voting_window_ticks, quorum_weight, pass_threshold_bps } = 63,
         CastGovernanceVote { voter_agent_id, proposal_key, option, weight } = 64,
         ResolveCrisis { resolver_agent_id, crisis_id, strategy, success } = 65,
         GrantMetaProgress { operator_agent_id, target_agent_id, track, points, achievement_id } = 66,
+        UpdateGameplayPolicy { operator_agent_id, electricity_tax_bps, data_tax_bps, power_trade_fee_bps, max_open_contracts_per_agent, blocked_agents, forbidden_location_ids } = 67,
+        UpdateRestrictedStarterClaimAdminRegistry { controller_account_id, next_admin_account_ids } = 68,
         SubmitGovernanceValidatorAdmission { controller_account_id, candidate_id, node_id, finality_signer_public_key, stake, operator_owner, public_manifest_hash } = 69,
         ApproveGovernanceValidatorAdmission { controller_account_id, candidate_id } = 70,
         ActivateGovernanceValidatorAdmission { controller_account_id, candidate_id, activation_epoch } = 71,
@@ -172,12 +177,12 @@ schema! {
         InstallModuleFromArtifact, InstallModuleFromArtifactWithFinality,
         InstallModuleToTargetFromArtifact, InstallModuleToTargetFromArtifactWithFinality,
         UpgradeModuleFromArtifact, UpgradeModuleFromArtifactWithFinality, ModuleReleaseSubmit,
-        ModuleReleaseBindRoles, ModuleReleaseApplyWithFinality,
+        ModuleReleaseApplyWithFinality,
         RollbackModuleInstanceWithFinality,
         ApplyNodePointsSettlementSigned, InitializeMainTokenGenesis,
         UpdateMainTokenPolicy, DistributeMainTokenTreasury,
-        TransferMaterial, RegisterLogisticsRoute, FormAlliance, OpenGovernanceProposal,
-        UpdateGameplayPolicy, UpdateRestrictedStarterClaimAdminRegistry, OpenEconomicContract,
+        TransferMaterial, RegisterLogisticsRoute,
+        OpenEconomicContract,
         BuildFactory, BuildFactoryWithModule, ScheduleRecipe,
         ValidateProduct, ValidateProductWithModule, GovernMaterialProfile,
         GovernProductProfile, GovernRecipeProfile, GovernFactoryProfile,
@@ -191,7 +196,7 @@ mod tests {
     use crate::incremental_record_columns_read::ColumnKeyV1;
 
     fn restore(cells: &mut Cells) -> Result<Action, ValueTreeError> {
-        super::restore(cells, &mut |_| Err(invalid()))
+        super::restore(cells, &mut |_: &StateRootV1| Err(invalid()))
     }
     #[test]
     fn cold_pending_scalar_schema_rejects_unknown_missing_extra_and_out_of_range_columns() {
@@ -209,6 +214,7 @@ mod tests {
             assert!(restore(&mut Cells::from([(tag.clone(), ColumnCellV1::U64(value))])).is_err());
         }
         assert!(u8::restore(ColumnCellV1::U64(256)).is_err());
+        assert!(u16::restore(ColumnCellV1::U64(u64::from(u16::MAX) + 1)).is_err());
         assert!(u32::restore(ColumnCellV1::U64(u64::MAX)).is_err());
         assert!(bool::restore(ColumnCellV1::U64(1)).is_err());
         assert!(Option::<i64>::restore(ColumnCellV1::U64(0)).is_err());

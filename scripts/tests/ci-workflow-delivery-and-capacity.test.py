@@ -313,10 +313,7 @@ class AptWorkflow(unittest.TestCase):
                       'libxcursor1 libxrandr2 libxinerama1 libasound2t64 '
                       'libudev1').split()
     NATIVE_JOBS = {'rust-baseline', 'oasis7-test-build-candidate',
-                   'oasis7-test-build-trusted', 'formal-debug-build',
-                   'formal-debug-build-trusted', 'formal-endpoint-build',
-                   'formal-endpoint-build-trusted', 'formal-test-build',
-                   'formal-test-build-trusted', 'oasis7-required', 'formal-process-tests',
+                   'oasis7-test-build-trusted', 'oasis7-required',
                    'viewer-js-required', 'viewer-performance-report', 'pixel-world-bridge',
                    'workspace-support-legacy', 'workspace-support-other',
                    'scenario-regression'}
@@ -353,13 +350,11 @@ class AptWorkflow(unittest.TestCase):
                     del expected['rust', name, 'Install native libraries']
                 packages = (ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()
                 self.assertLessEqual(set(self.NATIVE), set(packages))
-        for name in ('formal-debug-build-trusted', 'formal-endpoint-build-trusted'):
-            if 'RUST_FORMAL_BUILD_IMAGE:' in JOBS[name]:
-                self.assertIn('Verify the trusted Formal image and workspace', JOBS[name])
-                self.assertIn('pkg-config --modversion', JOBS[name])
-                self.assertLessEqual(set(self.NATIVE),
-                                     set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
-                del expected['rust', name, 'Install native libraries']
+        for name in ('formal-debug-build', 'formal-debug-build-trusted',
+                     'formal-endpoint-build', 'formal-endpoint-build-trusted'):
+            self.assertIn('pkg-config --modversion', JOBS[name])
+            self.assertLessEqual(set(self.NATIVE),
+                                 set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
         ordinary = JOBS['oasis7-test-build-trusted']
         if '    container:' in ordinary:
             self.assertIn('name: Verify trusted ordinary image and source', ordinary)

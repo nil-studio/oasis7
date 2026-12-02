@@ -2,7 +2,7 @@
 use super::*;
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 use oasis7_simulator::WorldScenario;
-use oasis7_viewer_runtime::viewer::{
+use crate::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
 pub(super) fn required_child_marker(wake: bool) -> &'static str {
@@ -287,7 +287,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
             }
             break;
         }
-        use oasis7_viewer_runtime::viewer::{
+        use crate::viewer::{
             CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
         };
         let owner = &client.config().read_private_key_hex;

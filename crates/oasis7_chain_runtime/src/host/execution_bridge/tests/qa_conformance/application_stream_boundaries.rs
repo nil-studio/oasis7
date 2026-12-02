@@ -1,6 +1,6 @@
 //! Actual ordinary cadence and non-reading consumer boundaries; no provider factory injection.
 use super::*;
-use oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
 #[path = "application_stream_cleanup.rs"]
 mod stream_cleanup;
@@ -50,7 +50,7 @@ pub(super) struct Session {
     connection: u16,
     accepted_probe: TcpStream,
     worker:
-        thread::JoinHandle<Result<(), oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServerError>>,
+        thread::JoinHandle<Result<(), crate::viewer::ViewerRuntimeLiveServerError>>,
 }
 impl Session {
     pub(super) fn start(shared: &Arc<Mutex<ViewerRuntimeLiveServer>>, small: bool) -> Self {
@@ -158,7 +158,7 @@ impl Session {
     }
     pub(super) fn close(
         mut self,
-    ) -> Result<(), oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServerError> {
+    ) -> Result<(), crate::viewer::ViewerRuntimeLiveServerError> {
         let cleanup = cleanup_deadline::CleanupDeadline::start("stream_session_close");
         // EOF stops new requests while the peer finishes already queued writes.
         // Keep reading until its EOF; a bidirectional shutdown races those writes.

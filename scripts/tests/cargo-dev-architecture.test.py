@@ -95,7 +95,11 @@ class RepositoryUpstreams(unittest.TestCase):
         root = HERE.parent
         manifest = (root / 'crates/oasis7_chain_runtime/Cargo.toml').read_text(encoding='utf-8')
         self.assertNotIn('oasis7 = { path = "../oasis7"', manifest)
-        self.assertIn('oasis7_viewer_runtime = {', manifest)
+        self.assertNotIn('oasis7_viewer_runtime = {', manifest)
+        native_qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
+                     'simulator_driver.rs').read_text(encoding='utf-8')
+        self.assertIn('type_name::<crate::viewer::ViewerRuntimeLiveServer>()', native_qa)
+        self.assertIn('.starts_with("oasis7_chain_runtime::")', native_qa)
         qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
               'qa_conformance/application_fresh.rs').read_text(encoding='utf-8')
         self.assertIn('use oasis7_runtime_host::provider_loopback_adapter::', qa)

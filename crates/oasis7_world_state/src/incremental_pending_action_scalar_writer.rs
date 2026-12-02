@@ -61,10 +61,10 @@ impl<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool> Writer<'_, '_, W,
             policy,
         )?)
     }
-    fn put(
+    fn put<K: SemanticKeyV1 + ?Sized>(
         &mut self,
         root: &mut StateRootV1,
-        key: &str,
+        key: &K,
         value: MemberPayloadRefV1<'_>,
     ) -> Result<(), MemberRecordError> {
         self.spend()?;
@@ -92,12 +92,19 @@ impl<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool> Writer<'_, '_, W,
         };
         let mut child = self.tree()?;
         match fields {
-            schema::FixedChild::Position(pos) => {
+            schema::Child::Position(pos) => {
                 for (name, cm) in [("x_cm", pos.x_cm), ("y_cm", pos.y_cm), ("z_cm", pos.z_cm)] {
                     self.put(&mut child, name, MemberPayloadRefV1::I64(cm))?;
                 }
             }
-            schema::FixedChild::UnitVariant(tag) => {
+            schema::Child::Strings(items) => {
+                let n = u64::try_from(items.len()).map_err(|_| invalid())?;
+                self.put(&mut child, "_length", MemberPayloadRefV1::U64(n))?;
+                for (ordinal, value) in (0..n).zip(items) {
+                    self.put(&mut child, &ordinal, MemberPayloadRefV1::Text(value))?;
+                }
+            }
+            schema::Child::UnitVariant(tag) => {
                 self.put(&mut child, "tag", MemberPayloadRefV1::U64(tag))?;
             }
         }

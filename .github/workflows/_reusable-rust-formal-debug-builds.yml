@@ -26,10 +26,6 @@ on:
         type: string
         required: false
         default: ""
-      formal_image_compatible:
-        type: string
-        required: false
-        default: "false"
       selection_sha256:
         type: string
         required: false
@@ -82,7 +78,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-candidate-container
-      image: &formal-candidate-image ${{ inputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -177,28 +173,11 @@ jobs:
         with:
           name: ${{ inputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        with:
-          python-version: '3.12'
       - &formal-debug-report-formal-debug-workspace-cache-capacity
         name: Report formal-debug workspace cache capacity
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py preflight --scope formal-debug --report "$RUNNER_TEMP/formal-debug-cache-preflight.json"
-      - name: Install pinned Rust toolchains
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
-          rustup default "$RUST_TOOLCHAIN"
-          rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
-          rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
-          rustup target add wasm32-unknown-unknown
-      - name: Stabilize Rust cache toolchains
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - name: Install dependency cache admission
         id: dependency-cache-tools
         if: >-
@@ -216,31 +195,9 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ${{ env.FORMAL_CANDIDATE_IMAGE != '' && 'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || 'ci-formal-debug-deps-trusted-v1' }}
+          shared-key: ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
-          cache-on-failure: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: >-
-          github.job == 'formal-debug-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && inputs.trusted_source == 'true' &&
-          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
-          steps.dependency-cache-tools.outcome == 'success'
-        env:
-          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
-          PATH: ${{ steps.dependency-cache-tools.outputs.path }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: formal-debug
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: ci-formal-debug-deps-trusted-v1
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
-          save-if: >-
-            ${{ job.status == 'success' && github.job == 'formal-debug-build-trusted' &&
-            github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-            inputs.trusted_source == 'true' &&
-            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
           cache-on-failure: false
       - &formal-debug-formal-debug-cache-identity
         name: Identify formal-debug workspace cache
@@ -265,12 +222,6 @@ jobs:
           python3 scripts/ci-workspace-cache.py restore --scope formal-debug --cache "$RUNNER_TEMP/formal-debug-workspace-cache" \
             --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
             --report "$RUNNER_TEMP/formal-debug-cache-restore.json"
-      - name: Install native libraries
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
       - &formal-debug-component-artifact
         id: component-artifact
         shell: bash

@@ -245,6 +245,7 @@ Windows锁与事务保持固定LOCK、mode/leaf与32B lease规则；句柄不公
 ### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
 
 - **运行剖面一：`LocalFlockSequencer`（本地单机 / 单主机受控服）**：数据目录 `LOCK` 文件通过内核 `flock(LOCK_EX | LOCK_NB)` 强排他；外部守护进程在重启拉起新实例前须经 `waitpid` 确认旧进程已终止，单机内物理杜绝并发写者。
+- **旧宿主迁移边界**：历史 live/replay 权威宿主完整归属 `oasis7_chain_runtime` 的显式 `legacy-viewer-host` profile；`oasis7_viewer_runtime` 只保留客户端 DTO/transport。旧 generated-world profile 与独立 local profile 对同一世界根统一使用 `root/world` execution 目录的既有 `ExclusiveDirectoryProcessLock`（`<execution-world>.lock.guard` 及 owner 记录），在任何 bootstrap/恢复写入前获取并贯穿宿主生命周期；只读 execution observer 不获取写锁。本片仅统一这两个现有活跃 profile，双向冲突与退出后恢复单独验证。StageS1 库的 `LocalFlockSequencer` 仍使用其真实 `LOCK`、`BINDING`、`LEASE` 协调身份，本片不改该合同，亦未将其与 legacy execution 锁接线。后继 Host 切流必须由唯一 owner 统一或同时持有实际排他边界，证明与旧 profile 不会对同目录双写；不能以两套互不相见的锁宣称组合互斥或完整客户端切流已完成。
 - **运行剖面二：`EpochFencedSequencer`（云端共享存储高可用单主）**：选主协调层（轻量单行租约表或 etcd）仅保存 **`32 B` 租约元组 `(world_id, active_epoch: u64, lease_deadline_ms: u64)`**。新主上任先原子递增 `active_epoch`，WAL 存储层硬性拒绝任何 `frame.leader_epoch < active_epoch` 的写入（返回 `StaleEpochRejected`），即使旧进程从长时间 `SIGSTOP` 冻结苏醒也会在首次写盘边界被拦截并立即自毁退出，无需跨进程接管半完成请求。
 租约校验、WAL写入与同步必须处于同一实际内核锁窗口。锁证据绑定canonical owner目录和当前名称对应的regular inode；租约或本地LOCK叶为symlink、被替换、WAL属于无关目录、epoch或期限不匹配时，在任何WAL副作用前拒绝。既有CommandWal的目录必须与锁owner精确一致，不能接受父目录锁和子目录锁同时授权同一WAL；后继独立子profile若需父owner，须在自身创建/恢复时固定并核该owner，不能放宽通用permit。数值相同的epoch不能给另一profile写入授权。锁owner不公开可unlock/clone的原始File引用，借用的持锁事务不得脱离原锁生命周期；旧CommandWal提交与后继AnchoredWriter共用该入口，回执必须等待同窗口内sync完成。此约束只证明既有本地file-lease sequencer的实际事务绑定；持有flock的冻结旧主仍可能阻塞新主，不能据此声称云端存储边界external epoch CAS硬拒或HA已完成。真正Cloud32B协调元组与storage fencing、Windows及真实跨主机共享卷语义仍须分别实现验证。Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。
 
@@ -724,3 +725,5 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#
 Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自定epoch或从时间生成revocation nonce。显式创建必须先取得严格`VerifiedResume`基线；open_existing缺文件/坏AEAD/坏分区不能重建。新Intent先读取next_seq准备并签名，再由NativeOutbox完整锁RMW持久；并发失配不发包，只有durable commit/read产生的`DurablePacket`可交真实HTTP。服务端Intent ACK即使严格验真也不裁剪Outbox，只有signed resume逐raw proof才清理；网络/写入unknown保原bytes/seq/epoch，恢复按序发送原件，不重新签成新效果。
 
 同一仍有效session下已过期的pending Intent原件仍送Host决定持久NOOP，客户端不跳过41先造42。旧epoch/已失效证书而缺closed-epoch原件证明时保留并报告，不能从active/current epoch或watermark推断已关闭/可丢弃。Native消费者不包含注册/revoke、Blob传输、renderer/默认切流、投影游标刷新或真实Continue性能验收；这些原义务保持后继，不以CLI/TCP与持久队列测试替代真实世界结果。
+
+Native CLI消费通过现有`oasis7_pure_api_client orthogonal --request-json`显式入口：closed、有界JSON外层仅含typed SDK request及master/session私钥文件路径，既有private_key_file逐文件验证nofollow/单链接/当前owner/0600/精确32B后借入SDK，不增secret URL/环境变量渠道；重复命令载体拒绝。该入口消费#8095实际main，复用SDK全部持久与原件恢复顺序，真实子进程/TCP矩阵仅证明客户端行为，不证明HTTP Host、闭epoch、Windows或世界结果。

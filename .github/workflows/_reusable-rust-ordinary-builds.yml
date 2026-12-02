@@ -79,7 +79,8 @@ jobs:
       contents: read
       actions: read
       packages: read
-    timeout-minutes: 40
+    # Full cold native/WASM inventory exceeded 40m (#8064); retain archive and cleanup headroom.
+    timeout-minutes: 55
     container:
       image: >-
         ${{ (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
