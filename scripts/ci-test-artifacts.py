@@ -1070,6 +1070,23 @@ def support_declared_features(package, extra, wasm_sets):
     return qualify(extra), [qualify(combination) for combination in wasm_sets]
 
 
+def snapshot_assembly_features(package):
+    """Default snapshot coverage may need assembly, never either test tier."""
+    capability = _load_scope_capabilities().get(package, {})
+    if not isinstance(capability, dict):
+        raise ValueError('invalid snapshot assembly capability')
+    features = capability.get('snapshot_assembly_features', [])
+    if (not isinstance(features, list) or len(features) > 16
+            or any(not isinstance(feature, str)
+                   or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+.-]*', feature)
+                   or feature in {'test_tier_required', 'test_tier_full'} for feature in features)
+            or features != sorted(set(features))
+            or (features and capability.get('ordinary_package') is not True)):
+        raise ValueError('invalid snapshot assembly features')
+    qualified, _ = support_declared_features(package, features, [])
+    return [feature.removeprefix(package + '/') for feature in qualified]
+
+
 def package_features(packages, plan=None, *, include_full=False):
     """Activate only features actually owned by a selected Cargo package."""
     manifests = workspace_package_manifests()
@@ -1705,7 +1722,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     viewer_snapshot_pkg = snapshot_owners.get('viewer-snapshot-tests')
     # The moved host is an explicit assembly profile, including for default-only
     # snapshot regressions. Do not turn on either test tier to obtain the host.
-    host_features = ['legacy-viewer-host'] if viewer_snapshot_pkg == 'oasis7_chain_runtime' else []
+    host_features = snapshot_assembly_features(viewer_snapshot_pkg)
     host_args = ['--features', ','.join(host_features)] if host_features else []
     # Full and legacy snapshot variants preserve the original default features.
     variants = [

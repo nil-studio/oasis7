@@ -123,6 +123,23 @@ class CapabilitySchemaTests(unittest.TestCase):
                                              "extra_features": ["f1"], "wasm_compile_feature_sets": [["f1"]]}},
         }
 
+    def test_snapshot_assembly_preserves_default_only_coverage(self):
+        def capabilities(value, ordinary=True):
+            return {"alpha_pkg": dict(ordinary_package=ordinary, snapshot_assembly_features=value)}
+        validate_package_capabilities_static(capabilities(["native-host"]))
+        validate_package_capabilities_against_workspace(
+            capabilities(["native-host"]), {"alpha_pkg"}, package_features={"alpha_pkg": {"native-host"}})
+        with self.assertRaises(ValueError):
+            validate_package_capabilities_against_workspace(
+                capabilities(["native-host"]), {"alpha_pkg"}, package_features={"alpha_pkg": set()})
+        for invalid in (None, "native-host", ["unknown/feature"], ["native-host", "native-host"],
+                        ["z", "a"], ["test_tier_required"], ["test_tier_full"], [True],
+                        [f"feature_{index:02}" for index in range(17)]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_package_capabilities_static(capabilities(invalid))
+        with self.assertRaises(ValueError):
+            validate_package_capabilities_static(capabilities(["native-host"], ordinary=False))
+
     def test_v1_harness_costs_require_bounded_time_and_concrete_evidence(self):
         hint = dict(elapsed_ms=704757, run_id=46760129674, job_id=143058356504)
         def capabilities(value, ordinary=True):
@@ -344,10 +361,12 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
                     self.assertEqual(invoke(without_projection, "partition", "native-0").returncode, 0)
                     # Exercise the actual shard consumer under both trusted budgets,
                     # including a contract without its legacy partition projection.
-                    cases = [f"case_{i}" for i in range(12)]
+                    cases = [f"case_{i}" for i in range(12)] + sorted(
+                        art.load_ordinary_viewer_snapshot_minimum_cases())
                     binaries = {
                         "runtime-tests": dict(package="oasis7_chain_runtime", target="oasis7_chain_runtime",
                             target_kind=["lib"], variant="required", ordinary=True, test=True,
+                            default_features=True, features=["test_tier_required"],
                             tests=cases + ["ignored"], ignored_tests=["ignored"]),
                         "integration": dict(package="oasis7_chain_runtime", target="fixture",
                             target_kind=["test"], variant="required", ordinary=True, test=True,

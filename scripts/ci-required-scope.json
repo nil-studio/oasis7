@@ -2292,6 +2292,7 @@
     "oasis7_cas": {"ordinary_package": true},
     "oasis7_chain_runtime": {
       "ordinary_package": true,
+      "snapshot_assembly_features": ["legacy-viewer-host"],
       "full_tier_requires_host_docker": true,
       "host_docker_wasm_fixtures": [
         "provider_preview_wasm"
