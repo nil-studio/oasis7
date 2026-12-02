@@ -19,3 +19,6 @@ pub mod incremental_cognition_history_store;
 
 #[cfg(unix)]
 pub mod issuer_evidence_server;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stage_s1_snapshot_source;
