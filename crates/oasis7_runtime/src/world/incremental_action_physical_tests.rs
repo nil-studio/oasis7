@@ -306,7 +306,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     use oasis7_formal_protocol::{
         incremental_artifacts::OriginalArtifactRefV1,
         incremental_execution::ExecutionWriteV1,
-        incremental_state::{StateDeltaV1, StateNamespaceV1, StateRootV1},
+        incremental_state::{StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1},
         incremental_value::{ValueReadContext, ValueTreeError},
     };
     use oasis7_proto::memory_budget::ReservedValue;
@@ -395,13 +395,18 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     let mut mutations: Vec<_> = rows.iter().map(|r| r.mutation.clone()).collect();
     mutations.sort_by(|a, b| a.key.cmp(&b.key));
     let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
-    let delta = StateDeltaV1::build(
-        StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap(),
-        mutations,
-        &state,
-        8 << 20,
-    )
-    .unwrap();
+    // StatePageWriter accepts only a caller-paid delta; the candidate's
+    // physical publication must retain this Ordinary fee until the write.
+    let delta_fee = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
+    let delta = delta_fee.retain(
+        StateDeltaV1::build(
+            StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap(),
+            mutations,
+            &state,
+            8 << 20,
+        )
+        .unwrap(),
+    );
     values.put_state_pages(&delta, &memory).unwrap();
     drop(values);
 
