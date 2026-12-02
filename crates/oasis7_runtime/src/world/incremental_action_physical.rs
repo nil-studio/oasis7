@@ -148,6 +148,11 @@ where
 #[path = "incremental_action_physical_reader.rs"]
 mod reader;
 pub use reader::{PendingActionOriginalDataV1, read_pending_action_original_data_v1};
+#[path = "incremental_action_rooted_reader.rs"]
+mod rooted_reader;
+pub use rooted_reader::{
+    RootedPendingActionOriginalDataV1, read_rooted_pending_action_original_data_v1,
+};
 
 #[cfg(all(test, unix))]
 #[path = "incremental_action_physical_tests.rs"]
