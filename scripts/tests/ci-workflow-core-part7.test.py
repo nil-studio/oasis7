@@ -120,7 +120,7 @@ class WorkflowCorePart7(unittest.TestCase):
                 self.assertEqual({key: actual[key] for key in expected}, values)
                 caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                           if 'uses: Swatinem/rust-cache@' in step]
-                self.assertEqual(len(caches), 2, name)
+                self.assertEqual(len(caches), 1 if candidate_image else 2, name)
                 namespace = f'ci-formal-{component}-deps-trusted-v1'
                 if image or candidate_image:
                     pinned = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
@@ -142,24 +142,25 @@ class WorkflowCorePart7(unittest.TestCase):
                 self.assertIn('save-if: false', caches[0])
                 self.assertNotIn('GH_TOKEN:', caches[0])
                 self.assertNotIn('OASIS7_DEPENDENCY_CACHE_FAMILY:', caches[0])
-                if image:
-                    self.assertIn('NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}', caches[1])
-                    self.assertIn('OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}', caches[1])
-                    self.assertIn("steps.dependency-cache-tools.outputs.guard_ready == 'true'", caches[1])
-                    self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}-image', caches[1])
-                else:
-                    self.assertIn('PATH: ${{ steps.dependency-cache-tools.outputs.path }}', caches[1])
-                    self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}', caches[1])
-                self.assertIn('GH_TOKEN: ${{ github.token }}', caches[1])
-                self.assertIn('OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}', caches[1])
-                self.assertNotRegex(caches[1].split('          save-if:', 1)[1],
-                                    r'(?i)\b(?:always|cancelled|failure|success)\s*\(')
+                if not candidate_image:
+                    if image:
+                        self.assertIn('NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}', caches[1])
+                        self.assertIn('OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}', caches[1])
+                        self.assertIn("steps.dependency-cache-tools.outputs.guard_ready == 'true'", caches[1])
+                        self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}-image', caches[1])
+                    else:
+                        self.assertIn('PATH: ${{ steps.dependency-cache-tools.outputs.path }}', caches[1])
+                        self.assertIn(f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{component}', caches[1])
+                    self.assertIn('GH_TOKEN: ${{ github.token }}', caches[1])
+                    self.assertIn('OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}', caches[1])
+                    self.assertNotRegex(caches[1].split('          save-if:', 1)[1],
+                                        r'(?i)\b(?:always|cancelled|failure|success)\s*\(')
                 for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S):
-                    if step != caches[1]:
+                    if candidate_image or step != caches[1]:
                         self.assertNotIn('steps.dependency-cache-tools.outputs.path', step)
                         self.assertNotIn('OASIS7_DEPENDENCY_CACHE_', step)
                 bodies.append(caches)
-            if not image:
+            if not image and not candidate_image:
                 self.assertEqual(bodies[0], bodies[1])
 
     def test_formal_dependency_upload_only_admits_successful_trusted_full_components(self):
@@ -177,12 +178,13 @@ class WorkflowCorePart7(unittest.TestCase):
                 name = f'formal-{component}-build{suffix}'
                 job = JOBS[name]
                 header = job.split('    if:', 1)[1].split('    runs-on:', 1)[0]
+                candidate_image = not suffix and 'FORMAL_CANDIDATE_IMAGE:' in job
                 caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                           if 'uses: Swatinem/rust-cache@' in step]
-                self.assertEqual(len(caches), 2, name)
+                self.assertEqual(len(caches), 1 if candidate_image else 2, name)
                 reader = caches[0].split('        if:', 1)[1].split('        env:', 1)[0]
-                writer = caches[1].split('        if:', 1)[1].split('        env:', 1)[0]
-                save = caches[1].split('          save-if:', 1)[1].split('          cache-on-failure:', 1)[0]
+                writer = None if candidate_image else caches[1].split('        if:', 1)[1].split('        env:', 1)[0]
+                save = None if candidate_image else caches[1].split('          save-if:', 1)[1].split('          cache-on-failure:', 1)[0]
                 for event, ref, source, matching, profile, mode in (
                         ('pull_request', 'refs/pull/1/merge', False, True, 'pr-fast', ''),
                         ('push', 'refs/heads/main', True, True, 'main-fast', ''),
@@ -207,7 +209,8 @@ class WorkflowCorePart7(unittest.TestCase):
                             'steps.dependency-cache-tools.outputs.guard_ready': 'true',
                             'job.status': result}
                         active = evaluate(header, values)
-                        reads, writes = evaluate(reader, values), evaluate(writer, values)
+                        reads = evaluate(reader, values)
+                        writes = False if writer is None else evaluate(writer, values)
                         eligible = (suffix == '-trusted' and ref == 'refs/heads/main' and matching and source
                                     and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
                         with self.subTest(job=name, event=event, ref=ref, source=source, matching=matching,
@@ -215,9 +218,10 @@ class WorkflowCorePart7(unittest.TestCase):
                             self.assertFalse(reads and writes)
                             self.assertEqual(reads, not eligible)
                             self.assertEqual(writes, eligible and installation == 'success')
-                            self.assertEqual(active and writes and evaluate(save, values),
-                                             active and eligible and installation == 'success' and result == 'success')
-                            if 'RUST_FORMAL_BUILD_IMAGE:' in job:
+                            if save is not None:
+                                self.assertEqual(active and writes and evaluate(save, values),
+                                                 active and eligible and installation == 'success' and result == 'success')
+                            if 'RUST_FORMAL_BUILD_IMAGE:' in job and writer is not None and save is not None:
                                 values['steps.dependency-cache-tools.outputs.guard_ready'] = ''
                                 self.assertFalse(evaluate(writer, values))
                                 self.assertFalse(evaluate(save, values))

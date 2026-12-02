@@ -1468,28 +1468,6 @@ jobs:
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: >-
-          github.job == 'formal-endpoint-build-trusted' && github.ref == 'refs/heads/main' &&
-          github.workflow_sha == github.sha && needs.select.outputs.trusted_source == 'true' &&
-          (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
-          steps.dependency-cache-tools.outcome == 'success'
-        env:
-          OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
-          PATH: ${{ steps.dependency-cache-tools.outputs.path }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: formal-endpoint
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: ci-formal-endpoint-deps-trusted-v1
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
-          save-if: >-
-            ${{ job.status == 'success' && github.job == 'formal-endpoint-build-trusted' &&
-            github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-            needs.select.outputs.trusted_source == 'true' &&
-            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}
-          cache-on-failure: false
       - &formal-endpoint-formal-endpoint-cache-identity
         name: Identify formal-endpoint workspace cache
         id: formal-endpoint-cache-identity
