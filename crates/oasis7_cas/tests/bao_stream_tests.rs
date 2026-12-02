@@ -267,6 +267,29 @@ fn new_put_matches_the_bounded_online_reader_and_survives_gc_under_pin() {
     let hash = store.put_bytes(&bytes).unwrap();
     let cid = *blake3::hash(&bytes).as_bytes();
     assert!(
+        std::fs::read(store.blobs_dir().join(format!("{hash}.blob")))
+            .unwrap()
+            .starts_with(b"O7CBLOB1")
+    );
+    let left = leaf_hash(0, &bytes[..BAO_CHUNK_BYTES]);
+    let right = leaf_hash(1, &bytes[BAO_CHUNK_BYTES..]);
+    let mut duplicate = BaoVerifiedStreamWriter::new(
+        root.join("duplicate"),
+        cid,
+        parent_hash(left, right),
+        bytes.len() as u64,
+    )
+    .unwrap();
+    duplicate
+        .push_chunk(&bytes[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    duplicate
+        .push_chunk(&bytes[BAO_CHUNK_BYTES..], &[left])
+        .unwrap();
+    // The put-created compressed destination forces AlreadyExists decoding.
+    duplicate.publish(&store, "compressed-existing").unwrap();
+    drop(duplicate);
+    assert!(
         store
             .has_verified_blob_with_len(&cid, bytes.len() as u32)
             .unwrap()

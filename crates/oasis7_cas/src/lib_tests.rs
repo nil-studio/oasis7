@@ -866,7 +866,7 @@ fn compression_handles_partial_writes_and_does_not_hide_real_io_errors() {
     let store = LocalCasStore::new(temp_dir("streaming-writer"));
     let mut raw = vec![0; 512 * 1024];
     let mut state = 0x1234_5678_9abc_def0u64;
-    // Repeat within the bounded 256KiB online decoder history.
+    // Repeat within the bounded 64KiB online decoder history.
     for chunk in raw[..32 * 1024].chunks_mut(8) {
         state ^= state << 13;
         state ^= state >> 7;
