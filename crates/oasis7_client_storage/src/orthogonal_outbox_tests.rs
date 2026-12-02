@@ -361,3 +361,7 @@ fn decoding_never_loses_allocated_uncommitted_originals() {
     assert_eq!(state.pending().len(), 1);
     assert!(OutboxState::decode(&part(), &state.encode().unwrap()).is_ok());
 }
+
+#[cfg(unix)]
+#[path = "orthogonal_outbox_native_tests.rs"]
+mod native;
