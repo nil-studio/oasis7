@@ -4,9 +4,17 @@ use oasis7_formal_protocol::incremental_state::StateScanBudget;
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use std::collections::VecDeque;
 
+#[path = "incremental_action_string_vector_tests.rs"]
+mod strings;
+
+#[derive(Clone, Copy)]
+enum Inputs {
+    Fixed(MainTokenFeeKind),
+    StringVectors,
+}
 #[derive(Clone, Copy)]
 pub(super) struct Case {
-    fee: MainTokenFeeKind,
+    inputs: Inputs,
     pub(super) cells: u64,
     pub(super) swap_original: bool,
 }
@@ -20,10 +28,19 @@ impl Case {
             ..action()
         }
     }
-    pub(super) fn other_position() -> ActionEnvelope {
-        Self::register(i64::MIN + 1)
+    pub(super) fn swapped_first(self) -> ActionEnvelope {
+        match self.inputs {
+            Inputs::Fixed(_) => Self::register(i64::MIN + 1),
+            Inputs::StringVectors => strings::roles(true),
+        }
     }
-    pub(super) fn inputs(self) -> VecDeque<ActionEnvelope> {
+    pub(super) fn complete_cells(self) -> u64 {
+        match self.inputs {
+            Inputs::Fixed(_) => 124,
+            Inputs::StringVectors => 115,
+        }
+    }
+    fn fixed_inputs(fee: MainTokenFeeKind) -> VecDeque<ActionEnvelope> {
         let mut rows = VecDeque::from([Self::register(i64::MIN)]);
         rows.extend(
             [
@@ -56,7 +73,7 @@ impl Case {
                     amount: 0,
                 },
                 Action::SettleMainTokenFee {
-                    fee_kind: self.fee,
+                    fee_kind: fee,
                     amount: u64::MAX,
                 },
             ]
@@ -66,6 +83,13 @@ impl Case {
                 ..action()
             }),
         );
+        rows
+    }
+    pub(super) fn inputs(self) -> VecDeque<ActionEnvelope> {
+        let mut rows = match self.inputs {
+            Inputs::Fixed(fee) => Self::fixed_inputs(fee),
+            Inputs::StringVectors => strings::inputs(),
+        };
         if self.swap_original {
             rows.push_back(ActionEnvelope {
                 action: Action::WorldServiceIntent {
@@ -94,15 +118,24 @@ impl Case {
             read_bytes_remaining: 512 << 20,
             leaves_remaining: 200,
         };
-        let actors = [
-            Some(" real actor "),
-            Some("move"),
-            Some("sell"),
-            Some("bid"),
-            Some("send"),
-            Some("emit"),
-            None,
-        ];
+        let actors: &[Option<&str>] = match self.inputs {
+            Inputs::Fixed(_) => &[
+                Some(" real actor "),
+                Some("move"),
+                Some("sell"),
+                Some("bid"),
+                Some("send"),
+                Some("emit"),
+                None,
+            ],
+            Inputs::StringVectors => &[
+                Some(" operator "),
+                Some("alliance"),
+                Some("voter"),
+                Some("policy"),
+                Some("controller"),
+            ],
+        };
         for (i, original) in expected.iter().enumerate() {
             let result = read(i as u64, &mut scan(), 32 << 10, &mut || false);
             if self.swap_original && i == 0 {
@@ -128,7 +161,11 @@ impl Case {
             assert_eq!(memory.used(), before);
         }
         let mut short = scan();
-        short.leaves_remaining = 13; // stored (4), envelope (5), RegisterAgent (4), then GeoPos
+        // Exhaust the three outer trees just before opening the first action child.
+        short.leaves_remaining = match self.inputs {
+            Inputs::Fixed(_) => 13,
+            Inputs::StringVectors => 14,
+        };
         assert!(matches!(
             read(0, &mut short, 32 << 10, &mut || false),
             Err(BodyMutationError::Value(ValueTreeError::ResourceLimited(
@@ -164,7 +201,7 @@ fn real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work() 
         check_rooted_pending_actions(
             true,
             Some(Case {
-                fee,
+                inputs: Inputs::Fixed(fee),
                 cells,
                 swap_original,
             }),
