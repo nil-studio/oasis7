@@ -96,8 +96,18 @@ impl CommandWal {
     ) -> io::Result<Self> {
         Self::create_inner(directory, segment, last_tick, sync)
     }
+    pub(super) fn directory(&self) -> &Path {
+        &self.directory
+    }
     /// One frame represents one tick's entire group; no receipt precedes sync_data.
     pub fn commit(&mut self, frame: &WalFrame) -> io::Result<()> {
+        self.commit_with_sync(frame, |file| file.sync_data())
+    }
+    pub(super) fn commit_with_sync(
+        &mut self,
+        frame: &WalFrame,
+        mut sync: impl FnMut(&File) -> io::Result<()>,
+    ) -> io::Result<()> {
         if self.poisoned {
             return Err(invalid("WAL requires recovery"));
         }
@@ -127,7 +137,7 @@ impl CommandWal {
             self.length = 0;
         }
         self.file.write_all(&bytes)?;
-        self.file.sync_data()?;
+        sync(&self.file)?;
         self.length += bytes.len() as u64;
         self.last_tick = frame.tick;
         self.poisoned = false;
