@@ -70,7 +70,7 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
       environment.GITHUB_ACTIONS !== 'true' ||
       environment.GITHUB_REPOSITORY !== repository ||
       environment.GITHUB_REF !== mainRef ||
-      environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust.yml@${mainRef}` ||
+      environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust-full.yml@${mainRef}` ||
       environment.GITHUB_JOB !== 'full-regression' ||
       !commit.test(sha) || sha !== environment.GITHUB_WORKFLOW_SHA || sha !== identity.head || sha !== identity.selectedSource ||
       !positiveId.test(environment.GITHUB_RUN_ID || '') ||
