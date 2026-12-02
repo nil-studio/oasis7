@@ -247,9 +247,9 @@ pub mod incremental_field_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_delivery_cursor;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_pending_action_reference;
-#[cfg(not(target_arch = "wasm32"))]
 mod incremental_field_write;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod incremental_pending_action_reference;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_id_sets;
