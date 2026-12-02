@@ -220,10 +220,26 @@ fn response_ancestry_keeps_original_and_copy_fees_until_owner_drop() {
             "raw element owners remain live"
         );
         drop(original);
+        let world = &endpoint.authority.definition().world;
+        let head = &endpoint.store.body.head;
+        let binding = &endpoint.store.checkpoint;
+        let header_fee = [
+            world.world_id.as_str(),
+            world.chain_id.as_str(),
+            world.genesis_digest.as_str(),
+            head.record_id.as_str(),
+            binding.commitment.as_str(),
+            binding.head.decision_hash.as_str(),
+        ]
+        .iter()
+        .map(|source| source.len())
+        .sum::<usize>()
+            + 6 * size_of::<String>();
         let retained = original_fee
             + copy_fee(&expected)
             + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
-            + 2 * (64 + size_of::<String>());
+            + 2 * (64 + size_of::<String>())
+            + header_fee;
         for guarded in [false, true] {
             let before = work.remaining_read_bytes();
             let owner = respond(

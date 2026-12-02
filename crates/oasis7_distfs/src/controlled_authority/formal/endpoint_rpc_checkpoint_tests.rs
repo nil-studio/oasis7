@@ -1,5 +1,7 @@
 use super::*;
-use crate::controlled_authority::formal::endpoint::native_rpc::paid_signature_copy;
+use crate::controlled_authority::formal::endpoint::native_rpc::{
+    paid_signature_copy, prepay_response_header_copies,
+};
 use crate::controlled_authority::formal::transport::Value;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
     FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work,
@@ -34,6 +36,26 @@ fn with_checkpoint_endpoint(
     acquisitions.store(0, Ordering::SeqCst);
     signatures.store(0, Ordering::SeqCst);
     run(&fixture, &mut endpoint, &acquisitions, &signatures);
+}
+
+/// Original source strings, charged before the response-body world/head
+/// and checkpoint clones and retained to the signed response owner Drop.
+fn response_header_charge(endpoint: &FileFormalEndpoint) -> usize {
+    let world = &endpoint.authority.definition().world;
+    let head = &endpoint.store.body.head;
+    let checkpoint = &endpoint.store.checkpoint;
+    [
+        world.world_id.as_str(),
+        world.chain_id.as_str(),
+        world.genesis_digest.as_str(),
+        head.record_id.as_str(),
+        checkpoint.commitment.as_str(),
+        checkpoint.head.decision_hash.as_str(),
+    ]
+    .iter()
+    .map(|s| s.len())
+    .sum::<usize>()
+        + 6 * size_of::<String>()
 }
 
 #[test]
@@ -89,7 +111,8 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
         drop(empty);
         assert_eq!(probe.used(), 0);
         let retained = ancestry_fee + 2 * fee;
-        for limit in [retained - 1, 1 << 20] {
+        let header_fee = response_header_charge(endpoint);
+        for limit in [retained + header_fee - 1, 1 << 20] {
             let memory = MemoryBudget::new(limit, 0).unwrap();
             let mut stop = || false;
             let empty = endpoint
@@ -119,7 +142,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 Some(RpcReadBudget::new(&memory, &work, &mut stop)),
             );
             assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
-            if limit == retained - 1 {
+            if limit == retained + header_fee - 1 {
                 let error = result
                     .err()
                     .expect("original plus copy must be admitted together");
@@ -148,7 +171,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 );
                 assert_eq!(
                     memory.used(),
-                    retained + signature_fee + 2 * (64 + size_of::<String>())
+                    retained + signature_fee + 2 * (64 + size_of::<String>()) + header_fee
                 );
                 drop(owner);
             }
@@ -343,7 +366,8 @@ fn protected_signing_request_refusal_precedes_real_provider_signature() {
         let before_signing = empty.reserved_bytes()
             + size_of::<Vec<Vec<u8>>>()
             + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
-            + 3 * (64 + size_of::<String>());
+            + 3 * (64 + size_of::<String>())
+            + response_header_charge(endpoint);
         drop(empty);
         assert_eq!(memory.used(), 0);
         let mut pressure = None;
@@ -390,6 +414,61 @@ fn protected_signing_request_refusal_precedes_real_provider_signature() {
         assert_eq!(signatures.load(Ordering::SeqCst), 1);
         let signed = owner.response().protected_signature.as_ref().unwrap();
         assert_eq!(owner.response().signature, signed.body.endpoint_signature);
+        drop(owner);
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    });
+}
+
+#[test]
+fn response_header_original_clones_pay_the_caller_before_real_signing() {
+    with_checkpoint_endpoint(|fixture, endpoint, _, signatures| {
+        let world = endpoint.authority.definition().world.clone();
+        let head = endpoint.store.body.head.clone();
+        let checkpoint = endpoint.store.checkpoint.clone();
+        let fields = [
+            world.world_id.as_str(),
+            world.chain_id.as_str(),
+            world.genesis_digest.as_str(),
+            head.record_id.as_str(),
+            checkpoint.commitment.as_str(),
+            checkpoint.head.decision_hash.as_str(),
+        ];
+        let allocation = fields.iter().map(|f| f.len()).sum::<usize>() + 6 * size_of::<String>();
+        assert!(allocation > 1);
+        let insufficient = MemoryBudget::new(allocation - 1, 0).unwrap();
+        let work = Work::new(100_000, 1 << 20).unwrap();
+        let err = prepay_response_header_copies(
+            fields,
+            &mut Context::new(&insufficient, &work, &mut || false),
+        )
+        .unwrap_err();
+        assert_eq!(err, invalid("formal RPC response header admission"));
+        assert_eq!(insufficient.used(), 0);
+        assert_eq!(signatures.load(Ordering::SeqCst), 0);
+
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
+        let before = work.remaining_read_bytes();
+        let minimum = fixture.authority.definition().world.genesis_head().unwrap();
+        let owner = endpoint
+            .sign_formal_rpc_response(
+                h(31),
+                h(32),
+                minimum,
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut || false)),
+            )
+            .unwrap();
+        assert_eq!(owner.response().body.world, world);
+        assert_eq!(owner.response().body.head, head);
+        assert_eq!(owner.response().body.checkpoint, checkpoint);
+        assert_eq!(signatures.load(Ordering::SeqCst), 1);
+        assert!(
+            memory.used() >= allocation,
+            "header copies must remain charged while signed wire lives"
+        );
+        assert!(work.remaining_read_bytes() < before);
         drop(owner);
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
