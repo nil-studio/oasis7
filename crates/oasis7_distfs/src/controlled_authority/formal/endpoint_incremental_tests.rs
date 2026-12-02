@@ -129,6 +129,19 @@ fn protected_primary_and_replica_consume_signed_gen_over_paid_tcp() {
     }
 }
 
+#[test]
+fn signed_gen_selects_only_the_unique_bound_runtime_history_result() {
+    for case in [
+        GenCase::MissingRuntime,
+        GenCase::DuplicateRuntime,
+        GenCase::WrongRuntimeRoots,
+        GenCase::RuntimeParent,
+        GenCase::LongRuntime,
+    ] {
+        signed_gen_catalogs(case);
+    }
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
@@ -137,6 +150,11 @@ enum GenCase {
     MissingWasmPage,
     OneFactByteShort,
     LastSyncShort,
+    MissingRuntime,
+    DuplicateRuntime,
+    WrongRuntimeRoots,
+    RuntimeParent,
+    LongRuntime,
     ProtectedTcp(EndpointRole),
 }
 
@@ -289,11 +307,31 @@ fn signed_gen_catalogs(case: GenCase) {
     let authority = formal::verify_initial_activation(&certificate, &trust).unwrap();
     let input = initial_activation_input_bytes(&certificate).unwrap();
     let input_id = digest(&input);
-    let fact = b"external GEN fact original".as_slice();
+    use oasis7_formal_protocol::incremental_runtime_history_manifest::{
+        FROZEN_GEN_RUNTIME_HISTORY_V1, RuntimeHistoryManifestV1,
+    };
+    let mut runtime =
+        RuntimeHistoryManifestV1::from_canonical_bytes(FROZEN_GEN_RUNTIME_HISTORY_V1).unwrap();
+    runtime.roots = setup.roots.digest().unwrap();
+    if case == GenCase::WrongRuntimeRoots {
+        runtime.roots[0] ^= 1;
+    }
+    if case == GenCase::RuntimeParent {
+        runtime.previous_view = Some([0; 32]);
+    }
+    let mut raw = runtime.canonical_bytes().unwrap().to_vec();
+    if case == GenCase::LongRuntime {
+        raw.push(0);
+    }
+    let fact = raw.as_slice();
     let external_fact = digest(fact);
     let genesis_facts = [
         ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Event,
+            kind: if case == GenCase::DuplicateRuntime {
+                ExecutionFactKindV1::Result
+            } else {
+                ExecutionFactKindV1::Event
+            },
             id: external_fact,
         },
         ExecutionFactRefV1 {
@@ -301,7 +339,11 @@ fn signed_gen_catalogs(case: GenCase) {
             id: input_id,
         },
         ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Result,
+            kind: if case == GenCase::MissingRuntime {
+                ExecutionFactKindV1::Event
+            } else {
+                ExecutionFactKindV1::Result
+            },
             id: external_fact,
         },
     ];
@@ -712,6 +754,33 @@ fn signed_gen_catalogs(case: GenCase) {
         FormalQueryOutcomeV1::NotRecorded
     ));
     install(fact, &mut original_physical, &mut original_logical);
+    let runtime_error = match case {
+        GenCase::MissingRuntime => Some("missing GEN Runtime History Result"),
+        GenCase::DuplicateRuntime => Some("duplicate GEN Runtime History Result"),
+        GenCase::WrongRuntimeRoots | GenCase::RuntimeParent => {
+            Some("GEN Runtime History Result roots/parent")
+        }
+        GenCase::LongRuntime => Some("GEN Runtime History Result occurrence/length"),
+        _ => None,
+    };
+    if let Some(expected) = runtime_error {
+        let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+        let error = endpoint
+            .prepare_iws_with_bounded_context(
+                candidate,
+                &mut FormalBoundedContextV1::new(&paid_pool, &work, &mut || false),
+                || false,
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+        assert_eq!(paid_pool.used(), baseline_used);
+        assert!(!work.is_child_active());
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
     if case == GenCase::LastSyncShort {
         let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
         let error = endpoint
