@@ -25,21 +25,27 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
     let subcommand = args.next().ok_or_else(usage)?.to_ascii_lowercase();
     let command = match subcommand.as_str() {
         "keygen" => Command::Keygen,
-        "agency-control" => {
+        "agency-control" | "orthogonal" => {
             let mut request_json = None;
             while let Some(flag) = args.peek() {
                 match flag {
                     "--request-json" => {
                         args.next();
+                        if subcommand == "orthogonal" && request_json.is_some() {
+                            return Err("duplicate orthogonal --request-json".into());
+                        }
                         request_json = Some(args.value("--request-json")?);
                     }
                     "-h" | "--help" => return Err(usage()),
-                    _ => return Err(format!("unknown agency-control flag `{flag}`")),
+                    _ => return Err(format!("unknown {subcommand} flag `{flag}`")),
                 }
             }
-            Command::AgencyControl {
-                request_json: request_json
-                    .ok_or_else(|| "agency-control requires --request-json".to_string())?,
+            let request_json =
+                request_json.ok_or_else(|| format!("{subcommand} requires --request-json"))?;
+            if subcommand == "orthogonal" {
+                Command::Orthogonal { request_json }
+            } else {
+                Command::AgencyControl { request_json }
             }
         }
         "snapshot" => {

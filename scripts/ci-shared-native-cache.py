@@ -50,7 +50,7 @@ def build_variants(root):
         variants.append((name, ['cargo', *args, '--locked'], environment or {}))
 
     def tier(name, features, selectors):
-        add(name + '-viewer', ['build', '-p', 'oasis7_viewer_runtime', '--bin',
+        add(name + '-viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin',
                               'oasis7_viewer_live', '--features', features])
         add(name, ['test', *packages, *selectors, '--features', features, '--no-run'])
 

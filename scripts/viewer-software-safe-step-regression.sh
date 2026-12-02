@@ -14,7 +14,7 @@ prepare_release_web_stack() {
     log_note build_release_web_stack
     # Match run-launcher-stack --chain-disable's complete source build before
     # starting the bounded fixture, rather than compiling inside its deadline.
-    oasis7_cargo_dev build -p oasis7_provider_tools -p oasis7_launcher_backend -p oasis7_viewer_runtime \
+    oasis7_cargo_dev build -p oasis7_provider_tools -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
       --bin oasis7_llm_provider_probe --bin oasis7_game_launcher --bin oasis7_viewer_live >>"$ab_log" 2>&1 || return $?
   fi
   release_web_fixture_start "$out_dir" || return $?
@@ -452,7 +452,7 @@ if [[ -z "$GAME_URL" ]]; then
 
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 && "$RELEASE_WEB_FIXTURE" -ne 1 ]]; then
     log_note build_oasis7_viewer_live
-    oasis7_cargo_dev build -p oasis7_viewer_runtime --bin oasis7_viewer_live >>"$ab_log" 2>&1
+    oasis7_cargo_dev build -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live >>"$ab_log" 2>&1
   fi
 
   if command -v stdbuf >/dev/null 2>&1; then

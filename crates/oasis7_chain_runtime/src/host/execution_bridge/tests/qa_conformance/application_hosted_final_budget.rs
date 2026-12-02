@@ -1,6 +1,6 @@
 //! Real provider Wait twice must exhaust the existing canonical successor, not reset its budget.
 use super::*;
-use oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 #[path = "application_hosted_final_budget_window.rs"]
 mod completion_window;
 pub(super) const PRODUCER_BUDGET: Duration = Duration::from_secs(25);

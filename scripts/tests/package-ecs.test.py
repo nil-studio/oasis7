@@ -915,7 +915,7 @@ class PackageTests(unittest.TestCase):
                     ecs.main()
                 command = cargo.call_args.args[0]
                 self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "--bin"], list(ecs.BINS))
-                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "-p"], ["oasis7_chain_runtime", "oasis7_launcher_backend", "oasis7_viewer_runtime", "oasis7_game_client"])
+                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "-p"], ["oasis7_chain_runtime", "oasis7_launcher_backend", "oasis7_game_client"])
                 self.assertNotIn("RUSTC_WRAPPER", cargo.call_args.kwargs["env"])
                 self.assertEqual(command[command.index("--profile") + 1], "ecs")
                 self.assertIn("--timings", command)

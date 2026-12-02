@@ -79,8 +79,8 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --lib --features test_tier_required tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7 --lib --features test_tier_required simulator::tests:: -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --features test_tier_required viewer::live::tests:: -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --features test_tier_required web_bridge::tests:: -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --features test_tier_required viewer::live::tests:: -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_game_client viewer_web_bridge::tests:: -- --nocapture
 ```
 - 电价/市场机制定向回归（required/full）：
 ```bash

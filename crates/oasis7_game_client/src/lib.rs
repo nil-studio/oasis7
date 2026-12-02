@@ -694,3 +694,6 @@ pub mod viewer_web_bridge;
 
 #[cfg(unix)]
 pub mod orthogonal_native_client;
+
+#[cfg(unix)]
+pub mod orthogonal_native_cli;

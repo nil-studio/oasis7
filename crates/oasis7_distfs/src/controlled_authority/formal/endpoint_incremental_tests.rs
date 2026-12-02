@@ -122,6 +122,26 @@ fn signed_gen_external_occurrence_requires_its_last_directory_barrier() {
     signed_gen_catalogs(GenCase::LastSyncShort);
 }
 
+#[test]
+fn protected_primary_and_replica_consume_signed_gen_over_paid_tcp() {
+    for role in [EndpointRole::Primary, EndpointRole::Replica] {
+        signed_gen_catalogs(GenCase::ProtectedTcp(role));
+    }
+}
+
+#[test]
+fn signed_gen_selects_only_the_unique_bound_runtime_history_result() {
+    for case in [
+        GenCase::MissingRuntime,
+        GenCase::DuplicateRuntime,
+        GenCase::WrongRuntimeRoots,
+        GenCase::RuntimeParent,
+        GenCase::LongRuntime,
+    ] {
+        signed_gen_catalogs(case);
+    }
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
@@ -130,6 +150,12 @@ enum GenCase {
     MissingWasmPage,
     OneFactByteShort,
     LastSyncShort,
+    MissingRuntime,
+    DuplicateRuntime,
+    WrongRuntimeRoots,
+    RuntimeParent,
+    LongRuntime,
+    ProtectedTcp(EndpointRole),
 }
 
 fn signed_gen_catalogs(case: GenCase) {
@@ -281,11 +307,31 @@ fn signed_gen_catalogs(case: GenCase) {
     let authority = formal::verify_initial_activation(&certificate, &trust).unwrap();
     let input = initial_activation_input_bytes(&certificate).unwrap();
     let input_id = digest(&input);
-    let fact = b"external GEN fact original".as_slice();
+    use oasis7_formal_protocol::incremental_runtime_history_manifest::{
+        FROZEN_GEN_RUNTIME_HISTORY_V1, RuntimeHistoryManifestV1,
+    };
+    let mut runtime =
+        RuntimeHistoryManifestV1::from_canonical_bytes(FROZEN_GEN_RUNTIME_HISTORY_V1).unwrap();
+    runtime.roots = setup.roots.digest().unwrap();
+    if case == GenCase::WrongRuntimeRoots {
+        runtime.roots[0] ^= 1;
+    }
+    if case == GenCase::RuntimeParent {
+        runtime.previous_view = Some([0; 32]);
+    }
+    let mut raw = runtime.canonical_bytes().unwrap().to_vec();
+    if case == GenCase::LongRuntime {
+        raw.push(0);
+    }
+    let fact = raw.as_slice();
     let external_fact = digest(fact);
     let genesis_facts = [
         ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Event,
+            kind: if case == GenCase::DuplicateRuntime {
+                ExecutionFactKindV1::Result
+            } else {
+                ExecutionFactKindV1::Event
+            },
             id: external_fact,
         },
         ExecutionFactRefV1 {
@@ -293,7 +339,11 @@ fn signed_gen_catalogs(case: GenCase) {
             id: input_id,
         },
         ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Result,
+            kind: if case == GenCase::MissingRuntime {
+                ExecutionFactKindV1::Event
+            } else {
+                ExecutionFactKindV1::Result
+            },
             id: external_fact,
         },
     ];
@@ -410,40 +460,6 @@ fn signed_gen_catalogs(case: GenCase) {
         frozen_material: None,
         branch: FormalCompletionBranchV1::Normal,
     };
-    let mut endpoint = FileFormalEndpoint::open_inner(
-        &fixture.pdir,
-        FormalEndpointAuthorizationV1 {
-            authority: authority.clone(),
-            original: authority.clone(),
-            recovery: None,
-            parent: None,
-        },
-        EndpointRole::Primary,
-        key(5),
-        fixture.provider.clone(),
-        true,
-        None,
-    )
-    .unwrap();
-    let request = candidate.candidate.record.request_digest.clone();
-    assert!(
-        endpoint
-            .prepare_with_cancel(candidate.clone(), || true)
-            .unwrap_err()
-            .to_string()
-            .contains("cancelled before verification")
-    );
-    assert!(matches!(
-        endpoint.query(&request).unwrap(),
-        FormalQueryOutcomeV1::NotRecorded
-    ));
-    assert!(
-        endpoint
-            .prepare(candidate.clone())
-            .unwrap_err()
-            .to_string()
-            .contains("page-store capability missing")
-    );
     let mut page_io = io();
     let no_cancel = std::sync::atomic::AtomicBool::new(false);
     for node in &catalog.new_nodes {
@@ -541,35 +557,6 @@ fn signed_gen_catalogs(case: GenCase) {
         );
     }
     let paid_pool = pages.memory_budget().clone();
-    endpoint
-        .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
-        .unwrap();
-
-    // This valid signed GEN candidate has a descriptor in the declared
-    // closure and physical ObjectStore, but its external original is missing.
-    // The native verifier must fail *before* the incomplete owner guard.
-    let baseline_used = paid_pool.used();
-    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
-    let absent = endpoint
-        .prepare_iws_with_bounded_context(
-            candidate.clone(),
-            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
-            || false,
-        )
-        .unwrap_err();
-    assert!(
-        absent.to_string().contains("IWS native external original"),
-        "{absent}"
-    );
-    assert!(missing_work.remaining_steps() < 100_000_000);
-    assert!(!missing_work.is_child_active());
-    assert_eq!(paid_pool.used(), baseline_used);
-    assert!(matches!(
-        endpoint.query(&request).unwrap(),
-        FormalQueryOutcomeV1::NotRecorded
-    ));
-    // Each retry uses the same signed candidate and physical store. Install
-    // its missing originals in catalog traversal order, one at a time.
     let install = |bytes: &[u8], physical: &mut PageIoBudget, logical: &mut ValueIoBudget| {
         let physical_pages = IncrementalPageStore::open(
             &fixture.path.join("iws-pages"),
@@ -600,6 +587,90 @@ fn signed_gen_catalogs(case: GenCase) {
             )
             .unwrap();
     };
+    if let GenCase::ProtectedTcp(role) = case {
+        return super::protected_tests::exercise_iws_prepare(
+            &fixture,
+            role,
+            &authority,
+            candidate,
+            budgets,
+            &fixture.path.join("iws-pages"),
+            || {
+                for bytes in [
+                    chunk.as_slice(),
+                    wasm_original,
+                    rule_originals[0],
+                    rule_originals[1],
+                    fact,
+                ] {
+                    install(bytes, &mut original_physical, &mut original_logical);
+                }
+            },
+        );
+    }
+    let mut endpoint = FileFormalEndpoint::open_inner(
+        &fixture.pdir,
+        FormalEndpointAuthorizationV1 {
+            authority: authority.clone(),
+            original: authority.clone(),
+            recovery: None,
+            parent: None,
+        },
+        EndpointRole::Primary,
+        key(5),
+        fixture.provider.clone(),
+        true,
+        None,
+    )
+    .unwrap();
+    let request = candidate.candidate.record.request_digest.clone();
+    assert!(
+        endpoint
+            .prepare_with_cancel(candidate.clone(), || true)
+            .unwrap_err()
+            .to_string()
+            .contains("cancelled before verification")
+    );
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    assert!(
+        endpoint
+            .prepare(candidate.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("page-store capability missing")
+    );
+    endpoint
+        .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
+        .unwrap();
+
+    // This valid signed GEN candidate has a descriptor in the declared
+    // closure and physical ObjectStore, but its external original is missing.
+    // The native verifier must fail *before* the incomplete owner guard.
+    let baseline_used = paid_pool.used();
+    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let absent = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        absent.to_string().contains("IWS native external original"),
+        "{absent}"
+    );
+    assert!(missing_work.remaining_steps() < 100_000_000);
+    assert!(!missing_work.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    // Each retry uses the same signed candidate and physical store. Install
+    // its missing originals in catalog traversal order, one at a time.
     install(&chunk, &mut original_physical, &mut original_logical);
     let mut cancel_at = None;
     for bytes in [wasm_original, rule_originals[0], rule_originals[1]] {
@@ -683,6 +754,33 @@ fn signed_gen_catalogs(case: GenCase) {
         FormalQueryOutcomeV1::NotRecorded
     ));
     install(fact, &mut original_physical, &mut original_logical);
+    let runtime_error = match case {
+        GenCase::MissingRuntime => Some("missing GEN Runtime History Result"),
+        GenCase::DuplicateRuntime => Some("duplicate GEN Runtime History Result"),
+        GenCase::WrongRuntimeRoots | GenCase::RuntimeParent => {
+            Some("GEN Runtime History Result roots/parent")
+        }
+        GenCase::LongRuntime => Some("GEN Runtime History Result occurrence/length"),
+        _ => None,
+    };
+    if let Some(expected) = runtime_error {
+        let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+        let error = endpoint
+            .prepare_iws_with_bounded_context(
+                candidate,
+                &mut FormalBoundedContextV1::new(&paid_pool, &work, &mut || false),
+                || false,
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+        assert_eq!(paid_pool.used(), baseline_used);
+        assert!(!work.is_child_active());
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
     if case == GenCase::LastSyncShort {
         let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
         let error = endpoint
