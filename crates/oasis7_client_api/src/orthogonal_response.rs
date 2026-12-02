@@ -10,6 +10,14 @@ pub const MAX_RESUME_RECORDS: usize = 64;
 const MAX_REQUEST_BYTES: usize = 8192;
 type Result<T> = std::result::Result<T, String>;
 
+// A nullable field remains required on the wire. Serde's default Option
+// behavior would otherwise accept omitted fields as the signed explicit null.
+fn required_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    Option::<T>::deserialize(deserializer)
+}
+
 /// JSON numbers cannot preserve all Host sequence/tick values in a browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -96,6 +104,7 @@ pub struct IntentReceipt {
 pub struct ResumeResult {
     pub actor_pubkey: [u8; 32],
     pub session_epoch: u32,
+    #[serde(deserialize_with = "required_option")]
     pub last_committed_seq: Option<DecimalU64>,
     /// Missing historical proofs remain unknown even below the watermark.
     pub records: Vec<IntentReceipt>,
@@ -110,8 +119,11 @@ pub struct ResumeResult {
 pub enum ControlResult {
     Authority {
         actor_pubkey: [u8; 32],
+        #[serde(deserialize_with = "required_option")]
         next_registration_epoch: Option<u32>,
+        #[serde(deserialize_with = "required_option")]
         next_revocation_nonce: Option<DecimalU64>,
+        #[serde(deserialize_with = "required_option")]
         authority: Option<SessionAuthority>,
     },
     Register(AuthorityOperation),
@@ -248,7 +260,6 @@ impl ControlResponse {
                     previous = receipt.client_seq.get();
                 }
             }
-            _ => {}
         }
         Ok(())
     }
