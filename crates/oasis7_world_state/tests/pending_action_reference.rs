@@ -76,13 +76,14 @@ fn action(id: u64) -> ActionEnvelope {
 
 #[test]
 fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
-    check_physical_rows(false);
+    check_physical_rows(false, 13);
 }
 #[test]
 fn mixed_typed_and_legacy_rows_bind_each_position_to_its_physical_original() {
-    check_physical_rows(true);
+    check_physical_rows(true, 13);
+    check_physical_rows(true, 12);
 }
-fn check_physical_rows(mixed: bool) {
+fn check_physical_rows(mixed: bool, initial_cells: u64) {
     let dir = Temp::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
     let page_store = IncrementalPageStore::create(
@@ -126,7 +127,7 @@ fn check_physical_rows(mixed: bool) {
         bytes_remaining: 1 << 20,
     };
     let mut remaining = 3;
-    let mut cells = 13;
+    let mut cells = initial_cells;
     let mut prepare = |source: &_,
                        ctx: &mut _,
                        remaining: &mut _,
@@ -140,7 +141,7 @@ fn check_physical_rows(mixed: bool) {
             prepare_pending_action_references_genesis_v1(source, ctx, remaining, persist, sink)
         }
     };
-    prepare(
+    let prepared = prepare(
         &source,
         &mut MemberRecordWriteContext {
             sink: &mut world_writer,
@@ -177,8 +178,20 @@ fn check_physical_rows(mixed: bool) {
             writes.push(write);
             Ok(())
         },
-    )
-    .unwrap();
+    );
+    if mixed && initial_cells < 13 {
+        assert!(matches!(
+            prepared,
+            Err(
+                oasis7_world_state::incremental_field_member::MemberRecordError::Value(
+                    ValueTreeError::ResourceLimited("pending scalar cells")
+                )
+            )
+        ));
+        assert_eq!(writes.len(), 1, "only field metadata was emitted");
+        return;
+    }
+    prepared.unwrap();
     assert_eq!(cells, if mixed { 0 } else { 13 });
     assert_eq!(remaining, 0);
     assert_eq!(writes.len(), 3); // metadata + 2 independent positions
