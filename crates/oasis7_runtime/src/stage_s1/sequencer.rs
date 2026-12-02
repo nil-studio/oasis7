@@ -151,16 +151,17 @@ impl EpochFencedSequencer {
             .ok_or_else(|| io::Error::other("lease directory"))?
             .canonicalize()?;
         let coordination = coordinate(&parent)?;
+        let new_profile = !parent.join("BINDING").try_exists()?;
         let leaf = path
             .file_name()
             .and_then(|v| v.to_str())
             .ok_or_else(|| io::Error::other("lease filename"))?;
         let binding = Binding::acquire(&parent, Some(leaf), &coordination)?;
         let path = parent.join(leaf);
-        let mut file = open_regular(&path, true)?;
+        let mut file = open_regular(&path, new_profile)?;
         file.lock()?;
         let len = file.metadata()?.len();
-        let epoch = if len == 0 {
+        let epoch = if len == 0 && new_profile {
             1
         } else {
             if len != 32 {

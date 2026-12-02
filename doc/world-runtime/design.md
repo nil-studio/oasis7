@@ -644,6 +644,6 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 ### Stage S1 文件协调身份固定
 
-同owner目录的Local与Epoch不得选择不同锁独立授权。所有acquire及Epoch每次实际事务均先获取固定LOCK，Local终身持有；Epoch在同LOCK下核真实32B lease，并持锁到WAL sync结束。首次仅空owner目录（除空LOCK外无数据）可原子持久发布不可变BINDING，精确绑定Local或Epoch及逻辑lease basename；后续不同mode/leaf、缺失/损坏/替换绑定均拒绝；BINDING已存在时LOCK只允许open-existing，原LOCK缺失或被复制同bytes到另一inode均不heal，也不接纳新的锁域。绑定与LOCK均保持真实named/held inode一致、NoFollow regular与私有File所有权。
+同owner目录的Local与Epoch不得选择不同锁独立授权。所有acquire及Epoch每次实际事务均先获取固定LOCK，Local终身持有；Epoch在同LOCK下核真实32B lease，并持锁到WAL sync结束。首次仅空owner目录（除空LOCK外无数据）可原子持久发布不可变BINDING，精确绑定Local或Epoch及逻辑lease basename；后续不同mode/leaf、缺失/损坏/替换绑定均拒绝；BINDING已存在时LOCK只允许open-existing，原LOCK缺失或被复制同bytes到另一inode均不heal，也不接纳新的锁域。Epoch只有在持LOCK且初始化前BINDING确实不存在的真实首次，才可创建lease并将空文件初始化为epoch1；已知绑定下lease只open-existing且精确32B，缺失/截空拒绝，不能重置持久epoch。绑定与LOCK均保持真实named/held inode一致、NoFollow regular与私有File所有权。
 
 已有WAL、lease或其他profile数据而无BINDING必须RecoveryRequired并保留现场；不能直接补绑定冒充迁移。旧Epoch实例未持新LOCK，安全迁移还需实际停止旧进程并使旧epoch失效，未有该证明前本实现不自动迁移。该规则只强化本地文件后端唯一协调身份，不代签云端storage external epoch CAS硬fencing/HA或Windows持久化。

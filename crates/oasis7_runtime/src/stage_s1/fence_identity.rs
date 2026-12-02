@@ -246,10 +246,18 @@ mod tests {
     }
     #[test]
     fn missing_corrupt_replaced_and_legacy_bindings_do_not_heal() {
-        for damage in 0..4 {
+        for damage in 0..6 {
             let path = root();
-            let epoch = EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).unwrap();
+            let _first =
+                EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).unwrap();
+            let epoch =
+                EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 11, 20).unwrap();
             let mut wal = CommandWal::create(&path, 1, 0).unwrap();
+            let mut committed = frame(1);
+            committed.epoch = epoch.lease().active_epoch;
+            epoch.commit(&mut wal, &committed, 12).unwrap();
+            let wal_path = path.join("wal_00000000000000000001.seg");
+            let original = fs::read(&wal_path).unwrap();
             let binding = path.join("BINDING");
             match damage {
                 0 => fs::remove_file(&binding).unwrap(),
@@ -258,23 +266,21 @@ mod tests {
                     fs::rename(&binding, path.join("saved")).unwrap();
                     fs::copy(path.join("saved"), &binding).unwrap();
                 }
-                _ => {
+                3 => {
                     fs::remove_file(&binding).unwrap();
                     std::os::unix::fs::symlink(path.join("LEASE"), &binding).unwrap();
                 }
+                4 => fs::remove_file(path.join("LEASE")).unwrap(),
+                _ => fs::write(path.join("LEASE"), []).unwrap(),
             }
-            assert!(epoch.commit(&mut wal, &frame(1), 1).is_err());
+            committed.tick = 2;
+            assert!(epoch.commit(&mut wal, &committed, 12).is_err());
             if damage != 2 {
                 assert!(
-                    EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 11, 20).is_err()
+                    EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 21, 30).is_err()
                 );
             }
-            assert_eq!(
-                fs::metadata(path.join("wal_00000000000000000001.seg"))
-                    .unwrap()
-                    .len(),
-                0
-            );
+            assert_eq!(fs::read(&wal_path).unwrap(), original);
             fs::remove_dir_all(path).unwrap();
         }
         let path = root();
