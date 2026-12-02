@@ -394,7 +394,6 @@ class SelectionPart1(unittest.TestCase):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         cases = {
             'scripts/tests/ci-browser-offline-apt.test.py': {'workflow_governance'},
-            'scripts/tests/ci-governance-preview.test.py': {'workflow_governance'},
             'scripts/tests/ci-linux-mold.test.py': {'workflow_governance'},
             'scripts/tests/ci-local-signer-tests.test.py': {'workflow_governance'},
             'scripts/tests/ci-portable-cache-archive.test.py': {'workflow_governance'},
@@ -404,7 +403,6 @@ class SelectionPart1(unittest.TestCase):
         }
         added = {
             'scripts/tests/ci-browser-offline-apt*.test.py',
-            'scripts/tests/ci-governance-preview*.test.py',
             'scripts/tests/ci-linux-mold*.test.py',
             'scripts/tests/ci-local-signer-tests*.test.py',
             'scripts/tests/ci-portable-cache-archive*.test.py',
@@ -448,7 +446,6 @@ class SelectionPart1(unittest.TestCase):
             'scripts/tests/ci-rust-cache-toolchains.test.py',
             'scripts/tests/ci-storage-network.test.py',
             'scripts/tests/ci-browser-offline-apt.test.py',
-            'scripts/tests/ci-governance-preview.test.py',
             'scripts/tests/ci-linux-mold.test.py',
             'scripts/tests/ci-local-signer-tests.test.py',
             'scripts/tests/ci-portable-cache-archive.test.py',
