@@ -6,23 +6,9 @@ on:
   pull_request:
     branches: ["main"]
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-  schedule:
-    - cron: "17,37,57 * * * *"
-  workflow_dispatch:
-    inputs:
-      run_mode:
-        description: "Manual product verification or package build"
-        required: true
-        default: full
-        type: choice
-        options: [full]
-      source_ref:
-        description: "Optional candidate commit or branch for a full run from main"
-        type: string
-        default: ""
 
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || github.event_name == 'schedule' && format('periodic-observe-{0}', github.run_id) || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full') && format('candidate-full-{0}-{1}', github.ref, inputs.source_ref || github.sha) || format('run-{0}', github.run_id) }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -49,48 +35,6 @@ env:
 cache-mode: read
 
 jobs:
-  # Full-tier jobs scheduled for split into rust-full.yml (#7747 WP 3.3).
-  periodic-admission:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    concurrency:
-      group: rust-periodic-admission-main
-      cancel-in-progress: false
-    outputs:
-      run_full: ${{ steps.admit.outputs.run_full }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Verify preinstalled Python for periodic admission
-        run: python3 -c 'import sys; print(sys.version); assert sys.version_info[:2] == (3, 12)'
-      - name: Admit one due full run from actual history
-        id: admit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: python3 scripts/ci-full-result.py admit-periodic --output "$RUNNER_TEMP/admission.json" --github-output "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-periodic-admission-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/admission.json
-          if-no-files-found: error
-          retention-days: 30
-
   main-fast-admission:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -136,7 +80,7 @@ jobs:
           retention-days: 7
 
   select:
-    needs: [periodic-admission, main-fast-admission]
+    needs: [main-fast-admission]
     if: >-
       always() && !cancelled() &&
       (github.event_name != 'pull_request' ||
@@ -145,8 +89,6 @@ jobs:
          (github.event.label.name == 'ci-priority' &&
           github.event.pull_request.head.repo.full_name == github.repository)))) &&
       (github.event_name != 'workflow_dispatch' || inputs.run_mode == 'full') &&
-      (github.event_name != 'schedule' ||
-       (needs.periodic-admission.result == 'success' && needs.periodic-admission.outputs.run_full == 'true')) &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main' ||
        (needs.main-fast-admission.result == 'success' && needs.main-fast-admission.outputs.run_main_fast == 'true'))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
@@ -2414,14 +2356,93 @@ jobs:
       FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && needs.select.outputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
       FORMAL_VERIFY_IMAGE: ghcr.io/nil-studio/oasis7/ci-build@sha256:027eb11ad5c315b7ba3aaf834d3ceff5bd84cf6d4d7dfb196bbe4989fc9aa57c
     steps:
-      - *formal-candidate-container-isolation
+      - name: Verify candidate Formal container isolation
+        if: env.FORMAL_CANDIDATE_IMAGE != ''
+        run: |
+          set -euo pipefail
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+          case "$GITHUB_JOB" in
+            formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
+            *) exit 2 ;;
+          esac
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise SystemExit('candidate Formal image must not access the Docker daemon')
+          PY_SOCKET
+          printf 'RUST_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - *formal-verify-image
-      - *formal-verify-candidate-image
+      - name: Verify the trusted Formal image and workspace
+        if: env.RUST_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$WORKFLOW_SHA"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$TESTED_SHA" = "$GITHUB_SHA"
+          test "$(id -u):$(id -g)" = 1001:1001
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          python3 -I - <<'PY_SOCKET'
+          import errno, socket
+
+          for path in ('/var/run/docker.sock', '/run/docker.sock'):
+              with socket.socket(socket.AF_UNIX) as channel:
+                  try:
+                      channel.connect(path)
+                  except OSError as error:
+                      if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
+                          raise
+                  else:
+                      raise SystemExit('trusted Formal image must not access the Docker daemon')
+          PY_SOCKET
+          test "$PWD" = "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test "$(rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
+          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+      - name: Verify the candidate Formal image and workspace
+        if: env.FORMAL_CANDIDATE_IMAGE != ''
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          test "$PWD" = "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA"
+          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test "$(RUSTUP_AUTO_INSTALL=0 rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
+          RUSTUP_AUTO_INSTALL=0 rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
+          RUSTUP_AUTO_INSTALL=0 rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
+          pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.select.outputs.selection_artifact }}
@@ -2654,7 +2675,6 @@ jobs:
             cp scripts/ci-postgres.py "$authority/ci-postgres.py"
           fi
           python3 "$authority/ci-postgres.py" --repo-root "$GITHUB_WORKSPACE" --plan "$selection"
-
 
   node:
     needs: [select, fast-preflight]
@@ -3101,7 +3121,6 @@ jobs:
           path: output/site-deck-security-qa/
           if-no-files-found: warn
           retention-days: 7
-
 
   workspace-support-other:
     needs: [select, fast-preflight]
@@ -4102,637 +4121,3 @@ jobs:
               runpy.run_path(str(script), run_name='__main__')
           PY
       - *engineering-job-observation
-
-  full-regression-provider:
-    cache-mode: none
-    permissions:
-      contents: read
-      packages: read
-    needs: select
-    if: >-
-      !cancelled() && needs.select.result == 'success' &&
-      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' &&
-      github.workflow_sha == github.sha && needs.select.outputs.source_sha == github.sha &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
-      options: --user 0:0 --init
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      volumes:
-        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
-        - /home/runner/work/_temp:/home/runner/work/_temp
-    defaults:
-      run:
-        shell: bash
-    outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      digest: ${{ steps.pack.outputs.digest }}
-      attempt: ${{ steps.pack.outputs.attempt }}
-      source: ${{ steps.pack.outputs.source }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Build and seal the canonical Provider
-        id: pack
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-        run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA"
-      - name: Upload the canonical Provider
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-regression-provider-${{ github.run_attempt }}
-          path: target/full-provider-transport
-          if-no-files-found: error
-
-  full-regression-builtins:
-    cache-mode: none
-    permissions:
-      contents: read
-      packages: read
-    needs: select
-    if: >-
-      !cancelled() && needs.select.result == 'success' &&
-      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' &&
-      github.workflow_sha == github.sha && needs.select.outputs.source_sha == github.sha &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
-      options: --user 0:0 --init
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      volumes:
-        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
-        - /home/runner/work/_temp:/home/runner/work/_temp
-    defaults:
-      run:
-        shell: bash
-    outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      digest: ${{ steps.pack.outputs.digest }}
-      attempt: ${{ steps.pack.outputs.attempt }}
-      source: ${{ steps.pack.outputs.source }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Build and seal the canonical builtin WASM
-        id: pack
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-        run: bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" builtins
-      - name: Upload the canonical builtin WASM
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-regression-builtins-${{ github.run_attempt }}
-          path: target/full-builtins-transport
-          if-no-files-found: error
-
-  full-regression:
-    cache-mode: write
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-    needs: [select, full-regression-provider, full-regression-builtins]
-    if: >-
-      always() && !cancelled() && needs.select.result == 'success' &&
-      needs.full-regression-provider.result == 'success' &&
-      needs.full-regression-builtins.result == 'success' && github.workflow_sha == github.sha &&
-      needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 210
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: >-
-        --user 1001:1001 --init
-        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
-        --tmpfs /home/runner/.npm:uid=1001,gid=1001,mode=0700,size=512m
-        --tmpfs /home/runner/.cache/oasis7/wasm-bindgen-cli:uid=1001,gid=1001,mode=0700,size=128m,exec
-      volumes:
-        - ${{ github.workspace }}:/home/runner/work/oasis7/oasis7
-        - /home/runner/work/_temp:/home/runner/work/_temp
-        - /home/runner/work/_temp:/home/runner/.cargo
-    env:
-      XDG_CACHE_HOME: /home/runner/.cache
-      CARGO_HOME: /home/runner/.cargo
-      npm_config_cache: /home/runner/.npm
-      RUSTUP_AUTO_INSTALL: "0"
-    defaults:
-      run:
-        shell: bash
-        working-directory: /home/runner/work/oasis7/oasis7
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify fixed trusted full-regression tools and physical aliases
-        run: |
-          set -euo pipefail
-          # The runner rewrites defaults.run.working-directory to its /__w alias.
-          cd -- /home/runner/work/oasis7/oasis7
-          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
-          test "$(stat -c '%d:%i' "$RUNNER_TEMP")" = "$(stat -c '%d:%i' /home/runner/work/_temp)"
-          test "$(id -u):$(id -g)" = 1001:1001
-          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
-          python3 - <<'PY_SOCKET'
-          import errno, socket
-          with socket.socket(socket.AF_UNIX) as channel:
-              try:
-                  channel.connect('/var/run/docker.sock')
-              except OSError as error:
-                  if error.errno not in (errno.ENOENT, errno.EACCES, errno.EPERM):
-                      raise
-              else:
-                  raise SystemExit('trusted full consumer must not have Docker daemon access')
-          PY_SOCKET
-          test "$(stat -c '%d:%i' "$CARGO_HOME")" = "$(stat -c '%d:%i' "$RUNNER_TEMP")"
-          test -w "$CARGO_HOME"
-          mkdir -p /home/runner/work/_temp/ci-tools
-          for name in CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_TERM_COLOR CARGO_NET_RETRY CARGO_REGISTRIES_CRATES_IO_PROTOCOL; do
-            test -n "${!name:-}"
-          done
-          printf '%s\n' /opt/oasis7-node22/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
-          rustup toolchain list
-          test "$(rustup run "$RUST_TOOLCHAIN" rustc --version | cut -d ' ' -f2)" = "$RUST_TOOLCHAIN"
-          rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
-          rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
-          rustup component list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -E '^rust-src( |$)'
-          clang --print-targets | grep -w wasm32
-          llvm-ar --version
-          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
-      - name: Configure mold for the fixed image
-        run: |
-          python3 .github/actions/setup-linux-mold/setup.py --install-dir /opt/oasis7-mold/3.0.0-v1
-          printf 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=%s\n' /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc >>"$GITHUB_ENV"
-      - name: Verify the canonical Provider selection
-        env:
-          NEED_SOURCE: ${{ needs.full-regression-provider.outputs.source }}
-          NEED_DIGEST: ${{ needs.full-regression-provider.outputs.digest }}
-          NEED_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}
-          NEED_ARTIFACT_ID: ${{ needs.full-regression-provider.outputs.artifact-id }}
-        run: |
-          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
-          [[ "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
-          test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
-          test "$NEED_SOURCE" = "$GITHUB_SHA"
-      - name: Download only the canonical Provider from the successful job
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          artifact-ids: ${{ needs.full-regression-provider.outputs.artifact-id }}
-          github-token: ${{ github.token }}
-          repository: nil-studio/oasis7
-          run-id: ${{ github.run_id }}
-          path: target/full-provider-transport
-      - name: Resolve product-document gate range
-        shell: bash
-        run: |
-          set -euo pipefail
-          base_oid="$(git rev-parse --verify 'HEAD^1')"
-          head_oid="$(git rev-parse --verify 'HEAD^{commit}')"
-          printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
-          printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
-      - name: Restore the locked npm downloads
-        uses: ./.github/actions/full-regression-cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: restore
-          role: npm
-          raw-path: /home/runner/.npm
-          key: node-cache-Linux-x64-npm-${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}
-          lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}
-      - name: Install viewer web dependencies
-        run: |
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
-          test "$(npm config get cache)" = /home/runner/.npm
-          npm ci --prefix crates/oasis7_viewer
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
-        with:
-          tool: cargo-deny@0.19.9
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: ci-rust-full-regression-b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e-native-v1
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          save-if: false
-          cache-on-failure: false
-      - name: Resolve wasm-bindgen tool cache metadata
-        id: bindgen-meta
-        shell: bash
-        run: |
-          source scripts/wasm-bindgen-cli-common.sh
-          printf 'version=%s\nroot=%s\n' "$WASM_BINDGEN_LOCK_VERSION" "$WASM_BINDGEN_CACHE_ROOT" >> "$GITHUB_OUTPUT"
-      - name: Restore exact wasm-bindgen tool cache
-        id: bindgen-cache
-        uses: ./.github/actions/full-regression-cache
-        with:
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: restore
-          role: wasm-bindgen
-          raw-path: ${{ steps.bindgen-meta.outputs.root }}
-          bindgen-version: ${{ steps.bindgen-meta.outputs.version }}
-          bindgen-helpers-digest: ${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-          key: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.bindgen-meta.outputs.version }}-${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-      - name: Prepare exact wasm-bindgen tool directory
-        id: prepare-bindgen
-        shell: bash
-        env:
-          BINDGEN_CACHE_HIT: ${{ steps.bindgen-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          source scripts/wasm-bindgen-cli-common.sh
-          if [[ "$BINDGEN_CACHE_HIT" == true ]]; then
-            bindgen_bin="$WASM_BINDGEN_CACHE_ROOT/bin/wasm-bindgen"
-            test -x "$bindgen_bin"
-            test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"
-          else
-            bindgen_bin="$(bash scripts/ensure-wasm-bindgen-cli.sh --ensure-cache --print-bin)"
-          fi
-          test -x "$bindgen_bin"
-          test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"
-          printf 'WASM_BINDGEN_BIN=%s\n' "$bindgen_bin" >> "$GITHUB_ENV"
-      - name: Save prepared wasm-bindgen tool cache
-        if: >-
-          ${{
-            success() &&
-            github.ref == 'refs/heads/main' &&
-            steps.bindgen-cache.outputs.cache-hit != 'true' &&
-            steps.prepare-bindgen.outcome == 'success'
-          }}
-        uses: ./.github/actions/full-regression-cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: save
-          role: wasm-bindgen
-          raw-path: ${{ steps.bindgen-meta.outputs.root }}
-          bindgen-version: ${{ steps.bindgen-meta.outputs.version }}
-          bindgen-helpers-digest: ${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-          cache-hit: ${{ steps.bindgen-cache.outputs.cache-hit }}
-          prepare-outcome: ${{ steps.prepare-bindgen.outcome }}
-          key: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.bindgen-meta.outputs.version }}-${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-      - name: Cache pinned Trunk release archive
-        uses: ./.github/actions/full-regression-cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: restore
-          role: trunk
-          raw-path: runner-temp:ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
-          trunk-version: ${{ env.TRUNK_VERSION }}
-          installer-digest: ${{ hashFiles('scripts/install-ci-trunk.sh') }}
-          key: trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ hashFiles('scripts/install-ci-trunk.sh') }}
-      - name: Install verified pinned Trunk
-        shell: bash
-        run: bash scripts/install-ci-trunk.sh "$RUNNER_TEMP/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz" "$RUNNER_TEMP/ci-tools/bin"
-      - name: Prepare trusted cache sentinel
-        if: github.ref == 'refs/heads/main'
-        run: |
-          test "$GITHUB_REF" = refs/heads/main
-          mkdir -p "$RUNNER_TEMP/cache-permission-sentinel"
-          printf 'trusted-v2\n' > "$RUNNER_TEMP/cache-permission-sentinel/sentinel"
-      - name: Save trusted cache sentinel
-        if: github.ref == 'refs/heads/main'
-        uses: ./.github/actions/full-regression-cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: save
-          role: sentinel
-          raw-path: runner-temp:cache-permission-sentinel
-          key: oasis7-cache-permission-sentinel-trusted-v2
-      - name: Verify the canonical builtin selection
-        env:
-          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
-          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
-          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
-          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
-        run: |
-          [[ "$NEED_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
-          [[ "$NEED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$NEED_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
-          test "$NEED_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT"
-          test "$NEED_SOURCE" = "$GITHUB_SHA"
-      - name: Download only the canonical builtin WASM from the successful job
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          artifact-ids: ${{ needs.full-regression-builtins.outputs.artifact-id }}
-          github-token: ${{ github.token }}
-          repository: nil-studio/oasis7
-          run-id: ${{ github.run_id }}
-          path: target/full-builtins-transport
-      - name: Hydrate canonical builtin WASM without a daemon
-        env:
-          NEED_SOURCE: ${{ needs.full-regression-builtins.outputs.source }}
-          NEED_DIGEST: ${{ needs.full-regression-builtins.outputs.digest }}
-          NEED_ATTEMPT: ${{ needs.full-regression-builtins.outputs.attempt }}
-          NEED_ARTIFACT_ID: ${{ needs.full-regression-builtins.outputs.artifact-id }}
-        run: |
-          cd -- /home/runner/work/oasis7/oasis7
-          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
-          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
-          test "$(find target/full-builtins-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = builtins.tar
-          python3 scripts/ci-trusted-full-builtins.py consume --root "$PWD" \
-            --archive "$PWD/target/full-builtins-transport/builtins.tar" \
-            --target "$PWD/target/full-builtins-import" --source "$NEED_SOURCE" \
-            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
-            --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
-      - name: Run full test tier
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          OASIS7_TRUSTED_FULL_PROVIDER_ARTIFACT_ID: ${{ needs.full-regression-provider.outputs.artifact-id }}
-          OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}
-          OASIS7_TRUSTED_FULL_PROVIDER_SHA256: ${{ needs.full-regression-provider.outputs.digest }}
-        run: |
-          cd -- /home/runner/work/oasis7/oasis7
-          test "$(pwd -P)" = /home/runner/work/oasis7/oasis7
-          test "$(stat -c '%d:%i' "$PWD")" = "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")"
-          export OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE="$PWD/target/full-provider-transport/provider.tar"
-          test "$(find target/full-provider-transport -mindepth 1 -maxdepth 1 -printf '%f\n')" = provider.tar
-          test "$(cargo-deny --version)" = "cargo-deny 0.19.9"
-          venv=$(mktemp -d "$RUNNER_TEMP/full-doc-venv.XXXXXX")
-          python3 -m venv "$venv"
-          "$venv/bin/python" -m pip install --disable-pip-version-check --requirement scripts/doc-governance-requirements.txt
-          PATH="$venv/bin:$PATH" CI_VERBOSE=1 ./scripts/ci-tests.sh full-extended
-
-      - name: Run Rust governance report
-        if: always()
-        run: |
-          cd -- /home/runner/work/oasis7/oasis7
-          ./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance
-
-      - name: Append Rust governance summary
-        if: always()
-        run: cat output/rust-governance/summary.md >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Upload Rust governance report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-governance-report
-          path: output/rust-governance
-          if-no-files-found: error
-
-  candidate-full-regression:
-    cache-mode: read
-    needs: select
-    if: >-
-      always() && !cancelled() && needs.select.result == 'success' &&
-      needs.select.outputs.trusted_source != 'true' && github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 210
-    steps:
-      - *linux-mold-tools-checkout
-      - name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha }}
-        with:
-          ref: ${{ needs.select.outputs.tested_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Record exact candidate identity
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tested_oid="$(git rev-parse --verify 'HEAD^{commit}')"
-          test "$tested_oid" = "$SOURCE_SHA"
-          printf 'Event: %s\nRef: %s\nSource HEAD / tested commit: %s\nTested tree: %s\n' "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$tested_oid" "$(git rev-parse 'HEAD^{tree}')" >>"$GITHUB_STEP_SUMMARY"
-      - name: Resolve product-document gate range
-        shell: bash
-        run: |
-          set -euo pipefail
-          base_oid="$(git rev-parse --verify 'HEAD^1')"
-          head_oid="$(git rev-parse --verify 'HEAD^{commit}')"
-          printf 'OASIS7_PRODUCT_DOC_BASE=%s\n' "$base_oid" >>"$GITHUB_ENV"
-          printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: crates/oasis7_viewer/package-lock.json
-      - name: Install viewer web dependencies
-        run: npm ci --prefix crates/oasis7_viewer
-      - name: Install pinned Rust toolchains
-        run: |
-          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rustfmt --component clippy
-          rustup default "${RUST_TOOLCHAIN}"
-          rustup toolchain install "${OASIS7_WASM_TOOLCHAIN}" --profile minimal --component rust-src
-          rustup target add "${OASIS7_WASM_TARGET}" --toolchain "${OASIS7_WASM_TOOLCHAIN}"
-          rustup target add wasm32-unknown-unknown
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
-        with:
-          tool: cargo-deny@0.19.9
-      - name: Install system deps
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- \
-            clang \
-            llvm \
-            pkg-config \
-            libwayland-dev \
-            wayland-protocols \
-            libxkbcommon-dev \
-            libx11-dev \
-            libxi-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev \
-            libasound2-dev \
-            libudev-dev
-          clang --print-targets | grep -w wasm32
-          llvm-ar --version
-      - name: Stabilize Rust cache toolchains
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: false
-          shared-key: ci-shared-native-trusted-v4
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          cache-on-failure: false
-      - name: Resolve wasm-bindgen tool cache metadata
-        id: bindgen-meta
-        shell: bash
-        run: |
-          source scripts/wasm-bindgen-cli-common.sh
-          printf 'version=%s\nroot=%s\n' "$WASM_BINDGEN_LOCK_VERSION" "$WASM_BINDGEN_CACHE_ROOT" >> "$GITHUB_OUTPUT"
-      - name: Restore exact wasm-bindgen tool cache
-        id: bindgen-cache
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: ${{ steps.bindgen-meta.outputs.root }}
-          key: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.bindgen-meta.outputs.version }}-${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-      - name: Prepare exact wasm-bindgen tool directory
-        id: prepare-bindgen
-        shell: bash
-        env:
-          BINDGEN_CACHE_HIT: ${{ steps.bindgen-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          source scripts/wasm-bindgen-cli-common.sh
-          if [[ "$BINDGEN_CACHE_HIT" == true ]]; then
-            bindgen_bin="$WASM_BINDGEN_CACHE_ROOT/bin/wasm-bindgen"
-            test -x "$bindgen_bin"
-            test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"
-          else
-            bindgen_bin="$(bash scripts/ensure-wasm-bindgen-cli.sh --ensure-cache --print-bin)"
-          fi
-          test -x "$bindgen_bin"
-          test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"
-          printf 'WASM_BINDGEN_BIN=%s\n' "$bindgen_bin" >> "$GITHUB_ENV"
-      - name: Cache pinned Trunk release archive
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
-          key: trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ hashFiles('scripts/install-ci-trunk.sh') }}
-      - name: Install verified pinned Trunk
-        shell: bash
-        run: bash scripts/install-ci-trunk.sh "$RUNNER_TEMP/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz" "$RUNNER_TEMP/ci-tools/bin"
-      - name: Install product-document Markdown parser
-        run: python3 -m pip install --disable-pip-version-check --requirement scripts/doc-governance-requirements.txt
-      - name: Run full test tier
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-        run: CI_VERBOSE=1 ./scripts/ci-tests.sh full-extended
-
-      - name: Run Rust governance report
-        if: always()
-        run: ./scripts/ci-rust-governance-report.sh --out-dir output/rust-governance
-
-      - name: Append Rust governance summary
-        if: always()
-        run: cat output/rust-governance/summary.md >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Upload Rust governance report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-governance-report
-          path: output/rust-governance
-          if-no-files-found: error
-
-  explicit-full-gate:
-    name: explicit-full-gate
-    if: >-
-      always() && needs.select.result != 'skipped' &&
-      (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: read
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
-      options: --user 1001:1001
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    needs: [select, baseline, rust-baseline, rust-architecture, oasis7-required, formal-process, distfs, node, net, viewer-js-required, workspace-support-other, scenario-regression, workflow-governance, fleet-health, oasis7-test-build-candidate, oasis7-test-build-trusted, full-regression, candidate-full-regression]
-    steps:
-      - name: Require successful full planning
-        env:
-          SELECT_RESULT: ${{ needs.select.result }}
-        run: test "$SELECT_RESULT" = success
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.select.outputs.policy_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Trust the checked-out workspace path in the job container
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Verify preinstalled Python
-        run: python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.select.outputs.authority_artifact }}
-          path: ${{ runner.temp }}/ci-authority
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.select.outputs.selection_artifact }}
-          path: ${{ runner.temp }}
-      - *validate-complete-selection
-      - *validate-rust-architecture-handoff
-      - name: Require complete full inventory and exact source
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          WORKFLOW_SHA: ${{ github.workflow_sha }}
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          RUN_MODE: ${{ inputs.run_mode }}
-          NEEDS: ${{ steps.rust-architecture-handoff.outputs.legacy-needs }}
-        run: |
-          env -u PYTHONPATH python3 -P - <<'PY'
-          import importlib.util, os, runpy, sys
-          from pathlib import Path
-          temp = Path(os.environ['RUNNER_TEMP'])
-          authority = temp / 'ci-authority'
-          launcher_path = authority / 'run-ci-authority-python.py'
-          launcher = None
-          if launcher_path.is_file():
-              spec = importlib.util.spec_from_file_location('_ci_authority_launcher', launcher_path)
-              launcher = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(launcher)
-          else:
-              sys.path[0] = str(authority.resolve())
-          shared = ['--plan', (temp / 'selection.json').read_text(encoding='utf-8'),
-                    '--needs', os.environ['NEEDS']]
-          def trusted_main(name, arguments):
-              script = authority / name
-              try:
-                  if launcher is not None:
-                      launcher.main([str(script), *arguments])
-                  else:
-                      sys.argv = [str(script.resolve()), *arguments]
-                      runpy.run_path(str(script.resolve()), run_name='__main__')
-              except SystemExit as error:
-                  if error.code not in (None, 0):
-                      raise
-          trusted_main('ci-required-result.py', ['--full', *shared,
-              '--event-name', os.environ['EVENT_NAME'], '--ref', os.environ['REF'],
-              '--workflow-sha', os.environ['WORKFLOW_SHA'], '--source-sha', os.environ['SOURCE_SHA'],
-              '--run-mode', os.environ['RUN_MODE']])
-          trusted_main('ci-full-result.py', ['produce', *shared, '--output', str(temp / 'full-result.json')])
-          PY
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-full-result-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/full-result.json
-          if-no-files-found: error
-          retention-days: 30
