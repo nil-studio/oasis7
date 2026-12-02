@@ -206,6 +206,9 @@ impl<'a> NativeOutbox<'a> {
     ) -> Result<()> {
         self.transact(|state| state.remember_certificate(authority, certificate))
     }
+    pub fn certificate(&self) -> Result<Option<Vec<u8>>> {
+        Ok(self.read()?.certificate().map(<[u8]>::to_vec))
+    }
     pub fn cursor(&self) -> Result<Option<String>> {
         Ok(self.read()?.cursor().map(str::to_owned))
     }

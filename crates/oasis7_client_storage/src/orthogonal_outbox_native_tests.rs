@@ -53,6 +53,7 @@ fn native_restart_and_per_original_proofs_preserve_unproven_forty_one() {
     let restored = store.open_outbox(part()).unwrap();
     assert_eq!(restored.cursor().unwrap().as_deref(), Some("projection:17"));
     assert_eq!(restored.last_service_tick().unwrap(), 39);
+    assert_eq!(restored.certificate().unwrap(), Some(cert(0)));
     assert_eq!(restored.next_sequence(0).unwrap(), Some(43));
     assert_eq!(restored.pending().unwrap().len(), 3);
     assert_eq!(
