@@ -12,6 +12,7 @@ Testnet 在同一个不可变 source plan 后并行启动 Web 构建与原生编
 - 上游要求：[CI 分级执行 PRD](ci-tiered-execution.prd.md)
 - 可执行测试命令和平台限制：[testing-manual.md](../../../testing-manual.md)
 - 提案：[CI 基础镜像](ci-base-images.design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)
+- 门禁准出与退场治理权威：[CI 瘦身治理原则、分级裁剪方案与安全退场标准流程](ci-slimming-and-retirement-governance.md)（低效门禁评估、工作流五档处置基线及跨受信 `BASE` 安全退场流程以此为准；待代码/Chore 切片落地时同步刷新下文运行态细节）
 
 **实施边界**：[快速反馈与周期回归设计](#ci-fast-pr-periodic-full-design)已在当前候选接线。以下接口描述同一变更内的选择器、driver、workflow 和发布消费者；生效范围仍由可信 BASE、部署的 workflow 与实际保护决定。hosted 完整覆盖、十分钟/P95 和四小时容量分别待实测，不能由本地 fixture 或文档状态代签。
 
@@ -43,7 +44,7 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 | 独立打包、缓存、预览、站点与确定性 workflow | `.github/workflows/ci-base-images.yml`、`ecs-packages.yml`、`newapi-bridge-service-package.yml`、`release-packages.yml`、`rust-cache.yml`（以上含 `packaging_contracts`）；`testnet-packages.yml`（含 `packaging_contracts`、`operational_contracts`、`windows_rollout`）；`pages.yml`（含 `site_quality`）；`ecs-build-metrics.yml`（含 `compile_metrics`）；`daily-github-release.yml`（仅手动）、`hosted-login-linux-build.yml`、`native-cache-diagnostic.yml`、`pr-fast-preview.yml`、`storage-acceptance.yml`、`wasm-darwin-docker-evidence.yml`、`wasm-determinism-gate.yml` | baseline、workflow_governance 及对应专项合同组 |
 | 独立非 Python CI/构建脚本与测试 | `scripts/ci-cache-diagnostic.README.md`、`ci-compile-metrics*.sh`、`ci-rust-cache-admission*.cjs`、`ci-rust-governance-report*.sh`、`ci-tests-warning-zero-contract.test.sh`、`ci-browser-tools/package*.json`、`build-viewer-software-safe.sh`、`build-game-launcher-bundle*.sh`、`build-wasm-module.test.sh`、`build-wasm-builder-workspace.test.sh`、`build-builtin-wasm-candidate-batch.test.sh` | baseline 及对应 `workflow_governance` / `packaging_contracts` / `operational_contracts` / `compile_metrics` / Viewer / `site_quality` 消费者组 |
 
-精确分类只影响共享控制的全量判定，不提前结束该路径的分析，也不撤销 Cargo、嵌入输入、测试消费者或其他规则选择的组；混合修改取并集，删除与重命名两端分别判定。未列入表中的 `.github` 文件仍保守全量，包括新增或改名后的 workflow、共享 Actions、`command-center.yml` 及 `rust.yml`。`scripts/security/**` 继续使用既有 workflow_governance 规则，CodeQL 的独立扫描、运营开关与 required/advisory 边界不变。
+精确分类只影响共享控制的全量判定，不提前结束该路径的分析，也不撤销 Cargo、嵌入输入、测试消费者或其他规则选择的组；混合修改取并集，删除与重命名两端分别判定。未列入表中的 `.github` 文件仍保守全量，包括新增或改名后的 workflow、共享 Actions、`command-center.yml`、`rust.yml` 及拆流后的 `rust-full.yml`（上表中部分历史工作流已退役，`ecs-build-metrics.yml`、`pr-fast-preview.yml`、`codeql-rust-model-diagnostic.yml` 等存量工作流的退役清退与 `codeql.yml` 降频计划统一以[工作流处置基线表](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)为准，待对应 Chore 切片合入时同步刷新 `scoped_control_paths` 与本表）。`scripts/security/**` 继续使用既有 workflow_governance 规则，CodeQL 的独立扫描、运营开关与 required/advisory 边界不变。
 
 根 workspace `Cargo.toml`、含外部包或独立变更的根 `Cargo.lock`、共享 build 脚本及其他未单列 CI 控制保持原覆盖。白名单与验证归属均来自同一事件 BASE；候选新增分类不能缩小本轮基线覆盖。
 
@@ -51,7 +52,7 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 
 custody Worker（`crates/oasis7_custody_worker/`）及其 CI 执行与 54 条跨 crate `workspace_support_profile_paths` 触发规则均已下线并物理删除：`hosted_identity` 等跨 crate 文件不再触发 custody 平台测试，其他 backend 功能也不因此增加该平台测试。
 
-`./scripts/ci-tests.sh required` 是普通必要测试的本地入口；`full` 保留广覆盖回归。Rust workflow 的四小时完整回归按[当前分层接口](#ci-fast-pr-periodic-full-design)执行；真实产品测试、WASM 确定性、共识、持久化、安全、升级恢复和跨平台打包继续保留。
+`./scripts/ci-tests.sh required` 是普通必要测试的本地入口；`full` 保留广覆盖回归。周期与手动四小时完整回归（现由 `.github/workflows/rust-full.yml` 承载，日常 `push` / `pull_request` 由 `rust.yml` 承载）按[当前分层接口](#ci-fast-pr-periodic-full-design)与[同源熔断治理规范](ci-slimming-and-retirement-governance.md#principles)执行；真实产品测试、WASM 确定性、共识、持久化、安全、升级恢复和跨平台打包继续保留。
 
 Command Center 的独立目录由 `command_center` 组保留路径归属（已核实仅为使用说明的 `tools/oasis7-command-center/README.md` 从该目录规则中排除，保留 baseline 文档治理；排除只作用于这条显式规则，真实嵌入或测试消费者仍可选择相应组，删除和重命名仍检查两端）。因 Command Center 当前暂停推进，可信配置启用 `command_center_offline_version=1` 后将 `command_center` 组收口至 `baseline`，并解除共享 signer protocol、local signer、context、secure envelope crate 及通用开发脚本对该组的连带选择；独立 `tools/oasis7-command-center/**/Cargo.toml` 与 `Cargo.lock` 清单继续执行 `rust_baseline` 与 `cargo_tooling_contracts` 的锁文件审计及独立 `--locked` 元数据校验。
 
