@@ -207,7 +207,7 @@ impl Fixture {
                 if wrong_ack && let ControlResult::Intent(receipt) = &mut result {
                     receipt.original_intent_digest = [99; 32];
                 }
-                let invalid = kind == ControlKind::Resume && count > 0 && bad > 0 && bad != 99;
+                let invalid = kind == ControlKind::Resume && count > 0 && (1..=4).contains(&bad);
                 let expected = ExpectedResponse::new(
                     kind,
                     if invalid && bad == 1 {
