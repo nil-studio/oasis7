@@ -18,7 +18,7 @@
 实现支持 Rust、Python、JavaScript/TypeScript、GitHub Actions 四类分析，按下述 unit/profile 批次逐项验收和启用。已配置为 observe 的非 Rust default 批次按 PR 影响选择语言单元；默认分支每六小时更新已启用的非 Rust 默认查询基线，Rust default 使用独立每日时段；每日运行已启用的扩展批次。初始以四个稳定的语言级单元部署，不预设每个 Rust crate 都有独立扫描价值。
 
 <a id="rust-daily-baseline-goal"></a>
-**Rust 当前目标是每日一次主干 default 扫描。** `rust-repo/default=baseline` 是验收后的正式持续运行模式，每日北京时间 11:29（UTC 03:29）扫描可信 main，保留完整 Rust 分析单元、原 37 条查询、适用 Linux 覆盖、官方上传和平台结果核验。Rust PR observe 不列入当前目标或后续必做项；Rust extended 与更广 target/角色覆盖按各自范围另行安排，不作为日频目标完成前置。其他语言的既有 PR observe 策略保持。
+**Rust 当前目标是每日一次主干 default 扫描。** `rust-repo/default=baseline` 是验收后的正式持续运行模式，每日北京时间 11:29（UTC 03:29）扫描可信 main，保留完整 Rust 分析单元、原 37 条查询、适用 Linux 覆盖、官方上传和平台结果核验。Rust PR observe 不列入当前目标或后续必做项；Rust extended 与更广 target/角色覆盖按各自范围另行安排，不作为日频目标完成前置。其他语言的既有 PR observe 运行态说明保留如下；关于将日常 `pull_request` 陪跑扫描降频收敛至 `main` 定时/手动基线的准出治理决策，统一以 [CI 瘦身治理与安全退场规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 为准，待对应降频切片合入时同步更新本文触发描述。
 
 日频目标完成后，后续工作是观察自然调度、失败与新鲜度，并处置实际告警。后续若决定改变 Rust 触发范围，先重新确定执行路径、预算与验收；不因全局 observe 或现有 planner 支持而自行开启 Rust PR 扫描。
 
