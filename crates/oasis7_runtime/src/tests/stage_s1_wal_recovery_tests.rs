@@ -331,3 +331,34 @@ fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
+    use crate::stage_s1::sequencer::EpochFencedSequencer;
+    let root = std::env::temp_dir().join(format!("o7-fence-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("LEASE");
+    let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
+    let mut wal = CommandWal::create(&root, 1, 0).unwrap();
+    std::fs::rename(&path, root.join("old-lease")).unwrap();
+    std::fs::write(&path, lease.lease().encode()).unwrap();
+    assert!(
+        lease
+            .commit(
+                &mut wal,
+                &WalFrame {
+                    epoch: 1,
+                    tick: 1,
+                    payload: vec![7]
+                },
+                1
+            )
+            .is_err()
+    );
+    assert!(
+        std::fs::read(root.join("wal_00000000000000000001.seg"))
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

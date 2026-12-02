@@ -4,6 +4,24 @@ use std::{
     io,
     path::Path,
 };
+fn open_regular(path: &Path, create: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("invalid fence file"));
+    }
+    Ok(file)
+}
 pub struct LocalFlockSequencer {
     lock: File,
     directory: std::path::PathBuf,
@@ -11,12 +29,7 @@ pub struct LocalFlockSequencer {
 impl LocalFlockSequencer {
     pub fn acquire(directory: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(directory)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(directory.join("LOCK"))?;
+        let lock = open_regular(&directory.join("LOCK"), true)?;
         lock.try_lock().map_err(io::Error::other)?;
         Ok(Self {
             lock,
@@ -101,6 +114,7 @@ impl EpochLease {
 /// Shared-volume lease adapter: the same OS lock covers lease inspection and WAL sync.
 /// Deploy only on storage that provides coherent cross-host locking and durable writes.
 pub struct EpochFencedSequencer {
+    identity: File,
     lease_path: std::path::PathBuf,
     lease: EpochLease,
 }
@@ -115,12 +129,7 @@ impl EpochFencedSequencer {
         if deadline_ms <= now_ms {
             return Err(io::Error::other("invalid lease deadline"));
         }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
+        let mut file = open_regular(path, true)?;
         file.lock()?;
         let len = file.metadata()?.len();
         let epoch = if len == 0 {
@@ -152,7 +161,9 @@ impl EpochFencedSequencer {
         if let Some(parent) = path.parent() {
             File::open(parent)?.sync_all()?;
         }
+        file.unlock()?;
         Ok(Self {
+            identity: file,
             lease_path: path.into(),
             lease,
         })
@@ -186,15 +197,19 @@ impl EpochFencedSequencer {
         action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
         use std::io::Read;
-        let mut options = OpenOptions::new();
-        options.read(true).write(true);
+        let mut file = open_regular(&self.lease_path, false)?;
+        file.lock()?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
+            use std::os::unix::fs::MetadataExt;
+            let expected = self.identity.metadata()?;
+            let actual = file.metadata()?;
+            if actual.dev() != expected.dev() || actual.ino() != expected.ino() {
+                return Err(io::Error::other("WAL lease replaced"));
+            }
         }
-        let mut file = options.open(&self.lease_path)?;
-        file.lock()?;
+        #[cfg(not(unix))]
+        let _ = &self.identity;
         if file.metadata()?.len() != 32 || !file.metadata()?.is_file() {
             return Err(io::Error::other("corrupt lease"));
         }
