@@ -867,14 +867,14 @@ fn compression_handles_partial_writes_and_does_not_hide_real_io_errors() {
     let mut raw = vec![0; 512 * 1024];
     let mut state = 0x1234_5678_9abc_def0u64;
     // Repeat within the bounded 256KiB online decoder history.
-    for chunk in raw[..128 * 1024].chunks_mut(8) {
+    for chunk in raw[..32 * 1024].chunks_mut(8) {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
         chunk.copy_from_slice(&state.to_le_bytes());
     }
-    for offset in (128 * 1024..raw.len()).step_by(128 * 1024) {
-        raw.copy_within(..128 * 1024, offset);
+    for offset in (32 * 1024..raw.len()).step_by(32 * 1024) {
+        raw.copy_within(..32 * 1024, offset);
     }
     let hash = store.hash_hex(&raw);
     let mut writer = Writer {

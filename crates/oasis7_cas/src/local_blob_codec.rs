@@ -330,9 +330,13 @@ mod tests {
     }
 }
 
-pub(crate) const ONLINE_WINDOW_LOG: u32 = 18;
-fn decoder_input_capacity(_window: Option<u32>) -> usize {
-    zstd::zstd_safe::DCtx::in_size()
+pub(crate) const ONLINE_WINDOW_LOG: u32 = 16;
+fn decoder_input_capacity(window: Option<u32>) -> usize {
+    if window.is_some() {
+        8192
+    } else {
+        zstd::zstd_safe::DCtx::in_size()
+    }
 }
 
 #[cfg(test)]
@@ -348,7 +352,8 @@ mod budget_tests {
             .collect();
         let hash = store.put_bytes(&bytes).unwrap();
         drop(bytes);
-        let mut context = None;
+        let mut context = Some(zstd::zstd_safe::DCtx::create());
+        let initial_context = context.as_ref().unwrap().sizeof();
         let (_, receipt) = decode_with_context(
             HashAlgorithm::Blake3,
             &hash,
@@ -363,7 +368,7 @@ mod budget_tests {
         let native = context.unwrap().sizeof();
         // One unknown-size large frame retains its native workspace through EOF.
         // C same-version per-block peak/EOF comparison corroborates this oracle.
-        assert!(native > 95968 + (1 << ONLINE_WINDOW_LOG));
+        assert!(native > initial_context + (1 << ONLINE_WINDOW_LOG));
         let input = decoder_input_capacity(Some(ONLINE_WINDOW_LOG));
         // Includes the 8KiB copy buffer and 56KiB allowance for writer/hash,
         // prefix, paths, proof and small allocations; inbound chunk must be gone.
