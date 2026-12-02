@@ -29,11 +29,14 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                          ordinary_universal_sharding_version=1,
                          ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'])
 
-    def eligible(self, **changes):
+    def contract(self, **changes):
         result = selector.materialize_execution_contracts(self.config, self.plan | changes)
         self.assertEqual(result['ordinary_artifact_partition_version'], 2)
         self.assertEqual(result['ordinary_partitions'], self.plan['ordinary_partitions'])
-        return result['ordinary_execution_contract']['candidate_container_eligible']
+        return result['ordinary_execution_contract']
+
+    def eligible(self, **changes):
+        return self.contract(**changes)['candidate_container_eligible']
 
     def test_required_package_and_exact_fast_risk_targets_require_host(self):
         self.assertFalse(self.eligible())
@@ -41,11 +44,20 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                    target_name='oasis7_chain_runtime')
         fast = dict(fast_test_inventory_version=1, ordinary_fast_targets=[lib])
         self.assertTrue(self.eligible(**fast))
+        self.assertEqual(self.contract(**fast)['build_container_eligible'], True)
+        self.assertEqual(self.contract(**fast)['host_docker_partitions'], [])
         self.assertFalse(self.eligible(**(fast | {'ordinary_fast_targets': [self.dependency]})))
+        dep_contract = self.contract(**(fast | {'ordinary_fast_targets': [self.dependency]}))
+        self.assertFalse(dep_contract['candidate_container_eligible'])
+        self.assertTrue(dep_contract['build_container_eligible'])
+        self.assertEqual(dep_contract['host_docker_partitions'], ['native-0'])
         self.assertFalse(self.eligible(**(fast | {'ordinary_risk_targets': [self.dependency]})))
         self.assertFalse(self.eligible(**(fast | {'ordinary_full_fast_targets': [self.dependency]})))
         self.assertFalse(self.eligible(ordinary_fast_targets=[lib]))  # No narrowing version.
-        self.assertFalse(self.eligible(**(fast | {'test_policy_changed': True})))
+        policy_contract = self.contract(**(fast | {'test_policy_changed': True}))
+        self.assertFalse(policy_contract['candidate_container_eligible'])
+        self.assertFalse(policy_contract['build_container_eligible'])
+        self.assertEqual(policy_contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
     def test_missing_names_and_empty_narrowing_cannot_hide_required_target(self):
         fast = dict(fast_test_inventory_version=1)
@@ -54,6 +66,9 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                        dict(package='oasis7_chain_runtime')):
             with self.subTest(target=target):
                 self.assertFalse(self.eligible(**fast, ordinary_fast_targets=[target]))
+                contract = self.contract(**fast, ordinary_fast_targets=[target])
+                self.assertTrue(contract['build_container_eligible'])
+                self.assertEqual(contract['host_docker_partitions'], ['native-0'])
         self.assertFalse(self.eligible(**fast, ordinary_fast_targets=[]))
         self.assertTrue(self.eligible(**fast, ordinary_fast_targets=[], oasis7_required_packages=[]))
         other = self.dependency | {'package': 'oasis7_runtime'}
@@ -73,6 +88,19 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         for targets in bad:
             with self.subTest(targets=targets), self.assertRaises(ValueError):
                 selector.validate_config(self.config | {'ordinary_host_docker_targets': targets})
+
+    def test_full_scope_disables_build_container_and_routes_all_native_partitions_to_host(self):
+        for risk_targets in (None, [dict(package='oasis7_runtime', target_kind='test')]):
+            for scope in ('full', 'explicit-full'):
+                with self.subTest(scope=scope, risk_targets=risk_targets):
+                    contract = self.contract(
+                        scope=scope,
+                        test_policy_changed=False,
+                        ordinary_risk_targets=risk_targets,
+                    )
+                    self.assertFalse(contract['candidate_container_eligible'])
+                    self.assertFalse(contract['build_container_eligible'])
+                    self.assertEqual(contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
 
 class _ScopeFixtureBase(unittest.TestCase):

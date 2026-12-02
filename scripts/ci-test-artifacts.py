@@ -994,7 +994,13 @@ def resolve_ordinary_execution_contract(plan):
                 'required_host_docker_wasm_fixtures', 'delegated_clippy'))
             or not raw['partitions']
             or any(fx not in ('builtin_test_modules', 'provider_preview_wasm')
-                   for fx in raw['required_host_docker_wasm_fixtures'])):
+                   for fx in raw['required_host_docker_wasm_fixtures'])
+            or ('build_container_eligible' in raw and type(raw['build_container_eligible']) is not bool)
+            or ('host_docker_partitions' in raw and (
+                not isinstance(raw['host_docker_partitions'], list)
+                or any(not isinstance(item, str) or not item for item in raw['host_docker_partitions'])
+                or len(raw['host_docker_partitions']) != len(set(raw['host_docker_partitions']))
+            ))):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
     deferred = raw.get('deferred_cases')
     if (not isinstance(deferred, dict) or set(deferred) - {'runtime-tests'}
@@ -2644,6 +2650,17 @@ def ordinary_candidate_image_eligible(plan):
         and (t.get('package') not in _PREVIEW_PROVIDER_FIXTURE_OWNERS or plan.get('scope') not in ('full', 'explicit-full'))
         for t in risk_targets
     )
+
+
+def ordinary_build_image_eligible(plan):
+    """Allow the non-root build image when no Docker build fixture is required."""
+    if not isinstance(plan, dict):
+        return False
+    if 'ordinary_execution_contract' in plan:
+        contract = resolve_ordinary_execution_contract(plan)
+        if 'build_container_eligible' in contract:
+            return bool(contract['build_container_eligible'])
+    return ordinary_candidate_image_eligible(plan)
 
 
 def ordinary_candidate_isolation_preflight(socket_path=Path('/var/run/docker.sock')):
@@ -4420,8 +4437,52 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
 
     # Only ownership and ordering change. Unknown items still execute completely
     # with a positive estimate; case counts and elapsed milliseconds never mix.
-    for entry in sorted(remaining, key=lambda item: (
-            -weight(item), item['binary'], item.get('filter', ''), item.get('name', ''))):
+    host_docker_targets = (effective_plan.get('ordinary_host_docker_targets')
+                           if isinstance(effective_plan, dict) and 'ordinary_host_docker_targets' in effective_plan
+                           else None)
+    if host_docker_targets is None:
+        scope_file = ROOT / 'scripts/ci-required-scope.json'
+        if scope_file.is_file():
+            try:
+                loaded_scope = json.loads(scope_file.read_text(encoding='utf-8'))
+                if isinstance(loaded_scope, dict) and 'ordinary_host_docker_targets' in loaded_scope:
+                    host_docker_targets = loaded_scope['ordinary_host_docker_targets']
+            except (OSError, ValueError, TypeError):
+                host_docker_targets = None
+    if host_docker_targets is None:
+        host_docker_targets = _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ())
+    host_docker_identities = {
+        (row['package'], row['target_kind'], row['target_name'])
+        for row in (host_docker_targets or ())
+        if isinstance(row, dict) and isinstance(row.get('package'), str)
+        and isinstance(row.get('target_kind'), str) and isinstance(row.get('target_name'), str)
+    }
+    pinned_owner = None
+    if host_docker_identities:
+        contract = (resolve_ordinary_execution_contract(effective_plan)
+                    if isinstance(effective_plan, dict) and 'ordinary_execution_contract' in effective_plan
+                    else {})
+        host_parts = [p for p in (contract.get('host_docker_partitions') or ()) if p in owners]
+        pinned_owner = host_parts[0] if host_parts else ('native-0' if 'native-0' in owners else owners[0])
+
+    def is_host_docker_entry(entry):
+        if not host_docker_identities:
+            return False
+        target = manifest['binaries'][entry['binary']]
+        return (target.get('package'), '-'.join(target.get('target_kind') or ()), target.get('target')) in host_docker_identities
+
+    ordered_remaining = sorted(remaining, key=lambda item: (
+        -weight(item), item['binary'], item.get('filter', ''), item.get('name', '')))
+    pinned_entries = [entry for entry in ordered_remaining if is_host_docker_entry(entry)]
+    lpt_entries = [entry for entry in ordered_remaining if not is_host_docker_entry(entry)]
+    for entry in pinned_entries:
+        count = behavior_count(entry)
+        if count < 1:
+            raise ValueError('empty ordinary execution item')
+        buckets[pinned_owner].append(entry)
+        loads[pinned_owner] += weight(entry)
+        counts[pinned_owner] += count
+    for entry in lpt_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
@@ -4709,7 +4770,7 @@ def main():
                     or hashlib.sha256(args.plan.read_bytes()).hexdigest() != args.expected_selection_sha256):
                 raise ValueError('candidate ordinary selection digest mismatch')
             validate_plan_identity(plan)
-            if not ordinary_candidate_image_eligible(plan):
+            if not ordinary_build_image_eligible(plan):
                 raise ValueError('candidate ordinary plan is not eligible for Docker-less image execution')
             report['candidate_isolation'] = ordinary_candidate_isolation_preflight()
         else:
