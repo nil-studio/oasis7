@@ -375,12 +375,11 @@ class WorkflowCorePart8(unittest.TestCase):
         self.assertIn('EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}', steps[preflight])
         self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source_index + 1])
 
-    def assert_runtime_sync_linker_checkout(self, steps, setup):
+    def assert_runtime_sync_linker_checkout(self, steps):
         tools_indices = [i for i, step in enumerate(steps)
                          if 'uses: actions/checkout@' in step
                          and 'ref: ${{ github.workflow_sha }}' in step]
         self.assertEqual(len(tools_indices), 1)
-        self.assertLess(tools_indices[0], setup)
         self.assertIn('persist-credentials: false', steps[tools_indices[0]])
         source_indices = [i for i, step in enumerate(steps)
                           if 'uses: actions/checkout@' in step
@@ -395,12 +394,10 @@ class WorkflowCorePart8(unittest.TestCase):
                          tools_indices + source_indices)
         self.assertEqual(direct_indices, saved_indices)
         source_index, saved_index = source_indices[0], saved_indices[0]
-        self.assertLess(setup, saved_index)
+        self.assertLess(tools_indices[0], saved_index)
         self.assertLess(saved_index, source_index)
-        self.assertIn('if: ${{ !job.container.id }}\n', steps[setup])
         saved, source = steps[saved_index], steps[source_index]
-        self.assertIn("RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}\n", saved)
-        self.assertEqual(saved.count('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then'), 2)
+        self.assertNotIn('RUNTIME_SYNC_CONTAINER', saved)
         self.assertIn('python3 .github/actions/setup-linux-mold/setup.py\n', saved)
         for name in ('package-release-runtime-sync-container.py', 'ci-test-artifacts.py',
                      'package-runtime-sync-check.sh'):
@@ -444,6 +441,29 @@ class WorkflowCorePart8(unittest.TestCase):
         for filename in ('rust.yml', 'release-packages.yml', 'testnet-packages.yml'):
             jobs = workflow_jobs((ROOT / '.github/workflows' / filename).read_text())
             for name, job in jobs.items():
+                if (filename == 'release-packages.yml'
+                        and name == 'release_gate_runtime_sync' and '    container:' in job):
+                    with self.subTest(workflow=filename, job=name):
+                        steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
+                        tools = steps[0]
+                        self.assertIn('uses: actions/checkout@', tools)
+                        self.assertIn('ref: ${{ github.workflow_sha }}', tools)
+                        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
+                        self.assertNotIn('sparse-checkout-cone-mode: false', tools)
+                        self.assert_runtime_sync_linker_checkout(steps)
+                        source = next(step for step in steps if 'uses: actions/checkout@' in step
+                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
+                        saved = next(step for step in steps if 'name: Save executing workflow tools' in step)
+                        for broken in (
+                                [step for step in steps if step != source],
+                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}',
+                                              'ref: ${{ github.sha }}') if step == source else step for step in steps],
+                                [step for step in steps if step != saved] + [saved],
+                                [step.replace('python3 .github/actions/setup-linux-mold/setup.py\n', '')
+                                 if step == saved else step for step in steps]):
+                            with self.assertRaises(AssertionError):
+                                self.assert_runtime_sync_linker_checkout(broken)
+                    continue
                 if 'uses: ./.github/actions/setup-linux-mold' not in job:
                     continue
                 with self.subTest(workflow=filename, job=name):
@@ -489,25 +509,6 @@ class WorkflowCorePart8(unittest.TestCase):
                     tools = steps[tools_index]
                     self.assertIn('uses: actions/checkout@', tools)
                     self.assertIn('ref: ${{ github.workflow_sha }}', tools)
-                    if (filename == 'release-packages.yml'
-                            and name == 'release_gate_runtime_sync' and '    container:' in job):
-                        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
-                        self.assertNotIn('sparse-checkout-cone-mode: false', tools)
-                        self.assert_runtime_sync_linker_checkout(steps, setup)
-                        source = next(step for step in steps if 'uses: actions/checkout@' in step
-                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
-                        saved = next(step for step in steps if 'name: Save executing workflow tools' in step)
-                        for broken in (
-                                [step for step in steps if step != source],
-                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}',
-                                              'ref: ${{ github.sha }}') if step == source else step for step in steps],
-                                [step for step in steps if step != saved] + [saved],
-                                [step.replace('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then',
-                                              'if [[ "$RUNTIME_SYNC_CONTAINER" != true ]]; then')
-                                 if step == saved else step for step in steps]):
-                            with self.assertRaises(AssertionError):
-                                self.assert_runtime_sync_linker_checkout(broken, setup)
-                        continue
                     source_index = setup + 1
                     if (filename == 'rust.yml'
                             and 'sparse-checkout: .github/actions/setup-linux-mold\n' not in tools):
