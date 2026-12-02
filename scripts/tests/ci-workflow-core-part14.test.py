@@ -263,6 +263,20 @@ def validate_candidate_graph(workflow, config):
                 or '${{ steps.rust-architecture-handoff.outputs.legacy-needs }}' not in gate):
             raise ValueError('gate dependencies must cover the Rust architecture split')
         expected.add('rust-architecture')
+    if 'windows-local-wal' in jobs:
+        native = jobs['windows-local-wal']
+        if (not re.search(r'^    needs: select$', native, re.M)
+                or not re.search(r'^    runs-on: windows-2022$', native, re.M)
+                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'" not in native
+                or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
+                or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
+            raise ValueError('Windows qualification requires the actual native consumer')
+        if ("wal = needs.pop('windows-local-wal')" not in gate
+                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in gate
+                or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in gate
+                or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in gate):
+            raise ValueError('Windows qualification must be independently verified before legacy validation')
+        expected.add('windows-local-wal')
     if set(dependencies) != expected or len(dependencies) != len(expected):
         raise ValueError('gate dependencies must exactly cover candidate groups')
     if 'always()' not in gate or 'continue-on-error:' in without_optional_dependency_cache_install(workflow, config):
@@ -436,6 +450,8 @@ class WorkflowCorePart14(unittest.TestCase):
             expected_gate.add('workspace-support-other')
         if 'rust-architecture' in JOBS:
             expected_gate.add('rust-architecture')
+        if 'windows-local-wal' in JOBS:
+            expected_gate.add('windows-local-wal')
         self.assertEqual(set(dependencies), expected_gate)
         self.assertIn('always()', gate)
         self.assertIn('ci-required-result.py', gate)
@@ -475,7 +491,7 @@ class WorkflowCorePart14(unittest.TestCase):
 
     def test_candidate_graph_rejects_missing_dependencies_platforms_and_failure_swallowing(self):
         self.assertTrue(validate_candidate_graph(WORKFLOW, CONFIG))
-        mutations = [(WORKFLOW, WORKFLOW.replace(', fleet-health]', ']')),
+        mutations = [(WORKFLOW, WORKFLOW.replace(', fleet-health', '', 1)),
                      (WORKFLOW, WORKFLOW.replace('["ubuntu-24.04","windows-2022","macos-15"]', '["ubuntu-24.04","windows-2022"]')),
                      (WORKFLOW, WORKFLOW.replace('    runs-on: ${{ matrix.os }}', '    runs-on: windows-2022')),
                      (WORKFLOW, WORKFLOW.replace('      fail-fast: false', '      continue-on-error: true')),
@@ -491,6 +507,19 @@ class WorkflowCorePart14(unittest.TestCase):
                      (WORKFLOW, WORKFLOW.replace('needs.select.outputs.run_packaging_contracts', 'needs.select.outputs.run_other_contracts')),
                      (WORKFLOW, WORKFLOW.replace('required --group "operational_contracts"', 'required --group "other_contracts"', 1)),
                      (WORKFLOW, WORKFLOW.replace('required --group "packaging_contracts"', 'required --group "other_contracts"'))]
+        if 'windows-local-wal' in JOBS:
+            mutations.extend((WORKFLOW, WORKFLOW.replace(before, after, 1)) for before, after in (
+                (', windows-local-wal]', ']'),
+                ('  windows-local-wal:\n', '  unrelated-extra:\n'),
+                ("wal = needs.pop('windows-local-wal')", "wal = needs['windows-local-wal']"),
+                ("wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')", "False"),
+                ("outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']", "False"),
+                ("re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))", "True"),
+            ))
+            native = JOBS['windows-local-wal']
+            mutations.extend((WORKFLOW, WORKFLOW.replace(native, native.replace(before, after, 1), 1))
+                             for before, after in (('runs-on: windows-2022', 'runs-on: ubuntu-24.04'),
+                                                   ('always() && !cancelled() && ', '')))
         for base_workflow, workflow in mutations:
             self.assertNotEqual(workflow, base_workflow, 'mutation must exercise the current workflow')
             with self.subTest(workflow=workflow[-100:]), self.assertRaises(ValueError):
