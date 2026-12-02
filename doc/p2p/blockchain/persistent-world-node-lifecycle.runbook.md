@@ -77,6 +77,8 @@ fixture v87 / production v30 / endpoint release v14 的普通提交/重启、完
 
 全量同步仍有整次树/传输和本地历史容量界限，启动仍从 C0 验证完整保存历史；本轮回收不能被解释为任意大小世界或无限历史同步已完成。World CAS 的路径预检不外推为所有存储路径都有 syscall 级 O_NOFOLLOW。Node Package 已采用目录/文件描述符的 no-follow 读取、具名项身份重验和实际加载映像核验；跨重试工件身份仍绑定路径与 SHA，允许字节完全相同的 inode 替换。
 
+单次 Package 已加载映像资格使用已由内核来源核验的持有文件完成首次完整 SHA-256，再完整读取具名对象并要求摘要相等；两个扫描前后的 no-follow named/held 身份及 device/inode/mode/长度/mtime/ctime（含纳秒）必须一致，最后再次核实际加载来源。这里把原额外的首次具名全读合并到实际映像读取，不以 metadata 或跨操作 digest 缓存代替内容校验；Darwin 可写运行中映像及 Linux 特定 pre-content 情形均不能被当成普遍只读保证。原真实 package image、owner、候选 exit42、精确回滚/再次服务与 120 秒 fixture 上限不因此改变；实际耗时仍由相同场景验证。
+
 有限 Tick 热尾上限为 32 条，每次候选最多归档 64 条旧证书；累计数使用 u64，不以扩大累计常量替代归档。恢复先绑定原已确认 Snapshot 和 CAS reader，再校验完整原前缀及冷热边界。缓存只保存内容寻址字节，不能替代 root、授权、签名或双端资格校验。
 
 本轮集成的本机验收脚本为 `scripts/formal-live-local-tests.sh`，覆盖真实端点子进程及串行 Wasmtime 组合，且已纳入 required tier 调用路径。以上结果不代表脚本覆盖的所有流程均已在同一版本完整通过；长期历史与待验场景仍见上表及本节末尾状态。
