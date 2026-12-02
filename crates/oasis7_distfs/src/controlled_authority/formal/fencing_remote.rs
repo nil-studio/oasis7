@@ -150,7 +150,7 @@ fn exchange(
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
 ) -> Result<MonotonicOracleReplyBodyV1, FencingError> {
-    exchange_retaining_command(stream, instance, key, policy, lease, command)
+    exchange_retaining_command(stream, instance, key, policy, lease, command, &mut None)
         .map(|(state, _)| state)
 }
 
@@ -164,6 +164,7 @@ fn exchange_retaining_command(
     policy: &TrustedFencingPolicyV1,
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
+    budget: &mut Option<&mut dyn ProtectedOracleReplyBudgetV1>,
 ) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
     let body = MonotonicOracleRequestBodyV1 {
         schema_version: 1,
@@ -187,6 +188,9 @@ fn exchange_retaining_command(
         .and_then(|_| stream.write_all(&encoded))
         .map_err(|e| FencingError::Io(format!("monotonic oracle request write: {e}")))?;
     let mut length = [0; 4];
+    if let Some(budget) = budget.as_deref_mut() {
+        budget.charge_io(length.len())?;
+    }
     stream
         .read_exact(&mut length)
         .map_err(|e| FencingError::Io(format!("monotonic oracle response header read: {e}")))?;
@@ -194,10 +198,23 @@ fn exchange_retaining_command(
     if length == 0 || length > LIMIT {
         return Err(invalid("monotonic oracle frame bound"));
     }
+    // Keep the fee alive for the complete lifetime of the actual wire buffer.
+    let _frame_fee = match budget.as_deref_mut() {
+        Some(budget) => Some(budget.reserve_frame(length)?),
+        None => None,
+    };
     let mut bytes = vec![0; length];
-    stream
-        .read_exact(&mut bytes)
-        .map_err(|e| FencingError::Io(format!("monotonic oracle response body read: {e}")))?;
+    let read_error = |e| FencingError::Io(format!("monotonic oracle response body read: {e}"));
+    if let Some(budget) = budget.as_deref_mut() {
+        for chunk in bytes.chunks_mut(8192) {
+            budget.charge_io(0)?;
+            stream.read_exact(chunk).map_err(read_error)?;
+        }
+        // A cancellation can arrive while the final read is blocked.
+        budget.charge_io(0)?;
+    } else {
+        stream.read_exact(&mut bytes).map_err(read_error)?;
+    }
     let reply: SignedMonotonicOracleReplyV1 =
         serde_cbor::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
     verify(
@@ -317,7 +334,14 @@ impl MonotonicEndpointGuard for RemoteGuard {
         &mut self,
         request: ProtectedEndpointSigningRequestV1,
     ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
-        self.with_live_lease(|guard| protected_client::protected_sign(guard, request))
+        self.with_live_lease(|guard| protected_client::protected_sign(guard, request, None))
+    }
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        request: ProtectedEndpointSigningRequestV1,
+        budget: &mut dyn ProtectedOracleReplyBudgetV1,
+    ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+        self.with_live_lease(|guard| protected_client::protected_sign(guard, request, Some(budget)))
     }
     fn durable_set_state(&self) -> Option<&DurableSetProviderStateV1> {
         self.state.durable_set.as_ref()
