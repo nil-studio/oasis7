@@ -25,8 +25,11 @@ fn frame(tick: u64) -> WalFrame {
     }
 }
 fn recover(root: &Path, lock: &LocalFlockSequencer) -> io::Result<AnchoredWriter> {
+    recover_directory(&root.join("wal"), lock)
+}
+fn recover_directory(directory: &Path, lock: &LocalFlockSequencer) -> io::Result<AnchoredWriter> {
     AnchoredWriter::recover_genesis(
-        &root.join("wal"),
+        directory,
         scope(),
         [0; 32],
         &mut AnchorRecoveryWork {
@@ -37,6 +40,18 @@ fn recover(root: &Path, lock: &LocalFlockSequencer) -> io::Result<AnchoredWriter
         WalFence::Local(lock),
         |value| Ok([value.tick as u8; 32]),
     )
+}
+fn junction(alias: &Path, target: &Path) {
+    assert!(
+        Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(alias)
+            .arg(target)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
 }
 struct Running(Child, PathBuf);
 impl Drop for Running {
@@ -173,16 +188,7 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     let target = path.join("target");
     let alias = path.join("junction");
     fs::create_dir(&target).unwrap();
-    assert!(
-        Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&alias)
-            .arg(&target)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    junction(&alias, &target);
     assert!(LocalFlockSequencer::acquire(&alias).is_err());
     assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
     fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
@@ -198,6 +204,13 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
         .unwrap();
     drop(writer);
     let wal_bytes = fs::read(segment_path(&path.join("wal"), 1)).unwrap();
+    let wal_alias = path.join("wal-alias");
+    junction(&wal_alias, &path.join("wal"));
+    assert!(recover_directory(&wal_alias, &lock).is_err());
+    assert_eq!(
+        fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
+        wal_bytes
+    );
     drop(lock);
     fs::remove_file(path.join("LOCK")).unwrap();
     File::create(path.join("LOCK")).unwrap();

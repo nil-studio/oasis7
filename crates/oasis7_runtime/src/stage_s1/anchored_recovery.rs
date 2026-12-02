@@ -40,6 +40,7 @@ impl AnchoredWriter {
         mut sync: impl FnMut(&File) -> io::Result<()>,
     ) -> io::Result<Self> {
         supported()?;
+        super::local_files::validate_path(directory)?;
         fence.run(|permit| {
             let directory = directory.canonicalize()?;
             let parent = directory.parent().ok_or_else(invalid)?;
