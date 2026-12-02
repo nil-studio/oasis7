@@ -150,6 +150,21 @@ fn exchange(
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
 ) -> Result<MonotonicOracleReplyBodyV1, FencingError> {
+    exchange_retaining_command(stream, instance, key, policy, lease, command)
+        .map(|(state, _)| state)
+}
+
+// The signed request is already owned by this exchange. Return its exact
+// command after authenticating the reply so ProtectedSign can verify against
+// the original request without allocating a third deep request copy.
+fn exchange_retaining_command(
+    stream: &mut TcpStream,
+    instance: &EndpointInstanceBindingV1,
+    key: &SigningKey,
+    policy: &TrustedFencingPolicyV1,
+    lease: Option<&str>,
+    command: MonotonicOracleCommandV1,
+) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
     let body = MonotonicOracleRequestBodyV1 {
         schema_version: 1,
         instance: instance.clone(),
@@ -236,7 +251,7 @@ fn exchange(
             return Err(FencingError::FencingUnproven);
         }
     }
-    Ok(state)
+    Ok((state, request.body.command))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(

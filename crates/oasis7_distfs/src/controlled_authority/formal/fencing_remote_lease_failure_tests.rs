@@ -249,3 +249,76 @@ fn lost_finish_reply_retires_lease_and_fresh_acquire_observes_commit() {
 fn signed_wrong_challenge_retires_lease_without_reusing_cached_evidence() {
     exercise(Fault::ChangedBeginChallenge);
 }
+
+#[test]
+fn signed_oracle_exchange_retains_exact_protected_request_allocation() {
+    let instance = EndpointInstanceBindingV1 {
+        schema_version: 1,
+        world_id: "world".into(),
+        chain_id: "chain".into(),
+        genesis_digest: "a".repeat(64),
+        authority_epoch: 4,
+        endpoint_role: EndpointRole::Primary,
+        endpoint_id: "primary".into(),
+        endpoint_public_key: public(2),
+        instance_id: "b".repeat(64),
+        storage_id: "c".repeat(64),
+        storage_fingerprint: "d".repeat(64),
+    };
+    let initial = checkpoint(1, b"initial");
+    let request = Box::new(ProtectedEndpointSigningRequestV1 {
+        schema_version: 1,
+        instance_digest: instance.digest().unwrap(),
+        checkpoint: initial.clone(),
+        challenge: "9".repeat(64),
+        purpose: ProtectedEndpointSignaturePurposeV1::RpcResponse,
+        preimage: bytes("oasis7.formal.endpoint.rpc.response.v1", &"8".repeat(64)).unwrap(),
+    });
+    let preimage_ptr = request.preimage.as_ptr();
+    let request_ptr = request.as_ref() as *const ProtectedEndpointSigningRequestV1;
+    let expected = request.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client =
+        connect_oracle(&listener.local_addr().unwrap(), Duration::from_secs(3)).unwrap();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let signed = receive(&mut stream);
+        let MonotonicOracleCommandV1::ProtectedSign(actual) = &signed.body.command else {
+            panic!("expected ProtectedSign");
+        };
+        assert_eq!(actual, &expected);
+        // Authenticate the transport reply, not a protected endpoint signature.
+        // Full protected signing is exercised by the real endpoint fixture.
+        reply(&mut stream, &signed, &actual.checkpoint, None, false);
+    });
+    let policy = TrustedFencingPolicyV1 {
+        provider_public_key: public(3),
+        authorized_resource_bindings: vec!["e".repeat(64)],
+    };
+    let (state, command) = exchange_retaining_command(
+        &mut client,
+        &instance,
+        &key(1),
+        &policy,
+        Some(&"f".repeat(64)),
+        MonotonicOracleCommandV1::ProtectedSign(request),
+    )
+    .unwrap();
+    assert_eq!(state.checkpoint, initial);
+    let MonotonicOracleCommandV1::ProtectedSign(original) = command else {
+        panic!("expected retained ProtectedSign");
+    };
+    assert_eq!(original.preimage.as_ptr(), preimage_ptr);
+    assert_eq!(
+        original.as_ref() as *const ProtectedEndpointSigningRequestV1,
+        request_ptr
+    );
+    assert!(state.protected_signature.is_none());
+    peer.join().unwrap();
+}
