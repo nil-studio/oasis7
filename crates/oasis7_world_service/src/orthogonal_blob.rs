@@ -15,6 +15,7 @@ use std::{
 };
 #[derive(Debug)]
 pub enum BlobError {
+    AdmissionExpired,
     Authority(String),
     Retention(RetentionError),
     Stream(String),
@@ -160,7 +161,9 @@ impl BlobProvider {
             .commit_existing(r.cid, r.byte_len)?;
         let latest = current.with_current(|a| self.check(a, &request))?;
         if existing {
-            self.scope.renew_existing(r.cid, r.byte_len, latest)?;
+            if !self.scope.renew_existing(r.cid, r.byte_len, latest)? {
+                return Err(BlobError::AdmissionExpired);
+            }
             return Ok(BlobAdmission::Existing(StoredBlob(request)));
         }
         Ok(BlobAdmission::Upload(UploadPermit {
@@ -271,9 +274,13 @@ impl BlobUpload<'_> {
             })?;
         self.publication.commit(receipt)?;
         let r = self.permit.request.request();
-        self.provider
+        if !self
+            .provider
             .scope
-            .renew_existing(r.cid, r.byte_len, tick)?;
+            .renew_existing(r.cid, r.byte_len, tick)?
+        {
+            return Err(BlobError::AdmissionExpired);
+        }
         Ok(StoredBlob(self.permit.request))
     }
 }
