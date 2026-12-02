@@ -128,7 +128,7 @@ where
     })
 }
 
-/// One selected row's DATA. A scalar envelope is exposed only after its full
+/// One selected row's DATA. A typed envelope is exposed only after its full
 /// canonical encoding matches the independent physical original.
 pub struct RootedPendingActionRecordDataV1 {
     original: RootedPendingActionOriginalDataV1,
@@ -146,7 +146,7 @@ impl RootedPendingActionRecordDataV1 {
     }
 }
 
-/// Recover a scalar envelope from Scheduler pages and compare every canonical
+/// Recover a typed envelope from Scheduler pages and compare every canonical
 /// byte to the separately reopened original. Older rows retain original DATA.
 #[allow(clippy::too_many_arguments)]
 pub fn read_rooted_pending_action_record_data_v1<M, R, E, C, O>(

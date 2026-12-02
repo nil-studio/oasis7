@@ -1,7 +1,11 @@
-//! Closed scalar Action fields from the versioned pending record projection.
+//! Closed Action fields from the versioned pending record projection.
 use super::*;
 use crate::incremental_record_columns_read::ColumnCellV1;
 use oasis7_agent_api::world_action::Action;
+#[path = "incremental_pending_action_fixed_fields.rs"]
+mod fields;
+pub(super) use fields::{Field, FixedChild, ReadChild};
+use fields::ActionField;
 
 pub(super) trait Scalar: Sized {
     fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError>;
@@ -70,12 +74,12 @@ impl<T: Scalar> Scalar for Option<T> {
 }
 
 macro_rules! schema {
-    (scalar {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
+    (typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
      compound { $($other:ident),* $(,)? }) => {
-        pub(super) fn restore(cells: &mut Cells) -> Result<Action, ValueTreeError> {
+        pub(super) fn restore(cells: &mut Cells, child: &mut ReadChild<'_>) -> Result<Action, ValueTreeError> {
             let action = match u64::restore(take(cells, "tag")?)? {
                 $($tag => Action::$variant {
-                    $($field: Scalar::restore(take(cells, stringify!($field))?)?),+
+                    $($field: ActionField::read_field(take(cells, stringify!($field))?, child)?),+
                 },)*
                 _ => return Err(invalid()),
             };
@@ -92,12 +96,12 @@ macro_rules! schema {
         }
         pub(super) fn visit(
             action: &Action,
-            mut emit: impl FnMut(&'static str, MemberPayloadRefV1<'_>) -> Result<(), MemberRecordError>,
+            mut emit: impl FnMut(&'static str, Field<'_>) -> Result<(), MemberRecordError>,
         ) -> Result<(), MemberRecordError> {
             match action {
                 $(Action::$variant { $($field),+ } => {
-                    emit("tag", MemberPayloadRefV1::U64($tag))?;
-                    $(emit(stringify!($field), $field.payload())?;)+
+                    emit("tag", Field::Scalar(MemberPayloadRefV1::U64($tag)))?;
+                    $(emit(stringify!($field), $field.as_field())?;)+
                 },)*
                 $(Action::$other { .. })|* => return Err(invalid().into()),
             }
@@ -107,7 +111,9 @@ macro_rules! schema {
 }
 
 schema! {
-    scalar {
+    typed {
+        RegisterAgent { agent_id, pos } = 3,
+        MoveAgent { agent_id, to } = 4,
         QueryObservation { agent_id } = 5,
         ExpandBodyInterface { agent_id, interface_module_item_id } = 9,
         ModuleReleaseShadow { operator_agent_id, request_id } = 19,
@@ -116,10 +122,13 @@ schema! {
         ModuleReleaseReject { rejector_agent_id, request_id, reason } = 23,
         ModuleReleaseApply { operator_agent_id, request_id } = 24,
         RollbackModuleInstance { operator_agent_id, instance_id, target_module_version } = 26,
+        ListModuleArtifactForSale { seller_agent_id, wasm_hash, price_kind, price_amount } = 28,
         BuyModuleArtifact { buyer_agent_id, wasm_hash } = 29,
         DelistModuleArtifact { seller_agent_id, wasm_hash } = 30,
         DestroyModuleArtifact { owner_agent_id, wasm_hash, reason } = 31,
+        PlaceModuleArtifactBid { bidder_agent_id, wasm_hash, price_kind, price_amount } = 32,
         CancelModuleArtifactBid { bidder_agent_id, wasm_hash, bid_order_id } = 33,
+        TransferResource { from_agent_id, to_agent_id, kind, amount } = 34,
         CollectData { collector_agent_id, electricity_cost, data_amount } = 35,
         CollectDataAuthenticated { collector_agent_id, electricity_cost, data_amount, player_id, public_key, nonce, signature } = 36,
         GrantDataAccess { owner_agent_id, grantee_agent_id } = 37,
@@ -129,6 +138,7 @@ schema! {
         ClaimMainTokenVesting { bucket_id, beneficiary, nonce } = 43,
         TransferMainToken { from_account_id, to_account_id, amount, nonce, asset_id, memo, chain_id, network_id, tx_version, tx_type, valid_until_unix_ms, max_fee, fee_asset_id, application_payload_hash, client_request_id } = 44,
         ApplyMainTokenEpochIssuance { epoch_index, actual_stake_ratio_bps } = 45,
+        SettleMainTokenFee { fee_kind, amount } = 46,
         TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, top_up_id, amount } = 49,
         IssueRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, amount, issuance_reason, expires_at_epoch } = 50,
         RevokeRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, revoke_reason } = 51,
@@ -149,6 +159,7 @@ schema! {
         RevokeGovernanceValidatorAdmission { controller_account_id, candidate_id, node_id, reason } = 72,
         AcceptEconomicContract { accepter_agent_id, contract_id } = 74,
         SettleEconomicContract { operator_agent_id, contract_id, success, notes } = 75,
+        EmitResourceTransfer { from_agent_id, to_agent_id, kind, amount } = 76,
         MaintainFactory { operator_agent_id, factory_id, parts } = 79,
         RecycleFactory { operator_agent_id, factory_id } = 80,
         ScheduleEssentialRecipe { requester_agent_id, factory_id, recipe_id, batches, obligation_id } = 81,
@@ -156,18 +167,18 @@ schema! {
         ScheduleRecipeWithModule { requester_agent_id, factory_id, recipe_id, module_id, desired_batches, deterministic_seed } = 84,
     }
     compound {
-        WorldRule, WorldServiceIntent, RegisterAgent, MoveAgent, EmitObservation, BodyAction,
+        WorldRule, WorldServiceIntent, EmitObservation, BodyAction,
         EmitBodyAttributes, DeployModuleArtifact, CompileModuleArtifactFromSource,
         InstallModuleFromArtifact, InstallModuleFromArtifactWithFinality,
         InstallModuleToTargetFromArtifact, InstallModuleToTargetFromArtifactWithFinality,
         UpgradeModuleFromArtifact, UpgradeModuleFromArtifactWithFinality, ModuleReleaseSubmit,
         ModuleReleaseBindRoles, ModuleReleaseApplyWithFinality,
-        RollbackModuleInstanceWithFinality, ListModuleArtifactForSale, PlaceModuleArtifactBid,
-        TransferResource, ApplyNodePointsSettlementSigned, InitializeMainTokenGenesis,
-        SettleMainTokenFee, UpdateMainTokenPolicy, DistributeMainTokenTreasury,
+        RollbackModuleInstanceWithFinality,
+        ApplyNodePointsSettlementSigned, InitializeMainTokenGenesis,
+        UpdateMainTokenPolicy, DistributeMainTokenTreasury,
         TransferMaterial, RegisterLogisticsRoute, FormAlliance, OpenGovernanceProposal,
         UpdateGameplayPolicy, UpdateRestrictedStarterClaimAdminRegistry, OpenEconomicContract,
-        EmitResourceTransfer, BuildFactory, BuildFactoryWithModule, ScheduleRecipe,
+        BuildFactory, BuildFactoryWithModule, ScheduleRecipe,
         ValidateProduct, ValidateProductWithModule, GovernMaterialProfile,
         GovernProductProfile, GovernRecipeProfile, GovernFactoryProfile,
         RotateGovernanceValidatorFinalityKeyV1, RotateGovernanceBootstrapFinalityKeyV1,
@@ -179,6 +190,9 @@ mod tests {
     use super::*;
     use crate::incremental_record_columns_read::ColumnKeyV1;
 
+    fn restore(cells: &mut Cells) -> Result<Action, ValueTreeError> {
+        super::restore(cells, &mut |_| Err(invalid()))
+    }
     #[test]
     fn cold_pending_scalar_schema_rejects_unknown_missing_extra_and_out_of_range_columns() {
         let tag = ColumnKeyV1::Text("tag".into());
