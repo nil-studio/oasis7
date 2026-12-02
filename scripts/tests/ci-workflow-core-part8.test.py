@@ -241,7 +241,7 @@ class WorkflowCorePart8(unittest.TestCase):
         # Formal component identity even if the ordinary build itself succeeds.
         required = {
             'rust.yml': (
-                'pr-governance-preview', 'packaging-contracts',
+                'packaging-contracts',
                 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
                 'formal-debug-build', 'formal-debug-build-trusted',
                 'formal-endpoint-build', 'formal-endpoint-build-trusted',
@@ -539,7 +539,7 @@ class WorkflowCorePart8(unittest.TestCase):
 
     def test_real_git_restores_business_files_after_sparse_linker_tools(self):
         tools = re.search(r'^      - name: Check out workflow linker setup\n.*?(?=^      - |\Z)',
-                          JOBS['pr-governance-preview'], re.M | re.S).group()
+                          JOBS['baseline'], re.M | re.S).group()
         pattern = re.search(r'^          sparse-checkout: (.+)$', tools, re.M)[1]
         # The historical-source branch still checks out only the action directory.
         if pattern.startswith('${{'):
@@ -708,45 +708,6 @@ class WorkflowCorePart8(unittest.TestCase):
                     self.assertEqual(effective_job_condition(producer, values, ['success']),
                                      trusted and (event == 'schedule' or
                                                   (event == 'workflow_dispatch' and mode == 'full')))
-
-    def test_governance_preview_is_complete_read_only_and_has_no_gate_authority(self):
-        job = JOBS['pr-governance-preview']
-        for required in (
-                'needs: select',
-                "github.event_name == 'pull_request'",
-                "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')",
-                'contents: read', 'persist-credentials: false', 'fetch-depth: 0',
-                'ref: ${{ needs.select.outputs.tested_sha }}',
-                'python3 scripts/ci-governance-preview.py',
-                '--base-sha "$BASE_SHA"', '--source-sha "$ACTUAL_SOURCE_SHA"',
-                '--tested-sha "$TESTED_SHA"',
-                'BASE_SHA: ${{ github.event.pull_request.base.sha }}',
-                'ACTUAL_SOURCE_SHA: ${{ needs.select.outputs.source_sha }}',
-                'TESTED_SHA: ${{ needs.select.outputs.tested_sha }}',
-                'name: governance-preview-${{ github.run_id }}-${{ github.run_attempt }}',
-                'if: always()'):
-            self.assertIn(required, job)
-        condition = re.search(r'^    if: >-\n(.*?)^    runs-on:', job, re.M | re.S)[1]
-        values = {'github.event_name': 'pull_request', 'needs.select.result': 'success',
-                  'github.event.action': 'labeled', 'github.event.label.name': 'ci-fast-preview',
-                  'github.event.pull_request.draft': False,
-                  "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')": True}
-        # select admits PRs after its periodic-only ancestor is skipped.
-        ancestors = ['skipped', 'success']
-        self.assertTrue(effective_job_condition(condition, values, ancestors))
-        self.assertFalse(effective_job_condition(condition, values, ancestors, cancelled=True))
-        for outcome in ('failure', 'cancelled', 'skipped'):
-            self.assertFalse(effective_job_condition(condition, dict(values, **{'needs.select.result': outcome}), ancestors))
-        self.assertFalse(effective_job_condition(condition, dict(values, **{'github.event.pull_request.draft': True}), ancestors))
-        self.assertNotIn('continue-on-error', job)
-        self.assertNotRegex(job, r'(?m)^\s+[a-z-]+:\s+write\s*$')
-        self.assertNotIn('uses: actions/cache', job)
-        self.assertNotIn('uses: Swatinem/rust-cache', job)
-        self.assertNotIn('full-result', job)
-        for gate in ('required-gate', 'explicit-full-gate'):
-            self.assertNotIn('pr-governance-preview', JOBS[gate])
-            self.assertNotIn('governance-preview-', JOBS[gate])
-
 
 if __name__ == '__main__':
     unittest.main()

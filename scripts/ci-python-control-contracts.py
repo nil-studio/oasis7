@@ -1052,6 +1052,8 @@ def run_contracts(root, policy_sha, plan, *, governance=False):
         retired_governance_tests = {
             'scripts/ci-cache-diagnostic.test.py',
             'scripts/tests/ci-ecs-build-metrics.test.py',
+            'scripts/tests/ci-fast-preview.test.py',
+            'scripts/tests/ci-governance-preview.test.py',
         }
         baseline_governed = set(governance_tests(config)) - retired_custody_governance - retired_governance_tests
         candidate_config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
