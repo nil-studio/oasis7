@@ -299,3 +299,199 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
     );
     assert_eq!(memory.used(), before);
 }
+
+
+#[test]
+fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_objectstore() {
+    use oasis7_formal_protocol::{
+        incremental_artifacts::OriginalArtifactRefV1,
+        incremental_execution::ExecutionWriteV1,
+        incremental_state::{StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1},
+        incremental_value::{ValueReadContext, ValueTreeError},
+    };
+    use oasis7_proto::memory_budget::ReservedValue;
+    use oasis7_world_state::{
+        incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext},
+        incremental_field_read::WorldFieldReadContextV1,
+        incremental_pending_action_reference::{
+            PendingActionPositionV1, prepare_pending_action_references_genesis_v1,
+        },
+        incremental_semantic_key::SemanticKeyBudget,
+    };
+    use std::collections::VecDeque;
+
+    let dir = Directory::new();
+    let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
+    let pages =
+        IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
+            .unwrap();
+    let stop = AtomicBool::new(false);
+    let mut physical_budget = physical();
+    let mut logical_budget = logical();
+    let objects = IncrementalObjectStore::create(&pages, &mut physical_budget, &stop).unwrap();
+    let mut object_io = ObjectIo {
+        physical: &mut physical_budget,
+        logical: &mut logical_budget,
+        class: MemoryClass::Ordinary,
+        cancelled: &stop,
+    };
+    let mut other = action();
+    other.action = Action::QueryObservation {
+        agent_id: "bob".into(),
+    };
+    let actions = VecDeque::from([action(), other]);
+    let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
+    let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
+    assert_ne!(a, b);
+    let source_ids = [*blake3::hash(&a).as_bytes(), *blake3::hash(&b).as_bytes()];
+    let mut physical_work = work();
+    let mut values = pages.value_session(physical());
+    let mut value_io = logical();
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut rows: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
+    let mut remaining = 3;
+    prepare_pending_action_references_genesis_v1(
+        &actions,
+        &mut MemberRecordWriteContext {
+            sink: &mut values,
+            memory: &memory,
+            io: &mut value_io,
+            key_work: &mut key_work,
+            limits: MemberRecordLimitsV1 {
+                semantic_bytes: 4096,
+                payload_bytes: 4096,
+                record_bytes: 1 << 20,
+            },
+            cancelled: || false,
+        },
+        &mut remaining,
+        &mut |_, action| {
+            let mut writer = objects.provisional_read_write_session(&mut object_io).unwrap();
+            let received = persist_action_original_to_physical_v1(
+                action,
+                &memory,
+                &mut physical_work,
+                &mut || false,
+                1024,
+                &mut writer,
+            )
+            .map_err(|_| ValueTreeError::Invalid("test physical Action original"))?;
+            Ok(OriginalArtifactRefV1 {
+                id: received.original_id(),
+                byte_len: received.original_bytes(),
+            })
+        },
+        &mut |row| {
+            assert_eq!(row.namespace, StateNamespaceV1::Scheduler);
+            rows.push(row);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(remaining, 0);
+    assert_eq!(rows.len(), 3);
+    let mut mutations: Vec<_> = rows.iter().map(|r| r.mutation.clone()).collect();
+    mutations.sort_by(|a, b| a.key.cmp(&b.key));
+    let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
+    // StatePageWriter accepts only a caller-paid delta; the candidate's
+    // physical publication must retain this Ordinary fee until the write.
+    let delta_fee = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
+    let delta = delta_fee.retain(
+        StateDeltaV1::build(
+            StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap(),
+            mutations,
+            &state,
+            8 << 20,
+        )
+        .unwrap(),
+    );
+    values.put_state_pages(&delta, &memory).unwrap();
+
+    let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
+    let values = pages.value_session(physical());
+    let mut state_io = logical();
+    let mut state_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut ctx = WorldFieldReadContextV1 {
+        root: &delta.after,
+        state: &state,
+        values: ValueReadContext {
+            source: &values,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            io: &mut state_io,
+        },
+        key_work: &mut state_work,
+        semantic_bytes: 4096,
+        record_bytes: 1 << 20,
+        take_state_error: || None,
+        cancelled: || false,
+    };
+    let mut readonly = objects.original_reader(&mut object_io);
+    let before = memory.used();
+    let mut read_work = work();
+    for ordinal in 0..2 {
+        let result = read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal },
+            &mut read_work,
+            &mut || false,
+            1024,
+            &mut readonly,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(result.reference().action_id, 11);
+        assert_eq!(result.reference().position.ordinal, ordinal);
+        assert_eq!(result.reference().original.id, source_ids[ordinal as usize]);
+        assert_eq!(
+            result.as_bytes(),
+            oasis7_wasm_abi::encode_canonical_cbor(&actions[ordinal as usize]).unwrap()
+        );
+        assert!(result.uses_budget(&memory));
+        assert!(memory.used() > before);
+        drop(result);
+        assert_eq!(memory.used(), before);
+    }
+    assert!(read_work.bytes_remaining < work().bytes_remaining);
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: 2 },
+            &mut read_work,
+            &mut || false,
+            1024,
+            &mut readonly,
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: 0 },
+            &mut work(),
+            &mut || false,
+            1,
+            &mut readonly,
+        )
+        .is_err(),
+        "a rooted locator cannot override original Work/length admission"
+    );
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: 0 },
+            &mut work(),
+            &mut || true,
+            1024,
+            &mut readonly,
+        )
+        .is_err(),
+        "cancellation must not return a rooted original DATA value"
+    );
+    assert_eq!(memory.used(), before);
+}
