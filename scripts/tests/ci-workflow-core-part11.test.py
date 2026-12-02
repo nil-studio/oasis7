@@ -70,7 +70,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / ".github/workflows/rust-full.yml").read_text() if (ROOT / ".github/workflows/rust-full.yml").is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 
 def workflow_step_script(job, name):
@@ -229,11 +232,19 @@ class WorkflowCorePart11(unittest.TestCase):
                 'formal-process-tests': 45,
                 'workspace-support-other': 35,
             },
+            '.github/workflows/rust-full.yml': {
+                'formal-endpoint-build': 35,
+                'formal-endpoint-build-trusted': 35,
+                'formal-test-build': 20,
+                'formal-test-build-trusted': 20,
+            },
             '.github/workflows/wasm-determinism-gate.yml': {
                 'collect-wasm-summaries': 22,
             },
         }
         for rel_path, limits in expected_limits.items():
+            if rel_path == '.github/workflows/rust-full.yml' and not (ROOT / rel_path).is_file():
+                continue
             jobs = workflow_jobs((ROOT / rel_path).read_text())
             for job_name, max_minutes in limits.items():
                 with self.subTest(workflow=rel_path, job=job_name):

@@ -66,7 +66,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / ".github/workflows/rust-full.yml").read_text() if (ROOT / ".github/workflows/rust-full.yml").is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):
@@ -432,9 +435,15 @@ class WorkflowCorePart7(unittest.TestCase):
             self.assertFalse((scripts / 'validate-codex-agent-config.py').exists())
 
     def test_periodic_observation_gates_full_without_blocking_other_events(self):
-        select = JOBS['select']
-        self.assertIn('needs: [periodic-admission, main-fast-admission]', select)
-        condition = select.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
+        rust_select = workflow_jobs(WORKFLOW)['select']
+        full_select = FULL_JOBS['select']
+        if (ROOT / '.github/workflows/rust-full.yml').is_file():
+            self.assertIn('needs: [main-fast-admission]', rust_select)
+            self.assertIn('needs: [periodic-admission]', full_select)
+        else:
+            self.assertIn('needs: [periodic-admission, main-fast-admission]', rust_select)
+        rust_condition = rust_select.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
+        full_condition = full_select.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
         for event, ref, draft, mode, admission, full, mf_adm, mf_run, expected in (
                 ('pull_request', 'refs/pull/1/merge', False, '', 'skipped', '', 'skipped', '', True),
                 ('pull_request', 'refs/pull/1/merge', True, '', 'skipped', '', 'skipped', '', False),
@@ -448,7 +457,7 @@ class WorkflowCorePart7(unittest.TestCase):
                 ('schedule', 'refs/heads/main', False, '', 'success', 'false', 'skipped', '', False),
                 ('schedule', 'refs/heads/main', False, '', 'failure', 'true', 'skipped', '', False),
                 ('schedule', 'refs/heads/main', False, '', 'cancelled', 'true', 'skipped', '', False)):
-            expr = condition
+            expr = full_condition if event in ('schedule', 'workflow_dispatch') else rust_condition
             for token, value in {'always()': True, 'cancelled()': False,
                     'github.event_name': event, 'github.ref': ref,
                     'github.event.pull_request.draft': draft,
@@ -640,7 +649,7 @@ class WorkflowCorePart7(unittest.TestCase):
         self.assertIn('name: ci-periodic-admission-${{ github.run_id }}-${{ github.run_attempt }}', admission)
         self.assertIn('if-no-files-found: error', admission)
         self.assertNotIn('continue-on-error', admission)
-        self.assertIn("needs.periodic-admission.result == 'success'", JOBS['select'])
+        self.assertIn("needs.periodic-admission.result == 'success'", FULL_JOBS['select'])
 
 
 if __name__ == '__main__':

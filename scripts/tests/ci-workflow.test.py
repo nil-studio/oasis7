@@ -1447,7 +1447,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 ('ordinary', 'oasis7-test-build-candidate', 'oasis7-test-build-trusted'),
                 ('formal-debug', 'formal-debug-build', 'formal-debug-build-trusted'),
                 ('formal-endpoint', 'formal-endpoint-build', 'formal-endpoint-build-trusted')):
-            reader, writer = JOBS[reader_name], JOBS[writer_name]
+            all_jobs = JOBS | full_jobs()
+            reader, writer = all_jobs[reader_name], all_jobs[writer_name]
             self.assertIn('cache-mode: read', reader)
             self.assertNotIn('cache-mode: write', reader)
             self.assertIn('cache-mode: write', writer)
@@ -1766,29 +1767,30 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                                  and matching_source and name != 'native' and guard == 'true')
 
     def test_download_caches_follow_actual_worksets(self):
-        node_jobs={name for name,job in JOBS.items() if 'uses: actions/setup-node@' in job}
+        all_jobs = JOBS | full_jobs()
+        node_jobs={name for name,job in all_jobs.items() if 'uses: actions/setup-node@' in job}
         expected = {'viewer-js-required','viewer-performance-report','site-quality',
                     'workspace-support-other','full-regression','candidate-full-regression'}
-        expected = {name for name in expected if name in JOBS or name not in ('viewer-performance-report', 'site-quality')}
-        if 'workspace-support-legacy' in JOBS: expected.add('workspace-support-legacy')
-        if 'full-regression-provider' in JOBS:
+        expected = {name for name in expected if name in all_jobs or name not in ('viewer-performance-report', 'site-quality')}
+        if 'workspace-support-legacy' in all_jobs: expected.add('workspace-support-legacy')
+        if 'full-regression-provider' in all_jobs:
             expected.remove('full-regression')
-            job = JOBS['full-regression']
+            job = all_jobs['full-regression']
             self.assertIn('role: npm', job)
             self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
             self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
             self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
         self.assertEqual(node_jobs, expected)
-        if 'launcher-web' in JOBS: self.assertNotIn('oasis7_viewer', JOBS['launcher-web'])
-        if 'site-quality' in JOBS: self.assertIn("node-version: '24'", JOBS['site-quality'])
+        if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
+        if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])
         for name in node_jobs - {'site-quality','workspace-support-legacy','workspace-support-other'}:
-            self.assertIn('cache: npm',JOBS[name])
-            self.assertIn('cache-dependency-path: crates/oasis7_viewer/package-lock.json',JOBS[name])
-            if name == 'full-regression' and 'scripts/ci-trusted-full-regression.py npm' in JOBS[name]:
+            self.assertIn('cache: npm',all_jobs[name])
+            self.assertIn('cache-dependency-path: crates/oasis7_viewer/package-lock.json',all_jobs[name])
+            if name == 'full-regression' and 'scripts/ci-trusted-full-regression.py npm' in all_jobs[name]:
                 self.assertIn("['npm', 'ci', '--prefix', 'crates/oasis7_viewer']",
                               (ROOT / 'scripts/ci-trusted-full-regression.py').read_text())
             else:
-                self.assertIn('npm ci --prefix crates/oasis7_viewer', JOBS[name])
+                self.assertIn('npm ci --prefix crates/oasis7_viewer', all_jobs[name])
         for name,job in JOBS.items():
             if 'Swatinem/rust-cache@' in job and name in {g.replace('_', '-') for g in CONFIG['groups']}:
                 if name in ('viewer-js-required', 'viewer-performance-report'):
@@ -1830,11 +1832,12 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertEqual(result.returncode, 0 if state == 'success' else 1)
                 if state != 'success':
                     self.assertIn('CI scope planning did not succeed', result.stdout)
+        all_jobs = JOBS | full_jobs()
         for name in ('oasis7-test-build-candidate', 'oasis7-test-build-trusted',
                      'formal-test-build', 'formal-test-build-trusted', 'formal-process-tests', 'command-center'):
-            if name == 'command-center' and name not in JOBS:
+            if name == 'command-center' and name not in all_jobs:
                 continue
-            self.assertIn("needs.select.result == 'success'", JOBS[name])
+            self.assertIn("needs.select.result == 'success'", all_jobs[name])
 
     def test_trusted_closure_and_safe_checkout(self):
         select = JOBS['select']
@@ -1858,15 +1861,15 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         without_admitted_uploads = all_wfs
         for family, suffix in itertools.product(('formal-debug', 'formal-endpoint'), ('', '-trusted')):
             name = family + '-build' + suffix
-            dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[name], re.M | re.S)
+            dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', all_jobs[name], re.M | re.S)
                                     if 'uses: Swatinem/rust-cache@' in step and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family in step)
             self.assertEqual(dependency_cache.count('GH_TOKEN: ${{ github.token }}'), 1)
-            without_admitted_uploads = without_admitted_uploads.replace(dependency_cache, '', 1)
+            without_admitted_uploads = without_admitted_uploads.replace(dependency_cache, '')
         if '    container:' in JOBS['oasis7-test-build-trusted']:
             ordinary_cache = rust_cache_steps(JOBS['oasis7-test-build-trusted'])[0]
             self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: ordinary-image', ordinary_cache)
             self.assertEqual(ordinary_cache.count('GH_TOKEN: ${{ github.token }}'), 1)
-            without_admitted_uploads = without_admitted_uploads.replace(ordinary_cache, '', 1)
+            without_admitted_uploads = without_admitted_uploads.replace(ordinary_cache, '')
         admission = full_jobs()['periodic-admission']
         self.assertIn("if: github.event_name == 'schedule'", admission)
         self.assertIn('actions: read', admission)

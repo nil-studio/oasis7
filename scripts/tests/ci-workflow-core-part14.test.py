@@ -68,7 +68,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / ".github/workflows/rust-full.yml").read_text() if (ROOT / ".github/workflows/rust-full.yml").is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 
 def workspace_support_image_matrix(job):
@@ -241,6 +244,7 @@ def validate_workerd_capture(node, summary):
 
 def validate_candidate_graph(workflow, config):
     jobs = workflow_jobs(workflow)
+    jobs = (FULL_JOBS | jobs) if 'required-gate' in jobs else (workflow_jobs(WORKFLOW) | jobs)
     gate = jobs['required-gate']
     dependencies = re.search(r'    needs: \[(.*)\]', gate).group(1).split(', ')
     expected = {'select', *(g.replace('_', '-') for g in config['groups'])}
@@ -402,17 +406,17 @@ class WorkflowCorePart14(unittest.TestCase):
             self.assertIn('          if-no-files-found: warn\n', upload)
         self.assertTrue(validate_candidate_graph(WORKFLOW, CONFIG))
         mutations = (
-            WORKFLOW.replace('      - name: Build and archive formal-debug component\n',
-                             '      - name: Build and archive formal-debug component\n        continue-on-error: true\n', 1),
-            WORKFLOW.replace('      - name: Merge and pack formal process dependencies\n',
-                             '      - name: Merge and pack formal process dependencies\n        continue-on-error: true\n', 1),
-            WORKFLOW.replace('      - name: Upload formal-debug build diagnostics\n        if: always()\n',
-                             '      - name: Upload formal-debug build diagnostics\n        if: success()\n', 1),
-            WORKFLOW.replace('          path: ${{ runner.temp }}/formal-debug-build-diagnostics\n',
-                             '          path: ${{ runner.temp }}/formal-debug-tests.tar.gz\n', 1),
+            (WORKFLOW, WORKFLOW.replace('      - name: Build and archive formal-debug component\n',
+                             '      - name: Build and archive formal-debug component\n        continue-on-error: true\n', 1)),
+            (FULL_WORKFLOW, FULL_WORKFLOW.replace('      - name: Merge and pack formal process dependencies\n',
+                             '      - name: Merge and pack formal process dependencies\n        continue-on-error: true\n', 1)),
+            (WORKFLOW, WORKFLOW.replace('      - name: Upload formal-debug build diagnostics\n        if: always()\n',
+                             '      - name: Upload formal-debug build diagnostics\n        if: success()\n', 1)),
+            (WORKFLOW, WORKFLOW.replace('          path: ${{ runner.temp }}/formal-debug-build-diagnostics\n',
+                             '          path: ${{ runner.temp }}/formal-debug-tests.tar.gz\n', 1)),
         )
-        for workflow in mutations:
-            self.assertNotEqual(workflow, WORKFLOW, 'failure-propagation mutation did not change the workflow')
+        for base_workflow, workflow in mutations:
+            self.assertNotEqual(workflow, base_workflow, 'failure-propagation mutation did not change the workflow')
             with self.assertRaisesRegex(ValueError, 'failure propagation'):
                 validate_candidate_graph(workflow, CONFIG)
 
@@ -471,24 +475,24 @@ class WorkflowCorePart14(unittest.TestCase):
 
     def test_candidate_graph_rejects_missing_dependencies_platforms_and_failure_swallowing(self):
         self.assertTrue(validate_candidate_graph(WORKFLOW, CONFIG))
-        mutations = [WORKFLOW.replace(', fleet-health]', ']'),
-                     WORKFLOW.replace('["ubuntu-24.04","windows-2022","macos-15"]', '["ubuntu-24.04","windows-2022"]'),
-                     WORKFLOW.replace('    runs-on: ${{ matrix.os }}', '    runs-on: windows-2022'),
-                     WORKFLOW.replace('      fail-fast: false', '      continue-on-error: true'),
-                     WORKFLOW.replace('scripts/ci-rust-cache-admission.py install', 'scripts/ci-tests.sh full'),
-                     WORKFLOW.replace("          github.job == 'formal-debug-build-trusted' && github.ref",
-                                      "          github.job != 'formal-debug-build-trusted' && github.ref", 1),
-                     WORKFLOW.replace('      - name: Run full test tier\n',
-                                      '      - name: Run full test tier\n        continue-on-error: true\n', 1),
-                     WORKFLOW.replace(' --host-smoke', ''),
-                     WORKFLOW.replace('    if: always()', '    if: success()'),
-                     WORKFLOW.replace("fromJSON(needs.select.outputs.plan).scope == 'full'", 'false'),
-                     WORKFLOW.replace('needs.select.outputs.run_operational_contracts', 'needs.select.outputs.run_other_contracts', 1),
-                     WORKFLOW.replace('needs.select.outputs.run_packaging_contracts', 'needs.select.outputs.run_other_contracts'),
-                     WORKFLOW.replace('required --group "operational_contracts"', 'required --group "other_contracts"', 1),
-                     WORKFLOW.replace('required --group "packaging_contracts"', 'required --group "other_contracts"')]
-        for workflow in mutations:
-            self.assertNotEqual(workflow, WORKFLOW, 'mutation must exercise the current workflow')
+        mutations = [(WORKFLOW, WORKFLOW.replace(', fleet-health]', ']')),
+                     (WORKFLOW, WORKFLOW.replace('["ubuntu-24.04","windows-2022","macos-15"]', '["ubuntu-24.04","windows-2022"]')),
+                     (WORKFLOW, WORKFLOW.replace('    runs-on: ${{ matrix.os }}', '    runs-on: windows-2022')),
+                     (WORKFLOW, WORKFLOW.replace('      fail-fast: false', '      continue-on-error: true')),
+                     (WORKFLOW, WORKFLOW.replace('scripts/ci-rust-cache-admission.py install', 'scripts/ci-tests.sh full')),
+                     (WORKFLOW, WORKFLOW.replace("          github.job == 'formal-debug-build-trusted' && github.ref",
+                                      "          github.job != 'formal-debug-build-trusted' && github.ref", 1)),
+                     (FULL_WORKFLOW, FULL_WORKFLOW.replace('      - name: Run full test tier\n',
+                                      '      - name: Run full test tier\n        continue-on-error: true\n', 1)),
+                     (WORKFLOW, WORKFLOW.replace(' --host-smoke', '')),
+                     (WORKFLOW, WORKFLOW.replace('    if: always()', '    if: success()')),
+                     (WORKFLOW, WORKFLOW.replace("fromJSON(needs.select.outputs.plan).scope == 'full'", 'false')),
+                     (WORKFLOW, WORKFLOW.replace('needs.select.outputs.run_operational_contracts', 'needs.select.outputs.run_other_contracts', 1)),
+                     (WORKFLOW, WORKFLOW.replace('needs.select.outputs.run_packaging_contracts', 'needs.select.outputs.run_other_contracts')),
+                     (WORKFLOW, WORKFLOW.replace('required --group "operational_contracts"', 'required --group "other_contracts"', 1)),
+                     (WORKFLOW, WORKFLOW.replace('required --group "packaging_contracts"', 'required --group "other_contracts"'))]
+        for base_workflow, workflow in mutations:
+            self.assertNotEqual(workflow, base_workflow, 'mutation must exercise the current workflow')
             with self.subTest(workflow=workflow[-100:]), self.assertRaises(ValueError):
                 validate_candidate_graph(workflow, CONFIG)
         new_config = dict(CONFIG, groups=[*CONFIG['groups'], 'new_group'])
