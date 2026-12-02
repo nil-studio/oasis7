@@ -68,7 +68,7 @@ pub(super) struct WalWritePermit<'a> {
 impl WalWritePermit<'_> {
     pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
         let canonical = directory.canonicalize()?;
-        if canonical != self.directory && canonical.parent() != Some(self.directory.as_path()) {
+        if canonical != self.directory {
             return Err(io::Error::other("WAL fence directory mismatch"));
         }
         let named = std::fs::symlink_metadata(&self.path)?;

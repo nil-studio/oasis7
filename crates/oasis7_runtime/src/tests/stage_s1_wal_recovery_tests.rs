@@ -254,10 +254,10 @@ fn wal_epoch_fence_rejects_symlink_lease_name() {
 fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
     use crate::stage_s1::sequencer::*;
     let root = std::env::temp_dir().join(format!("o7-fence-sync-{}", std::process::id()));
-    std::fs::create_dir_all(root.join("wal")).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
     let path = root.join("LEASE");
     let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
-    let mut wal = CommandWal::create(&root.join("wal"), 1, 0).unwrap();
+    let mut wal = CommandWal::create(&root, 1, 0).unwrap();
     let frame = WalFrame {
         epoch: 1,
         tick: 1,
@@ -286,10 +286,10 @@ fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
             )))
             .is_err()
     );
-    let after_unknown = std::fs::read(root.join("wal/wal_00000000000000000001.seg")).unwrap();
+    let after_unknown = std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap();
     assert!(lease.commit(&mut wal, &next, 1).is_err());
     assert_eq!(
-        std::fs::read(root.join("wal/wal_00000000000000000001.seg")).unwrap(),
+        std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap(),
         after_unknown
     );
     assert!(
@@ -297,7 +297,7 @@ fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
             .with_wal_write(1, |permit| {
                 std::fs::rename(&path, root.join("old-lease"))?;
                 std::fs::write(&path, lease.lease().encode())?;
-                permit.check(&root.join("wal"), [1; 16], Some(1))
+                permit.check(&root, [1; 16], Some(1))
             })
             .is_err()
     );
@@ -315,9 +315,9 @@ fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
         payload: vec![7],
     };
     assert!(local.commit(&mut foreign, &frame).is_err());
-    let mut own = CommandWal::create(&root.join("owner/wal"), 1, 0).unwrap();
+    let mut own = CommandWal::create(&root.join("owner"), 1, 0).unwrap();
     local.commit(&mut own, &frame).unwrap();
-    let before = std::fs::read(root.join("owner/wal/wal_00000000000000000001.seg")).unwrap();
+    let before = std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap();
     std::fs::rename(root.join("owner/LOCK"), root.join("owner/old-lock")).unwrap();
     std::fs::write(root.join("owner/LOCK"), []).unwrap();
     assert!(
@@ -326,7 +326,7 @@ fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
             .is_err()
     );
     assert_eq!(
-        std::fs::read(root.join("owner/wal/wal_00000000000000000001.seg")).unwrap(),
+        std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap(),
         before
     );
     std::fs::remove_dir_all(root).unwrap();
@@ -359,6 +359,35 @@ fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
         std::fs::read(root.join("wal_00000000000000000001.seg"))
             .unwrap()
             .is_empty()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wal_parent_and_child_locks_cannot_both_own_the_child_wal() {
+    use crate::stage_s1::sequencer::LocalFlockSequencer;
+    let root = std::env::temp_dir().join(format!("o7-nested-fence-{}", std::process::id()));
+    let parent = LocalFlockSequencer::acquire(&root).unwrap();
+    let child = LocalFlockSequencer::acquire(&root.join("child")).unwrap();
+    let mut wal = CommandWal::create(&root.join("child"), 1, 0).unwrap();
+    let frame = WalFrame {
+        epoch: 1,
+        tick: 1,
+        payload: vec![7],
+    };
+    let parent_wrote = parent.commit(&mut wal, &frame).is_ok();
+    let child_wrote = child
+        .commit(
+            &mut wal,
+            &WalFrame {
+                tick: if parent_wrote { 2 } else { 1 },
+                ..frame
+            },
+        )
+        .is_ok();
+    assert!(
+        !parent_wrote && child_wrote,
+        "both independent directory locks were accepted for one WAL"
     );
     std::fs::remove_dir_all(root).unwrap();
 }
