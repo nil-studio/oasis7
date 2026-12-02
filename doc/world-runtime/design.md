@@ -592,7 +592,7 @@ pub struct IntentEnvelope {
    - **有界资产读取与共同流预算**：`stream_verified_asset` 自行取得同CID/精确长度且存活的真实资产lease，贯穿nofollow文件读取、window16/8KiB decoder与最多64KiB借用输出，完整EOF/CID/长度核验且scope仍健康后才返回无公开构造的read receipt。输出始终provisional；socket/callback拒绝只结束本读，超window返回MaintenanceRequired供owner排空后显式准备，真实missing/存储读取/内容损坏则停止scope并保pins。单流512KiB包含已有IO或publication ticket实际费用，workspace只从同父pool预留差额，不用并发budget.used差值猜费用；GET与commit_existing自行预留，上层不得叠加。新upload持同份workspace跨push→释放入站chunk→finish→publish（含existing decoder）→commit，不能在decoder前放掉预算。64KiB输出和完整native workspace并存峰值须实际验证；256KiB上传证明不授GET逐块证明。实际L2 provider/HTTP统一GET/upload的16网络票据和8MiB，128业务IO lease不是网络流池；HTTP同步write_all消费、真实read授权与客户端完整EOF/CID后安装分别验收，本scope库不代签listener或Host闭包。
 2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
    - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
-   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对全部剩余在途项按序按原签名原字节重发；服务端对已过期项持久记录零扣费、零状态副作用的 `OUTCOME_EXPIRED_NOOP` 墓碑并推进连续序号，再处理后继有效项（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
+   - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume`，通过下述唯一签名header携带actor/epoch原件，获取服务端已提交水位与逐原意图摘要证明；(2) 仅在严格验真的逐项回执匹配完整world/actor/epoch/seq及原签名字节摘要时裁除对应`pending_outbox`；裸watermark不证明缺失的41已提交；(3) 对全部剩余在途项按序按原签名原字节重发；服务端对已过期项持久记录零扣费、零状态副作用的 `OUTCOME_EXPIRED_NOOP` 墓碑并推进连续序号，再处理后继有效项（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
 
 <a id="des-runtime-resource-budget-v2"></a>
 ### 全链路确定性资源硬预算与背压矩阵（目标）
@@ -691,3 +691,20 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 #8057（#7864 第12/19片）消费已合入的只读 World 授权与 R0 scope：BlobProvider 从同一完整 WorldIdentity、LocalCasStore 与共享 TransferPool 的父 MemoryBudget 创建或显式恢复 scope，不接收可拼接的外部 scope。所有 provider 的 GET/完整现存对象导入/待上传 token 共用16个网络槽；待上传只持 owned 元数据与槽，实际 PUT 开始才取得 Publication 与同父512KiB完整工作区。同份工作区覆盖 push、释放实际入站块、finish、publish（包括 AlreadyExists decoder）与 manifest commit。已有私有索引命中必须 renew_existing 持久续租后才 AlreadyPresent；缺索引走完整 commit_existing，不以裸 presence 发 ACK。
 
 GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID}` 签名，nonce JSON规范十进制串、canonical CBOR数字与既有控件一致；当前已注册 READ 权限和完整 World tuple 产生私有 token。CurrentWorld owner 每次只在闭包内短借真实 World 与 durable Host tick，返回即释放世界锁，再进行慢磁盘/网络IO。流式输出均 provisional，只有 scope 完整 EOF/CID/长度验证及末次当前权限复核后返回 opaque receipt。HTTP 后继必须在该成功后才发最终 chunk terminator，失败中断连接；本库不生成 Bao 下载证明，不声称实际 listener、Host admission 或 closedEpoch 证明。未ACK publication错误遵循R0仅回滚本次新pin、保留既有pin的合同并停scope；manifest未知失败保留已安装pin。坏上传proof/不完整内容在发布前拒绝，不毒化共享scope。慢上传或导入若已超原publication TTL，alive-only续租false必须返回AdmissionExpired而非成功；按原CID重新presign走真实导入取得新600TTL，不新增隐式上传deadline、不伪造续租。
+
+
+#### Native SDK、CLI 与 HTTP 载体合同
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#7864第13/20片）Native实际CLI消费者先落地，14/20真实HTTP服务端必须实现同一载体检查；客户端TCP fixture不证明Host/WAL或服务端已接线。
+
+| 操作 | Method/path与原件 | HTTP载体 |
+| --- | --- | --- |
+| Authority | `GET /v1/sessions/authority`；主密钥签署正式`AuthorityRequest` JSON原件 | 唯一`X-Oasis7-Signed-Request`，值为原JSON字节的lower-hex；无证书、无query/body |
+| Resume | `GET /v1/sessions/resume`；当前session签署正式`ResumeRequest`，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
+| Intent | `POST /v1/intents`；L0 `IntentEnvelope::encode`原binary bytes | `Content-Type: application/octet-stream`，body是原字节，不再包JSON/hex/base64；唯一证书header同上 |
+
+控制原件仍硬限4096B，GET签名header编码后限8192 ASCII字节，证书解码后必须恰为固定L0证书长度。HTTP请求头（含请求行/行分隔）总限16384B。生产者只构造单一合法header；服务端必须在归一化/合并前拒绝重复的签名/证书/Content-Length/Transfer-Encoding字段（即使相同值），拒绝奇数/非lower-hex/值内空白/逗号合并/非法UTF-8 JSON和原件重复字段；GET只接受无body、无TE、缺CL或单个CL=0。POST只接受单个精确CL、无TE，超4096原件早拒HTTP413，不读满大body。载体解码不得trim或重编码JSON原件；numeric CBOR nonce签名域沿正式DTO不变，服务端响应`ExpectedResponse`绑定解码后的exact raw请求字节。密钥和可重放签名材料不进URL；endpoint必须为无userinfo/query/fragment/path的受信HTTPS origin，只有数字loopback允许HTTP。Sender不经代理、不跟重定向、不自动重试、不透明解压；服务端14/20仍须独立实施总头限额与重复/歧义拒绝，不能拿SDK单一合法输出代签接收负例。
+
+Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自定epoch或从时间生成revocation nonce。显式创建必须先取得严格`VerifiedResume`基线；open_existing缺文件/坏AEAD/坏分区不能重建。新Intent先读取next_seq准备并签名，再由NativeOutbox完整锁RMW持久；并发失配不发包，只有durable commit/read产生的`DurablePacket`可交真实HTTP。服务端Intent ACK即使严格验真也不裁剪Outbox，只有signed resume逐raw proof才清理；网络/写入unknown保原bytes/seq/epoch，恢复按序发送原件，不重新签成新效果。
+
+同一仍有效session下已过期的pending Intent原件仍送Host决定持久NOOP，客户端不跳过41先造42。旧epoch/已失效证书而缺closed-epoch原件证明时保留并报告，不能从active/current epoch或watermark推断已关闭/可丢弃。Native消费者不包含注册/revoke、Blob传输、renderer/默认切流、投影游标刷新或真实Continue性能验收；这些原义务保持后继，不以CLI/TCP与持久队列测试替代真实世界结果。
