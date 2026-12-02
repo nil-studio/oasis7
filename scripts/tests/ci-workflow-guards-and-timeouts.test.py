@@ -6,6 +6,7 @@ import os
 import sys
 import textwrap
 import re
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -747,7 +748,15 @@ class WindowsWalContract(unittest.TestCase):
         jobs = workflow_jobs(self.raw)
         native = jobs['windows-local-wal']
         self.assertIn('runs-on: windows-2022', native)
-        self.assertIn("always() && !cancelled() && needs.select.result == 'success'", native)
+        condition = re.search(r'^    if: (.*)$', native, re.M)[1]
+        evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
+        values = {'needs.select.result': 'success', 'needs.select.outputs.run_windows_wal': 'true'}
+        self.assertTrue(evaluate(condition, values, ['skipped', 'success']))
+        for override, cancelled in (({'needs.select.result': 'failure'}, False),
+                                    ({'needs.select.outputs.run_windows_wal': 'false'}, False), ({}, True)):
+            self.assertFalse(evaluate(condition, dict(values, **override), ['skipped', 'success'], cancelled=cancelled))
+        legacy = condition.removeprefix('always() && !cancelled() && ')
+        self.assertFalse(evaluate(legacy, values, ['skipped', 'success']))
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
         self.assertIn('if not cases or any(', native)
