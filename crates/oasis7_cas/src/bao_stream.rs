@@ -29,6 +29,24 @@ pub struct PublishedBlob {
     root: PathBuf,
     scope: String,
 }
+/// Crate-only proof keeps GC and every CAS writer excluded until pinning.
+pub(super) struct ExistingBlob<'a> {
+    store: &'a crate::LocalCasStore,
+    _guard: crate::CasRetentionGuard,
+    cid: [u8; 32],
+    byte_len: u32,
+}
+impl ExistingBlob<'_> {
+    pub(super) fn pin(self, scope: &str) -> Result<PublishedBlob, crate::WorldError> {
+        durable_pin(self.store, &hex::encode(self.cid), scope)?;
+        Ok(PublishedBlob {
+            cid: self.cid,
+            byte_len: self.byte_len,
+            root: self.store.root().to_path_buf(),
+            scope: scope.to_owned(),
+        })
+    }
+}
 impl PublishedBlob {
     pub fn cid(&self) -> [u8; 32] {
         self.cid
@@ -278,13 +296,59 @@ impl crate::LocalCasStore {
         byte_len: u32,
         scope: &str,
     ) -> Result<bool, oasis7_proto::world_error::WorldError> {
-        let _guard = self.acquire_retention_guard()?;
-        if !self.has_verified_blob_with_len(cid, byte_len)? {
-            return Ok(false);
+        let proof = self
+            .verified_existing(cid, byte_len, false)
+            .map_err(|error| match error {
+                crate::local_blob_codec::OnlineDecodeError::Window(e)
+                | crate::local_blob_codec::OnlineDecodeError::Other(e) => e,
+            })?;
+        proof
+            .map(|proof| proof.pin(scope))
+            .transpose()
+            .map(|result| result.is_some())
+    }
+
+    pub(super) fn verified_existing(
+        &self,
+        cid: &[u8; 32],
+        byte_len: u32,
+        preparation: bool,
+    ) -> Result<Option<ExistingBlob<'_>>, crate::local_blob_codec::OnlineDecodeError> {
+        use crate::local_blob_codec::OnlineDecodeError::Other;
+        if self.hash_algorithm() != crate::HashAlgorithm::Blake3 {
+            return Err(Other(invalid().into()));
         }
-        let hash = blake3::Hash::from(*cid).to_hex().to_string();
-        durable_pin(self, &hash, scope)?;
-        Ok(true)
+        let guard = self.acquire_retention_guard().map_err(Other)?;
+        if preparation
+            && !self
+                .normalize_legacy_blob_unlocked(cid, byte_len)
+                .map_err(Other)?
+        {
+            return Ok(None);
+        }
+        let hash = hex::encode(cid);
+        let path = self.blob_path(&hash).map_err(Other)?;
+        let Some(file) = crate::store::open_existing_blob(&path).map_err(|e| Other(e.into()))?
+        else {
+            return Ok(None);
+        };
+        let receipt = crate::local_blob_codec::verify_online(&hash, file, byte_len)?;
+        if receipt.decoded_bytes != byte_len as usize {
+            return Err(Other(crate::WorldError::DistributedValidationFailed {
+                reason: "blob exact length mismatch".into(),
+            }));
+        }
+        // Complete a visible but not yet directory-synced concurrent publication.
+        #[cfg(unix)]
+        File::open(&self.blobs_dir)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|e| Other(e.into()))?;
+        Ok(Some(ExistingBlob {
+            store: self,
+            _guard: guard,
+            cid: *cid,
+            byte_len,
+        }))
     }
 
     /// Verify an existing blob without materializing its contents. Missing is false;
