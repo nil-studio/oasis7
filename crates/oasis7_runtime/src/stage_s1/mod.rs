@@ -24,6 +24,3 @@ mod stage_s1_wal_codec_tests;
 
 pub mod host_contract;
 pub mod snapshot_source;
-#[cfg(all(test, unix))]
-#[path = "../tests/stage_s1_snapshot_source_tests.rs"]
-mod stage_s1_snapshot_source_tests;

@@ -113,3 +113,7 @@ impl ValueNodeReader for RetainedPageSource {
         self.read(id, max, class)
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "../tests/stage_s1_snapshot_source_tests.rs"]
+mod stage_s1_snapshot_source_tests;
