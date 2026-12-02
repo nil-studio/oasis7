@@ -154,8 +154,8 @@ env -u RUSTC_WRAPPER OASIS7_UPDATE_PROTOCOL_FIXTURES=1 cargo test -p oasis7_view
 <a id="bootstrap-conformance"></a>
 ## RG-P03：Bootstrap profile 与真实消费者
 
-1. 对照[人工 OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[实际 handler](../../../crates/oasis7_viewer_runtime/src/game_read_api.rs)和[wire 测试](../../../crates/oasis7_agent_api/tests/suites/game_wire.rs)，核对当前五条 GET、API/schema revision、limits 及 `writes_available=false`。源 OpenAPI 须补齐 `DecimalU64` 的标准 schema 上界约束；原 pattern/20 位长度与 description 不足以拒绝上界加一，不从自然语言猜测范围。
-2. 复用并按差距扩展 [handler 测试](../../../crates/oasis7_viewer_runtime/src/game_read_api_tests.rs)，核对 `fixed_commit` 缺省/null 允许与非 null 历史读拒绝、严格未知请求字段和递归整数投影；不能用较宽 World Service DTO 放宽 HTTP profile。
+1. 对照[人工 OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[实际 handler](../../../crates/oasis7_game_client/src/game_read_api.rs)和[wire 测试](../../../crates/oasis7_agent_api/tests/suites/game_wire.rs)，核对当前五条 GET、API/schema revision、limits 及 `writes_available=false`。源 OpenAPI 须补齐 `DecimalU64` 的标准 schema 上界约束；原 pattern/20 位长度与 description 不足以拒绝上界加一，不从自然语言猜测范围。
+2. 复用并按差距扩展 [handler 测试](../../../crates/oasis7_game_client/src/game_read_api_tests.rs)，核对 `fixed_commit` 缺省/null 允许与非 null 历史读拒绝、严格未知请求字段和递归整数投影；不能用较宽 World Service DTO 放宽 HTTP profile。
 3. 编译独立 TS 协议一致性样例，真实 import 生成类型并运行校验，消费实际 handler 的成功/错误响应 fixtures 及独立负例；覆盖 `0`、`2^53-1`、`2^53`、`u64::MAX`、上界加一、前导零、尾随换行、null/缺省和未知字段。标准 schema 校验与 TS 校验均应拒绝越界，包含已知 task-control 嵌套字段的上界加一反例和字段正整数收窄；请求拒绝未知字段与响应允许扩展分别测正反例。仅 `tsc` 编译生成文件不算消费验证，此场景不要求改造 Viewer 或新增产品网络客户端。
 4. 确认 `world_binding`/`data` 的实际字符串投影与顶层数值版本字段没有混淆；动态 `data` 保持有界 JSON/`unknown`，不声称获得完整世界 schema。proof 仍为 opaque hex。
 

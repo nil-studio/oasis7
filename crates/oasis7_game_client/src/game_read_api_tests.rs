@@ -1,6 +1,6 @@
 use super::*;
+use crate::remote_world_service::WorldServiceClientConfig;
 use oasis7_client_api::world_service::*;
-use oasis7_game_client::remote_world_service::WorldServiceClientConfig;
 use std::{net::TcpListener, thread};
 
 fn client(endpoint: String) -> GameReadClient {
@@ -288,7 +288,7 @@ fn plain_http_discovery_and_websocket_headers_share_the_port_without_consumption
 
 #[test]
 fn bootstrap_rejects_public_bind_and_plaintext_remote_backend() {
-    use crate::{ViewerWebBridge, ViewerWebBridgeConfig};
+    use crate::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
     let bridge = |bind| ViewerWebBridge::new(ViewerWebBridgeConfig::new(bind, "127.0.0.1:5023"));
     assert!(
         bridge("0.0.0.0:5011")

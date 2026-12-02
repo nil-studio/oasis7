@@ -5972,6 +5972,7 @@ dependencies = [
  "oasis7_client_storage",
  "oasis7_custody_core",
  "oasis7_formal_protocol",
+ "oasis7_observability",
  "oasis7_proto",
  "oasis7_wasm_abi",
  "reqwest 0.13.5",
@@ -5980,6 +5981,9 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha2 0.10.9",
+ "tracing",
+ "tungstenite",
+ "url",
  "zeroize",
 ]
 

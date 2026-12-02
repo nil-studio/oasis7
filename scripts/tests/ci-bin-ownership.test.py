@@ -128,7 +128,7 @@ class Ownership(unittest.TestCase):
             ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
             ('oasis7_viewer_runtime', 'bin/oasis7_viewer_live.rs', 'resolve_trace_session_id'),
             ('oasis7_viewer_runtime', 'bin/oasis7_viewer_server.rs', 'init_tracing'),
-            ('oasis7_viewer_runtime', 'web_bridge.rs', 'emit_stderr_or_event'),
+            ('oasis7_game_client', 'viewer_web_bridge.rs', 'emit_stderr_or_event'),
         ):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
             self.assertIn(f'oasis7_observability::{function}', source, relative)
@@ -639,6 +639,8 @@ class Ownership(unittest.TestCase):
         self.assertEqual(deps['serde_json'], '1')
 
     def test_core_is_library_and_original_executable_names_survive_once(self):
+        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
+            self.assertTrue((ROOT / 'crates/oasis7_game_client/src' / name).is_file())
         if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
             core = manifest('oasis7')
             self.assertIs(core['package']['autobins'], False)
@@ -999,7 +1001,7 @@ class Ownership(unittest.TestCase):
     def test_world_library_does_not_own_launcher_or_network_hosting(self):
         source = ROOT / 'crates/oasis7/src'
         self.assertFalse((source / 'launcher_bootstrap_peers.rs').exists())
-        for name in ('server.rs', 'web_bridge.rs', 'game_read_api.rs'):
+        for name in ('server.rs',):
             self.assertFalse((source / 'viewer' / name).exists())
             self.assertTrue((ROOT / 'crates/oasis7_viewer_runtime/src' / name).is_file())
         if (ROOT / 'crates/oasis7/Cargo.toml').is_file():

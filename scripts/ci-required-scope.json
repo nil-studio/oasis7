@@ -2557,6 +2557,13 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "oasis7_agent_api": [
+      "crates/oasis7_game_client/src/game_read_api*.rs",
+      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
+    ],
+    "oasis7_game_client": [
+      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
+    ],
     "oasis7_dev_test_worker": [
       "crates/oasis7_client_storage/examples/dev_test_worker_material.rs",
       "crates/oasis7_custody_core/src/dev_test/**",
@@ -3426,8 +3433,8 @@
     },
     {
       "match": [
-        "crates/oasis7_viewer_runtime/src/game_read_api*.rs",
-        "crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json"
+        "crates/oasis7_game_client/src/game_read_api*.rs",
+        "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
       ],
       "groups": [
         "workspace_support"

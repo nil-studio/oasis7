@@ -103,15 +103,16 @@ fn signed_read_protocol_handler_fixtures() {
         std::fs::write(
             concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/signed_read_bootstrap.json"
+                "/../oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
             ),
             format!("{}\n", serde_json::to_string_pretty(&actual).unwrap()),
         )
         .unwrap();
     } else {
-        let expected: Value =
-            serde_json::from_str(include_str!("../tests/fixtures/signed_read_bootstrap.json"))
-                .unwrap();
+        let expected: Value = serde_json::from_str(include_str!(
+            "../../oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
+        ))
+        .unwrap();
         assert_eq!(
             actual, expected,
             "handler wire changed; review and explicitly regenerate fixtures"

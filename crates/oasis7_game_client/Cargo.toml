@@ -27,6 +27,12 @@ serde_cbor.workspace = true
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_proto = { path = "../oasis7_proto" }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = "0.30.0"
+url = "2"
+tracing = "0.1"
+oasis7_observability = { path = "../oasis7_observability" }
+
 [target.'cfg(unix)'.dependencies]
 oasis7_custody_core = { path = "../oasis7_custody_core", optional = true }
 cap-std = "4"
