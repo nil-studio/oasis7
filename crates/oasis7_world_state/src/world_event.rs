@@ -85,6 +85,16 @@ pub struct ModuleRuntimeChargeEvent {
 )]
 #[serde(tag = "type", content = "data")]
 pub enum CapabilityAuthorizationEvent {
+    /// Original master-signed delegation, interpreted against the existing
+    /// canonical participant/owner registry at this Host commit sequence.
+    SessionDelegationRegistered {
+        certificate_bytes: Vec<u8>,
+        host_tick: u64,
+    },
+    SessionDelegationRevoked {
+        revocation_bytes: Vec<u8>,
+        host_tick: u64,
+    },
     ParticipantPolicyInstalled {
         policy: crate::service_admission::participant::ParticipantEntryPolicyV1,
         #[serde(default, skip_serializing_if = "Option::is_none")]
