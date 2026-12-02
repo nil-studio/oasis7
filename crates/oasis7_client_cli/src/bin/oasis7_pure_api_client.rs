@@ -65,6 +65,21 @@ fn run() -> Result<(), String> {
             print_json(&keygen_output()?)?;
             Ok(())
         }
+        Command::Orthogonal { request_json } => {
+            #[cfg(unix)]
+            {
+                print_json(
+                    &oasis7_game_client::orthogonal_native_cli::run_native_intent_cli(
+                        &request_json,
+                    )?,
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = request_json;
+                Err("native durable intents unsupported on this platform".into())
+            }
+        }
         Command::AgencyControl { request_json } => {
             oasis7_pure_api_client_support::run_agency_control(
                 addr.as_str(),
@@ -429,6 +444,9 @@ impl CliConfig {
 
 #[derive(Debug, Clone)]
 enum Command {
+    Orthogonal {
+        request_json: String,
+    },
     ChatRetry {
         signed_request_file: String,
     },
@@ -688,6 +706,7 @@ Global options:\n\
 Commands:\n\
   keygen\n\
     Generate one Ed25519 player keypair for pure API play.\n\n\
+  orthogonal --request-json <durable-native-job-json>\n\
   agency-control --request-json <tagged-json>\n\
     Send one signed typed agency_control_request JSON-line and print its response.\n\n\
   snapshot [--player-gameplay-only]\n\
