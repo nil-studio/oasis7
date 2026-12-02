@@ -10,6 +10,7 @@ oasis7_world_projection = { path = "../oasis7_world_projection" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_cas = { path = "../oasis7_cas" }
 oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_proto = { path = "../oasis7_proto" }
