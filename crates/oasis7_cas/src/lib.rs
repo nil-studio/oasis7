@@ -575,3 +575,5 @@ mod restore_verified;
 mod segmentation_tests;
 
 pub mod bao_stream;
+
+pub mod verified_retention;
