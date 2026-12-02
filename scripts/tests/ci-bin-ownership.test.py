@@ -45,8 +45,14 @@ def workspace_ownership(root):
     workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
     excluded = {p.resolve() for pattern in workspace.get('exclude', []) for p in root.glob(pattern)}
     explicit = {root / member for member in workspace['members'] if not any(c in member for c in '*?[')}
-    pending = [p for pattern in workspace['members'] for p in root.glob(pattern)
-               if p in explicit or p.resolve() not in excluded]
+    if any(not (path / 'Cargo.toml').is_file() for path in explicit):
+        raise AssertionError('missing explicit workspace member manifest')
+    pending = []
+    for pattern in workspace['members']:
+        paths = list(root.glob(pattern))
+        if not paths:
+            raise AssertionError('workspace member pattern has no matches: ' + pattern)
+        pending.extend(p for p in paths if p in explicit or p.resolve() not in excluded)
     visited, packages, executables = set(), {}, {}
     while pending:
         directory = pending.pop().resolve()
@@ -91,10 +97,12 @@ def workspace_ownership(root):
             declared[name] = directory / source
         targets = list(declared.items())
         if data['package'].get('autobins', True):
+            explicit_sources = {path.resolve() for path in declared.values()}
             automatic = [(package, directory / 'src/main.rs')]
             automatic += [(p.stem, p) for p in (directory / 'src/bin').glob('*.rs')]
             automatic += [(p.parent.name, p) for p in (directory / 'src/bin').glob('*/main.rs')]
-            targets += [(name, path) for name, path in automatic if name not in declared and path.is_file()]
+            targets += [(name, path) for name, path in automatic
+                        if name not in declared and path.resolve() not in explicit_sources and path.is_file()]
         for name, path in targets:
             if not path.is_file() or path.resolve() != path or not path.is_relative_to(directory):
                 raise AssertionError('invalid binary source: ' + str(path))
@@ -1179,6 +1187,30 @@ class ExecutableOwnership(unittest.TestCase):
                 file.write(target * (2 if duplicate else 1))
             with self.assertRaises(AssertionError):
                 self.fixed(root)
+
+    def test_explicit_source_rename_retires_the_implicit_original_identity(self):
+        for shape in ('main', 'file', 'directory'):
+            with self.subTest(shape=shape):
+                name = 'oasis7_viewer_live'
+                root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES - {name}, name: []})
+                directory = root / 'crates' / name
+                source = {'main': 'src/main.rs', 'file': f'src/bin/{name}.rs',
+                          'directory': f'src/bin/{name}/main.rs'}[shape]
+                path = directory / source
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fn main() {}')
+                with (directory / 'Cargo.toml').open('a') as file:
+                    file.write(f'[[bin]]\nname="renamed"\npath="{source}"\n')
+                with self.assertRaises(AssertionError):
+                    self.fixed(root)
+
+    def test_missing_explicit_workspace_member_is_not_silently_dropped(self):
+        for missing in ('missing', 'missing*'):
+            with self.subTest(member=missing):
+                root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
+                (root / 'Cargo.toml').write_text(f'[workspace]\nmembers=["crates/app","crates/{missing}"]\n')
+                with self.assertRaises(AssertionError):
+                    self.fixed(root)
 
 
 if __name__ == '__main__':
