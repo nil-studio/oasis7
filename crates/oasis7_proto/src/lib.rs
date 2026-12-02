@@ -40,3 +40,5 @@ pub mod memory_budget;
 mod cbor_compatibility_tests;
 
 pub mod cbor_decode_preflight;
+
+pub mod orthogonal_intent;
