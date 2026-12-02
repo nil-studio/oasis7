@@ -75,7 +75,9 @@ fn prepay_protected_rpc_request(
         .ok_or_else(layout)?;
     let frame = 8 + RESPONSE_DOMAIN.len() + 2 + response_digest.len();
     let allocation = fields
-        .checked_add(std::mem::size_of::<fencing::ProtectedEndpointSigningRequestV1>())
+        .checked_add(std::mem::size_of::<
+            fencing::ProtectedEndpointSigningRequestV1,
+        >())
         .and_then(|n| n.checked_add(4096)) // framing Vec and allocator growth
         .and_then(|n| n.checked_mul(2))
         .and_then(|n| n.checked_add(4096)) // transient encoder workspace
