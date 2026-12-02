@@ -505,7 +505,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
     def test_policy_partition_admission_requires_the_complete_layout_and_execution_contract(self):
         original = dict(scope='targeted', groups=['oasis7_required'], execution_profile='pr-fast',
                         test_policy_changed=True,
-                        oasis7_required_packages=['oasis7', 'oasis7_chain_runtime', 'oasis7_viewer_runtime'])
+                        oasis7_required_packages=['oasis7', 'oasis7_chain_runtime'])
         legacy_cfg = {k: v for k, v in self.config.items() if k != 'ordinary_universal_sharding_version'}
         changes = [
             ('oasis7_required_packages', [package for package in original['oasis7_required_packages']
