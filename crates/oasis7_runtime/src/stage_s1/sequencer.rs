@@ -192,7 +192,7 @@ impl EpochFencedSequencer {
         Ok(Self {
             identity: file,
             binding,
-            lease_path: path.into(),
+            lease_path: path,
             lease,
         })
     }

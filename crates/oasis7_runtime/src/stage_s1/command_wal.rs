@@ -226,7 +226,10 @@ pub(super) fn sync_directory(path: &Path) -> io::Result<()> {
         .sync_all()
 }
 #[cfg(unix)]
-fn sync_ancestors(path: &Path, mut sync: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn sync_ancestors(
+    path: &Path,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     for directory in path.ancestors() {
         sync(directory)?;
     }
