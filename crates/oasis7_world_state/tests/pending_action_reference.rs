@@ -44,7 +44,9 @@ impl Temp {
     }
 }
 impl Drop for Temp {
-    fn drop(&mut self) { std::fs::remove_dir_all(&self.0).unwrap(); }
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
 }
 fn object_physical() -> PageIoBudget {
     PageIoBudget {
@@ -66,7 +68,9 @@ fn action(id: u64) -> ActionEnvelope {
         governance_authorization: None,
         committed_recipe_origin: None,
         id,
-        action: Action::QueryObservation { agent_id: "alice".into() },
+        action: Action::QueryObservation {
+            agent_id: "alice".into(),
+        },
     }
 }
 
@@ -74,8 +78,12 @@ fn action(id: u64) -> ActionEnvelope {
 fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     let dir = Temp::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let page_store =
-        IncrementalPageStore::create(&dir.0.join("object-pages"), memory.clone(), PageCompression::Raw).unwrap();
+    let page_store = IncrementalPageStore::create(
+        &dir.0.join("object-pages"),
+        memory.clone(),
+        PageCompression::Raw,
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     let mut physical = object_physical();
     let mut logical = io();
@@ -91,7 +99,9 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     let source = VecDeque::from([action(21), action(21)]); // same action ID, distinct ordered positions
     let mut writes: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
     let mut io_budget = io();
-    let mut key_work = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
     let mut remaining = 3;
     prepare_pending_action_references_genesis_v1(
         &source,
@@ -107,34 +117,57 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         &mut |_, envelope| {
             let bytes = oasis7_wasm_abi::encode_canonical_cbor(envelope).unwrap();
             let digest = *blake3::hash(&bytes).as_bytes();
-            let mut session = object_store.provisional_read_write_session(&mut object_io).unwrap();
-            let actual = session.original_writer().unwrap().write_original(
-                &mut bytes.as_slice(), bytes.len() as u64, digest, &memory,
-            ).unwrap();
+            let mut session = object_store
+                .provisional_read_write_session(&mut object_io)
+                .unwrap();
+            let actual = session
+                .original_writer()
+                .unwrap()
+                .write_original(&mut bytes.as_slice(), bytes.len() as u64, digest, &memory)
+                .unwrap();
             assert_eq!(actual, digest);
             let mut reread = Vec::new();
-            session.stream_original(&digest, bytes.len() as u64, &memory, &mut reread).unwrap();
+            session
+                .stream_original(&digest, bytes.len() as u64, &memory, &mut reread)
+                .unwrap();
             assert_eq!(reread, bytes);
-            Ok(OriginalArtifactRefV1 { id: digest, byte_len: bytes.len() as u64 })
+            Ok(OriginalArtifactRefV1 {
+                id: digest,
+                byte_len: bytes.len() as u64,
+            })
         },
-        &mut |write| { writes.push(write); Ok(()) },
-    ).unwrap();
+        &mut |write| {
+            writes.push(write);
+            Ok(())
+        },
+    )
+    .unwrap();
     assert_eq!(remaining, 0);
     assert_eq!(writes.len(), 3); // metadata + 2 independent positions
     let mut mutations: Vec<_> = writes.iter().map(|x| x.mutation.clone()).collect();
     mutations.sort_by(|a, b| a.key.cmp(&b.key));
     let delta = StateDeltaV1::build(
         StateRootV1::empty(StateNamespaceV1::Scheduler).unwrap(),
-        mutations, &world_pages, 8 << 20,
-    ).unwrap();
+        mutations,
+        &world_pages,
+        8 << 20,
+    )
+    .unwrap();
     for node in &delta.new_nodes {
-        world_writer.put_node(
-            *blake3::Hash::from_hex(&node.digest).unwrap().as_bytes(),
-            memory.reserve(node.bytes.len(), MemoryClass::Ordinary).unwrap().retain(node.bytes.clone()),
-        ).unwrap();
+        world_writer
+            .put_node(
+                *blake3::Hash::from_hex(&node.digest).unwrap().as_bytes(),
+                memory
+                    .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(node.bytes.clone()),
+            )
+            .unwrap();
     }
     let mut read_io = io();
-    let mut read_keys = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+    let mut read_keys = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
     let mut context = WorldFieldReadContextV1 {
         root: &delta.after,
         state: &world_pages,
@@ -152,36 +185,61 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     };
     for ordinal in 0..2u64 {
         let row = read_pending_action_reference_v1(
-            &mut context, PendingActionPositionV1 { era: 0, ordinal },
-        ).unwrap().unwrap();
+            &mut context,
+            PendingActionPositionV1 { era: 0, ordinal },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(row.action_id, 21);
         assert_eq!(row.position.ordinal, ordinal);
         let mut physical_reader = object_store.original_reader(&mut object_io);
         let mut bytes = Vec::new();
-        physical_reader.stream_original(&row.original.id, row.original.byte_len, &memory, &mut bytes).unwrap();
+        physical_reader
+            .stream_original(&row.original.id, row.original.byte_len, &memory, &mut bytes)
+            .unwrap();
         assert_eq!(blake3::hash(&bytes).as_bytes(), &row.original.id);
-        assert_eq!(bytes, oasis7_wasm_abi::encode_canonical_cbor(&source[ordinal as usize]).unwrap());
+        assert_eq!(
+            bytes,
+            oasis7_wasm_abi::encode_canonical_cbor(&source[ordinal as usize]).unwrap()
+        );
     }
-    assert!(read_pending_action_reference_v1(
-        &mut context, PendingActionPositionV1 { era: 0, ordinal: 2 },
-    ).unwrap().is_none());
+    assert!(
+        read_pending_action_reference_v1(
+            &mut context,
+            PendingActionPositionV1 { era: 0, ordinal: 2 },
+        )
+        .unwrap()
+        .is_none()
+    );
 
     // Wrong namespace cannot turn an unrelated World root into Scheduler data.
     let unrelated = StateRootV1::empty(StateNamespaceV1::Business).unwrap();
     let mut wrong_io = io();
-    let mut wrong_keys = SemanticKeyBudget { bytes_remaining: 4096 };
+    let mut wrong_keys = SemanticKeyBudget {
+        bytes_remaining: 4096,
+    };
     let mut wrong = WorldFieldReadContextV1 {
-        root: &unrelated, state: &world_pages,
+        root: &unrelated,
+        state: &world_pages,
         values: ValueReadContext {
-            source: &world_pages, memory: &memory, class: MemoryClass::Ordinary, io: &mut wrong_io,
+            source: &world_pages,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            io: &mut wrong_io,
         },
         key_work: &mut wrong_keys,
-        semantic_bytes: 4096, record_bytes: 1 << 20,
-        take_state_error: || None, cancelled: || false,
+        semantic_bytes: 4096,
+        record_bytes: 1 << 20,
+        take_state_error: || None,
+        cancelled: || false,
     };
-    assert!(read_pending_action_reference_v1(
-        &mut wrong, PendingActionPositionV1 { era: 0, ordinal: 0 }
-    ).is_err());
+    assert!(
+        read_pending_action_reference_v1(
+            &mut wrong,
+            PendingActionPositionV1 { era: 0, ordinal: 0 }
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -190,32 +248,65 @@ fn pending_original_rows_fail_closed_before_writing_unverified_reference() {
     let pages = Pages::with_limit(&memory, 1024);
     let mut writer = Writer(&pages);
     let mut io_budget = io();
-    let mut key_work = SemanticKeyBudget { bytes_remaining: 4096 };
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 4096,
+    };
     let mut writes = Vec::new();
     let mut rows = 2;
     let error = prepare_pending_action_references_genesis_v1(
         &VecDeque::from([action(1)]),
         &mut MemberRecordWriteContext {
-            sink: &mut writer, memory: &memory, io: &mut io_budget,
-            key_work: &mut key_work, limits: record_limits(), cancelled: || false,
+            sink: &mut writer,
+            memory: &memory,
+            io: &mut io_budget,
+            key_work: &mut key_work,
+            limits: record_limits(),
+            cancelled: || false,
         },
         &mut rows,
-        &mut |_, _| Ok(OriginalArtifactRefV1 { id: [0; 32], byte_len: 1 }),
-        &mut |write| { writes.push(write); Ok(()) },
-    ).unwrap_err();
-    assert!(matches!(error, oasis7_world_state::incremental_field_member::MemberRecordError::Invalid("pending original identity")));
-    assert_eq!(writes.len(), 1, "only provisional field metadata, no row receipt");
+        &mut |_, _| {
+            Ok(OriginalArtifactRefV1 {
+                id: [0; 32],
+                byte_len: 1,
+            })
+        },
+        &mut |write| {
+            writes.push(write);
+            Ok(())
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        oasis7_world_state::incremental_field_member::MemberRecordError::Invalid(
+            "pending original identity"
+        )
+    ));
+    assert_eq!(
+        writes.len(),
+        1,
+        "only provisional field metadata, no row receipt"
+    );
     let mut io_budget = io();
-    let mut key_work = SemanticKeyBudget { bytes_remaining: 4096 };
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 4096,
+    };
     let mut rows = 0;
-    assert!(prepare_pending_action_references_genesis_v1(
-        &VecDeque::from([action(1)]),
-        &mut MemberRecordWriteContext {
-            sink: &mut writer, memory: &memory, io: &mut io_budget,
-            key_work: &mut key_work, limits: record_limits(), cancelled: || false,
-        },
-        &mut rows,
-        &mut |_, _| Err(ValueTreeError::Invalid("must not be invoked")),
-        &mut |_| Ok(()),
-    ).is_err());
+    assert!(
+        prepare_pending_action_references_genesis_v1(
+            &VecDeque::from([action(1)]),
+            &mut MemberRecordWriteContext {
+                sink: &mut writer,
+                memory: &memory,
+                io: &mut io_budget,
+                key_work: &mut key_work,
+                limits: record_limits(),
+                cancelled: || false,
+            },
+            &mut rows,
+            &mut |_, _| Err(ValueTreeError::Invalid("must not be invoked")),
+            &mut |_| Ok(()),
+        )
+        .is_err()
+    );
 }
