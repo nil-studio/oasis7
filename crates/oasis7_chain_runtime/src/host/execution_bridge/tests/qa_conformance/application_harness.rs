@@ -452,7 +452,7 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
     if admission_mode == "slow-consumer" {
         command.env(
             "RUST_LOG",
-            "crate::viewer::stream_stage=debug",
+            "oasis7_chain_runtime::viewer=debug",
         );
     }
     if resume_crash || admit_crash || capture_crash || wait_rejected || resume_rejected {
