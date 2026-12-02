@@ -13,6 +13,11 @@ impl<'a> ProtectedOracleRequestWorkV1<'a> {
         Self(FormalBoundedContextV1::new(memory, work, stop))
     }
 
+    /// Borrow the same continuing context for protocol-owned verification.
+    pub fn context(&mut self) -> &mut FormalBoundedContextV1<'a> {
+        &mut self.0
+    }
+
     pub fn encode<T: serde::Serialize>(
         &mut self,
         value: &T,

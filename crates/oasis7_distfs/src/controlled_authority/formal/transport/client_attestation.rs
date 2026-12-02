@@ -260,17 +260,30 @@ pub(super) fn verify_response_custody(
 
 // The original fencing predicate accepts fallible operational hooks. Keep
 // budget/cancellation errors distinct from fencing errors on the paid path.
-struct PaidCheckpointError(FormalError);
+#[path = "client_oracle_checks.rs"]
+pub(in crate::controlled_authority) mod oracle_checks;
 
+#[derive(Debug)]
+pub(in crate::controlled_authority) enum PaidCheckpointError {
+    Work(FormalError),
+    Provider(fencing::FencingError),
+}
 impl From<FormalError> for PaidCheckpointError {
     fn from(error: FormalError) -> Self {
-        Self(error)
+        Self::Work(error)
     }
 }
-
 impl From<fencing::FencingError> for PaidCheckpointError {
     fn from(error: fencing::FencingError) -> Self {
-        Self(super::super::super::endpoint::fencing_error(error))
+        Self::Provider(error)
+    }
+}
+impl From<PaidCheckpointError> for FormalError {
+    fn from(error: PaidCheckpointError) -> Self {
+        match error {
+            PaidCheckpointError::Work(e) => e,
+            PaidCheckpointError::Provider(e) => super::super::super::endpoint::fencing_error(e),
+        }
     }
 }
 
@@ -514,6 +527,22 @@ fn verify_paid_custody<'s>(
     policy: &fencing::TrustedFencingPolicyV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<&'s str, FormalError> {
+    Ok(verify_paid_custody_checked(
+        attestation,
+        request,
+        instance,
+        policy,
+        ctx,
+    )?)
+}
+
+fn verify_paid_custody_checked<'s>(
+    attestation: &'s fencing::ProtectedEndpointSignatureV1,
+    request: &fencing::ProtectedEndpointSigningRequestV1,
+    instance: &fencing::EndpointInstanceBindingV1,
+    policy: &fencing::TrustedFencingPolicyV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<&'s str, PaidCheckpointError> {
     let mut ops = PaidCustodyOps {
         ctx,
         instance_fee: None,
@@ -525,8 +554,7 @@ fn verify_paid_custody<'s>(
         instance,
         policy,
         &mut ops,
-    )
-    .map_err(|error: PaidCheckpointError| error.0)?;
+    )?;
     ops.ctx.consume_steps(1)?;
     Ok(result)
 }
@@ -554,6 +582,18 @@ fn verify_paid_monotonic_checkpoint(
     policy: &fencing::TrustedFencingPolicyV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(), FormalError> {
+    Ok(verify_paid_monotonic_checked(
+        evidence, instance, checkpoint, policy, ctx,
+    )?)
+}
+
+fn verify_paid_monotonic_checked(
+    evidence: &fencing::MonotonicProviderEvidenceV1,
+    instance: &fencing::EndpointInstanceBindingV1,
+    checkpoint: &fencing::EndpointCheckpointBindingV1,
+    policy: &fencing::TrustedFencingPolicyV1,
+    ctx: &mut FormalBoundedContextV1<'_>,
+) -> Result<(), PaidCheckpointError> {
     let shared = std::cell::RefCell::new(ctx);
     // The digest returned through the original hook remains covered until
     // the enclosing predicate has consumed it, including error exits.
@@ -626,9 +666,8 @@ fn verify_paid_monotonic_checkpoint(
             }
             Ok(false)
         },
-    )
-    .map_err(|error: PaidCheckpointError| error.0)?;
-    shared.borrow_mut().consume_steps(1)
+    )?;
+    Ok(shared.borrow_mut().consume_steps(1)?)
 }
 
 pub(super) fn verify_response_checkpoint(
@@ -757,7 +796,7 @@ mod paid_policy_tests {
         ] {
             let original =
                 fencing::verify_protected_endpoint_signature(candidate, &request, &instance, trust)
-                    .map_err(|error| PaidCheckpointError::from(error).0);
+                    .map_err(|error| FormalError::from(PaidCheckpointError::from(error)));
             let paid = verify_paid_custody(candidate, &request, &instance, trust, &mut ctx);
             assert_eq!(paid.map(str::to_owned), original);
             assert_eq!(pool.used(), 0);
@@ -841,7 +880,7 @@ mod paid_policy_tests {
         ] {
             let original =
                 fencing::verify_monotonic_checkpoint_evidence(candidate, &instance, floor, trust)
-                    .map_err(|error| PaidCheckpointError::from(error).0);
+                    .map_err(|error| FormalError::from(PaidCheckpointError::from(error)));
             let paid =
                 verify_paid_monotonic_checkpoint(candidate, &instance, floor, trust, &mut ctx);
             assert_eq!(paid, original);

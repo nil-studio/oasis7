@@ -3,6 +3,7 @@
 //! its physical nonrollback storage or signer isolation. A connection is one
 //! exclusive lease and remains alive across native publication and signing.
 use super::*;
+use crate::controlled_authority::formal::transport::oracle_checks;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
@@ -209,58 +210,16 @@ fn exchange_retaining_command(
     }
     let reply: SignedMonotonicOracleReplyV1 =
         serde_cbor::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
-    verify(
+    oracle_checks::authenticate_reply(
+        budget,
+        &reply,
         RESPONSE,
-        &reply.body,
-        &reply.signature,
-        &policy.provider_public_key,
+        &sent.request,
+        &sent.digest,
+        instance,
+        policy,
     )?;
-    let state = reply.body;
-    canonical_hash(&state.lease)?;
-    if state.schema_version != 1
-        || state.capability != ProviderCapabilityV1::MonotonicExclusiveSignerStorageV1
-        || !policy
-            .authorized_resource_bindings
-            .contains(&state.resource_binding)
-        || state.request_digest != sent.digest
-        || state.challenge != sent.request.body.challenge
-        || lease.is_some_and(|old| old != state.lease)
-    {
-        return Err(FencingError::FencingUnproven);
-    }
-    state.checkpoint.validate()?;
-    if let Some(seal) = &state.seal {
-        seal.validate()?;
-        if &seal.instance != instance {
-            return Err(FencingError::FencingUnproven);
-        }
-    }
-    if state.pending.is_none() {
-        let evidence = state
-            .evidence
-            .as_ref()
-            .ok_or(FencingError::FencingUnproven)?;
-        verify_monotonic_checkpoint_evidence(evidence, instance, &state.checkpoint, policy)?;
-        if evidence.statement.resource_binding != state.resource_binding {
-            return Err(FencingError::FencingUnproven);
-        }
-        if evidence.statement.seal_digest
-            != state
-                .seal
-                .as_ref()
-                .map(EpochSealBodyV1::digest)
-                .transpose()?
-            || evidence.statement.epoch_floor
-                != state
-                    .seal
-                    .as_ref()
-                    .map(|s| s.next_epoch_floor)
-                    .unwrap_or(instance.authority_epoch)
-        {
-            return Err(FencingError::FencingUnproven);
-        }
-    }
-    Ok((state, sent.request.body.command))
+    Ok((reply.body, sent.request.body.command))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(
