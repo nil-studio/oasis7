@@ -34,7 +34,7 @@
 
 Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行手册。本文解决开发者获取可重复回放输入的问题，不承接正式玩家 live、原生客户端或发布验收。原第 5 节是历史演进顺序，不表示当前实现完成状态。
 
-当前代码入口为 `crates/oasis7_viewer_runtime/src/viewer/demo.rs::generate_viewer_demo`：初始化场景、计划动作、执行队列、调用 `save_to_dir`，再返回 actions/events 摘要。CLI 由 `crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_demo.rs` 消费；参数缺值、未知场景及生成错误以非零退出反馈。源码存在不是端到端运行通过证据。
+当前代码入口为 `crates/oasis7_chain_runtime/src/viewer/demo.rs::generate_viewer_demo`：初始化场景、计划动作、执行队列、调用 `save_to_dir`，再返回 actions/events 摘要。CLI 由 `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_demo.rs` 消费；参数缺值、未知场景及生成错误以非零退出反馈。源码存在不是端到端运行通过证据。
 
 ### 2.1 需求承接与分配表
 
@@ -62,7 +62,7 @@ Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行
 
 | 上游 requirement | 本设计条款 | 独立 obligation 与适用条件 | 验证方法 / source / scenario / candidate | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `cargo test -p oasis7_viewer_runtime plan_demo_actions`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
+| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `cargo test -p oasis7_chain_runtime --features legacy-viewer-host plan_demo_actions`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
 
 ## 12. 决策、风险与未决范围
 

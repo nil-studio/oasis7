@@ -57,7 +57,7 @@ def main():
         env.pop("RUSTC_WRAPPER", None)
         command = ["cargo", "build", "--locked", "--timings", "--profile", "ecs",
                         "-p", "oasis7_chain_runtime", "-p", "oasis7_launcher_backend",
-                        "-p", "oasis7_viewer_runtime", "-p", "oasis7_game_client", *[arg for name in BINS for arg in ("--bin", name)]]
+                        "--features", "oasis7_chain_runtime/legacy-viewer-host", "-p", "oasis7_game_client", *[arg for name in BINS for arg in ("--bin", name)]]
         if args.cache_state:
             spec = importlib.util.spec_from_file_location("ecs_cache", ROOT / "scripts/ci-ecs-cache.py")
             cache = importlib.util.module_from_spec(spec)

@@ -12,7 +12,7 @@
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7/src/simulator/tests/*.rs`
   - LLM 行为：`crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs`
-  - Viewer live 服务：`crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
+  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
   - 端到端集成：`crates/oasis7/tests/*.rs`
 
 <a id="ci-manual-section-3"></a>
@@ -160,7 +160,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
   - 已补齐 `oasis7` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
-  - `cargo test -p oasis7 -p oasis7_viewer_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`
+  - `cargo test -p oasis7 -p oasis7_chain_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`
   - `cargo test -p oasis7_node --lib`
   - `cargo test -p oasis7_net --lib`（默认启用 `libp2p` 和 `self_tests`）；vendor 和 WASM 检查保留各自入口。
   - `./scripts/llm-baseline-fixture-smoke.sh`

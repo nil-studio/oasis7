@@ -4,14 +4,14 @@ use std::path::PathBuf;
 use std::process;
 use std::thread;
 
+use oasis7_chain_runtime::viewer::{
+    ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode,
+    ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
+};
+use oasis7_chain_runtime::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_observability::init_tracing;
 use oasis7_runtime::MajorWorldEventVisibilityPermission;
 use oasis7_simulator::WorldScenario;
-use oasis7_viewer_runtime::viewer::{
-    ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode,
-    ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
-};
-use oasis7_viewer_runtime::{ViewerWebBridge, ViewerWebBridgeConfig};
 use tracing::{error, info, warn};
 #[path = "oasis7_viewer_live/world_service_bootstrap.rs"]
 mod world_service_bootstrap;
@@ -76,8 +76,8 @@ impl Default for CliOptions {
             chain_link_policy: ChainLinkPolicy::Enforcing,
             auto_play: true,
             allow_debug_scenario: false,
-            agent_chat_echo:
-                oasis7_viewer_runtime::viewer::runtime_agent_chat_echo_enabled_from_env(),
+            agent_chat_echo: oasis7_chain_runtime::viewer::runtime_agent_chat_echo_enabled_from_env(
+            ),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
             provider_lineage_store: None,
@@ -105,7 +105,13 @@ fn main() {
 
     if let Err(err) = run_viewer(options) {
         error!(error = %err, "oasis7_viewer_live failed");
-        process::exit(1);
+        process::exit(
+            if err.starts_with("legacy world writer lock unavailable:") {
+                75
+            } else {
+                1
+            },
+        );
     }
 }
 
@@ -249,8 +255,14 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
             })?;
         config = config.with_provider_backed_bootstrap_authority(authority);
     }
-    let mut server = ViewerRuntimeLiveServer::new(config)
-        .map_err(|err| format!("failed to create runtime viewer server: {err:?}"))?;
+    let mut server = ViewerRuntimeLiveServer::new(config).map_err(|err| match err {
+        ViewerRuntimeLiveServerError::Init(message)
+            if message.starts_with("legacy world writer lock unavailable:") =>
+        {
+            message
+        }
+        other => format!("failed to create runtime viewer server: {other:?}"),
+    })?;
     match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => server
             .seed_smelter_affordability_debug_scenario()

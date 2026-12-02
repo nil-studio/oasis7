@@ -12,7 +12,7 @@
   - `crates/oasis7_runtime/src/reward_asset.rs`
   - `crates/oasis7_runtime/src/world/resources.rs`
   - `crates/oasis7_runtime/src/tests/reward_asset.rs`
-  - `crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs`
+  - `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`
 
 ## 交付摘要
 - AHA-2：结算签名语义升级为 `mintsig:v1:<sha256>`，并提供 `World::verify_reward_mint_record_signature` 校验接口。

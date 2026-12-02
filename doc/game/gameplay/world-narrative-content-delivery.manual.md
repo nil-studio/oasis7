@@ -33,7 +33,7 @@
 | F5：显式虚构或示意 | 将同一段虚构文字分别放进标识清楚的示意稿和声称真实运行的摘要 | 前者可作为内容讨论，后者因无真实来源不通过。不能通过删除示意标签把稿件变成证据 |
 | F6：关系和债务 | 只给两个 Agent 同地出现，或一条危机超时记录；检查是否被扩写为伙伴关系、救援承诺或欠款 | 同地不证明关系，超时不证明任何主体承担新债务。删除无依据断言，或回到真正拥有该事实的既有专业来源 |
 
-对普通 World Feed，读取 [world_feed.rs](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/world_feed.rs) 的 `is_public_event/project_event` 与 [world_feed_source.rs](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/world_feed_source.rs)：核 summary/detail 的实际公开范围、原 `receipt_ref` 和受限来源。不要从原始私有载荷或 generic event text 猜角色、地点和数量。危机还须核对 canonical 状态、freshness 和允许披露范围，不能只看到类型名字就拼故事。
+对普通 World Feed，读取 [world_feed.rs](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/world_feed.rs) 的 `is_public_event/project_event` 与 [world_feed_source.rs](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/world_feed_source.rs)：核 summary/detail 的实际公开范围、原 `receipt_ref` 和受限来源。不要从原始私有载荷或 generic event text 猜角色、地点和数量。危机还须核对 canonical 状态、freshness 和允许披露范围，不能只看到类型名字就拼故事。
 
 校正采用“保留已证事实、删去未经证明的断言、说明还缺什么”的方法。实际世界数据有冲突时转原 source/Runtime owner；文本误归因时修原编辑源；公开正文已发布时按原 Site 纠正合同处理。修正文案不改动 journal、receipt、身份或世界状态，也不补造原稿的证据。
 
@@ -72,7 +72,7 @@ npm --prefix crates/oasis7_viewer run test:ui -- \
 
 1. 对照 [viewer_app.jsx](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx) 的 `chatEntryTitle/Meta/Message`，核说话者、目标、正文和来源标签。错误反馈不显示为 Agent 成功回复；未知位置不从场景焦点补齐。
 2. 切换界面语言，只检查外壳改变；原玩家消息、Prompt 和 Agent 自由文本不因语言变化被改成另一条意图或虚构译文。文案、复制和朗读使用相同可见范围。
-3. 本地填入或编辑只表达草稿；目标提交、当前已确认目标和 Prompt 应用按原消费者区分。读 [canonical_agent_goal.jsx](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx) 与 [canonical_agent_chat.rs](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/control_plane/canonical_agent_chat.rs)，确认“目标已提交，等待世界确认”没有被改写成执行完成。
+3. 本地填入或编辑只表达草稿；目标提交、当前已确认目标和 Prompt 应用按原消费者区分。读 [canonical_agent_goal.jsx](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx) 与 [canonical_agent_chat.rs](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/control_plane/canonical_agent_chat.rs)，确认“目标已提交，等待世界确认”没有被改写成执行完成。
 4. 把一条 Agent 自由文本中的“我已经完成了”作为审校反例。消息可以保留原话，但外壳不得据此生成世界成功、库存、奖励或个人 receipt；实际结果必须另有原关联。
 5. 若改了实际消息消费者且需要真实对话验收，沿 [PWT-001 原入口](../../testing/manual/web-ui-playwright-closure-manual.manual.md#当前入口)使用该任务适用的真实 UI/provider 链。保留发送前历史边界、目标、请求/反馈及新回复依据；当前手册已指出原脚本没有完整 request/correlation oracle，命中旧回复或 ACK 不能单独证明本次输入导致新回复。不能修改测试事实补足结论。
 

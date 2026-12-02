@@ -63,8 +63,13 @@ fn production_chain_manifest_has_no_umbrella_edge_and_retains_original_qa() {
         .expect("original QA dependency table");
     assert!(!qa.contains_key("oasis7"), "Chain dev umbrella edge must be retired");
     assert!(
-        qa.contains_key("oasis7_viewer_runtime"),
-        "original hosted live-server QA harness remains active"
+        !qa.contains_key("oasis7_viewer_runtime"),
+        "native hosted QA must not reintroduce the thin Viewer dependency"
+    );
+    assert!(
+        std::any::type_name::<crate::viewer::ViewerRuntimeLiveServer>()
+            .starts_with("oasis7_chain_runtime::"),
+        "the original hosted live-server QA type must belong to its native owner"
     );
     for feature in ["wasmtime", "test_tier_required", "test_tier_full"] {
         for dependency in manifest["features"][feature]

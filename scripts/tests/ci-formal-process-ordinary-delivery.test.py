@@ -598,7 +598,7 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertIn('oasis7_viewer_live', req_cmd)
         self.assertNotIn('--no-run', req_cmd)
         snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
-        self.assertNotIn('--features', snap_cmd)
+        self.assertEqual(snap_cmd[snap_cmd.index('--features') + 1], 'legacy-viewer-host')
 
         # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
         package = 'oasis7_viewer_runtime'
@@ -670,7 +670,8 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
 
 class UniversalSplittableLibShardingTests(unittest.TestCase):
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
-        chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain']
+        snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+        chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases
         runtime_cases = [f'rt_{i}' for i in range(10)] + ['ignored_rt']
         plan = {
             'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
@@ -692,6 +693,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime',
                     'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
                     'tests': chain_cases, 'ignored_tests': ['ignored_chain'],
+                    'test': True, 'default_features': True, 'features': ['test_tier_required'],
                 },
                 'required-test-oasis7_runtime-lib-oasis7_runtime': {
                     'package': 'oasis7_runtime', 'target': 'oasis7_runtime',
@@ -723,6 +725,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     all_covered.extend((e['binary'], c) for c in selected)
             expected = (
                 [('runtime-tests', f'chain_{i}') for i in range(12)]
+                + [('runtime-tests', name) for name in snapshot_cases]
                 + [('runtime-tests', 'exclusive_chain')]
                 + [('required-test-oasis7_runtime-lib-oasis7_runtime', f'rt_{i}') for i in range(10)]
                 + [('other-integration', 'it_one')]

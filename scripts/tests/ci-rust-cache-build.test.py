@@ -278,6 +278,14 @@ def compile_context(call):
             break
         else:
             raise AssertionError('unreviewed Cargo input: ' + option)
+    # Preserve the frozen executable oracle while mapping the moved Viewer host
+    # to its explicit R2 owner and its required library assembly feature.
+    if packages == ['oasis7_viewer_runtime']:
+        if operation == 'build' and selectors == [('--bin', 'oasis7_viewer_live')]:
+            packages = ['oasis7_chain_runtime']
+        elif operation == 'test' and selectors == [('--lib', '')] and not features:
+            packages = ['oasis7_chain_runtime']
+            features = ['legacy-viewer-host']
     return (operation, tuple(sorted(packages)), tuple(sorted(selectors)), defaults,
             tuple(sorted(features)), profile, call['environment']['OASIS7_WASM_BUILD_STD'])
 
@@ -528,8 +536,8 @@ run() {
                 result = self.build()
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 named = self.named_calls(result)
-                self.assertEqual(len(named), 48)
-                self.assertIn('cache_build_complete variants=48 verification=false', result.stdout)
+                self.assertEqual(len(named), 47)
+                self.assertIn('cache_build_complete variants=47 verification=false', result.stdout)
                 self.assertEqual({compile_context(call) for name, call in named.items()
                                   if not name.startswith('fast-')}, expected)
                 self.assertEqual(compile_context(named['fixture-world']), fixture_world)
@@ -610,7 +618,7 @@ cd "$repo_root"
                                       '-D', 'clippy::suspicious'])
 
     def test_compile_failure_stops_remaining_cache_population(self):
-        for number in (1, 27, 29, 32, 40, 41, 48):
+        for number in (1, 27, 29, 32, 40, 41, 47):
             with self.subTest(number=number):
                 self.env['TEST_FAIL_CALL'] = str(number)
                 result = self.build()
@@ -668,7 +676,7 @@ cd "$repo_root"
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         named = self.named_calls(result)
-        self.assertEqual(len(named), 48)
+        self.assertEqual(len(named), 47)
         self.assert_fast_inventory(named, config)
         self.assertFalse(self.behaviors.exists())
 
@@ -709,7 +717,7 @@ cd "$repo_root"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         named = self.named_calls(result)
         self.assert_fast_inventory(named, config)
-        self.assertEqual(sum(name.startswith('fast-') for name in named), 14)
+        self.assertEqual(sum(name.startswith('fast-') for name in named), 13)
 
 
 if __name__ == '__main__':
