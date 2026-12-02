@@ -164,6 +164,8 @@ pub struct CapabilityBudgetAccount {
 /// The live trust and revocation view used for v2 authorization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct CapabilityRevocationState {
+    #[serde(default,skip_serializing_if="crate::session_delegation::SessionDelegationRegistry::is_empty")]
+    pub session_delegations:crate::session_delegation::SessionDelegationRegistry,
     #[serde(
         default,
         skip_serializing_if = "crate::service_admission::participant::ParticipantRegistryV1::is_empty"
