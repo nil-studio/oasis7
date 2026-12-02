@@ -1503,58 +1503,48 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_preview_is_cold_read_only_and_independent_of_required_authority(self):
         preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
         if not preview_path.is_file():
-            self.assertNotIn('pr-fast-preview-plan', JOBS)
-            self.assertNotIn('pr-fast-preview', JOBS)
-            self.assertNotIn('pr-governance-preview', JOBS)
-            self.assertNotIn('pr-fast-preview', JOBS['required-gate'])
-            self.assertNotIn('pr-fast-preview', full_jobs()['explicit-full-gate'])
+            for key in ('pr-fast-preview-plan', 'pr-fast-preview', 'pr-governance-preview'):
+                self.assertNotIn(key, JOBS)
+            for gate in (JOBS['required-gate'], full_jobs()['explicit-full-gate']):
+                self.assertNotIn('pr-fast-preview', gate)
             return
         preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view(preview_path.read_text()))
         planner, preview = preview_jobs['pr-fast-preview-plan'], preview_jobs['pr-fast-preview']
+        preview_cond = "!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')"
         self.assertTrue(
-            "if: github.event_name == 'pull_request' && github.event.action != 'labeled' && "
-            "!github.event.pull_request.draft && "
-            "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')" in planner
-            or "if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') && "
-            "!github.event.pull_request.draft && "
-            "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')" in planner
-        )
+            f"if: github.event_name == 'pull_request' && github.event.action != 'labeled' && {preview_cond}" in planner
+            or f"if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') && {preview_cond}" in planner)
         self.assertNotIn('needs: select', planner)
-        self.assertIn('ci-fast-preview.py plan-matrix --base-ref "$BASE_SHA" --head-ref "$TESTED_SHA"', planner)
-        self.assertIn('SOURCE_SHA: ${{ github.event.pull_request.head.sha }}', planner)
-        self.assertIn('--source-ref "$SOURCE_SHA"', planner)
-        self.assertIn('artifact: pr-fast-preview-plan-${{ github.run_id }}-${{ github.run_attempt }}', planner)
-        self.assertIn('name: ${{ needs.pr-fast-preview-plan.outputs.artifact }}', preview)
-        self.assertIn("needs.pr-fast-preview-plan.result == 'success'", preview)
-        self.assertIn("needs.pr-fast-preview-plan.outputs.enabled == 'true'", preview)
-        self.assertIn("github.event.action != 'opened'", preview)
-        self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')", preview)
-        preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
-        if preview_path.is_file():
-            preview_workflow = preview_path.read_text()
-            self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
-            for name, job in preview_jobs.items():
-                with self.subTest(preview_workflow_job=name):
-                    self.assertIn('contents: read', job)
-                    self.assertIn('persist-credentials: false', job)
-                    for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
-                                      'rust-cache@', 'actions/cache/', 'ci-full-result.py', 'ci-required-result.py'):
-                        self.assertNotIn(forbidden, job)
-        self.assertIn('matrix: ${{ steps.preview.outputs.matrix }}', planner)
-        self.assertIn('matrix: ${{ fromJSON(needs.pr-fast-preview-plan.outputs.matrix) }}', preview)
-        self.assertIn('PREVIEW_SAMPLE: ${{ matrix.sample }}', preview)
-        self.assertIn('PREVIEW_PARTITION: ${{ matrix.partition }}', preview)
+        for text in ('ci-fast-preview.py plan-matrix --base-ref "$BASE_SHA" --head-ref "$TESTED_SHA"',
+                     'SOURCE_SHA: ${{ github.event.pull_request.head.sha }}', '--source-ref "$SOURCE_SHA"',
+                     'artifact: pr-fast-preview-plan-${{ github.run_id }}-${{ github.run_attempt }}',
+                     'matrix: ${{ steps.preview.outputs.matrix }}'):
+            self.assertIn(text, planner)
+        preview_workflow = preview_path.read_text()
+        self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
+        for name, job in preview_jobs.items():
+            with self.subTest(preview_workflow_job=name):
+                self.assertIn('contents: read', job)
+                self.assertIn('persist-credentials: false', job)
+                for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
+                                  'rust-cache@', 'actions/cache/', 'ci-full-result.py', 'ci-required-result.py'):
+                    self.assertNotIn(forbidden, job)
         self.assertEqual(len(re.findall(r'^    name:', preview, re.M)), 1)
-        self.assertIn('name: pr-fast-preview (${{ matrix.sample }}, ${{ matrix.group }}, ${{ matrix.partition }})', preview)
-        self.assertIn('--group "$PREVIEW_GROUP" --partition "$PREVIEW_PARTITION"', preview)
-        self.assertIn('OASIS7_PRODUCT_DOC_BASE: ${{ matrix.synthetic_base_sha }}', preview)
-        self.assertIn('name: pr-fast-preview-${{ matrix.sample }}-${{ matrix.group }}-${{ matrix.partition }}-', preview)
-        self.assertIn("'partition': os.environ['PREVIEW_PARTITION']", preview)
-        self.assertIn('fail-fast: false', preview)
-        self.assertIn('ref: ${{ needs.pr-fast-preview-plan.outputs.tested_sha }}', preview)
-        self.assertIn('ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"', preview)
-        self.assertIn('--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"', preview)
-        self.assertIn('--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"', preview)
+        for text in ('name: ${{ needs.pr-fast-preview-plan.outputs.artifact }}', "needs.pr-fast-preview-plan.result == 'success'",
+                     "needs.pr-fast-preview-plan.outputs.enabled == 'true'", "github.event.action != 'opened'",
+                     "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')",
+                     'matrix: ${{ fromJSON(needs.pr-fast-preview-plan.outputs.matrix) }}', 'PREVIEW_SAMPLE: ${{ matrix.sample }}',
+                     'PREVIEW_PARTITION: ${{ matrix.partition }}', 'name: pr-fast-preview (${{ matrix.sample }}, ${{ matrix.group }}, ${{ matrix.partition }})',
+                     '--group "$PREVIEW_GROUP" --partition "$PREVIEW_PARTITION"', 'OASIS7_PRODUCT_DOC_BASE: ${{ matrix.synthetic_base_sha }}',
+                     'name: pr-fast-preview-${{ matrix.sample }}-${{ matrix.group }}-${{ matrix.partition }}-',
+                     "'partition': os.environ['PREVIEW_PARTITION']", 'fail-fast: false', 'ref: ${{ needs.pr-fast-preview-plan.outputs.tested_sha }}',
+                     'ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"',
+                     '--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"',
+                     '--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"',
+                     'scripts/ci-tests.sh required --group "$PREVIEW_GROUP" "${plan_args[@]}"',
+                     '--requirement scripts/doc-governance-requirements.txt', 'OASIS7_CI_PROFILE: pr-fast',
+                     'set -euo pipefail', 'diagnostic_only'):
+            self.assertIn(text, preview)
         compiler_name = ('Verify the preinstalled WASM C compiler'
                          if '    container:' in preview else 'Install WASM C compiler')
         compiler = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', preview, re.M | re.S)
@@ -1575,11 +1565,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertNotIn(install, preview)
         else:
             self.assertIn('--hosted-dns-recovery -- clang llvm', compiler)
-        self.assertIn('scripts/ci-tests.sh required --group "$PREVIEW_GROUP" "${plan_args[@]}"', preview)
-        self.assertIn('--requirement scripts/doc-governance-requirements.txt', preview)
-        self.assertIn('OASIS7_CI_PROFILE: pr-fast', preview)
-        self.assertIn('set -euo pipefail', preview)
-        self.assertIn('diagnostic_only', preview)
         for name, job in (('plan', planner), ('preview', preview)):
             with self.subTest(job=name):
                 self.assertIn('contents: read', job)
@@ -1589,10 +1574,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertNotIn(forbidden, job)
         self.assertNotIn('pr-fast-preview', JOBS['required-gate'])
         self.assertNotIn('pr-fast-preview', full_jobs()['explicit-full-gate'])
-        baseline = JOBS['rust-baseline']
-        self.assertIn('name: ${{ needs.select.outputs.selection_artifact }}', baseline)
-        self.assertIn('--plan "$RUNNER_TEMP/selection.json"', baseline)
-        self.assertIn('SOURCE_SHA: ${{ needs.select.outputs.source_sha }}', baseline)
+        for text in ('name: ${{ needs.select.outputs.selection_artifact }}', '--plan "$RUNNER_TEMP/selection.json"', 'SOURCE_SHA: ${{ needs.select.outputs.source_sha }}'):
+            self.assertIn(text, JOBS['rust-baseline'])
 
     def test_manual_candidate_full_is_read_only_and_not_scheduled(self):
         candidate = full_jobs()['candidate-full-regression']
