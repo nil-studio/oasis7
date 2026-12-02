@@ -181,6 +181,8 @@ impl Worker {
             return Err(error("protected BFT V2 time moved backwards"));
         }
         self.clock_base = now;
+        #[cfg(test)]
+        self.observe_stage("clock-ready");
         Ok(now)
     }
 

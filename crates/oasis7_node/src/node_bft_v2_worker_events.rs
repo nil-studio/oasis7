@@ -50,6 +50,8 @@ impl Worker {
             }
             match verify_commit_certificate_token_v2(&self.setup.schedule, &certificate) {
                 Ok(token) => {
+                    #[cfg(test)]
+                    self.observe_stage("validate-execution");
                     if let Err(reason) = startup::validate_candidate_with_hook(
                         &self.setup.config,
                         &self.setup.hook,
@@ -90,6 +92,8 @@ impl Worker {
             BftMessageV2::Proposal(proposal) => {
                 match next.receive_proposal(proposal.as_ref().clone(), true, now) {
                     Ok(effects) => {
+                        #[cfg(test)]
+                        self.observe_stage("validate-execution");
                         if let Err(reason) = startup::validate_candidate_with_hook(
                             &self.setup.config,
                             &self.setup.hook,

@@ -47,6 +47,7 @@ pub struct NodeBftWorkerDiagnosticsV2 {
     pub phase_started: Option<std::time::Instant>,
     pub phase_age_ms: u64,
     pub loop_iterations: u64,
+    /// Last clock_base already returned by the worker RPC; never an extra time read.
     pub protected_time_ms: i64,
     pub deadline_ms: Option<i64>,
     pub pending_proposal: bool,

@@ -40,6 +40,8 @@ impl Worker {
         // Every QC, including one just formed locally, must pass actual
         // deterministic application execution before the protected history
         // can advance. The provider's QC validation alone is not valid(v).
+        #[cfg(test)]
+        self.observe_stage("validate-execution");
         startup::validate_candidate_with_hook(
             &self.setup.config,
             &self.setup.hook,

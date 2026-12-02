@@ -127,6 +127,8 @@ impl Worker {
         &mut self,
     ) -> Result<oasis7_proto::distributed_bft::v2::BftBlockV2, NodeError> {
         let hook_handle = Arc::clone(&self.setup.hook);
+        #[cfg(test)]
+        self.observe_stage("build-execution");
         let mut execution_hook = lock_hook(&hook_handle)?;
         let (actions, _) = {
             let mut pending = self
@@ -163,6 +165,8 @@ impl Worker {
             })
             .map_err(error)?;
         drop(execution_hook);
+        #[cfg(test)]
+        self.observe_stage("validate-execution");
         startup::validate_candidate_with_hook(
             &self.setup.config,
             &self.setup.hook,
@@ -194,6 +198,8 @@ impl Worker {
                 "BFT V2 proposal intent changed before protected signing",
             ));
         }
+        #[cfg(test)]
+        self.observe_stage("validate-execution");
         startup::validate_candidate_with_hook(
             &self.setup.config,
             &self.setup.hook,
