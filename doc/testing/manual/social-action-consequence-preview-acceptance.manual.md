@@ -15,10 +15,10 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。原 [SOCIAL-AC-1–5](
 | 层次与实际入口 | 可复用来源 | 仍须取得的证据 |
 | --- | --- | --- |
 | Simulator kernel 五种预览和动作 | [`kernel/social.rs`](../../../crates/oasis7_simulator/src/kernel/social.rs) 的 `quote_publish_social_fact`、`quote_challenge_social_fact`、`quote_adjudicate_social_fact`、`quote_revoke_social_fact`、`quote_declare_social_edge`；[`types.rs`](../../../crates/oasis7_simulator/src/types.rs) 的五个 `Action`；[`step.rs`](../../../crates/oasis7_simulator/src/kernel/step.rs) 的公开提交与 step | 隔离 kernel 可检验语义与状态差分；直接调用 kernel 不证明玩家鉴权、正式世界持久结果或跨入口可达 |
-| Viewer 协议预览 | [`ViewerRequest`](../../../crates/oasis7_proto/src/viewer.rs)、[`social_quote.rs`](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/social_quote.rs) 的 Publish / Adjudicate / Revoke / Declare 四条已签名请求；[`viewer_auth`](../../../crates/oasis7_client_api/src/viewer_auth.rs) 的对应签名辅助函数 | 当前无 `QuoteChallengeSocialFact` 路由；Revoke 另需协商能力。handler、协议和签名存在不证明浏览器控件、真实 source adapter 或对应写动作已贯通 |
-| Runtime→Simulator 投影 | [`mapping.rs`](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/mapping.rs) 从 `seed_model.cloned()` 开始；Publish handler 将 Runtime journal 枚举为 Simulator ID | seed 内 social facts/edges 不能冒充当前 Runtime 社会源；序号重映射必须能回到同 world/branch、同 cut 的原事件身份和内容，不能用整数相同证明同源 |
+| Viewer 协议预览 | [`ViewerRequest`](../../../crates/oasis7_proto/src/viewer.rs)、[`social_quote.rs`](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/social_quote.rs) 的 Publish / Adjudicate / Revoke / Declare 四条已签名请求；[`viewer_auth`](../../../crates/oasis7_client_api/src/viewer_auth.rs) 的对应签名辅助函数 | 当前无 `QuoteChallengeSocialFact` 路由；Revoke 另需协商能力。handler、协议和签名存在不证明浏览器控件、真实 source adapter 或对应写动作已贯通 |
+| Runtime→Simulator 投影 | [`mapping.rs`](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/mapping.rs) 从 `seed_model.cloned()` 开始；Publish handler 将 Runtime journal 枚举为 Simulator ID | seed 内 social facts/edges 不能冒充当前 Runtime 社会源；序号重映射必须能回到同 world/branch、同 cut 的原事件身份和内容，不能用整数相同证明同源 |
 | Agent / pure API | [`oasis7_agent_api::Action`](../../../crates/oasis7_agent_api/src/world_action/action.rs) 与现有正式调用方 | 本基线未找到这五种社会动作对应的 Agent API 枚举或完整同义预览链路。新增接线须给真实 endpoint/handler/授权/source 证据；不能把 Simulator Action、Viewer DTO 或 `WorldServiceIntent` 名称当成可调用的社会 API |
-| 既有局部回归 | [`social.rs`](../../../crates/oasis7_simulator/src/tests/social.rs)、[`social_revoke_quote.rs`](../../../crates/oasis7_simulator/src/tests/social_revoke_quote.rs)、[`social_persist.rs`](../../../crates/oasis7_simulator/src/tests/social_persist.rs)、Viewer [`social_quote.rs`](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/social_quote.rs) 与 [`social_quote_capability.rs`](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/social_quote_capability.rs) | 旧测试含固定 `positive` 预期、取首个 journal ID 作为任意 claim 证据，以及直接插入 seed social 状态；它们只定位现有分支，不能作为新增后果真值的独立 oracle |
+| 既有局部回归 | [`social.rs`](../../../crates/oasis7_simulator/src/tests/social.rs)、[`social_revoke_quote.rs`](../../../crates/oasis7_simulator/src/tests/social_revoke_quote.rs)、[`social_persist.rs`](../../../crates/oasis7_simulator/src/tests/social_persist.rs)、Viewer [`social_quote.rs`](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/social_quote.rs) 与 [`social_quote_capability.rs`](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/social_quote_capability.rs) | 旧测试含固定 `positive` 预期、取首个 journal ID 作为任意 claim 证据，以及直接插入 seed social 状态；它们只定位现有分支，不能作为新增后果真值的独立 oracle |
 
 当前 `apply_challenge_social_fact` 先扣 stake 后核事实资格、Adjudicate 缺当前 lifecycle guard 的旧差距仍按原 SOCIAL-AC 判断。新预览不得把这些旧缺陷包装成合法行为；相关执行前置未满足时报告阻塞/失败，不改写旧验收以取得通过。
 
@@ -27,8 +27,8 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。原 [SOCIAL-AC-1–5](
 ```bash
 rg -n 'pub fn quote_|cooperation_opportunity_delta: "positive"|fn social_affected_surfaces|fn social_adjudicator_is_authorized' crates/oasis7_simulator/src/kernel/social.rs
 rg -n 'QuoteDeclareSocialEdge|QuotePublishSocialFact|QuoteAdjudicateSocialFact|QuoteRevokeSocialFact|QuoteChallengeSocialFact' crates/oasis7_proto/src/viewer.rs
-rg -n 'seed_model.cloned|social_facts|social_edges' crates/oasis7_viewer_runtime/src/viewer/runtime_live/mapping.rs
-rg -n 'simulator_event_ids|enumerate|mapped.id|quote_publish_social_fact' crates/oasis7_viewer_runtime/src/viewer/runtime_live/social_quote.rs
+rg -n 'seed_model.cloned|social_facts|social_edges' crates/oasis7_chain_runtime/src/viewer/runtime_live/mapping.rs
+rg -n 'simulator_event_ids|enumerate|mapped.id|quote_publish_social_fact' crates/oasis7_chain_runtime/src/viewer/runtime_live/social_quote.rs
 ```
 
 ## 2. 共同样例与独立对照

@@ -12,16 +12,16 @@ pub(super) fn submit_after_recovery(
 ) -> Result<(), String> {
     let key = fixtures::key(71);
     let public_key = hex::encode(key.verifying_key().to_bytes());
-    let mut action = oasis7_viewer_runtime::viewer::GameplayActionRequest {
-        action_id: oasis7_viewer_runtime::viewer::ACTION_CLAIM_STARTER_OC.into(),
-        target_agent_id: oasis7_viewer_runtime::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+    let mut action = crate::viewer::GameplayActionRequest {
+        action_id: crate::viewer::ACTION_CLAIM_STARTER_OC.into(),
+        target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
         actor_agent_id: None,
         player_id: "owner".into(),
         public_key: Some(public_key.clone()),
         auth: None,
     };
     action.auth = Some(
-        oasis7_viewer_runtime::viewer::sign_gameplay_action_auth_proof(
+        crate::viewer::sign_gameplay_action_auth_proof(
             &action,
             2,
             &public_key,

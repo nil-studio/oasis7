@@ -13,7 +13,7 @@
 - 明确当前仓库不再提供退役的第二 Viewer 工具链。
 
 ## 适用范围
-- live server：`crates/oasis7_viewer_runtime --bin oasis7_viewer_live`
+- live server：`crates/oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live`
 - Web 静态入口：源码只保留 canonical `crates/oasis7_viewer/viewer.html`；默认兼容构建仍生成 compat `software_safe.html`、`software_safe.js` 与 claim evidence route；显式 `npm --prefix crates/oasis7_viewer run build:viewer:canonical-only` 不生成这些旧路由。
 - Web 启动脚本：`scripts/run-viewer-web.sh`
 - Web 回归脚本：
@@ -30,7 +30,7 @@
 
 ### 1）启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_viewer_runtime --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 Major World Event audience policy is a separate explicit runtime option. The default is
@@ -444,7 +444,7 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36；O7-REQ-a82f1ee8-9d70-4
 ### 底层 Viewer Debug 人工闭环
 终端 A：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_viewer_runtime --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 终端 B：

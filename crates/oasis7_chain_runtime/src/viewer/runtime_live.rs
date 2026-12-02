@@ -97,6 +97,7 @@ mod gameplay_snapshot_feedback;
 mod gameplay_snapshot_helpers;
 mod gameplay_snapshot_lane;
 mod gameplay_validation_preview;
+mod generated_world_writer;
 mod governance_vote_quote;
 mod governance_vote_quote_debug;
 #[cfg(not(target_arch = "wasm32"))]
@@ -260,6 +261,8 @@ pub struct ViewerRuntimeLiveServer {
     recovery_fault_injection: Option<recovery::RuntimeRecoveryFaultInjection>,
     #[cfg(test)]
     authoritative_recovery_dir_override: Option<PathBuf>,
+    // Last field: retain exclusion until all other host fields have been dropped.
+    _world_writer_guard: Option<oasis7_hosted_access::auth_storage::ExclusiveDirectoryProcessLock>,
 }
 impl ViewerRuntimeLiveServer {
     pub fn new(
@@ -296,6 +299,8 @@ impl ViewerRuntimeLiveServer {
             config.prompt_result_receipt_max_bytes,
         )
         .map_err(ViewerRuntimeLiveServerError::Init)?;
+        let world_writer_guard =
+            generated_world_writer::acquire(config.generated_world_dir.as_deref())?;
         let (mut world, snapshot_config, seed_model, chunk_runtime) =
             bootstrap_runtime_live_world(&config).map_err(ViewerRuntimeLiveServerError::Init)?;
         let mut recovered_generation = None;
@@ -431,6 +436,7 @@ impl ViewerRuntimeLiveServer {
             world_service_client_cache::ClientCache::new(config.world_service.as_ref())?;
         let next_virtual_event_id = latest_runtime_event_seq(&world).saturating_add(1).max(1);
         let mut server = Self {
+            _world_writer_guard: world_writer_guard,
             auto_play_paused: !config.auto_play_on_connect,
             control_state: control_state::ControlStatePublisher::new(!config.auto_play_on_connect)?,
             config,

@@ -230,7 +230,7 @@ fn owner_chat(
     nonce: u64,
     replaces: Option<String>,
 ) -> WorldServicePayloadV1 {
-    let mut chat = oasis7_viewer_runtime::viewer::AgentChatRequest {
+    let mut chat = crate::viewer::AgentChatRequest {
         agent_id: "agent-a".into(),
         message: format!("private canonical goal {nonce}"),
         player_id: Some("owner-a".into()),
@@ -248,7 +248,7 @@ fn owner_chat(
         }),
     };
     chat.auth = Some(
-        oasis7_viewer_runtime::viewer::sign_agent_chat_auth_proof(&chat, nonce, public, owner)
+        crate::viewer::sign_agent_chat_auth_proof(&chat, nonce, public, owner)
             .unwrap(),
     );
     WorldServicePayloadV1::AgentChat(chat)
@@ -380,7 +380,7 @@ fn canonical_chat_same_block_nonce_fence_and_duplicate_preserve_first_goal() {
     };
     chat.intent_seq = Some(101);
     chat.auth = Some(
-        oasis7_viewer_runtime::viewer::sign_agent_chat_auth_proof(chat, 1, &public, &owner)
+        crate::viewer::sign_agent_chat_auth_proof(chat, 1, &public, &owner)
             .unwrap(),
     );
     let low = request(&identity, low);
@@ -480,7 +480,7 @@ fn canonical_owner_goal_http_view_excludes_public_and_registered_delegate() {
             ),
         ),
     );
-    oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer::canonical_agent_service_context(
+    crate::viewer::ViewerRuntimeLiveServer::canonical_agent_service_context(
         &driver.execution_world,
         "agent-a",
     )

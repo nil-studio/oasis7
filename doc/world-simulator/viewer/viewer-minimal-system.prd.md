@@ -13,7 +13,7 @@
 ## 2. User Experience & Functionality
 
 ### In Scope
-- A CLI binary `oasis7_viewer_demo` in `crates/oasis7_viewer_runtime`.
+- A CLI binary `oasis7_viewer_demo` in `crates/oasis7_chain_runtime`, using the explicit `legacy-viewer-host` feature.
 - Deterministic demo script that produces at least one event.
 - Output directory containing `snapshot.json` and `journal.json` for `oasis7_viewer_server`.
 - Simple CLI flags: scenario selection and output directory.

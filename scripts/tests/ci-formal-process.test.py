@@ -250,7 +250,8 @@ class Transition(unittest.TestCase):
         self.assertFalse(plan.selected(dict(scope='full', groups=['baseline']), ['baseline', 'formal_process']))
         self.assertTrue(plan.selected(dict(scope='targeted', groups=['formal_process']), ['formal_process']))
 
-    def test_ordinary_formal_deferral_requires_exact_trusted_plan_and_target(self):
+    @patch.object(artifacts, 'snapshot_regressions', return_value=())
+    def test_ordinary_formal_deferral_requires_exact_trusted_plan_and_target(self, _snapshots):
         selection = FastExecutionSelection().selection(('oasis7_chain_runtime',)) | dict(
             formal_full_profiles_only_version=1, formal_shards=[],
             formal_deferred_ordinary_cases={'runtime-tests': ['formal::heavy']})

@@ -1,7 +1,7 @@
 //! Real actor -> canonical known Failure/Settle -> durable feedback release.
 //! Companion queued tests isolate ACK write failure; this case runs the service.
 use super::*;
-use oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 #[test]
 fn real_tcp_hosted_known_provider_failure_settles_original_once() {
     application_harness::run_isolated_application_mode(

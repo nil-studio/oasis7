@@ -1666,36 +1666,10 @@
         }
       ],
       "allows": [
-        "Chain calls native L0-L4 owners; dev Viewer hosted live-server QA is preserved"
+        "Chain calls native owners; legacy Viewer authority and its hosted QA now live in the same R2 package"
       ],
       "exceptions": [],
-      "test_edges": [
-        {
-          "root": {
-            "name": "oasis7_chain_runtime",
-            "source": null,
-            "version": "0.1.0"
-          },
-          "dependency": {
-            "name": "oasis7_viewer_runtime",
-            "source": null,
-            "version": "0.1.0"
-          },
-          "cfg": null,
-          "default_features": false,
-          "features": [
-            "test_tier_required"
-          ],
-          "purpose": "original hosted live-server QA; Viewer umbrella retirement belongs to #6149",
-          "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
-          "kind": "dev",
-          "target": "host",
-          "profiles": [
-            "test_tier_required",
-            "test_tier_full"
-          ]
-        }
-      ],
+      "test_edges": [],
       "required_profiles": [
         "default",
         "lightweight",
@@ -1852,7 +1826,7 @@
             "version": "0.1.0"
           },
           "dependency": {
-            "name": "oasis7_viewer_runtime",
+            "name": "oasis7_chain_runtime",
             "source": null,
             "version": "0.1.0"
           },
@@ -1861,7 +1835,7 @@
           "features": [
             "test_tier_required"
           ],
-          "purpose": "original hosted live-server QA; Viewer umbrella retirement belongs to #6152 PR 8/10",
+          "purpose": "original hosted live-server QA against the explicit native legacy-viewer-host owner",
           "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
           "kind": "dev",
           "target": "host",
@@ -2050,6 +2024,39 @@
       "forbidden": [
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
         }
       ],
       "kinds": [

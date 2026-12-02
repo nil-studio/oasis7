@@ -2,29 +2,58 @@ use super::*;
 use oasis7_agent_api::world_action::{GeoPos, MainTokenFeeKind, ResourceKind};
 use oasis7_proto::memory_budget::MemoryReservation;
 
-pub(in super::super) type ReadChild<'a> =
-    dyn FnMut(&StateRootV1) -> Result<(Cells, MemoryReservation), ValueTreeError> + 'a;
+pub(in super::super) trait ReadChild {
+    fn columns(&mut self, root: &StateRootV1)
+    -> Result<(Cells, MemoryReservation), ValueTreeError>;
+    fn strings(&mut self, root: &StateRootV1) -> Result<Vec<String>, ValueTreeError>;
+}
+
+#[cfg(test)]
+impl<F: FnMut(&StateRootV1) -> Result<(Cells, MemoryReservation), ValueTreeError>> ReadChild for F {
+    fn columns(
+        &mut self,
+        root: &StateRootV1,
+    ) -> Result<(Cells, MemoryReservation), ValueTreeError> {
+        self(root)
+    }
+    fn strings(&mut self, _: &StateRootV1) -> Result<Vec<String>, ValueTreeError> {
+        Err(invalid())
+    }
+}
 
 pub(in super::super) enum Field<'a> {
     Scalar(MemberPayloadRefV1<'a>),
-    Child(FixedChild<'a>),
+    Child(Child<'a>),
 }
 
-pub(in super::super) enum FixedChild<'a> {
+pub(in super::super) enum Child<'a> {
     Position(&'a GeoPos),
     UnitVariant(u64),
+    Strings(&'a [String]),
 }
 
 pub(super) trait ActionField: Sized {
     fn as_field(&self) -> Field<'_>;
-    fn read_field(cell: ColumnCellV1, child: &mut ReadChild<'_>) -> Result<Self, ValueTreeError>;
+    fn read_field(cell: ColumnCellV1, child: &mut dyn ReadChild) -> Result<Self, ValueTreeError>;
 }
 impl<T: Scalar> ActionField for T {
     fn as_field(&self) -> Field<'_> {
         Field::Scalar(self.payload())
     }
-    fn read_field(cell: ColumnCellV1, _: &mut ReadChild<'_>) -> Result<Self, ValueTreeError> {
+    fn read_field(cell: ColumnCellV1, _: &mut dyn ReadChild) -> Result<Self, ValueTreeError> {
         Self::restore(cell)
+    }
+}
+
+impl ActionField for Vec<String> {
+    fn as_field(&self) -> Field<'_> {
+        Field::Child(Child::Strings(self))
+    }
+    fn read_field(cell: ColumnCellV1, child: &mut dyn ReadChild) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Root(root) => child.strings(&root),
+            _ => Err(invalid()),
+        }
     }
 }
 
@@ -32,13 +61,13 @@ impl<T: Scalar> ActionField for T {
 /// column reservation outlives decoding and is released with the child map.
 fn fixed_child<T: Copy>(
     cell: ColumnCellV1,
-    child: &mut ReadChild<'_>,
+    child: &mut dyn ReadChild,
     decode: impl FnOnce(&mut Cells) -> Result<T, ValueTreeError>,
 ) -> Result<T, ValueTreeError> {
     let ColumnCellV1::Root(root) = cell else {
         return Err(invalid());
     };
-    let mut columns = child(&root)?;
+    let mut columns = child.columns(&root)?;
     let value = decode(&mut columns.0)?;
     if !columns.0.is_empty() {
         return Err(invalid());
@@ -47,9 +76,9 @@ fn fixed_child<T: Copy>(
 }
 impl ActionField for GeoPos {
     fn as_field(&self) -> Field<'_> {
-        Field::Child(FixedChild::Position(self))
+        Field::Child(Child::Position(self))
     }
-    fn read_field(cell: ColumnCellV1, child: &mut ReadChild<'_>) -> Result<Self, ValueTreeError> {
+    fn read_field(cell: ColumnCellV1, child: &mut dyn ReadChild) -> Result<Self, ValueTreeError> {
         fixed_child(cell, child, |cells| {
             Ok(Self {
                 x_cm: i64::restore(take(cells, "x_cm")?)?,
@@ -64,9 +93,9 @@ macro_rules! unit_variant {
     ($ty:ty { $($variant:ident = $tag:literal),+ $(,)? }) => {
         impl ActionField for $ty {
             fn as_field(&self) -> Field<'_> {
-                Field::Child(FixedChild::UnitVariant(match self { $(Self::$variant => $tag,)+ }))
+                Field::Child(Child::UnitVariant(match self { $(Self::$variant => $tag,)+ }))
             }
-            fn read_field(cell: ColumnCellV1, child: &mut ReadChild<'_>) -> Result<Self, ValueTreeError> {
+            fn read_field(cell: ColumnCellV1, child: &mut dyn ReadChild) -> Result<Self, ValueTreeError> {
                 fixed_child(cell, child, |cells| match u64::restore(take(cells, "tag")?)? {
                     $($tag => Ok(Self::$variant),)+
                     _ => Err(invalid()),
@@ -95,7 +124,7 @@ mod tests {
                 .map(|(k, v)| (ColumnKeyV1::Text(k.into()), v))
                 .collect();
             let mut columns = Some(cells);
-            let result = T::read_field(ColumnCellV1::Root(root), &mut |_| {
+            let result = T::read_field(ColumnCellV1::Root(root), &mut |_: &StateRootV1| {
                 Ok((
                     columns.take().unwrap(),
                     memory.reserve(4096, MemoryClass::Ordinary)?,
@@ -130,7 +159,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            GeoPos::read_field(ColumnCellV1::Unit, &mut |_| panic!(
+            GeoPos::read_field(ColumnCellV1::Unit, &mut |_: &StateRootV1| panic!(
                 "inline value must not open a child"
             ))
             .is_err()

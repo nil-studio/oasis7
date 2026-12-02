@@ -217,24 +217,27 @@ class ExpandedNativeContracts(_ScopeFixtureBase):
         tested = self.commit()
         self.assertFalse(selector.only_static_modules_added(self.ROOT, [(base, source), (source, tested)]))
 
-    def test_viewer_inventory_is_bounded_and_full_retains_exact_feature_variant(self):
+    def test_moved_viewer_uses_full_owner_inventory_without_a_partial_fast_rule(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        target = config['ordinary_fast_targets']['viewer-runtime-lib']
+        target = config['ordinary_fast_targets']['chain-authority']
         self.assertEqual((target['package'], target['target_kind'], target['target_name']),
-                         ('oasis7_viewer_runtime', 'lib', 'oasis7_viewer_runtime'))
+                         ('oasis7_chain_runtime', 'lib', 'oasis7_chain_runtime'))
         self.assertFalse(target['default_features'])
-        self.assertEqual(target['features'], ['test_tier_required'])
+        self.assertEqual(target['features'], ['node-libp2p', 'test_tier_required', 'wasmtime'])
+        manifest = selector.tomllib.loads((HERE.parent / 'crates/oasis7_chain_runtime/Cargo.toml').read_text())
+        self.assertIn('legacy-viewer-host', manifest['features']['test_tier_required'])
         viewer = [rule for rule in config['ordinary_fast_component_rules']
-                  if 'viewer-runtime-lib' in rule['targets']]
-        self.assertEqual(len(viewer), 1)
-        for path in ('crates/oasis7_viewer_runtime/src/viewer/auth.rs',
-                     'crates/oasis7_viewer_runtime/src/viewer/runtime_live/authoritative.rs',
-                     'crates/oasis7_viewer_runtime/src/viewer/runtime_live.rs'):
-            self.assertFalse(any(fnmatch.fnmatchcase(path, pattern) for pattern in viewer[0]['match']))
+                  if any('/src/viewer/' in pattern for pattern in rule['match'])]
+        self.assertEqual(len(viewer), 0)
+        for path in ('crates/oasis7_chain_runtime/src/viewer/runtime_live/agent_service_auth.rs',
+                     'crates/oasis7_chain_runtime/src/viewer/runtime_live/stream_budget_diagnostics.rs',
+                     'crates/oasis7_chain_runtime/src/viewer/runtime_live.rs'):
+            self.assertFalse(any(fnmatch.fnmatchcase(path, pattern) for rule in config['ordinary_fast_component_rules']
+                                 for pattern in rule['match']))
         for profile in ('periodic-full', 'candidate-full'):
             plan = selector.full_plan(config, profile, self.base)
             self.assertIn(target, plan['ordinary_full_fast_targets'])
-            self.assertIn('oasis7_viewer_runtime', plan['oasis7_required_packages'])
+            self.assertIn('oasis7_chain_runtime', plan['oasis7_required_packages'])
 
 
 class PrivateUnitTestContracts(_ScopeFixtureBase):

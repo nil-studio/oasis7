@@ -48,7 +48,7 @@ pub(super) fn relay(output: &std::process::Output) {
 }
 pub(super) fn dump(samples: &[serde_json::Value]) {
     let evidence =
-        oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics(
+        crate::viewer::ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics(
         );
     dump_captured(evidence, samples);
 }
