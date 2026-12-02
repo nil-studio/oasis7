@@ -2,6 +2,7 @@
 """Executable ownership and lightweight service dependency contracts."""
 from pathlib import Path
 import json
+import os
 import re
 import tomllib
 import unittest
@@ -107,11 +108,12 @@ def workspace_ownership(root):
             targets += [(name, path) for name, path in automatic
                         if name not in declared and path.resolve() not in explicit_sources and path.is_file()]
         for name, path in targets:
-            if not path.is_file() or path.resolve() != path or not path.is_relative_to(directory):
+            normalized = Path(os.path.abspath(path))
+            if not path.is_file() or path.resolve() != normalized or not normalized.is_relative_to(directory):
                 raise AssertionError('invalid binary source: ' + str(path))
             if name in executables:
                 raise AssertionError('duplicate binary identity: ' + name)
-            executables[name] = (package, path)
+            executables[name] = (package, normalized)
     if not packages:
         raise AssertionError('workspace has no active packages')
     return executables, packages
@@ -1180,6 +1182,19 @@ class ExecutableOwnership(unittest.TestCase):
                 path = 'src/bin/oasis7_viewer_live/main.rs' if name == 'oasis7_viewer_live' else f'src/bin/{name}.rs'
                 file.write(f'[[bin]]\nname="{name}"\npath="{path}"\n')
         self.fixed(root)
+
+    def test_internal_parent_components_preserve_valid_source_identity(self):
+        root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
+        directory = root / 'crates/app'
+        with (directory / 'Cargo.toml').open('a') as file:
+            file.write('[[bin]]\nname="oasis7_viewer_live"\n'
+                       'path="src/bin/../bin/oasis7_viewer_live.rs"\n')
+        self.fixed(root)
+        source = directory / 'src/bin/oasis7_viewer_live.rs'
+        source.unlink()
+        source.symlink_to(directory / 'src/lib.rs')
+        with self.assertRaises(AssertionError):
+            self.fixed(root)
 
     def test_invalid_and_duplicate_explicit_targets_cannot_hide_automatic_sources(self):
         for source, duplicate in [('src/missing.rs', False), ('../foreign.rs', False),
