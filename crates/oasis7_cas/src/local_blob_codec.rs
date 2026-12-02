@@ -1,4 +1,9 @@
-use std::io::{BufReader, Read, Write};
+use std::{
+    cell::Cell,
+    io::{BufReader, Read, Write},
+};
+#[path = "local_blob_decode_operation.rs"]
+mod operation;
 
 use sha2::{Digest, Sha256};
 
@@ -57,10 +62,57 @@ pub fn decode_local_blob_with<R: Read, T>(
 fn decode_with_context<R: Read, T>(
     algorithm: HashAlgorithm,
     expected_hash: &str,
-    mut input: R,
+    input: R,
     max_decoded_bytes: usize,
     max_window_log: Option<u32>,
     context: &mut Option<zstd::zstd_safe::DCtx<'static>>,
+    consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
+) -> Result<(T, BlobReadReceipt), WorldError> {
+    decode_observed(
+        algorithm,
+        expected_hash,
+        input,
+        max_decoded_bytes,
+        max_window_log,
+        (context, &Cell::new(false)),
+        consume,
+    )
+}
+pub(super) enum OnlineDecodeError {
+    Window(WorldError),
+    Other(WorldError),
+}
+pub(super) fn verify_online<R: Read>(
+    hash: &str,
+    input: R,
+    length: u32,
+) -> Result<BlobReadReceipt, OnlineDecodeError> {
+    let exceeded = Cell::new(false);
+    decode_observed(
+        HashAlgorithm::Blake3,
+        hash,
+        input,
+        length as usize,
+        Some(ONLINE_WINDOW_LOG),
+        (&mut None, &exceeded),
+        |r| std::io::copy(r, &mut std::io::sink()).map(|_| ()),
+    )
+    .map(|(_, receipt)| receipt)
+    .map_err(|error| {
+        if exceeded.get() {
+            OnlineDecodeError::Window(error)
+        } else {
+            OnlineDecodeError::Other(error)
+        }
+    })
+}
+fn decode_observed<R: Read, T>(
+    algorithm: HashAlgorithm,
+    expected_hash: &str,
+    mut input: R,
+    max_decoded_bytes: usize,
+    max_window_log: Option<u32>,
+    (context, exceeded): (&mut Option<zstd::zstd_safe::DCtx<'static>>, &Cell<bool>),
     consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
 ) -> Result<(T, BlobReadReceipt), WorldError> {
     validate_hash(expected_hash)?;
@@ -98,14 +150,20 @@ fn decode_with_context<R: Read, T>(
                     .ok_or_else(|| std::io::Error::other("zstd context allocation"))?,
             ),
         };
-        let mut decoder = zstd::stream::read::Decoder::with_context(
-            BufReader::with_capacity(capacity, raw),
-            context,
-        );
         if let Some(log) = max_window_log {
-            decoder.window_log_max(log)?;
+            context
+                .set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(log))
+                .map_err(|code| std::io::Error::other(zstd::zstd_safe::get_error_name(code)))?;
+            Box::new(zstd::stream::zio::Reader::new(
+                BufReader::with_capacity(capacity, raw),
+                operation::WindowObserved { context, exceeded },
+            ))
+        } else {
+            Box::new(zstd::stream::read::Decoder::with_context(
+                BufReader::with_capacity(capacity, raw),
+                context,
+            ))
         }
-        Box::new(decoder)
     } else {
         Box::new(raw)
     };
