@@ -216,9 +216,26 @@ def canonical_viewer_url(value):
     except (ValueError, TypeError):
         return False
 
+def viewer_origin(value):
+    try:
+        parsed = urlsplit(value)
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        host = parsed.hostname
+        if not host:
+            return None
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return (parsed.scheme, host, port)
+    except (ValueError, TypeError):
+        return None
+
+
 checks = {
     "canonicalViewerEntry": (
-        canonical_viewer_url(game_url) and canonical_viewer_url(browser_env.get("url"))
+        canonical_viewer_url(game_url)
+        and canonical_viewer_url(browser_env.get("url"))
+        and viewer_origin(game_url) is not None
+        and viewer_origin(game_url) == viewer_origin(browser_env.get("url"))
     ),
     "canonicalViewerMode": all(
         isinstance(state, dict) and state.get("renderMode") == "viewer"
