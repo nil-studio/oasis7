@@ -99,7 +99,7 @@ fn resume(epoch: u32, last: u64, originals: &[Vec<u8>]) -> VerifiedResume {
                 actor_pubkey: part().actor,
                 session_epoch: epoch,
                 client_seq: intent.client_seq.into(),
-                commit_tick: intent.client_seq.into(),
+                commit_tick: (40 + intent.client_seq).into(),
                 original_intent_digest: *blake3::hash(original).as_bytes(),
                 receipt_hash: [1; 32],
                 outcome_code: u16::from(intent.client_seq == 41),
@@ -337,4 +337,27 @@ fn historic_queries_keep_the_current_baseline_and_epoch_metadata_is_bounded() {
     state.reconcile(&resume(0, 40, &[raw(0, 40, 0)])).unwrap();
     assert_eq!(state.next_sequence(99).unwrap(), Some(1));
     assert!(state.next_sequence(0).is_err());
+}
+
+#[test]
+fn decoding_never_loses_allocated_uncommitted_originals() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
+    for seq in 1..=2 {
+        state
+            .enqueue(&authority(0), &cert(0), &raw(0, seq, 0))
+            .unwrap();
+    }
+    let rejected = [false, true].map(|clear| {
+        let mut broken = state.0.clone();
+        if clear {
+            broken.pending.clear();
+        } else {
+            broken.pending.remove(0);
+        }
+        OutboxState::decode(&part(), &serde_cbor::to_vec(&broken).unwrap()).is_err()
+    });
+    assert_eq!(rejected, [true, true]);
+    state.reconcile(&resume(0, 2, &[raw(0, 1, 0)])).unwrap();
+    assert_eq!(state.pending().len(), 1);
+    assert!(OutboxState::decode(&part(), &state.encode().unwrap()).is_ok());
 }

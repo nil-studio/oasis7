@@ -354,6 +354,7 @@ impl OutboxState {
         }
         Ok(bytes)
     }
+    /// Restore authenticated backend plaintext; this never grants server authority.
     pub fn decode(partition: &OutboxPartition, bytes: &[u8]) -> Result<Self> {
         use oasis7_proto::cbor_decode_preflight::{
             CborPreflightWorkV1, preflight_definite_cbor_v1,
@@ -382,7 +383,15 @@ impl OutboxState {
         }
         let mut keys = std::collections::BTreeSet::new();
         for row in &state.epochs {
-            if row.committed > row.issued || !keys.insert(row.epoch) {
+            if row.committed > row.issued
+                || !keys.insert(row.epoch)
+                || row.issued - row.committed
+                    != state
+                        .pending
+                        .iter()
+                        .filter(|record| record.epoch == row.epoch && record.seq > row.committed)
+                        .count() as u64
+            {
                 return Err(OutboxError::Invalid);
             }
         }
