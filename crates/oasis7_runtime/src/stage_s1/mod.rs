@@ -21,3 +21,5 @@ mod stage_s1_wal_backend_tests;
 #[cfg(test)]
 #[path = "../tests/stage_s1_wal_codec_tests.rs"]
 mod stage_s1_wal_codec_tests;
+
+pub mod host_contract;

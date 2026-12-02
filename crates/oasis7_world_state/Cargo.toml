@@ -46,3 +46,7 @@ path = "tests/crisis_current.rs"
 [[test]]
 name = "incremental_world_suite"
 path = "tests/incremental_world_suite.rs"
+
+[[test]]
+name = "session_delegation"
+path = "tests/session_delegation.rs"

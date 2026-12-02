@@ -181,6 +181,8 @@ pub trait RuntimeEngine {
 <a id="des-runtime-wal-cow-recovery-v2"></a>
 ### 4.2 三层解耦存储物理布局（取代单行巨型事务信封）
 
+物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
+
 1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
    - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
    - **提交生效点**：当某 Tick 的 WAL 帧顺序写入当前段并完成一次 Group Commit `fdatasync`（每 Tick `50–100 ms` 仅一次物理落盘），该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。
@@ -525,7 +527,7 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
-   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件幂等回原结果，同nonce异原件拒绝，撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
+   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件在后续nonce成功后仍幂等回原结果，同nonce异原件拒绝。恢复逐条核原件签名、world/actor/nonce、digest、checked epoch结果与历史顺序；兼容旧last-only行时，在覆盖前仅补存可验证的旧last原件，不推断更早未知请求。空历史字段省略以保旧schema编码；canonical历史不代替后继IWS冷索引及热工作集预算。撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
 
 ```rust
