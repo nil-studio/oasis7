@@ -47,7 +47,11 @@ impl Worker {
             token.block(),
         )?;
 
+        #[cfg(test)]
+        self.observe_stage("reserve-commit");
         self.reserve_commit(&certificate)?;
+        #[cfg(test)]
+        self.observe_stage("append-certificate");
         self.setup.checkpoint = self
             .setup
             .lease
@@ -62,6 +66,8 @@ impl Worker {
                 ))
             })?;
 
+        #[cfg(test)]
+        self.observe_stage("apply-execution");
         let result = lock_hook(&self.setup.hook)?
             .commit_bft_v2_certificate(token.clone())
             .map_err(error)?;
@@ -90,6 +96,8 @@ impl Worker {
             now,
         )?;
 
+        #[cfg(test)]
+        self.observe_stage("install-transition");
         if let Some(reference) = token.block().transition_ref.as_ref() {
             startup::maybe_install_transition(
                 &self.setup.selected,

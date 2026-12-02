@@ -200,7 +200,11 @@ impl Worker {
             &self.setup.schedule,
             &intent.block,
         )?;
+        #[cfg(test)]
+        self.observe_stage("reserve-proposal");
         self.reserve_proposal(&intent)?;
+        #[cfg(test)]
+        self.observe_stage("sign-proposal");
         let (proposal, checkpoint) = self
             .setup
             .lease
@@ -252,7 +256,11 @@ impl Worker {
         if exact.as_ref() != Some(&intent) {
             return Err(error("BFT V2 vote intent changed before protected signing"));
         }
+        #[cfg(test)]
+        self.observe_stage("reserve-vote");
         self.reserve_vote(&intent)?;
+        #[cfg(test)]
+        self.observe_stage("sign-vote");
         let (vote, checkpoint) = self
             .setup
             .lease

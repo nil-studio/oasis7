@@ -28,6 +28,18 @@ impl Worker {
         message: BftMessageV2,
         endpoint: &GossipEndpoint,
     ) -> Result<(), NodeError> {
+        #[cfg(test)]
+        {
+            let mut state = lock_state(&self.setup.state);
+            let d = &mut state
+                .bft_v2_status
+                .get_or_insert_with(Default::default)
+                .diagnostics;
+            d.received_messages = d.received_messages.saturating_add(1);
+            if matches!(&message, BftMessageV2::Commit(_)) {
+                d.commits_received = d.commits_received.saturating_add(1);
+            }
+        }
         if let BftMessageV2::HistoryRequest(request) = message {
             return self.serve_history(request, endpoint);
         }
@@ -48,6 +60,8 @@ impl Worker {
                         return Ok(());
                     }
                     self.apply_commit(token, Some(endpoint))?;
+                    #[cfg(test)]
+                    self.observe_accepted();
                 }
                 Err(reason) => self.reject_inbound(reason),
             }
@@ -118,6 +132,8 @@ impl Worker {
             _ => unreachable!("history and commit messages returned above"),
         };
         self.append_event(event)?;
+        #[cfg(test)]
+        self.observe_accepted();
         self.seen.insert(digest);
         self.setup.machine = next;
         self.effects.extend(effects);
@@ -193,6 +209,8 @@ impl Worker {
         .map_err(error)?;
         let mut candidate = self.setup.checkpoint.state.candidate();
         candidate.journal = Some(next);
+        #[cfg(test)]
+        self.observe_stage("append-event");
         self.setup.checkpoint = self
             .setup
             .lease
@@ -315,6 +333,19 @@ impl Worker {
     pub(super) fn broadcast(&self, endpoint: &GossipEndpoint, message: &BftMessageV2) {
         if let Err(reason) = endpoint.broadcast_bft_v2(message) {
             self.set_transport_error(reason);
+        } else {
+            #[cfg(test)]
+            {
+                let mut state = lock_state(&self.setup.state);
+                let d = &mut state
+                    .bft_v2_status
+                    .get_or_insert_with(Default::default)
+                    .diagnostics;
+                d.successful_broadcasts = d.successful_broadcasts.saturating_add(1);
+                if matches!(message, BftMessageV2::Commit(_)) {
+                    d.commit_broadcasts = d.commit_broadcasts.saturating_add(1);
+                }
+            }
         }
     }
 }

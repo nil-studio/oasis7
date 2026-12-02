@@ -87,6 +87,8 @@ impl Worker {
         };
         this.index_journal_events()?;
         this.publish_status(None);
+        #[cfg(test)]
+        this.observe_stage("restored");
         Ok(this)
     }
 
@@ -107,6 +109,8 @@ impl Worker {
             self.effects
                 .push_back(BftConsensusActionV2::Commit(certificate));
         }
+        #[cfg(test)]
+        self.observe_stage("resume-signatures");
         self.resume_pending_signatures(gossip.as_deref())?;
         self.finish_effects(gossip.as_deref())?;
 
@@ -116,14 +120,29 @@ impl Worker {
             .tick_interval
             .clamp(Duration::from_millis(5), Duration::from_millis(100));
         loop {
+            #[cfg(test)]
+            self.observe_stage("idle");
             match stop.recv_timeout(interval) {
                 Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+            #[cfg(test)]
+            {
+                let mut state = lock_state(&self.setup.state);
+                let d = &mut state
+                    .bft_v2_status
+                    .get_or_insert_with(Default::default)
+                    .diagnostics;
+                d.loop_iterations = d.loop_iterations.saturating_add(1);
+            }
+            #[cfg(test)]
+            self.observe_stage("gossip-drain");
             if let Some(endpoint) = gossip.as_deref() {
                 for message in endpoint.drain_messages_limited(64)? {
                     if let GossipMessage::BftV2 { message } = message.message {
                         self.receive(message, endpoint)?;
+                        #[cfg(test)]
+                        self.observe_stage("receive-effects");
                         self.finish_effects(Some(endpoint))?;
                     }
                 }
@@ -139,14 +158,20 @@ impl Worker {
                 self.on_timeout(now)?;
                 self.finish_effects(gossip.as_deref())?;
             }
+            #[cfg(test)]
+            self.observe_stage("maybe-propose");
             self.maybe_propose(gossip.as_deref())?;
             self.finish_effects(gossip.as_deref())?;
+            #[cfg(test)]
+            self.observe_stage("retransmit");
             self.retransmit(gossip.as_deref())?;
             self.publish_status(None);
         }
     }
 
     fn protected_now(&mut self) -> Result<i64, NodeError> {
+        #[cfg(test)]
+        self.observe_stage("protected-time");
         let now = self
             .setup
             .lease
@@ -236,6 +261,64 @@ impl Worker {
             snapshot.last_execution_block_hash = Some(block.execution_block_hash.clone());
             snapshot.last_execution_state_root = Some(block.execution_state_root.clone());
         }
+    }
+
+    #[cfg(test)]
+    fn observe_stage(&self, phase: &str) {
+        let mut state = lock_state(&self.setup.state);
+        let status = state.bft_v2_status.get_or_insert_with(Default::default);
+        status.height = self.setup.machine.height();
+        status.round = self.setup.machine.round();
+        status.step = format!("{:?}", self.setup.machine.step());
+        status.committed_height = self.setup.schedule.height().saturating_sub(1);
+        status.durable_event_count = self.journal_event_count();
+        let d = &mut status.diagnostics;
+        if d.phase != phase {
+            d.phase = phase.to_owned();
+            d.phase_started = Some(Instant::now());
+        }
+        d.protected_time_ms = self.clock_base;
+        d.deadline_ms = self.setup.machine.step_deadline_ms();
+        d.effects_pending = self.effects.len();
+        let journal = self.setup.checkpoint.state.journal.as_ref();
+        d.pending_proposal = journal.is_some_and(|j| j.pending_proposal_intent().is_some());
+        d.pending_vote = journal.is_some_and(|j| j.pending_vote_intent().is_some());
+        d.pending_commit = journal.is_some_and(|j| j.pending_commit().is_some());
+        d.accepted_votes.clear();
+        d.journal_tail_truncated = false;
+        if let Some(journal) = self.setup.checkpoint.state.journal.as_ref() {
+            d.journal_tail_truncated = journal.events().len() > 64;
+            for event in journal.events().iter().rev().take(64) {
+                if let BftSigningJournalEventV2::Vote { vote, local, .. } = event
+                    && vote.height == self.setup.machine.height()
+                    && vote.round == self.setup.machine.round()
+                {
+                    let block = match &vote.value {
+                        oasis7_proto::distributed_bft::v2::BftVoteValueV2::Nil => None,
+                        oasis7_proto::distributed_bft::v2::BftVoteValueV2::Block { block_id } => {
+                            Some(block_id.clone())
+                        }
+                    };
+                    d.accepted_votes.push((
+                        format!("{:?}", vote.phase),
+                        vote.validator_id.clone(),
+                        self.setup.set.voting_power(&vote.validator_id).unwrap_or(0),
+                        block,
+                        *local,
+                    ));
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn observe_accepted(&self) {
+        let mut state = lock_state(&self.setup.state);
+        let d = &mut state
+            .bft_v2_status
+            .get_or_insert_with(Default::default)
+            .diagnostics;
+        d.accepted_messages = d.accepted_messages.saturating_add(1);
     }
 
     fn reject_inbound(&self, reason: impl std::fmt::Display) {

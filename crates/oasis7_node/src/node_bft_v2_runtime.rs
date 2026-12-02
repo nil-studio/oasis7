@@ -38,6 +38,31 @@ impl std::fmt::Debug for SelectedNodeBftConfigV2 {
     }
 }
 
+// Test-only observations never enter the production status wire or protected clock.
+#[cfg(test)]
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct NodeBftWorkerDiagnosticsV2 {
+    pub phase: String,
+    #[serde(skip)]
+    pub phase_started: Option<std::time::Instant>,
+    pub phase_age_ms: u64,
+    pub loop_iterations: u64,
+    pub protected_time_ms: i64,
+    pub deadline_ms: Option<i64>,
+    pub pending_proposal: bool,
+    pub pending_vote: bool,
+    pub pending_commit: bool,
+    pub effects_pending: usize,
+    // (phase, validator, power, optional block ID, locally signed).
+    pub accepted_votes: Vec<(String, String, u64, Option<String>, bool)>,
+    pub journal_tail_truncated: bool,
+    pub received_messages: u64,
+    pub commits_received: u64,
+    pub accepted_messages: u64,
+    pub successful_broadcasts: u64,
+    pub commit_broadcasts: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct NodeBftStatusV2 {
     pub running: bool,
@@ -54,6 +79,8 @@ pub struct NodeBftStatusV2 {
     pub last_inbound_rejection: Option<String>,
     pub last_transport_error: Option<String>,
     pub blocked_reason: Option<String>,
+    #[cfg(test)]
+    pub diagnostics: NodeBftWorkerDiagnosticsV2,
 }
 
 fn invalid(reason: impl Into<String>) -> NodeError {
@@ -119,6 +146,11 @@ impl NodeRuntime {
         let state = lock_state(&self.state);
         let mut status = state.bft_v2_status.clone().unwrap_or_default();
         status.running = self.running.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        if let Some(started) = status.diagnostics.phase_started {
+            status.diagnostics.phase_age_ms =
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        }
         status.blocked_reason = state
             .last_error
             .clone()
