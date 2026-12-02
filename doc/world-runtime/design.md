@@ -197,6 +197,34 @@ World 的会话权威视图从当前注册表读取原证书、epoch、key、sco
    - 每隔 `K` 个 Tick（默认 `1,000` Ticks），Tick 主线程调用 `snapshot_view()` 在 `< 1 ms` 内切出只读 `SnapshotView` 与 `DedupTable` 克隆，交由后台低优先级线程拆分为 `256 KiB` 内容寻址块写入 `oasis7_cas`。
    - 全部块刷盘后，生成 `CheckpointManifest { tick, leader_epoch, state_root, dedup_table_cid, world_chunk_cids, module_store_cid, wal_next_offset }`，通过 `write tmp -> fsync -> atomic rename` 原子覆盖 `LATEST_CHECKPOINT`，并异步清理早于保留策略水位的旧 WAL 段。历史完整事件与账单明细按 `10,000` Ticks 区间独立归档为只读分段，绝不驻留热状态树。
 
+<a id="des-runtime-trusted-ack-anchor-v1"></a>
+#### 4.2.1 可信 ACK 边界与分段 guard
+仅LATEST检查点tick不能证明最新ACK；旧WAL原语的外部floor参数测试不证明生产来源。生产恢复必须读取同world完整身份、同已发布inventory及当前segment所绑定的持久guard，缺失/撕裂/不匹配不默认0、不枚举目录猜head、不退回较旧guard。此设计依赖已验证的平台文件/目录durability及独占writer合同；不声称抵抗把全部已同步介质一致回滚的设备失约。新segment元数据显式版本化，既有32B O7W1帧不改，旧无guard原语只可在显式可信floor模式使用，不作为新生产profile自动兼容。
+guard绑定版本、完整world身份、segment/base anchor、最高可能已ACK的tick/epoch、expected end和最后完整frame摘要/Host ledger承诺；它是保守恢复下界，不把未返回sync的potential tick谎称已ACK事实。guard自校验及frame绑定失配一律failclosed。健康提交顺序固定为完整body write_all → 同一inode的定位guard更新 → 一次该WAL fdatasync → nofail发布 → ACK；不能用O_APPEND句柄做假定位写，也不能在guard与flush间释放epoch fence。失败即poison，不ACK、无后续写，未知durability保守留input pins。
+普通批次guard不需要第二inode fsync；首次建段和旋转的prefix/inventory/目录同步是显式namespace成本，不伪称全部路径仅一次物理IO。新段必须先完整prefix sync_all，再inventory.tmp sync_all → rename → parent sync_all，完成后才能对该段写body/ACK。inventory持久绑定active segment、前驱sealed guard及选中checkpoint边界，丢整latest段不能退回旧段当head。首启初始化状态也须持久区分尚未开放与READY；存在world而inventory缺失不当作新建/0水位。
+下表是实际写序的待实现/待注入证明，不是已运行崩溃测试。G为旧guard要求的连续恢复tick，N为下一批；任何恢复apply只进入私有候选，最终全root/范围核过并持久化必要修复后才能开放：
+
+| 崩溃/故障点 | 磁盘可观察事实 | 允许恢复动作与禁止项 |
+| --- | --- | --- |
+| body写入前 | inventory与旧guard有效，EOF正好旧end | 从可信G恢复；不能用checkpoint较小tick替代G |
+| body半写、尚未更新guard | 旧guard有效，新尾只到真实EOF半帧，tick>G | 仅当新增字节严格位于旧guard.end之后且actual EOF、anchor证明未获ACK时：<32B短头可截且不伪称验证CRC；完整32B头须先验header CRC再解释length/tick，完整坏头/坏payload CRC一律failclosed |
+| body完整、guard尚旧 | 旧guard有效，额外完整有效frame | 写序可证明新批尚未ACK；可在私有候选完整重放原件/双根/Host ledger后adopt，并更新guard+sync后开放；不能跳过真实E或按旧checkpoint猜结果 |
+| guard写入中/部分失败 | 任一guard撕裂、校验/身份/end/frame摘要失配 | 保留现场failclosed，不回退旧副本或自截；live writer poison |
+| 新guard可见但body短/缺完整后缀 | potential N存在，EOF未达其end或恢复tick<N | 即使外部实际未ACK也属未知commit，failclosed，不将其伪认未提交残尾 |
+| sync调用未返回或返回错误 | guard/body可能任一已持久 | 不ACK，不发布候选，不释放未知input pins；重启按guard及完整原件核实，不能凭进程死亡推定未提交 |
+| sync成功后、发布/ACK之前 | guard与完整N同fd已持久 | 原事件各一次重放并恢复原receipt/水位/全部根；不重跑旧WASM，不重复派发历史外部效果 |
+| ACK之后尾部被截/全帧后缀丢失 | guard仍要求N/end，body缺失或坏CRC | failclosed且文件不改；不能因剩余EOF恰在帧边界返回旧G |
+| 新段prefix创建中，inventory仍旧 | 未获发布资格的新段或坏prefix | 不把孤儿段当active；仅完整、可证未开放的空段可另行清理，坏guard/含不明body则保留failclosed |
+| inventory已parent-sync，新段尚空 | 预期新段确在，base guard继承G且end为prefix | 合法空最新段；仍验证前驱/检查点anchor，绝不把base当0 |
+| 新段已有ACK却整段丢失 | inventory仍明确要求该段/前驱链 | 缺文件直接failclosed；不能仅扫描现有旧段或把新prefix重建为空 |
+| checkpoint rename后未parent-sync | 新旧指针可见性未获发布保证 | 旧WAL/epoch/闭包保留；重启只采完整身份/根可验证的baseline并补全guard要求的后缀 |
+| checkpoint parent-sync后、部分旧段已删 | 同一manifest绑定World root、Host ledger、cursor及退休前驱anchor | 先持久更新inventory的retired边界再删旧段/parent-sync；仅边界以下允许缺段，边界以上仍连续、可重放、guard一致 |
+
+额外多完整frame再接半帧时，用同一恢复Work在私有候选逐帧校验/adopt；只有全后缀核过才截真正未ACK半帧、更新最后adopt guard并一次sync后开放，任何中途根/原件/预算失败都不发布候选、不改现场。不能每adopt一帧就开放或重置预算。
+故障验收须真实读取持久guard/inventory而非手填floor：覆盖body短写、guard逐字节撕裂/合法旧guard、sync前后kill、完整已ACK后缀缺失、整个active段丢失、rotation每个sync/rename窗口、checkpoint两处删除窗口。存储层先证单fd group flush与保护性拒绝；真实World producer/Host接入后再执行40/41/42、原receipt、非空模块换版及World/Host roots组合，原语/codec测试不代签后者。
+
+v1当前边界为显式create_new的genesis→全量WAL保留writer；existing profile一律RecoveryRequired，没有未实现open分支。Reader后继验证全部metadata/连续后缀与私有候选后才取得opaque可恢复写anchor。v1没有PublishedCheckpoint许可，拒不明retired/checkpoint扩展，不提供裸tuple GC/retire API。checkpoint退休、完整RootSet E/Host/worker、Windows/云端storage硬fence与性能仍按完整目标另行验收，不以writer故障测试代签恢复开放。
+
 ### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
 
 - **运行剖面一：`LocalFlockSequencer`（本地单机 / 单主机受控服）**：数据目录 `LOCK` 文件通过内核 `flock(LOCK_EX | LOCK_NB)` 强排他；外部守护进程在重启拉起新实例前须经 `waitpid` 确认旧进程已终止，单机内物理杜绝并发写者。

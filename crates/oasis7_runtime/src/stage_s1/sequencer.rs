@@ -74,6 +74,9 @@ pub(super) struct WalWritePermit<'a> {
     lease: Option<EpochLease>,
 }
 impl WalWritePermit<'_> {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
     pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
         self.binding.check()?;
         self.binding
