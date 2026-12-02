@@ -1366,281 +1366,17 @@ jobs:
        !fromJSON(needs.select.outputs.plan).fast_plan_version) &&
         (github.event_name == 'push' || github.event_name == 'schedule' ||
          (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')))
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 40
-    container:
-      image: >-
-        ${{ needs.select.outputs.ordinary_candidate_image == 'true' &&
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || '' }}
-      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
-      volumes:
-        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - *linux-mold-tools-checkout
-      - &ordinary-configure-linux-mold
-        name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha }}
-        with:
-          ref: ${{ needs.select.outputs.tested_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - &ordinary-download-selection-artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.select.outputs.selection_artifact }}
-          path: ${{ runner.temp }}
-      - &ordinary-actions-setup-python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: ${{ !job.container.id }}
-        with:
-          python-version: '3.12'
-      - name: Verify candidate ordinary image and source
-        if: job.container.id
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          EXPECTED_TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
-          SELECTION_SHA256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
-          EXPECTED_ORDINARY_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
-        run: |
-          set -euo pipefail
-          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
-          export ImageOS=ubuntu24
-          export ORDINARY_BUILD_IMAGE="$EXPECTED_ORDINARY_IMAGE"
-          cd -- "$ORDINARY_ARTIFACT_CHECKOUT"
-          test "$(id -u):$(id -g)" = 1001:1001
-          [[ "$(< /proc/1/comm)" =~ ^(docker-init|tini)$ ]]
-          test -w "$ORDINARY_ARTIFACT_CHECKOUT" && test -w "$RUNNER_TEMP"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory "$ORDINARY_ARTIFACT_CHECKOUT"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_TESTED_SHA"
-          python3 scripts/ci-test-artifacts.py ordinary-image-preflight --forbid-docker \
-            --plan "$RUNNER_TEMP/selection.json" --expected-selection-sha256 "$SELECTION_SHA256"
-          python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-          export RUSTUP_AUTO_INSTALL=0
-          test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_TOOLCHAIN"
-          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx clippy-x86_64-unknown-linux-gnu
-          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx rustfmt-x86_64-unknown-linux-gnu
-          rustup component list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx rust-src
-          rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx wasm32-unknown-unknown
-          rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
-          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
-          test "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER" = /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
-          test -x "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"
-          zstd --version
-          cat > "$RUNNER_TEMP/ordinary-image-cwd.bash" <<'ORDINARY_CWD'
-          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
-          cd -- "$ORDINARY_ARTIFACT_CHECKOUT" || exit 1
-          ORDINARY_CWD
-          chmod 600 "$RUNNER_TEMP/ordinary-image-cwd.bash"
-          printf 'ImageOS=ubuntu24\nORDINARY_BUILD_IMAGE=%s\nOASIS7_FORBID_ORDINARY_DOCKER_WASM=1\nBASH_ENV=%s\n' \
-            "$EXPECTED_ORDINARY_IMAGE" "$RUNNER_TEMP/ordinary-image-cwd.bash" >> "$GITHUB_ENV"
-      - &ordinary-report-ordinary-workspace-cache-capacity
-        name: Report ordinary workspace cache capacity
-        env:
-          CACHE_INVENTORY_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-workspace-cache.py preflight --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-preflight.json"
-      - &ordinary-reclaim-unused-candidate-sdk-capacity
-        name: Reclaim unused candidate SDK capacity
-        if: github.job == 'oasis7-test-build-candidate' && !job.container.id
-        env:
-          OASIS7_CAPACITY_PURPOSE: ordinary-native-candidate-v1
-        run: |
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,GITHUB_JOB,GITHUB_WORKFLOW_REF,GITHUB_WORKSPACE,RUNNER_TEMP,OASIS7_CAPACITY_PURPOSE python3 scripts/ci-candidate-capacity.py --start "$RUNNER_TEMP/sdk-reclaim.json" --apply --min-free-bytes 1073741824 --min-free-inodes 10000
-      - &ordinary-install-pinned-rust-toolchains
-        name: Install pinned Rust toolchains
-        if: ${{ !job.container.id }}
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
-          rustup default "$RUST_TOOLCHAIN"
-          rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
-          rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
-          rustup target add wasm32-unknown-unknown
-      - &ordinary-stabilize-rust-cache-toolchains
-        name: Stabilize Rust cache toolchains
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - &ordinary-shared-rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: false
-          shared-key: ${{ job.container.id && 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || 'ci-shared-native-trusted-v4' }}
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          cache-provider: github
-          cache-on-failure: false
-      - &ordinary-ordinary-cache-identity
-        name: Identify ordinary workspace cache
-        id: ordinary-cache-identity
-        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary
-      - &ordinary-ordinary-workspace-cache
-        name: Restore compatible ordinary workspace cache
-        id: ordinary-workspace-cache
-        if: steps.ordinary-cache-identity.outputs.key != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
-          key: ${{ steps.ordinary-cache-identity.outputs.key }}
-          restore-keys: ${{ steps.ordinary-cache-identity.outputs.prefix }}
-      - &ordinary-validate-and-restore-ordinary-workspace-units
-        name: Validate and restore ordinary workspace units
-        env:
-          REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
-          MATCHED_KEY: ${{ steps.ordinary-workspace-cache.outputs.cache-matched-key }}
-          CACHE_HIT: ${{ steps.ordinary-workspace-cache.outputs.cache-hit }}
-        run: |
-          python3 scripts/ci-workspace-cache.py restore --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
-            --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
-            --report "$RUNNER_TEMP/ordinary-cache-restore.json"
-      - &ordinary-install-native-libraries
-        name: Install native libraries
-        if: ${{ !job.container.id }}
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
-      - &ordinary-wait-candidate-sdk-capacity
-        name: Wait for candidate SDK reclamation
-        if: github.job == 'oasis7-test-build-candidate' && !job.container.id
-        env:
-          OASIS7_CAPACITY_PURPOSE: ordinary-native-candidate-v1
-        run: |
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,GITHUB_JOB,GITHUB_WORKFLOW_REF,GITHUB_WORKSPACE,RUNNER_TEMP,OASIS7_CAPACITY_PURPOSE python3 scripts/ci-candidate-capacity.py --wait "$RUNNER_TEMP/sdk-reclaim.json"
-      - &ordinary-build-ordinary-test-artifacts
-        name: Build ordinary test artifacts
-        env:
-          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
-          ORDINARY_DELIVERY_VERSION: ${{ fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version || 0 }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json"
-          if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
-            python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
-          else
-            python3 scripts/ci-test-artifacts.py pack --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/native-tests.tar.gz"
-          fi
-      - &ordinary-actions-upload-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 1 && fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 2)
-        with:
-          name: native-tests-${{ github.sha }}
-          path: ${{ runner.temp }}/native-tests.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-upload-common-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2)
-        with:
-          name: native-tests-common-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-archives/common.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-upload-runtime-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2)
-        with:
-          name: native-tests-${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[0] || fromJSON(needs.select.outputs.ordinary_partitions)[1] }}-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[0] || fromJSON(needs.select.outputs.ordinary_partitions)[1] }}.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-upload-component-libs-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2)
-        with:
-          name: native-tests-${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[1] || fromJSON(needs.select.outputs.ordinary_partitions)[2] }}-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[1] || fromJSON(needs.select.outputs.ordinary_partitions)[2] }}.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-upload-integrations-0-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[2]) || (fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(needs.select.outputs.ordinary_partitions)[3]))
-        with:
-          name: native-tests-${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[2] || fromJSON(needs.select.outputs.ordinary_partitions)[3] }}-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[2] || fromJSON(needs.select.outputs.ordinary_partitions)[3] }}.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-upload-integrations-1-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && ((fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[3]) || (fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version != 1 && fromJSON(needs.select.outputs.ordinary_partitions)[4]))
-        with:
-          name: native-tests-${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[3] || fromJSON(needs.select.outputs.ordinary_partitions)[4] }}-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-archives/${{ fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version == 1 && fromJSON(needs.select.outputs.ordinary_partitions)[3] || fromJSON(needs.select.outputs.ordinary_partitions)[4] }}.tar.gz
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 2
-      - &ordinary-measure-ordinary-workspace-cache-footprint
-        name: Measure ordinary workspace cache footprint
-        run: |
-          python3 scripts/ci-workspace-cache.py measure --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
-            --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-measure.json"
-      - &ordinary-ordinary-cache-stage
-        name: Stage bounded ordinary workspace units
-        id: ordinary-cache-stage
-        if: >-
-          github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-identity.outputs.key != '' &&
-          steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
-        env:
-          CACHE_INVENTORY_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci-workspace-cache.py stage --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
-            --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
-      - &ordinary-ordinary-cache-save
-        name: Save bounded trusted ordinary workspace cache
-        id: ordinary-cache-save
-        if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
-          key: ${{ steps.ordinary-cache-identity.outputs.key }}
-      - &ordinary-ordinary-cache-observe
-        name: Confirm ordinary workspace cache
-        id: ordinary-cache-observe
-        if: >-
-          github.job == 'oasis7-test-build-trusted' &&
-          ((steps.ordinary-cache-stage.outputs.save == 'true' && steps.ordinary-cache-save.outcome == 'success') ||
-           steps.ordinary-workspace-cache.outputs.cache-hit == 'true')
-        env:
-          CACHE_INVENTORY_TOKEN: ${{ github.token }}
-          CACHE_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
-        run: python3 scripts/ci-workspace-cache.py observe-save --scope ordinary --key "$CACHE_KEY" --report "$RUNNER_TEMP/ordinary-cache-save.json"
-      - &ordinary-upload-ordinary-workspace-cache-diagnostics
-        name: Upload ordinary workspace cache diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ordinary-workspace-cache-report-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-cache-*.json
-          if-no-files-found: ignore
-          retention-days: 2
-      - &ordinary-report-candidate-build-capacity-on-failure
-        name: Report candidate build capacity on failure
-        if: failure() && github.job == 'oasis7-test-build-candidate'
-        shell: bash
-        run: |
-          df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
-          df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
-          for path in "$GITHUB_WORKSPACE/target" "$RUNNER_TEMP/native-tests" "$RUNNER_TEMP/ordinary-workspace-cache"; do
-            if [[ -d "$path" && ! -L "$path" ]]; then timeout 30s du -sk "$path" || true; fi
-          done
+    uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml
+    with:
+      role: candidate
+      candidate_runs_on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
+      tested_sha: ${{ needs.select.outputs.tested_sha }}
+      source_sha: ${{ needs.select.outputs.source_sha }}
+      selection_artifact: ${{ needs.select.outputs.selection_artifact }}
+      ordinary_candidate_image: ${{ needs.select.outputs.ordinary_candidate_image }}
+      ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
+      plan: ${{ needs.select.outputs.plan }}
+      selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
 
   oasis7-test-build-trusted:
     cache-mode: write
@@ -1649,9 +1385,6 @@ jobs:
       actions: read
       packages: read
     needs: [select, cache-bootstrap-maintenance]
-    outputs:
-      cache_key: ${{ steps.ordinary-cache-identity.outputs.key }}
-      cache_confirmed: ${{ steps.ordinary-cache-observe.outputs.saved_confirmed }}
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
       !(fromJSON(needs.select.outputs.plan).fast_execution_version == 1 &&
@@ -1669,102 +1402,16 @@ jobs:
        !fromJSON(needs.select.outputs.plan).fast_plan_version) &&
         (github.event_name == 'push' || github.event_name == 'schedule' ||
          (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      ImageOS: ubuntu24
-      ORDINARY_ARTIFACT_CHECKOUT: /home/runner/work/oasis7/oasis7
-      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
-      volumes:
-        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - &linux-mold-event-tools-checkout
-        name: Check out workflow linker setup
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          fetch-depth: ${{ github.sha != '' && github.workflow_sha == github.sha && '0' || '1' }}
-          sparse-checkout: ${{ (github.sha == '' || github.workflow_sha != github.sha) && '.github/actions/setup-linux-mold' || '' }}
-      - name: Verify trusted ordinary image and source
-        run: |
-          set -euo pipefail
-          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
-          cd -- "$ORDINARY_ARTIFACT_CHECKOUT"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory "$ORDINARY_ARTIFACT_CHECKOUT"
-          python3 scripts/ci-test-artifacts.py ordinary-image-preflight
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-          test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_TOOLCHAIN"
-          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx clippy-x86_64-unknown-linux-gnu
-          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx rustfmt-x86_64-unknown-linux-gnu
-          rustup component list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx rust-src
-          rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx wasm32-unknown-unknown
-          rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
-          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
-          zstd --version
-          cat > "$RUNNER_TEMP/ordinary-image-cwd.bash" <<'ORDINARY_CWD'
-          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
-          cd -- "$ORDINARY_ARTIFACT_CHECKOUT" || exit 1
-          ORDINARY_CWD
-          chmod 600 "$RUNNER_TEMP/ordinary-image-cwd.bash"
-          printf 'BASH_ENV=%s\n' "$RUNNER_TEMP/ordinary-image-cwd.bash" >> "$GITHUB_ENV"
-      - *ordinary-configure-linux-mold
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.sha == '' || github.workflow_sha != github.sha }}
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - *ordinary-download-selection-artifact
-      - *ordinary-report-ordinary-workspace-cache-capacity
-      - *ordinary-reclaim-unused-candidate-sdk-capacity
-      - *ordinary-stabilize-rust-cache-toolchains
-      - name: Install ordinary dependency cache admission
-        id: ordinary-dependency-cache-tools
-        run: python3 scripts/ci-rust-cache-admission.py install-release
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        env:
-          NODE_OPTIONS: ${{ steps.ordinary-dependency-cache-tools.outputs.node_options }}
-          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.ordinary-dependency-cache-tools.outputs.python }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: ordinary-image
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          cache-provider: github
-          save-if: ${{ job.status == 'success' && steps.ordinary-dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
-          cache-on-failure: false
-      - *ordinary-ordinary-cache-identity
-      - *ordinary-ordinary-workspace-cache
-      - *ordinary-validate-and-restore-ordinary-workspace-units
-      - *ordinary-wait-candidate-sdk-capacity
-      - *ordinary-build-ordinary-test-artifacts
-      - *ordinary-actions-upload-artifact
-      - *ordinary-upload-common-artifact
-      - *ordinary-upload-runtime-artifact
-      - *ordinary-upload-component-libs-artifact
-      - *ordinary-upload-integrations-0-artifact
-      - *ordinary-upload-integrations-1-artifact
-      - *ordinary-measure-ordinary-workspace-cache-footprint
-      - *ordinary-ordinary-cache-stage
-      - *ordinary-ordinary-cache-save
-      - *ordinary-ordinary-cache-observe
-      - *ordinary-upload-ordinary-workspace-cache-diagnostics
-      - *ordinary-report-candidate-build-capacity-on-failure
+    uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml
+    with:
+      role: trusted
+      tested_sha: ${{ needs.select.outputs.tested_sha }}
+      source_sha: ${{ needs.select.outputs.source_sha }}
+      selection_artifact: ${{ needs.select.outputs.selection_artifact }}
+      ordinary_candidate_image: ${{ needs.select.outputs.ordinary_candidate_image }}
+      ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
+      plan: ${{ needs.select.outputs.plan }}
+      selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
 
   formal-debug-build:
     cache-mode: read
@@ -2087,7 +1734,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - *linux-mold-event-tools-checkout
+      - &linux-mold-event-tools-checkout
+        name: Check out workflow linker setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ github.sha != '' && github.workflow_sha == github.sha && '0' || '1' }}
+          sparse-checkout: ${{ (github.sha == '' || github.workflow_sha != github.sha) && '.github/actions/setup-linux-mold' || '' }}
       - *formal-debug-configure-linux-mold
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.sha == '' || github.workflow_sha != github.sha }}
