@@ -96,7 +96,15 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     };
     let world_pages = Pages::with_limit(&memory, 8192);
     let mut world_writer = Writer(&world_pages);
-    let source = VecDeque::from([action(21), action(21)]); // same action ID, distinct ordered positions
+    let mut second = action(21);
+    second.action = Action::QueryObservation {
+        agent_id: "bob".into(),
+    };
+    let source = VecDeque::from([action(21), second]); // same ID, distinct canonical originals
+    let first_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[0]).unwrap();
+    let second_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[1]).unwrap();
+    assert_ne!(first_bytes, second_bytes, "the physical originals must differ");
+    assert_ne!(blake3::hash(&first_bytes), blake3::hash(&second_bytes));
     let mut writes: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
     let mut io_budget = io();
     let mut key_work = SemanticKeyBudget {
@@ -183,6 +191,7 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         take_state_error: || None,
         cancelled: || false,
     };
+    let mut rooted_ids = Vec::new();
     for ordinal in 0..2u64 {
         let row = read_pending_action_reference_v1(
             &mut context,
@@ -192,6 +201,7 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         .unwrap();
         assert_eq!(row.action_id, 21);
         assert_eq!(row.position.ordinal, ordinal);
+        rooted_ids.push(row.original.id);
         let mut physical_reader = object_store.original_reader(&mut object_io);
         let mut bytes = Vec::new();
         physical_reader
@@ -203,6 +213,10 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
             oasis7_wasm_abi::encode_canonical_cbor(&source[ordinal as usize]).unwrap()
         );
     }
+    assert_eq!(rooted_ids, vec![
+        *blake3::hash(&first_bytes).as_bytes(),
+        *blake3::hash(&second_bytes).as_bytes(),
+    ], "each ordinal resolves its own committed physical original");
     assert!(
         read_pending_action_reference_v1(
             &mut context,
