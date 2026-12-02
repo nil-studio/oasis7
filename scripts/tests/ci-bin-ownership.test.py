@@ -66,6 +66,9 @@ def workspace_ownership(root):
         if package in packages:
             raise AssertionError('duplicate package identity: ' + package)
         packages[package] = directory
+        if package == 'oasis7' and (data['package'].get('autobins') is not False
+                or data.get('bin') or list((directory / 'src/bin').rglob('*.rs'))):
+            raise AssertionError('the core package must remain a library')
         tables = [data, *data.get('target', {}).values()]
         for table in tables:
             for kind in ('dependencies', 'build-dependencies', 'dev-dependencies'):
@@ -1117,6 +1120,7 @@ class ExecutableOwnership(unittest.TestCase):
             (directory / 'src/bin').mkdir(parents=True)
             (directory / 'Cargo.toml').write_text(
                 f'[package]\nname="{package}"\nversion="0.1.0"\n')
+            (directory / 'src/lib.rs').write_text('')
             for name in names:
                 (directory / 'src/bin' / (name + '.rs')).write_text('fn main() {}')
         for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
@@ -1211,6 +1215,17 @@ class ExecutableOwnership(unittest.TestCase):
                 (root / 'Cargo.toml').write_text(f'[workspace]\nmembers=["crates/app","crates/{missing}"]\n')
                 with self.assertRaises(AssertionError):
                     self.fixed(root)
+
+    def test_core_library_constraint_follows_the_actual_package_identity(self):
+        root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'relocated': []})
+        directory = root / 'crates/relocated'
+        (directory / 'Cargo.toml').write_text('[package]\nname="oasis7"\nversion="0.1.0"\nautobins=false\n')
+        self.fixed(root)
+        (directory / 'src/bin/unexpected.rs').write_text('fn main() {}')
+        with (directory / 'Cargo.toml').open('a') as file:
+            file.write('[[bin]]\nname="unexpected"\npath="src/bin/unexpected.rs"\n')
+        with self.assertRaises(AssertionError):
+            self.fixed(root)
 
 
 if __name__ == '__main__':
