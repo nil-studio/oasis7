@@ -28,6 +28,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::with_scope(SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ)
+    }
+    fn with_scope(scope: u64) -> Self {
         let master = SigningKey::from_bytes(&[7; 32]);
         let mut world = World::new();
         world.submit_action(Action::RegisterAgent {
@@ -70,7 +73,7 @@ impl Fixture {
             session_epoch: 0,
             issued_at_tick: 0,
             expires_at_tick: 100,
-            allowed_scope_mask: SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ,
+            allowed_scope_mask: scope,
             max_quota_spend: 10,
             master_signature: [0; 64],
         };
@@ -230,6 +233,19 @@ fn resume_requires_current_read_authority_and_queries_do_not_invent_historical_p
         .is_err()
     );
     assert!(WorldAuthority::at_host_tick(&World::new(), 0).is_err());
+    for scope in [SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ] {
+        let f = Fixture::with_scope(scope);
+        let a = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
+        assert_eq!(
+            a.authorize_resume(&original, &f.cert.encode()).is_ok(),
+            scope == SCOPE_PROJECTION_READ
+        );
+        assert_eq!(
+            a.authorize_blob(&raw(PRESIGN_PATH, f.request(), 8), &f.cert.encode())
+                .is_ok(),
+            scope == SCOPE_BLOB_UPLOAD
+        );
+    }
 }
 
 #[test]
