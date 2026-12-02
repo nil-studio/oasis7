@@ -4366,7 +4366,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
     for entry in entries:
         logical_suite = entry.get('suite', suite)
         if 'script' in entry:
-            command = ['bash', str(ROOT / 'scripts' / entry['script'])]
+            # Shell case identities remain basenames in the trusted suite inventory.
+            command = ['bash', str(ROOT / 'scripts' / 'tests' / entry['script'])]
             cwd, count = ROOT, None
             name = entry['script']
         else:
