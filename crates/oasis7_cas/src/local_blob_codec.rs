@@ -87,6 +87,17 @@ pub(super) fn verify_online<R: Read>(
     input: R,
     length: u32,
 ) -> Result<BlobReadReceipt, OnlineDecodeError> {
+    verify_online_with(hash, input, length, |r| {
+        std::io::copy(r, &mut std::io::sink()).map(|_| ())
+    })
+    .map(|(_, receipt)| receipt)
+}
+pub(super) fn verify_online_with<R: Read, T>(
+    hash: &str,
+    input: R,
+    length: u32,
+    consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
+) -> Result<(T, BlobReadReceipt), OnlineDecodeError> {
     let exceeded = Cell::new(false);
     decode_observed(
         HashAlgorithm::Blake3,
@@ -95,9 +106,8 @@ pub(super) fn verify_online<R: Read>(
         length as usize,
         Some(ONLINE_WINDOW_LOG),
         (&mut None, &exceeded),
-        |r| std::io::copy(r, &mut std::io::sink()).map(|_| ()),
+        consume,
     )
-    .map(|(_, receipt)| receipt)
     .map_err(|error| {
         if exceeded.get() {
             OnlineDecodeError::Window(error)
@@ -433,6 +443,39 @@ mod budget_tests {
         let peak = native + (4 << 20);
         eprintln!("recovery_native={native} scratch_with_metadata={peak}");
         assert!(peak <= crate::verified_retention::PREPARATION_BYTES);
+    }
+    #[test]
+    fn actual_read_decoder_and_output_fit_the_complete_online_stream_budget() {
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+        encoder.window_log(ONLINE_WINDOW_LOG).unwrap();
+        let raw = vec![41; 1024 * 1024];
+        encoder.write_all(&raw).unwrap();
+        let hash = blake3::hash(&raw).to_hex().to_string();
+        let mut wire = b"O7CBLOB1".to_vec();
+        wire.extend_from_slice(&(raw.len() as u64).to_le_bytes());
+        wire.extend_from_slice(hash.as_bytes());
+        wire.extend(encoder.finish().unwrap());
+        let mut context = Some(zstd::zstd_safe::DCtx::create());
+        decode_with_context(
+            HashAlgorithm::Blake3,
+            &hash,
+            wire.as_slice(),
+            raw.len(),
+            Some(ONLINE_WINDOW_LOG),
+            &mut context,
+            |reader| {
+                let mut output = [0; 64 * 1024];
+                while reader.read(&mut output)? != 0 {}
+                Ok(())
+            },
+        )
+        .unwrap();
+        let native = context.unwrap().sizeof();
+        assert!(native > 1 << ONLINE_WINDOW_LOG);
+        // Live output + 8KiB input + 64KiB for lease, hash, paths and small allocations.
+        let total = native + decoder_input_capacity(Some(ONLINE_WINDOW_LOG)) + 128 * 1024;
+        eprintln!("read_native={native} total_with_output_and_metadata={total}");
+        assert!(total <= 512 * 1024);
     }
     #[test]
     fn actual_put_decoder_fits_complete_online_stream_budget() {

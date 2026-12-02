@@ -14,6 +14,9 @@ use std::{
 };
 #[path = "verified_lease_store.rs"]
 mod lease_store;
+#[path = "verified_read.rs"]
+mod read;
+pub use read::VerifiedAssetReadReceipt;
 pub const MAX_VERIFIED_BLOBS: usize = 8192;
 pub const INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASSET_LEASES: usize = 128;
@@ -290,6 +293,13 @@ struct Ticket<'a> {
     _charge: MemoryReservation,
 }
 impl Ticket<'_> {
+    fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
+        let _state = self.index.lock()?;
+        let bytes = (512_usize * 1024)
+            .checked_sub(self._charge.bytes())
+            .ok_or(Error::Invalid)?;
+        reserve(&self.index.budget, bytes, MemoryClass::Ordinary)
+    }
     fn done(&mut self, state: &mut State) {
         if self.input {
             state.leases -= 1;
@@ -316,6 +326,13 @@ pub struct Publication<'a> {
     expiry: u64,
 }
 impl Publication<'_> {
+    /// Reserve this upload's complete 512KiB phase, including its existing ticket.
+    /// Keep the workspace through push, finish, publish and commit; release the
+    /// incoming chunk before finish/publish can decode an existing object.
+    /// `commit_existing` reserves internally: do not retain this charge there.
+    pub fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
+        self.ticket.reserve_stream_workspace()
+    }
     /// Server-only scope. Finish client validation before requesting it.
     pub fn scope(&mut self) -> &str {
         self.ticket.attempted = true;
