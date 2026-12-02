@@ -45,7 +45,7 @@ pub struct PendingActionReferenceV1 {
     pub original: OriginalArtifactRefV1,
 }
 
-const ROW_BYTES: usize = 48;
+const ROW_BYTES: usize = 7 * 8;
 
 fn debit(remaining: &mut u64) -> Result<(), ValueTreeError> {
     *remaining = remaining
@@ -103,19 +103,23 @@ pub fn prepare_pending_action_references_genesis_v1<
         if (ctx.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
         }
-        // Original ID/byte_len are physically written by the caller. They are
-        // not reconstructed from a JSON shadow or a caller-supplied digest.
-        let mut payload = [0u8; ROW_BYTES];
-        payload[..8].copy_from_slice(&envelope.id.to_be_bytes());
-        payload[8..16].copy_from_slice(&original.byte_len.to_be_bytes());
-        payload[16..].copy_from_slice(&original.id);
+        // The shared schema-owned FixedU64x7 codec preserves all 32 original
+        // hash bytes as four big-endian words; no unregistered Bytes/Ordered
+        // shape or shadow JSON grammar is introduced.
+        let mut payload = [0u64; 7];
+        payload[0] = envelope.id;
+        payload[1] = original.byte_len;
+        for (i, word) in payload[2..6].iter_mut().enumerate() {
+            *word = u64::from_be_bytes(original.id[i * 8..i * 8 + 8].try_into().unwrap());
+        }
+        payload[6] = 1; // v1 row discriminator, fail closed on other layouts
         let member = write_member_record_v1(
             PENDING_ACTIONS_FIELD_V1,
-            WorldFieldRecordKindV1::Bytes,
+            WorldFieldRecordKindV1::Entry,
             &(0u64, ordinal),
-            MemberPayloadRefV1::Bytes(&payload),
+            MemberPayloadRefV1::FixedU64x7(payload),
             ctx,
-        )?;
+        )?
         crate::incremental_field_write::emit(member.field_key, member.value_root, ctx, sink)?;
     }
     Ok(())
@@ -148,16 +152,19 @@ pub fn read_pending_action_reference_v1<
         .ok_or(ValueTreeError::Invalid("pending metadata missing"))?;
     ctx.records().presence(&meta_root, &metadata, 0)?;
     let (key, semantic_bytes) =
-        ctx.key(PENDING_ACTIONS_FIELD_V1, WorldFieldRecordKindV1::Bytes, &(position.era, position.ordinal))?;
+        ctx.key(PENDING_ACTIONS_FIELD_V1, WorldFieldRecordKindV1::Entry, &(position.era, position.ordinal))?;
     let Some(root) = ctx.lookup(&key)? else {
         return Ok(None);
     };
     let bytes: [u8; ROW_BYTES] = ctx
         .records()
-        .fixed(&root, &key, semantic_bytes, MemberPayloadCodecV1::Bytes)?;
+        .fixed(&root, &key, semantic_bytes, MemberPayloadCodecV1::FixedU64x7)?;
+    if u64::from_be_bytes(bytes[48..].try_into().unwrap()) != 1 {
+        return Err(ValueTreeError::Invalid("pending reference schema"));
+    }
     let original = OriginalArtifactRefV1 {
         byte_len: u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
-        id: bytes[16..].try_into().unwrap(),
+        id: bytes[16..48].try_into().unwrap(),
     };
     if original.byte_len == 0 || original.id == [0; 32] {
         return Err(ValueTreeError::Invalid("pending original row identity"));
