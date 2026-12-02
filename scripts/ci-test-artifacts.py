@@ -972,7 +972,7 @@ def resolve_ordinary_execution_contract(plan):
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
-    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != 1
+    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (2 if 'ordinary_production_binary' in plan else 1)
             or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
@@ -1475,6 +1475,28 @@ def target_case_inventory(target, behavior):
     return selected
 
 
+def production_build_environment(env):
+    compiler = shutil.which('rustc')
+    if compiler is None:
+        raise ValueError('trusted PATH has no rustc')
+    return dict(env, RUSTC=compiler, CARGO_BUILD_RUSTC=compiler,
+                CARGO_ENCODED_RUSTFLAGS='', RUSTFLAGS='', RUSTC_WRAPPER='',
+                RUSTC_WORKSPACE_WRAPPER='', CARGO_BUILD_RUSTC_WRAPPER='',
+                CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER='')
+
+
+def production_context():
+    return dict(version=1, compiler_policy='trusted-path', encoded_rustflags='',
+                rustc_wrapper='', rustc_workspace_wrapper='', root_build_cfgs=[])
+
+
+def validate_production_context(entry):
+    context = entry.get('production_context')
+    if (not isinstance(context, dict) or type(context.get('version')) is not int
+            or context != production_context()):
+        raise ValueError('missing controlled production build cfg context')
+
+
 def production_binary_contract(plan):
     if not isinstance(plan, dict) or 'ordinary_production_binary' not in plan:
         return None
@@ -1486,6 +1508,9 @@ def production_binary_contract(plan):
                    or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', spec[key]) is None
                    for key in ('package', 'binary'))
             or spec['features'] != ['test_tier_required'] or spec['default_features'] is not True
+            or not isinstance(plan.get('ordinary_execution_contract'), dict)
+            or type(plan['ordinary_execution_contract'].get('version')) is not int
+            or plan['ordinary_execution_contract']['version'] != 2
             or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
         raise ValueError('invalid scheduled production binary contract')
     return spec
@@ -1510,6 +1535,7 @@ def validate_production_binary(manifest):
             or not set(spec['features']) <= requested
             or not set(spec['features']) <= set(binary.get('features', ()))):
         raise ValueError('missing matching scheduled production binary artifact')
+    validate_production_context(binary)
 
 
 def validate_ordinary_selection(manifest):
@@ -2125,7 +2151,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     if scope == 'ordinary':
         variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
         previous_variant_count = len(variants)
-        variants = batch_ordinary_viewer_build(variants)
+        if production_binary_contract(plan) is None:
+            variants = batch_ordinary_viewer_build(variants)
         viewer_batched = len(variants) < previous_variant_count
     target_specs = {}
     if scope in ('ordinary', 'all'):
@@ -2144,6 +2171,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             key = target_build_key(target_specs[variant])
             members = {name: target for name, target in target_specs.items()
                        if name.startswith('required-fast-') and target_build_key(target) == key}
+        controlled = variant == 'viewer' and production_binary_contract(plan) is not None
+        variant_env = production_build_environment(env) if controlled else env
+        build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
         command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
@@ -2151,7 +2181,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -2159,6 +2189,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 except ValueError:
                     continue
                 observation.observe_unit(artifact)
+                if controlled and artifact.get('reason') == 'build-script-executed':
+                    if not isinstance(artifact.get('package_id'), str):
+                        raise ValueError('invalid production build cfg package identity')
+                    build_cfgs.setdefault(artifact['package_id'], []).append(artifact.get('cfgs'))
                 if artifact.get('reason') == 'compiler-message':
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
@@ -2196,6 +2230,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                                 viewer_batched=viewer_batched)
                 if logical in binaries:
                     raise ValueError(f'duplicate executable: {logical}')
+                if controlled:
+                    produced_ids[logical] = artifact.get('package_id')
                 source = Path(executable)
                 destination = bundle / 'bin' / logical
                 shutil.copy2(source, destination)
@@ -2222,6 +2258,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             binaries[logical]['libraries'].append('lib/' + library.name)
             if process.wait() != 0:
                 raise RuntimeError(f'build failed: {variant}')
+        if controlled:
+            for logical, package_id in produced_ids.items():
+                if not isinstance(package_id, str) or any(cfgs != [] for cfgs in build_cfgs.get(package_id, ())):
+                    raise ValueError('unexpected production build cfg from root build script')
+                binaries[logical]['production_context'] = production_context()
         timings.append(dict(variant=variant, elapsed_seconds=round(time.monotonic() - started, 3),
                             local_units=local_units, local_fresh=local_fresh, local_rebuilt=local_units - local_fresh,
                             dependency_units=dependency_units, dependency_fresh=dependency_fresh,
