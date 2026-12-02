@@ -352,10 +352,11 @@ fn check_rooted_pending_actions(mixed: bool) {
     let wrong_id = ActionEnvelope { id: 12, ..action() };
     let mut actions = VecDeque::from([action(), other, wrong_id]);
     if mixed {
-        actions[1].action = Action::GrantMetaProgress {
+        let grant = |points| Action::GrantMetaProgress {
             operator_agent_id: " bob ".into(), target_agent_id: "target".into(),
-            track: "science".into(), points: i64::MIN, achievement_id: Some("earned".into()),
+            track: "science".into(), points, achievement_id: Some("earned".into()),
         };
+        actions[1].action = grant(i64::MIN);
         actions.push_back(ActionEnvelope {
             action: Action::QueryObservation { agent_id: "other".into() },
             ..action()
@@ -364,18 +365,18 @@ fn check_rooted_pending_actions(mixed: bool) {
             action: Action::WorldServiceIntent { request: serde_json::json!({"agent_id":"legacy"}) },
             ..action()
         });
-        let mut wrong_points = actions[1].clone();
-        if let Action::GrantMetaProgress { points, .. } = &mut wrong_points.action {
-            *points += 1;
-        }
-        actions.push_back(wrong_points);
+        actions.push_back(ActionEnvelope { action: grant(i64::MIN + 1), ..action() });
     }
     let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
     let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
     assert_ne!(a, b);
     let source_ids = [*blake3::hash(&a).as_bytes(), *blake3::hash(&b).as_bytes()];
     let mut physical_work = work();
-    let mut values = pages.value_session(physical());
+    let mut row_io = physical();
+    if mixed {
+        row_io.reads_remaining = 700_000;
+    }
+    let mut values = pages.value_session(row_io.clone());
     let mut value_io = logical();
     let mut key_work = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
@@ -457,7 +458,7 @@ fn check_rooted_pending_actions(mixed: bool) {
     );
     values.put_state_pages(&delta, &memory).unwrap();
 
-    let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
+    let state = pages.state_session(row_io, MemoryClass::Ordinary).unwrap();
     let values = pages.value_session(physical());
     let mut state_io = logical();
     let mut state_work = SemanticKeyBudget {
@@ -567,6 +568,7 @@ fn check_rooted_pending_actions(mixed: bool) {
         "cancellation must not return a rooted original DATA value"
     );
     if mixed {
+        use oasis7_formal_protocol::incremental_execution::ExecutionError;
         let mut scan = StateScanBudget {
             nodes_remaining: 200_000,
             read_bytes_remaining: 512 << 20,
@@ -579,12 +581,19 @@ fn check_rooted_pending_actions(mixed: bool) {
             )
         };
         for (ordinal, actor) in ["alice", " bob "].into_iter().enumerate() {
+            let before_work = read_work.bytes_remaining;
             let recovered = recover(ordinal as u64, 32 << 10, &mut read_work).unwrap().unwrap();
             assert_eq!(recovered.original().as_bytes(), expected[ordinal]);
             assert_eq!(recovered.actor_id(), Some(actor));
             assert_eq!(recovered.envelope().unwrap().id, 11);
             assert!(memory.used() >= before + 3 * (32 << 10));
             drop(recovered);
+            if ordinal == 0 {
+                let mut short = work();
+                short.bytes_remaining = before_work - read_work.bytes_remaining - 1;
+                assert!(matches!(recover(0, 32 << 10, &mut short),
+                    Err(BodyMutationError::Execution(ExecutionError::ResourceLimited("encoded bytes")))));
+            }
             assert_eq!(memory.used(), before);
         }
         for ordinal in [3, 5] {
