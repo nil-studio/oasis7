@@ -339,7 +339,10 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     other.action = Action::QueryObservation {
         agent_id: "bob".into(),
     };
-    let actions = VecDeque::from([action(), other]);
+    // The third Scheduler row claims id=12 but points at the genuine
+    // independently persisted original for the first action (id=11).
+    let wrong_id = ActionEnvelope { id: 12, ..action() };
+    let actions = VecDeque::from([action(), other, wrong_id]);
     let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
     let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
     assert_ne!(a, b);
@@ -351,7 +354,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         bytes_remaining: 1 << 20,
     };
     let mut rows: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
-    let mut remaining = 3;
+    let mut remaining = 4;
     prepare_pending_action_references_genesis_v1(
         &actions,
         &mut MemberRecordWriteContext {
@@ -367,7 +370,8 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
             cancelled: || false,
         },
         &mut remaining,
-        &mut |_, action| {
+        &mut |ordinal, row_action| {
+            let action = if ordinal == 2 { &actions[0] } else { row_action };
             let mut writer = objects.provisional_read_write_session(&mut object_io).unwrap();
             let received = persist_action_original_to_physical_v1(
                 action,
@@ -391,7 +395,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     )
     .unwrap();
     assert_eq!(remaining, 0);
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 4);
     let mut mutations: Vec<_> = rows.iter().map(|r| r.mutation.clone()).collect();
     mutations.sort_by(|a, b| a.key.cmp(&b.key));
     let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
@@ -457,10 +461,35 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         assert_eq!(memory.used(), before);
     }
     assert!(read_work.bytes_remaining < work().bytes_remaining);
-    assert!(
+    assert!(matches!(
         read_rooted_pending_action_original_data_v1(
             &mut ctx,
             PendingActionPositionV1 { era: 0, ordinal: 2 },
+            &mut read_work,
+            &mut || false,
+            1024,
+            &mut readonly,
+        ),
+        Err(BodyMutationError::Invalid("rooted pending Action business ID mismatch"))
+    ));
+    // Exactly the physical byte allowance leaves no Work for the envelope.
+    let mut physical_only = work();
+    physical_only.bytes_remaining = 2 * a.len() as u64;
+    assert!(read_rooted_pending_action_original_data_v1(
+        &mut ctx,
+        PendingActionPositionV1 { era: 0, ordinal: 0 },
+        &mut physical_only,
+        &mut || false,
+        1024,
+        &mut readonly,
+    ).is_err());
+    assert_eq!(physical_only.bytes_remaining, 0);
+    assert_eq!(memory.used(), before);
+
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: 3 },
             &mut read_work,
             &mut || false,
             1024,
