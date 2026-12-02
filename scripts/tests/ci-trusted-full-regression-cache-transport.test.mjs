@@ -21,12 +21,12 @@ const trunk = {
 };
 const cwd = '/home/runner/work/oasis7/oasis7';
 
-test('only the original trusted main full source is authorized', () => {
+test('only the dedicated trusted main full workflow and exact source are authorized', () => {
   const env = {
     GITHUB_ACTIONS: 'true',
     GITHUB_REPOSITORY: 'nil-studio/oasis7',
     GITHUB_REF: 'refs/heads/main',
-    GITHUB_WORKFLOW_REF: 'nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main',
+    GITHUB_WORKFLOW_REF: 'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
     GITHUB_JOB: 'full-regression',
     GITHUB_SHA: sha,
     GITHUB_WORKFLOW_SHA: sha,
@@ -41,10 +41,12 @@ test('only the original trusted main full source is authorized', () => {
   };
   const identity = {head: sha, selectedSource: sha, platform: 'linux', uid: 1001, gid: 1001};
   verifyFullCacheAuthority(env, identity, 'save');
+  verifyFullCacheAuthority({...env, ACTIONS_CACHE_MODE:'read'}, identity, 'restore');
   for (const [key, value] of [
     ['GITHUB_REF', 'refs/pull/1/merge'],
     ['GITHUB_REPOSITORY', 'fork/oasis7'],
-    ['GITHUB_WORKFLOW_REF', 'nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/fake'],
+    ['GITHUB_WORKFLOW_REF', 'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/fake'],
+    ['GITHUB_WORKFLOW_REF', 'nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main'],
     ['GITHUB_JOB', 'candidate-full-regression'],
     ['GITHUB_WORKFLOW_SHA', digest.slice(0, 40)],
     ['RUNNER_ARCH', 'ARM64'],
@@ -57,6 +59,8 @@ test('only the original trusted main full source is authorized', () => {
   assert.throws(() => verifyFullCacheAuthority(env, {...identity, uid:0}, 'save'));
   const dispatch = {...env, GITHUB_EVENT_NAME:'workflow_dispatch'};
   verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'full', source_ref:''});
+  verifyFullCacheAuthority({...dispatch, ACTIONS_CACHE_MODE:'read'}, identity, 'restore', {run_mode:'full', source_ref:sha});
+  assert.throws(() => verifyFullCacheAuthority({...dispatch, GITHUB_WORKFLOW_REF:'nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main'}, identity, 'restore', {run_mode:'full', source_ref:sha}));
   for (const source_ref of [sha, 'main']) {
     verifyFullCacheAuthority(dispatch, identity, 'save', {run_mode:'full', source_ref});
     assert.throws(() => verifyFullCacheAuthority(
