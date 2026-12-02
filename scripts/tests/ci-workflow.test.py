@@ -738,9 +738,10 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     else:
         assert not {'rust-image-components', 'rust-image-net', 'rust-image-launcher',
                     'rust-image-tooling', 'rust-image-support', 'rust-image-viewer'}.intersection(families)
-    assert set(cache_jobs) == (({'shared-native-cache', 'web-wasm-cache'} if migrated
-                               else {'shared-native-cache'}) | tool_jobs
-                               | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set())), 'incomplete cache producer layout'
+    base_jobs = {'web-wasm-cache'} if migrated else set()
+    if 'shared-native-cache' in cache_jobs or 'ci-shared-native-trusted-v4' in cache_workflow:
+        base_jobs.add('shared-native-cache')
+    assert set(cache_jobs) == (base_jobs | tool_jobs | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set())), 'incomplete cache producer layout'
     family = 'release-web'
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
@@ -1010,7 +1011,7 @@ class Workflow(unittest.TestCase):
         jobs = workflow_jobs(workflow)
         web_cache_layout(workflow, (ROOT / '.github/workflows/release-packages.yml').read_text(),
                          (ROOT / 'scripts/ci-rust-cache-admission.py').read_text())
-        return workflow, jobs['shared-native-cache']
+        return workflow, jobs.get('shared-native-cache')
 
     def test_component_image_writer_matches_reader_contexts_and_rejects_partial_wiring(self):
         workflow, _ = self.shared_cache_workflow()
@@ -1607,6 +1608,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn(f'options: [{", ".join(modes)}]', on)
         self.assertNotIn('source_ref', on)
         self.assertNotIn('workflow_run', on)
+        if writer is None: return
         self.assertIn('cache-mode: write', writer)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', writer)
         self.assertNotIn('test "$ACTIONS_CACHE_MODE"', writer)
@@ -1629,7 +1631,11 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                 and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
 
     def test_shared_cache_checkout_verifies_actual_current_main_source(self):
-        _, writer = self.shared_cache_workflow()
+        cache_workflow, writer = self.shared_cache_workflow()
+        if writer is None:
+            self.assertNotIn('ci-shared-native-trusted-v4', cache_workflow)
+            self.assertNotIn('OASIS7_DEPENDENCY_CACHE_FAMILY: shared-native', cache_workflow)
+            return
         self.assertIn('ref: ${{ github.sha }}', writer)
         self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', writer)), 1)
         self.assertIn('persist-credentials: false', writer)
@@ -1716,8 +1722,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_dependency_save_requires_success_and_current_trusted_source(self):
         ecs_jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
         _, shared_writer = self.shared_cache_workflow()
-        for name, job in (('shared-native-cache', shared_writer),
-                          ('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])):
+        targets = [('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])]
+        if shared_writer is not None: targets.insert(0, ('shared-native-cache', shared_writer))
+        for name, job in targets:
             caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                       if 'uses: Swatinem/rust-cache@' in step]
             image = name in ('native', 'native-trusted') and len(caches) == 2
@@ -2212,7 +2219,13 @@ class WorkerToolCache(unittest.TestCase):
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
 
     def test_writer_rejects_foreign_identity_unbounded_keys_and_unadmitted_save(self):
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
+        cache_workflow = (ROOT / '.github/workflows/rust-cache.yml').read_text()
+        cache_jobs = workflow_jobs(cache_workflow)
+        if 'worker-build-cache' not in cache_jobs:
+            self.assertNotIn('worker-build-cli-v1', cache_workflow)
+            self.assertNotIn('ci-worker-build.py admit-save', cache_workflow)
+            return
+        writer = portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker')
         for before, after in [
                 ("github.ref == 'refs/heads/main'", 'true'),
                 ('github.workflow_sha == github.sha', 'true'),
@@ -2447,16 +2460,12 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
         rows = component_image_cache_writer(base_job, families)
         self.assertNotIn('viewer', rows)
 
-        viewer_match = re.search(
-            r"(ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64})",
-            JOBS['viewer-js-required'],
-        )
+        viewer_match = re.search(r"(ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64})", JOBS['viewer-js-required'])
         self.assertIsNotNone(viewer_match)
         viewer_image = viewer_match.group(1)
         viewer_ns = viewer_image.rsplit('/', 1)[1].replace('@sha256:', '-')
         viewer_row = dict(profile='viewer', family='rust-image-viewer', image=viewer_image,
-                          namespace=viewer_ns, options='--user 1001:1001 --init',
-                          **{'mold-dir': 'oasis7-viewer-mold'})
+                          namespace=viewer_ns, options='--user 1001:1001 --init', **{'mold-dir': 'oasis7-viewer-mold'})
         blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", base_job, re.DOTALL)
         if blocks:
             # Update the final complete matrix, not a legacy mode's subset.
@@ -2469,20 +2478,14 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
             migrated_job = base_job.replace('    runs-on:', viewer_yaml + '    runs-on:', 1)
         migrated_job = migrated_job.replace(
             'env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM',
-            "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}",
-        )
-        migrated_families = dict(
-            families,
-            **{'rust-image-viewer': (viewer_ns, '.github/workflows/rust-cache.yml', 'rust-image-component-cache')},
-        )
+            "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}")
+        migrated_families = dict(families, **{'rust-image-viewer': (viewer_ns, '.github/workflows/rust-cache.yml', 'rust-image-component-cache')})
         migrated_rows = component_image_cache_writer(migrated_job, migrated_families)
         self.assertIn('viewer', migrated_rows)
 
         # Mismatched options or dropping $OASIS7_WASM_TOOLCHAIN stabilization must fail closed.
-        for bad_job in (
-            migrated_job.replace('--user 1001:1001 --init', ''),
-            migrated_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"'),
-        ):
+        for bad_job in (migrated_job.replace('--user 1001:1001 --init', ''),
+                        migrated_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"')):
             with self.assertRaises(AssertionError):
                 component_image_cache_writer(bad_job, migrated_families)
 

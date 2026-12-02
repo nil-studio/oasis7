@@ -328,7 +328,10 @@ class WorkflowCorePart5(unittest.TestCase):
             self.assertIn('run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN"\n', writer)
         self.assertEqual(len(rust_cache_steps(writer)), 1)
         cache = rust_cache_steps(writer)[0]
-        self.assertNotRegex(cache, re.compile(r'^        if:', re.M))
+        if 'id: cache-idempotency\n' in writer:
+            self.assertIn("if: steps.cache-idempotency.outputs.skip != 'true'\n", cache)
+        else:
+            self.assertNotRegex(cache, re.compile(r'^        if:', re.M))
         self.assertIn('uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n', cache)
         before_cache = writer[:writer.index(cache)]
         if image:
@@ -413,14 +416,18 @@ class WorkflowCorePart5(unittest.TestCase):
         self.assertNotIn('uses: actions/cache@', writer)
         self.assertNotIn('uses: actions/cache/save@', writer)
         condition = re.search(r'^        if: (.*)$', completion, re.M)[1]
-        for hit in ('true', 'false', '', 'unknown'):
-            self.assertEqual(eval(condition.replace('steps.web-cache.outputs.cache-hit', repr(hit)),
-                                  {'__builtins__': {}}, {}), hit != 'true')
+        for skip in ('false', 'true'):
+            for hit in ('true', 'false', '', 'unknown'):
+                expr = condition.replace('steps.web-cache.outputs.cache-hit', repr(hit)).replace(
+                    'steps.cache-idempotency.outputs.skip', repr(skip)).replace('&&', ' and ')
+                expected_skip = (skip != 'true') if 'steps.cache-idempotency.outputs.skip' in condition else True
+                self.assertEqual(eval(expr, {'__builtins__': {}}, {}), expected_skip and hit != 'true')
         for step in steps:
             if step != cache:
                 self.assertNotIn('NODE_OPTIONS:', step)
                 self.assertNotIn('OASIS7_DEPENDENCY_CACHE_', step)
-                self.assertNotIn('        env:', step)
+                if 'id: cache-idempotency\n' not in step:
+                    self.assertNotIn('        env:', step)
             if step not in (install, cache):
                 self.assertNotIn('continue-on-error:', step)
         self.assertNotRegex(writer, r'\b(?:CARGO|RUST|CC|CFLAGS|CXX|CMAKE)[A-Z0-9_]*=')

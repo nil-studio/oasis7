@@ -419,5 +419,137 @@ run_required_gate_checks
                 self.assertEqual(self.identity(repo), before)
 
 
+class RustCacheIdempotencyTests(unittest.TestCase):
+    @staticmethod
+    def load_module():
+        import importlib.util
+        path = ROOT / 'scripts/ci-rust-cache-idempotency.py'
+        spec = importlib.util.spec_from_file_location('ci_rust_cache_idempotency', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_same_sha_schedule_skips_only_with_recent_run_and_active_cache(self):
+        from datetime import datetime, timezone
+        mod = self.load_module()
+        sha = 'a' * 40
+        now = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
+
+        class FakeApi:
+            def __init__(self, responses):
+                self.responses = responses
+                self.calls = []
+
+            def get_json(self, path):
+                self.calls.append(path)
+                for prefix, payload in self.responses.items():
+                    if path.startswith(prefix):
+                        if isinstance(payload, Exception):
+                            raise payload
+                        return payload
+                raise AssertionError(f'unexpected path: {path}')
+
+        recent_run = {
+            'id': 100,
+            'head_sha': sha,
+            'event': 'schedule',
+            'conclusion': 'success',
+            'updated_at': '2026-12-02T08:00:00Z',
+        }
+        stale_run = dict(recent_run, id=99, updated_at='2026-12-01T11:00:00Z')
+        self_run = dict(recent_run, id=200)
+        dispatch_run = dict(recent_run, id=101, event='workflow_dispatch')
+
+        # Hit: recent successful schedule run + active cache entry -> skip=True
+        api_hit = FakeApi({
+            '/actions/workflows/rust-cache.yml/runs': {'workflow_runs': [self_run, recent_run]},
+            '/actions/caches': {'total_count': 1, 'actions_caches': [{'key': 'ci-shared-native-trusted-v4-x'}]},
+        })
+        skip, reason = mod.evaluate_idempotency(
+            event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
+            head_sha=sha, run_id='200', token='secret-token', key_prefix='ci-shared-native-trusted-v4',
+            now=now, api_factory=lambda r, t: api_hit,
+        )
+        self.assertTrue(skip)
+        self.assertEqual(reason, 'same-sha-warm-cache-hit')
+        self.assertEqual(len(api_hit.calls), 2)
+
+        # Evicted cache: recent run exists, but total_count == 0 -> skip=False
+        api_evicted = FakeApi({
+            '/actions/workflows/rust-cache.yml/runs': {'workflow_runs': [recent_run]},
+            '/actions/caches': {'total_count': 0, 'actions_caches': []},
+        })
+        skip, reason = mod.evaluate_idempotency(
+            event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
+            head_sha=sha, run_id='200', token='secret-token', key_prefix='ci-shared-native-trusted-v4',
+            now=now, api_factory=lambda r, t: api_evicted,
+        )
+        self.assertFalse(skip)
+        self.assertEqual(reason, 'cache-entry-missing')
+
+        # Stale, self-only, or non-schedule prior runs -> skip=False
+        for runs in ([], [self_run], [stale_run], [dispatch_run]):
+            api_no_run = FakeApi({'/actions/workflows/rust-cache.yml/runs': {'workflow_runs': runs}})
+            skip, reason = mod.evaluate_idempotency(
+                event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
+                head_sha=sha, run_id='200', token='secret-token', key_prefix='ci-shared-native-trusted-v4',
+                now=now, api_factory=lambda r, t: api_no_run,
+            )
+            self.assertFalse(skip)
+            self.assertEqual(reason, 'no-recent-success-run')
+
+        # Non-schedule event, non-main ref, or missing token -> skip=False without API calls
+        for kwargs, expected_reason in [
+            ({'event_name': 'workflow_dispatch'}, 'non-schedule-event:workflow_dispatch'),
+            ({'ref': 'refs/heads/topic'}, 'non-main-ref'),
+            ({'token': ''}, 'missing-token'),
+        ]:
+            params = dict(event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
+                          head_sha=sha, run_id='200', token='secret-token', key_prefix='k', now=now,
+                          api_factory=lambda r, t: (_ for _ in ()).throw(AssertionError('should not call API')))
+            params.update(kwargs)
+            skip, reason = mod.evaluate_idempotency(**params)
+            self.assertFalse(skip)
+            self.assertEqual(reason, expected_reason)
+
+        # API error fails open with exit 0 and writes GITHUB_OUTPUT
+        api_err = FakeApi({'/actions/workflows/rust-cache.yml/runs': mod.IdempotencyError('http-503')})
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / 'github_output.txt'
+            old_env = os.environ.copy()
+            try:
+                os.environ.update({
+                    'GITHUB_EVENT_NAME': 'schedule',
+                    'GITHUB_REF': 'refs/heads/main',
+                    'GITHUB_REPOSITORY': 'nil-studio/oasis7',
+                    'GITHUB_SHA': sha,
+                    'GITHUB_RUN_ID': '200',
+                    'GITHUB_TOKEN': 'ghs_do_not_leak',
+                    'GITHUB_OUTPUT': str(out_file),
+                })
+                rc = mod.main(['--key-prefix', 'ci-shared-native-trusted-v4'], api_factory=lambda r, t: api_err)
+            finally:
+                os.environ.clear()
+                os.environ.update(old_env)
+            self.assertEqual(rc, 0)
+            content = out_file.read_text(encoding='utf-8')
+            self.assertIn('skip=false\n', content)
+            self.assertIn('reason=fail-open:http-503\n', content)
+            self.assertNotIn('ghs_do_not_leak', content)
+
+    def test_rust_cache_workflow_wires_idempotency_for_heavy_schedule_jobs(self):
+        import re
+        text = (ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8')
+        jobs_section = text.split('\njobs:\n', 1)[1]
+        for job_name in ('shared-native-cache', 'rust-image-component-cache', 'web-wasm-cache'):
+            match = re.search(rf'^  {re.escape(job_name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)', jobs_section, re.M | re.S)
+            self.assertIsNotNone(match, job_name)
+            job = match.group(1)
+            self.assertIn('id: cache-idempotency\n', job)
+            self.assertIn('GITHUB_TOKEN: ${{ github.token }}\n', job)
+            self.assertIn('scripts/ci-rust-cache-idempotency.py --key-prefix', job)
+            self.assertIn("steps.cache-idempotency.outputs.skip != 'true'", job)
+
+
 if __name__ == '__main__':
     unittest.main()
