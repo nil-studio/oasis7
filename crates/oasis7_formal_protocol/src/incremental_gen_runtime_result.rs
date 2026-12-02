@@ -25,14 +25,14 @@ impl GenRuntimeResultV1 {
 
     pub(super) fn observe<O: OriginalObjectStreamReader>(
         &mut self,
-        ordinal: u64,
-        id: &[u8; 32],
+        occurrence: (u64, &[u8; 32]),
         source: &mut O,
         admitted: u64,
         memory: &MemoryBudget,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<u64, CoreError<O::Error>> {
+        let (ordinal, id) = occurrence;
         let _scratch = memory
             .reserve(CAPSULE_BYTES, MemoryClass::Ordinary)
             .map_err(ExecutionError::Memory)?;

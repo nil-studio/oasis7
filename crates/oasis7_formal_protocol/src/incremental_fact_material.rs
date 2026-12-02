@@ -165,6 +165,12 @@ pub fn verify_fact_originals_with_work<O: OriginalObjectStreamReader>(
     observe_fact_originals(core, objects, memory, budget, work, None, &mut cancelled)
 }
 
+/// Paid observations from the same physical FactSet streaming pass.
+pub type CheckedGenFactOriginals = (
+    ReservedValue<CheckedFactOriginals>,
+    ReservedValue<GenRuntimeResultV1>,
+);
+
 /// Inspect only signed Result occurrences during the same original IO pass.
 /// Candidate location and GEN roots must still be bound after the pass succeeds.
 pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
@@ -174,13 +180,7 @@ pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
     budget: &mut FactBudget,
     work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     mut cancelled: impl FnMut() -> bool,
-) -> Result<
-    (
-        ReservedValue<CheckedFactOriginals>,
-        ReservedValue<GenRuntimeResultV1>,
-    ),
-    CoreError<O::Error>,
-> {
+) -> Result<CheckedGenFactOriginals, CoreError<O::Error>> {
     let charge = memory
         .reserve(
             std::mem::size_of::<GenRuntimeResultV1>(),
@@ -250,8 +250,7 @@ fn observe_fact_originals<O: OriginalObjectStreamReader>(
         budget.original_bytes_remaining -= admitted;
         let length = match runtime.as_deref_mut() {
             Some(runtime) if fact.kind == ExecutionFactKindV1::Result => runtime.observe(
-                occurrences.len() as u64,
-                &fact.id,
+                (occurrences.len() as u64, &fact.id),
                 objects,
                 admitted,
                 memory,
