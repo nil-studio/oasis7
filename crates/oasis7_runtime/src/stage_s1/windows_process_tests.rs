@@ -208,10 +208,10 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
         assert!(target.join("BINDING").is_file());
     }
     fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
-    assert_eq!(
-        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err(),
-        cfg!(windows)
+    assert!(
+        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err()
     );
+    super::super::local_files::confirm_namespace(&target, &target.join("INVENTORY")).unwrap();
     assert_eq!(fs::read(target.join("INVENTORY")).unwrap(), b"unchanged");
     let mut writer =
         AnchoredWriter::create_genesis(&path.join("wal"), scope(), [0; 32], WalFence::Local(&lock))
