@@ -19,6 +19,7 @@ DEFAULT_WORKFLOW = 'rust-cache.yml'
 DEFAULT_MAX_AGE_HOURS = 24.0
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 10.0
+RUST_CACHE_KEY_PREFIX = 'v0-rust-'
 
 
 class IdempotencyError(RuntimeError):
@@ -127,10 +128,21 @@ def has_recent_successful_run(
     return False
 
 
-def has_active_cache_entry(api: GitHubApi, key_prefix: str, ref: str = 'refs/heads/main') -> bool:
+def normalize_cache_key_prefix(key_prefix: str) -> str:
     if not key_prefix or any(ch.isspace() for ch in key_prefix) or '..' in key_prefix:
         raise IdempotencyError('invalid-key-prefix')
-    path = f'/actions/caches?ref={quote(ref, safe="")}&key={quote(key_prefix, safe="")}&per_page=1'
+    cache_key_prefix = (
+        key_prefix if key_prefix.startswith(RUST_CACHE_KEY_PREFIX)
+        else f'{RUST_CACHE_KEY_PREFIX}{key_prefix}'
+    )
+    if cache_key_prefix == RUST_CACHE_KEY_PREFIX:
+        raise IdempotencyError('invalid-key-prefix')
+    return cache_key_prefix
+
+
+def has_active_cache_entry(api: GitHubApi, key_prefix: str, ref: str = 'refs/heads/main') -> bool:
+    cache_key_prefix = normalize_cache_key_prefix(key_prefix)
+    path = f'/actions/caches?ref={quote(ref, safe="")}&key={quote(cache_key_prefix, safe="")}&per_page=1'
     payload = api.get_json(path)
     total_count = payload.get('total_count')
     caches = payload.get('actions_caches')

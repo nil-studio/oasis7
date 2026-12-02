@@ -463,7 +463,7 @@ class RustCacheIdempotencyTests(unittest.TestCase):
         # Hit: recent successful schedule run + active cache entry -> skip=True
         api_hit = FakeApi({
             '/actions/workflows/rust-cache.yml/runs': {'workflow_runs': [self_run, recent_run]},
-            '/actions/caches': {'total_count': 1, 'actions_caches': [{'key': 'ci-shared-native-trusted-v4-x'}]},
+            '/actions/caches': {'total_count': 1, 'actions_caches': [{'key': 'v0-rust-ci-shared-native-trusted-v4-x'}]},
         })
         skip, reason = mod.evaluate_idempotency(
             event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
@@ -473,6 +473,23 @@ class RustCacheIdempotencyTests(unittest.TestCase):
         self.assertTrue(skip)
         self.assertEqual(reason, 'same-sha-warm-cache-hit')
         self.assertEqual(len(api_hit.calls), 2)
+        self.assertIn('key=v0-rust-ci-shared-native-trusted-v4&', api_hit.calls[1])
+
+        # Already prefixed with v0-rust- -> does not double-prefix
+        api_prefixed = FakeApi({
+            '/actions/workflows/rust-cache.yml/runs': {'workflow_runs': [recent_run]},
+            '/actions/caches': {'total_count': 1, 'actions_caches': [{'key': 'v0-rust-ci-shared-native-trusted-v4-x'}]},
+        })
+        skip, reason = mod.evaluate_idempotency(
+            event_name='schedule', ref='refs/heads/main', repository='nil-studio/oasis7',
+            head_sha=sha, run_id='200', token='secret-token', key_prefix='v0-rust-ci-shared-native-trusted-v4',
+            now=now, api_factory=lambda r, t: api_prefixed,
+        )
+        self.assertTrue(skip)
+        self.assertEqual(reason, 'same-sha-warm-cache-hit')
+        self.assertEqual(len(api_prefixed.calls), 2)
+        self.assertIn('key=v0-rust-ci-shared-native-trusted-v4&', api_prefixed.calls[1])
+        self.assertNotIn('v0-rust-v0-rust-', api_prefixed.calls[1])
 
         # Evicted cache: recent run exists, but total_count == 0 -> skip=False
         api_evicted = FakeApi({
