@@ -953,7 +953,7 @@ def check_repository_cache_budgets(workflows):
         assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
         expected = [(2, variable, repository_budget)]
-        if name == ('rust-full.yml' if 'rust-full.yml' in workflows else 'rust.yml'):
+        if name in ('rust.yml', 'rust-full.yml'):
             formal = {
                 role: (
                     job_body(workflows['_reusable-rust-formal-debug-builds.yml'], 'formal-debug-build-trusted')
