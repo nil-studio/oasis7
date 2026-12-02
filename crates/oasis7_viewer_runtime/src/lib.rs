@@ -54,11 +54,11 @@ mod server;
 pub mod viewer;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use server::{ViewerServer, ViewerServerConfig, ViewerServerError};
-#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_game_client::viewer_web_bridge::{
     ViewerWebBridge, ViewerWebBridgeConfig, ViewerWebBridgeError,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use server::{ViewerServer, ViewerServerConfig, ViewerServerError};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod web_bridge_runtime_tests;
