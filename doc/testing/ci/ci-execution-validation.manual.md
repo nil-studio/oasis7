@@ -107,10 +107,10 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --test pr_fast_increment
 
 `main-fast` 使用 push 的完整差异；`periodic-full`/`candidate-full` 无须 diff，直接从可信库存展开全部组。完整 hosted 图并行执行普通组、Formal、平台和 `./scripts/ci-tests.sh full-extended`，最后由 `explicit-full-gate` 核齐。`full-extended` 单独成功不代表完整回归，本地 `full`/`full-standard` 也不能代签其他 OS 的结果。
 
-发布候选通过 main 上的可信入口固定版本：
+发布候选通过 main 上的可信 `rust-full.yml` 入口固定版本（`rust.yml` 仅处理 push / PR，不再接受 full dispatch）：
 
 ```bash
-gh workflow run rust.yml --ref main -f run_mode=full -f source_ref="$SOURCE_SHA"
+gh workflow run rust-full.yml --ref main -f run_mode=full -f source_ref="$SOURCE_SHA"
 ```
 
 不传 `source_ref` 时验证所选 main 事件的固定 SHA。非 main 的 `--ref <candidate-branch-or-tag>` 仍可只读验证接线；可信 main 尚无新 profile 时，该首次运行使用旧完整库存并标记 `bootstrap_full`，不能取得发布资格。所有 manual full 都不能替代 PR 必需事件的检查。

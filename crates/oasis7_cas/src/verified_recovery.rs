@@ -49,10 +49,17 @@ impl VerifiedAssetScope {
         if store.hash_algorithm() != crate::HashAlgorithm::Blake3 || !cfg!(unix) {
             return Err(Error::Invalid);
         }
+        let lease_path = lease_store::path(store.root(), world);
+        if let Err(error) = std::fs::symlink_metadata(&lease_path) {
+            return Err(if error.kind() == std::io::ErrorKind::NotFound {
+                Error::RecoveryRequired
+            } else {
+                storage(error)
+            });
+        }
         let memory = reserve(budget, INDEX_BYTES, MemoryClass::Ordinary)?;
         let _scratch = reserve(budget, PREPARATION_BYTES, MemoryClass::Recovery)?;
         create_directory_durable(store.root())?;
-        let lease_path = lease_store::path(store.root(), world);
         let owner_path = lease_path.with_extension("owner");
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -80,9 +87,8 @@ impl VerifiedAssetScope {
         lease_store::sync_parent(&owner_path)?;
         let store_for_lock = store.clone();
         let _retention = store_for_lock.acquire_retention_guard().map_err(storage)?;
-        let recorded = lease_store::load(&lease_path)?;
-        let missing_manifest = recorded.is_none();
-        let (old_checkpoint, previous) = recorded.unwrap_or_default();
+        let (old_checkpoint, previous) =
+            lease_store::load(&lease_path)?.ok_or(Error::RecoveryRequired)?;
         checkpoint_order(old_checkpoint, proof.checkpoint)?;
         let mut receipts = HashMap::with_capacity(previous.len());
         for old in &previous {
@@ -110,9 +116,6 @@ impl VerifiedAssetScope {
         }
         let scope = format!("orthogonal-verified-{}", hex::encode(world));
         let mut pins = scan_pins(&store, &scope, None)?;
-        if missing_manifest && pins != 0 {
-            return Err(Error::RecoveryRequired);
-        }
         for descriptor in entries.values() {
             let hash = hex::encode(descriptor.cid);
             if receipts.get(&descriptor.cid) == Some(&descriptor.byte_len) {

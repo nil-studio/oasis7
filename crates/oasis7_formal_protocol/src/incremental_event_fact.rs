@@ -1,6 +1,7 @@
 //! Authenticated historical Event occurrences. This is raw provenance, not a
 //! WorldEvent decoder, complete execution closure, authority grant or GC root.
 use super::*;
+use formal::bounded_context::FormalBoundedContextV1;
 
 #[path = "incremental_event_history_extension.rs"]
 mod extension;
@@ -87,20 +88,55 @@ fn event_head_binding<E>(
     head: &VerifiedFormalCommitV1,
     roots: &RootSetV1,
 ) -> Result<([u8; 32], [u8; 32]), CoreError<E>> {
-    event_record_binding(head.record(), roots)
+    event_record_binding(head.record(), roots, None)
+}
+
+fn metered_fact_digest<E>(
+    ctx: &mut FormalBoundedContextV1<'_>,
+    compute: impl FnOnce(
+        &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<[u8; 32], ExecutionError>,
+) -> Result<[u8; 32], CoreError<E>> {
+    let mut first = None;
+    let value = compute(&mut |steps, bytes| {
+        ctx.charge(steps, bytes).map_err(|error| {
+            first.get_or_insert(error);
+            ExecutionError::ResourceLimited("fact digest Work")
+        })
+    });
+    if let Some(error) = first {
+        return Err(BindingError::from(error).into());
+    }
+    Ok(value?)
 }
 
 fn event_record_binding<E>(
     record: &formal::CanonicalRecordV1,
     roots: &RootSetV1,
+    mut bounded: Option<&mut FormalBoundedContextV1<'_>>,
 ) -> Result<([u8; 32], [u8; 32]), CoreError<E>> {
-    record.validate().map_err(BindingError::from)?;
+    match bounded.as_deref_mut() {
+        Some(ctx) => record.validate_with_work(&mut |n| ctx.charge(1, n as u64)),
+        None => record.validate(),
+    }
+    .map_err(BindingError::from)?;
     if !incremental::is_iws_record(record.schema_version) {
         return Err(CoreError::Invalid(
             "event history requires IWS accepted head",
         ));
     }
-    let roots_id = roots.digest()?;
+    let roots_id = if let Some(ctx) = bounded {
+        ctx.charge(
+            1,
+            (record.after_state_root.len()
+                + record.world.world_id.len()
+                + record.world.genesis_digest.len()) as u64,
+        )
+        .map_err(BindingError::from)?;
+        metered_fact_digest(ctx, |pay| roots.checked_digest_with_work(pay))?
+    } else {
+        roots.digest()?
+    };
     if role(record, ArtifactRole::IncrementalRootSet)? != roots_id
         || record.after_state_root != hex::encode(roots_id)
         || record.world.world_id != roots.world_id
@@ -175,9 +211,9 @@ fn checked_current_event_fact_binding(
         record,
         core,
         originals,
-        ordinal,
-        ExecutionFactKindV1::Event,
+        (ordinal, ExecutionFactKindV1::Event),
         memory,
+        None,
         cancelled,
     )
 }
@@ -185,9 +221,9 @@ fn checked_current_fact_binding(
     record: &formal::CanonicalRecordV1,
     core: &ReservedValue<CheckedCommitCore>,
     originals: &ReservedValue<CheckedFactOriginals>,
-    ordinal: u64,
-    kind: ExecutionFactKindV1,
+    (ordinal, kind): (u64, ExecutionFactKindV1),
     memory: &MemoryBudget,
+    mut bounded: Option<&mut FormalBoundedContextV1<'_>>,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<
     (
@@ -210,8 +246,18 @@ fn checked_current_fact_binding(
     let workspace = memory
         .reserve(128 << 10, MemoryClass::Ordinary)
         .map_err(ExecutionError::Memory)?;
-    let (roots_id, body_id) = event_record_binding(record, &core.roots)?;
-    if core.body.digest()? != body_id
+    let (roots_id, body_id) = event_record_binding(record, &core.roots, bounded.as_deref_mut())?;
+    let body_digest = if let Some(ctx) = bounded.as_deref_mut() {
+        ctx.charge(
+            1,
+            (core.body.scope.world_id.len() + record.request_digest.len() + 4 * 32) as u64,
+        )
+        .map_err(BindingError::from)?;
+        metered_fact_digest(ctx, |pay| core.body.digest_with_work(pay))?
+    } else {
+        core.body.digest()?
+    };
+    if body_digest != body_id
         || core.body.roots != roots_id
         || !core.body.scope.matches(&core.roots)
         || core.body.height != core.roots.height
@@ -239,9 +285,20 @@ fn checked_current_fact_binding(
     if observed.kind != fact.kind || observed.id != fact.id {
         return Err(CoreError::Invalid("current event observed identity"));
     }
-    let head_record = crate::incremental_history::wire::parse_hash(
-        &record.record_id().map_err(BindingError::from)?,
-    )?;
+    let head_record = if let Some(ctx) = bounded {
+        record
+            .validate_with_work(&mut |n| ctx.charge(1, n as u64))
+            .map_err(BindingError::from)?;
+        let id =
+            formal::normal_frozen_hash_bounded(formal::CANONICAL_RECORD_ID_DOMAIN_V1, record, ctx)
+                .map_err(BindingError::from)?;
+        ctx.charge(1, id.len() as u64).map_err(BindingError::from)?;
+        crate::incremental_history::wire::parse_hash(&id)?
+    } else {
+        crate::incremental_history::wire::parse_hash(
+            &record.record_id().map_err(BindingError::from)?,
+        )?
+    };
     if head_record != core.candidate_record_id() {
         return Err(CoreError::Invalid("current event core record identity"));
     }

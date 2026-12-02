@@ -249,3 +249,209 @@ fn lost_finish_reply_retires_lease_and_fresh_acquire_observes_commit() {
 fn signed_wrong_challenge_retires_lease_without_reusing_cached_evidence() {
     exercise(Fault::ChangedBeginChallenge);
 }
+
+fn protected_request() -> (
+    EndpointInstanceBindingV1,
+    EndpointCheckpointBindingV1,
+    Box<ProtectedEndpointSigningRequestV1>,
+) {
+    let instance = EndpointInstanceBindingV1 {
+        schema_version: 1,
+        world_id: "world".into(),
+        chain_id: "chain".into(),
+        genesis_digest: "a".repeat(64),
+        authority_epoch: 4,
+        endpoint_role: EndpointRole::Primary,
+        endpoint_id: "primary".into(),
+        endpoint_public_key: public(2),
+        instance_id: "b".repeat(64),
+        storage_id: "c".repeat(64),
+        storage_fingerprint: "d".repeat(64),
+    };
+    let initial = checkpoint(1, b"initial");
+    let request = Box::new(ProtectedEndpointSigningRequestV1 {
+        schema_version: 1,
+        instance_digest: instance.digest().unwrap(),
+        checkpoint: initial.clone(),
+        challenge: "9".repeat(64),
+        purpose: ProtectedEndpointSignaturePurposeV1::RpcResponse,
+        preimage: bytes("oasis7.formal.endpoint.rpc.response.v1", &"8".repeat(64)).unwrap(),
+    });
+    (instance, initial, request)
+}
+
+#[test]
+fn signed_oracle_exchange_retains_exact_protected_request_allocation() {
+    let (instance, initial, request) = protected_request();
+    let preimage_ptr = request.preimage.as_ptr();
+    let request_ptr = request.as_ref() as *const ProtectedEndpointSigningRequestV1;
+    let expected = request.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client =
+        connect_oracle(&listener.local_addr().unwrap(), Duration::from_secs(3)).unwrap();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let signed = receive(&mut stream);
+        let MonotonicOracleCommandV1::ProtectedSign(actual) = &signed.body.command else {
+            panic!("expected ProtectedSign");
+        };
+        assert_eq!(actual, &expected);
+        // Authenticate the transport reply, not a protected endpoint signature.
+        // Full protected signing is exercised by the real endpoint fixture.
+        reply(&mut stream, &signed, &actual.checkpoint, None, false);
+    });
+    let policy = TrustedFencingPolicyV1 {
+        provider_public_key: public(3),
+        authorized_resource_bindings: vec!["e".repeat(64)],
+    };
+    let (state, command) = exchange_retaining_command(
+        &mut client,
+        &instance,
+        &key(1),
+        &policy,
+        Some(&"f".repeat(64)),
+        MonotonicOracleCommandV1::ProtectedSign(request),
+        &mut None,
+    )
+    .unwrap();
+    assert_eq!(state.checkpoint, initial);
+    let MonotonicOracleCommandV1::ProtectedSign(original) = command else {
+        panic!("expected retained ProtectedSign");
+    };
+    assert_eq!(original.preimage.as_ptr(), preimage_ptr);
+    assert_eq!(
+        original.as_ref() as *const ProtectedEndpointSigningRequestV1,
+        request_ptr
+    );
+    assert!(state.protected_signature.is_none());
+    peer.join().unwrap();
+}
+
+#[test]
+fn paid_oracle_outbound_admits_every_byte_before_real_socket_writes() {
+    use oasis7_formal_protocol::controlled_authority::formal::{
+        FormalError,
+        bounded_context::{FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work},
+    };
+    use oasis7_proto::memory_budget::MemoryBudget;
+    struct ObservedSocket<'a> {
+        socket: TcpStream,
+        memory: &'a MemoryBudget,
+        writes: Vec<(usize, usize)>,
+    }
+    impl Write for ObservedSocket<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.writes.push((bytes.len(), self.memory.used()));
+            self.socket.write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.socket.flush()
+        }
+    }
+
+    let (instance, _, request) = protected_request();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let lease = "f".repeat(64);
+    let cases = [
+        (1 << 20, 1 << 20, false, None),
+        (
+            0,
+            1 << 20,
+            false,
+            Some("protected oracle request admission"),
+        ),
+        (1 << 20, 4, false, Some("bounded archive read bytes")),
+        (
+            1 << 20,
+            1 << 20,
+            true,
+            Some("bounded archive read cancelled"),
+        ),
+        // The successful encoding fixes the amount needed for both writes.
+        (1 << 20, 0, false, Some("bounded archive read bytes")),
+    ];
+    let mut success_debit = 0;
+    for (capacity, bytes, cancel_final_wire, expected_error) in cases {
+        let bytes = if bytes == 0 { success_debit - 1 } else { bytes };
+        let memory = MemoryBudget::new(capacity, 0).unwrap();
+        let work = Work::new(1 << 20, bytes).unwrap();
+        let mut client = ObservedSocket {
+            socket: connect_oracle(&listener.local_addr().unwrap(), Duration::from_secs(3))
+                .unwrap(),
+            memory: &memory,
+            writes: Vec::new(),
+        };
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut encodes = 0;
+        let mut was_child = false;
+        let mut stop = || {
+            let active = work.is_child_active();
+            if active && !was_child {
+                encodes += 1;
+            }
+            was_child = active;
+            cancel_final_wire && encodes == 2
+        };
+        let mut ctx = Context::new(&memory, &work, &mut stop);
+        let result = request_wire::send(
+            &mut client,
+            &instance,
+            &key(1),
+            Some(&lease),
+            MonotonicOracleCommandV1::ProtectedSign(request.clone()),
+            Some(ProtectedOracleRequestWorkV1::borrow(&mut ctx)),
+        );
+        client.socket.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut observed = Vec::new();
+        peer.read_to_end(&mut observed).unwrap();
+        if let Some(message) = expected_error {
+            assert!(
+                matches!(result, Err(request_wire::Error::Budget(FormalError::Invalid(ref why))) if why == message)
+            );
+            assert!(observed.is_empty() && client.writes.is_empty());
+        } else {
+            let sent = result.unwrap();
+            let wire = serde_cbor::to_vec(&sent.request).unwrap();
+            assert_eq!(observed[..4], (wire.len() as u32).to_be_bytes());
+            assert_eq!(observed[4..], wire);
+            assert_eq!(sent.request.body.lease.as_ref(), Some(&lease));
+            assert_eq!(sent.request.body.instance, instance);
+            assert!(
+                matches!(&sent.request.body.command, MonotonicOracleCommandV1::ProtectedSign(owned) if owned == &request)
+            );
+            assert_eq!(sent.digest, hash_value(&sent.request.body).unwrap());
+            assert_eq!(
+                sent.request.signature,
+                sign(REQUEST, &sent.request.body, &key(1)).unwrap()
+            );
+            verify(
+                REQUEST,
+                &sent.request.body,
+                &sent.request.signature,
+                &public(1),
+            )
+            .unwrap();
+            assert_eq!(encodes, 2);
+            assert!(memory.used() > 0);
+            assert_eq!(client.writes[0].0, 4);
+            assert!(client.writes.len() >= 2);
+            assert!(
+                client
+                    .writes
+                    .iter()
+                    .all(|(_, reserved)| *reserved >= memory.used() + wire.len())
+            );
+            success_debit = bytes - work.remaining_read_bytes();
+            assert!(success_debit > wire.len() as u64);
+        }
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    }
+}

@@ -23,6 +23,8 @@ pub enum RetentionError {
     Invalid,
     Backpressure,
     MissingBlob,
+    /// This object requires explicit bounded preparation, not scope recovery.
+    MaintenanceRequired,
     RecoveryRequired,
     Storage(String),
 }
@@ -147,7 +149,7 @@ impl VerifiedAssetScope {
         before_lock();
         let state = self.state.lock().map_err(|_| Error::Invalid)?;
         if self.failed.load(Ordering::Acquire) {
-            return Err(storage("retention requires recovery"));
+            return Err(Error::RecoveryRequired);
         }
         Ok(state)
     }
@@ -302,19 +304,7 @@ impl Publication<'_> {
             return Err(Error::Invalid);
         }
         let mut state = index.lock()?;
-        let mut blob = BlobDescriptor {
-            cid: receipt.cid(),
-            byte_len: receipt.byte_len(),
-            expiry: Some(self.expiry),
-        };
-        if let Some(old) = state.entries.get(&blob.cid) {
-            if old.byte_len != blob.byte_len {
-                return Err(Error::Invalid);
-            }
-            blob.expiry = merge_expiry(old.expiry, blob.expiry);
-        }
-        state.entries.insert(blob.cid, blob);
-        index.persist(&state)?;
+        index.install_existing_receipt(&mut state, receipt, self.expiry)?;
         self.ticket.done(&mut state);
         Ok(())
     }
@@ -361,3 +351,5 @@ mod tests;
 #[path = "verified_recovery.rs"]
 mod recovery;
 pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
+#[path = "verified_existing.rs"]
+mod existing;

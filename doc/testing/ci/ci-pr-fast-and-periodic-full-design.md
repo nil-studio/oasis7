@@ -2,6 +2,7 @@
 
 - 主设计文档：[`ci-tiered-execution.design.md`](ci-tiered-execution.design.md)
 - 本分册按 #6507 原样承接 `ci-tiered-execution.design.md` 中的“PR 快速反馈与周期完整回归设计”正文，不改变既有选测边界、Trace 归属或验收义务。
+- 门禁准出与退场治理权威：[`ci-slimming-and-retirement-governance.md`](ci-slimming-and-retirement-governance.md)（过渡预览节点清退、Draft 状态信号治理与定时全量同源熔断止血以此为准；待代码/Chore 切片落地时同步刷新下文运行态细节）。
 
 ## PR 快速反馈与周期完整回归设计
 
@@ -9,7 +10,7 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；承接[快速反馈与
 
 ### 执行入口与计划
 
-保留 `ci-tests.sh required/full` 和最终 `required-gate`、`explicit-full-gate` 的职责；`plan-rust-required-scope.py --profile` 支持下列四种执行计划。不传 profile 时保留旧计划接口。`scope=full` 表示普通 required 内的保守扩张，完整 profile 使用 `scope=explicit-full` 并展开非空完整 groups。
+保留 `ci-tests.sh required/full` 和最终 `required-gate`、`explicit-full-gate` 的职责（`#7997` 拆流后，`push` / `pull_request` 快速门禁由 `.github/workflows/rust.yml` 承载，`schedule` / `workflow_dispatch` 完整回归由 `.github/workflows/rust-full.yml` 承载）；`plan-rust-required-scope.py --profile` 支持下列四种执行计划。不传 profile 时保留旧计划接口。`scope=full` 表示普通 required 内的保守扩张，完整 profile 使用 `scope=explicit-full` 并展开非空完整 groups。
 
 | profile | 触发与对象 | 计划及汇总 |
 | --- | --- | --- |
@@ -247,7 +248,7 @@ Viewer 的完整 UI 测试与 software-safe 构建在输入、输出互不依赖
 
 Viewer 的 Vitest UI 测试保留单 worker、逐文件独立 fork 与 jsdom，只复用 Node 编译字节码，不复用测试文件的可变模块或全局状态。worker 默认使用本工作区 `node_modules/.cache/vitest-node-compile`；调用者显式的 `NODE_COMPILE_CACHE` 路径和 `NODE_DISABLE_COMPILE_CACHE=1` 仍有效。沿用 Node 对源码和运行时版本的缓存校验、Vitest 对 V8 coverage 的禁用保护；缓存不可用时仍执行原测试。该目录不上传为跨 job 缓存，完整文件集合、原断言、Solid 模块身份及失败/清理合同保持。
 
-候选策略可通过独立、只读的性能预览取得合入前数据。为避免常规 PR 每次推送都额外启动规划 runner 并执行全量历史克隆，Rust workflow 与标签触发入口的 `pr-fast-preview-plan` 仅在显式带有 `ci-fast-preview` 标签的非草稿 PR 上运行，并在 `rust.yml`、`ci-required-scope.json`、`ci-tests.sh`、`cargo-dev-architecture.json` 或实际构建驱动 `ci-test-artifacts.py`、`cargo-dev-architecture.py` 变化时启用产品预览（同依赖的迁移对照 `pr-governance-preview` 随之按需启动）；单独修改 planner 或 preview 编排的 Python 实现及测试时，执行其所属合同与实际 required 消费者，不额外构建产品性能样本。混合修改仍由执行配置或构建驱动启用预览。
+候选策略可通过独立、只读的性能预览取得合入前数据（注：`pr-fast-preview.yml` 及 `rust.yml` 内嵌的 `pr-fast-preview-plan` / `pr-governance-preview` 已完成迁移期对照使命，按[工作流处置基线表](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)列入**退役清退（Retire & Delete）**，以下运行态描述保留至对应 Chore 切片下线时移除）。为避免常规 PR 每次推送都额外启动规划 runner 并执行全量历史克隆，Rust workflow 与标签触发入口的 `pr-fast-preview-plan` 仅在显式带有 `ci-fast-preview` 标签的非草稿 PR 上运行，并在 `rust.yml`、`ci-required-scope.json`、`ci-tests.sh`、`cargo-dev-architecture.json` 或实际构建驱动 `ci-test-artifacts.py`、`cargo-dev-architecture.py` 变化时启用产品预览（同依赖的迁移对照 `pr-governance-preview` 随之按需启动）；单独修改 planner 或 preview 编排的 Python 实现及测试时，执行其所属合同与实际 required 消费者，不额外构建产品性能样本。混合修改仍由执行配置或构建驱动启用预览。
 
 预览的触发差异复用 required 选择器的 Git 身份与比较范围：workflow 显式传入事件 BASE、实际 PR source 和 tested commit；在验证真实 target 与 source 父节点、BASE 祖先关系及唯一共同祖先后，取共同祖先到 source、实际 target 到 tested 的差异并集，包含删除和重命名两端。main 单独前进不触发预览，真实 source 改动与 merge resolution 改动仍触发；身份或差异无法确认时报告失败，不能安静跳过。这个范围只决定是否运行诊断，不改变可信 required 计划。
 
@@ -281,11 +282,11 @@ Cargo 的测试名过滤只限制执行，不能当作编译范围缩小的证�
 
 PR 汇总只等待本 PR 计划的必要检查，周期汇总等待本轮完整集合。保留可靠 always 收口：规划失败、选中任务失败/取消/超时/缺失、应执行却 skipped 均失败；未选中可以 skipped。预期矩阵单元须全部终态，不能用其它单元成功或总测试数掩盖漏项。新提交取消的旧运行不为新 source HEAD 放行。
 
-保留稳定 required check 名称，避免对整个必需 workflow 加 paths 过滤造成 Pending；依赖失败也必须进入最终汇总。`pull_request` 订阅 `opened`、`synchronize`、`reopened`、`ready_for_review`：Draft PR 跳过 `select` 及全部下游重型组以释放共享 runner 容量，同时 `required-gate` 仍运行并快速失败阻断，避免在 `strict: false` 分支保护下产生 `skipped` 通过记录；PR 转为 Ready 时由 `ready_for_review` 自动触发完整规划与验证。针对 PR 选中 Rust 基线或完整范围的场景，新增极速前置门禁 `fast-preflight`（在预构建 `ci-rust-build` 镜像中执行浅克隆与 `cargo fmt --all -- --check`，约半分钟内完成），前置阻断高耗重型编译/测试入口（`rust-baseline`、`oasis7-test-build-candidate`、`oasis7-required` 含 `inline` 模式、`workspace-support-other`、`custody-native-contracts`、`custody-native`、`custody-wasm-production`、`distfs`、`node` 含合并 `consensus`、`net`、`launcher-web`、`scenario-regression` 含合并 `pixel_world_bridge` 与 `cargo_tooling_contracts`），避免格式等低级失败导致重型任务空跑并在随后 push 时被大面积取消；同时在 `pull_request` 且 `fast-preflight` 已成功、非 `full` 范围时向 `rust-baseline` 注入 `OASIS7_SKIP_RUSTFMT=1` 省去二次重复 `cargo fmt --all -- --check`（本地 CLI、`push`/`schedule`/`workflow_dispatch` 与 `scope == 'full'` 仍保留原格式检查，非 Rust PR 跳过该门禁且不影响 `required-gate` 既有依赖合同）。手动候选验证不替代 PR 必需事件产生的检查。若发布所需平台不在本轮完整集合内，补跑准确候选的相应范围后再消费结果，不能把“不适用”用于隐藏缺环境。
+保留稳定 required check 名称，避免对整个必需 workflow 加 paths 过滤造成 Pending；依赖失败也必须进入最终汇总。`pull_request` 订阅 `opened`、`synchronize`、`reopened`、`ready_for_review`：Draft PR 跳过 `select` 及全部下游重型组以释放共享 runner 容量，同时当前实现中 `required-gate` 仍运行并快速失败阻断，避免在 `strict: false` 分支保护下产生 `skipped` 通过记录（注：消除 Draft 假失败噪音的状态语义演进规则以[瘦身治理四大原则](ci-slimming-and-retirement-governance.md#principles)为准，须在核验分支保护阻断不退化后随代码切片同步刷新）；PR 转为 Ready 时由 `ready_for_review` 自动触发完整规划与验证。针对 PR 选中 Rust 基线或完整范围的场景，新增极速前置门禁 `fast-preflight`（在预构建 `ci-rust-build` 镜像中执行浅克隆与 `cargo fmt --all -- --check`，约半分钟内完成），前置阻断高耗重型编译/测试入口（`rust-baseline`、`oasis7-test-build-candidate`、`oasis7-required` 含 `inline` 模式、`workspace-support-other`、`custody-native-contracts`、`custody-native`、`custody-wasm-production`、`distfs`、`node` 含合并 `consensus`、`net`、`launcher-web`、`scenario-regression` 含合并 `pixel_world_bridge` 与 `cargo_tooling_contracts`），避免格式等低级失败导致重型任务空跑并在随后 push 时被大面积取消；同时在 `pull_request` 且 `fast-preflight` 已成功、非 `full` 范围时向 `rust-baseline` 注入 `OASIS7_SKIP_RUSTFMT=1` 省去二次重复 `cargo fmt --all -- --check`（本地 CLI、`push`/`schedule`/`workflow_dispatch` 与 `scope == 'full'` 仍保留原格式检查，非 Rust PR 跳过该门禁且不影响 `required-gate` 既有依赖合同）。手动候选验证不替代 PR 必需事件产生的检查。若发布所需平台不在本轮完整集合内，补跑准确候选的相应范围后再消费结果，不能把“不适用”用于隐藏缺环境。
 
 ### 调度、并发与主线健康
 
-schedule 使用 `17,37,57 * * * *`（UTC）执行轻量观察。短串行 admission 从实际 Actions run、jobs 与版本化 admission 产物判断：无活动 full 且距最近真实 full 启动达到四小时，才启动本轮完整图；没有历史记录且查询完整时启动首轮。失败和取消仍计入真实启动间隔，不每二十分钟重跑测试；错过多个时隙只补当前一轮。每轮固定事件 main SHA，所有 checkout、产物和汇总引用该值，保留 manual full。
+`.github/workflows/rust-full.yml` 的 `schedule` 使用 `17,37,57 * * * *`（UTC）执行轻量观察。短串行 admission 从实际 Actions run、jobs 与版本化 admission 产物判断：无活动 full 且距最近真实 full 启动达到四小时，才启动本轮完整图；没有历史记录且查询完整时启动首轮。失败和取消仍计入真实启动间隔，不每二十分钟重跑测试；错过多个时隙只补当前一轮（无新提交窗口下同完整验证身份 `SHA` 的幂等熔断、确定性失败保持红灯及 `ci-full-result.py health` 保鲜判定同步规则以[瘦身治理四大原则](ci-slimming-and-retirement-governance.md#principles)为准，待止血加固切片落地时与 `health()` 校验一并更新，不影响 `verify()` 对真实全量回执的要求）。每轮固定事件 main SHA，所有 checkout、产物和汇总引用该值，保留 manual full。
 
 PR 并发组按 PR 编号取消过期运行（`cancel-in-progress: true`）；`main` 分支的 `push`（`main-fast`）按目标分支 ref 共享并发组但保持正在执行的单轮运行完成（对 `push` 不启用 `cancel-in-progress`），由 GitHub Actions 自动将连续合入期间排队的中间 `push` 合并为唯一最新 `pending` 项并取消更早未启动的排队项，避免半程取消导致持续回溯扩围与无效 VM 重跑，使在途运行能够推进已验证基线与 `ordinary-main-fast-cache-writer` 缓存写入。为将 `main-fast` 日均正常算力预算压缩至少一半，`main` `push` 在 `select` 前执行轻量 `main-fast-admission`（`ci-full-result.py admit-main-fast`），在最近一次真实执行并成功的 `main` `push` 完成后启用默认 `120` 分钟（`7200` 秒）冷却窗口：冷却期内新到达的 `main` `push` 上传 `ci-main-fast-deferred-*` 回执并跳过 `select`、`required-gate` 及全部下游重型任务；若最近一次真实执行的 `main` `push` 未成功则立即放行以加速主线修复。为避免合并跳过或冷却延后的中间 `push` 运行造成最新启动轮仅按最近一次 `event.before` 选测而漏掉前序合入提交的受影响验证组，`select` 在 `main-fast` 下保持 `policy_sha=event.before` 不变，同时通过有界只读 Actions 历史查询将比较基准 `range_base` 向前扩展至有界第一父提交窗口（默认 `160` 个提交，配合最多两页 `200` 条 `push` 运行历史）内最近一次真实执行并成功完成的 `main` `push` 运行提交（跳过含 `ci-main-fast-deferred-*` 产物的冷却延后运行，且绝不晚于 `event.before`；历史缺失时保守回退到窗口内最早未验证 `push` 运行的父提交或 `event.before`）；若扩展区间内存在主线在 `policy_sha` 之前已完成文件删除与旧规则退役的路径，按授权该删除的父基线（`D^1`）历史可信规则桥接验证组而不误报新路径未登记，`baseline` 与下游组同步消费该扩展范围，四小时 `periodic-full` 继续做全量兜底。schedule 观察使用每 run 独立并发组，admission job 使用固定短并发组且不取消正在执行的判断。判断与上传启动资格在同一短锁内；已发布资格但 select 尚未启动也阻止下一轮重复启动。活动 full 超期只报告，不自动取消或重叠。candidate-full 按触发 ref 与固定候选区分，避免取消主线回归或把不同候选串成一个成功结果。完整扩展 job 的执行上限为 210 分钟，主线健康检查另以四小时观测单轮预算；这不等于整条 workflow 已证明在四小时内完成。超过容量目标时优化分片或资源，不无限重叠。需要硬性隔离 PR 容量时使用独立 runner 池，普通 concurrency 不等于平台优先级。
 

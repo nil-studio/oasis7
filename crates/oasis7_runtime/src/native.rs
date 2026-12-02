@@ -172,9 +172,9 @@ pub use world::incremental_action_original::{
     persist_action_original_v1,
 };
 pub use world::incremental_action_physical::{
-    PendingActionOriginalDataV1, RootedPendingActionOriginalDataV1,
+    PendingActionOriginalDataV1, RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1,
     persist_action_original_to_physical_v1, read_pending_action_original_data_v1,
-    read_rooted_pending_action_original_data_v1,
+    read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
 };
 pub use world::incremental_body_event::{
     AgentEventContext, AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1,

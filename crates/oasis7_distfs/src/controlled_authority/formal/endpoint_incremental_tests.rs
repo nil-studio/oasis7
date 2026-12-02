@@ -94,6 +94,39 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
 
 #[test]
 fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipts() {
+    signed_gen_catalogs(GenCase::Complete);
+}
+
+#[test]
+fn signed_gen_catalogs_reject_an_execution_parent() {
+    signed_gen_catalogs(GenCase::WrongParent);
+}
+
+#[test]
+fn signed_gen_catalogs_reject_one_missing_original_allowance() {
+    signed_gen_catalogs(GenCase::OneShort);
+}
+
+#[test]
+fn signed_gen_catalogs_preserve_physical_merkle_read_errors() {
+    signed_gen_catalogs(GenCase::MissingWasmPage);
+}
+
+#[test]
+fn signed_gen_fact_repeats_charge_each_external_original() {
+    signed_gen_catalogs(GenCase::OneFactByteShort);
+}
+
+#[derive(PartialEq, Eq)]
+enum GenCase {
+    Complete,
+    WrongParent,
+    OneShort,
+    MissingWasmPage,
+    OneFactByteShort,
+}
+
+fn signed_gen_catalogs(case: GenCase) {
     let fixture = Fixture::new();
     let chunk = b"original endpoint executable metadata".to_vec();
     let chunk_id = blake3::hash(&chunk).to_hex().to_string();
@@ -121,18 +154,86 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         .collect(),
     };
     let native = descriptor.encode().unwrap();
-    let manifest = b"manifest original";
-    let wasm = b"wasm original";
-    let rules = b"rules original";
+    use oasis7_formal_protocol::incremental_artifacts::{
+        ArtifactCatalogV1, ArtifactEntryV1, ArtifactKindV1, ExecutionManifestModeV1,
+        IwsExecutionManifestV1, OriginalArtifactRefV1,
+    };
     let digest = |b: &[u8]| *blake3::hash(b).as_bytes();
     let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+    let pages = IncrementalPageStore::create(
+        &fixture.path.join("iws-pages"),
+        memory.clone(),
+        PageCompression::Raw,
+    )
+    .unwrap();
+    let io = || PageIoBudget {
+        reads_remaining: 100_000,
+        read_bytes_remaining: 128 << 20,
+        writes_remaining: 10000,
+        write_bytes_remaining: 16 << 20,
+    };
+    let wasm_original = b"\0asm\x01\0\0\0".as_slice();
+    let policy = b"signed genesis policy".as_slice();
+    let mut rule_originals = [policy, b"genesis rule".as_slice()];
+    rule_originals.sort_by_key(|b| digest(b));
+    let entry = |kind, bytes: &[u8]| ArtifactEntryV1 {
+        kind,
+        original: OriginalArtifactRefV1 {
+            id: digest(bytes),
+            byte_len: bytes.len() as u64,
+        },
+    };
+    let mut state = pages.state_session(io(), MemoryClass::Ordinary).unwrap();
+    let mut inventory = |kind, entries: &[ArtifactEntryV1]| {
+        let delta = ArtifactCatalogV1::empty(kind)
+            .unwrap()
+            .append(entries, &state, &memory, 4 << 20)
+            .unwrap();
+        if kind != ArtifactKindV1::Wasm || case != GenCase::MissingWasmPage {
+            state.persist_artifact_pages(&delta).unwrap();
+        }
+        delta.after.canonical_bytes().unwrap()
+    };
+    let wasm = inventory(
+        ArtifactKindV1::Wasm,
+        &[entry(ArtifactKindV1::Wasm, wasm_original)],
+    );
+    let rules = inventory(
+        ArtifactKindV1::Rules,
+        &rule_originals.map(|b| entry(ArtifactKindV1::Rules, b)),
+    );
+    drop(state);
+    let policy_ref = entry(ArtifactKindV1::Rules, policy).original;
+    let config = iws::genesis_config(digest(&native));
+    let manifest = IwsExecutionManifestV1 {
+        scope: config.scope().unwrap(),
+        format_profile: config.format_profile,
+        native: digest(&native),
+        executable: digest(&chunk),
+        wasm: digest(&wasm),
+        rules: digest(&rules),
+        policy: policy_ref,
+        mode: if case == GenCase::WrongParent {
+            ExecutionManifestModeV1::Execution {
+                parent_commit: [7; 32],
+                parent_roots: [8; 32],
+                operation: [9; 32],
+                input: [10; 32],
+                continuation: policy_ref,
+            }
+        } else {
+            ExecutionManifestModeV1::Genesis
+        },
+    }
+    .canonical_bytes()
+    .unwrap();
     let mut setup = iws::setup_with_execution_artifacts(
         memory.clone(),
         digest(&native),
-        digest(manifest),
-        digest(wasm),
-        digest(rules),
-        [81; 32],
+        digest(&manifest),
+        digest(&wasm),
+        digest(&rules),
+        policy_ref.id,
     );
     // Bind the real endpoint directories before signing the activation and
     // preparing its original history; a synthetic fingerprint cannot open it.
@@ -174,6 +275,22 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
     let authority = formal::verify_initial_activation(&certificate, &trust).unwrap();
     let input = initial_activation_input_bytes(&certificate).unwrap();
     let input_id = digest(&input);
+    let fact = b"external GEN fact original".as_slice();
+    let external_fact = digest(fact);
+    let genesis_facts = [
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Event,
+            id: external_fact,
+        },
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Input,
+            id: input_id,
+        },
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Result,
+            id: external_fact,
+        },
+    ];
     let history = HeaderPreparation {
         config: &setup.config,
         catalog: &CatalogRootV1::empty(setup.config.scope().unwrap()).unwrap(),
@@ -181,10 +298,7 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         parent: None,
         parent_history: None,
         transition: None,
-        genesis_facts: &[ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Input,
-            id: input_id,
-        }],
+        genesis_facts: &genesis_facts,
         operation: [51; 32],
         authority: formal::incremental::authority_binding(&authority, &memory).unwrap(),
         execution_environment: setup.config.execution_environment,
@@ -252,7 +366,21 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             },
         );
     }
-    for bytes in [manifest.to_vec(), wasm.to_vec(), rules.to_vec()] {
+    let original_bytes = originals
+        .iter()
+        .filter(|b| digest(b) != input_id)
+        .map(|b| b.len())
+        .sum::<usize>()
+        + native.len()
+        + 2 * chunk.len()
+        + manifest.len()
+        + wasm.len()
+        + rules.len()
+        + wasm_original.len()
+        + rule_originals.iter().map(|b| b.len()).sum::<usize>()
+        + input.len()
+        + 2 * fact.len();
+    for bytes in [manifest, wasm, rules] {
         put(bytes, vec![]);
     }
     // Native descriptor is declared in ClosedRecord; its chunk originals
@@ -310,18 +438,6 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             .to_string()
             .contains("page-store capability missing")
     );
-    let pages = IncrementalPageStore::create(
-        &fixture.path.join("iws-pages"),
-        memory,
-        PageCompression::Raw,
-    )
-    .unwrap();
-    let io = || PageIoBudget {
-        reads_remaining: 10000,
-        read_bytes_remaining: 16 << 20,
-        writes_remaining: 10000,
-        write_bytes_remaining: 16 << 20,
-    };
     let mut page_io = io();
     let no_cancel = std::sync::atomic::AtomicBool::new(false);
     for node in &catalog.new_nodes {
@@ -366,8 +482,12 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
             .unwrap();
     }
     let budgets = IwsEndpointVerificationBudgetsV1 {
-        original_objects: 100,
-        original_bytes: 16 << 20,
+        // Core reads every fixture header except the activation Input. Native
+        // reads one descriptor and two chunks, then three signed headers and
+        // three catalog leaf occurrences consume the rest.
+        original_objects: (originals.len() - 1) as u64 + 3 + 3 + 3 + genesis_facts.len() as u64
+            - u64::from(case == GenCase::OneShort),
+        original_bytes: original_bytes as u64 - u64::from(case == GenCase::OneFactByteShort),
         new_pages: 10000,
         core_merkle_reads: 10000,
         state_scan_nodes: 10000,
@@ -436,13 +556,11 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         endpoint.query(&request).unwrap(),
         FormalQueryOutcomeV1::NotRecorded
     ));
-    // Publish the missing physical original using the *same* ObjectStore
-    // capability; the next Prepare must reach the existing owner guard.
-    {
-        // Reopen through the public page-store capability root rather than
-        // reaching into its private owner; this is the same physical store.
+    // Each retry uses the same signed candidate and physical store. Install
+    // its missing originals in catalog traversal order, one at a time.
+    let install = |bytes: &[u8], physical: &mut PageIoBudget, logical: &mut ValueIoBudget| {
         let physical_pages = IncrementalPageStore::open(
-            endpoint.iws_page_store.as_ref().unwrap().page_store_root(),
+            &fixture.path.join("iws-pages"),
             paid_pool.clone(),
             PageCompression::Raw,
             MemoryClass::Ordinary,
@@ -451,25 +569,147 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         let store = IncrementalObjectStore::open(
             &physical_pages,
             MemoryClass::Ordinary,
-            &mut original_physical,
+            physical,
             &no_cancel,
         )
         .unwrap();
         let mut object_io = ObjectIo {
-            physical: &mut original_physical,
-            logical: &mut original_logical,
+            physical,
+            logical,
             class: MemoryClass::Ordinary,
             cancelled: &no_cancel,
         };
         store
             .write_object(
-                &mut chunk.as_slice(),
-                chunk.len() as u64,
-                Some(digest(&chunk)),
+                &mut &bytes[..],
+                bytes.len() as u64,
+                Some(digest(bytes)),
                 &mut object_io,
             )
             .unwrap();
+    };
+    install(&chunk, &mut original_physical, &mut original_logical);
+    let mut cancel_at = None;
+    for bytes in [wasm_original, rule_originals[0], rule_originals[1]] {
+        let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+        let error = endpoint
+            .prepare_iws_with_bounded_context(
+                candidate.clone(),
+                &mut FormalBoundedContextV1::new(&paid_pool, &work, &mut || false),
+                || false,
+            )
+            .unwrap_err();
+        assert_eq!(paid_pool.used(), baseline_used);
+        assert!(!work.is_child_active());
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        if case == GenCase::MissingWasmPage {
+            assert!(
+                matches!(&error, FormalError::Io(note) if note.contains("Missing")),
+                "{error}"
+            );
+            return;
+        }
+        if case == GenCase::WrongParent {
+            assert!(
+                error
+                    .to_string()
+                    .contains("execution manifest mode/parent/input"),
+                "{error}"
+            );
+            return;
+        }
+        if case == GenCase::Complete {
+            assert!(
+                matches!(&error, FormalError::Io(note) if note.contains(&hex::encode(digest(bytes)))),
+                "{error}"
+            );
+            cancel_at.get_or_insert(work.remaining_steps());
+        }
+        install(bytes, &mut original_physical, &mut original_logical);
     }
+    if case == GenCase::OneShort {
+        let error = endpoint.prepare(candidate).unwrap_err();
+        assert!(
+            error.to_string().contains("execution original allowance"),
+            "{error}"
+        );
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
+    if case == GenCase::Complete {
+        let mut changed = candidate.clone();
+        let other = hex::encode(digest(&native));
+        changed
+            .material
+            .roots
+            .insert(ArtifactRole::Input, other.clone());
+        changed.material.payload_digest = other;
+        changed.material.validate_iws().unwrap();
+        let error = endpoint.prepare(changed).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("GEN package/activation Input binding"),
+            "{error}"
+        );
+    }
+    // The activation Input is supplied only in the signed package. The other
+    // two authenticated ordinals share one physical object, still absent.
+    let missing_fact = endpoint.prepare(candidate.clone()).unwrap_err();
+    assert!(
+        matches!(&missing_fact, FormalError::Io(note) if note.contains(&hex::encode(external_fact))),
+        "{missing_fact}"
+    );
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    install(fact, &mut original_physical, &mut original_logical);
+    if case == GenCase::OneFactByteShort {
+        let short = endpoint.prepare(candidate).unwrap_err();
+        assert!(
+            matches!(&short, FormalError::Io(note) if note.contains(&hex::encode(external_fact))),
+            "{short}"
+        );
+        assert_eq!(paid_pool.used(), baseline_used);
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
+    // Poll the caller's own cancellation after reaching the measured work of
+    // the first failed catalog stream on the same, now complete, candidate.
+    let late = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let cutoff = cancel_at.unwrap();
+    assert!(cutoff < 100_000_000);
+    let late_error = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &late, &mut || {
+                late.remaining_steps() <= cutoff
+            }),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        late_error
+            .to_string()
+            .contains("bounded archive read cancelled"),
+        "{late_error}"
+    );
+    assert!(!late.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
     // The now-complete native descriptor/chunks still do not grant a GEN
     // Prepare receipt while the typed owner registry is incomplete.
     let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();

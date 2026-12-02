@@ -303,10 +303,17 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
 
 #[test]
 fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_objectstore() {
+    check_rooted_pending_actions(false);
+}
+#[test]
+fn real_rooted_pending_scalar_records_match_actors_and_reject_swapped_original() {
+    check_rooted_pending_actions(true);
+}
+fn check_rooted_pending_actions(mixed: bool) {
     use oasis7_formal_protocol::{
         incremental_artifacts::OriginalArtifactRefV1,
         incremental_execution::ExecutionWriteV1,
-        incremental_state::{StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1},
+        incremental_state::{StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1, StateScanBudget},
         incremental_value::{ValueReadContext, ValueTreeError},
     };
     use oasis7_proto::memory_budget::ReservedValue;
@@ -315,6 +322,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         incremental_field_read::WorldFieldReadContextV1,
         incremental_pending_action_reference::{
             PendingActionPositionV1, prepare_pending_action_references_genesis_v1,
+            prepare_mixed_pending_action_references_genesis_v1,
         },
         incremental_semantic_key::SemanticKeyBudget,
     };
@@ -339,20 +347,53 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     other.action = Action::QueryObservation {
         agent_id: "bob".into(),
     };
-    let actions = VecDeque::from([action(), other]);
+    // The third Scheduler row claims id=12 but points at the genuine
+    // independently persisted original for the first action (id=11).
+    let wrong_id = ActionEnvelope { id: 12, ..action() };
+    let mut actions = VecDeque::from([action(), other, wrong_id]);
+    if mixed {
+        let grant = |points| Action::GrantMetaProgress {
+            operator_agent_id: " bob ".into(), target_agent_id: "target".into(),
+            track: "science".into(), points, achievement_id: Some("earned".into()),
+        };
+        actions[1].action = grant(i64::MIN);
+        actions.push_back(ActionEnvelope {
+            action: Action::QueryObservation { agent_id: "other".into() },
+            ..action()
+        });
+        actions.push_back(ActionEnvelope {
+            action: Action::WorldServiceIntent { request: serde_json::json!({"agent_id":"legacy"}) },
+            ..action()
+        });
+        actions.push_back(ActionEnvelope { action: grant(i64::MIN + 1), ..action() });
+    }
     let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
     let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
     assert_ne!(a, b);
     let source_ids = [*blake3::hash(&a).as_bytes(), *blake3::hash(&b).as_bytes()];
     let mut physical_work = work();
-    let mut values = pages.value_session(physical());
+    let mut row_io = physical();
+    if mixed {
+        row_io.reads_remaining = 700_000;
+    }
+    let mut values = pages.value_session(row_io.clone());
     let mut value_io = logical();
     let mut key_work = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
     };
     let mut rows: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
-    let mut remaining = 3;
-    prepare_pending_action_references_genesis_v1(
+    let row_count = actions.len() + 1;
+    let mut remaining = row_count as u64;
+    let prepare = |source: &_, ctx: &mut _, rows: &mut _, persist: &mut _, emit: &mut _| {
+        if mixed {
+            prepare_mixed_pending_action_references_genesis_v1(
+                source, ctx, rows, &mut 100, 4 << 20, persist, emit,
+            )
+        } else {
+            prepare_pending_action_references_genesis_v1(source, ctx, rows, persist, emit)
+        }
+    };
+    prepare(
         &actions,
         &mut MemberRecordWriteContext {
             sink: &mut values,
@@ -367,7 +408,12 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
             cancelled: || false,
         },
         &mut remaining,
-        &mut |_, action| {
+        &mut |ordinal, row_action| {
+            let action = match ordinal {
+                2 | 3 => &actions[0], // distinct business ID or same-ID swapped actor
+                5 => &actions[1],     // same actor and ID, distinct signed payload
+                _ => row_action,
+            };
             let mut writer = objects.provisional_read_write_session(&mut object_io).unwrap();
             let received = persist_action_original_to_physical_v1(
                 action,
@@ -390,8 +436,11 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         },
     )
     .unwrap();
+    let absent = actions.len() as u64;
+    let expected = [a.as_slice(), b.as_slice()];
+    drop(actions);
     assert_eq!(remaining, 0);
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), row_count);
     let mut mutations: Vec<_> = rows.iter().map(|r| r.mutation.clone()).collect();
     mutations.sort_by(|a, b| a.key.cmp(&b.key));
     let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
@@ -409,7 +458,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
     );
     values.put_state_pages(&delta, &memory).unwrap();
 
-    let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
+    let state = pages.state_session(row_io, MemoryClass::Ordinary).unwrap();
     let values = pages.value_session(physical());
     let mut state_io = logical();
     let mut state_work = SemanticKeyBudget {
@@ -449,7 +498,7 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         assert_eq!(result.reference().original.id, source_ids[ordinal as usize]);
         assert_eq!(
             result.as_bytes(),
-            oasis7_wasm_abi::encode_canonical_cbor(&actions[ordinal as usize]).unwrap()
+            expected[ordinal as usize]
         );
         assert!(result.uses_budget(&memory));
         assert!(memory.used() > before);
@@ -457,10 +506,35 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         assert_eq!(memory.used(), before);
     }
     assert!(read_work.bytes_remaining < work().bytes_remaining);
-    assert!(
+    assert!(matches!(
         read_rooted_pending_action_original_data_v1(
             &mut ctx,
             PendingActionPositionV1 { era: 0, ordinal: 2 },
+            &mut read_work,
+            &mut || false,
+            1024,
+            &mut readonly,
+        ),
+        Err(BodyMutationError::Invalid("rooted pending Action business ID mismatch"))
+    ));
+    // Exactly the physical byte allowance leaves no Work for the envelope.
+    let mut physical_only = work();
+    physical_only.bytes_remaining = 2 * a.len() as u64;
+    assert!(read_rooted_pending_action_original_data_v1(
+        &mut ctx,
+        PendingActionPositionV1 { era: 0, ordinal: 0 },
+        &mut physical_only,
+        &mut || false,
+        1024,
+        &mut readonly,
+    ).is_err());
+    assert_eq!(physical_only.bytes_remaining, 0);
+    assert_eq!(memory.used(), before);
+
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: absent },
             &mut read_work,
             &mut || false,
             1024,
@@ -493,5 +567,57 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         .is_err(),
         "cancellation must not return a rooted original DATA value"
     );
+    if mixed {
+        use oasis7_formal_protocol::incremental_execution::ExecutionError;
+        let mut scan = StateScanBudget {
+            nodes_remaining: 200_000,
+            read_bytes_remaining: 512 << 20,
+            leaves_remaining: 200,
+        };
+        let mut recover = |ordinal, heap, work: &mut CanonicalCborWorkV1| {
+            read_rooted_pending_action_record_data_v1(
+                &mut ctx, PendingActionPositionV1 { era: 0, ordinal }, &mut scan,
+                heap, work, &mut || false, 1024, &mut readonly,
+            )
+        };
+        for (ordinal, actor) in ["alice", " bob "].into_iter().enumerate() {
+            let before_work = read_work.bytes_remaining;
+            let recovered = recover(ordinal as u64, 32 << 10, &mut read_work).unwrap().unwrap();
+            assert_eq!(recovered.original().as_bytes(), expected[ordinal]);
+            assert_eq!(recovered.actor_id(), Some(actor));
+            assert_eq!(recovered.envelope().unwrap().id, 11);
+            assert!(memory.used() >= before + 3 * (32 << 10));
+            drop(recovered);
+            if ordinal == 0 {
+                let mut short = work();
+                short.bytes_remaining = before_work - read_work.bytes_remaining - 1;
+                assert!(matches!(recover(0, 32 << 10, &mut short),
+                    Err(BodyMutationError::Execution(ExecutionError::ResourceLimited("encoded bytes")))));
+            }
+            assert_eq!(memory.used(), before);
+        }
+        for ordinal in [3, 5] {
+            assert!(matches!(recover(ordinal, 32 << 10, &mut read_work),
+                Err(BodyMutationError::Invalid("rooted pending Action canonical mismatch"))));
+        }
+        let legacy = recover(4, 0, &mut read_work).unwrap().unwrap();
+        assert!(legacy.envelope().is_none());
+        assert!(legacy.actor_id().is_none());
+        assert_eq!(legacy.original().reference().action_id, 11);
+        drop(legacy);
+        assert!(recover(0, 1, &mut read_work).is_err());
+        assert!(recover(absent, 0, &mut read_work).unwrap().is_none());
+        let mut polls = 0;
+        let mut untouched = work();
+        assert!(matches!(
+            read_rooted_pending_action_record_data_v1(
+                &mut ctx, PendingActionPositionV1 { era: 0, ordinal: 0 }, &mut scan,
+                32 << 10, &mut untouched, &mut || { polls += 1; polls == 10 },
+                1024, &mut readonly,
+            ),
+            Err(BodyMutationError::Value(ValueTreeError::Cancelled))
+        ));
+        assert_eq!(untouched.bytes_remaining, work().bytes_remaining);
+    }
     assert_eq!(memory.used(), before);
 }

@@ -357,6 +357,14 @@ impl MonotonicEndpointGuard for InstallGuard {
             &self.resource,
         ))
     }
+    // This in-process fixture creates its reply directly; it performs no frame IO.
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        request: ProtectedEndpointSigningRequestV1,
+        _budget: &mut dyn ProtectedOracleReplyBudgetV1,
+    ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+        self.sign_endpoint(request)
+    }
     fn sign_endpoint(
         &mut self,
         request: ProtectedEndpointSigningRequestV1,

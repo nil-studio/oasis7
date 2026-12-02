@@ -36,6 +36,9 @@ impl ChargedColumnsV1 {
     pub fn cells(&self) -> &BTreeMap<ColumnKeyV1, ColumnCellV1> {
         &self.cells
     }
+    pub(crate) fn into_parts(self) -> (BTreeMap<ColumnKeyV1, ColumnCellV1>, MemoryReservation) {
+        (self.cells, self.charge)
+    }
     pub fn reserved_bytes(&self) -> usize {
         self.charge.bytes()
     }

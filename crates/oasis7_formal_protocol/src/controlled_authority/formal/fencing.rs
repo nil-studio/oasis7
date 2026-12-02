@@ -11,6 +11,9 @@ mod durable_set;
 mod protected;
 pub use durable_set::*;
 pub use protected::*;
+#[path = "fencing_request_work.rs"]
+mod request_work;
+pub use request_work::ProtectedOracleRequestWorkV1;
 pub const SEAL_DOMAIN: &str = "oasis7.endpoint.epoch-seal.v1";
 pub const PROVIDER_DOMAIN: &str = "oasis7.endpoint.monotonic-provider.v1";
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -568,12 +571,41 @@ pub struct CheckpointIntentV1 {
     pub checkpoint_bytes: Vec<u8>,
     pub seal: Option<EpochSealBodyV1>,
 }
+/// Caller-owned admission for the raw inbound oracle frame. The provider keeps
+/// the socket, authenticates the original reply and retires a failed lease.
+pub trait ProtectedOracleReplyBudgetV1 {
+    /// Explicitly reply-only callers keep their existing request path.
+    fn request_work(&mut self) -> Option<ProtectedOracleRequestWorkV1<'_>> {
+        None
+    }
+    fn reject_request(
+        &mut self,
+        cause: crate::controlled_authority::formal::FormalError,
+    ) -> FencingError {
+        FencingError::Invalid(cause.to_string())
+    }
+    fn reserve_frame(
+        &mut self,
+        bytes: usize,
+    ) -> Result<oasis7_proto::memory_budget::MemoryReservation, FencingError>;
+    /// Debit frame IO before reading; a zero-byte step polls the same caller.
+    fn charge_io(&mut self, bytes: usize) -> Result<(), FencingError>;
+}
+
 /// Held across checkpoint publication AND receipt signing. Production providers
 /// must guarantee nonrollback progress and exclusive signer/storage identity.
 pub trait MonotonicEndpointGuard: Send {
     fn sign_endpoint(
         &mut self,
         _request: ProtectedEndpointSigningRequestV1,
+    ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+        Err(FencingError::FencingUnproven)
+    }
+    /// A paid RPC cannot silently use a provider without an admitted reply path.
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        _request: ProtectedEndpointSigningRequestV1,
+        _budget: &mut dyn ProtectedOracleReplyBudgetV1,
     ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
         Err(FencingError::FencingUnproven)
     }

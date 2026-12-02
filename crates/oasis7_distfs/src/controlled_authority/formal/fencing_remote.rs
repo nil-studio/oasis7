@@ -40,6 +40,8 @@ mod lease_failure;
 mod lease_failure_tests;
 #[path = "fencing_remote_protected.rs"]
 mod protected_client;
+#[path = "fencing_remote_request.rs"]
+mod request_wire;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MonotonicOracleCommandV1 {
     Acquire(EndpointCheckpointBindingV1),
@@ -150,28 +152,37 @@ fn exchange(
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
 ) -> Result<MonotonicOracleReplyBodyV1, FencingError> {
-    let body = MonotonicOracleRequestBodyV1 {
-        schema_version: 1,
-        instance: instance.clone(),
-        authentication_public_key: hex::encode(key.verifying_key().to_bytes()),
-        lease: lease.map(str::to_string),
-        challenge: fresh_challenge()?,
-        command,
-    };
-    let request_digest = hash_value(&body)?;
-    let request = SignedMonotonicOracleRequestV1 {
-        signature: sign(REQUEST, &body, key)?,
-        body,
-    };
-    let encoded = serde_cbor::to_vec(&request).map_err(|e| invalid(e.to_string()))?;
-    if encoded.len() > LIMIT {
-        return Err(invalid("monotonic oracle frame bound"));
-    }
-    stream
-        .write_all(&(encoded.len() as u32).to_be_bytes())
-        .and_then(|_| stream.write_all(&encoded))
-        .map_err(|e| FencingError::Io(format!("monotonic oracle request write: {e}")))?;
+    exchange_retaining_command(stream, instance, key, policy, lease, command, &mut None)
+        .map(|(state, _)| state)
+}
+
+// The signed request is already owned by this exchange. Return its exact
+// command after authenticating the reply so ProtectedSign can verify against
+// the original request without allocating a third deep request copy.
+fn exchange_retaining_command(
+    stream: &mut TcpStream,
+    instance: &EndpointInstanceBindingV1,
+    key: &SigningKey,
+    policy: &TrustedFencingPolicyV1,
+    lease: Option<&str>,
+    command: MonotonicOracleCommandV1,
+    budget: &mut Option<&mut dyn ProtectedOracleReplyBudgetV1>,
+) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
+    let admitted = budget.as_deref_mut().and_then(|b| b.request_work());
+    let sent =
+        request_wire::send(stream, instance, key, lease, command, admitted).map_err(|cause| {
+            match cause {
+                request_wire::Error::Provider(error) => error,
+                request_wire::Error::Budget(error) => match budget.as_deref_mut() {
+                    Some(budget) => budget.reject_request(error),
+                    None => FencingError::FencingUnproven,
+                },
+            }
+        })?;
     let mut length = [0; 4];
+    if let Some(budget) = budget.as_deref_mut() {
+        budget.charge_io(length.len())?;
+    }
     stream
         .read_exact(&mut length)
         .map_err(|e| FencingError::Io(format!("monotonic oracle response header read: {e}")))?;
@@ -179,10 +190,23 @@ fn exchange(
     if length == 0 || length > LIMIT {
         return Err(invalid("monotonic oracle frame bound"));
     }
+    // Keep the fee alive for the complete lifetime of the actual wire buffer.
+    let _frame_fee = match budget.as_deref_mut() {
+        Some(budget) => Some(budget.reserve_frame(length)?),
+        None => None,
+    };
     let mut bytes = vec![0; length];
-    stream
-        .read_exact(&mut bytes)
-        .map_err(|e| FencingError::Io(format!("monotonic oracle response body read: {e}")))?;
+    let read_error = |e| FencingError::Io(format!("monotonic oracle response body read: {e}"));
+    if let Some(budget) = budget.as_deref_mut() {
+        for chunk in bytes.chunks_mut(8192) {
+            budget.charge_io(0)?;
+            stream.read_exact(chunk).map_err(read_error)?;
+        }
+        // A cancellation can arrive while the final read is blocked.
+        budget.charge_io(0)?;
+    } else {
+        stream.read_exact(&mut bytes).map_err(read_error)?;
+    }
     let reply: SignedMonotonicOracleReplyV1 =
         serde_cbor::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
     verify(
@@ -198,8 +222,8 @@ fn exchange(
         || !policy
             .authorized_resource_bindings
             .contains(&state.resource_binding)
-        || state.request_digest != request_digest
-        || state.challenge != request.body.challenge
+        || state.request_digest != sent.digest
+        || state.challenge != sent.request.body.challenge
         || lease.is_some_and(|old| old != state.lease)
     {
         return Err(FencingError::FencingUnproven);
@@ -236,7 +260,7 @@ fn exchange(
             return Err(FencingError::FencingUnproven);
         }
     }
-    Ok(state)
+    Ok((state, sent.request.body.command))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(
@@ -302,7 +326,14 @@ impl MonotonicEndpointGuard for RemoteGuard {
         &mut self,
         request: ProtectedEndpointSigningRequestV1,
     ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
-        self.with_live_lease(|guard| protected_client::protected_sign(guard, request))
+        self.with_live_lease(|guard| protected_client::protected_sign(guard, request, None))
+    }
+    fn sign_endpoint_with_reply_budget(
+        &mut self,
+        request: ProtectedEndpointSigningRequestV1,
+        budget: &mut dyn ProtectedOracleReplyBudgetV1,
+    ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+        self.with_live_lease(|guard| protected_client::protected_sign(guard, request, Some(budget)))
     }
     fn durable_set_state(&self) -> Option<&DurableSetProviderStateV1> {
         self.state.durable_set.as_ref()

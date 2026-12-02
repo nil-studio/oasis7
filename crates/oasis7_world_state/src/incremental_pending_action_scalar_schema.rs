@@ -1,0 +1,203 @@
+//! Closed scalar Action fields from the versioned pending record projection.
+use super::*;
+use crate::incremental_record_columns_read::ColumnCellV1;
+use oasis7_agent_api::world_action::Action;
+
+pub(super) trait Scalar: Sized {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError>;
+    fn payload(&self) -> MemberPayloadRefV1<'_>;
+}
+impl Scalar for String {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Text(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
+    fn payload(&self) -> MemberPayloadRefV1<'_> {
+        MemberPayloadRefV1::Text(self)
+    }
+}
+impl Scalar for bool {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Bool(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
+    fn payload(&self) -> MemberPayloadRefV1<'_> {
+        MemberPayloadRefV1::Bool(*self)
+    }
+}
+impl Scalar for i64 {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::I64(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
+    fn payload(&self) -> MemberPayloadRefV1<'_> {
+        MemberPayloadRefV1::I64(*self)
+    }
+}
+macro_rules! unsigned {
+    ($($ty:ty),+) => {$(
+        impl Scalar for $ty {
+            fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+                match cell {
+                    ColumnCellV1::U64(value) => Self::try_from(value).map_err(|_| invalid()),
+                    _ => Err(invalid()),
+                }
+            }
+            fn payload(&self) -> MemberPayloadRefV1<'_> {
+                MemberPayloadRefV1::U64(u64::from(*self))
+            }
+        }
+    )+};
+}
+unsigned!(u8, u32, u64);
+impl<T: Scalar> Scalar for Option<T> {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::Unit => Ok(None),
+            other => T::restore(other).map(Some),
+        }
+    }
+    fn payload(&self) -> MemberPayloadRefV1<'_> {
+        self.as_ref()
+            .map_or(MemberPayloadRefV1::Unit, Scalar::payload)
+    }
+}
+
+macro_rules! schema {
+    (scalar {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
+     compound { $($other:ident),* $(,)? }) => {
+        pub(super) fn restore(cells: &mut Cells) -> Result<Action, ValueTreeError> {
+            let action = match u64::restore(take(cells, "tag")?)? {
+                $($tag => Action::$variant {
+                    $($field: Scalar::restore(take(cells, stringify!($field))?)?),+
+                },)*
+                _ => return Err(invalid()),
+            };
+            if !cells.is_empty() {
+                return Err(invalid());
+            }
+            Ok(action)
+        }
+        pub(super) fn supported(action: &Action) -> bool {
+            match action {
+                $(Action::$variant { $($field: _),+ } => true,)*
+                $(Action::$other { .. })|* => false,
+            }
+        }
+        pub(super) fn visit(
+            action: &Action,
+            mut emit: impl FnMut(&'static str, MemberPayloadRefV1<'_>) -> Result<(), MemberRecordError>,
+        ) -> Result<(), MemberRecordError> {
+            match action {
+                $(Action::$variant { $($field),+ } => {
+                    emit("tag", MemberPayloadRefV1::U64($tag))?;
+                    $(emit(stringify!($field), $field.payload())?;)+
+                },)*
+                $(Action::$other { .. })|* => return Err(invalid().into()),
+            }
+            Ok(())
+        }
+    };
+}
+
+schema! {
+    scalar {
+        QueryObservation { agent_id } = 5,
+        ExpandBodyInterface { agent_id, interface_module_item_id } = 9,
+        ModuleReleaseShadow { operator_agent_id, request_id } = 19,
+        ModuleReleaseSubmitAttestation { operator_agent_id, request_id, signer_node_id, platform, build_manifest_hash, source_hash, wasm_hash, proof_cid, builder_image_digest, container_platform, canonicalizer_version } = 20,
+        ModuleReleaseApproveRole { approver_agent_id, request_id, role } = 21,
+        ModuleReleaseReject { rejector_agent_id, request_id, reason } = 23,
+        ModuleReleaseApply { operator_agent_id, request_id } = 24,
+        RollbackModuleInstance { operator_agent_id, instance_id, target_module_version } = 26,
+        BuyModuleArtifact { buyer_agent_id, wasm_hash } = 29,
+        DelistModuleArtifact { seller_agent_id, wasm_hash } = 30,
+        DestroyModuleArtifact { owner_agent_id, wasm_hash, reason } = 31,
+        CancelModuleArtifactBid { bidder_agent_id, wasm_hash, bid_order_id } = 33,
+        CollectData { collector_agent_id, electricity_cost, data_amount } = 35,
+        CollectDataAuthenticated { collector_agent_id, electricity_cost, data_amount, player_id, public_key, nonce, signature } = 36,
+        GrantDataAccess { owner_agent_id, grantee_agent_id } = 37,
+        RevokeDataAccess { owner_agent_id, grantee_agent_id } = 38,
+        RedeemPower { node_id, target_agent_id, redeem_credits, nonce } = 39,
+        RedeemPowerSigned { node_id, target_agent_id, redeem_credits, nonce, signer_node_id, signature } = 40,
+        ClaimMainTokenVesting { bucket_id, beneficiary, nonce } = 43,
+        TransferMainToken { from_account_id, to_account_id, amount, nonce, asset_id, memo, chain_id, network_id, tx_version, tx_type, valid_until_unix_ms, max_fee, fee_asset_id, application_payload_hash, client_request_id } = 44,
+        ApplyMainTokenEpochIssuance { epoch_index, actual_stake_ratio_bps } = 45,
+        TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, top_up_id, amount } = 49,
+        IssueRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, amount, issuance_reason, expires_at_epoch } = 50,
+        RevokeRestrictedStarterClaimGrant { issuer_account_id, beneficiary_account_id, revoke_reason } = 51,
+        ClaimAgent { claimer_agent_id, target_agent_id } = 52,
+        ClaimStarterOc { agent_id, player_id, public_key } = 53,
+        ReleaseAgentClaim { claimer_agent_id, target_agent_id } = 54,
+        SetLogisticsRouteAvailability { requester_agent_id, route_id, available } = 57,
+        JoinAlliance { operator_agent_id, alliance_id, member_agent_id } = 59,
+        LeaveAlliance { operator_agent_id, alliance_id, member_agent_id } = 60,
+        DissolveAlliance { operator_agent_id, alliance_id, reason } = 61,
+        DeclareWar { initiator_agent_id, war_id, aggressor_alliance_id, defender_alliance_id, objective, intensity } = 62,
+        CastGovernanceVote { voter_agent_id, proposal_key, option, weight } = 64,
+        ResolveCrisis { resolver_agent_id, crisis_id, strategy, success } = 65,
+        GrantMetaProgress { operator_agent_id, target_agent_id, track, points, achievement_id } = 66,
+        SubmitGovernanceValidatorAdmission { controller_account_id, candidate_id, node_id, finality_signer_public_key, stake, operator_owner, public_manifest_hash } = 69,
+        ApproveGovernanceValidatorAdmission { controller_account_id, candidate_id } = 70,
+        ActivateGovernanceValidatorAdmission { controller_account_id, candidate_id, activation_epoch } = 71,
+        RevokeGovernanceValidatorAdmission { controller_account_id, candidate_id, node_id, reason } = 72,
+        AcceptEconomicContract { accepter_agent_id, contract_id } = 74,
+        SettleEconomicContract { operator_agent_id, contract_id, success, notes } = 75,
+        MaintainFactory { operator_agent_id, factory_id, parts } = 79,
+        RecycleFactory { operator_agent_id, factory_id } = 80,
+        ScheduleEssentialRecipe { requester_agent_id, factory_id, recipe_id, batches, obligation_id } = 81,
+        PauseFactoryProduction { requester_agent_id, factory_id, reason } = 83,
+        ScheduleRecipeWithModule { requester_agent_id, factory_id, recipe_id, module_id, desired_batches, deterministic_seed } = 84,
+    }
+    compound {
+        WorldRule, WorldServiceIntent, RegisterAgent, MoveAgent, EmitObservation, BodyAction,
+        EmitBodyAttributes, DeployModuleArtifact, CompileModuleArtifactFromSource,
+        InstallModuleFromArtifact, InstallModuleFromArtifactWithFinality,
+        InstallModuleToTargetFromArtifact, InstallModuleToTargetFromArtifactWithFinality,
+        UpgradeModuleFromArtifact, UpgradeModuleFromArtifactWithFinality, ModuleReleaseSubmit,
+        ModuleReleaseBindRoles, ModuleReleaseApplyWithFinality,
+        RollbackModuleInstanceWithFinality, ListModuleArtifactForSale, PlaceModuleArtifactBid,
+        TransferResource, ApplyNodePointsSettlementSigned, InitializeMainTokenGenesis,
+        SettleMainTokenFee, UpdateMainTokenPolicy, DistributeMainTokenTreasury,
+        TransferMaterial, RegisterLogisticsRoute, FormAlliance, OpenGovernanceProposal,
+        UpdateGameplayPolicy, UpdateRestrictedStarterClaimAdminRegistry, OpenEconomicContract,
+        EmitResourceTransfer, BuildFactory, BuildFactoryWithModule, ScheduleRecipe,
+        ValidateProduct, ValidateProductWithModule, GovernMaterialProfile,
+        GovernProductProfile, GovernRecipeProfile, GovernFactoryProfile,
+        RotateGovernanceValidatorFinalityKeyV1, RotateGovernanceBootstrapFinalityKeyV1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::incremental_record_columns_read::ColumnKeyV1;
+
+    #[test]
+    fn cold_pending_scalar_schema_rejects_unknown_missing_extra_and_out_of_range_columns() {
+        let tag = ColumnKeyV1::Text("tag".into());
+        let fields = [
+            (tag.clone(), ColumnCellV1::U64(5)),
+            (
+                ColumnKeyV1::Text("agent_id".into()),
+                ColumnCellV1::Text("a".into()),
+            ),
+            (ColumnKeyV1::Text("extra".into()), ColumnCellV1::Unit),
+        ];
+        assert!(restore(&mut Cells::from(fields)).is_err());
+        for value in [5, 91, 92, u64::MAX] {
+            assert!(restore(&mut Cells::from([(tag.clone(), ColumnCellV1::U64(value))])).is_err());
+        }
+        assert!(u8::restore(ColumnCellV1::U64(256)).is_err());
+        assert!(u32::restore(ColumnCellV1::U64(u64::MAX)).is_err());
+        assert!(bool::restore(ColumnCellV1::U64(1)).is_err());
+        assert!(Option::<i64>::restore(ColumnCellV1::U64(0)).is_err());
+        assert_eq!(Option::<i64>::restore(ColumnCellV1::Unit).unwrap(), None);
+    }
+}

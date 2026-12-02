@@ -34,6 +34,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "endpoint_incremental_gen.rs"]
+mod gen_artifacts;
+
 /// Explicit total allowances for one page-backed IWS candidate verification.
 /// State scan allowances are shared across generic closure and typed-owner
 /// passes; value page/read allowances are shared across every pass.
@@ -137,6 +141,23 @@ struct ClosedRecordOriginalReader<'a, 'm> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl<'a> ClosedRecordOriginalReader<'a, '_> {
+    fn find_bytes(&mut self, id: &[u8; 32]) -> Result<Option<&'a [u8]>, String> {
+        (self.debit)(id.len())?;
+        let mut encoded = [0u8; 64];
+        hex::encode_to_slice(id, &mut encoded)
+            .map_err(|_| "IWS original object ID encoding".to_owned())?;
+        for object in &self.record.objects {
+            (self.debit)(object.content_hash.len())?;
+            if object.content_hash.as_bytes() == encoded {
+                return Ok(Some(&object.bytes));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl OriginalObjectReader for ClosedRecordOriginalReader<'_, '_> {
     type Error = String;
 
@@ -157,37 +178,26 @@ impl OriginalObjectReader for ClosedRecordOriginalReader<'_, '_> {
         if !self.memory.same_pool(memory) {
             return Err("IWS original object pool mismatch".into());
         }
-        (self.debit)(id.len())?;
-        let mut id_hex = [0u8; 64];
-        hex::encode_to_slice(id, &mut id_hex)
-            .map_err(|_| "IWS original object ID encoding".to_owned())?;
-        let mut found = None;
-        for object in &self.record.objects {
-            (self.debit)(object.content_hash.len())?;
-            if object.content_hash.as_bytes() == id_hex {
-                found = Some(object);
-                break;
-            }
-        }
-        let object = found.ok_or_else(|| "IWS original object not in closed record".to_owned())?;
-        (self.debit)(object.bytes.len())?;
-        if object.bytes.len() > max_bytes || blake3::hash(&object.bytes).as_bytes() != id {
+        let bytes = self
+            .find_bytes(id)?
+            .ok_or_else(|| "IWS original object not in closed record".to_owned())?;
+        (self.debit)(bytes.len())?;
+        if bytes.len() > max_bytes || blake3::hash(bytes).as_bytes() != id {
             return Err("IWS original object bound/hash".into());
         }
-        let charge_bytes = object
-            .bytes
+        let charge_bytes = bytes
             .len()
             .checked_add(128)
             .ok_or_else(|| "IWS original object allocation overflow".to_owned())?;
         let charge = memory
             .reserve(charge_bytes, MemoryClass::Ordinary)
             .map_err(|error| error.to_string())?;
-        let mut bytes = Vec::with_capacity(object.bytes.len());
-        bytes.extend_from_slice(&object.bytes);
-        if bytes.capacity() > charge.bytes() {
+        let mut copy = Vec::with_capacity(bytes.len());
+        copy.extend_from_slice(bytes);
+        if copy.capacity() > charge.bytes() {
             return Err("IWS original object allocation bound".into());
         }
-        Ok(Arc::new(charge.retain(bytes)))
+        Ok(Arc::new(charge.retain(copy)))
     }
 }
 
@@ -351,7 +361,7 @@ impl FileFormalEndpoint {
         physical_core_charge?;
         // GEN alone requires full native originals; ordinary commits must
         // rely on a qualified parent's durability lease, never rescan them.
-        let _checked_native = if core.transition().is_none() {
+        if core.transition().is_none() {
             // ClosedRecord explicitly excludes external native chunk references.
             // Fetch the exact signed descriptor and all repeated native chunks
             // from the real physical ObjectStore. The source has a finite physical
@@ -363,7 +373,7 @@ impl FileFormalEndpoint {
             if stopped.load(Ordering::Acquire) {
                 return Err(invalid("IWS native original cancelled"));
             }
-            let native_result = (|| {
+            let native_result = (|| -> Result<_, FormalError> {
                 let store = IncrementalObjectStore::open(
                     pages,
                     MemoryClass::Ordinary,
@@ -378,28 +388,72 @@ impl FileFormalEndpoint {
                     cancelled: &stopped,
                 };
                 let mut originals = store.original_reader(&mut io);
-                verify_native_environment(&core, &mut originals, memory, &mut core_budget, || {
-                    let stop = cancelled();
-                    if stop {
-                        stopped.store(true, Ordering::Release);
-                    }
-                    stop
-                })
-                .map_err(|error| invalid(format!("IWS native external original: {error}")))
+                let native = verify_native_environment(
+                    &core,
+                    &mut originals,
+                    memory,
+                    &mut core_budget,
+                    || {
+                        let stop = cancelled();
+                        if stop {
+                            stopped.store(true, Ordering::Release);
+                        }
+                        stop
+                    },
+                )
+                .map_err(|error| invalid(format!("IWS native external original: {error}")))?;
+                Ok((store, native))
             })();
-            // Even on failure the physical reads have occurred; debit the caller
-            // once, preserve the first native source error, and never grant receipt.
             let native_charge = charge_iws_physical_reads(
                 &limits.native_object_page_io,
                 &native_page_io,
                 bounded.as_deref_mut(),
             );
-            let checked_native = native_result?;
+            let (store, native) = native_result?;
             native_charge?;
-            Some(checked_native)
-        } else {
-            None
-        };
+
+            let before_objects = native_page_io.clone();
+            let before_pages = state.remaining_io().map_err(page_store_formal_error)?;
+            let mut io = ObjectIo {
+                physical: &mut native_page_io,
+                logical: &mut native_value_io,
+                class: MemoryClass::Ordinary,
+                cancelled: &stopped,
+            };
+            let result = gen_artifacts::verify(
+                gen_artifacts::GenesisCandidate {
+                    core: &core,
+                    material: &candidate.material,
+                    context,
+                },
+                &native,
+                oasis7_formal_protocol::incremental_material::ExecutionArtifactReadContext {
+                    objects: &mut store.original_reader(&mut io),
+                    pages: &state,
+                    memory,
+                },
+                core_budget,
+                bounded.as_deref_mut(),
+                || {
+                    let stop = cancelled();
+                    if stop {
+                        stopped.store(true, Ordering::Release);
+                    }
+                    stop
+                },
+            );
+            let object_charge =
+                charge_iws_physical_reads(&before_objects, &native_page_io, bounded.as_deref_mut());
+            let page_charge = state
+                .remaining_io()
+                .map_err(page_store_formal_error)
+                .and_then(|used| {
+                    charge_iws_physical_reads(&before_pages, &used, bounded.as_deref_mut())
+                });
+            result?;
+            object_charge?;
+            page_charge?;
+        }
         if core.body().roots
             != core
                 .roots()

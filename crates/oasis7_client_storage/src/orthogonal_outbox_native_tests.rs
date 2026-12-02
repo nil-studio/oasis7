@@ -1,0 +1,278 @@
+use super::*;
+use crate::operation_store::OperationStore;
+fn root() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "o7-outbox-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
+}
+fn record_path(root: &std::path::Path) -> std::path::PathBuf {
+    let records: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|v| v.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("outbox-")
+                && p.extension().is_none()
+        })
+        .collect();
+    assert_eq!(records.len(), 1);
+    records[0].clone()
+}
+#[test]
+fn native_restart_and_per_original_proofs_preserve_unproven_forty_one() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 39, &[])).unwrap();
+    let originals: Vec<_> = (40..=42).map(|seq| raw(0, seq, 0)).collect();
+    for original in &originals {
+        assert_eq!(
+            native
+                .enqueue(&authority(0), &cert(0), original)
+                .unwrap()
+                .original(),
+            original
+        );
+    }
+    assert_eq!(
+        native
+            .enqueue(&authority(0), &cert(0), &originals[0])
+            .unwrap()
+            .original(),
+        originals[0]
+    );
+    native
+        .remember_certificate(&authority(0), &cert(0))
+        .unwrap();
+    native.set_cursor(Some("projection:17".into())).unwrap();
+    let restored = store.open_outbox(part()).unwrap();
+    assert_eq!(restored.cursor().unwrap().as_deref(), Some("projection:17"));
+    assert_eq!(restored.last_service_tick().unwrap(), 39);
+    assert_eq!(restored.certificate().unwrap(), Some(cert(0)));
+    assert_eq!(restored.next_sequence(0).unwrap(), Some(43));
+    assert_eq!(restored.pending().unwrap().len(), 3);
+    assert_eq!(
+        restored
+            .reconcile(&resume(
+                0,
+                42,
+                &[originals[0].clone(), originals[2].clone()]
+            ))
+            .unwrap(),
+        2
+    );
+    assert_eq!(restored.pending().unwrap()[0].original(), originals[1]);
+    assert_eq!(restored.reconcile(&resume(1, 0, &[])).unwrap(), 0);
+    assert_eq!(restored.pending().unwrap()[0].epoch(), 0);
+    assert_eq!(
+        restored
+            .reconcile(&resume(0, 42, &[originals[1].clone()]))
+            .unwrap(),
+        1
+    );
+    let mut foreign = part();
+    foreign.world.genesis_digest.push('x');
+    let before = std::fs::read(record_path(&root)).unwrap();
+    assert!(store.open_outbox(foreign).is_err());
+    assert_eq!(std::fs::read(record_path(&root)).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
+    for seq in 1..=64 {
+        let original = raw(0, seq, 4096);
+        assert_eq!(original.len(), 4096);
+        state.enqueue(&authority(0), &cert(0), &original).unwrap();
+    }
+    assert_eq!(
+        state.enqueue(&authority(0), &cert(0), &raw(0, 65, 0)),
+        Err(OutboxError::Backpressure)
+    );
+    assert!(
+        state
+            .enqueue(&authority(1), &cert(1), &raw(1, 1, 0))
+            .is_err()
+    );
+    state.reconcile(&resume(1, 0, &[])).unwrap();
+    assert_eq!(state.pending().len(), 64);
+    assert_eq!(
+        state.enqueue(&authority(1), &cert(1), &raw(1, 1, 0)),
+        Err(OutboxError::Backpressure)
+    );
+    let encoded = state.encode().unwrap();
+    assert!(encoded.len() + 48 < 1 << 20);
+    assert!(OutboxState::decode(&part(), &encoded).is_ok());
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    native
+        .transact(|target| {
+            *target = state.clone();
+            Ok(())
+        })
+        .unwrap();
+    assert!(std::fs::metadata(record_path(&root)).unwrap().len() < 1 << 20);
+    assert_eq!(
+        store.open_outbox(part()).unwrap().pending().unwrap().len(),
+        64
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn concurrent_signed_conflicts_emit_only_the_atomic_winner() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    let first = raw(0, 1, 0);
+    let second = raw(0, 1, 512);
+    let view = authority(0);
+    let certificate = cert(0);
+    std::thread::scope(|s| {
+        let a = s.spawn(|| native.enqueue(&view, &certificate, &first));
+        let b = s.spawn(|| native.enqueue(&view, &certificate, &second));
+        assert_eq!(
+            usize::from(a.join().unwrap().is_ok()) + usize::from(b.join().unwrap().is_ok()),
+            1
+        );
+    });
+    assert_eq!(
+        store.open_outbox(part()).unwrap().pending().unwrap().len(),
+        1
+    );
+    let mut bad = first.clone();
+    bad[0] ^= 1;
+    assert!(native.enqueue(&view, &certificate, &bad).is_err());
+    assert!(native.enqueue(&view, &certificate, &vec![0; 4097]).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_files() {
+    for mode in 0..3 {
+        let root = root();
+        let store = OperationStore::open(&root, [1; 32]).unwrap();
+        let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+        let path = record_path(&root);
+        if mode == 0 {
+            std::fs::remove_file(&path).unwrap();
+        } else if mode == 1 {
+            let mut bytes = std::fs::read(&path).unwrap();
+            bytes[40] ^= 1;
+            std::fs::write(&path, bytes).unwrap();
+        } else {
+            let result = native.transact(|state| {
+                let candidate = state.insert(&authority(0), &cert(0), &raw(0, 1, 0))?;
+                std::fs::rename(&path, root.join("saved")).unwrap();
+                std::fs::create_dir(&path).unwrap();
+                Ok(candidate)
+            });
+            assert!(result.is_err());
+            std::fs::remove_dir(&path).unwrap();
+            std::fs::rename(root.join("saved"), &path).unwrap();
+            assert!(native.pending().is_err());
+            assert!(store.open_outbox(part()).is_ok());
+        }
+        if mode < 2 {
+            assert!(store.open_outbox(part()).is_err());
+            assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn processes_share_the_same_sequence_lock() {
+    const CHILD: &str = "O7_OUTBOX_NATIVE_CHILD_ROOT";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let store = OperationStore::open_existing(std::path::Path::new(&path), [1; 32]).unwrap();
+        let native = store.open_outbox(part()).unwrap();
+        let size = std::env::var("O7_OUTBOX_NATIVE_CHILD_SIZE")
+            .unwrap()
+            .parse()
+            .unwrap();
+        std::process::exit(
+            if native
+                .enqueue(&authority(0), &cert(0), &raw(0, 1, size))
+                .is_ok()
+            {
+                0
+            } else {
+                3
+            },
+        );
+    }
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    let children: Vec<_> = [0, 512].into_iter().map(|size| {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "operation_store::orthogonal_outbox::tests::native::processes_share_the_same_sequence_lock"])
+            .env(CHILD, &root).env("O7_OUTBOX_NATIVE_CHILD_SIZE", size.to_string())
+            .spawn().unwrap()
+    }).collect();
+    let mut statuses: Vec<_> = children
+        .into_iter()
+        .map(|mut child| child.wait().unwrap().code().unwrap())
+        .collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, [0, 3]);
+    assert_eq!(
+        store.open_outbox(part()).unwrap().pending().unwrap().len(),
+        1
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn missing_lock_and_linked_records_are_never_adopted() {
+    use std::os::unix::fs::symlink;
+    for mode in 0..3 {
+        let root = root();
+        let store = OperationStore::open(&root, [1; 32]).unwrap();
+        let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+        let path = record_path(&root);
+        if mode == 0 {
+            std::fs::remove_file(path.with_extension("lock")).unwrap();
+        } else if mode == 1 {
+            std::fs::rename(&path, root.join("saved")).unwrap();
+            symlink(root.join("saved"), &path).unwrap();
+        } else {
+            std::fs::hard_link(&path, root.join("saved")).unwrap();
+        }
+        assert!(native.pending().is_err());
+        assert!(store.open_outbox(part()).is_err());
+        assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn duplicate_original_persists_the_latest_verified_tick_before_new_admission() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    let original = raw(0, 1, 0);
+    native.enqueue(&authority(0), &cert(0), &original).unwrap();
+    let packet = native
+        .enqueue(&authority_for(&cert(0), 100), &cert(0), &original)
+        .unwrap();
+    assert_eq!(packet.original(), original);
+    let reopened = store.open_outbox(part()).unwrap();
+    let tick = reopened.last_service_tick().unwrap();
+    let stale = reopened
+        .enqueue(&authority_for(&cert(0), 80), &cert(0), &raw(0, 2, 0))
+        .is_ok();
+    assert_eq!(
+        (tick, stale, reopened.pending().unwrap().len()),
+        (100, false, 1)
+    );
+    reopened
+        .enqueue(&authority_for(&cert(0), 100), &cert(0), &raw(0, 2, 0))
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

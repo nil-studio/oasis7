@@ -96,15 +96,35 @@ fn current_binding(kind: ExecutionFactKindV1, value: CurrentEventFactBinding) ->
 pub fn check_candidate_fact_v1(
     request: &CandidateFactRequestV1<'_>,
     memory: &MemoryBudget,
+    cancelled: impl FnMut() -> bool,
+) -> Result<ReservedValue<CheckedCandidateFactOccurrenceV1>, Error> {
+    check_candidate_fact_inner(request, memory, None, cancelled)
+}
+
+/// Bind the same immutable candidate, originals and ordinal while charging
+/// record validation, canonical digests and reading its observed location.
+pub fn check_candidate_fact_bounded_v1(
+    request: &CandidateFactRequestV1<'_>,
+    context: &mut FormalBoundedContextV1<'_>,
+    cancelled: impl FnMut() -> bool,
+) -> Result<ReservedValue<CheckedCandidateFactOccurrenceV1>, Error> {
+    let memory = context.memory().clone();
+    check_candidate_fact_inner(request, &memory, Some(context), cancelled)
+}
+
+fn check_candidate_fact_inner(
+    request: &CandidateFactRequestV1<'_>,
+    memory: &MemoryBudget,
+    bounded: Option<&mut FormalBoundedContextV1<'_>>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<ReservedValue<CheckedCandidateFactOccurrenceV1>, Error> {
     let (mut workspace, value) = checked_current_fact_binding(
         request.candidate.record(),
         request.core,
         request.originals,
-        request.ordinal,
-        request.kind,
+        (request.ordinal, request.kind),
         memory,
+        bounded,
         &mut cancelled,
     )?;
     let charge = workspace
@@ -123,9 +143,9 @@ pub fn bind_checked_current_fact_v1(
         request.head.record(),
         request.core,
         request.originals,
-        request.ordinal,
-        request.kind,
+        (request.ordinal, request.kind),
         memory,
+        None,
         &mut cancelled,
     )?;
     let charge = workspace
