@@ -112,7 +112,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
         assert_eq!(probe.used(), 0);
         let retained = ancestry_fee + 2 * fee;
         let header_fee = response_header_charge(endpoint);
-        for limit in [retained - 1, 1 << 20] {
+        for limit in [retained + header_fee - 1, 1 << 20] {
             let memory = MemoryBudget::new(limit, 0).unwrap();
             let mut stop = || false;
             let empty = endpoint
@@ -142,7 +142,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 Some(RpcReadBudget::new(&memory, &work, &mut stop)),
             );
             assert_eq!(acquisitions.load(Ordering::SeqCst), 1);
-            if limit == retained - 1 {
+            if limit == retained + header_fee - 1 {
                 let error = result
                     .err()
                     .expect("original plus copy must be admitted together");
