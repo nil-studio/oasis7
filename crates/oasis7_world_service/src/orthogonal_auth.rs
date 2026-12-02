@@ -199,7 +199,10 @@ impl<'a> WorldAuthority<'a> {
             r.session_epoch,
             SCOPE_PROJECTION_READ,
         )?;
-        if r.nonce.get() == 0 || signed.subject_public_key != hex::encode(view.session_pubkey) {
+        if r.nonce.get() == 0
+            || r.requested_session_epoch > r.session_epoch
+            || signed.subject_public_key != hex::encode(view.session_pubkey)
+        {
             return Err("resume subject differs".into());
         }
         Ok(r)

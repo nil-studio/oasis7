@@ -87,3 +87,6 @@ mod task_cleanup_v2_formal_projection_tests;
 pub mod task_cleanup_v2_observation;
 
 pub mod orthogonal_auth;
+
+#[cfg(test)]
+mod orthogonal_auth_tests;
