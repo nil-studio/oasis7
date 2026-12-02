@@ -344,6 +344,39 @@ mod budget_tests {
     use super::*;
     use crate::BlobStore;
     #[test]
+    fn recovery_decoder_and_concurrent_index_fit_reserved_workspace() {
+        let bytes = vec![b'r'; 9 << 20];
+        let hash = crate::blake3_hex(&bytes);
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+        encoder.window_log(23).unwrap();
+        encoder.write_all(&bytes).unwrap();
+        let mut wire = b"O7CBLOB1".to_vec();
+        wire.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        wire.extend_from_slice(hash.as_bytes());
+        wire.extend_from_slice(&encoder.finish().unwrap());
+        drop(bytes);
+        let mut context = Some(zstd::zstd_safe::DCtx::create());
+        decode_with_context(
+            HashAlgorithm::Blake3,
+            &hash,
+            wire.as_slice(),
+            9 << 20,
+            Some(23),
+            &mut context,
+            |reader| std::io::copy(reader, &mut std::io::sink()),
+        )
+        .unwrap();
+        let native = context.unwrap().sizeof();
+        assert!(native > 8 << 20, "exercise the full legacy decoder window");
+        // Old manifest vector, old receipts map and new index coexist. The
+        // permanent index owns its separate 2MiB Ordinary reservation. This
+        // conservative 4MiB additionally covers all bounded metadata, paths,
+        // pin parsing, the 8KiB decoder input/copy buffers and native scratch.
+        let peak = native + (4 << 20);
+        eprintln!("recovery_native={native} scratch_with_metadata={peak}");
+        assert!(peak <= crate::verified_retention::PREPARATION_BYTES);
+    }
+    #[test]
     fn actual_put_decoder_fits_complete_online_stream_budget() {
         let root = std::env::temp_dir().join(format!("o7-decoder-budget-{}", std::process::id()));
         let store = crate::LocalCasStore::new(&root);

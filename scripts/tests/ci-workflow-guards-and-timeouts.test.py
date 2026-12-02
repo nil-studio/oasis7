@@ -71,15 +71,17 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     def test_stable_pr_jobs_declare_bounded_timeout_minutes(self):
         expected_limits = {
-            '.github/workflows/rust.yml': {
+            '.github/workflows/rust-full.yml': {
                 'periodic-admission': 3,
+                'explicit-full-gate': 5,
+            },
+            '.github/workflows/rust.yml': {
                 'main-fast-admission': 3,
                 'fast-preflight': 5,
                 'cache-bootstrap-maintenance': 5,
                 'cache-maintenance': 5,
                 'formal-process': 5,
                 'required-gate': 5,
-                'explicit-full-gate': 5,
                 'select': 5,
                 'pr-governance-preview': 5,
                 'pr-fast-preview-plan': 5,

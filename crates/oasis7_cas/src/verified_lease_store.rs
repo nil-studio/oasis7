@@ -1,8 +1,8 @@
 //! Bounded crash-persistent staging leases, private to one locked world owner.
-use super::{BlobDescriptor, Entries};
+use super::{BlobDescriptor, Entries, RetentionCheckpoint};
 use super::{OpenOptions, RetentionError, storage};
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -15,6 +15,13 @@ pub(super) fn path(root: &Path, world: [u8; 16]) -> PathBuf {
 
 /// The existing pin is durable before this manifest grants an upload ACK.
 pub(super) fn save(path: &Path, entries: &Entries) -> Result<(), RetentionError> {
+    save_with_checkpoint(path, None, entries)
+}
+pub(super) fn save_with_checkpoint(
+    path: &Path,
+    checkpoint: Option<RetentionCheckpoint>,
+    entries: &Entries,
+) -> Result<(), RetentionError> {
     if !cfg!(unix) {
         return Err(RetentionError::Storage(
             "lease directory durability backend unavailable".into(),
@@ -24,7 +31,11 @@ pub(super) fn save(path: &Path, entries: &Entries) -> Result<(), RetentionError>
     let mut header = [0; 88];
     header[..8].copy_from_slice(MAGIC);
     header[8..12].copy_from_slice(&count.to_le_bytes());
-    // Reserved checkpoint tick/root are zero for a newly created scope.
+    if let Some(checkpoint) = checkpoint {
+        header[12..16].copy_from_slice(&1u32.to_le_bytes());
+        header[16..24].copy_from_slice(&checkpoint.commit_tick.to_le_bytes());
+        header[24..56].copy_from_slice(&checkpoint.root_digest);
+    }
     let mut hash = blake3::Hasher::new();
     hash.update(&header[..56]);
     for entry in entries.values() {
@@ -72,4 +83,60 @@ pub(super) fn sync_parent(_path: &Path) -> Result<(), RetentionError> {
     Err(RetentionError::Storage(
         "lease directory durability backend unavailable".into(),
     ))
+}
+
+type LoadedManifest = (Option<RetentionCheckpoint>, Vec<BlobDescriptor>);
+pub(super) fn load(path: &Path) -> Result<Option<LoadedManifest>, RetentionError> {
+    let Some(mut file) = crate::store::open_existing_blob(path).map_err(storage)? else {
+        return Ok(None);
+    };
+    let metadata = file.metadata().map_err(storage)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.nlink() != 1 {
+            return Err(RetentionError::Invalid);
+        }
+    }
+    if metadata.len() > (88 + super::MAX_VERIFIED_BLOBS * RECORD_BYTES) as u64 {
+        return Err(RetentionError::Invalid);
+    }
+    let mut header = [0; 88];
+    file.read_exact(&mut header).map_err(storage)?;
+    let count = u32::from_le_bytes(header[8..12].try_into().unwrap()) as usize;
+    let flags = u32::from_le_bytes(header[12..16].try_into().unwrap());
+    if &header[..8] != MAGIC
+        || flags > 1
+        || (flags == 0 && header[16..56] != [0; 40])
+        || count > super::MAX_VERIFIED_BLOBS
+        || metadata.len() != (88 + count * RECORD_BYTES) as u64
+    {
+        return Err(RetentionError::Invalid);
+    }
+    let mut entries = Vec::with_capacity(count);
+    let mut hash = blake3::Hasher::new();
+    hash.update(&header[..56]);
+    for _ in 0..count {
+        let mut record = [0; RECORD_BYTES];
+        file.read_exact(&mut record).map_err(storage)?;
+        hash.update(&record);
+        if record[44] > 1 || record[45..] != [0; 3] || (record[44] == 0 && record[36..44] != [0; 8])
+        {
+            return Err(RetentionError::Invalid);
+        }
+        entries.push(BlobDescriptor {
+            cid: record[..32].try_into().unwrap(),
+            byte_len: u32::from_le_bytes(record[32..36].try_into().unwrap()),
+            expiry: (record[44] == 1)
+                .then(|| u64::from_le_bytes(record[36..44].try_into().unwrap())),
+        });
+    }
+    if hash.finalize().as_bytes() != &header[56..] {
+        return Err(RetentionError::Invalid);
+    }
+    let checkpoint = (flags == 1).then(|| RetentionCheckpoint {
+        commit_tick: u64::from_le_bytes(header[16..24].try_into().unwrap()),
+        root_digest: header[24..56].try_into().unwrap(),
+    });
+    Ok(Some((checkpoint, entries)))
 }

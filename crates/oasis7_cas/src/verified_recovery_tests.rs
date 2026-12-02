@@ -1,0 +1,339 @@
+use super::*;
+use crate::{
+    BlobStore,
+    verified_retention::tests::{DATA, Fixture, WORLD},
+};
+use std::os::unix::fs::MetadataExt;
+fn fixture() -> Fixture {
+    let mut f = Fixture::new();
+    f.budget = MemoryBudget::new(16 << 20, 0).unwrap();
+    f
+}
+fn cp(tick: u64) -> RetentionCheckpoint {
+    RetentionCheckpoint {
+        commit_tick: tick,
+        root_digest: [tick as u8 + 1; 32],
+    }
+}
+fn live(_f: &Fixture) -> BlobDescriptor {
+    BlobDescriptor {
+        cid: *blake3::hash(DATA).as_bytes(),
+        byte_len: DATA.len() as u32,
+        expiry: None,
+    }
+}
+fn recover(
+    f: &Fixture,
+    references: impl IntoIterator<Item = BlobDescriptor>,
+    tick: u64,
+    checkpoint: RetentionCheckpoint,
+) -> Result<VerifiedAssetScope> {
+    VerifiedAssetScope::recover(
+        f.store.clone(),
+        &f.budget,
+        WORLD,
+        Some(Recovery {
+            checkpoint,
+            references,
+        }),
+        tick,
+    )
+}
+fn published(f: &Fixture) {
+    let scope = f.create().unwrap();
+    f.publish(&scope, 0);
+}
+#[test]
+fn actual_publisher_format_recovers_without_normalizing_cached_payload() {
+    let f = fixture();
+    published(&f);
+    let hash = hex::encode(live(&f).cid);
+    let path = f.store.blob_path(&hash).unwrap();
+    let inode = std::fs::metadata(&path).unwrap().ino();
+    let scope = recover(&f, [live(&f)], 1000, cp(0)).unwrap(); // Zero header was not Root0.
+    assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+    f.alive();
+    assert_eq!(scope.expire(2000).unwrap(), 0);
+    let lease = scope.lease_assets(&f.refs(), 2000).unwrap();
+    assert!(matches!(
+        scope.reconcile(cp(1), [], 2000),
+        Err(Error::Backpressure)
+    ));
+    drop(lease);
+    scope.reconcile(cp(1), [live(&f)], 2000).unwrap();
+    assert!(scope.reconcile(cp(0), [], 2000).is_err());
+    let fork = RetentionCheckpoint {
+        root_digest: [8; 32],
+        ..cp(1)
+    };
+    assert!(scope.reconcile(fork, [], 2000).is_err());
+    drop(scope);
+    assert!(recover(&f, [], 2000, cp(0)).is_err());
+    let scope = recover(&f, [live(&f)], 2000, cp(1)).unwrap();
+    scope.reconcile(cp(2), [], 2000).unwrap();
+    f.store.prune_orphan_blobs().unwrap();
+    assert!(!f.store.has(&hash).unwrap());
+    drop(scope);
+    assert_eq!(f.budget.used(), 0);
+}
+#[test]
+fn missing_proof_ordinary_lane_and_live_owner_do_not_mutate_published_state() {
+    let mut f = fixture();
+    f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
+    let scope = f.create().unwrap();
+    f.publish(&scope, 0);
+    let before = std::fs::read(&scope.lease_path).unwrap();
+    assert!(matches!(
+        recover(&f, [], 0, cp(0)),
+        Err(Error::Backpressure)
+    ));
+    drop(scope);
+    assert!(matches!(
+        VerifiedAssetScope::recover::<[BlobDescriptor; 0]>(
+            f.store.clone(),
+            &f.budget,
+            WORLD,
+            None,
+            0
+        ),
+        Err(Error::RecoveryRequired)
+    ));
+    let budget = MemoryBudget::new(32 << 20, 30 << 20).unwrap();
+    let held = budget.reserve(512 << 10, MemoryClass::Ordinary).unwrap();
+    assert!(matches!(
+        VerifiedAssetScope::recover(
+            f.store.clone(),
+            &budget,
+            WORLD,
+            Some(Recovery {
+                checkpoint: cp(0),
+                references: []
+            }),
+            0
+        ),
+        Err(Error::Backpressure)
+    ));
+    assert_eq!(budget.used(), 512 << 10);
+    drop(held);
+    assert_eq!(
+        std::fs::read(lease_store::path(f.store.root(), WORLD)).unwrap(),
+        before
+    );
+}
+#[test]
+fn bounded_manifest_corruption_duplicate_records_and_shared_inode_are_rejected() {
+    let f = fixture();
+    published(&f);
+    let path = lease_store::path(f.store.root(), WORLD);
+    let original = std::fs::read(&path).unwrap();
+    for mode in 0..7 {
+        let mut bytes = original.clone();
+        match mode {
+            0 => bytes.clear(),
+            1 => bytes.truncate(87),
+            2 => {
+                bytes.pop();
+            }
+            3 => bytes[88] ^= 1,
+            4 => {
+                bytes[8..12].copy_from_slice(&8193u32.to_le_bytes());
+            }
+            5 => {
+                bytes.extend_from_slice(&original[88..]);
+                bytes[8..12].copy_from_slice(&2u32.to_le_bytes());
+                checksum(&mut bytes);
+            }
+            _ => {
+                bytes[12] = 2;
+                checksum(&mut bytes);
+            }
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(recover(&f, [], 0, cp(0)).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    std::fs::write(&path, &original).unwrap();
+    std::fs::hard_link(&path, f.store.root().join("shared")).unwrap();
+    assert!(recover(&f, [], 0, cp(0)).is_err());
+}
+fn checksum(bytes: &mut [u8]) {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&bytes[..56]);
+    hash.update(&bytes[88..]);
+    bytes[56..88].copy_from_slice(hash.finalize().as_bytes());
+}
+#[test]
+fn missing_published_pin_is_not_healed_and_missing_scope_needs_explicit_closure() {
+    let f = fixture();
+    published(&f);
+    let path = lease_store::path(f.store.root(), WORLD);
+    let scope = format!("orthogonal-verified-{}", hex::encode(WORLD));
+    let pin = f
+        .store
+        .pin_scope_shard_path(&scope, &hex::encode(live(&f).cid))
+        .unwrap();
+    std::fs::remove_file(&pin).unwrap();
+    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert!(!pin.exists());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(path.with_extension("owner")).unwrap();
+    let recovered = recover(&f, [live(&f)], 0, cp(0)).unwrap();
+    f.alive();
+    drop(recovered);
+    assert!(matches!(f.create(), Err(Error::RecoveryRequired)));
+}
+#[test]
+fn retirement_sync_failures_poison_and_restart_does_not_trust_stale_permanent_rows() {
+    let f = fixture();
+    published(&f);
+    let mut scope = recover(&f, [live(&f)], 0, cp(0)).unwrap();
+    scope.lease_path = f.store.root().join("blocked");
+    std::fs::create_dir(&scope.lease_path).unwrap();
+    assert!(scope.reconcile(cp(1), [], 1000).is_err());
+    assert!(scope.contains(&live(&f).cid, 8, 0).is_err());
+    f.alive();
+    drop(scope);
+    let scope = recover(&f, [], 1000, cp(0)).unwrap();
+    f.store.prune_orphan_blobs().unwrap();
+    assert!(!f.store.has(&hex::encode(live(&f).cid)).unwrap());
+    drop(scope);
+}
+#[test]
+fn raw_and_legacy_recovery_keep_the_same_gc_and_retirement_contract() {
+    use std::{io::Write, sync::mpsc, time::Duration};
+    for legacy in [false, true] {
+        let f = fixture();
+        let data = vec![b'a'; 262145];
+        let cid = *blake3::hash(&data).as_bytes();
+        let hash = hex::encode(cid);
+        let path = f.store.blob_path(&hash).unwrap();
+        if legacy {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+            encoder.window_log(18).unwrap();
+            encoder.write_all(&data).unwrap();
+            let mut bytes = b"O7CBLOB1".to_vec();
+            bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(hash.as_bytes());
+            bytes.extend_from_slice(&encoder.finish().unwrap());
+            std::fs::write(&path, bytes).unwrap();
+            assert!(
+                f.store
+                    .has_verified_blob_with_len(&cid, data.len() as u32)
+                    .is_err()
+            );
+        } else {
+            // Raw storage is deliberately not a trusted publisher receipt.
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &data).unwrap();
+        }
+        let reference = BlobDescriptor {
+            cid,
+            byte_len: data.len() as u32,
+            expiry: None,
+        };
+        let (entered, wait) = mpsc::channel();
+        let (release, proceed) = mpsc::channel();
+        let store = f.store.clone();
+        let budget = f.budget.clone();
+        let recovery = std::thread::spawn(move || {
+            let references = std::iter::once_with(move || {
+                entered.send(()).unwrap();
+                proceed.recv().unwrap();
+                reference
+            });
+            VerifiedAssetScope::recover(
+                store,
+                &budget,
+                WORLD,
+                Some(Recovery {
+                    checkpoint: cp(0),
+                    references,
+                }),
+                0,
+            )
+        });
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (started, starting) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let store = f.store.clone();
+        let gc = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            done.send(store.prune_orphan_blobs()).unwrap();
+        });
+        starting.recv().unwrap();
+        assert!(matches!(
+            finished.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        release.send(()).unwrap();
+        let scope = recovery.join().unwrap().unwrap();
+        finished
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        gc.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        assert!(f.store.has(&hash).unwrap());
+        scope.reconcile(cp(1), [], 0).unwrap();
+        f.store.prune_orphan_blobs().unwrap();
+        assert!(!f.store.has(&hash).unwrap());
+    }
+}
+
+#[test]
+fn pin_directory_alias_and_bad_cold_object_preserve_the_original_evidence() {
+    let f = fixture();
+    published(&f);
+    let root = f.store.root().join(crate::PIN_SCOPES_DIR);
+    let original = f.store.root().join("original-pins");
+    std::fs::rename(&root, &original).unwrap();
+    std::os::unix::fs::symlink(&original, &root).unwrap();
+    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
+    let f = fixture();
+    std::fs::create_dir_all(f.store.root()).unwrap();
+    let path = f.store.blob_path(&hex::encode(live(&f).cid)).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"wrong bytes").unwrap();
+    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), b"wrong bytes");
+}
+
+#[test]
+fn startup_pin_and_temporary_inventory_are_bounded_before_cleanup() {
+    let f = fixture();
+    let scope = format!("orthogonal-verified-{}", hex::encode(WORLD));
+    let dir = f.store.pin_scope_dir(&scope).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..=MAX_PUBLICATIONS {
+        std::fs::write(
+            dir.join(format!("{}.tmp-1-1-{i}", "ab".repeat(32))),
+            b"partial",
+        )
+        .unwrap();
+    }
+    assert!(matches!(
+        scan_pins(&f.store, &scope, None),
+        Err(Error::Backpressure)
+    ));
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..=MAX_RECOVERY_PINS {
+        std::fs::write(dir.join(format!("{i:064x}.json")), b"{}").unwrap();
+    }
+    assert!(matches!(
+        scan_pins(&f.store, &scope, None),
+        Err(Error::Backpressure)
+    ));
+}
+
+#[test]
+fn lost_manifest_never_retires_acknowledged_unconsumed_upload() {
+    let f = fixture();
+    published(&f);
+    std::fs::remove_file(lease_store::path(f.store.root(), WORLD)).unwrap();
+    assert!(recover(&f, [], 1, cp(0)).is_err());
+    f.store.prune_orphan_blobs().unwrap();
+    f.alive();
+}

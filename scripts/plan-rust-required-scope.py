@@ -4077,6 +4077,15 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         rb'|(?<![A-Za-z0-9_])include' + comment_or_ws_bytes + rb'*!'
     )
 
+    non_plain_reference_cache = {}
+
+    def has_non_plain_reference(path, contents):
+        # This predicate is independent of the child path. Reuse its result
+        # across parent searches without changing the conservative regex proof.
+        if path not in non_plain_reference_cache:
+            non_plain_reference_cache[path] = bool(non_plain_path_or_include_re.search(contents))
+        return non_plain_reference_cache[path]
+
     def candidate_parents(path):
         cached = candidate_cache.get(path)
         if cached is not None:
@@ -4097,7 +4106,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                       and (base_bytes in contents
                            or (stem_bytes in contents and mod_decl.search(contents))
                            or ((b'#' in contents or b'include' in contents)
-                               and non_plain_path_or_include_re.search(contents))))]
+                               and has_non_plain_reference(candidate, contents))))]
         candidate_cache[path] = cached
         return cached
 

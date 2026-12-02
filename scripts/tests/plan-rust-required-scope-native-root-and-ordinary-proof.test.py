@@ -563,5 +563,54 @@ class NativeRootModuleAdditions(_ScopeFixtureBase):
         self.assert_portable(plan)
 
 
+class ParentSourceScanCache(unittest.TestCase):
+    def test_candidate_parent_scan_reuses_content_predicate_across_leaves(self):
+        root = 'crates/core/src/lib.rs'
+        leaves = [f'crates/core/src/leaf_{index}.rs' for index in range(3)]
+        before = '#[test] fn existing() {}'
+        after = before + ' #[test] fn added() {}'
+        sources = {root: '\n'.join(f'#[cfg(test)] mod leaf_{index};'
+                                   for index in range(3)).encode(),
+                   **{path: (after + f' // {index}\n').encode()
+                      for index, path in enumerate(leaves)},
+                   'crates/core/src/included.rs': b'include!("extra.rs");',
+                   'crates/core/src/extra.rs': b'pub fn extra() {}',
+                   'crates/core/src/unrelated.rs': b'#[allow(dead_code)] pub fn unused() {}'}
+        manifest = {'features': {'test_tier_required': [], 'test_tier_full': []}}
+        calls = []
+        compile_pattern = selector.re.compile
+
+        class CountSearch:
+            def __init__(self, compiled):
+                self.compiled = compiled
+
+            def search(self, contents):
+                calls.append(contents)
+                return self.compiled.search(contents)
+
+            def __getattr__(self, name):
+                return getattr(self.compiled, name)
+
+        def instrument(pattern, *args, **kwargs):
+            compiled = compile_pattern(pattern, *args, **kwargs)
+            if isinstance(pattern, bytes) and b'include' in pattern and b'cfg_attr' in pattern:
+                return CountSearch(compiled)
+            return compiled
+
+        ref_sources = {'base': {path: before for path in leaves},
+                       'source': {path: sources[path].decode() for path in leaves}}
+        with patch.object(selector.re, 'compile', side_effect=instrument):
+            result = selector.changed_test_policy(
+                'base', 'source', leaves, {path: {'core'} for path in leaves}, {'core'},
+                {'core': set(manifest['features'])}, ordinary_roots={root},
+                source_inputs={'sources': sources, 'ref_sources': ref_sources,
+                               'directories': {'core': 'crates/core'},
+                               'manifests': {'core': manifest},
+                               'default_features': {'core': set()}})
+        self.assertEqual(result, ([], False, []))
+        for name in ('included', 'unrelated'):
+            self.assertEqual(calls.count(sources[f'crates/core/src/{name}.rs']), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
