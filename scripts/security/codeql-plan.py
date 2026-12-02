@@ -205,6 +205,8 @@ MANAGED_ROOT_OR_CONFIG_INPUTS = {
     'skills-lock.json': ('python-repo',),
     'crates/oasis7_game_client/tests/fixtures/dev_test_codex.config.toml': ('rust-repo',),
     'crates/oasis7_game_client/src/operation_lifecycle_vectors.json': ('rust-repo',),
+    'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/gen.bin': ('rust-repo',),
+    'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/some-zero.bin': ('rust-repo',),
     'crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json': ('rust-repo', 'javascript-repo'),
     'crates/oasis7_world_projection/fixtures/SOURCE': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/public.json': ('rust-repo',),

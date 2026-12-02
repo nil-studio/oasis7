@@ -88,6 +88,35 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(moved['selected_units'], ['rust-repo'])
         self.assertEqual(moved['completeness']['diff_paths'], sorted([old_path, new_path]))
 
+    def test_frozen_runtime_history_binaries_route_rust_without_admitting_other_binaries(self):
+        prefix = 'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/'
+        for name in ('gen.bin', 'some-zero.bin'):
+            path = prefix + name
+            for value in ('original', 'modified', None):
+                with self.subTest(path=path, value=value):
+                    self.base = self.git('rev-parse', 'HEAD')
+                    if value is None:
+                        (self.root / path).unlink()
+                    else:
+                        self.write(path, value)
+                    self.commit()
+                    result = self.run_plan()
+                    self.assertEqual(result['completeness']['diff_paths'], [path])
+                    self.assertEqual(result['candidate_units'], ['rust-repo'])
+                    self.assertEqual(result['selected_units'], ['rust-repo'])
+                    self.assertIn(path, result['reasons']['rust-repo'])
+        clean = self.git('rev-parse', 'HEAD')
+        for path in (prefix + 'unknown.bin', prefix + 'gen.bin.exe',
+                     'crates/other/tests/fixtures/runtime_history/gen.bin',
+                     'scripts/gen.bin'):
+            with self.subTest(unregistered=path):
+                self.git('reset', '--hard', clean)
+                self.base = clean
+                self.write(path)
+                self.commit()
+                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
+                    self.run_plan()
+
     def test_rust_crate_test_fixture_boundaries_stay_fail_closed(self):
         self.write('crates/oasis7_runtime_host/Cargo.toml', '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\n')
         self.write('crates/oasis7_hybrid/Cargo.toml', '[package]\nname="oasis7_hybrid"\nversion="0.1.0"\n')
