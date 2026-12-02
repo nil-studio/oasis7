@@ -143,6 +143,18 @@ SDK 统一严格编码、签名、世界/主体/服务绑定验证、有限响�
 
 `RuntimeAuthority` 继续消费宿主已完整验证的 lease、持久结果和 continuation 投影。客户端实现可从已验证服务响应构造只读视图，但关联 ID、lineage、模型自报成功或普通 DTO 本身不是证明。受信服务签名证明服务交付内容，不代替当前权威 profile 要求的共识/持久化最终性证据。
 
+### Stage S1 正交响应与恢复证明
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。本节细化既有会话/恢复要求，生产提交与恢复仍遵循[World Runtime §4.2](../../world-runtime/design.md#des-runtime-wal-cow-recovery-v2)。
+
+共享 control response 使用既有 World Service 签名像，绑定固定路由、实际发送的完整请求字节摘要（含原签名与 nonce）、完整 world/genesis tuple、由该 tuple 重算的 world16、独立配置的受信服务公钥及实际 Host 提交水位。客户端不从响应自报的世界或公钥建立信任；响应在有限字节解析后拒绝重复/未知字段，严格校验 Ed25519 公钥与签名，全部 u64 采用规范十进制字符串，保留浏览器中的完整精度。既有 DescribeWorld 合同继续唯一提供发现语义，不新增第二套描述或授权 policy。
+
+authority、delegate、revoke、intent、resume 各有明确 typed 结果与路由。共享库的签名 producer 只接收服务端已经核验的实际 Host 结果；服务签名不能把内存候选变成持久提交，也不替代当前 authority profile 的最终性要求。网络适配器应验证实际请求原件，获得唯一 Host 的真实结果后再签发；库存在不证明 HTTP 或 World E 已接通。
+
+resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 cold-ledger 证明，每条绑定 actor、session epoch、client sequence、原 intent 字节摘要、原 receipt 摘要、outcome 与原提交 tick。只有严格验证后的 opaque resume 值才能用于 Outbox；每个待提交原件还须逐项核对 world/actor/epoch/seq 与原字节摘要。低于水位但缺历史证明的项保持未知，继续查询冷原件/回执或按原件重投，不按裸水位删除，不只核最后一项，不重签替代操作。真实 Host 冷索引与原回执查询须提供这些材料，不能用 DedupSlot64 的 receipt_hash 推断 original_intent_digest。
+
+原始响应字节上限 64 KiB、请求关联输入上限 8 KiB，校验先于构造 verified consumer 值。持久 Outbox、IndexedDB 完成事务后发送、真实 40/41/42 收敛及性能分别由客户端存储/SDK 与实际服务集成验证；该共享合同不代签它们。
+
 ## 7. 状态、一致性与恢复
 
 <a id="des-agc-004"></a>
