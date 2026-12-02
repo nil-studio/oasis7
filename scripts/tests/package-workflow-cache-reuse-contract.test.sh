@@ -938,7 +938,7 @@ budget_entries = {
     '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
     **({'_reusable-rust-ordinary-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
        if (root / '.github/workflows/_reusable-rust-ordinary-builds.yml').is_file() else {}),
-    **({'_reusable-rust-formal-debug-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2)}
+    **({'_reusable-rust-formal-debug-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
        if (root / '.github/workflows/_reusable-rust-formal-debug-builds.yml').is_file() else {}),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
 }
@@ -975,7 +975,6 @@ def check_repository_cache_budgets(workflows):
                     assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
                     assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
                     assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
-                dependency_steps += (1 if '_reusable-rust-formal-debug-builds.yml' in workflows else len(formal))
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
         if name == 'ecs-packages.yml':
             expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))
