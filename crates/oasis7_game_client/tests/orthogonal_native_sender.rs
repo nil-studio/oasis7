@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -48,11 +47,6 @@ impl Fixture {
             .unwrap()
             .join(format!("native-sender-{}", hex::encode(random)));
         std::fs::create_dir(&root).unwrap();
-        for (name, seed) in [("master", 7), ("session", 8)] {
-            let p = root.join(name);
-            std::fs::write(&p, [seed; 32]).unwrap();
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
-        }
         let mut cert = SessionDelegationCert {
             world_id: world_wire_id("world", "genesis"),
             actor_id: key(7).verifying_key().to_bytes(),
@@ -98,10 +92,14 @@ impl Fixture {
             .collect()
     }
     fn sdk(&self, create: bool, submit: bool) -> Result<Value, String> {
-        let job = json!({"master_key_file":self.root.join("master"),"session_key_file":self.root.join("session"),"request":{
+        let request = json!({
             "endpoint":self.endpoint,"world":world(),"service_public_key":hex::encode(key(9).verifying_key().to_bytes()),"state_directory":self.root.join("state"),"certificate_hex":hex::encode(self.cert.encode()),"create_new":create,"timeout_ms":10000,
-            "action":if submit {json!({"action_id":"claim","target_agent_id":"agent","player_id":"player","public_key":hex::encode(self.cert.actor_id)})}else{Value::Null},"max_tick_expiry":if submit{json!("101")}else{Value::Null}}});
-        oasis7_game_client::orthogonal_native_client::run_native_intent_cli(&job.to_string())
+            "action":if submit {json!({"action_id":"claim","target_agent_id":"agent","player_id":"player","public_key":hex::encode(self.cert.actor_id)})}else{Value::Null},"max_tick_expiry":if submit{json!("101")}else{Value::Null}});
+        oasis7_game_client::orthogonal_native_client::execute_native_intent(
+            serde_json::from_value(request).unwrap(),
+            &key(7),
+            &key(8),
+        )
     }
     fn serve(
         self: Arc<Self>,
@@ -416,13 +414,16 @@ fn rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it() {
 }
 
 #[test]
-fn numeric_ipv6_loopback_passes_origin_policy_before_missing_state_fails_closed() {
+fn numeric_loopback_origin_matrix_rejects_domains_and_public_addresses() {
     let (mut f, listener) = Fixture::new();
     drop(listener);
-    Arc::get_mut(&mut f).unwrap().endpoint = "http://[::1]:5023".into();
-    assert!(
-        f.sdk(false, false)
-            .unwrap_err()
-            .contains("original operation directory missing")
-    );
+    for (endpoint, expected) in [
+        ("http://[::1]:5023", "original operation directory missing"),
+        ("http://localhost:5023", "endpoint must be"),
+        ("http://192.0.2.1:5023", "endpoint must be"),
+        ("https://example.com/path", "endpoint must be"),
+    ] {
+        Arc::get_mut(&mut f).unwrap().endpoint = endpoint.into();
+        assert!(f.sdk(false, false).unwrap_err().contains(expected));
+    }
 }
