@@ -70,7 +70,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / '.github/workflows/rust-full.yml').read_text() if (ROOT / '.github/workflows/rust-full.yml').is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 
 def workflow_step_script(job, name):
@@ -317,15 +320,17 @@ class AptWorkflow(unittest.TestCase):
 
     def apt_steps(self):
         workflows = {'rust': WORKFLOW,
+                     **({'rust-full': FULL_WORKFLOW} if FULL_WORKFLOW != WORKFLOW else {}),
                      'cache': (ROOT / '.github/workflows/rust-cache.yml').read_text()}
         found = {}
         for workflow, source in workflows.items():
             self.assertNotIn('sudo apt-get ', source)
+            key_wf = 'rust' if workflow == 'rust-full' else workflow
             for name, job in workflow_jobs(source).items():
                 for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S):
                     if 'scripts/ci-apt-install.py' in step and '--prepare-sources-only' not in step:
                         title = step.splitlines()[0].split('name: ', 1)[1]
-                        found[workflow, name, title] = step
+                        found[key_wf, name, title] = step
         return found
 
     def test_all_rust_apt_consumers_keep_packages_and_bounded_failure(self):
