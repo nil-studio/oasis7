@@ -36,8 +36,11 @@ impl Worker {
                 .get_or_insert_with(Default::default)
                 .diagnostics;
             d.received_messages = d.received_messages.saturating_add(1);
-            if matches!(&message, BftMessageV2::Commit(_)) {
+            if let BftMessageV2::Commit(certificate) = &message {
                 d.commits_received = d.commits_received.saturating_add(1);
+                d.max_commit_received_height = d
+                    .max_commit_received_height
+                    .max(certificate.proposal.block.height);
             }
         }
         if let BftMessageV2::HistoryRequest(request) = message {

@@ -59,6 +59,7 @@ pub struct NodeBftWorkerDiagnosticsV2 {
     pub journal_tail_truncated: bool,
     pub received_messages: u64,
     pub commits_received: u64,
+    pub max_commit_received_height: u64,
     pub accepted_messages: u64,
     pub successful_broadcasts: u64,
     pub commit_broadcasts: u64,
