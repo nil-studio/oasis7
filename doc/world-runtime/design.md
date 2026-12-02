@@ -695,7 +695,7 @@ GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID
 
 #### Native SDK、CLI 与 HTTP 载体合同
 
-Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#7864第13/20片）Native实际CLI消费者先落地，14/20真实HTTP服务端必须实现同一载体检查；客户端TCP fixture不证明Host/WAL或服务端已接线。
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#7864第13/21片）完整Native SDK先落地，14/21实际CLI Adapter消费，15/21真实HTTP服务端必须实现同一载体检查；客户端TCP fixture不证明Host/WAL或服务端已接线。
 
 | 操作 | Method/path与原件 | HTTP载体 |
 | --- | --- | --- |
@@ -703,7 +703,7 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#
 | Resume | `GET /v1/sessions/resume`；当前session按原canonical CBOR域签署请求；载体为`SignedReadRequest<ResumeRequest>`原JSON字节，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
 | Intent | `POST /v1/intents`；L0 `IntentEnvelope::encode`原binary bytes | `Content-Type: application/octet-stream`，body是原字节，不再包JSON/hex/base64；唯一证书header同上 |
 
-控制原件仍硬限4096B，GET签名header编码后限8192 ASCII字节，证书解码后必须恰为固定L0证书长度。HTTP请求头（含请求行/行分隔）总限16384B。生产者只构造单一合法header；服务端必须在归一化/合并前拒绝重复的签名/证书/Content-Length/Transfer-Encoding字段（即使相同值），拒绝奇数/非lower-hex/值内空白/逗号合并/非法UTF-8 JSON和原件重复字段；GET只接受无body、无TE、缺CL或单个CL=0。POST只接受单个精确CL、无TE，超4096原件早拒HTTP413，不读满大body。载体解码不得trim或重编码JSON原件；numeric CBOR nonce签名域沿正式DTO不变，服务端响应`ExpectedResponse`绑定解码后的exact raw请求字节。密钥和可重放签名材料不进URL；endpoint必须为无userinfo/query/fragment/path的受信HTTPS origin，只有数字loopback允许HTTP。Sender不经代理、不跟重定向、不自动重试、不透明解压；服务端14/20仍须独立实施总头限额与重复/歧义拒绝，不能拿SDK单一合法输出代签接收负例。
+控制原件仍硬限4096B，GET签名header编码后限8192 ASCII字节，证书解码后必须恰为固定L0证书长度。HTTP请求头（含请求行/行分隔）总限16384B。生产者只构造单一合法header；服务端必须在归一化/合并前拒绝重复的签名/证书/Content-Length/Transfer-Encoding字段（即使相同值），拒绝奇数/非lower-hex/值内空白/逗号合并/非法UTF-8 JSON和原件重复字段；GET只接受无body、无TE、缺CL或单个CL=0。POST只接受单个精确CL、无TE，超4096原件早拒HTTP413，不读满大body。载体解码不得trim或重编码JSON原件；numeric CBOR nonce签名域沿正式DTO不变，服务端响应`ExpectedResponse`绑定解码后的exact raw请求字节。密钥和可重放签名材料不进URL；endpoint必须为无userinfo/query/fragment/path的受信HTTPS origin，只有数字loopback允许HTTP。Sender不经代理、不跟重定向、不自动重试、不透明解压；服务端15/21仍须独立实施总头限额与重复/歧义拒绝，不能拿SDK单一合法输出代签接收负例。
 
 Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自定epoch或从时间生成revocation nonce。显式创建必须先取得严格`VerifiedResume`基线；open_existing缺文件/坏AEAD/坏分区不能重建。新Intent先读取next_seq准备并签名，再由NativeOutbox完整锁RMW持久；并发失配不发包，只有durable commit/read产生的`DurablePacket`可交真实HTTP。服务端Intent ACK即使严格验真也不裁剪Outbox，只有signed resume逐raw proof才清理；网络/写入unknown保原bytes/seq/epoch，恢复按序发送原件，不重新签成新效果。
 
