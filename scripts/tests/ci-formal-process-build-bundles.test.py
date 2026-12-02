@@ -408,6 +408,44 @@ class BuildAndBundles(unittest.TestCase):
                 artifacts.build(Path(temporary) / 'bundle', 'ordinary')
             cargo.assert_not_called()
 
+    def test_real_snapshot_alias_cannot_publish_a_consumable_tier_harness(self):
+        for tier in ('test_tier_required', 'test_tier_full'):
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / 'src').mkdir()
+                (root / 'Cargo.toml').write_text('[package]\nname="fixture_owner"\nversion="0.1.0"\n'
+                    f'[features]\ndefault=[]\nnative-host=["{tier}"]\n{tier}=[]\n')
+                (root / 'src/lib.rs').write_text('#[test] fn snapshot_progress_case() {}')
+                for command in (['cargo', 'generate-lockfile'], ['git', 'init', '-q'], ['git', 'add', '.'],
+                                ['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid',
+                                 'commit', '-qm', 'fixture']):
+                    subprocess.run(command, cwd=root, capture_output=True, check=True)
+                variants = [('viewer-snapshot-tests', ['test', '-p', 'fixture_owner', '--lib',
+                             '--features', 'native-host', '--no-run'], ['native-host'])]
+                with patch.object(artifacts, 'ROOT', root), \
+                        patch.object(artifacts, 'build_variants', return_value=variants), \
+                        patch.object(artifacts, 'workspace_package_manifests', return_value={
+                            'fixture_owner': {'features': {'native-host': [tier], tier: []}}}), \
+                        patch.object(artifacts, 'snapshot_regressions', return_value=[
+                            ('viewer-snapshot-tests', 'snapshot_progress_')]), \
+                        patch.dict(os.environ, SOURCE_SHA=subprocess.check_output(
+                            ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()):
+                    with self.assertRaisesRegex(ValueError, 'must keep default-only features'):
+                        artifacts.build(root / 'rejected', 'ordinary')
+                    self.assertFalse((root / 'rejected/manifest.json').exists())
+                    # Model an old/corrupt publisher bypassing its profile check;
+                    # the current consumer must still reject Cargo's real tier.
+                    with patch.object(artifacts, 'validate_profile'):
+                        artifacts.build(root / 'donor', 'ordinary')
+                    archive = root / 'donor.tar.gz'
+                    artifacts.pack(root / 'donor', archive, suite='ordinary')
+                    restored = root / 'restored'
+                    restored.mkdir()
+                    with tarfile.open(archive) as packed:
+                        packed.extractall(restored, filter='data')
+                    with self.assertRaisesRegex(ValueError, 'must keep default-only features'):
+                        artifacts.load(restored, suite='ordinary')
+
     def test_snapshot_assembly_uses_declared_features_for_any_owner(self):
         owner = 'fixture_owner'
         capability = dict(ordinary_package=True, snapshot_assembly_features=['native-host'])
