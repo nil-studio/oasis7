@@ -47,9 +47,3 @@ fi
   --out-dir "output/ci/${MODULE_SET}-wasm-release-evidence" \
   --required-runners linux-x86_64 \
   --expected-runners linux-x86_64,darwin-arm64
-summary_json="$(find "output/ci/${MODULE_SET}-wasm-release-evidence" -name summary.json | sort | tail -n 1)"
-test -n "$summary_json"
-jq -e '.purpose == "candidate-build"
-  and (.baseline_sha256 | test("^[0-9a-f]{64}$"))
-  and .stable_gate_passed == true
-  and (.gate_result == "conditional-go" or .gate_result == "cross-host-closed")' "$summary_json"

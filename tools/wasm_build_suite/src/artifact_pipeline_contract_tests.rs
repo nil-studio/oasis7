@@ -18,7 +18,6 @@ const PACKAGE_SUMMARY: &str = include_str!("../../../scripts/package-wasm-summar
 const STAGE_SUMMARY: &str = include_str!("../../../scripts/stage-wasm-summary-imports.sh");
 const CANDIDATE_WORKFLOW: &str =
     include_str!("../../../.github/workflows/wasm-determinism-gate.yml");
-const CANDIDATE_COLLECTOR: &str = include_str!("../../../scripts/ci-wasm-collector.sh");
 const VERIFY_SUMMARY: &str = include_str!("../../../scripts/ci-verify-m1-wasm-summaries.py");
 
 #[test]
@@ -30,7 +29,6 @@ fn summary_verifier_requires_current_input_evidence_for_every_module_set() {
     );
     assert_compiled_input("scripts/package-wasm-summary-bundle.sh", PACKAGE_SUMMARY);
     assert_compiled_input("scripts/stage-wasm-summary-imports.sh", STAGE_SUMMARY);
-    assert_compiled_input("scripts/ci-wasm-collector.sh", CANDIDATE_COLLECTOR);
     let scratch = Scratch::new();
     assert_success(Command::new("python3").args(["-c", r#"
 import copy, json, pathlib, re, subprocess, sys
@@ -95,8 +93,8 @@ reports=list(report_root.glob('*/summary.json'));assert len(reports)==1,result.s
 report=json.loads(reports[0].read_text());assert report['purpose']=='candidate-build' and report['baseline_sha256']=='0'*64,report
 assert report['gate_result']=='cross-host-closed',(report,result.stderr)
 # Execute the actual CI report predicate, including Linux-only pending semantics.
-collector=(repo/'scripts/ci-wasm-collector.sh').read_text()
-predicate=re.search(r"jq -e '(.+?)' \"\$summary_json\"",collector,re.S).group(1)
+workflow=(repo/'.github/workflows/wasm-determinism-gate.yml').read_text()
+predicate=re.search(r"jq -e '(.+?)' \"\$summary_json\"",workflow,re.S).group(1)
 for mutation,accepted in [('unchanged',True),('pending',True),('release',False),('digest',False),('failed',False)]:
     changed=copy.deepcopy(report)
     if mutation=='pending': changed['gate_result']='conditional-go'

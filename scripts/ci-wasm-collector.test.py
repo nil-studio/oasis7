@@ -28,9 +28,6 @@ class Phases(unittest.TestCase):
                 path = binary / 'rustup'
                 path.write_text('#!/bin/bash\nprintf "rust-src\\nwasm32-unknown-unknown\\n"\n')
                 path.chmod(0o755)
-                path = binary / 'jq'
-                path.write_text('#!/bin/bash\nexit 0\n')
-                path.chmod(0o755)
                 for phase, name in (
                     ('collect', 'ci-m1-wasm-summary.sh'),
                     ('stage', 'stage-wasm-summary-imports.sh'),
@@ -39,9 +36,7 @@ class Phases(unittest.TestCase):
                     path = root / 'scripts' / name
                     path.write_text('#!/bin/bash\nset -eu\n'
                                     f'echo {phase} >> "$TRACE"\n'
-                                    f'if [[ "$FAIL_PHASE" == {phase} ]]; then exit 29; fi\n'
-                                    'mkdir -p output/ci/m1-wasm-release-evidence\n'
-                                    'echo "{}" > output/ci/m1-wasm-release-evidence/summary.json\n')
+                                    f'if [[ "$FAIL_PHASE" == {phase} ]]; then exit 29; fi\n')
                     path.chmod(0o755)
                 env = dict(os.environ, PATH=str(binary) + ':/usr/bin:/bin',
                            MODULE_SET='m1', RUNNER_LABEL='linux-x86_64',
