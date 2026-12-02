@@ -67,6 +67,12 @@ def coverage_fixture():
 
 
 class RiskTargetInventory(unittest.TestCase):
+    def setUp(self):
+        # This micro inventory tests partition ownership, not product snapshots.
+        scoped = patch.object(artifacts, 'snapshot_regressions', return_value=())
+        scoped.start()
+        self.addCleanup(scoped.stop)
+
     def target(self):
         return dict(package='oasis7_viewer_codec', target_kind='test', target_name='scale',
                     default_features=True, features=['test_tier_full'], cases=['full_scale'])
@@ -172,6 +178,14 @@ class RiskTargetInventory(unittest.TestCase):
 
 
 class CompleteArtifactPartitions(unittest.TestCase):
+    def setUp(self):
+        # The fixture models three distinct package contracts, including Viewer.
+        config = copy.deepcopy(artifacts._load_scope_config())
+        config['targeted_policy_required_packages']['viewer_runtime_package'] = 'oasis7_viewer_runtime'
+        scoped = patch.object(artifacts, '_load_scope_config', return_value=config)
+        scoped.start()
+        self.addCleanup(scoped.stop)
+
     def selection(self):
         return fast_execution_selection() | dict(
             scope='full', ordinary_artifact_partition_version=1,
@@ -347,6 +361,12 @@ class CompleteArtifactPartitions(unittest.TestCase):
 
 
 class TargetedArtifactPartitions(unittest.TestCase):
+    def setUp(self):
+        # This micro inventory tests partition ownership, not product snapshots.
+        scoped = patch.object(artifacts, 'snapshot_regressions', return_value=())
+        scoped.start()
+        self.addCleanup(scoped.stop)
+
     full_sync_cases = (
         'formal_full_sync_pins_the_first_verified_target_cut_across_providers',
         'formal_full_sync_rejects_over_budget_material_without_publishing_then_recovers',
@@ -381,6 +401,12 @@ class TargetedArtifactPartitions(unittest.TestCase):
             source_sha='718dee8464b5681082d7ab4ea7d267cd838ead8c',
             tested_sha='40c170e7837b1bf0d30ab877a2a826b37555ba71',
             policy_sha='e2dbafdaf507a1f228c09c1d2d49420f278117ae'), harnesses=list(rows))
+
+    def test_partition_fixture_is_independent_of_the_product_snapshot_owner(self):
+        config = copy.deepcopy(artifacts._load_scope_config())
+        config['snapshot_regression_owners']['viewer-snapshot-tests'] = 'oasis7_chain_runtime'
+        with patch.object(artifacts, '_load_scope_config', return_value=config):
+            self.test_complete_runtime_and_other_harness_inventory_has_one_nonempty_owner()
 
     def test_measured_costs_balance_whole_harnesses_without_changing_any_case(self):
         selected = self.selection()

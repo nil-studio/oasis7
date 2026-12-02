@@ -11,7 +11,8 @@
 | 开发 Coding Agent 如何派独立试玩 subagent 读玩家 Skill、实际游玩并形成修复回归 | [自主试玩与开发自测设计](agent-runtime-self-playtest.design.md)；[执行手册](../manual/agent-runtime-self-playtest.manual.md) | 承接已有 L4B；区分固定探针、自主试玩、权威验真与有界修复，不新增通用门禁 |
 | 标准角色与 persona 如何组成内部评审 | [`../prd.md`](../prd.md) 的 Durable Playability Evidence Governance | role/persona card contract、触发、hand-off 与 stop conditions；persona 不是正式角色 |
 | 质量趋势指标如何定义；如何定位不同窗口的样本与结论 | `testing-quality-trend-tracking-2026-03-11.prd.md` 定义口径；`../evidence/testing-quality-trend-baseline-2026-03-11.md` 仅保存其注明窗口的历史样本 | PRD 负责公式、阈值与采集边界；[当前阈值采用缺口](testing-quality-trend-tracking-2026-03-11.prd.md#current-threshold-status)尚未关闭，历史阈值不自动沿用；新窗口另存原始报告，由对应 PR/Task 定位，不覆盖旧窗口或将历史样本标为当前基线，不另设角色 handoff 文档 |
-| release-gate 指标、质量趋势、审计检查或确定性 guard | `doc/testing/prd.index.md` 的 `governance/` 专题表 | 各专项 topic 的精确文件检索；不替代以上 playability authority |
+| 如何评估低效 CI 并按标准流程安全降频或退役 | [CI 瘦身治理与安全退场规范](../ci/ci-slimming-and-retirement-governance.md) | 拥有门禁准入/准出四大原则、四维量化评估与五档裁剪基线、跨受信 `BASE` 五步安全退场 SOP；已生效门禁的分层选测与 CodeQL 提取运维合同仍归对应 `ci/` 文档，工作流与分支保护变更须经代码/Chore 切片落地 |
+| release-gate 指标、质量趋势、审计检查或确定性 guard | `doc/testing/prd.index.md` 的 `governance/` 专题表 | 各专项 topic 的精确文件检索；不替代以上 playability 与 CI 瘦身治理 authority |
 
 ## 与相邻入口的职责
 

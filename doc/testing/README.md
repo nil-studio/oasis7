@@ -4,7 +4,8 @@
 
 ## 从这里开始
 - 了解 testing 模块覆盖的测试层级、门禁和证据边界：`doc/testing/prd.md`
-- 查找好玩性证据、`L4A/L4B/L5` 边界、角色 subagent review 或 simulated player persona 的 canonical topic：`doc/testing/governance/README.md`
+- 查找好玩性证据、`L4A/L4B/L5` 边界、角色 subagent review、simulated player persona 或 CI 瘦身准出治理的 canonical topic：`doc/testing/governance/README.md`
+- 评估低效 CI 门禁、核对工作流五档处置基线或按标准流程安全降频/退役：[CI 瘦身治理与安全退场规范](ci/ci-slimming-and-retirement-governance.md)（测试治理分流见 `doc/testing/governance/README.md`）。
 - 在一个 worktree 中准备 `L4A + L4B` 验证：先经 `doc/testing/governance/README.md` 确认所需证据层，再读 [L4 工具链合同与验收](../../testing-manual.md#l4-toolchain-validation)。`./scripts/prepare-playability-l4-review.sh` 只生成 scaffold；L4B 还需实际 release/UI、Hosted 执行会话与当前尝试证据，旧 runner 的实现差距见总手册 L4B 章节。
 - 执行成熟世界经济审计、生产目标恢复比较、认可与有限机会、工业创建/许可、合作/声誉、社会动作预览、组织/岗位托管返还履历、R&D 归因/转让、Runtime 上下文恢复、Web UI、Playwright、public-testnet attach 或模型视觉评审手册：先读 [manual 入口](manual/README.md)，再按问题进入对应 manual；各目标合同的方法与实际通过记录分开。
 - 查看当前测试策略、覆盖缺口与 QA 证据边界：`doc/testing/prd.md`；可变任务状态和历史以 PR、实际 CI 与评审记录（Issue 按需）为准。
@@ -41,10 +42,10 @@
 
 - [可玩性测试与证据](playability/README.md)：反馈卡、唯一评分合同、真实玩家测试、专题卡组与发布证据。
 - `evidence/`：发布证据、趋势基线与审计留痕；当前已补 `evidence/README.md` 作为热点子域入口。
-- `ci/`：CI、wasm determinism、tiering 与 gate 保护。
+- `ci/`：CI 分层选测、wasm determinism、门禁保护，以及[CI 瘦身治理与安全退场规范](ci/ci-slimming-and-retirement-governance.md)。
 - `longrun/`：长稳、chaos、soak 与在线稳定性。
 - [`launcher/`](launcher/README.md)：启动器人工验证清单与 bundle-first playtest 入口。
-- `governance/`：质量趋势、release-gate 指标、审计检查与 playability 证据治理；先读 `doc/testing/governance/README.md` 再按问题下钻。
+- `governance/`：质量趋势、release-gate 指标、审计检查、CI 瘦身准出分流与 playability 证据治理；先读 `doc/testing/governance/README.md` 再按问题下钻。
 - `templates/`：证据包、报告、模型视觉评审卡与检查清单模板；默认按需进入。
 - `performance/`：runtime / viewer 性能观测与方法学。
 - `manual/`：系统测试手册分册、Web UI 闭环、Playwright 实跑、public-testnet attach 与模型视觉评审；先读 `doc/testing/manual/README.md`。

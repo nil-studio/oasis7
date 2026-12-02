@@ -139,6 +139,18 @@ def fake_receipt(suite, name, results, count, **changes):
 class UniversalDeliveryLayout(unittest.TestCase):
     """Exercise physical delivery without compiling the process fixtures."""
 
+    def setUp(self):
+        # These delivery inventories do not model either product snapshot harness.
+        scoped = patch.object(artifacts, 'snapshot_regressions', return_value=())
+        scoped.start()
+        self.addCleanup(scoped.stop)
+
+    def test_delivery_fixture_is_independent_of_the_product_snapshot_owner(self):
+        config = copy.deepcopy(artifacts._load_scope_config())
+        config['snapshot_regression_owners']['viewer-snapshot-tests'] = 'oasis7_chain_runtime'
+        with patch.object(artifacts, '_load_scope_config', return_value=config):
+            self.test_universal_delivery_shares_all_capability_libraries_with_exact_case_coverage()
+
     def fixture(self):
         packages = ('oasis7_chain_runtime', 'oasis7_runtime')
         plan = fast_execution_selection(packages=packages) | dict(
@@ -383,8 +395,14 @@ pub fn mark(name: &str) {
         cls.image = os.environ.get('ORDINARY_BUILD_IMAGE',
                                    'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + 'a' * 64)
         cls.bundle, cls.consumer = cls.root / 'bundle', cls.root / 'consumer'
+        # This real four-package Cargo graph owns its Viewer in a separate crate.
+        cls.scope = copy.deepcopy(artifacts._load_scope_config())
+        cls.scope['snapshot_regression_owners']['viewer-snapshot-tests'] = 'oasis7_viewer_runtime'
+        cls.scope['artifact_build_contracts']['viewer_binary']['package'] = 'oasis7_viewer_runtime'
+        cls.scope['targeted_policy_required_packages']['viewer_runtime_package'] = 'oasis7_viewer_runtime'
         with patch.object(artifacts, 'ROOT', cls.root), patch.object(artifacts, 'CONFIG', cls.config), \
-             patch.dict(os.environ, SOURCE_SHA=cls.sha):
+             patch.dict(os.environ, SOURCE_SHA=cls.sha), \
+             patch.object(artifacts, '_load_scope_config', return_value=cls.scope):
             with patch.dict(os.environ, ORDINARY_BUILD_IMAGE=cls.image):
                 artifacts.build(cls.bundle, 'ordinary', plan=cls.selected)
             archive = cls.root / 'ordinary.tar.gz'
@@ -397,6 +415,7 @@ pub fn mark(name: &str) {
     def context(self, records, **environment):
         stack = ExitStack()
         stack.enter_context(patch.object(artifacts, 'ROOT', self.root))
+        stack.enter_context(patch.object(artifacts, '_load_scope_config', return_value=self.scope))
         stack.enter_context(patch.object(artifacts, 'CONFIG', self.config))
         stack.enter_context(patch.object(artifacts, 'ORDINARY_EXCLUSIVE_RUNTIME_CASES',
                                         frozenset(('exclusive_first', 'exclusive_second'))))

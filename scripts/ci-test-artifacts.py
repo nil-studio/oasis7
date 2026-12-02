@@ -2293,7 +2293,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     if cache_state is not None:
         if scope == 'ordinary':
-            _warm_ordinary_targeted_cache(cache_state, env, variants)
+            _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan)
         try:
             if not cache_state.get('error'):
                 cache_finish(cache_state)
@@ -2306,7 +2306,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             print('formal_workspace_cache=' + json.dumps(dict(save=False, reason=str(error))), flush=True)
 
 
-def _warm_ordinary_targeted_cache(cache_state, env, variants):
+def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
     """Warm narrow targeted feature units alongside full 28-package builds on trusted main."""
     if (cache_state is None or cache_state.get('error')
             or cache_state.get('selection') != 'libraries'
@@ -2337,6 +2337,11 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants):
     command = ['cargo', 'test', '-p', runtime_pkg, *selector,
                '--features', f'{runtime_pkg}/test_tier_required',
                '--no-run', '--locked', '--message-format=json-render-diagnostics']
+    selected = fast_plan(plan)
+    replace_expanded_baseline = bool(selected is not None and selected.get('test_policy_changed', False))
+    prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
+    if replace_expanded_baseline:
+        cache_state['ordinary_baseline_units'] = []
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
@@ -2365,6 +2370,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants):
                 cache_state['error'] = 'ordinary targeted cache warmup failed'
     except (OSError, subprocess.SubprocessError) as error:
         cache_state['error'] = str(error)
+    if replace_expanded_baseline and (cache_state.get('error') or not cache_state.get('ordinary_baseline_units')):
+        cache_state['ordinary_baseline_units'] = prior_baseline
     print('ordinary_cache_warmup=' + json.dumps(dict(
         elapsed_seconds=round(time.monotonic() - started, 3),
         local_units=local_units, local_fresh=local_fresh, local_rebuilt=local_units - local_fresh,
