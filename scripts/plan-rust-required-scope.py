@@ -5896,12 +5896,12 @@ def materialize_execution_contracts(config, plan):
     unregistered_added = bool(plan.get('unregistered_candidate_packages'))
     host_docker_target = ordinary_selects_host_docker_target(config, plan)
     if caps is not None:
-        engine_eligible = (
+        build_eligible = (
             not unregistered_added
-            and not host_docker_target
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False
+            and plan.get('scope') not in ('full', 'explicit-full')
             and 'ordinary_full_fast_targets' not in plan
             and (
                 risk_targets is None
@@ -5916,6 +5916,7 @@ def materialize_execution_contracts(config, plan):
                 )
             )
         )
+        engine_eligible = build_eligible and not host_docker_target
         if 'oasis7_required_packages' in config and set(engine.derive_ordinary_packages(caps)) != set(config['oasis7_required_packages']):
             raise ValueError('package_capabilities ordinary_package mismatch with oasis7_required_packages')
         if 'oasis7_required_wasm_packages' in config and set(engine.derive_required_wasm_packages(caps)) != set(config['oasis7_required_wasm_packages']):
@@ -5924,15 +5925,16 @@ def materialize_execution_contracts(config, plan):
         dedicated_inline = engine.derive_inline_dedicated_packages(caps)
         logical_aliases = engine.derive_logical_harness_aliases(caps)
     else:
-        engine_eligible = (
+        build_eligible = (
             not unregistered_added
-            and not host_docker_target
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False
+            and plan.get('scope') not in ('full', 'explicit-full')
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
         )
+        engine_eligible = build_eligible and not host_docker_target
         eff_caps = _effective_caps(config)
         sup_profiles = _support_profiles(config)
         host_set = (_support_host_profiles(config) if eff_caps is not None
@@ -5970,6 +5972,13 @@ def materialize_execution_contracts(config, plan):
         art_partitions = [p for p in base_parts if p != 'controls' or plan.get('ordinary_controls_in_rust_baseline_version') != 1]
     else:
         art_partitions = []
+    native_art_partitions = [p for p in art_partitions if p.startswith('native-')]
+    if not build_eligible:
+        host_docker_partitions = native_art_partitions
+    elif host_docker_target and native_art_partitions:
+        host_docker_partitions = ['native-0' if 'native-0' in native_art_partitions else native_art_partitions[0]]
+    else:
+        host_docker_partitions = []
     req_fixtures = sorted({
         fx for pkg in selected_ord
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
@@ -5983,6 +5992,8 @@ def materialize_execution_contracts(config, plan):
                     else 2 if 'ordinary_production_binary' in plan else 1),
         'mode': mode, 'supports_universal_v2': supports_v2,
         'candidate_container_eligible': engine_eligible,
+        'build_container_eligible': build_eligible,
+        'host_docker_partitions': host_docker_partitions,
         'selected_packages': selected_ord,
         'artifact_partitions': art_partitions,
         'partitions': partitions, 'logical_harness_aliases': logical_aliases,
