@@ -11,6 +11,7 @@ struct BudgetIdentity {
     binding_digest: String,
     max_calls: u32,
 }
+#[cfg(unix)]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BudgetCounter {
