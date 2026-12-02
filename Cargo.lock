@@ -5682,8 +5682,12 @@ dependencies = [
 name = "oasis7_browser_game_client"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "ed25519-dalek",
  "oasis7_agent_api",
  "oasis7_client_api",
+ "oasis7_client_storage",
+ "oasis7_proto",
  "serde",
  "serde_json",
  "wasm-bindgen",

@@ -1482,6 +1482,7 @@ with tempfile.TemporaryDirectory(prefix='oasis7-viewer-checks-') as temporary:
 if not result['passed']:
     raise SystemExit(1)
 PY_VIEWER_PARALLEL
+  run node --test crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs
 }
 
 run_pixel_world_bridge_lib_tests() {

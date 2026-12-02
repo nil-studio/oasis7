@@ -15,9 +15,11 @@ mod build;
 mod entry;
 mod native_delegation;
 mod ordinary_starter;
+mod orthogonal_outbox;
 mod participant;
 mod retire;
 pub use build::world_build;
+pub use orthogonal_outbox::BrowserOrthogonalOutbox;
 
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 fn parse<T: DeserializeOwned>(input: &str) -> Result<T, &'static str> {
