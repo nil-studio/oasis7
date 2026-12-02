@@ -10,11 +10,12 @@ usage() {
   cat <<'USAGE'
 Usage: ./scripts/collect-active-llm-retention-sample.sh [options] [run-launcher-stack options...]
 
-Collect one active-LLM formal retention sample through the Web Viewer:
+Collect one active-LLM retention sample through the canonical Web Viewer test API:
 1. bootstrap or reuse a launcher stack
-2. advance through the software_safe first-session floor
+2. advance through the canonical viewer first-session floor
 3. confirm PostOnboarding entry
 4. run a longer live-play window and capture state samples
+This explicit test-API sample is not release UI, player L4/L5 or RC evidence.
 
 Options:
   --url <url>                 Reuse an existing Viewer URL instead of bootstrapping a stack
@@ -29,7 +30,7 @@ Options:
 
 Examples:
   ./scripts/collect-active-llm-retention-sample.sh --viewer-port 4673 --web-bind 127.0.0.1:5511 --live-bind 127.0.0.1:5523 --chain-status-bind 127.0.0.1:5621
-  ./scripts/collect-active-llm-retention-sample.sh --url http://127.0.0.1:4173/?ws=ws://127.0.0.1:5011&test_api=1 --play-duration-secs 180
+  ./scripts/collect-active-llm-retention-sample.sh --url 'http://127.0.0.1:4173/viewer.html?ws=ws://127.0.0.1:5011&test_api=1&render_mode=viewer' --play-duration-secs 180
 USAGE
 }
 
@@ -249,6 +250,15 @@ state_last_error() { json_get "$1" lastError; }
 state_last_feedback_json() { json_get "$1" lastControlFeedback; }
 feedback_stage() { json_get "$1" stage; }
 
+require_canonical_viewer_state() {
+  local mode
+  mode=$(json_get "$1" renderMode)
+  if [[ "$mode" != "viewer" ]]; then
+    printf 'error: retention sample requires canonical viewer renderMode (got %s)\n' "${mode:-missing}" >&2
+    return 1
+  fi
+}
+
 wait_for_api() {
   local timeout_ms=${1:-20000}
   local deadline=$((SECONDS * 1000 + timeout_ms))
@@ -331,6 +341,7 @@ initial_state=$(wait_for_connected 30000) || {
   exit 1
 }
 json_to_file "$initial_state" "$initial_state_path"
+require_canonical_viewer_state "$initial_state" || exit 1
 browser_env_json=$(browser_env)
 json_to_file "$browser_env_json" "$browser_env_path"
 log_note screenshot_initial
@@ -416,6 +427,7 @@ payload = {
     "marker": "play_sample",
     "state": {
         "elapsedMs": elapsed_ms,
+        "renderMode": state.get("renderMode"),
         "connectionStatus": state.get("connectionStatus"),
         "logicalTime": state.get("logicalTime"),
         "eventSeq": state.get("eventSeq"),
@@ -641,7 +653,15 @@ retention_progressed = (
     )
 )
 
+canonical_viewer = all(
+    state.get("renderMode") == "viewer"
+    for state in (
+        initial_state, step8_state, entry_state, pre_pause_state, final_state,
+        browser_env.get("state") or {}, *play_samples,
+    )
+)
 trust_gate_checks = {
+    "canonicalViewer": canonical_viewer,
     "connected": initial_state.get("connectionStatus") == "connected",
     "step8Advanced": step8_feedback.get("stage") == "completed_advanced",
     "selectedAgent": entry_state.get("selectedKind") == "agent" and bool(entry_state.get("selectedId")),
@@ -658,6 +678,7 @@ trust_gate_checks = {
     "playNotBlocked": pre_pause_feedback.get("stage") != "blocked",
 }
 first_capability_checks = {
+    "canonicalViewer": canonical_viewer,
     "retentionProgressed": retention_progressed,
 }
 trust_gate_result = "pass" if all(trust_gate_checks.values()) else "watch"
@@ -666,6 +687,8 @@ first_capability_result = "pass" if all(first_capability_checks.values()) else "
 summary = {
     "result": trust_gate_result,
     "resultScope": "trust_gate",
+    "driver": "explicit_test_api",
+    "playerL4L5Eligible": False,
     "trustGateResult": trust_gate_result,
     "firstCapabilityResult": first_capability_result,
     "gameUrl": game_url,
@@ -727,6 +750,7 @@ lines = [
     "",
     f"- result: `{summary['result']}`",
     f"- result scope: `{summary['resultScope']}`",
+    "- evidence boundary: explicit test API; not player L4/L5 or RC",
     f"- trust gate result: `{summary['trustGateResult']}`",
     f"- first capability result: `{summary['firstCapabilityResult']}`",
     f"- url: `{game_url}`",
