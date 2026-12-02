@@ -161,10 +161,7 @@ pub(in crate::controlled_authority::formal) fn copy_paid_query_response(
     paid: &PaidFormalRequestQueryV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(Value, MemoryReservation), FormalError> {
-    ctx.consume_steps(0)?;
-    if !paid.uses_budget(ctx.memory()) {
-        return Err(invalid("formal paid Query response foreign pool"));
-    }
+    paid.validate_response_context(ctx)?;
     let workspace = paid.response_copy_workspace()?;
     let fee = ctx
         .memory()
