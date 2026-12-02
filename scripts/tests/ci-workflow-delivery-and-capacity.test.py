@@ -312,7 +312,7 @@ class AptWorkflow(unittest.TestCase):
     NATIVE_RUNTIME = ('libwayland-client0 libxkbcommon0 libx11-6 libxi6 '
                       'libxcursor1 libxrandr2 libxinerama1 libasound2t64 '
                       'libudev1').split()
-    NATIVE_JOBS = {'pr-fast-preview', 'rust-baseline', 'oasis7-test-build-candidate',
+    NATIVE_JOBS = {'rust-baseline', 'oasis7-test-build-candidate',
                    'oasis7-test-build-trusted', 'formal-debug-build',
                    'formal-debug-build-trusted', 'formal-endpoint-build',
                    'formal-endpoint-build-trusted', 'formal-test-build',
@@ -340,7 +340,7 @@ class AptWorkflow(unittest.TestCase):
     def test_all_rust_apt_consumers_keep_packages_and_bounded_failure(self):
         expected = {('rust', name, 'Install native libraries'): self.NATIVE
                     for name in self.NATIVE_JOBS
-                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy', 'pr-fast-preview')}
+                    if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy')}
         expected['rust', 'oasis7-required', 'Install native libraries'] = self.NATIVE_RUNTIME
         if FULL_WORKFLOW != WORKFLOW:
             expected['rust-full', 'oasis7-required', 'Install native libraries'] = self.NATIVE
@@ -366,16 +366,6 @@ class AptWorkflow(unittest.TestCase):
             self.assertIn('pkg-config --exists', ordinary)
             self.assertLessEqual(set(self.NATIVE), set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
             del expected['rust', 'oasis7-test-build-trusted', 'Install native libraries']
-        preview = JOBS['pr-fast-preview'] if 'pr-fast-preview' in JOBS else workflow_jobs((ROOT / '.github/workflows/pr-fast-preview.yml').read_text())['pr-fast-preview']
-        if '    container:' in preview:
-            self.assertIn("matrix.group == 'net' && 'ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@", preview)
-            self.assertIn('name: Verify the preinstalled WASM C compiler', preview)
-            self.assertIn('pkg-config --exists', preview)
-            self.assertLessEqual(set(self.NATIVE),
-                                 set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
-            expected.pop(('rust', 'pr-fast-preview', 'Install native libraries'), None)
-        elif 'pr-fast-preview' in JOBS:
-            expected['rust', 'pr-fast-preview', 'Install WASM C compiler'] = ['clang', 'llvm']
         if not rust_image_cache_namespace('net', JOBS['net']):
             expected['rust', 'net', 'Install WASM C compiler'] = ['clang', 'llvm']
         if '    container:' not in JOBS['candidate-full-regression']:

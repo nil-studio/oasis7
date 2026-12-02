@@ -1,0 +1,427 @@
+use super::*;
+use crate::orthogonal_blob::*;
+use oasis7_cas::{
+    BlobStore, LocalCasStore,
+    bao_stream::leaf_hash,
+    verified_retention::{INDEX_BYTES, RetentionError},
+};
+use oasis7_proto::memory_budget::MemoryBudget;
+use std::{
+    io,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+struct Current {
+    fixture: Mutex<Fixture>,
+    tick: AtomicU64,
+}
+impl CurrentWorld for Current {
+    fn with_current<T>(
+        &self,
+        read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+    ) -> crate::orthogonal_blob::Result<T> {
+        let fixture = self.fixture.lock().unwrap();
+        let authority =
+            WorldAuthority::at_host_tick(&fixture.world, self.tick.load(Ordering::Acquire))
+                .unwrap();
+        read(&authority)
+    }
+}
+struct Storage {
+    path: std::path::PathBuf,
+    store: LocalCasStore,
+    budget: MemoryBudget,
+    provider: BlobProvider,
+    current: Current,
+}
+impl Storage {
+    fn new() -> Self {
+        Self::with_fixture(Fixture::new())
+    }
+    fn with_fixture(fixture: Fixture) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "o7-transfer-{}",
+            hex::encode({
+                let mut b = [0; 16];
+                getrandom::fill(&mut b).unwrap();
+                b
+            })
+        ));
+        let store = LocalCasStore::new(&path);
+        let budget = MemoryBudget::new(
+            INDEX_BYTES + 8 * 1024 * 1024 + 14 * 1024 * 1024,
+            14 * 1024 * 1024,
+        )
+        .unwrap();
+        let current = Current {
+            fixture: Mutex::new(fixture),
+            tick: AtomicU64::new(2),
+        };
+        let identity = current.with_current(|a| Ok(a.identity().clone())).unwrap();
+        let provider =
+            BlobProvider::create_new(store.clone(), TransferPool::new(budget.clone()), identity)
+                .unwrap();
+        Self {
+            path,
+            store,
+            budget,
+            provider,
+            current,
+        }
+    }
+    fn authorize(&self, data: &[u8]) -> AuthorizedBlob {
+        let f = self.current.fixture.lock().unwrap();
+        let mut r = f.request();
+        r.cid = *blake3::hash(data).as_bytes();
+        r.byte_len = data.len() as u32;
+        r.proof_root = leaf_hash(0, data);
+        WorldAuthority::at_host_tick(&f.world, self.current.tick.load(Ordering::Acquire))
+            .unwrap()
+            .authorize_blob(&raw(PRESIGN_PATH, r, 8), &f.cert.encode())
+            .unwrap()
+    }
+    fn read_token(&self, data: &[u8]) -> AuthorizedBlobRead {
+        let f = self.current.fixture.lock().unwrap();
+        let request = BlobReadRequest {
+            world_wire_id: f.cert.world_id,
+            actor_pubkey: f.cert.actor_id,
+            session_epoch: 0,
+            nonce: 1.into(),
+            cid: *blake3::hash(data).as_bytes(),
+            byte_len: data.len() as u32,
+        };
+        let original = raw(&blob_read_path(&request.cid), &request, 8);
+        WorldAuthority::at_host_tick(&f.world, 2)
+            .unwrap()
+            .authorize_blob_read(&original, &f.cert.encode())
+            .unwrap()
+    }
+    fn upload(&self, data: &[u8]) {
+        let BlobAdmission::Upload(permit) = self
+            .provider
+            .presign(&self.current, self.authorize(data))
+            .unwrap()
+        else {
+            panic!("new object")
+        };
+        let mut upload = self.provider.start_upload(&self.current, permit).unwrap();
+        upload.push_chunk(&self.current, data, &[]).unwrap();
+        upload.finish(&self.current).unwrap();
+    }
+    fn revoke(&self) {
+        let mut f = self.current.fixture.lock().unwrap();
+        let mut revocation = SessionRevocation {
+            world_id: f.cert.world_id,
+            actor_id: f.cert.actor_id,
+            revoked_epoch: 0,
+            revocation_nonce: 1,
+            signature: [0; 64],
+        };
+        revocation.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
+        replay(
+            &mut f.world,
+            CapabilityAuthorizationEvent::SessionDelegationRevoked {
+                revocation_bytes: revocation.encode().to_vec(),
+                host_tick: 3,
+            },
+        );
+        self.current.tick.store(3, Ordering::Release);
+    }
+}
+impl Drop for Storage {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+#[test]
+fn actual_upload_existing_import_and_durable_renewal_round_trip() {
+    let f = Storage::new();
+    let data = vec![3; 65536];
+    f.upload(&data);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    f.current.tick.store(90, Ordering::Release);
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&data)),
+        Ok(BlobAdmission::Existing(_))
+    ));
+    assert_eq!(f.provider.expire(650).unwrap(), 0);
+    let token = f.read_token(&data);
+    f.current.tick.store(90, Ordering::Release);
+    let mut output = Vec::new();
+    let receipt = f
+        .provider
+        .read(&f.current, &token, |bytes| {
+            assert!(f.provider.expire(1000).is_err());
+            f.store.prune_orphan_blobs().unwrap();
+            output.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(output, data);
+    assert_eq!(receipt.byte_len(), 65536);
+    assert_eq!(receipt.cid(), *blake3::hash(&data).as_bytes());
+    let other = vec![4; 65536];
+    f.store.put_bytes(&other).unwrap();
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&other)),
+        Ok(BlobAdmission::Existing(_))
+    ));
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+#[test]
+fn global_upload_and_read_quota_share_real_parent_accounting() {
+    let f = Storage::new();
+    let data = vec![5; 65536];
+    f.upload(&data);
+    let token = f.read_token(&data);
+    let mut uploads = Vec::new();
+    for n in 20..36 {
+        let bytes = vec![n; 65536];
+        let BlobAdmission::Upload(permit) =
+            f.provider.presign(&f.current, f.authorize(&bytes)).unwrap()
+        else {
+            panic!()
+        };
+        uploads.push(f.provider.start_upload(&f.current, permit).unwrap());
+    }
+    assert_eq!(f.budget.used(), INDEX_BYTES + 8 * 1024 * 1024);
+    assert!(matches!(
+        f.provider.read(&f.current, &token, |_| panic!()),
+        Err(BlobError::Retention(RetentionError::Backpressure))
+    ));
+    assert!(matches!(
+        f.provider
+            .presign(&f.current, f.authorize(&vec![50; 65536])),
+        Err(BlobError::Retention(RetentionError::Backpressure))
+    ));
+    // Verified O(1) renewal needs neither decoder workspace nor a network slot.
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&data)),
+        Ok(BlobAdmission::Existing(_))
+    ));
+    drop(uploads);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    f.provider.read(&f.current, &token, |_| Ok(())).unwrap();
+}
+#[test]
+fn invalid_or_incomplete_upload_does_not_poison_but_revocation_stops_each_phase() {
+    let f = Storage::new();
+    let data = vec![7; 65536];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    assert!(upload.push_chunk(&f.current, &vec![8; 65536], &[]).is_err());
+    assert!(upload.finish(&f.current).is_err());
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    f.upload(&data);
+    let absent = vec![9; 65536];
+    let BlobAdmission::Upload(permit) = f
+        .provider
+        .presign(&f.current, f.authorize(&absent))
+        .unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    f.revoke();
+    assert!(upload.push_chunk(&f.current, &absent, &[]).is_err());
+    assert!(upload.finish(&f.current).is_err());
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+#[test]
+fn get_releases_world_lock_and_rechecks_after_network_callback_without_poisoning() {
+    let f = Storage::new();
+    let data = vec![11; 65536];
+    f.upload(&data);
+    let token = f.read_token(&data);
+    assert!(
+        f.provider
+            .read(
+                &f.current,
+                &token,
+                |_| Err(io::ErrorKind::BrokenPipe.into())
+            )
+            .is_err()
+    );
+    f.provider.read(&f.current, &token, |_| Ok(())).unwrap();
+    assert!(matches!(
+        f.provider.read(&f.current, &token, |_| {
+            f.revoke();
+            Ok(())
+        }),
+        Err(BlobError::Authority(_))
+    ));
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    assert_eq!(f.provider.expire(601).unwrap(), 0);
+}
+#[test]
+fn owned_pending_permit_cannot_cross_provider_or_world_and_scope_never_recreates() {
+    let f = Storage::new();
+    let other = Storage::new();
+    let data = vec![13; 65536];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    assert!(other.provider.start_upload(&other.current, permit).is_err());
+    let identity = f
+        .current
+        .with_current(|a| Ok(a.identity().clone()))
+        .unwrap();
+    assert!(
+        BlobProvider::create_new(
+            f.store.clone(),
+            TransferPool::new(f.budget.clone()),
+            identity
+        )
+        .is_err()
+    );
+    let foreign = oasis7_client_api::world_service::WorldIdentity {
+        world_id: "foreign".into(),
+        genesis_digest: "genesis".into(),
+    };
+    let foreign_provider = BlobProvider::create_new(
+        other.store.clone(),
+        TransferPool::new(other.budget.clone()),
+        foreign,
+    )
+    .unwrap();
+    assert!(
+        foreign_provider
+            .presign(&f.current, f.authorize(&data))
+            .is_err()
+    );
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+#[test]
+fn get_request_binds_exact_route_metadata_current_certificate_and_scope() {
+    let f = Fixture::new();
+    let a = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
+    let request = BlobReadRequest {
+        world_wire_id: f.cert.world_id,
+        actor_pubkey: f.cert.actor_id,
+        session_epoch: 0,
+        nonce: u64::MAX.into(),
+        cid: [4; 32],
+        byte_len: 100,
+    };
+    let original = raw(&blob_read_path(&request.cid), &request, 8);
+    assert!(a.authorize_blob_read(&original, &f.cert.encode()).is_ok());
+    for bad in [
+        raw(PRESIGN_PATH, &request, 8),
+        raw(&blob_read_path(&request.cid), &request, 7),
+    ] {
+        assert!(a.authorize_blob_read(&bad, &f.cert.encode()).is_err());
+    }
+    for mutate in 0..5 {
+        let mut r = request.clone();
+        match mutate {
+            0 => r.world_wire_id[0] ^= 1,
+            1 => r.actor_pubkey[0] ^= 1,
+            2 => r.session_epoch += 1,
+            3 => r.nonce = 0.into(),
+            _ => r.byte_len = 0,
+        };
+        assert!(
+            a.authorize_blob_read(&raw(&blob_read_path(&r.cid), &r, 8), &f.cert.encode())
+                .is_err()
+        );
+    }
+    let upload_only = Fixture::with_scope(SCOPE_BLOB_UPLOAD);
+    assert!(
+        WorldAuthority::at_host_tick(&upload_only.world, 2)
+            .unwrap()
+            .authorize_blob_read(&original, &upload_only.cert.encode())
+            .is_err()
+    );
+    assert!(
+        WorldAuthority::at_host_tick(&f.world, 101)
+            .unwrap()
+            .authorize_blob_read(&original, &f.cert.encode())
+            .is_err()
+    );
+}
+
+#[test]
+fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary() {
+    let f = Storage::new();
+    let data = vec![17; 65536];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, &data, &[]).unwrap();
+    let manifest = f.path.join(format!(
+        ".orthogonal-leases-{}",
+        hex::encode(world_wire_id("world", "genesis"))
+    ));
+    std::fs::remove_file(&manifest).unwrap();
+    std::fs::create_dir(&manifest).unwrap();
+    assert!(upload.finish(&f.current).is_err());
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&data)),
+        Err(BlobError::Retention(RetentionError::RecoveryRequired))
+    ));
+    assert!(f.provider.expire(1000).is_err());
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    // Publication installed the actual bytes before its TTL manifest failed.
+    f.store.prune_orphan_blobs().unwrap();
+    assert_eq!(
+        f.store
+            .get(&hex::encode(blake3::hash(&data).as_bytes()))
+            .unwrap(),
+        data
+    );
+}
+
+#[test]
+fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
+    let f = Storage::with_fixture(Fixture::with_expiry(
+        SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ,
+        10000,
+    ));
+    let data = vec![19; 65536];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, &data, &[]).unwrap();
+    f.current.tick.store(500, Ordering::Release);
+    let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
+    let upload_rejected = upload.finish(&current).is_err();
+    f.provider.expire(1150).unwrap();
+    struct Advance<'a>(&'a Current, std::sync::atomic::AtomicUsize);
+    impl CurrentWorld for Advance<'_> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            if self.1.fetch_add(1, Ordering::AcqRel) != 0 {
+                self.0.tick.fetch_add(650, Ordering::AcqRel);
+            }
+            self.0.with_current(read)
+        }
+    }
+    let existing = vec![20; 65536];
+    f.store.put_bytes(&existing).unwrap();
+    let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
+    let import_rejected = f
+        .provider
+        .presign(&current, f.authorize(&existing))
+        .is_err();
+    assert!(
+        upload_rejected && import_rejected,
+        "expired ACKs: upload_rejected={upload_rejected}, import_rejected={import_rejected}"
+    );
+    assert!(matches!(
+        f.provider.presign(&f.current, f.authorize(&existing)),
+        Ok(BlobAdmission::Existing(_))
+    ));
+    assert_eq!(f.provider.expire(2399).unwrap(), 0);
+}

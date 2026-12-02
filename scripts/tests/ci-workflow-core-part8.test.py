@@ -241,7 +241,7 @@ class WorkflowCorePart8(unittest.TestCase):
         # Formal component identity even if the ordinary build itself succeeds.
         required = {
             'rust.yml': (
-                'pr-governance-preview', 'packaging-contracts',
+                'packaging-contracts',
                 'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
                 'formal-debug-build', 'formal-debug-build-trusted',
                 'formal-endpoint-build', 'formal-endpoint-build-trusted',
@@ -375,12 +375,11 @@ class WorkflowCorePart8(unittest.TestCase):
         self.assertIn('EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}', steps[preflight])
         self.assertIn('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"', steps[source_index + 1])
 
-    def assert_runtime_sync_linker_checkout(self, steps, setup):
+    def assert_runtime_sync_linker_checkout(self, steps):
         tools_indices = [i for i, step in enumerate(steps)
                          if 'uses: actions/checkout@' in step
                          and 'ref: ${{ github.workflow_sha }}' in step]
         self.assertEqual(len(tools_indices), 1)
-        self.assertLess(tools_indices[0], setup)
         self.assertIn('persist-credentials: false', steps[tools_indices[0]])
         source_indices = [i for i, step in enumerate(steps)
                           if 'uses: actions/checkout@' in step
@@ -395,12 +394,10 @@ class WorkflowCorePart8(unittest.TestCase):
                          tools_indices + source_indices)
         self.assertEqual(direct_indices, saved_indices)
         source_index, saved_index = source_indices[0], saved_indices[0]
-        self.assertLess(setup, saved_index)
+        self.assertLess(tools_indices[0], saved_index)
         self.assertLess(saved_index, source_index)
-        self.assertIn('if: ${{ !job.container.id }}\n', steps[setup])
         saved, source = steps[saved_index], steps[source_index]
-        self.assertIn("RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}\n", saved)
-        self.assertEqual(saved.count('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then'), 2)
+        self.assertNotIn('RUNTIME_SYNC_CONTAINER', saved)
         self.assertIn('python3 .github/actions/setup-linux-mold/setup.py\n', saved)
         for name in ('package-release-runtime-sync-container.py', 'ci-test-artifacts.py',
                      'package-runtime-sync-check.sh'):
@@ -444,6 +441,29 @@ class WorkflowCorePart8(unittest.TestCase):
         for filename in ('rust.yml', 'release-packages.yml', 'testnet-packages.yml'):
             jobs = workflow_jobs((ROOT / '.github/workflows' / filename).read_text())
             for name, job in jobs.items():
+                if (filename == 'release-packages.yml'
+                        and name == 'release_gate_runtime_sync' and '    container:' in job):
+                    with self.subTest(workflow=filename, job=name):
+                        steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
+                        tools = steps[0]
+                        self.assertIn('uses: actions/checkout@', tools)
+                        self.assertIn('ref: ${{ github.workflow_sha }}', tools)
+                        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
+                        self.assertNotIn('sparse-checkout-cone-mode: false', tools)
+                        self.assert_runtime_sync_linker_checkout(steps)
+                        source = next(step for step in steps if 'uses: actions/checkout@' in step
+                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
+                        saved = next(step for step in steps if 'name: Save executing workflow tools' in step)
+                        for broken in (
+                                [step for step in steps if step != source],
+                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}',
+                                              'ref: ${{ github.sha }}') if step == source else step for step in steps],
+                                [step for step in steps if step != saved] + [saved],
+                                [step.replace('python3 .github/actions/setup-linux-mold/setup.py\n', '')
+                                 if step == saved else step for step in steps]):
+                            with self.assertRaises(AssertionError):
+                                self.assert_runtime_sync_linker_checkout(broken)
+                    continue
                 if 'uses: ./.github/actions/setup-linux-mold' not in job:
                     continue
                 with self.subTest(workflow=filename, job=name):
@@ -489,25 +509,6 @@ class WorkflowCorePart8(unittest.TestCase):
                     tools = steps[tools_index]
                     self.assertIn('uses: actions/checkout@', tools)
                     self.assertIn('ref: ${{ github.workflow_sha }}', tools)
-                    if (filename == 'release-packages.yml'
-                            and name == 'release_gate_runtime_sync' and '    container:' in job):
-                        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', tools)
-                        self.assertNotIn('sparse-checkout-cone-mode: false', tools)
-                        self.assert_runtime_sync_linker_checkout(steps, setup)
-                        source = next(step for step in steps if 'uses: actions/checkout@' in step
-                                      and 'ref: ${{ needs.plan.outputs.checkoutSha }}' in step)
-                        saved = next(step for step in steps if 'name: Save executing workflow tools' in step)
-                        for broken in (
-                                [step for step in steps if step != source],
-                                [step.replace('ref: ${{ needs.plan.outputs.checkoutSha }}',
-                                              'ref: ${{ github.sha }}') if step == source else step for step in steps],
-                                [step for step in steps if step != saved] + [saved],
-                                [step.replace('if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then',
-                                              'if [[ "$RUNTIME_SYNC_CONTAINER" != true ]]; then')
-                                 if step == saved else step for step in steps]):
-                            with self.assertRaises(AssertionError):
-                                self.assert_runtime_sync_linker_checkout(broken, setup)
-                        continue
                     source_index = setup + 1
                     if (filename == 'rust.yml'
                             and 'sparse-checkout: .github/actions/setup-linux-mold\n' not in tools):
@@ -538,7 +539,7 @@ class WorkflowCorePart8(unittest.TestCase):
 
     def test_real_git_restores_business_files_after_sparse_linker_tools(self):
         tools = re.search(r'^      - name: Check out workflow linker setup\n.*?(?=^      - |\Z)',
-                          JOBS['pr-governance-preview'], re.M | re.S).group()
+                          JOBS['baseline'], re.M | re.S).group()
         pattern = re.search(r'^          sparse-checkout: (.+)$', tools, re.M)[1]
         # The historical-source branch still checks out only the action directory.
         if pattern.startswith('${{'):
@@ -707,45 +708,6 @@ class WorkflowCorePart8(unittest.TestCase):
                     self.assertEqual(effective_job_condition(producer, values, ['success']),
                                      trusted and (event == 'schedule' or
                                                   (event == 'workflow_dispatch' and mode == 'full')))
-
-    def test_governance_preview_is_complete_read_only_and_has_no_gate_authority(self):
-        job = JOBS['pr-governance-preview']
-        for required in (
-                'needs: select',
-                "github.event_name == 'pull_request'",
-                "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')",
-                'contents: read', 'persist-credentials: false', 'fetch-depth: 0',
-                'ref: ${{ needs.select.outputs.tested_sha }}',
-                'python3 scripts/ci-governance-preview.py',
-                '--base-sha "$BASE_SHA"', '--source-sha "$ACTUAL_SOURCE_SHA"',
-                '--tested-sha "$TESTED_SHA"',
-                'BASE_SHA: ${{ github.event.pull_request.base.sha }}',
-                'ACTUAL_SOURCE_SHA: ${{ needs.select.outputs.source_sha }}',
-                'TESTED_SHA: ${{ needs.select.outputs.tested_sha }}',
-                'name: governance-preview-${{ github.run_id }}-${{ github.run_attempt }}',
-                'if: always()'):
-            self.assertIn(required, job)
-        condition = re.search(r'^    if: >-\n(.*?)^    runs-on:', job, re.M | re.S)[1]
-        values = {'github.event_name': 'pull_request', 'needs.select.result': 'success',
-                  'github.event.action': 'labeled', 'github.event.label.name': 'ci-fast-preview',
-                  'github.event.pull_request.draft': False,
-                  "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')": True}
-        # select admits PRs after its periodic-only ancestor is skipped.
-        ancestors = ['skipped', 'success']
-        self.assertTrue(effective_job_condition(condition, values, ancestors))
-        self.assertFalse(effective_job_condition(condition, values, ancestors, cancelled=True))
-        for outcome in ('failure', 'cancelled', 'skipped'):
-            self.assertFalse(effective_job_condition(condition, dict(values, **{'needs.select.result': outcome}), ancestors))
-        self.assertFalse(effective_job_condition(condition, dict(values, **{'github.event.pull_request.draft': True}), ancestors))
-        self.assertNotIn('continue-on-error', job)
-        self.assertNotRegex(job, r'(?m)^\s+[a-z-]+:\s+write\s*$')
-        self.assertNotIn('uses: actions/cache', job)
-        self.assertNotIn('uses: Swatinem/rust-cache', job)
-        self.assertNotIn('full-result', job)
-        for gate in ('required-gate', 'explicit-full-gate'):
-            self.assertNotIn('pr-governance-preview', JOBS[gate])
-            self.assertNotIn('governance-preview-', JOBS[gate])
-
 
 if __name__ == '__main__':
     unittest.main()
