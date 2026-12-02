@@ -12,6 +12,51 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
             .expect("replication")
     };
 
+    // Prepare the persisted restart input through real engine commits, rather
+    // than requiring eight background commits to fit a scheduling deadline.
+    let seed_config = build_config();
+    let mut seed_engine = PosNodeEngine::new(&seed_config).expect("seed engine");
+    let mut seed_replication = super::super::replication::ReplicationRuntime::new(
+        seed_config.replication.as_ref().expect("seed replication config"),
+        &seed_config.node_id,
+    )
+    .expect("seed replication");
+    let seed_store = super::super::pos_state_store::PosNodeStateStore::from_replication(
+        seed_config.replication.as_ref().expect("seed replication config"),
+    );
+    let mut seed_hook = RecordingExecutionHook::new(Arc::new(Mutex::new(Vec::new())));
+    for height in 1..=8 {
+        let tick = seed_engine
+            .tick(
+                &seed_config.node_id,
+                &seed_config.world_id,
+                super::super::runtime_util::now_unix_ms(),
+                None,
+                Some(&mut seed_replication),
+                None,
+                None,
+                Vec::new(),
+                Some(&mut seed_hook),
+            )
+            .expect("seed commit");
+        assert_eq!(tick.consensus_snapshot.committed_height, height);
+        assert_eq!(tick.consensus_snapshot.last_execution_height, height);
+        seed_store
+            .save_engine_state(&seed_engine)
+            .expect("persist seed state");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let seeded = seed_store.load().expect("load seeded state").expect("seeded state");
+    assert_eq!(seeded.committed_height, 8);
+    assert_eq!(seeded.last_execution_height, 8);
+    assert_eq!(
+        seed_replication
+            .latest_persisted_commit_height(&seed_config.world_id)
+            .expect("seeded replication height"),
+        seeded.committed_height
+    );
+    drop(seed_replication);
+
     let mut runtime = NodeRuntime::new(build_config()).with_execution_hook(
         RecordingExecutionHook::new(Arc::new(Mutex::new(Vec::new()))),
     );
