@@ -4,23 +4,91 @@ use std::{
     io,
     path::Path,
 };
+fn open_regular(path: &Path, create: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("invalid fence file"));
+    }
+    Ok(file)
+}
+/// Owns the lock file without exposing an unlockable raw handle.
+/// ```compile_fail
+/// # use oasis7_runtime::stage_s1::sequencer::LocalFlockSequencer;
+/// fn unlock(lock: &LocalFlockSequencer) { lock.lock_file().unlock().unwrap(); }
+/// ```
 pub struct LocalFlockSequencer {
     lock: File,
+    directory: std::path::PathBuf,
 }
 impl LocalFlockSequencer {
     pub fn acquire(directory: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(directory)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(directory.join("LOCK"))?;
+        let lock = open_regular(&directory.join("LOCK"), true)?;
         lock.try_lock().map_err(io::Error::other)?;
-        Ok(Self { lock })
+        Ok(Self {
+            lock,
+            directory: directory.canonicalize()?,
+        })
     }
-    pub fn lock_file(&self) -> &File {
-        &self.lock
+    pub(super) fn wal_permit(&self) -> WalWritePermit<'_> {
+        WalWritePermit {
+            file: &self.lock,
+            path: self.directory.join("LOCK"),
+            directory: self.directory.clone(),
+            lease: None,
+        }
+    }
+    pub fn commit(
+        &self,
+        wal: &mut super::command_wal::CommandWal,
+        frame: &super::command_wal::WalFrame,
+    ) -> io::Result<()> {
+        self.wal_permit().check(wal.directory(), [0; 16], None)?;
+        wal.commit(frame)
+    }
+}
+/// Borrowed evidence that the actual local/lease lock outlives WAL sync.
+pub(super) struct WalWritePermit<'a> {
+    file: &'a File,
+    path: std::path::PathBuf,
+    directory: std::path::PathBuf,
+    lease: Option<EpochLease>,
+}
+impl WalWritePermit<'_> {
+    pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
+        let canonical = directory.canonicalize()?;
+        if canonical != self.directory {
+            return Err(io::Error::other("WAL fence directory mismatch"));
+        }
+        let named = std::fs::symlink_metadata(&self.path)?;
+        let held = self.file.metadata()?;
+        if !named.is_file() || !held.is_file() {
+            return Err(io::Error::other("WAL fence identity"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if named.dev() != held.dev() || named.ino() != held.ino() {
+                return Err(io::Error::other("WAL fence replaced"));
+            }
+        }
+        if let Some(lease) = self.lease
+            && (lease.world_id != wire || epoch.is_some_and(|value| value != lease.active_epoch))
+        {
+            return Err(io::Error::other("StaleEpochRejected"));
+        }
+        Ok(())
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +116,7 @@ impl EpochLease {
 /// Shared-volume lease adapter: the same OS lock covers lease inspection and WAL sync.
 /// Deploy only on storage that provides coherent cross-host locking and durable writes.
 pub struct EpochFencedSequencer {
+    identity: File,
     lease_path: std::path::PathBuf,
     lease: EpochLease,
 }
@@ -62,12 +131,7 @@ impl EpochFencedSequencer {
         if deadline_ms <= now_ms {
             return Err(io::Error::other("invalid lease deadline"));
         }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
+        let mut file = open_regular(path, true)?;
         file.lock()?;
         let len = file.metadata()?.len();
         let epoch = if len == 0 {
@@ -99,7 +163,9 @@ impl EpochFencedSequencer {
         if let Some(parent) = path.parent() {
             File::open(parent)?.sync_all()?;
         }
+        file.unlock()?;
         Ok(Self {
+            identity: file,
             lease_path: path.into(),
             lease,
         })
@@ -113,24 +179,57 @@ impl EpochFencedSequencer {
         frame: &super::command_wal::WalFrame,
         now_ms: u64,
     ) -> io::Result<()> {
+        self.commit_with_sync(wal, frame, now_ms, |file| file.sync_data())
+    }
+    pub(super) fn commit_with_sync(
+        &self,
+        wal: &mut super::command_wal::CommandWal,
+        frame: &super::command_wal::WalFrame,
+        now_ms: u64,
+        sync: impl FnMut(&File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.with_wal_write(now_ms, |permit| {
+            permit.check(wal.directory(), self.lease.world_id, Some(frame.epoch))?;
+            wal.commit_with_sync(frame, sync)
+        })
+    }
+    pub(super) fn with_wal_write<T>(
+        &self,
+        now_ms: u64,
+        action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
+    ) -> io::Result<T> {
         use std::io::Read;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&self.lease_path)?;
+        let mut file = open_regular(&self.lease_path, false)?;
         file.lock()?;
-        if file.metadata()?.len() != 32 {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let expected = self.identity.metadata()?;
+            let actual = file.metadata()?;
+            if actual.dev() != expected.dev() || actual.ino() != expected.ino() {
+                return Err(io::Error::other("WAL lease replaced"));
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = &self.identity;
+        if file.metadata()?.len() != 32 || !file.metadata()?.is_file() {
             return Err(io::Error::other("corrupt lease"));
         }
         let mut bytes = [0; 32];
         file.read_exact(&mut bytes)?;
         let current = EpochLease::decode(bytes);
-        if current != self.lease
-            || frame.epoch != current.active_epoch
-            || now_ms > current.lease_deadline_ms
-        {
+        if current != self.lease || now_ms > current.lease_deadline_ms {
             return Err(io::Error::other("StaleEpochRejected"));
         }
-        wal.commit(frame)
+        let parent = self
+            .lease_path
+            .parent()
+            .ok_or_else(|| io::Error::other("lease directory"))?;
+        action(WalWritePermit {
+            file: &file,
+            path: self.lease_path.clone(),
+            directory: parent.canonicalize()?,
+            lease: Some(current),
+        })
     }
 }

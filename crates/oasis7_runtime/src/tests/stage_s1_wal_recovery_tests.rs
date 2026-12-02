@@ -192,3 +192,202 @@ fn newest_segment_cannot_finish_below_the_confirmed_tick() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn wal_epoch_fence_rejects_unrelated_directory() {
+    use crate::stage_s1::sequencer::EpochFencedSequencer;
+    let root = std::env::temp_dir().join(format!("o7-fence-directory-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("owner")).unwrap();
+    std::fs::create_dir_all(root.join("foreign")).unwrap();
+    let lease = EpochFencedSequencer::acquire(&root.join("owner/LEASE"), [1; 16], 0, 10).unwrap();
+    let mut wal = CommandWal::create(&root.join("foreign"), 1, 0).unwrap();
+    let path = root.join("foreign/wal_00000000000000000001.seg");
+    let before = std::fs::read(&path).unwrap();
+    let result = lease.commit(
+        &mut wal,
+        &WalFrame {
+            epoch: 1,
+            tick: 1,
+            payload: vec![7],
+        },
+        1,
+    );
+    assert!(
+        result.is_err(),
+        "unrelated directory was written under another owner's lease"
+    );
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wal_epoch_fence_rejects_symlink_lease_name() {
+    use crate::stage_s1::sequencer::EpochFencedSequencer;
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("o7-fence-symlink-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("LEASE");
+    let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
+    let mut wal = CommandWal::create(&root, 1, 0).unwrap();
+    std::fs::rename(&path, root.join("saved-lease")).unwrap();
+    symlink(root.join("saved-lease"), &path).unwrap();
+    let segment = root.join("wal_00000000000000000001.seg");
+    let before = std::fs::read(&segment).unwrap();
+    assert!(
+        lease
+            .commit(
+                &mut wal,
+                &WalFrame {
+                    epoch: 1,
+                    tick: 1,
+                    payload: vec![7]
+                },
+                1
+            )
+            .is_err()
+    );
+    assert_eq!(std::fs::read(segment).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
+    use crate::stage_s1::sequencer::*;
+    let root = std::env::temp_dir().join(format!("o7-fence-sync-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("LEASE");
+    let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
+    let mut wal = CommandWal::create(&root, 1, 0).unwrap();
+    let frame = WalFrame {
+        epoch: 1,
+        tick: 1,
+        payload: vec![7],
+    };
+    let mut syncs = 0;
+    lease
+        .commit_with_sync(&mut wal, &frame, 1, |file| {
+            let other = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)?;
+            assert!(other.try_lock().is_err());
+            assert_eq!(file.metadata()?.len(), frame.encode()?.len() as u64);
+            syncs += 1;
+            file.sync_data()
+        })
+        .unwrap();
+    assert_eq!(syncs, 1);
+    let next = WalFrame { tick: 2, ..frame };
+    assert!(lease.commit(&mut wal, &next, 11).is_err());
+    assert!(
+        lease
+            .commit_with_sync(&mut wal, &next, 1, |_| Err(std::io::Error::other(
+                "unknown sync"
+            )))
+            .is_err()
+    );
+    let after_unknown = std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap();
+    assert!(lease.commit(&mut wal, &next, 1).is_err());
+    assert_eq!(
+        std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap(),
+        after_unknown
+    );
+    assert!(
+        lease
+            .with_wal_write(1, |permit| {
+                std::fs::rename(&path, root.join("old-lease"))?;
+                std::fs::write(&path, lease.lease().encode())?;
+                permit.check(&root, [1; 16], Some(1))
+            })
+            .is_err()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
+    use crate::stage_s1::sequencer::LocalFlockSequencer;
+    let root = std::env::temp_dir().join(format!("o7-local-fence-{}", std::process::id()));
+    let local = LocalFlockSequencer::acquire(&root.join("owner")).unwrap();
+    let mut foreign = CommandWal::create(&root.join("foreign"), 1, 0).unwrap();
+    let frame = WalFrame {
+        epoch: 1,
+        tick: 1,
+        payload: vec![7],
+    };
+    assert!(local.commit(&mut foreign, &frame).is_err());
+    let mut own = CommandWal::create(&root.join("owner"), 1, 0).unwrap();
+    local.commit(&mut own, &frame).unwrap();
+    let before = std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap();
+    std::fs::rename(root.join("owner/LOCK"), root.join("owner/old-lock")).unwrap();
+    std::fs::write(root.join("owner/LOCK"), []).unwrap();
+    assert!(
+        local
+            .commit(&mut own, &WalFrame { tick: 2, ..frame })
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap(),
+        before
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
+    use crate::stage_s1::sequencer::EpochFencedSequencer;
+    let root = std::env::temp_dir().join(format!("o7-fence-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("LEASE");
+    let lease = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
+    let mut wal = CommandWal::create(&root, 1, 0).unwrap();
+    std::fs::rename(&path, root.join("old-lease")).unwrap();
+    std::fs::write(&path, lease.lease().encode()).unwrap();
+    assert!(
+        lease
+            .commit(
+                &mut wal,
+                &WalFrame {
+                    epoch: 1,
+                    tick: 1,
+                    payload: vec![7]
+                },
+                1
+            )
+            .is_err()
+    );
+    assert!(
+        std::fs::read(root.join("wal_00000000000000000001.seg"))
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wal_parent_and_child_locks_cannot_both_own_the_child_wal() {
+    use crate::stage_s1::sequencer::LocalFlockSequencer;
+    let root = std::env::temp_dir().join(format!("o7-nested-fence-{}", std::process::id()));
+    let parent = LocalFlockSequencer::acquire(&root).unwrap();
+    let child = LocalFlockSequencer::acquire(&root.join("child")).unwrap();
+    let mut wal = CommandWal::create(&root.join("child"), 1, 0).unwrap();
+    let frame = WalFrame {
+        epoch: 1,
+        tick: 1,
+        payload: vec![7],
+    };
+    let parent_wrote = parent.commit(&mut wal, &frame).is_ok();
+    let child_wrote = child
+        .commit(
+            &mut wal,
+            &WalFrame {
+                tick: if parent_wrote { 2 } else { 1 },
+                ..frame
+            },
+        )
+        .is_ok();
+    assert!(
+        !parent_wrote && child_wrote,
+        "both independent directory locks were accepted for one WAL"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
