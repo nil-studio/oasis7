@@ -1,8 +1,6 @@
 name: CodeQL Advisory
 
 on:
-  pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
   schedule:
     - cron: '17 */6 * * *'
     - cron: '29 3 * * *'
@@ -17,17 +15,16 @@ on:
 permissions:
   contents: read
 
-# Only this PR is superseded. Maintenance runs do not share a pending bucket.
+# Maintenance runs do not share a pending bucket.
 concurrency:
-  group: oasis7-codeql-run-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: oasis7-codeql-run-${{ github.run_id }}
+  cancel-in-progress: false
 
 cache-mode: read
 
 jobs:
   plan:
     name: CodeQL / plan
-    if: github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft && vars.OASIS7_CODEQL_MODE != '' && vars.OASIS7_CODEQL_MODE != 'off' && vars.OASIS7_CODEQL_MODE != 'baseline')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -70,6 +67,8 @@ jobs:
           import json, os, pathlib, subprocess, tempfile
           event = json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
           kind = os.environ['GITHUB_EVENT_NAME']
+          if kind not in ('schedule', 'workflow_dispatch'):
+              raise SystemExit('unsupported CodeQL workflow event')
           mode, slots = os.environ['CODEQL_MODE'], os.environ['CODEQL_SLOTS']
           if mode not in ('off', 'baseline', 'observe') or slots not in ('1', '2'):
               raise SystemExit('invalid CodeQL operational mode/slot configuration')
@@ -88,7 +87,6 @@ jobs:
                   or (k.endswith('/extended') and v == 'observe') for k, v in batches.items()):
               raise SystemExit('invalid CodeQL batch modes')
           default = event['repository']['default_branch']
-          pr = event.get('pull_request', {})
           profile, scope = os.environ['CODEQL_PROFILE'], 'all'
           if kind == 'schedule':
               schedules = {'17 */6 * * *': ('default', 'non-rust'),
@@ -96,24 +94,20 @@ jobs:
               if event.get('schedule') not in schedules:
                   raise SystemExit('unknown CodeQL maintenance schedule')
               profile, scope = schedules[event['schedule']]
-          if kind == 'pull_request':
-              profile = 'default'
           if profile not in ('default', 'extended'):
               raise SystemExit('invalid CodeQL profile')
           def in_scope(unit):
               return scope == 'all' or (unit == 'rust-repo') == (scope == 'rust')
           def timeout_minutes(language):
-              if language == 'rust' and profile == 'default' and kind != 'pull_request':
+              if language == 'rust' and profile == 'default':
                   return 90
               return 45 if language == 'rust' or profile == 'extended' else 20
           checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           if checkout != os.environ['GITHUB_SHA']:
               raise SystemExit('actual checkout differs from event analysis identity')
-          base = pr.get('base', {}).get('sha', checkout)
-          head = pr.get('head', {}).get('sha', checkout)
-          inactive = (mode == 'off' or (kind == 'pull_request' and
-                      (mode != 'observe' or pr.get('draft') or event.get('action') in ('closed', 'converted_to_draft'))))
-          if kind != 'pull_request' and os.environ['GITHUB_REF'] != 'refs/heads/' + default:
+          base = head = checkout
+          inactive = (mode == 'off')
+          if os.environ['GITHUB_REF'] != 'refs/heads/' + default:
               raise SystemExit('maintenance scan requires trusted default branch')
           plan = {'schema': 'oasis7-codeql-plan/v1', 'profile': profile, 'maintenance_scope': scope,
                   'status': 'disabled', 'identity': {'event_base': base, 'source_head': head, 'checkout': checkout},
@@ -138,22 +132,17 @@ jobs:
                                  '--base', base, '--head', head, '--checkout', checkout, '--profile', profile,
                                  '--policy', str(trusted / 'codeql-policy.json'), '--output', str(out),
                                  '--mode', mode, '--event', kind, '--default-branch', default,
-                                 '--pr-number', str(pr.get('number', 0)), '--max-slots', slots,
-                                 '--batch-modes', json.dumps(batches)]
-                      if kind != 'pull_request':
-                          # A PR may still run the previous trusted-base CLI.
-                          command.extend(['--full', '--maintenance-scope', scope])
+                                 '--pr-number', '0', '--max-slots', slots,
+                                 '--batch-modes', json.dumps(batches), '--full', '--maintenance-scope', scope]
                       subprocess.run(command, check=True, cwd=trusted)
                       plan = json.loads(out.read_text())
                   else:
                       # Fixed full-context candidates; operational batches still constrain bootstrap.
                       units = list(allowed.items())
-                      selected = [u for u in allowed if batches.get(u + '/' + profile) and in_scope(u) and
-                                  (kind != 'pull_request' or batches[u + '/' + profile] == 'observe')]
+                      selected = [u for u in allowed if batches.get(u + '/' + profile) and in_scope(u)]
                       plan.update(status='selected' if selected else 'disabled', selected_units=selected,
                                   candidate_units=list(allowed), not_selected_reasons={u: 'batch_disabled'
-                                      if u + '/' + profile not in batches else
-                                      ('maintenance_scope' if not in_scope(u) else 'pr_baseline_only')
+                                      if u + '/' + profile not in batches else 'maintenance_scope'
                                       for u in allowed if u not in selected},
                                   fallback_reasons=['trusted-base planner unavailable: four-language candidates'])
                       plan['matrix']['include'] = [dict(unit=u, language=lang, slot=i % int(slots),
@@ -171,7 +160,6 @@ jobs:
           for row in rows:
               batch_mode = batches.get(row['unit'] + '/' + profile)
               if (inactive or batch_mode is None or not in_scope(row['unit']) or
-                  (kind == 'pull_request' and batch_mode != 'observe') or
                   allowed.get(row['unit']) != row['language'] or row['slot'] not in range(int(slots)) or
                   row['category'] != 'oasis7/' + row['unit'] + '/' + profile or row['build_mode'] != 'none' or
                   row['queries'] != ('security-extended' if profile == 'extended' else '') or
@@ -325,7 +313,7 @@ jobs:
           PY
       - id: rust_tools
         name: Verify the pinned Rust default production bundle
-        if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request'
+        if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default'
         timeout-minutes: 5
         run: |
           mkdir "$RUNNER_TEMP/codeql-rust-production-tools"
@@ -381,7 +369,7 @@ jobs:
             --profile "$CODEQL_PROFILE"
       - id: rust_budget
         name: Reserve Rust upload time within the actual job budget
-        if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request'
+        if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default'
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
@@ -486,7 +474,7 @@ jobs:
           RUST_PREPARATION: ${{ steps.rust_prepare.outcome }}
           EXTRACTION: ${{ steps.analyze.outcome }}
           RUST_QUERIES: ${{ steps.rust_production.outcome }}
-          PATCHED_RUST: ${{ matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request' && 'true' || 'false' }}
+          PATCHED_RUST: ${{ matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && 'true' || 'false' }}
         run: |
           python3 -I - <<'PY'
           import os
@@ -575,7 +563,7 @@ jobs:
           overwrite: false
           retention-days: 7
       - name: Persist Rust production evidence
-        if: always() && matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request' && steps.rust_prepare.outcome != 'skipped'
+        if: always() && matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && steps.rust_prepare.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oasis7-codeql-rust-production-${{ github.run_id }}-${{ github.run_attempt }}
