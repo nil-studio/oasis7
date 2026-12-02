@@ -263,7 +263,7 @@ impl BlobUpload<'_> {
     /// Transport must drop its inbound chunk before calling; workspace remains
     /// charged across finish, publish (including existing decode), and manifest commit.
     pub fn finish(mut self, current: &impl CurrentWorld) -> Result<StoredBlob> {
-        let tick = current.with_current(|a| self.provider.check(a, &self.permit.request))?;
+        current.with_current(|a| self.provider.check(a, &self.permit.request))?;
         self.writer.finish().map_err(stream)?;
         let receipt = self
             .writer
@@ -273,6 +273,7 @@ impl BlobUpload<'_> {
                 stream(error)
             })?;
         self.publication.commit(receipt)?;
+        let tick = current.with_current(|a| self.provider.check(a, &self.permit.request))?;
         let r = self.permit.request.request();
         if !self
             .provider
