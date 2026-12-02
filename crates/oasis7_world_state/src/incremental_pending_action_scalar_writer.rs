@@ -159,7 +159,9 @@ pub(super) fn prepare_pending_scalar_record_v1<
         limit: max_pending_node_bytes,
     };
     let mut action = w.tree()?;
-    schema::visit(&source.action, |key, value| w.field(&mut action, key, value))?;
+    schema::visit(&source.action, |key, value| {
+        w.field(&mut action, key, value)
+    })?;
     let mut envelope = w.tree()?;
     w.put(
         &mut envelope,

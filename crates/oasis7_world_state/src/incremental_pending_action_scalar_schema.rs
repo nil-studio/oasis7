@@ -4,8 +4,8 @@ use crate::incremental_record_columns_read::ColumnCellV1;
 use oasis7_agent_api::world_action::Action;
 #[path = "incremental_pending_action_fixed_fields.rs"]
 mod fields;
-pub(super) use fields::{Field, FixedChild, ReadChild};
 use fields::ActionField;
+pub(super) use fields::{Field, FixedChild, ReadChild};
 
 pub(super) trait Scalar: Sized {
     fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError>;
