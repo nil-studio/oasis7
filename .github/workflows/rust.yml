@@ -1414,28 +1414,11 @@ jobs:
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
 
   formal-debug-build:
-    container: &formal-candidate-container
-      image: &formal-candidate-image ${{ needs.select.outputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
-      options: >-
-        --user 1001:1001 --init
-        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      FORMAL_CANDIDATE_IMAGE: &formal-candidate-image ${{
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
-      CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
-      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
-      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     needs: select
-    outputs:
-      artifact: ${{ steps.component-artifact.outputs.artifact }}
     if: >-
       always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_formal_process == 'true' &&
       !(github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
@@ -1457,27 +1440,11 @@ jobs:
     secrets: inherit
 
   formal-debug-build-trusted:
-    container: &formal-trusted-container
-      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
-      options: >-
-        --user 1001:1001 --init
-        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      RUST_FORMAL_BUILD_IMAGE: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
-      CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
-      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
-      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     needs: [select, cache-bootstrap-maintenance]
-      artifact: ${{ steps.component-artifact.outputs.artifact }}
     if: >-
       always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_formal_process == 'true' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
@@ -1504,7 +1471,14 @@ jobs:
       contents: read
       actions: read
       packages: read
-    container: *formal-candidate-container
+    container: &formal-candidate-container
+      image: &formal-candidate-image ${{ needs.select.outputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     defaults:
       run:
         shell: bash
@@ -1776,7 +1750,14 @@ jobs:
       contents: read
       actions: read
       packages: read
-    container: *formal-trusted-container
+    container: &formal-trusted-container
+      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      options: >-
+        --user 1001:1001 --init
+        --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     defaults:
       run:
         shell: bash

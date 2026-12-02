@@ -31,6 +31,8 @@ on:
         required: false
         default: ""
     outputs:
+      artifact:
+        value: ${{ jobs.formal-debug-build.outputs.artifact || jobs.formal-debug-build-trusted.outputs.artifact }}
       cache_key:
         value: ${{ jobs.formal-debug-build-trusted.outputs.cache_key }}
       cache_confirmed:
