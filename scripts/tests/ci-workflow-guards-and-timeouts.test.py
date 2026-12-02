@@ -128,9 +128,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/pages.yml': {
                 'deploy': 5,
             },
-            '.github/workflows/ecs-build-metrics.yml': {
-                'build-metrics': 150,
-            },
             '.github/workflows/ecs-packages.yml': {
                 'web': 18,
                 'native': 135,
@@ -158,7 +155,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'build-components': 125,
                 'build': 10,
                 'verify': 130,
-                'attempt-release-reference': 50,
                 'capacity-long': 360,
                 'full-node-long': 360,
                 'summary': 5,

@@ -361,7 +361,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertIn(
             "    container:\n"
             "      image: >-\n"
-            "        ${{ needs.select.outputs.ordinary_candidate_image == 'true' &&\n"
+            "        ${{ (needs.select.outputs.ordinary_build_image || needs.select.outputs.ordinary_candidate_image) == 'true' &&\n"
             f"            '{image}' || '' }}}}\n"
             "      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec\n"
             f"      volumes:\n        - {checkout}:{checkout}\n",
@@ -405,6 +405,14 @@ class WorkflowCorePart2(unittest.TestCase):
             'ordinary_candidate_image: ${{ steps.workflow-plan.outputs.ordinary_candidate_image }}',
             JOBS['select'],
         )
+        self.assertIn(
+            'ordinary_build_image: ${{ steps.workflow-plan.outputs.ordinary_build_image }}',
+            JOBS['select'],
+        )
+        self.assertIn(
+            'ordinary_host_docker_partitions: ${{ steps.workflow-plan.outputs.ordinary_host_docker_partitions',
+            JOBS['select'],
+        )
         projection_script = workflow_step_script(JOBS['select'], 'Publish workflow scheduling projection')
         with tempfile.TemporaryDirectory() as proj_tmp:
             proj_root = Path(proj_tmp)
@@ -435,10 +443,39 @@ class WorkflowCorePart2(unittest.TestCase):
                     env=dict(os.environ, RUNNER_TEMP=proj_tmp, GITHUB_OUTPUT=str(proj_out)),
                     check=True,
                 )
+                out_text = proj_out.read_text()
                 self.assertIn(
                     f'ordinary_candidate_image={str(expected_eligible).lower()}\n',
-                    proj_out.read_text(),
+                    out_text,
                 )
+                self.assertIn(
+                    f'ordinary_build_image={str(expected_eligible).lower()}\n',
+                    out_text,
+                )
+                expected_host_parts = '[]' if expected_eligible else '["native-0","native-1","native-2","native-3"]'
+                self.assertIn(
+                    f'ordinary_host_docker_partitions={expected_host_parts}\n',
+                    out_text,
+                )
+            for contract, exp_cand, exp_build, exp_parts in (
+                ({'candidate_container_eligible': False, 'build_container_eligible': True, 'host_docker_partitions': ['native-0']},
+                 False, True, '["native-0"]'),
+                ({'candidate_container_eligible': True, 'build_container_eligible': True, 'host_docker_partitions': []},
+                 True, True, '[]'),
+                ({'candidate_container_eligible': False, 'build_container_eligible': False, 'host_docker_partitions': ['native-0', 'native-1']},
+                 False, False, '["native-0","native-1"]'),
+            ):
+                (proj_root / 'selection.json').write_text(json.dumps(base_plan | {'ordinary_execution_contract': contract}))
+                proj_out.unlink(missing_ok=True)
+                subprocess.run(
+                    ['bash', '--noprofile', '--norc', '-euo', 'pipefail', '-c', projection_script],
+                    env=dict(os.environ, RUNNER_TEMP=proj_tmp, GITHUB_OUTPUT=str(proj_out)),
+                    check=True,
+                )
+                out_text = proj_out.read_text()
+                self.assertIn(f'ordinary_candidate_image={str(exp_cand).lower()}\n', out_text)
+                self.assertIn(f'ordinary_build_image={str(exp_build).lower()}\n', out_text)
+                self.assertIn(f'ordinary_host_docker_partitions={exp_parts}\n', out_text)
         boundary = '      - name: Identify ordinary workspace cache'
         for name in ('oasis7-test-build-candidate', 'oasis7-test-build-trusted'):
             original = JOBS[name]

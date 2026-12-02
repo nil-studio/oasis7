@@ -2,29 +2,121 @@
 """Executable ownership and lightweight service dependency contracts."""
 from pathlib import Path
 import json
+import os
 import re
 import tomllib
 import unittest
+import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-OWNERS = {
-    'oasis7_provider_local_bridge': ['oasis7_provider_local_bridge'],
-    'oasis7_provider_tools': ['oasis7_llm_agent_demo', 'oasis7_llm_provider_probe', 'oasis7_provider_parity_bench'],
-    'oasis7_launcher_backend': ['oasis7_game_launcher', 'oasis7_web_launcher'],
-    'oasis7_client_cli': ['oasis7_pure_api_client'],
-    'oasis7_protocol_tools': ['oasis7_chain_transfer_submit_client', 'oasis7_rollback_strict_audit_evidence'],
-    'oasis7_simulator': ['oasis7_init_demo'],
-    'oasis7_chain_runtime': ['oasis7_chain_runtime', 'oasis7_local_server', 'oasis7_viewer_live', 'oasis7_viewer_server', 'oasis7_viewer_demo'],
-    'oasis7_ops_tools': ['oasis7_generate_world_artifact', 'oasis7_governance_registry_audit',
-                        'oasis7_governance_registry_import',
-                        'oasis7_liveops_grant_cli',
-                        'oasis7_runtime_module_routing_perf', 'oasis7_testnet_faucet',
-                        'oasis7_world_repair_rebuild'],
-}
+ORIGINAL_EXECUTABLE_NAMES = frozenset({
+    'oasis7_chain_runtime',
+    'oasis7_chain_transfer_submit_client',
+    'oasis7_game_launcher',
+    'oasis7_generate_world_artifact',
+    'oasis7_governance_registry_audit',
+    'oasis7_governance_registry_import',
+    'oasis7_init_demo',
+    'oasis7_liveops_grant_cli',
+    'oasis7_llm_agent_demo',
+    'oasis7_llm_provider_probe',
+    'oasis7_local_server',
+    'oasis7_provider_local_bridge',
+    'oasis7_provider_parity_bench',
+    'oasis7_pure_api_client',
+    'oasis7_rollback_strict_audit_evidence',
+    'oasis7_runtime_module_routing_perf',
+    'oasis7_testnet_faucet',
+    'oasis7_viewer_demo',
+    'oasis7_viewer_live',
+    'oasis7_viewer_server',
+    'oasis7_web_launcher',
+    'oasis7_world_repair_rebuild',
+})
 
 
 def manifest(package):
     return tomllib.loads((ROOT / 'crates' / package / 'Cargo.toml').read_text())
+
+
+def workspace_ownership(root):
+    """Resolve active path members and Cargo binary forms, without pinning owners."""
+    root = root.resolve()
+    workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
+    excluded = {p.resolve() for pattern in workspace.get('exclude', []) for p in root.glob(pattern)}
+    explicit = {root / member for member in workspace['members'] if not any(c in member for c in '*?[')}
+    if any(not (path / 'Cargo.toml').is_file() for path in explicit):
+        raise AssertionError('missing explicit workspace member manifest')
+    pending = []
+    for pattern in workspace['members']:
+        paths = list(root.glob(pattern))
+        if not paths:
+            raise AssertionError('workspace member pattern has no matches: ' + pattern)
+        pending.extend(p for p in paths if p in explicit or p.resolve() not in excluded)
+    visited, packages, executables = set(), {}, {}
+    while pending:
+        directory = pending.pop().resolve()
+        if directory in visited:
+            continue
+        visited.add(directory)
+        if not directory.is_relative_to(root):
+            raise AssertionError('workspace member escapes repository')
+        data = tomllib.loads((directory / 'Cargo.toml').read_text())
+        package = data['package']['name']
+        if package in packages:
+            raise AssertionError('duplicate package identity: ' + package)
+        packages[package] = directory
+        if package == 'oasis7' and (data['package'].get('autobins') is not False
+                or data.get('bin') or list((directory / 'src/bin').rglob('*.rs'))):
+            raise AssertionError('the core package must remain a library')
+        tables = [data, *data.get('target', {}).values()]
+        for table in tables:
+            for kind in ('dependencies', 'build-dependencies', 'dev-dependencies'):
+                for name, spec in table.get(kind, {}).items():
+                    if not isinstance(spec, dict):
+                        continue
+                    parent = directory
+                    if spec.get('workspace') is True:
+                        spec = workspace.get('dependencies', {}).get(name, {})
+                        parent = root
+                    if not isinstance(spec, dict) or 'path' not in spec:
+                        continue
+                    path = (parent / spec['path']).resolve()
+                    if path.is_relative_to(root) and path not in excluded:
+                        pending.append(path)
+        declared = {}
+        for target in data.get('bin', []):
+            name = target['name']
+            if name in declared:
+                raise AssertionError('duplicate explicit binary: ' + name)
+            source = target.get('path')
+            if source is None:
+                choices = ([directory / 'src/main.rs'] if name == package else []) + [
+                    directory / 'src/bin' / (name + '.rs'), directory / 'src/bin' / name / 'main.rs']
+                choices = [path for path in choices if path.is_file()]
+                if len(choices) != 1:
+                    raise AssertionError('ambiguous or missing binary source: ' + name)
+                source = str(choices[0].relative_to(directory))
+            declared[name] = directory / source
+        targets = list(declared.items())
+        if data['package'].get('autobins', True):
+            explicit_sources = {path.resolve() for path in declared.values()}
+            automatic = [(package, directory / 'src/main.rs')]
+            automatic += [(p.stem, p) for p in (directory / 'src/bin').glob('*.rs')]
+            automatic += [(p.parent.name, p) for p in (directory / 'src/bin').glob('*/main.rs')]
+            targets += [(name, path) for name, path in automatic
+                        if name not in declared and path.resolve() not in explicit_sources and path.is_file()]
+        for name, path in targets:
+            normalized = Path(os.path.abspath(path))
+            if not path.is_file() or path.resolve() != normalized or not normalized.is_relative_to(directory):
+                raise AssertionError('invalid binary source: ' + str(path))
+            if name in executables:
+                raise AssertionError('duplicate binary identity: ' + name)
+            executables[name] = (package, normalized)
+    if not packages:
+        raise AssertionError('workspace has no active packages')
+    return executables, packages
 
 
 def flat_rust_imports(source, crate_path):
@@ -646,21 +738,9 @@ class Ownership(unittest.TestCase):
             self.assertIs(core['package']['autobins'], False)
             self.assertFalse(core.get('bin', []))
             self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
-        seen = set()
-        for package, names in OWNERS.items():
-            directory = ROOT / 'crates' / package
-            data = manifest(package)
-            declared = {item['name']: item for item in data.get('bin', [])}
-            if (directory / 'src/main.rs').exists():
-                declared.setdefault(package, {'path': 'src/main.rs'})
-            if data['package'].get('autobins', True):
-                for source in (directory / 'src/bin').glob('*.rs'):
-                    declared.setdefault(source.stem, {'path': str(source.relative_to(directory))})
-            self.assertEqual(set(declared), set(names), package)
-            for name, target in declared.items():
-                self.assertNotIn(name, seen)
-                seen.add(name)
-                self.assertTrue((directory / target['path']).is_file(), name)
+        actual, _ = workspace_ownership(ROOT)
+        self.assertTrue(ORIGINAL_EXECUTABLE_NAMES.issubset(actual),
+                        ORIGINAL_EXECUTABLE_NAMES - actual.keys())
 
     def test_newapi_service_has_no_transitive_world_dependency(self):
         self.assertFalse((ROOT / 'crates/oasis7_newapi_bridge_service').exists())
@@ -1019,13 +1099,148 @@ class Ownership(unittest.TestCase):
                 self.assertTrue({'oasis7', 'oasis7_node'}.isdisjoint(table), package)
 
     def test_no_cross_package_source_borrowing_from_binary_directories(self):
-        for package in ['oasis7', *OWNERS, 'oasis7_hosted_access']:
-            directory = ROOT / 'crates' / package
+        executables, packages = workspace_ownership(ROOT)
+        directories = {packages[executables[name][0]] for name in ORIGINAL_EXECUTABLE_NAMES}
+        directories.update(ROOT / 'crates' / name for name in ('oasis7', 'oasis7_hosted_access'))
+        for directory in directories:
             for source in (directory / 'src').rglob('*.rs'):
                 for relative in re.findall(r'#\[path\s*=\s*"([^"]+)"\]', source.read_text()):
                     target = (source.parent / relative).resolve()
                     if '/src/bin/' in str(target):
                         self.assertTrue(target.is_relative_to(directory), f'{source}: {relative}')
+
+
+class ExecutableOwnership(unittest.TestCase):
+    def fixture(self, layout):
+        temporary = tempfile.TemporaryDirectory(prefix='o7-executable-owners-')
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        (root / 'Cargo.toml').write_text('[workspace]\nmembers=' + json.dumps(
+            ['crates/' + package for package in layout]) + '\n')
+        for package, names in layout.items():
+            directory = root / 'crates' / package
+            (directory / 'src/bin').mkdir(parents=True)
+            (directory / 'Cargo.toml').write_text(
+                f'[package]\nname="{package}"\nversion="0.1.0"\n')
+            (directory / 'src/lib.rs').write_text('')
+            for name in names:
+                (directory / 'src/bin' / (name + '.rs')).write_text('fn main() {}')
+        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
+            path = root / 'crates/oasis7_game_client/src' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('')
+        return root
+
+    def fixed(self, root):
+        with patch.dict(globals(), ROOT=root):
+            Ownership().test_core_is_library_and_original_executable_names_survive_once()
+
+    def test_fixed_identity_accepts_arbitrary_owner_moves_and_additions(self):
+        root = self.fixture({'historical': ORIGINAL_EXECUTABLE_NAMES})
+        self.fixed(root)
+        directory = root / 'crates/historical'
+        directory.rename(root / 'crates/next_owner')
+        directory = root / 'crates/next_owner'
+        (directory / 'Cargo.toml').write_text('[package]\nname="next_owner"\nversion="0.1.0"\n')
+        (root / 'Cargo.toml').write_text('[workspace]\nmembers=["crates/next_owner"]\n')
+        (directory / 'src/bin/additional_tool.rs').write_text('fn main() {}')
+        self.fixed(root)
+        self.assertEqual(workspace_ownership(root)[0]['oasis7_viewer_live'][0], 'next_owner')
+
+    def test_missing_original_duplicate_member_and_implicit_path_member_fail(self):
+        for damage in ('missing', 'duplicate', 'implicit'):
+            with self.subTest(damage=damage):
+                root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'other': []})
+                directory = root / 'crates/app'
+                if damage == 'missing':
+                    (directory / 'src/bin/oasis7_viewer_live.rs').unlink()
+                else:
+                    (root / 'crates/other/src/bin/oasis7_viewer_live.rs').write_text('fn main() {}')
+                    if damage == 'implicit':
+                        (root / 'Cargo.toml').write_text('[workspace]\nmembers=["crates/app"]\n')
+                        with (directory / 'Cargo.toml').open('a') as file:
+                            file.write('[dev-dependencies]\nother={path="../other"}\n')
+                with self.assertRaises(AssertionError):
+                    self.fixed(root)
+
+    def test_explicit_directory_and_main_targets_and_disabled_autobins(self):
+        root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'main_tool': []})
+        directory = root / 'crates/app'
+        (directory / 'src/bin/oasis7_viewer_live.rs').unlink()
+        nested = directory / 'src/bin/oasis7_viewer_live/main.rs'
+        nested.parent.mkdir()
+        nested.write_text('fn main() {}')
+        (root / 'crates/main_tool/src/main.rs').write_text('fn main() {}')
+        self.fixed(root)
+        self.assertIn('main_tool', workspace_ownership(root)[0])
+        with (directory / 'Cargo.toml').open('a') as file:
+            file.write('autobins=false\n')
+        with self.assertRaises(AssertionError):
+            self.fixed(root)
+        with (directory / 'Cargo.toml').open('a') as file:
+            for name in sorted(ORIGINAL_EXECUTABLE_NAMES):
+                path = 'src/bin/oasis7_viewer_live/main.rs' if name == 'oasis7_viewer_live' else f'src/bin/{name}.rs'
+                file.write(f'[[bin]]\nname="{name}"\npath="{path}"\n')
+        self.fixed(root)
+
+    def test_internal_parent_components_preserve_valid_source_identity(self):
+        root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
+        directory = root / 'crates/app'
+        with (directory / 'Cargo.toml').open('a') as file:
+            file.write('[[bin]]\nname="oasis7_viewer_live"\n'
+                       'path="src/bin/../bin/oasis7_viewer_live.rs"\n')
+        self.fixed(root)
+        source = directory / 'src/bin/oasis7_viewer_live.rs'
+        source.unlink()
+        source.symlink_to(directory / 'src/lib.rs')
+        with self.assertRaises(AssertionError):
+            self.fixed(root)
+
+    def test_invalid_and_duplicate_explicit_targets_cannot_hide_automatic_sources(self):
+        for source, duplicate in [('src/missing.rs', False), ('../foreign.rs', False),
+                                  ('src/bin/oasis7_viewer_live.rs', True)]:
+            root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
+            (root / 'crates/foreign.rs').write_text('fn main() {}')
+            target = f'[[bin]]\nname="oasis7_viewer_live"\npath="{source}"\n'
+            with (root / 'crates/app/Cargo.toml').open('a') as file:
+                file.write(target * (2 if duplicate else 1))
+            with self.assertRaises(AssertionError):
+                self.fixed(root)
+
+    def test_explicit_source_rename_retires_the_implicit_original_identity(self):
+        for shape in ('main', 'file', 'directory'):
+            with self.subTest(shape=shape):
+                name = 'oasis7_viewer_live'
+                root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES - {name}, name: []})
+                directory = root / 'crates' / name
+                source = {'main': 'src/main.rs', 'file': f'src/bin/{name}.rs',
+                          'directory': f'src/bin/{name}/main.rs'}[shape]
+                path = directory / source
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fn main() {}')
+                with (directory / 'Cargo.toml').open('a') as file:
+                    file.write(f'[[bin]]\nname="renamed"\npath="{source}"\n')
+                with self.assertRaises(AssertionError):
+                    self.fixed(root)
+
+    def test_missing_explicit_workspace_member_is_not_silently_dropped(self):
+        for missing in ('missing', 'missing*'):
+            with self.subTest(member=missing):
+                root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES})
+                (root / 'Cargo.toml').write_text(f'[workspace]\nmembers=["crates/app","crates/{missing}"]\n')
+                with self.assertRaises(AssertionError):
+                    self.fixed(root)
+
+    def test_core_library_constraint_follows_the_actual_package_identity(self):
+        root = self.fixture({'app': ORIGINAL_EXECUTABLE_NAMES, 'relocated': []})
+        directory = root / 'crates/relocated'
+        (directory / 'Cargo.toml').write_text('[package]\nname="oasis7"\nversion="0.1.0"\nautobins=false\n')
+        self.fixed(root)
+        (directory / 'src/bin/unexpected.rs').write_text('fn main() {}')
+        with (directory / 'Cargo.toml').open('a') as file:
+            file.write('[[bin]]\nname="unexpected"\npath="src/bin/unexpected.rs"\n')
+        with self.assertRaises(AssertionError):
+            self.fixed(root)
 
 
 if __name__ == '__main__':
