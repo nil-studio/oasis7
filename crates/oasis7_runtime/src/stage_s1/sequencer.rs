@@ -38,7 +38,7 @@ impl LocalFlockSequencer {
         std::fs::create_dir_all(directory)?;
         let directory = directory.canonicalize()?;
         let lock = coordinate(&directory)?;
-        let binding = Binding::acquire(&directory, None)?;
+        let binding = Binding::acquire(&directory, None, &lock)?;
         Ok(Self {
             lock,
             binding,
@@ -76,6 +76,8 @@ pub(super) struct WalWritePermit<'a> {
 impl WalWritePermit<'_> {
     pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
         self.binding.check()?;
+        self.binding
+            .check_coordination(self.coordination.unwrap_or(self.file))?;
         if let Some(coordination) = self.coordination {
             super::fence_identity::same_file(coordination, &self.directory.join("LOCK"))?;
         }
@@ -153,7 +155,7 @@ impl EpochFencedSequencer {
             .file_name()
             .and_then(|v| v.to_str())
             .ok_or_else(|| io::Error::other("lease filename"))?;
-        let binding = Binding::acquire(&parent, Some(leaf))?;
+        let binding = Binding::acquire(&parent, Some(leaf), &coordination)?;
         let path = parent.join(leaf);
         let mut file = open_regular(&path, true)?;
         file.lock()?;
@@ -230,6 +232,7 @@ impl EpochFencedSequencer {
             .parent()
             .ok_or_else(|| io::Error::other("lease directory"))?;
         let _coordination = coordinate(parent)?;
+        self.binding.check_coordination(&_coordination)?;
         self.binding.check()?;
         let mut file = open_regular(&self.lease_path, false)?;
         file.lock()?;

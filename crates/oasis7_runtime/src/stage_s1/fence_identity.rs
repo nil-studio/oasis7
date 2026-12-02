@@ -6,8 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
-    if matches!(fs::symlink_metadata(directory.join("BINDING")),Err(ref error) if error.kind()==io::ErrorKind::NotFound)
-    {
+    let create = match fs::symlink_metadata(directory.join("BINDING")) {
+        Ok(_) => false,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+        Err(error) => return Err(error),
+    };
+    if create {
         for entry in fs::read_dir(directory)? {
             if entry?.file_name() != "LOCK" {
                 return Err(invalid());
@@ -15,7 +19,7 @@ pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
         }
     }
     let path = directory.join("LOCK");
-    let file = open_regular(&path, true)?;
+    let file = open_regular(&path, create)?;
     file.try_lock().map_err(io::Error::other)?;
     same_file(&file, &path)?;
     Ok(file)
@@ -42,17 +46,19 @@ pub(super) struct Binding {
     file: File,
     path: PathBuf,
     record: Vec<u8>,
+    coordination_id: [u8; 16],
 }
 impl Binding {
-    pub fn acquire(directory: &Path, leaf: Option<&str>) -> io::Result<Self> {
+    pub fn acquire(directory: &Path, leaf: Option<&str>, coordination: &File) -> io::Result<Self> {
         let directory = directory.canonicalize()?;
         #[cfg(unix)]
         super::command_wal::sync_ancestors(&directory, sync_directory)?;
-        Self::acquire_with_sync(&directory, leaf, sync_directory)
+        Self::acquire_with_sync(&directory, leaf, coordination, sync_directory)
     }
     fn acquire_with_sync(
         directory: &Path,
         leaf: Option<&str>,
+        coordination: &File,
         mut sync: impl FnMut(&Path) -> io::Result<()>,
     ) -> io::Result<Self> {
         let name = leaf.unwrap_or("");
@@ -61,7 +67,10 @@ impl Binding {
         {
             return Err(invalid());
         }
+        same_file(coordination, &directory.join("LOCK"))?;
+        let coordination_id = coordination_identity(coordination)?;
         let mut record = b"O7F1".to_vec();
+        record.extend_from_slice(&coordination_id);
         record.push(u8::from(leaf.is_some()));
         record.extend_from_slice(&(name.len() as u16).to_le_bytes());
         record.extend_from_slice(name.as_bytes());
@@ -93,11 +102,18 @@ impl Binding {
             file: open_regular(&path, false)?,
             path,
             record,
+            coordination_id,
         };
         binding.check()?;
         // Also complete a prior publisher's uncertain directory flush.
         sync(directory)?;
         Ok(binding)
+    }
+    pub fn check_coordination(&self, file: &File) -> io::Result<()> {
+        if coordination_identity(file)? != self.coordination_id {
+            return Err(invalid());
+        }
+        Ok(())
     }
     pub fn check(&self) -> io::Result<()> {
         same_file(&self.file, &self.path)?;
@@ -114,6 +130,25 @@ impl Binding {
     }
 }
 
+fn coordination_identity(file: &File) -> io::Result<[u8; 16]> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        let mut id = [0; 16];
+        id[..8].copy_from_slice(&metadata.dev().to_le_bytes());
+        id[8..].copy_from_slice(&metadata.ino().to_le_bytes());
+        Ok(id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "WAL fence identity backend",
+        ))
+    }
+}
 fn sync_directory(directory: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -169,6 +204,27 @@ mod tests {
             .commit(&mut wal, &frame(2))
             .unwrap();
         fs::remove_dir_all(path).unwrap();
+        for replace in [false, true] {
+            let path = root();
+            let local = LocalFlockSequencer::acquire(&path).unwrap();
+            let mut wal = CommandWal::create(&path, 1, 0).unwrap();
+            fs::rename(path.join("LOCK"), path.join("old-lock")).unwrap();
+            if replace {
+                fs::write(path.join("LOCK"), []).unwrap();
+            }
+            assert!(LocalFlockSequencer::acquire(&path).is_err());
+            assert!(local.commit(&mut wal, &frame(1)).is_err());
+            assert_eq!(
+                fs::metadata(path.join("wal_00000000000000000001.seg"))
+                    .unwrap()
+                    .len(),
+                0
+            );
+            if !replace {
+                assert!(!path.join("LOCK").exists());
+            }
+            fs::remove_dir_all(path).unwrap();
+        }
         let path = root();
         let epoch = EpochFencedSequencer::acquire(&path.join("LEASE_A"), [1; 16], 0, 10).unwrap();
         let mut wal = CommandWal::create(&path, 1, 0).unwrap();
@@ -237,15 +293,15 @@ mod tests {
         let path = root();
         let _lock = coordinate(&path).unwrap();
         assert!(
-            Binding::acquire_with_sync(&path, None, |_| Err(io::Error::other(
+            Binding::acquire_with_sync(&path, None, &_lock, |_| Err(io::Error::other(
                 "injected directory sync"
             )))
             .is_err()
         );
         // Complete the uncertain prior rename under the same coordination lock.
-        let binding = Binding::acquire(&path, None).unwrap();
+        let binding = Binding::acquire(&path, None, &_lock).unwrap();
         binding.check().unwrap();
-        assert!(Binding::acquire(&path, Some("LEASE")).is_err());
+        assert!(Binding::acquire(&path, Some("LEASE"), &_lock).is_err());
         fs::remove_dir_all(path).unwrap();
     }
 }
