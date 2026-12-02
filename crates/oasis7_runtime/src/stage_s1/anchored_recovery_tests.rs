@@ -258,8 +258,10 @@ fn recovery_flush_failure_never_returns_a_writer_even_for_an_intact_guard() {
 
 #[test]
 fn fenced_future_epoch_short_headers_and_unknown_names_preserve_evidence() {
-    for damage in 0..6 {
+    let mut accepted = Vec::new();
+    for damage in 0..10 {
         let root = temporary_root();
+        fs::create_dir(&root).unwrap();
         let scope = WalScope::new("world", "genesis").unwrap();
         let lease = super::super::sequencer::EpochFencedSequencer::acquire(
             &root.join("LEASE"),
@@ -275,9 +277,9 @@ fn fenced_future_epoch_short_headers_and_unknown_names_preserve_evidence() {
         );
         let path = segment_path(&directory, 1);
         match damage {
-            0..=2 => {
+            0..=6 => {
                 let bytes = WalFrame {
-                    epoch: 2,
+                    epoch: if damage < 3 { 2 } else { 0 },
                     ..frame(1)
                 }
                 .encode()
@@ -286,11 +288,11 @@ fn fenced_future_epoch_short_headers_and_unknown_names_preserve_evidence() {
                     .append(true)
                     .open(&path)
                     .unwrap()
-                    .write_all(&bytes[..[24, 31, 40][damage]])
+                    .write_all(&bytes[..[24, 31, 40, 132, 24, 31, 40][damage]])
                     .unwrap();
             }
-            3 => fs::write(directory.join("unrecognized"), b"keep").unwrap(),
-            4 => std::os::unix::fs::symlink(&path, segment_path(&directory, 2)).unwrap(),
+            7 => fs::write(directory.join("unrecognized"), b"keep").unwrap(),
+            8 => std::os::unix::fs::symlink(&path, segment_path(&directory, 2)).unwrap(),
             _ => {
                 let mut file = open_regular(&path, false).unwrap();
                 let (header, _) = read_prefix(&mut file, scope, 1).unwrap();
@@ -304,24 +306,47 @@ fn fenced_future_epoch_short_headers_and_unknown_names_preserve_evidence() {
         }
         let original = fs::read(&path).unwrap();
         let mut callbacks = 0;
-        assert!(
-            AnchoredWriter::recover_genesis(
-                &directory,
-                scope,
-                [1; 32],
-                &mut work(),
-                WalFence::Fenced(&lease, 1),
-                |frame| {
-                    callbacks += 1;
-                    ledger(frame)
-                },
-            )
-            .is_err(),
-            "damage {damage}"
+        let result = AnchoredWriter::recover_genesis(
+            &directory,
+            scope,
+            [1; 32],
+            &mut work(),
+            WalFence::Fenced(&lease, 1),
+            |frame| {
+                callbacks += 1;
+                ledger(frame)
+            },
         );
-        assert_eq!(callbacks, 0);
-        assert_eq!(fs::read(&path).unwrap(), original);
+        if result.is_ok() || callbacks != 0 || fs::read(&path).unwrap() != original {
+            accepted.push(damage);
+        }
         drop(lease);
         fs::remove_dir_all(root).unwrap();
     }
+    assert!(
+        accepted.is_empty(),
+        "accepted/changed fenced cases: {accepted:?}"
+    );
+}
+
+#[test]
+fn local_zero_epoch_remains_valid() {
+    let f = Fixture::new();
+    let value = WalFrame {
+        epoch: 0,
+        ..frame(1)
+    };
+    f.writer()
+        .unwrap()
+        .commit(&value, [1; 32], WalFence::Local(&f.lock))
+        .unwrap();
+    let mut seen = Vec::new();
+    let recovered = f
+        .recover(&mut work(), |value| {
+            seen.push(value.epoch);
+            ledger(value)
+        })
+        .unwrap();
+    assert_eq!(seen, [0]);
+    assert_eq!(recovered.last_tick(), 1);
 }
