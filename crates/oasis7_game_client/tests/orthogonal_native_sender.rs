@@ -112,6 +112,7 @@ impl Fixture {
         thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
             let deadline = Instant::now() + Duration::from_secs(30);
+            let mut requests = 0;
             loop {
                 let mut stream = loop {
                     match listener.accept() {
@@ -127,6 +128,7 @@ impl Fixture {
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
                 let (path, raw, headers) = request(&mut stream);
+                requests += 1;
                 let count = self.originals.lock().unwrap().len();
                 let tick = self.tick.load(Ordering::Acquire);
                 let (kind, mut result) = if path == ControlKind::Authority.path() {
@@ -138,11 +140,11 @@ impl Fixture {
                         ControlKind::Authority,
                         ControlResult::Authority {
                             actor_pubkey: self.cert.actor_id,
-                            next_registration_epoch: Some(1),
+                            next_registration_epoch: self.cert.session_epoch.checked_add(1),
                             next_revocation_nonce: Some(1.into()),
                             authority: Some(SessionAuthority {
                                 active: true,
-                                active_session_epoch: 0,
+                                active_session_epoch: self.cert.session_epoch,
                                 session_pubkey: self.cert.session_pubkey,
                                 certificate_digest: *blake3::hash(&self.cert.encode()).as_bytes(),
                                 allowed_scope_mask: self.cert.allowed_scope_mask.into(),
@@ -153,24 +155,29 @@ impl Fixture {
                     )
                 } else if path == ControlKind::Resume.path() {
                     let r: ResumeRequest = check(&path, &raw, 8);
-                    assert_eq!(r.requested_session_epoch, 0);
+                    assert_eq!(r.session_epoch, self.cert.session_epoch);
+                    let current_new = r.requested_session_epoch > 0;
                     assert_eq!(
                         headers["x-oasis7-session-certificate"],
                         hex::encode(self.cert.encode())
                     );
                     let mut records = Vec::new();
-                    if count >= 2 {
+                    if count >= 2 && !current_new {
                         records.push(self.receipt(41));
                     }
-                    if count > 0 {
+                    if count > 0 && !current_new {
                         records.push(self.receipt(42));
                     }
                     (
                         ControlKind::Resume,
                         ControlResult::Resume(ResumeResult {
                             actor_pubkey: self.cert.actor_id,
-                            session_epoch: 0,
-                            last_committed_seq: Some(if count == 0 { 40 } else { 42 }.into()),
+                            session_epoch: r.requested_session_epoch,
+                            last_committed_seq: if current_new {
+                                None
+                            } else {
+                                Some(if count == 0 { 40 } else { 42 }.into())
+                            },
                             records,
                         }),
                     )
@@ -239,7 +246,11 @@ impl Fixture {
                 )
                 .unwrap();
                 stream.write_all(&body).unwrap();
-                if invalid || wrong_ack || (kind == ControlKind::Resume && count >= 2) {
+                if invalid
+                    || wrong_ack
+                    || (kind == ControlKind::Resume && count >= 2)
+                    || (bad == 6 && requests == 4)
+                {
                     break;
                 }
             }
@@ -379,5 +390,26 @@ fn a_valid_service_signature_over_another_intent_digest_is_not_an_ack() {
     assert!(f.sdk(true, true).is_err());
     server.join().unwrap();
     assert_eq!(f.pending().len(), 1);
+    assert_eq!(f.originals.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it() {
+    let (mut f, listener) = Fixture::new();
+    let server = f.clone().serve(listener, true, 99);
+    assert!(f.sdk(true, true).is_err());
+    server.join().unwrap();
+    let before = f.pending();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = Arc::get_mut(&mut f).unwrap();
+    config.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    config.cert.session_epoch = 1;
+    config.cert.sign(&key(7)).unwrap();
+    config.tick.store(200, Ordering::Release);
+    let server = f.clone().serve(listener, false, 6);
+    let result = f.sdk(false, false).unwrap();
+    server.join().unwrap();
+    assert_eq!(result["old_epoch_requires_proof"], json!([0]));
+    assert_eq!(f.pending(), before);
     assert_eq!(f.originals.lock().unwrap().len(), 1);
 }
