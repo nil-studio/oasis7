@@ -1289,10 +1289,11 @@ class PeriodicAdmission(unittest.TestCase):
             argv = ["ci-full-result.py", "admit-periodic", "--output", str(output), "--github-output", str(github_output)]
             with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
                  mock.patch.object(module, "GitHub", return_value=self.api), mock.patch("builtins.print"), \
+                 mock.patch.object(module, "definition_digest", return_value="other-definition"), \
                  mock.patch.object(module, "datetime", wraps=datetime) as clock:
                 clock.now.return_value = self.now
                 module.main()
-                self.assertEqual(github_output.read_text(), "run_full=true\n")
+                self.assertEqual(github_output.read_text(), "run_full=true\nreason=due\n")
                 self.assertTrue(json.loads(output.read_text())["run_full"])
                 output.unlink()
                 github_output.unlink()
@@ -1492,6 +1493,7 @@ class ReadRetries(unittest.TestCase):
                 argv = ["ci-full-result.py", "admit-periodic", "--output", str(output), "--github-output", str(github_output)]
                 with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
                      mock.patch.object(module, "GitHub", return_value=api), \
+                     mock.patch.object(module, "definition_digest", return_value="definition"), \
                      mock.patch.object(api.opener, "open", side_effect=[self.error(api, 502) for _ in range(3)]), \
                      mock.patch.object(module.time, "sleep"), mock.patch("builtins.print") as printed:
                     with self.assertRaises(ValueError if exhausted else urllib.error.HTTPError):
@@ -1746,6 +1748,7 @@ class CollectionRecovery(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
              mock.patch.object(module, "GitHub", side_effect=factory), \
+             mock.patch.object(module, "definition_digest", return_value=None), \
              mock.patch.object(module, "datetime", wraps=datetime) as date, \
              redirect_stdout(stdout), redirect_stderr(stderr):
             date.now.return_value = scenario.now
@@ -1765,7 +1768,7 @@ class CollectionRecovery(unittest.TestCase):
             self.assertEqual(receipt["previous_full"]["id"], 40)
             self.assertEqual(receipt["control_failure_run_ids"], [41])
             self.assertEqual(receipt["start_gap_seconds"], 4 * 3600)
-            self.assertEqual(github_output.read_text(), "run_full=true\n")
+            self.assertEqual(github_output.read_text(), "run_full=true\nreason=due\n")
             self.assertEqual(json.loads(stdout.getvalue()), receipt)
             self.assertEqual(len(self.facts(stderr)), 1)
             self.assertEqual(api.requests, len(requests))
@@ -2492,6 +2495,233 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         history, observed, resolved = module.periodic_history(api, now)
         self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
         self.assertEqual(([i["run"]["id"] for i in history], [i["id"] for i in observed]), ([88], [88]))
+
+
+class SameShaIdempotencyAndCircuitBreakerTests(unittest.TestCase):
+    def setUp(self):
+        self.base_time = datetime(2026, 10, 30, 0, 0, 0, tzinfo=timezone.utc)
+        self.clock = mock.patch.object(module, "datetime", wraps=datetime)
+        self.clock_mock = self.clock.start()
+        self.clock_mock.now.return_value = self.base_time + timedelta(hours=6)
+        self.addCleanup(self.clock.stop)
+        self.receipt, run, _ = fixture()
+        self.green = dict(
+            run, id=40, run_attempt=1, workflow_id=8, path=module.FULL_WORKFLOW,
+            created_at=self.base_time.isoformat(),
+            run_started_at=self.base_time.isoformat(),
+            updated_at=(self.base_time + timedelta(minutes=30)).isoformat(),
+        )
+        self.receipt["context"].update(
+            run_id=40, run_attempt=1,
+            workflow_ref=f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main",
+        )
+        self.api = History(
+            [self.green],
+            artifacts={40: [{"id": 4001, "name": "ci-full-result-40-1", "expired": False}]},
+            payloads={4001: self.receipt},
+            jobs={(40, 1): [
+                dict(name="select", status="completed", conclusion="success", run_attempt=1,
+                     started_at=self.base_time.isoformat()),
+                dict(name="explicit-full-gate", status="completed", conclusion="success", run_attempt=1),
+            ]},
+            full_workflow_id=8,
+        )
+
+    def context(self, run):
+        return dict(
+            repository=self.api.repository, event_name="schedule", ref="refs/heads/main",
+            workflow_sha=run["head_sha"], source_sha=run["head_sha"],
+            workflow_ref=f"{self.api.repository}/{run['path']}@refs/heads/main",
+            run_id=run["id"], run_attempt=run["run_attempt"],
+        )
+
+    def add_schedule_run(self, run_id, when, *, head_sha=A, status="completed", conclusion="success",
+                         workflow_id=8, path=module.FULL_WORKFLOW):
+        run = dict(
+            self.green, id=run_id, head_sha=head_sha, workflow_id=workflow_id, path=path,
+            status=status, conclusion=conclusion,
+            created_at=when.isoformat(), run_started_at=when.isoformat(),
+            updated_at=(when + timedelta(minutes=1)).isoformat(),
+        )
+        self.api.runs.append(run)
+        return run
+
+    def test_same_sha_verified_suppresses_within_24h_and_keeps_health_green_beyond_5h(self):
+        for hours in (6, 18):
+            now = self.base_time + timedelta(hours=hours)
+            self.clock_mock.now.return_value = now
+            tick = self.add_schedule_run(100 + hours, now, status="in_progress", conclusion=None)
+            decision = module.admit_periodic(self.api, self.context(tick), now, digest="definition")
+            self.assertFalse(decision["run_full"])
+            self.assertEqual(decision["reason"], "same_sha_verified")
+            self.assertEqual(decision["freshness_seconds"], module.SAME_SHA_FRESHNESS_SECONDS)
+            self.assertEqual(decision["verification_identity"], {
+                "source_sha": A, "policy_sha": A, "definition_sha256": "definition", "workflow_id": 8,
+            })
+            tick.update(status="completed", conclusion="success")
+            self.api.jobs[(tick["id"], 1)] = [
+                dict(name="periodic-admission", status="completed", conclusion="success", run_attempt=1),
+                dict(name="select", status="completed", conclusion="skipped", run_attempt=1),
+                dict(name="explicit-full-gate", status="completed", conclusion="skipped", run_attempt=1),
+            ]
+            self.api.artifacts[tick["id"]] = [{
+                "id": tick["id"] * 10, "name": f"ci-periodic-admission-{tick['id']}-1", "expired": False,
+            }]
+            self.api.payloads[tick["id"] * 10] = decision
+            report = module.periodic_health(self.api, now + timedelta(minutes=10))
+            self.assertTrue(report["same_sha_verified"])
+            self.assertEqual(report["last_successful_sha"], A)
+            self.assertEqual(report["start_age_seconds"], hours * 3600 + 600)
+
+        # If observations stop for >5h, health() must still report stale.
+        with self.assertRaisesRegex(ValueError, "missing or stale"):
+            module.periodic_health(self.api, self.base_time + timedelta(hours=23, minutes=30))
+
+    def test_verify_never_accepts_same_sha_verified_observation_as_release_qualification(self):
+        now = self.base_time + timedelta(hours=6)
+        self.clock_mock.now.return_value = now
+        tick = self.add_schedule_run(106, now, status="in_progress", conclusion=None)
+        decision = module.admit_periodic(self.api, self.context(tick), now, digest="definition")
+        tick.update(status="completed", conclusion="success")
+        self.api.jobs[(106, 1)] = [
+            dict(name="periodic-admission", status="completed", conclusion="success", run_attempt=1),
+            dict(name="select", status="completed", conclusion="skipped", run_attempt=1),
+            dict(name="explicit-full-gate", status="completed", conclusion="skipped", run_attempt=1),
+        ]
+        self.api.artifacts[106] = [{"id": 1060, "name": "ci-periodic-admission-106-1", "expired": False}]
+        self.api.payloads[1060] = decision
+        # Exact run_id pointing to the same_sha_verified observation must fail closed.
+        with self.assertRaisesRegex(ValueError, "no full result for its current attempt"):
+            module.find_verified(self.api, A, CONFIG, "definition", run_id=106)
+        # Without any real ci-full-result/v1 receipt, the observation alone cannot qualify A.
+        self.api.runs = [tick]
+        with self.assertRaisesRegex(ValueError, "no complete trusted full result"):
+            module.find_verified(self.api, A, CONFIG, "definition")
+
+    def test_freshness_expiry_or_identity_change_retriggers_full(self):
+        # >24h freshness expiry re-triggers.
+        expired_now = self.base_time + timedelta(hours=24, seconds=1)
+        tick_expired = self.add_schedule_run(124, expired_now, status="in_progress", conclusion=None)
+        decision_expired = module.admit_periodic(self.api, self.context(tick_expired), expired_now, digest="definition")
+        self.assertTrue(decision_expired["run_full"])
+        self.assertEqual(decision_expired["reason"], "due")
+        self.api.runs.remove(tick_expired)
+
+        # definition_digest change re-triggers.
+        within_now = self.base_time + timedelta(hours=6)
+        tick_digest = self.add_schedule_run(125, within_now, status="in_progress", conclusion=None)
+        decision_digest = module.admit_periodic(self.api, self.context(tick_digest), within_now, digest="new-definition")
+        self.assertTrue(decision_digest["run_full"])
+        self.assertEqual(decision_digest["reason"], "due")
+        self.api.runs.remove(tick_digest)
+
+        # source_sha / policy_sha change re-triggers.
+        tick_sha = self.add_schedule_run(126, within_now, head_sha=B, status="in_progress", conclusion=None)
+        decision_sha = module.admit_periodic(self.api, self.context(tick_sha), within_now, digest="definition")
+        self.assertTrue(decision_sha["run_full"])
+        self.assertEqual(decision_sha["reason"], "due")
+        self.api.runs.remove(tick_sha)
+
+        # workflow_id change re-triggers.
+        tick_wf = self.add_schedule_run(
+            127, within_now, status="in_progress", conclusion=None, workflow_id=7, path=module.WORKFLOW,
+        )
+        decision_wf = module.admit_periodic(self.api, self.context(tick_wf), within_now, digest="definition")
+        self.assertTrue(decision_wf["run_full"])
+        self.assertEqual(decision_wf["reason"], "due")
+
+    def test_deterministic_failure_circuit_breaks_while_health_and_verify_remain_red(self):
+        fail_time = self.base_time + timedelta(hours=4)
+        failed = self.add_schedule_run(50, fail_time, status="completed", conclusion="failure")
+        self.api.jobs[(50, 1)] = [
+            dict(name="select", status="completed", conclusion="success", run_attempt=1,
+                 started_at=fail_time.isoformat()),
+            dict(name="full-regression", status="completed", conclusion="failure", run_attempt=1,
+                 steps=[dict(name="Run tests", status="completed", conclusion="failure")]),
+            dict(name="explicit-full-gate", status="completed", conclusion="failure", run_attempt=1,
+                 steps=[dict(name="Gate", status="completed", conclusion="failure")]),
+        ]
+        later = fail_time + timedelta(hours=4)
+        self.clock_mock.now.return_value = later
+        tick = self.add_schedule_run(150, later, status="in_progress", conclusion=None)
+        decision = module.admit_periodic(self.api, self.context(tick), later, digest="definition")
+        self.assertFalse(decision["run_full"])
+        self.assertEqual(decision["reason"], "deterministic_failure_circuit_break")
+        tick.update(status="completed", conclusion="success")
+        self.api.jobs[(150, 1)] = [
+            dict(name="periodic-admission", status="completed", conclusion="success", run_attempt=1),
+            dict(name="select", status="completed", conclusion="skipped", run_attempt=1),
+            dict(name="explicit-full-gate", status="completed", conclusion="skipped", run_attempt=1),
+        ]
+        self.api.artifacts[150] = [{"id": 1500, "name": "ci-periodic-admission-150-1", "expired": False}]
+        self.api.payloads[1500] = decision
+        with self.assertRaises(ValueError):
+            module.periodic_health(self.api, later + timedelta(minutes=10))
+        with self.assertRaisesRegex(ValueError, "newer full attempt"):
+            module.find_verified(self.api, A, CONFIG, "definition")
+        # A new commit on main clears the circuit-breaker once due.
+        tick_new = self.add_schedule_run(151, later + timedelta(minutes=20), head_sha=B, status="in_progress", conclusion=None)
+        decision_new = module.admit_periodic(self.api, self.context(tick_new), later + timedelta(minutes=20), digest="definition")
+        self.assertTrue(decision_new["run_full"])
+        self.assertEqual(decision_new["reason"], "due")
+
+    def test_transient_failure_allows_bounded_single_retry_before_circuit_breaking(self):
+        for failure_setup in ("timed_out_job", "runner_lost_empty_steps"):
+            with self.subTest(failure_setup=failure_setup):
+                self.setUp()
+                t1 = self.base_time + timedelta(hours=4)
+                r1 = self.add_schedule_run(60, t1, status="completed", conclusion="failure")
+                self.api.jobs[(60, 1)] = [
+                    dict(name="select", status="completed", conclusion="success", run_attempt=1, started_at=t1.isoformat()),
+                    dict(
+                        name="full-regression", status="completed",
+                        conclusion="timed_out" if failure_setup == "timed_out_job" else "failure",
+                        run_attempt=1, steps=[] if failure_setup == "runner_lost_empty_steps" else [
+                            dict(name="Run", status="completed", conclusion="cancelled"),
+                        ],
+                    ),
+                    dict(name="explicit-full-gate", status="completed", conclusion="failure", run_attempt=1,
+                         steps=[dict(name="Gate", status="completed", conclusion="failure")]),
+                ]
+                # First transient failure -> bounded single retry allowed.
+                t2 = t1 + timedelta(hours=4)
+                tick1 = self.add_schedule_run(160, t2, status="in_progress", conclusion=None)
+                d1 = module.admit_periodic(self.api, self.context(tick1), t2, digest="definition")
+                self.assertTrue(d1["run_full"])
+                self.assertEqual(d1["reason"], "due")
+
+                # Suppose the single retry also fails transiently -> circuit-break next tick.
+                tick1.update(status="completed", conclusion="timed_out")
+                self.api.jobs[(160, 1)] = [
+                    dict(name="periodic-admission", status="completed", conclusion="success", run_attempt=1),
+                    dict(name="select", status="completed", conclusion="success", run_attempt=1, started_at=t2.isoformat()),
+                    dict(name="explicit-full-gate", status="completed", conclusion="cancelled", run_attempt=1, steps=[]),
+                ]
+                self.api.artifacts[160] = [{"id": 1600, "name": "ci-periodic-admission-160-1", "expired": False}]
+                self.api.payloads[1600] = d1
+                t3 = t2 + timedelta(hours=4)
+                tick2 = self.add_schedule_run(161, t3, status="in_progress", conclusion=None)
+                d2 = module.admit_periodic(self.api, self.context(tick2), t3, digest="definition")
+                self.assertFalse(d2["run_full"])
+                self.assertEqual(d2["reason"], "transient_failure_circuit_break")
+
+    def test_validate_admission_rejects_invalid_suppression_receipts(self):
+        now = self.base_time + timedelta(hours=6)
+        tick = self.add_schedule_run(170, now, status="in_progress", conclusion=None)
+        valid = module.admit_periodic(self.api, self.context(tick), now, digest="definition")
+        for mutator in (
+            lambda r: r.pop("verification_identity"),
+            lambda r: r["verification_identity"].update(workflow_id=999),
+            lambda r: r["verification_identity"].update(definition_sha256=""),
+            lambda r: r.update(freshness_seconds=module.CADENCE_SECONDS - 1),
+            lambda r: r.update(freshness_seconds=3600),
+            lambda r: r["previous_full"].update(conclusion="failure"),
+            lambda r: r.update(reason="deterministic_failure_circuit_break"),
+        ):
+            broken = copy.deepcopy(valid)
+            mutator(broken)
+            with self.assertRaises(ValueError):
+                module.validate_admission(broken, tick, self.api.repository, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
 
 
 if __name__ == "__main__":
