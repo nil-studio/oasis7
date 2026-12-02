@@ -1394,6 +1394,35 @@ def all_cargo_target_roots(sources, directories, manifests):
     return roots
 
 
+def scheduled_viewer_production_binary(config, inputs):
+    """Resolve a trusted logical build name through this immutable Cargo tree.
+
+    The plan forces this exact production build and its artifact verification;
+    a candidate capability declaration alone is never compilation evidence.
+    """
+    name = config.get('artifact_build_contracts', {}).get('viewer_binary', {}).get('bin')
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', name):
+        return None
+    owners = [(package, target) for package, manifest in inputs.get('manifests', {}).items()
+              for target in manifest.get('bin', []) if target.get('name') == name]
+    if len(owners) != 1:
+        return None
+    package, target = owners[0]
+    manifest = inputs['manifests'][package]
+    directory = inputs.get('directories', {}).get(package)
+    path = target.get('path')
+    required = target.get('required-features', [])
+    if (directory is None or not isinstance(path, str) or posixpath.isabs(path)
+            or posixpath.normpath(path) != path or '..' in path.split('/')
+            or posixpath.join(directory, path) not in inputs.get('sources', {})
+            or 'test_tier_required' not in manifest.get('features', {})
+            or not isinstance(required, list) or any(not isinstance(value, str) for value in required)
+            or not set(required) <= default_feature_closure(manifest, initial=['default', 'test_tier_required'])):
+        return None
+    return dict(version=1, package=package, binary=name,
+                features=['test_tier_required'], default_features=True)
+
+
 def default_feature_closure(manifest, *, initial=None):
     features = manifest.get('features', {})
     enabled, pending = set(), (list(initial) if initial is not None else
@@ -3451,7 +3480,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         portable_paths=None, worker_wasm_compile=False, native_root_deltas=None,
                         pixel_platform_driver=False, unit_test_targets=(), unit_test_sources=None,
                         required_group_source_targets=None, registered_ignored=None,
-                        no_default_compile_packages=()):
+                        no_default_compile_packages=(), production_binary=None,
+                        production_proof_paths=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4672,6 +4702,35 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 return False
         return True
 
+    def scheduled_production_proves(path, attribute, owner, test_owners):
+        if (not production_binary or attribute[0] != 'cfg' or owner[0] not in ('fn', 'impl')
+                or any(applies_to(owner, test) or test[1].startswith(owner[1] + '::')
+                       for test in test_owners)
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))):
+            return False
+        package = production_binary['package']
+        if source_owners(path) != {package}:
+            return False
+        manifest = source_inputs.get('manifests', {}).get(package, {})
+        features = default_feature_closure(manifest, initial=['default', *production_binary['features']])
+        # Unknown/negated features remain unknown: dependency unification may
+        # add features, so absence in this local closure is not a negative proof.
+        if gate_value(attribute, True, features, test_build=False) is not True:
+            return False
+        directory = directories[package]
+        roots = {posixpath.join(directory, target['path']) for target in manifest.get('bin', [])
+                 if target.get('name') == production_binary['binary'] and 'path' in target}
+        if 'lib' in manifest or manifest.get('package', {}).get('autolib', True):
+            roots.add(posixpath.join(directory, manifest.get('lib', {}).get('path', 'src/lib.rs')))
+        routes = inherited_paths(path, True, roots=roots)
+        if not any(proven and not opaque and packages == {package}
+                   and all(gate_value(gate, True, features, test_build=False) is True for gate in gates)
+                   for gates, proven, opaque, packages in routes):
+            return False
+        if production_proof_paths is not None:
+            production_proof_paths.add(path)
+        return True
+
     def no_default_production_proves(path, attribute, owner, test_owners):
         owners = source_owners(path)
         if len(owners) != 1:
@@ -4945,6 +5004,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             raise TestPolicyError('new ignored test lacks a trusted execution mapping: ' + path
                                   + '; keep it executable or register its actual ignored-test runner')
         for attribute, owner in added_attrs:
+            if scheduled_production_proves(path, attribute, owner, test_owners):
+                production_cfg_paths.append(path)
+                continue
             if production_import_proves(path, attribute, owner):
                 production_cfg_paths.append(path)
                 continue
@@ -5891,6 +5953,10 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     }
     for before, after in comparisons or [(base, source)]:
         comparison_native_roots = set()
+        production_proof_paths = set()
+        production_binary = (scheduled_viewer_production_binary(
+            config, (source_inputs or {}).get(resolve_commit(after), {}))
+            if 'oasis7_required' in chosen else None)
         changed_policy, changed_ignored, production_cfg = changed_test_policy(
             before, after, paths, feature_owners or {},
             ord_pkgs | sup_pkgs,
@@ -5910,7 +5976,12 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             required_group_source_targets=group_source_targets,
             registered_ignored=(postgres_test_contract(config)
                                 if 'distfs' in chosen else None),
-            no_default_compile_packages=no_default_compile_packages)
+            no_default_compile_packages=no_default_compile_packages,
+            production_binary=production_binary, production_proof_paths=production_proof_paths)
+        if production_proof_paths:
+            previous = plan.setdefault('ordinary_production_binary', production_binary)
+            if previous != production_binary:
+                raise TestPolicyError('source/tested production build tuples differ')
         native_root_comparisons.append(comparison_native_roots)
         policy_paths.update(changed_policy)
         ignored_risk |= changed_ignored

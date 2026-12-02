@@ -1475,8 +1475,41 @@ def target_case_inventory(target, behavior):
     return selected
 
 
+def production_binary_contract(plan):
+    if not isinstance(plan, dict) or 'ordinary_production_binary' not in plan:
+        return None
+    spec = plan['ordinary_production_binary']
+    if (not isinstance(spec, dict)
+            or set(spec) != {'version', 'package', 'binary', 'features', 'default_features'}
+            or type(spec['version']) is not int or spec['version'] != 1
+            or any(not isinstance(spec[key], str)
+                   or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', spec[key]) is None
+                   for key in ('package', 'binary'))
+            or spec['features'] != ['test_tier_required'] or spec['default_features'] is not True
+            or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
+        raise ValueError('invalid scheduled production binary contract')
+    return spec
+
+
+def validate_production_binary(manifest):
+    spec = production_binary_contract(manifest.get('execution_plan'))
+    if spec is None or manifest.get('scope') not in ('ordinary', 'all'):
+        return
+    binary = manifest.get('binaries', {}).get('viewer', {})
+    requested = {value.split('/', 1)[-1] for value in binary.get('requested_features', ())
+                 if isinstance(value, str) and ('/' not in value or value.split('/', 1)[0] == spec['package'])}
+    if (binary.get('package') != spec['package'] or binary.get('target') != spec['binary']
+            or binary.get('target_kind') != ['bin'] or binary.get('test') is not False
+            or binary.get('profile', {}).get('test') is not False
+            or binary.get('default_features') is not True
+            or not set(spec['features']) <= requested
+            or not set(spec['features']) <= set(binary.get('features', ()))):
+        raise ValueError('missing matching scheduled production binary artifact')
+
+
 def validate_ordinary_selection(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
+    validate_production_binary(manifest)
     partition = manifest.get('ordinary_partition')
     if partition is not None and manifest.get('scope') != 'ordinary':
         raise ValueError('ordinary partition requires an ordinary bundle')
@@ -1697,6 +1730,9 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     build_contracts = scope_cfg.get('artifact_build_contracts') or _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {})
     snapshot_owners = scope_cfg.get('snapshot_regression_owners') or _DEFAULT_SCOPE_CONFIG.get('snapshot_regression_owners', {})
     viewer_spec = build_contracts.get('viewer_binary', {})
+    production = production_binary_contract(plan)
+    if production is not None:
+        viewer_spec = {'package': production['package'], 'bin': production['binary']}
     runtime_spec = build_contracts.get('runtime_binary', {})
     endpoint_spec = build_contracts.get('endpoint_binary', {})
     distfs_lib_pkg = build_contracts.get('distfs_lib_package')
@@ -1728,8 +1764,9 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             native_args = required_arguments(plan)
             features = native_args[native_args.index('--features') + 1].split(',') if '--features' in native_args else []
             selected = [('required', ['test', *native_args, '--no-run'], features)]
-            if packages & load_legacy_viewer_process_consumers():
-                viewer_features = package_features([viewer_spec['package']], plan)
+            if production is not None or packages & load_legacy_viewer_process_consumers():
+                viewer_features = (production['features'] if production is not None
+                                   else package_features([viewer_spec['package']], plan))
                 selected.insert(0, ('viewer', ['build', '-p', viewer_spec['package'], '--bin', viewer_spec['bin'],
                                                '--features', ','.join(viewer_features)], viewer_features))
             owners = snapshot_owners
