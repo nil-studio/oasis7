@@ -70,10 +70,12 @@ impl Owner {
         let file = open(&path, create, true)?;
         file.try_lock().map_err(|_| Error::Backpressure)?;
         let inode = named(&file, &path, 0)?.1;
-        let mut binding = open(&binding_path, create, create)?;
         if create {
             file.sync_all().map_err(storage)?;
             lease_store::sync_parent(&path)?;
+        }
+        let mut binding = open(&binding_path, create, create)?;
+        if create {
             let mut record = [0; 28];
             record[..4].copy_from_slice(b"O7C1");
             record[4..20].copy_from_slice(&world);
