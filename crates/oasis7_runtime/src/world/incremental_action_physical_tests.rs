@@ -408,7 +408,6 @@ fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_object
         .unwrap(),
     );
     values.put_state_pages(&delta, &memory).unwrap();
-    drop(values);
 
     let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
     let values = pages.value_session(physical());
