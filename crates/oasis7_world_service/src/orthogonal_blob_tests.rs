@@ -153,6 +153,8 @@ fn actual_upload_existing_import_and_durable_renewal_round_trip() {
     let receipt = f
         .provider
         .read(&f.current, &token, |bytes| {
+            assert!(f.provider.expire(1000).is_err());
+            f.store.prune_orphan_blobs().unwrap();
             output.extend_from_slice(bytes);
             Ok(())
         })
@@ -368,6 +370,7 @@ fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary()
     assert!(f.provider.expire(1000).is_err());
     assert_eq!(f.budget.used(), INDEX_BYTES);
     // Publication installed the actual bytes before its TTL manifest failed.
+    f.store.prune_orphan_blobs().unwrap();
     assert_eq!(
         f.store
             .get(&hex::encode(blake3::hash(&data).as_bytes()))
