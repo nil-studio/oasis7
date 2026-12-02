@@ -755,8 +755,40 @@ run_rust_baseline
     def test_gate_checks_required_context_before_legacy_needs_validator(self):
         name = 'Validate Rust architecture handoff'
         script = workflow_step_script(JOBS['required-gate'], name)
+        native = re.search(r'^# windows-wal-gate/v1\n(.*?)^# windows-wal-gate-end\n', script, re.M | re.S)
+        self.assertIsNotNone(native)
+        prefix = native[1]
+        script = script[:native.start()] + script[native.end():]
+        from types import SimpleNamespace
+        package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', RAW_WORKFLOW)[1]
+        for selected, status, accepted in (('true', 'success', True), ('false', 'skipped', True),
+                                          ('true', 'failure', False), ('true', 'cancelled', False),
+                                          ('true', 'skipped', False), ('false', 'success', False)):
+            for damage in (None, 'route', 'package', 'sha', 'count', 'missing') if selected == 'true' and status == 'success' else (None,):
+                with self.subTest(selected=selected, status=status, damage=damage):
+                    needs = {'select': {'outputs': {'run_windows_wal': selected,
+                             'windows_wal_package': package, 'tested_sha': 'b' * 40}},
+                             'windows-local-wal': {'result': status, 'outputs': {'tested-sha': 'b' * 40, 'cases': '6'}},
+                             'unrelated': {'result': 'failure'}}
+                    if damage in ('route', 'package'):
+                        needs['select']['outputs']['run_windows_wal' if damage == 'route' else 'windows_wal_package'] = 'wrong'
+                    elif damage in ('sha', 'count'):
+                        needs['windows-local-wal']['outputs']['tested-sha' if damage == 'sha' else 'cases'] = '0'
+                    elif damage == 'missing':
+                        del needs['windows-local-wal']
+                    namespace = dict(needs=needs, re=re, os=SimpleNamespace(environ={'WAL_SELECTED': selected, 'WAL_PACKAGE': package}))
+                    if accepted and damage is None:
+                        exec(prefix, namespace)
+                        self.assertEqual(set(needs), {'select', 'unrelated'})
+                    else:
+                        with self.assertRaises((ValueError, KeyError)):
+                            exec(prefix, namespace)
         for gate in ('required-gate', 'explicit-full-gate'):
-            self.assertEqual(workflow_step_script(JOBS[gate], name), script)
+            expected = workflow_step_script(JOBS[gate], name)
+            if gate == 'required-gate':
+                self.assertEqual(expected.count(native[0]), 1)
+                expected = expected.replace(native[0], '', 1)
+            self.assertEqual(expected, script)
             self.assertIn('NEEDS: ${{ steps.rust-architecture-handoff.outputs.legacy-needs }}', JOBS[gate])
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
