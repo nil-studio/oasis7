@@ -475,8 +475,12 @@ pub(super) fn send_correlated_response(
     response: &ViewerResponse,
     request_auth_nonce: Option<u64>,
 ) -> Result<(), ViewerRuntimeLiveServerError> {
-    oasis7_viewer_codec::write_correlated_response_json(writer, response, request_auth_nonce)
-        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+    crate::native_viewer_codec::write_correlated_response_json(
+        writer,
+        response,
+        request_auth_nonce,
+    )
+    .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
     writer.write_all(b"\n")?;
     writer.flush()?;
     Ok(())
@@ -521,7 +525,7 @@ pub(super) fn send_response(
     } else {
         response
     };
-    oasis7_viewer_codec::write_response_json(&mut *writer, response)
+    crate::native_viewer_codec::write_response_json(&mut *writer, response)
         .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
     writer.write_all(b"\n")?;
     writer.flush()?;

@@ -6329,8 +6329,6 @@ version = "0.1.0"
 dependencies = [
  "oasis7_client_api",
  "oasis7_proto",
- "oasis7_runtime_host",
- "oasis7_simulator",
  "serde",
  "serde_json",
 ]

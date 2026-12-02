@@ -31,8 +31,8 @@ mod capability_tests {
     }
 }
 
+pub use crate::native_viewer_codec::ViewerResponse;
 pub use oasis7_client_api::viewer_protocol::*;
-pub use oasis7_viewer_codec::ViewerResponse;
 pub type PromptControlAck = proto::PromptControlAck<WorldTime>;
 pub type AgentChatAck = proto::AgentChatAck<WorldTime>;
 pub type GameplayActionAck = proto::GameplayActionAck<WorldTime>;

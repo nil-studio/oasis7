@@ -3,12 +3,12 @@ use std::hint::black_box;
 use std::io::Write;
 use std::time::Instant;
 
+use oasis7_chain_runtime::native_viewer_codec::{
+    ViewerRequest, ViewerResponse, request_from_json, response_to_json, write_response_json,
+};
 use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
 use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_simulator::{Agent, GeoPos, RejectReason, WorldEventKind};
-use oasis7_viewer_codec::{
-    ViewerRequest, ViewerResponse, request_from_json, response_to_json, write_response_json,
-};
 
 #[derive(Default)]
 struct ObservedWriter {
@@ -73,7 +73,7 @@ fn sample(label: &str, response: &ViewerResponse, iterations: usize) -> serde_js
             let start = Instant::now();
             for _ in 0..iterations {
                 if codec {
-                    oasis7_viewer_codec::write_buffered_response_json(
+                    oasis7_chain_runtime::native_viewer_codec::write_buffered_response_json(
                         &mut buffered,
                         black_box(response),
                     )
