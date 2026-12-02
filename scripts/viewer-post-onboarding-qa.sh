@@ -155,8 +155,10 @@ write_summary() {
     "$console_log_arg" \
     "$console_errors_log_arg" \
     "$stack_logs_dir_arg" <<'PY'
+import ipaddress
 import json
 import pathlib
+import socket
 import sys
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -216,9 +218,42 @@ def canonical_viewer_url(value):
     except (ValueError, TypeError):
         return False
 
+def viewer_origin(value):
+    try:
+        parsed = urlsplit(value)
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        host = parsed.hostname
+        if not host:
+            return None
+        # Browsers canonicalize IPv6 notation and abbreviated/numeric IPv4
+        # hosts (127.1 -> 127.0.0.1) before exposing location.href.
+        try:
+            host = str(ipaddress.ip_address(host))
+        except ValueError:
+            try:
+                host = str(ipaddress.IPv4Address(socket.inet_aton(host)))
+            except OSError:
+                # The stdlib IDNA codec uses IDNA2003 (faß.de -> fass.de),
+                # unlike browsers' IDNA2008/UTS46 serialization. Reject
+                # Unicode input hosts rather than merging distinct origins.
+                # ASCII punycode hosts remain acceptable as serialized.
+                try:
+                    host = host.encode("ascii").decode("ascii").lower()
+                except UnicodeError:
+                    return None
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
+        return (parsed.scheme, host, port)
+    except (ValueError, TypeError):
+        return None
+
+
 checks = {
     "canonicalViewerEntry": (
-        canonical_viewer_url(game_url) and canonical_viewer_url(browser_env.get("url"))
+        canonical_viewer_url(game_url)
+        and canonical_viewer_url(browser_env.get("url"))
+        and viewer_origin(game_url) is not None
+        and viewer_origin(game_url) == viewer_origin(browser_env.get("url"))
     ),
     "canonicalViewerMode": all(
         isinstance(state, dict) and state.get("renderMode") == "viewer"

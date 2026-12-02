@@ -310,6 +310,162 @@ PY
   done
 done
 
+
+# The two individually canonical URLs must also be bound to the same
+# candidate origin. A redirect to another host/scheme/port cannot sign QA.
+qa_origin_cases=(
+  "http://127.0.0.2:4173/viewer.html?render_mode=viewer"
+  "http://127.0.0.1:4174/viewer.html?render_mode=viewer"
+  "https://127.0.0.1:4173/viewer.html?render_mode=viewer"
+  "http://user@127.0.0.1:4173/viewer.html?render_mode=viewer"
+)
+for bad_url in "${qa_origin_cases[@]}"; do
+  python3 - "$qa_dir/browser-env.json" "$bad_url" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  case_out="$lifecycle_tmp/qa-origin-${#bad_url}-$(echo "$bad_url" | sha256sum | cut -c1-12)"
+  if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$qa_good_url" >"$lifecycle_tmp/qa-origin-negative.log" 2>&1; then
+    fail "PostOnboarding QA accepted origin-drifted Viewer URL: $bad_url"
+  else
+    python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+matches = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(matches) == 1, matches
+receipt = json.loads(matches[0].read_text())
+assert receipt["result"] == "block", receipt
+assert receipt["checks"]["canonicalViewerMode"] is True, receipt
+assert receipt["checks"]["canonicalViewerEntry"] is False, receipt
+assert "canonicalViewerEntry" in receipt["failedChecks"], receipt
+PY
+  fi
+done
+python3 - "$qa_dir/browser-env.json" "$qa_good_url" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+# The same origin with different supported canonical routes remains valid.
+for compatible_path in "/" "/index.html?render_mode=auto"; do
+  python3 - "$qa_dir/browser-env.json" "http://127.0.0.1:4173$compatible_path" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  pass_out="$lifecycle_tmp/qa-origin-canonical-${#compatible_path}"
+  if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$pass_out" --url "$qa_good_url" >"$lifecycle_tmp/qa-origin-pass.log" 2>&1; then
+    fail "PostOnboarding QA rejected same-origin canonical navigation: $compatible_path"
+  else
+    python3 - "$pass_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "pass" and data["checks"]["canonicalViewerEntry"], data
+PY
+  fi
+done
+
+
+# Chromium URL serialization canonicalizes some valid same-origin host
+# spellings before exposing location.href; those must not become blockers.
+while IFS='|' read -r requested expected; do
+  [[ -n "$requested" ]] || continue
+  python3 - "$qa_dir/browser-env.json" "$expected" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  case_out="$lifecycle_tmp/qa-canonicalized-host-$(printf '%s' "$requested" | sha256sum | cut -c1-12)"
+  if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$requested" >"$lifecycle_tmp/qa-host-pass.log" 2>&1; then
+    fail "PostOnboarding QA rejected browser-normalized same-origin URL $requested => $expected"
+  else
+    python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "pass", data
+assert data["checks"]["canonicalViewerMode"] and data["checks"]["canonicalViewerEntry"], data
+PY
+  fi
+done <<'EOF'
+http://127.1:4173/viewer.html?render_mode=viewer|http://127.0.0.1:4173/viewer.html?render_mode=viewer
+http://0x7f.1:4173/viewer.html?render_mode=viewer|http://127.0.0.1:4173/viewer.html?render_mode=viewer
+http://[0:0:0:0:0:0:0:1]:4173/viewer.html?render_mode=viewer|http://[::1]:4173/viewer.html?render_mode=viewer
+EOF
+
+
+# Origin identity must not merge an explicit port zero with the default
+# HTTP port, nor fold Unicode IDNA2008 hosts through Python IDNA2003.
+# These pairs were false PASS before the exact origin repairs.
+while IFS='|' read -r requested observed; do
+  [[ -n "$requested" ]] || continue
+  python3 - "$qa_dir/browser-env.json" "$observed" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  case_out="$lifecycle_tmp/qa-origin-strict-$(printf '%s%s' "$requested" "$observed" | sha256sum | cut -c1-12)"
+  if bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$requested" >"$lifecycle_tmp/qa-origin-strict-negative.log" 2>&1; then
+    fail "PostOnboarding QA accepted different browser origin: $requested -> $observed"
+  else
+    python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "block", data
+assert data["checks"]["canonicalViewerMode"] is True, data
+assert data["checks"]["canonicalViewerEntry"] is False, data
+assert "canonicalViewerEntry" in data["failedChecks"], data
+PY
+  fi
+done <<'EOF'
+http://127.0.0.1:0/viewer.html?render_mode=viewer|http://127.0.0.1/viewer.html?render_mode=viewer
+http://faß.de:4173/viewer.html?render_mode=viewer|http://fass.de:4173/viewer.html?render_mode=viewer
+http://faß.de:4173/viewer.html?render_mode=viewer|http://xn--fa-hia.de:4173/viewer.html?render_mode=viewer
+EOF
+
+# ASCII punycode and explicitly equal non-default port remain supported.
+while IFS='|' read -r requested observed; do
+  [[ -n "$requested" ]] || continue
+  python3 - "$qa_dir/browser-env.json" "$observed" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  case_out="$lifecycle_tmp/qa-origin-strict-positive-$(printf '%s%s' "$requested" "$observed" | sha256sum | cut -c1-12)"
+  if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$requested" >"$lifecycle_tmp/qa-origin-strict-positive.log" 2>&1; then
+    fail "PostOnboarding QA rejected valid same-origin canonical URL: $requested -> $observed"
+  else
+    python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "pass", data
+assert data["checks"]["canonicalViewerMode"] and data["checks"]["canonicalViewerEntry"], data
+PY
+  fi
+done <<'EOF'
+http://xn--fa-hia.de:4173/viewer.html?render_mode=viewer|http://xn--fa-hia.de:4173/viewer.html?render_mode=viewer
+http://127.0.0.1:0/viewer.html?render_mode=viewer|http://127.0.0.1:0/viewer.html?render_mode=viewer
+EOF
+
 if [[ "$failures" -ne 0 ]]; then
   printf 'agent-browser lifecycle contract: RED (%s failure(s))\n' "$failures" >&2
   exit 1
