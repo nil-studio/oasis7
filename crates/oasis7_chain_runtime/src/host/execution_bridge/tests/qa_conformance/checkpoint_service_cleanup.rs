@@ -1,6 +1,6 @@
 //! Close the child only after its canonical service response has completed.
 use super::*;
-use oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 

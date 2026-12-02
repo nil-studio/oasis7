@@ -64,7 +64,7 @@
 
         <h2>底层 Viewer Debug 快速开始</h2>
         <h3>1) 启动 live server</h3>
-        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_viewer_runtime --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
+        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
         <p>该路径仅用于 Viewer/debug；若显式改用 <code>--no-llm</code>，只允许 observer/debug。</p>
 
         <h3>2) 启动 Web Viewer</h3>

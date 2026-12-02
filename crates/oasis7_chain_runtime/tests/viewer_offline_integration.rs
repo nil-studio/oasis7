@@ -1,6 +1,6 @@
 #![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
 
-use oasis7_viewer_runtime::{ViewerServer, ViewerServerConfig};
+use oasis7_chain_runtime::{ViewerServer, ViewerServerConfig};
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::net::{TcpListener, TcpStream};
@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oasis7_simulator::WorldScenario;
-use oasis7_viewer_runtime::viewer::{
+use oasis7_chain_runtime::viewer::{
     VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerResponse, ViewerStream,
     generate_viewer_demo,
 };
+use oasis7_simulator::WorldScenario;
 
 #[cfg(feature = "test_tier_required")]
 #[test]

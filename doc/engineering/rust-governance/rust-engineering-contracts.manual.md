@@ -134,7 +134,7 @@ PYTHON=python3.12 npm test --prefix crates/oasis7_agent_api/protocol_conformance
 真实 handler fixtures 由 `oasis7_viewer_runtime` 的 `signed_read_protocol_handler_fixtures` 测试逐项对照，需显式更新时执行：
 
 ```bash
-env -u RUSTC_WRAPPER OASIS7_UPDATE_PROTOCOL_FIXTURES=1 cargo test -p oasis7_viewer_runtime --lib signed_read_protocol_handler_fixtures
+env -u RUSTC_WRAPPER OASIS7_UPDATE_PROTOCOL_FIXTURES=1 cargo test -p oasis7_game_client --lib signed_read_protocol_handler_fixtures
 ```
 
 上述命令按唯一测试名过滤；测试的完整模块名以 `cargo test -- --list` 为准。更新后撤去环境变量重新运行，确认 committed fixture 与实际 handler 一致，再执行 TS 样例。原 `game_wire`、`wire_contracts` 和 parser/handler 拒绝测试分别留结果；生成通过不代替 wire、安全或世界效果验证。首次 TS 没有旧版本，只建立当前基线。

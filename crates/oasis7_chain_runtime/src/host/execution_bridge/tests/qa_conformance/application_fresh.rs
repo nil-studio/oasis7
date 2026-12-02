@@ -4,7 +4,7 @@ use oasis7_runtime_host::provider_loopback_adapter::{DecisionProvider, ProviderL
 use oasis7_runtime_host::provider_loopback_http::{
     ContinuousAgentRequestContextV1, ContinuousAgentTurnContextV1,
 };
-use oasis7_viewer_runtime::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 
 #[test]
 fn real_tcp_hosted_fresh_admission_observes_reserves_and_invokes_provider() {
