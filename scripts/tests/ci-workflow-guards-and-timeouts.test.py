@@ -683,7 +683,11 @@ class WindowsWalContract(unittest.TestCase):
                 **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
                 'WAL_PACKAGE': self.package,
             })
-            return 'selected=true' in output.read_text()
+            outputs = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            self.assertEqual(set(outputs), {'selected', 'package'})
+            self.assertEqual(outputs['package'], self.package)
+            self.assertIn(outputs['selected'], ('true', 'false'))
+            return outputs['selected'] == 'true'
 
     def test_selection_is_conservative_and_does_not_rely_on_new_policy_fields(self):
         def plan(packages):
@@ -743,6 +747,7 @@ class WindowsWalContract(unittest.TestCase):
         jobs = workflow_jobs(self.raw)
         native = jobs['windows-local-wal']
         self.assertIn('runs-on: windows-2022', native)
+        self.assertIn("always() && !cancelled() && needs.select.result == 'success'", native)
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
         self.assertIn('if not cases or any(', native)
