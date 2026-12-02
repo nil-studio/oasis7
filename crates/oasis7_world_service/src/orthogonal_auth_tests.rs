@@ -9,6 +9,19 @@ fn raw<T: serde::Serialize>(path: &str, request: T, seed: u8) -> Vec<u8> {
     serde_json::to_vec(&sign_read_request(path, request, &hex::encode([seed; 32])).unwrap())
         .unwrap()
 }
+// Exercise the public original-replay consumer, not a private publication hook
+// or a fabricated snapshot registry/root. This is not Host/WAL durability proof.
+fn replay(world: &mut World, event: CapabilityAuthorizationEvent) {
+    let snapshot = world.snapshot();
+    let mut journal = world.journal().clone();
+    journal.append(oasis7_runtime::WorldEvent {
+        id: snapshot.last_event_id + 1,
+        time: snapshot.state.time,
+        caused_by: None,
+        body: oasis7_runtime::WorldEventBody::CapabilityAuthorization(event),
+    });
+    *world = World::from_snapshot(snapshot, journal).unwrap();
+}
 struct Fixture {
     world: World,
     cert: SessionDelegationCert,
@@ -62,14 +75,13 @@ impl Fixture {
             master_signature: [0; 64],
         };
         cert.sign(&master).unwrap();
-        world
-            .append_capability_authorization_event_batch(vec![
-                CapabilityAuthorizationEvent::SessionDelegationRegistered {
-                    certificate_bytes: cert.encode(),
-                    host_tick: 1,
-                },
-            ])
-            .unwrap();
+        replay(
+            &mut world,
+            CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                certificate_bytes: cert.encode(),
+                host_tick: 1,
+            },
+        );
         Self { world, cert }
     }
     fn request(&self) -> PresignRequest {
@@ -165,14 +177,13 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
         signature: [0; 64],
     };
     revoke.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
-    f.world
-        .append_capability_authorization_event_batch(vec![
-            CapabilityAuthorizationEvent::SessionDelegationRevoked {
-                revocation_bytes: revoke.encode().to_vec(),
-                host_tick: 3,
-            },
-        ])
-        .unwrap();
+    replay(
+        &mut f.world,
+        CapabilityAuthorizationEvent::SessionDelegationRevoked {
+            revocation_bytes: revoke.encode().to_vec(),
+            host_tick: 3,
+        },
+    );
     assert!(
         WorldAuthority::at_host_tick(&f.world, 3)
             .unwrap()

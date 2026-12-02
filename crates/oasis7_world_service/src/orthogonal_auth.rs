@@ -44,7 +44,7 @@ impl<'a> WorldAuthority<'a> {
                 .clone()
                 .ok_or("missing World genesis")?,
         };
-        identity.validate()?;
+        identity.validate().map_err(|e| e.to_string())?;
         Ok(Self {
             world,
             identity,
