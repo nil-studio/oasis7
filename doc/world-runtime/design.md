@@ -711,3 +711,5 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#
 Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自定epoch或从时间生成revocation nonce。显式创建必须先取得严格`VerifiedResume`基线；open_existing缺文件/坏AEAD/坏分区不能重建。新Intent先读取next_seq准备并签名，再由NativeOutbox完整锁RMW持久；并发失配不发包，只有durable commit/read产生的`DurablePacket`可交真实HTTP。服务端Intent ACK即使严格验真也不裁剪Outbox，只有signed resume逐raw proof才清理；网络/写入unknown保原bytes/seq/epoch，恢复按序发送原件，不重新签成新效果。
 
 同一仍有效session下已过期的pending Intent原件仍送Host决定持久NOOP，客户端不跳过41先造42。旧epoch/已失效证书而缺closed-epoch原件证明时保留并报告，不能从active/current epoch或watermark推断已关闭/可丢弃。Native消费者不包含注册/revoke、Blob传输、renderer/默认切流、投影游标刷新或真实Continue性能验收；这些原义务保持后继，不以CLI/TCP与持久队列测试替代真实世界结果。
+
+Native CLI消费通过现有`oasis7_pure_api_client orthogonal --request-json`显式入口：closed、有界JSON外层仅含typed SDK request及master/session私钥文件路径，既有private_key_file逐文件验证nofollow/单链接/当前owner/0600/精确32B后借入SDK，不增secret URL/环境变量渠道；重复命令载体拒绝。该入口消费#8095实际main，复用SDK全部持久与原件恢复顺序，真实子进程/TCP矩阵仅证明客户端行为，不证明HTTP Host、闭epoch、Windows或世界结果。
