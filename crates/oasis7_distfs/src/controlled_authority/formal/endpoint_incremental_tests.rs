@@ -121,15 +121,36 @@ fn signed_iws_genesis_and_cancelled_prepare_never_write_incomplete_owner_receipt
         .collect(),
     };
     let native = descriptor.encode().unwrap();
-    let manifest = b"manifest original";
     let wasm = b"wasm original";
     let rules = b"rules original";
     let digest = |b: &[u8]| *blake3::hash(b).as_bytes();
+    // This is a *real* signed original manifest under the exact Genesis
+    // config/Native descriptor/ExecutionArtifactRefs, not an arbitrary byte
+    // placeholder that would mask endpoint consumption of formal GEN input.
+    use oasis7_formal_protocol::incremental_artifacts::{
+        ExecutionManifestModeV1, IwsExecutionManifestV1, OriginalArtifactRefV1,
+    };
+    let config = iws::genesis_config(digest(&native));
+    let manifest = IwsExecutionManifestV1 {
+        scope: config.scope().unwrap(),
+        format_profile: config.format_profile,
+        native: digest(&native),
+        executable: digest(&chunk),
+        wasm: digest(wasm),
+        rules: digest(rules),
+        policy: OriginalArtifactRefV1 {
+            id: [81; 32],
+            byte_len: 1,
+        },
+        mode: ExecutionManifestModeV1::Genesis,
+    }
+    .canonical_bytes()
+    .unwrap();
     let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
     let mut setup = iws::setup_with_execution_artifacts(
         memory.clone(),
         digest(&native),
-        digest(manifest),
+        digest(&manifest),
         digest(wasm),
         digest(rules),
         [81; 32],
