@@ -188,7 +188,10 @@ impl AnchoredWriter {
                     // Complete a prior writer's uncertain flush/rename even
                     // when validation found no bytes to repair.
                     sync(&file)?;
-                    sync_directory(&directory)?;
+                    super::local_files::confirm_namespace(
+                        &directory,
+                        &directory.join("INVENTORY"),
+                    )?;
                     file.seek(SeekFrom::Start(latest.end))?;
                     return Ok(Self {
                         directory,
