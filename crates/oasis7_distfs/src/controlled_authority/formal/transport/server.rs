@@ -1,6 +1,9 @@
 use super::*;
+use oasis7_formal_protocol::controlled_authority::formal::incremental::IWS_AUTHORITY_PROFILE_VERSION;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
+#[path = "server_iws_prepare.rs"]
+mod iws_prepare;
 #[path = "readiness.rs"]
 mod readiness;
 #[path = "server_request_admission.rs"]
@@ -65,6 +68,16 @@ impl FormalEndpointServer {
             #[cfg(test)]
             readiness_counts: (0, 0),
         })
+    }
+    #[cfg(test)]
+    pub(crate) fn admission_for_test(&self) -> (usize, u64, u64, bool) {
+        let (memory, work) = self.frame_admission.as_ref().unwrap();
+        (
+            memory.used(),
+            work.remaining_steps(),
+            work.remaining_read_bytes(),
+            work.is_child_active(),
+        )
     }
     #[cfg(test)]
     pub(crate) fn publish_qualified_for_test(
@@ -145,23 +158,20 @@ impl FormalEndpointServer {
         let mut cancelled = || Instant::now() >= request_deadline;
         // Both original-pool owners remain live through authentication,
         // dispatch, response signing and physical output. Borrow the DTO.
+        let paid_request = match self.frame_admission.as_ref() {
+            Some((memory, work)) => Some(wire::read_paid_before_deadline::<Request>(
+                stream,
+                request_deadline,
+                memory,
+                work,
+                request_admission::layout(),
+                &mut cancelled,
+            )?),
+            None => None,
+        };
         let legacy_request;
-        let paid_request;
-        let _paid_frame;
-        let request: &Request = match self.frame_admission.as_ref() {
-            Some((memory, work)) => {
-                let (value, frame) = wire::read_paid_before_deadline::<Request>(
-                    stream,
-                    request_deadline,
-                    memory,
-                    work,
-                    request_admission::layout(),
-                    &mut cancelled,
-                )?;
-                paid_request = value;
-                _paid_frame = frame;
-                std::borrow::Borrow::borrow(&paid_request)
-            }
+        let request: &Request = match &paid_request {
+            Some((value, _frame)) => std::borrow::Borrow::borrow(value),
             None => {
                 legacy_request = wire::read(stream)?;
                 &legacy_request
@@ -169,6 +179,7 @@ impl FormalEndpointServer {
         };
         let body = &request.body;
         let authority = self.endpoint.authority();
+        let iws = authority.definition().profile_version == IWS_AUTHORITY_PROFILE_VERSION;
         let instance = match self.endpoint.role() {
             EndpointRole::Primary => &authority.definition().primary.instance,
             EndpointRole::Replica => &authority.definition().replica.instance,
@@ -230,6 +241,22 @@ impl FormalEndpointServer {
                 hash("oasis7.formal.endpoint.rpc.request_digest.v1", body)?
             }
         };
+        if matches!(&body.command, Command::Prepare(_))
+            && iws
+            && let Some((memory, work)) = &self.frame_admission
+        {
+            let (paid, _frame) =
+                paid_request.ok_or_else(|| invalid("IWS RPC Prepare paid request missing"))?;
+            return iws_prepare::serve(
+                &mut self.endpoint,
+                paid,
+                request_digest,
+                stream,
+                request_deadline,
+                memory,
+                work,
+            );
+        }
         // Retain the true paid five-state owner and response-copy lease
         // through signing AND the common prepaid physical output writer.
         let mut _paid_query_owner: Option<super::super::endpoint::PaidFormalRequestQueryV1> = None;

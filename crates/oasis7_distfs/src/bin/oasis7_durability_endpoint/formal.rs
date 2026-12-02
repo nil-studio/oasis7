@@ -14,6 +14,13 @@ use oasis7_distfs::controlled_authority::formal::{
 use std::sync::Arc;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct IwsPageSource {
+    directory: PathBuf,
+    budgets: formal::endpoint::IwsEndpointVerificationBudgetsV1,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FormalConfig {
     schema_version: u32,
     initial_trust: formal::InitialActivationTrustV1,
@@ -28,10 +35,13 @@ struct FormalConfig {
     oracle_address: std::net::SocketAddr,
     listen: std::net::SocketAddr,
     timeout_ms: u64,
-    /// Optional explicitly provisioned, process-lifetime raw RPC frame budget.
-    /// This does not enable bounded Query DTO or GEN authority.
+    /// Process-lifetime Ordinary pool and Work for admitted formal RPCs.
     #[serde(default)]
     rpc_frame_admission: Option<FormalRpcFrameAdmissionLimitsV1>,
+    /// Existing IWS page namespace (relative to this config) and its candidate
+    /// verification allowances. An enabled source uses the RPC Ordinary pool.
+    #[serde(default)]
+    iws_page_source: Option<IwsPageSource>,
 }
 pub(super) fn run(bytes: &[u8], config_parent: &Path) -> Result<(), String> {
     let envelope: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -60,6 +70,11 @@ pub(super) fn run(bytes: &[u8], config_parent: &Path) -> Result<(), String> {
             *path = config_parent.join(&*path);
         }
     }
+    if let Some(source) = config.iws_page_source.as_mut()
+        && source.directory.is_relative()
+    {
+        source.directory = config_parent.join(&source.directory);
+    }
     let initial_authority =
         formal::verify_initial_activation(&config.initial_certificate, &config.initial_trust)
             .map_err(|e| e.to_string())?;
@@ -87,6 +102,7 @@ pub(super) fn run(bytes: &[u8], config_parent: &Path) -> Result<(), String> {
             config.listen,
             Duration::from_millis(config.timeout_ms),
             config.rpc_frame_admission,
+            config.iws_page_source,
         );
     }
     let (authorization, archive) = if let Some(mut bootstrap) = config.recovery_bootstrap {
@@ -203,12 +219,12 @@ pub(super) fn run(bytes: &[u8], config_parent: &Path) -> Result<(), String> {
     })?;
     // A port is published only after strict custody/floor and native restore.
     let listener = std::net::TcpListener::bind(config.listen).map_err(|e| e.to_string())?;
-    let mut server = FormalEndpointServer::new_with_frame_admission(
+    let mut server = open_server(
         endpoint,
         timeout,
         config.rpc_frame_admission,
-    )
-    .map_err(|e| e.to_string())?;
+        config.iws_page_source,
+    )?;
     println!(
         "formal_endpoint_listening={}",
         listener.local_addr().map_err(|e| e.to_string())?
@@ -220,9 +236,56 @@ pub(super) fn run(bytes: &[u8], config_parent: &Path) -> Result<(), String> {
     }
 }
 
+fn open_server(
+    endpoint: FileFormalEndpoint,
+    timeout: Duration,
+    frame: Option<FormalRpcFrameAdmissionLimitsV1>,
+    source: Option<IwsPageSource>,
+) -> Result<FormalEndpointServer, String> {
+    let mut server = FormalEndpointServer::new_with_frame_admission(endpoint, timeout, frame)
+        .map_err(|error| error.to_string())?;
+    if let Some(source) = source {
+        server
+            .open_iws_page_store(&source.directory, source.budgets)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(server)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn iws_source_configuration_requires_explicit_finite_io_for_each_namespace() {
+        let physical = serde_json::json!({
+            "reads_remaining": 20, "read_bytes_remaining": 65536,
+            "writes_remaining": 18, "write_bytes_remaining": 0,
+        });
+        let mut source = serde_json::json!({
+            "directory": "existing-iws-pages",
+            "budgets": {
+                "original_objects": 50, "original_bytes": 8192, "new_pages": 100,
+                "core_merkle_reads": 20, "state_scan_nodes": 100, "state_scan_bytes": 65536,
+                "state_scan_leaves": 90, "full_value_occurrences": 100, "full_value_bytes": 65536,
+                "max_full_value_bytes": 8192, "transition_value_occurrences": 100,
+                "transition_value_bytes": 65536, "max_transition_value_bytes": 8192,
+                "value_nodes": 100, "value_read_bytes": 65536, "max_pending_node_bytes": 8192,
+                "state_page_io": physical, "value_page_io": physical, "native_object_page_io": physical,
+                "native_object_value_io": {"nodes_remaining": 42, "read_bytes_remaining": 16384, "write_bytes_remaining": 8192},
+            },
+        });
+        let typed: IwsPageSource = serde_json::from_value(source.clone()).unwrap();
+        assert_eq!(typed.directory, Path::new("existing-iws-pages"));
+        assert_eq!(typed.budgets.native_object_page_io.writes_remaining, 18);
+        assert_eq!(typed.budgets.native_object_value_io.nodes_remaining, 42);
+        source["budgets"]["native_object_value_io"]
+            .as_object_mut()
+            .unwrap()
+            .remove("nodes_remaining");
+        assert!(serde_json::from_value::<IwsPageSource>(source).is_err());
+    }
+
     #[test]
     fn formal_configuration_missing_protected_provider_or_local_role_key_fails_before_io() {
         let missing = run(br#"{"schema_version":2}"#, Path::new("/nonexistent"));

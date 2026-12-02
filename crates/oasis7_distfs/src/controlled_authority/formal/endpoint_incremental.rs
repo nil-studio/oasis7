@@ -41,7 +41,8 @@ mod gen_artifacts;
 /// Explicit total allowances for one page-backed IWS candidate verification.
 /// State scan allowances are shared across generic closure and typed-owner
 /// passes; value page/read allowances are shared across every pass.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IwsEndpointVerificationBudgetsV1 {
     pub original_objects: u64,
     pub original_bytes: u64,
@@ -65,7 +66,17 @@ pub struct IwsEndpointVerificationBudgetsV1 {
     /// is still settled against the same original caller bounded context.
     pub native_object_page_io: PageIoBudget,
     #[cfg(not(target_arch = "wasm32"))]
+    #[serde(with = "ValueIoConfig")]
     pub native_object_value_io: ValueIoBudget,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Deserialize)]
+#[serde(remote = "ValueIoBudget", deny_unknown_fields)]
+struct ValueIoConfig {
+    nodes_remaining: u64,
+    read_bytes_remaining: u64,
+    write_bytes_remaining: u64,
 }
 
 /// Explicit endpoint capability: physical IWS pages, one shared pool and
