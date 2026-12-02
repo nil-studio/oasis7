@@ -1764,13 +1764,12 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     'workspace-support-other','full-regression','candidate-full-regression'}
         expected = {name for name in expected if name in all_jobs or name not in ('viewer-performance-report', 'site-quality')}
         if 'workspace-support-legacy' in all_jobs: expected.add('workspace-support-legacy')
-        if 'full-regression-provider' in all_jobs:
-            expected.remove('full-regression')
-            job = all_jobs['full-regression']
-            self.assertIn('role: npm', job)
-            self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
-            self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
-            self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
+        for job_name, extra in (('full-regression', ('role: npm', "lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}")),
+                                ('candidate-full-regression', ())):
+            if f'{job_name}-provider' in all_jobs:
+                expected.remove(job_name)
+                for marker in extra + ('test "$(npm config get cache)" = /home/runner/.npm', 'npm ci --prefix crates/oasis7_viewer'):
+                    self.assertIn(marker, all_jobs[job_name])
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
         if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])

@@ -251,6 +251,10 @@ class WorkflowCorePart7(unittest.TestCase):
                     self.assertIn("needs.full-regression-builtins.result == 'success'", JOBS[name])
                 self.assertIn(f'needs: [{jobs}]', JOBS[name])
                 self.assertIn("needs.full-regression-provider.result == 'success'", JOBS[name])
+            elif name == 'candidate-full-regression' and 'candidate-full-regression-provider' in JOBS:
+                self.assertIn('needs: [select, candidate-full-regression-provider, candidate-full-regression-builtins]', JOBS[name])
+                self.assertIn("needs.candidate-full-regression-provider.result == 'success'", JOBS[name])
+                self.assertIn("needs.candidate-full-regression-builtins.result == 'success'", JOBS[name])
             else:
                 self.assertIn('needs: select', JOBS[name])
             self.assertNotIn('oasis7-test-build', JOBS[name])
@@ -352,6 +356,8 @@ class WorkflowCorePart7(unittest.TestCase):
                             'needs.select.result': 'success' if name == 'oasis7-required' else result,
                             'needs.full-regression-provider.result': result,
                             'needs.full-regression-builtins.result': result,
+                            'needs.candidate-full-regression-provider.result': result,
+                            'needs.candidate-full-regression-builtins.result': result,
                             'github.workflow_sha': 'source', 'github.sha': 'source',
                             'needs.select.outputs.run_oasis7_required': 'false',
                             'fromJSON(needs.select.outputs.plan).scope': scope,

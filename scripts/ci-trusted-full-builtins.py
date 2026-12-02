@@ -119,11 +119,15 @@ def main():
     parser.add_argument('--producer-attempt')
     parser.add_argument('--artifact-id')
     parser.add_argument('--sha256')
+    parser.add_argument('--candidate', action='store_true')
     args = parser.parse_args()
     if args.operation == 'build':
         build(args.root, args.source, args.run_id, args.attempt, args.archive)
         return
-    handoff.trusted_consumer(os.environ, args.source)
+    if args.candidate:
+        handoff.candidate_consumer(os.environ)
+    else:
+        handoff.trusted_consumer(os.environ, args.source)
     if ((os.getuid(), os.getgid()) != (1001, 1001) or args.run_id != os.environ.get('GITHUB_RUN_ID')
             or args.attempt != os.environ.get('GITHUB_RUN_ATTEMPT')):
         raise ValueError('builtin material consumer requires the current trusted Linux runner')
