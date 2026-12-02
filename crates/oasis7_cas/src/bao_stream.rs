@@ -347,7 +347,6 @@ fn sync_ancestors(
 mod durability_tests {
     #[test]
     fn retry_existing_blob_requires_successful_directory_sync() {
-        use crate::BlobStore;
         let root = std::env::temp_dir().join(format!("o7-publication-sync-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = crate::LocalCasStore::new(&root);
@@ -364,9 +363,12 @@ mod durability_tests {
         let fail = |_: &std::path::Path| Err(std::io::Error::other("injected blob directory sync"));
         assert!(writer.publish_with_sync(&store, "retry", fail).is_err());
         assert_eq!(
-            store
-                .get_bytes(&blake3::Hash::from(cid).to_hex().to_string())
-                .unwrap(),
+            std::fs::read(
+                store
+                    .blob_path(&blake3::Hash::from(cid).to_hex().to_string())
+                    .unwrap()
+            )
+            .unwrap(),
             data
         );
         // The second attempt takes AlreadyExists and must still fail closed.
