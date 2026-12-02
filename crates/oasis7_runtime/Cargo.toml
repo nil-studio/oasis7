@@ -85,3 +85,6 @@ oasis7_world_state = { path = "../oasis7_world_state", features = ["test-support
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_distfs = { path = "../oasis7_distfs" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

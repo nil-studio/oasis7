@@ -41,7 +41,7 @@ pub struct AnchoredWriter {
 }
 pub(super) use super::sequencer::open_regular;
 pub(super) fn supported() -> io::Result<()> {
-    if cfg!(unix) {
+    if cfg!(any(unix, windows)) {
         Ok(())
     } else {
         Err(io::Error::new(
@@ -50,6 +50,7 @@ pub(super) fn supported() -> io::Result<()> {
         ))
     }
 }
+#[cfg(unix)]
 pub(super) use super::fence_identity::sync_directory;
 pub(super) fn segment_path(directory: &Path, index: u64) -> PathBuf {
     directory.join(format!("wal_{index:020}.seg"))
@@ -102,6 +103,7 @@ impl AnchoredWriter {
         hook: &mut dyn FnMut(u8) -> io::Result<()>,
     ) -> io::Result<Self> {
         supported()?;
+        super::local_files::validate_path(directory)?;
         fence.run(|permit| {
             let parent = directory.parent().ok_or_else(invalid)?.canonicalize()?;
             if parent != permit.directory() {
@@ -147,11 +149,11 @@ impl AnchoredWriter {
     ) -> io::Result<File> {
         let path = segment_path(directory, header.index);
         // New-only writer: an existing segment always needs the Reader.
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(windows)]
+        super::local_files::windows::options(&mut options);
+        let mut file = options.open(&path)?;
         file.write_all(&header.encode())?;
         file.write_all(&Guard::initial(header).encode(header))?;
         file.sync_all()?;
@@ -175,9 +177,9 @@ impl AnchoredWriter {
         )?;
         file.sync_all()?;
         hook(1)?;
-        fs::rename(temporary, self.directory.join("INVENTORY"))?;
+        super::local_files::publish(&temporary, &self.directory.join("INVENTORY"))?;
         hook(2)?;
-        sync_directory(&self.directory)?;
+        super::local_files::confirm_namespace(&self.directory, &self.directory.join("INVENTORY"))?;
         hook(3)
     }
     fn check_live(&mut self) -> io::Result<()> {
@@ -278,3 +280,7 @@ impl AnchoredWriter {
 #[cfg(all(test, unix))]
 #[path = "anchored_writer_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "windows_process_tests.rs"]
+mod windows_process_tests;

@@ -28,3 +28,5 @@ mod anchored_metadata;
 mod anchored_recovery;
 pub mod anchored_writer;
 mod fence_identity;
+
+mod local_files;

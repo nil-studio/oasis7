@@ -6,6 +6,7 @@ use std::{
     path::Path,
 };
 pub(super) fn open_regular(path: &Path, create: bool) -> io::Result<File> {
+    super::local_files::validate_path(path)?;
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -17,10 +18,14 @@ pub(super) fn open_regular(path: &Path, create: bool) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
+    #[cfg(windows)]
+    super::local_files::windows::options(&mut options);
     let file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("invalid fence file"));
     }
+    #[cfg(windows)]
+    super::local_files::windows::identity(&file)?;
     Ok(file)
 }
 /// Owns the lock file without exposing an unlockable raw handle.
@@ -35,6 +40,7 @@ pub struct LocalFlockSequencer {
 }
 impl LocalFlockSequencer {
     pub fn acquire(directory: &Path) -> io::Result<Self> {
+        super::local_files::validate_path(directory)?;
         std::fs::create_dir_all(directory)?;
         let directory = directory.canonicalize()?;
         let lock = coordinate(&directory)?;
@@ -104,6 +110,8 @@ impl WalWritePermit<'_> {
                 return Err(io::Error::other("WAL fence replaced"));
             }
         }
+        #[cfg(windows)]
+        super::fence_identity::same_file(self.file, &self.path)?;
         if let Some(lease) = self.lease
             && (lease.world_id != wire || epoch.is_some_and(|value| value != lease.active_epoch))
         {
@@ -150,6 +158,7 @@ impl EpochFencedSequencer {
         deadline_ms: u64,
     ) -> io::Result<Self> {
         use std::io::{Read, Seek, SeekFrom, Write};
+        super::local_files::validate_path(path)?;
         if deadline_ms <= now_ms {
             return Err(io::Error::other("invalid lease deadline"));
         }
@@ -196,9 +205,8 @@ impl EpochFencedSequencer {
         file.seek(SeekFrom::Start(0))?;
         file.write_all(&lease.encode())?;
         file.sync_data()?;
-        #[cfg(unix)]
         if let Some(parent) = path.parent() {
-            File::open(parent)?.sync_all()?;
+            super::local_files::confirm_namespace(parent, &path)?;
         }
         file.unlock()?;
         drop(coordination);
@@ -256,7 +264,13 @@ impl EpochFencedSequencer {
                 return Err(io::Error::other("WAL lease replaced"));
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        if super::local_files::windows::identity(&self.identity)?
+            != super::local_files::windows::identity(&file)?
+        {
+            return Err(io::Error::other("WAL lease replaced"));
+        }
+        #[cfg(not(any(unix, windows)))]
         let _ = &self.identity;
         if file.metadata()?.len() != 32 || !file.metadata()?.is_file() {
             return Err(io::Error::other("corrupt lease"));
