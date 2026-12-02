@@ -12,7 +12,7 @@ struct CliRequest {
     session_key_file: PathBuf,
 }
 pub fn run_native_intent_cli(raw: &str) -> Result<Value, String> {
-    let value = oasis7_agent_api::game::parse_bounded_json(raw.as_bytes(), 16384)
+    let value: Value = oasis7_agent_api::game::parse_bounded_json(raw.as_bytes(), 16384)
         .map_err(|_| "native request JSON invalid")?;
     let mut ignored = false;
     let request: CliRequest =
