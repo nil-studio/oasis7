@@ -23,7 +23,10 @@ impl<'a> Cursor<'a, '_> {
             return Err(ValueTreeError::Cancelled.into());
         }
         let (data, rest) = self.bytes.split_at_checked(count).ok_or_else(invalid)?;
-        self.work.bytes_remaining = self.work.bytes_remaining.checked_sub(count as u64)
+        self.work.bytes_remaining = self
+            .work
+            .bytes_remaining
+            .checked_sub(count as u64)
             .ok_or_else(|| limited("pending Action envelope bytes"))?;
         self.bytes = rest;
         Ok(data)
@@ -33,7 +36,10 @@ impl<'a> Cursor<'a, '_> {
         if (self.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
         }
-        self.work.visits_remaining = self.work.visits_remaining.checked_sub(1)
+        self.work.visits_remaining = self
+            .work
+            .visits_remaining
+            .checked_sub(1)
             .ok_or_else(|| limited("pending Action envelope visits"))?;
         let first = self.take(1)?[0];
         let major = first >> 5;
@@ -41,9 +47,18 @@ impl<'a> Cursor<'a, '_> {
         let (n, minimum) = match additional {
             0..=23 => (u64::from(additional), 0),
             24 => (u64::from(self.take(1)?[0]), 24),
-            25 => (u64::from(u16::from_be_bytes(self.take(2)?.try_into().unwrap())), 1 << 8),
-            26 => (u64::from(u32::from_be_bytes(self.take(4)?.try_into().unwrap())), 1 << 16),
-            27 => (u64::from_be_bytes(self.take(8)?.try_into().unwrap()), 1 << 32),
+            25 => (
+                u64::from(u16::from_be_bytes(self.take(2)?.try_into().unwrap())),
+                1 << 8,
+            ),
+            26 => (
+                u64::from(u32::from_be_bytes(self.take(4)?.try_into().unwrap())),
+                1 << 16,
+            ),
+            27 => (
+                u64::from_be_bytes(self.take(8)?.try_into().unwrap()),
+                1 << 32,
+            ),
             _ => return Err(invalid()), // The canonical producer writes definite lengths.
         };
         // Major 7 encodes simple values and floating-point bit patterns, not lengths.
@@ -119,7 +134,11 @@ pub(super) fn read_id(
     work: &mut CanonicalCborWorkV1,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<u64, BodyMutationError> {
-    let mut c = Cursor { bytes, work, cancelled };
+    let mut c = Cursor {
+        bytes,
+        work,
+        cancelled,
+    };
     let (kind, members) = c.head()?;
     if kind != 5 || !(2..=4).contains(&members) || members > c.work.max_map_keys as u64 {
         return Err(invalid());
@@ -137,11 +156,16 @@ pub(super) fn read_id(
     if depth == 0 {
         return Err(limited("pending Action envelope depth"));
     }
-    let allocation = depth.checked_mul(std::mem::size_of::<u64>()).ok_or_else(invalid)?;
-    let _fee = memory.reserve(allocation, MemoryClass::Ordinary)
+    let allocation = depth
+        .checked_mul(std::mem::size_of::<u64>())
+        .ok_or_else(invalid)?;
+    let _fee = memory
+        .reserve(allocation, MemoryClass::Ordinary)
         .map_err(oasis7_formal_protocol::incremental_execution::ExecutionError::Memory)?;
     let mut stack = Vec::new();
-    stack.try_reserve_exact(depth).map_err(|e| BodyMutationError::Original(Box::new(e)))?;
+    stack
+        .try_reserve_exact(depth)
+        .map_err(|e| BodyMutationError::Original(Box::new(e)))?;
     if stack.capacity() > depth {
         return Err(invalid());
     }
@@ -151,8 +175,9 @@ pub(super) fn read_id(
     for index in 2..members {
         let key = c.key()?;
         match (members, index, key) {
-            (3 | 4, 2, b"committed_recipe_origin") | (3, 2, b"governance_authorization")
-                | (4, 3, b"governance_authorization") => {}
+            (3 | 4, 2, b"committed_recipe_origin")
+            | (3, 2, b"governance_authorization")
+            | (4, 3, b"governance_authorization") => {}
             _ => return Err(invalid()),
         }
         c.opaque(&mut stack, depth, false)?;
@@ -183,7 +208,17 @@ mod tests {
     #[test]
     fn cold_pending_id_honours_optional_members_unsigned_widths_and_nested_data() {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        for id in [0, 23, 24, 255, 256, 65_535, 65_536, u32::MAX as u64 + 1, u64::MAX] {
+        for id in [
+            0,
+            23,
+            24,
+            255,
+            256,
+            65_535,
+            65_536,
+            u32::MAX as u64 + 1,
+            u64::MAX,
+        ] {
             for flags in 0..4 {
                 let mut value = serde_json::json!({
                     "id": id,
@@ -198,8 +233,14 @@ mod tests {
                 }
                 let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
                 let mut work = allowance();
-                assert_eq!(read_id(&bytes, &memory, &mut work, &mut || false).unwrap(), id);
-                assert_eq!(allowance().bytes_remaining - work.bytes_remaining, bytes.len() as u64);
+                assert_eq!(
+                    read_id(&bytes, &memory, &mut work, &mut || false).unwrap(),
+                    id
+                );
+                assert_eq!(
+                    allowance().bytes_remaining - work.bytes_remaining,
+                    bytes.len() as u64
+                );
                 assert_eq!(memory.used(), 0);
             }
         }
@@ -209,7 +250,7 @@ mod tests {
     fn cold_pending_id_rejects_malformed_framing_and_stops_during_the_scan() {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         for bytes in [
-            &b"\xa2\x62id\x18\x0b\x66action\xa0"[..], // overlong ID
+            &b"\xa2\x62id\x18\x0b\x66action\xa0"[..],  // overlong ID
             b"\xa3\x62id\x0b\x66action\xa0\x62id\x0c", // duplicate ID
             b"\xa2\x62id\x0b\x66action\xa0\x00",       // trailing item
             b"\xa2\x62id\x0b\x66action\xbf\xff",       // indefinite action map
