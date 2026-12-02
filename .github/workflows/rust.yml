@@ -5,7 +5,7 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
 
 concurrency:
   group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || format('run-{0}', github.run_id) }}
@@ -598,6 +598,7 @@ jobs:
       - &select-windows-wal
         name: Select Windows local WAL contract independently
         id: windows-wal
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
           WAL_PACKAGE: oasis7_runtime
         run: |
@@ -3812,27 +3813,31 @@ jobs:
         shell: bash
         run: |
           if [[ "$IS_DRAFT_PR" == true ]]; then
-            echo "::error::Draft PR skipped main CI jobs to conserve runner capacity; mark Ready for review to run required checks."
-            exit 1
+            echo "::notice::Draft PR skipped main CI jobs to conserve runner capacity; mark Ready for review to run required checks."
+            exit 0
           fi
           if [[ "$SELECT_RESULT" != success ]]; then
             echo "::error::CI scope planning did not succeed ($SELECT_RESULT); see select diagnostics for unregistered paths or input errors."
             exit 1
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         with:
           name: ${{ needs.select.outputs.selection_artifact }}
           path: ${{ runner.temp }}
       - name: Verify preinstalled Python
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           test "$(id -u):$(id -g)" = 1001:1001
           python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
       - &validate-complete-selection
         name: Validate complete selection handoff
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
           WORKFLOW_PLAN: ${{ needs.select.outputs.plan }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
@@ -3966,6 +3971,7 @@ jobs:
       - &validate-rust-architecture-handoff
         name: Validate Rust architecture handoff
         id: rust-architecture-handoff
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
           NEEDS: ${{ toJSON(needs) }}
           WAL_SELECTED: ${{ steps.windows-wal.outputs.selected }}
@@ -4027,6 +4033,7 @@ jobs:
               file.write('legacy-needs=' + json.dumps(needs, separators=(',', ':')) + '\n')
           PY
       - name: Validate all expected results
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
           NEEDS: ${{ steps.rust-architecture-handoff.outputs.legacy-needs }}
         run: |
