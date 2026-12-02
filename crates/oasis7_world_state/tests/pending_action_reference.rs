@@ -76,6 +76,13 @@ fn action(id: u64) -> ActionEnvelope {
 
 #[test]
 fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
+    check_physical_rows(false);
+}
+#[test]
+fn mixed_typed_and_legacy_rows_bind_each_position_to_its_physical_original() {
+    check_physical_rows(true);
+}
+fn check_physical_rows(mixed: bool) {
     let dir = Temp::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
     let page_store = IncrementalPageStore::create(
@@ -100,6 +107,11 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
     second.action = Action::QueryObservation {
         agent_id: "bob".into(),
     };
+    if mixed {
+        second.action = Action::WorldServiceIntent {
+            request: serde_json::json!({"agent_id":"bob"}),
+        };
+    }
     let source = VecDeque::from([action(21), second]); // same ID, distinct canonical originals
     let first_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[0]).unwrap();
     let second_bytes = oasis7_wasm_abi::encode_canonical_cbor(&source[1]).unwrap();
@@ -114,7 +126,21 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         bytes_remaining: 1 << 20,
     };
     let mut remaining = 3;
-    prepare_pending_action_references_genesis_v1(
+    let mut cells = 13;
+    let mut prepare = |source: &_,
+                       ctx: &mut _,
+                       remaining: &mut _,
+                       persist: &mut _,
+                       sink: &mut _| {
+        if mixed {
+            oasis7_world_state::incremental_pending_action_reference::prepare_mixed_pending_action_references_genesis_v1(
+                source,ctx,remaining,&mut cells,8<<20,persist,sink,
+            )
+        } else {
+            prepare_pending_action_references_genesis_v1(source, ctx, remaining, persist, sink)
+        }
+    };
+    prepare(
         &source,
         &mut MemberRecordWriteContext {
             sink: &mut world_writer,
@@ -125,7 +151,7 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
             cancelled: || false,
         },
         &mut remaining,
-        &mut |_, envelope| {
+        &mut |_: u64, envelope: &ActionEnvelope| {
             let bytes = oasis7_wasm_abi::encode_canonical_cbor(envelope).unwrap();
             let digest = *blake3::hash(&bytes).as_bytes();
             let mut session = object_store
@@ -153,6 +179,7 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         },
     )
     .unwrap();
+    assert_eq!(cells, if mixed { 0 } else { 13 });
     assert_eq!(remaining, 0);
     assert_eq!(writes.len(), 3); // metadata + 2 independent positions
     let mut mutations: Vec<_> = writes.iter().map(|x| x.mutation.clone()).collect();
@@ -194,6 +221,34 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         take_state_error: || None,
         cancelled: || false,
     };
+    if mixed {
+        use oasis7_world_state::{
+            incremental_field_member::{
+                MemberPayloadCodecV1, WorldFieldKeyV1, read_member_record_v1,
+            },
+            incremental_pending_action_reference::PENDING_ACTIONS_FIELD_V1,
+        };
+        for (write, codec) in writes[1..].iter().zip([
+            MemberPayloadCodecV1::RecordRoot,
+            MemberPayloadCodecV1::FixedU64x7,
+        ]) {
+            let parts = WorldFieldKeyV1::from_bytes(&write.mutation.key).unwrap();
+            let key =
+                WorldFieldKeyV1::new(PENDING_ACTIONS_FIELD_V1, parts.kind, parts.semantic_key)
+                    .unwrap();
+            let info = read_member_record_v1(
+                &write.mutation.after.unwrap(),
+                &key,
+                &mut context.values,
+                record_limits(),
+                &mut std::io::sink(),
+                &mut std::io::sink(),
+                || false,
+            )
+            .unwrap();
+            assert_eq!(info.codec, codec);
+        }
+    }
     let mut rooted_ids = Vec::new();
     for ordinal in 0..2u64 {
         let row = read_pending_action_reference_v1(

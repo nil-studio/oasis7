@@ -22,6 +22,10 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::ReservedValue;
 use std::collections::VecDeque;
 
+#[path = "incremental_pending_action_scalar_record.rs"]
+mod scalar_record;
+pub use scalar_record::prepare_mixed_pending_action_references_genesis_v1;
+
 /// One immutable ordered row in the Scheduler namespace, not an execution token.
 pub const PENDING_ACTIONS_FIELD_V1: FieldDescriptor = FieldDescriptor {
     owner: FieldOwner::Runtime,
@@ -72,6 +76,29 @@ pub fn prepare_pending_action_references_genesis_v1<
     persist: &mut P,
     sink: &mut S,
 ) -> Result<(), MemberRecordError> {
+    prepare_rows(source, ctx, remaining, persist, sink, &mut |_, _, _, _| {
+        Ok(None)
+    })
+}
+fn prepare_rows<W: ValueNodeWriter, C: FnMut() -> bool, P, S, F>(
+    source: &VecDeque<ActionEnvelope>,
+    ctx: &mut MemberRecordWriteContext<'_, W, C>,
+    remaining: &mut u64,
+    persist: &mut P,
+    sink: &mut S,
+    write: &mut F,
+) -> Result<(), MemberRecordError>
+where
+    P: FnMut(u64, &ActionEnvelope) -> Result<OriginalArtifactRefV1, ValueTreeError>,
+    S: FnMut(ReservedValue<ExecutionWriteV1>) -> Result<(), ValueTreeError>,
+    F: FnMut(
+        u64,
+        &ActionEnvelope,
+        OriginalArtifactRefV1,
+        &mut MemberRecordWriteContext<'_, W, C>,
+    )
+        -> Result<Option<crate::incremental_field_member::MemberRecordV1>, MemberRecordError>,
+{
     if (ctx.cancelled)() {
         return Err(ValueTreeError::Cancelled.into());
     }
@@ -104,6 +131,10 @@ pub fn prepare_pending_action_references_genesis_v1<
         }
         if (ctx.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
+        }
+        if let Some(row) = write(ordinal, envelope, original, ctx)? {
+            crate::incremental_field_write::emit(row.field_key, row.value_root, ctx, sink)?;
+            continue;
         }
         // The shared schema-owned FixedU64x7 codec preserves all 32 original
         // hash bytes as four big-endian words; no unregistered Bytes/Ordered
@@ -161,12 +192,32 @@ pub fn read_pending_action_reference_v1<
     let Some(root) = ctx.lookup(&key)? else {
         return Ok(None);
     };
-    let bytes: [u8; ROW_BYTES] = ctx.records().fixed(
+    use oasis7_formal_protocol::incremental_record_root::RECORD_ROOT_BYTES;
+    let mut bytes = [0u8; RECORD_ROOT_BYTES];
+    let limits = crate::incremental_field_member::MemberRecordLimitsV1 {
+        semantic_bytes,
+        payload_bytes: bytes.len() as u64,
+        record_bytes: ctx.record_bytes,
+    };
+    let info = crate::incremental_field_member::read_member_record_v1(
         &root,
         &key,
-        semantic_bytes,
-        MemberPayloadCodecV1::FixedU64x7,
+        &mut ctx.values,
+        limits,
+        &mut std::io::sink(),
+        &mut &mut bytes[..],
+        &mut ctx.cancelled,
     )?;
+    if info.semantic_bytes != semantic_bytes {
+        return Err(ValueTreeError::Invalid("pending row semantic length"));
+    }
+    if info.codec == MemberPayloadCodecV1::RecordRoot {
+        return scalar_record::locator(ctx, position, &key, &bytes[..RECORD_ROOT_BYTES]).map(Some);
+    }
+    if info.codec != MemberPayloadCodecV1::FixedU64x7 {
+        return Err(ValueTreeError::Invalid("pending row payload codec"));
+    }
+    let bytes = &bytes[..ROW_BYTES];
     if u64::from_be_bytes(bytes[48..].try_into().unwrap()) != 1 {
         return Err(ValueTreeError::Invalid("pending reference schema"));
     }
