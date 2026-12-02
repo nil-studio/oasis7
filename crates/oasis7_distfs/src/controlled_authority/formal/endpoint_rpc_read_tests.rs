@@ -131,8 +131,24 @@ fn prepaid_response_digest_refusal_precedes_protected_rpc_signature() {
     drop(empty);
     assert_eq!(probe.used(), 0);
     let retained = ancestry_fee + 2 * (checkpoint.len() + std::mem::size_of::<Vec<u8>>());
-    let identity_retained = retained + 2 * (64 + std::mem::size_of::<String>());
-    for limit in [retained, 1 << 20] {
+    let world = &endpoint.authority.definition().world;
+    let head = &endpoint.store.body.head;
+    let binding = &endpoint.store.checkpoint;
+    let header_fee = [
+        world.world_id.as_str(),
+        world.chain_id.as_str(),
+        world.genesis_digest.as_str(),
+        head.record_id.as_str(),
+        binding.commitment.as_str(),
+        binding.head.decision_hash.as_str(),
+    ]
+    .iter()
+    .map(|source| source.len())
+    .sum::<usize>()
+        + 6 * std::mem::size_of::<String>();
+    let retained_with_header = retained + header_fee;
+    let identity_retained = retained_with_header + 2 * (64 + std::mem::size_of::<String>());
+    for limit in [retained_with_header, 1 << 20] {
         let memory = oasis7_proto::memory_budget::MemoryBudget::new(limit, 0).unwrap();
         let mut pressure = None;
         acquisitions.store(0, Ordering::SeqCst);
@@ -142,7 +158,7 @@ fn prepaid_response_digest_refusal_precedes_protected_rpc_signature() {
                 // In the larger pool, exhaust only the remaining workspace
                 // after both identity digests are live and their encoder
                 // loans have ended. Keep the original response digest test.
-                if limit > retained
+                if limit > retained_with_header
                     && pressure.is_none()
                     && !work.is_child_active()
                     && memory.used() == identity_retained
@@ -169,7 +185,7 @@ fn prepaid_response_digest_refusal_precedes_protected_rpc_signature() {
                 .err()
                 .expect("the original pool must refuse before signing")
         };
-        if limit == retained {
+        if limit == retained_with_header {
             assert_eq!(error, invalid("formal RPC authority validation admission"));
             assert!(pressure.is_none());
         } else {
