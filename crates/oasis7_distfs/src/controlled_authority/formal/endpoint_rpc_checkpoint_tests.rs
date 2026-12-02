@@ -38,6 +38,26 @@ fn with_checkpoint_endpoint(
     run(&fixture, &mut endpoint, &acquisitions, &signatures);
 }
 
+/// Original source strings, charged before the response-body world/head
+/// and checkpoint clones and retained to the signed response owner Drop.
+fn response_header_charge(endpoint: &FileFormalEndpoint) -> usize {
+    let world = &endpoint.authority.definition().world;
+    let head = &endpoint.store.body.head;
+    let checkpoint = &endpoint.store.checkpoint;
+    [
+        world.world_id.as_str(),
+        world.chain_id.as_str(),
+        world.genesis_digest.as_str(),
+        head.record_id.as_str(),
+        checkpoint.commitment.as_str(),
+        checkpoint.head.decision_hash.as_str(),
+    ]
+    .iter()
+    .map(|s| s.len())
+    .sum::<usize>()
+        + 6 * size_of::<String>()
+}
+
 #[test]
 fn checkpoint_original_is_paid_before_read_and_released_with_its_owner() {
     with_checkpoint_endpoint(|_, endpoint, _, _| {
@@ -91,6 +111,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
         drop(empty);
         assert_eq!(probe.used(), 0);
         let retained = ancestry_fee + 2 * fee;
+        let header_fee = response_header_charge(endpoint);
         for limit in [retained - 1, 1 << 20] {
             let memory = MemoryBudget::new(limit, 0).unwrap();
             let mut stop = || false;
@@ -150,7 +171,7 @@ fn checkpoint_copy_refusal_precedes_signing_and_success_retains_both_allocations
                 );
                 assert_eq!(
                     memory.used(),
-                    retained + signature_fee + 2 * (64 + size_of::<String>())
+                    retained + signature_fee + 2 * (64 + size_of::<String>()) + header_fee
                 );
                 drop(owner);
             }
@@ -345,7 +366,8 @@ fn protected_signing_request_refusal_precedes_real_provider_signature() {
         let before_signing = empty.reserved_bytes()
             + size_of::<Vec<Vec<u8>>>()
             + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
-            + 3 * (64 + size_of::<String>());
+            + 3 * (64 + size_of::<String>())
+            + response_header_charge(endpoint);
         drop(empty);
         assert_eq!(memory.used(), 0);
         let mut pressure = None;
