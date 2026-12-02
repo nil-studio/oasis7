@@ -85,7 +85,7 @@ python3 scripts/tests/ci-python-control-contracts.test.py SelectionAndMigration 
 TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py
 python3 scripts/security/codeql-plan.test.py
 python3 scripts/check-ci-scope-paths.py
-python3 scripts/check-governance-hygiene.test.py
+python3 scripts/tests/check-governance-hygiene.test.py
 
 # 3. 同步设计文档与 Skill 校验
 ./scripts/lint-skills.sh

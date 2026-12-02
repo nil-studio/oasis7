@@ -257,8 +257,6 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-cache-sdk.test.py',
            'scripts/tests/ci-contract-jobs.test.py',
            'scripts/tests/ci-python-control-contracts.test.py',
-           'scripts/ci-ecs-build-metrics.test.py',
-           'scripts/tests/ci-ecs-build-metrics.test.py',
            'scripts/ci-ecs-cache.test.py',
            'scripts/tests/ci-ecs-cache.test.py',
            'scripts/tests/ci-engine-unit.test.py',

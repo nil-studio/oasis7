@@ -1299,7 +1299,6 @@
     ".github/workflows/ci-base-images.yml": ["workflow_governance", "packaging_contracts"],
     ".github/workflows/daily-github-release.yml": ["workflow_governance"],
     ".github/workflows/ecs-packages.yml": ["workflow_governance", "packaging_contracts"],
-    ".github/workflows/ecs-build-metrics.yml": ["workflow_governance", "compile_metrics"],
     ".github/workflows/hosted-login-linux-build.yml": ["workflow_governance"],
     ".github/workflows/pages.yml": ["workflow_governance", "site_quality"],
     ".github/workflows/pr-boundary-gate.yml": ["workflow_governance"],
@@ -1335,8 +1334,6 @@
     "scripts/tests/ci-worker-build.test.py": ["workflow_governance"],
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
     "scripts/tests/ci-hosted-login-package.test.py": ["workflow_governance", "packaging_contracts"],
-    "scripts/ci-ecs-build-metrics.py": ["compile_metrics"],
-    "scripts/tests/ci-ecs-build-metrics.test.py": ["compile_metrics"],
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
     "scripts/tests/ci-ecs-cache.test.py": ["compile_metrics"],
     "scripts/ci-fast-preview.py": ["workflow_governance"],
@@ -1690,18 +1687,6 @@
     "scripts/tests/ci-worker-build.test.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-worker-build.test.py"]
-    },
-    "scripts/ci-ecs-build-metrics.py": {
-      "group": "compile_metrics",
-      "tests": [
-        "scripts/tests/ci-ecs-build-metrics.test.py"
-      ]
-    },
-    "scripts/tests/ci-ecs-build-metrics.test.py": {
-      "group": "compile_metrics",
-      "tests": [
-        "scripts/tests/ci-ecs-build-metrics.test.py"
-      ]
     },
     "scripts/ci-ecs-cache.py": {
       "group": "compile_metrics",
@@ -2557,6 +2542,9 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "oasis7_client_api": [
+      "fixtures/orthogonal-control/**"
+    ],
     "oasis7_browser_game_client": [
       "fixtures/orthogonal-outbox/**"
     ],
@@ -3702,6 +3690,15 @@
     },
     {
       "match": [
+        "fixtures/orthogonal-control/**"
+      ],
+      "groups": [
+        "workspace_support"
+      ],
+      "reason": "orthogonal_control_conformance_fixtures"
+    },
+    {
+      "match": [
         "fixtures/orthogonal-outbox/**"
       ],
       "groups": [
@@ -3901,7 +3898,6 @@
     {
       "match": [
         "scripts/tests/ci-compile-metrics-contract*.test.sh",
-        "scripts/tests/ci-ecs-build-metrics*.test.py",
         "scripts/tests/ci-ecs-cache*.test.py"
       ],
       "groups": ["compile_metrics"],

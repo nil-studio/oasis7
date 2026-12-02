@@ -340,20 +340,11 @@ class ReleaseTests(unittest.TestCase):
     def test_metrics_and_release_are_manual_and_separate(self):
         root = Path(__file__).resolve().parents[2] / '.github/workflows'
         daily = (root / 'daily-github-release.yml').read_text()
-        metrics = (root / 'ecs-build-metrics.yml').read_text()
         package = (root / 'ecs-packages.yml').read_text()
-        for workflow in (daily, metrics):
-            triggers = workflow.split('on:\n', 1)[1].split('\npermissions:', 1)[0]
-            self.assertIn('  workflow_dispatch:', triggers)
-            self.assertNotIn('  schedule:', triggers)
-        for forbidden in ('id-token: write', 'contents: write', 'actions: write',
-                          'packages: write', 'publish_preview', 'publish-preview',
-                          '  package:', '  workflow_call:', '  pull_request:', '  push:'):
-            self.assertNotIn(forbidden, metrics)
-        self.assertIn('measurement_baseline:\n        description:', metrics)
-        self.assertIn('required: true', metrics)
-        self.assertIn('scripts/ci-ecs-build-metrics.py', metrics)
-        self.assertIn('name: ecs-build-metrics', metrics)
+        self.assertFalse((root / 'ecs-build-metrics.yml').exists())
+        triggers = daily.split('on:\n', 1)[1].split('\npermissions:', 1)[0]
+        self.assertIn('  workflow_dispatch:', triggers)
+        self.assertNotIn('  schedule:', triggers)
         self.assertNotIn('measure_builds', package)
         self.assertNotIn('measurement_baseline', package)
         self.assertNotIn('  build-metrics:', package)

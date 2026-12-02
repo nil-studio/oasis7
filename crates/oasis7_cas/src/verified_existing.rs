@@ -83,7 +83,7 @@ impl Publication<'_> {
             return Err(Error::Invalid);
         }
         let index = self.ticket.index;
-        let _decoder = reserve(&index.budget, 512 * 1024, MemoryClass::Ordinary)?;
+        let _decoder = self.reserve_stream_workspace()?;
         let Some(proof) = index
             .store
             .verified_existing(&cid, length, false)

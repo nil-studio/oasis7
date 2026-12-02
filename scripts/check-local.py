@@ -52,7 +52,7 @@ ENGINEERING_CHECKS = {
         'tests/check-launcher-p2p-dependency-surface.test.sh', 'tests/cargo-dev-architecture.test.py',
         'tests/runtime-module-routing-perf-harness.test.py', 'tests/cargo-dev-lib.test.sh',
         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
-    'compile_metrics': ('tests/ci-compile-metrics-contract.test.sh', 'tests/ci-ecs-build-metrics.test.py', 'tests/ci-ecs-cache.test.py'),
+    'compile_metrics': ('tests/ci-compile-metrics-contract.test.sh', 'tests/ci-ecs-cache.test.py'),
 }
 VIEWER_GROUPS = frozenset(('viewer_js_required', 'viewer_performance_report'))
 CARGO_GROUPS = RUST_GROUPS | VIEWER_GROUPS

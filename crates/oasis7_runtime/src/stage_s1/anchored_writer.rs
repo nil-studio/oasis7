@@ -25,6 +25,12 @@ impl WalFence<'_> {
         }
     }
 }
+/// Continuous recovery admission, never reset between segments.
+pub struct AnchorRecoveryWork {
+    pub metadata_ops: u64,
+    pub frames: u64,
+    pub bytes: u64,
+}
 pub struct AnchoredWriter {
     pub(super) directory: PathBuf,
     pub(super) scope: WalScope,
@@ -271,4 +277,4 @@ impl AnchoredWriter {
 
 #[cfg(all(test, unix))]
 #[path = "anchored_writer_tests.rs"]
-mod tests;
+pub(super) mod tests;

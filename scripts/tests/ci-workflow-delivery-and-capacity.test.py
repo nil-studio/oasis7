@@ -309,6 +309,9 @@ class AptWorkflow(unittest.TestCase):
     NATIVE = ('pkg-config libwayland-dev wayland-protocols libxkbcommon-dev '
               'libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev '
               'libasound2-dev libudev-dev').split()
+    NATIVE_RUNTIME = ('libwayland-client0 libxkbcommon0 libx11-6 libxi6 '
+                      'libxcursor1 libxrandr2 libxinerama1 libasound2t64 '
+                      'libudev1').split()
     NATIVE_JOBS = {'pr-fast-preview', 'rust-baseline', 'oasis7-test-build-candidate',
                    'oasis7-test-build-trusted', 'formal-debug-build',
                    'formal-debug-build-trusted', 'formal-endpoint-build',
@@ -330,13 +333,17 @@ class AptWorkflow(unittest.TestCase):
                 for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S):
                     if 'scripts/ci-apt-install.py' in step and '--prepare-sources-only' not in step:
                         title = step.splitlines()[0].split('name: ', 1)[1]
-                        found[key_wf, name, title] = step
+                        dest_wf = 'rust-full' if workflow == 'rust-full' and name == 'oasis7-required' else key_wf
+                        found[dest_wf, name, title] = step
         return found
 
     def test_all_rust_apt_consumers_keep_packages_and_bounded_failure(self):
         expected = {('rust', name, 'Install native libraries'): self.NATIVE
                     for name in self.NATIVE_JOBS
                     if name in JOBS or name not in ('viewer-performance-report', 'pixel-world-bridge', 'workspace-support-legacy', 'pr-fast-preview')}
+        expected['rust', 'oasis7-required', 'Install native libraries'] = self.NATIVE_RUNTIME
+        if FULL_WORKFLOW != WORKFLOW:
+            expected['rust-full', 'oasis7-required', 'Install native libraries'] = self.NATIVE
         for name in ('rust-baseline', 'pixel-world-bridge', 'scenario-regression',
                      'workspace-support-other'):
             if name == 'pixel-world-bridge' and name not in JOBS:
@@ -371,7 +378,8 @@ class AptWorkflow(unittest.TestCase):
             expected['rust', 'pr-fast-preview', 'Install WASM C compiler'] = ['clang', 'llvm']
         if not rust_image_cache_namespace('net', JOBS['net']):
             expected['rust', 'net', 'Install WASM C compiler'] = ['clang', 'llvm']
-        expected['rust', 'candidate-full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
+        if '    container:' not in JOBS['candidate-full-regression']:
+            expected['rust', 'candidate-full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         if ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']
                 or 'full-regression-provider' in JOBS):
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
@@ -404,10 +412,10 @@ class AptWorkflow(unittest.TestCase):
                         self.assertEqual(result.returncode, code, result.stderr)
                         self.assertEqual('reached-tests' in result.stdout, code == 0)
                         arguments = ['-n']
-                        if key[0] == 'rust':
+                        if key[0] in ('rust', 'rust-full'):
                             arguments.append('--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES')
                         arguments += ['/usr/bin/python3', 'scripts/ci-apt-install.py', '--budget-seconds', '600']
-                        if key[0] == 'rust':
+                        if key[0] in ('rust', 'rust-full'):
                             arguments.append('--hosted-dns-recovery')
                         self.assertEqual(capture.read_text().splitlines(), arguments + ['--', *expected[key]])
 
@@ -521,23 +529,27 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
             r"\$\{\{ (.*) &&\s+'(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64})' \|\| '' \}\}",
             image, re.S).groups()
         owner_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, partition_version, delivery_version, owner, eligible in itertools.product(
+        for execution, partition_version, delivery_version, owner, eligible, host_parts in itertools.product(
                 (None, 'inline'), (None, 1, 2), (None, 1, 2),
                 ('controls', 'all', 'runtime', 'component-libs', 'integrations-0',
-                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4'), ('true', 'false', '')):
+                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4'), ('true', 'false', ''),
+                ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3'])):
             values = {
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version': partition_version,
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': delivery_version,
                 f"fromJSON('{owner_list}')": json.loads(owner_list),
                 'matrix.partition': owner,
-                'needs.select.outputs.ordinary_candidate_image': eligible,
+                'needs.select.outputs.ordinary_build_image': eligible,
+                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
             }
             expected = (eligible == 'true' and execution != 'inline'
                         and partition_version == delivery_version == 2
-                        and owner in ('native-0', 'native-1', 'native-2', 'native-3'))
+                        and owner in ('native-0', 'native-1', 'native-2', 'native-3')
+                        and owner not in host_parts)
             with self.subTest(execution=execution, partition_version=partition_version,
-                              delivery_version=delivery_version, owner=owner):
+                              delivery_version=delivery_version, owner=owner,
+                              eligible=eligible, host_parts=host_parts):
                 self.assertEqual(effective_job_condition(condition, values, []), expected)
         self.assertIn(image_pin, job)
         self.assertIn('options: --user 1001:1001 --init', job)
