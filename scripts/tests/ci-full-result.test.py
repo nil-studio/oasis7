@@ -1289,10 +1289,11 @@ class PeriodicAdmission(unittest.TestCase):
             argv = ["ci-full-result.py", "admit-periodic", "--output", str(output), "--github-output", str(github_output)]
             with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
                  mock.patch.object(module, "GitHub", return_value=self.api), mock.patch("builtins.print"), \
+                 mock.patch.object(module, "definition_digest", return_value="other-definition"), \
                  mock.patch.object(module, "datetime", wraps=datetime) as clock:
                 clock.now.return_value = self.now
                 module.main()
-                self.assertEqual(github_output.read_text(), "run_full=true\n")
+                self.assertEqual(github_output.read_text(), "run_full=true\nreason=due\n")
                 self.assertTrue(json.loads(output.read_text())["run_full"])
                 output.unlink()
                 github_output.unlink()
@@ -1492,6 +1493,7 @@ class ReadRetries(unittest.TestCase):
                 argv = ["ci-full-result.py", "admit-periodic", "--output", str(output), "--github-output", str(github_output)]
                 with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
                      mock.patch.object(module, "GitHub", return_value=api), \
+                     mock.patch.object(module, "definition_digest", return_value="definition"), \
                      mock.patch.object(api.opener, "open", side_effect=[self.error(api, 502) for _ in range(3)]), \
                      mock.patch.object(module.time, "sleep"), mock.patch("builtins.print") as printed:
                     with self.assertRaises(ValueError if exhausted else urllib.error.HTTPError):
@@ -1746,6 +1748,7 @@ class CollectionRecovery(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", argv), \
              mock.patch.object(module, "GitHub", side_effect=factory), \
+             mock.patch.object(module, "definition_digest", return_value=None), \
              mock.patch.object(module, "datetime", wraps=datetime) as date, \
              redirect_stdout(stdout), redirect_stderr(stderr):
             date.now.return_value = scenario.now
@@ -1765,7 +1768,7 @@ class CollectionRecovery(unittest.TestCase):
             self.assertEqual(receipt["previous_full"]["id"], 40)
             self.assertEqual(receipt["control_failure_run_ids"], [41])
             self.assertEqual(receipt["start_gap_seconds"], 4 * 3600)
-            self.assertEqual(github_output.read_text(), "run_full=true\n")
+            self.assertEqual(github_output.read_text(), "run_full=true\nreason=due\n")
             self.assertEqual(json.loads(stdout.getvalue()), receipt)
             self.assertEqual(len(self.facts(stderr)), 1)
             self.assertEqual(api.requests, len(requests))
@@ -2438,7 +2441,6 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
                 module.verify_receipt(broken, run, jobs, source=A, repository="nil-studio/oasis7",
                                       workflow_id=7, config=CONFIG, digest="definition")
 
-
     def test_consolidation_v6_full_receipt_allows_removed_retired_jobs(self):
         v6_cfg = copy.deepcopy(CONFIG)
         v6_cfg["contract_job_consolidation_version"] = 6
@@ -2461,7 +2463,6 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.verify_receipt(broken, run, jobs, source=A, repository="nil-studio/oasis7",
                                   workflow_id=7, config=v6_cfg, digest="definition")
-
 
 class DualWorkflowIdentityTests(unittest.TestCase):
     def test_resolve_verify_and_merge_dual_workflows(self):
@@ -2493,6 +2494,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
         self.assertEqual(([i["run"]["id"] for i in history], [i["id"] for i in observed]), ([88], [88]))
 
-
-if __name__ == "__main__":
-    unittest.main()
+_IDEM_SPEC = importlib.util.spec_from_file_location("ci_full_result_idempotency", Path(__file__).with_name("ci-full-result-idempotency.test.py"))
+_idem = importlib.util.module_from_spec(_IDEM_SPEC); _IDEM_SPEC.loader.exec_module(_idem)
+SameShaIdempotencyAndCircuitBreakerTests = _idem.SameShaIdempotencyAndCircuitBreakerTests
+if __name__ == "__main__": unittest.main()

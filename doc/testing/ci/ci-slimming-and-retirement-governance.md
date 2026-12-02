@@ -27,8 +27,8 @@
 
 - **秒级前置阻断**：轻量守卫（`pr-boundary-gate.yml`、`rust.yml` 的 `fast-preflight`）固定前置执行，在半分钟级拦截越界切片、元数据缺失与 `rustfmt` 错误，阻断下游重型编译与分片矩阵空跑。
 - **同主干 SHA 幂等熔断与健康合同对齐**：重型定时全量任务（`rust-full.yml`）在维持活跃变更期 4 小时目标 cadence 与在途运行去重的基础上，按完整验证身份 `(source_sha, policy_sha, definition_digest, workflow_id)` 执行同源幂等判定：
-  1. **同源已成功抑制**：当 `main` 无新提交且同一完整验证身份在有效新鲜度上限（如 `<= 24h` 日级保鲜窗）内已存在真实成功 `oasis7.ci-full-result/v1` 回执时，`periodic-admission` 输出显式 `same_sha_verified` 观察回执并跳过重复重回归；实施切片必须**同步更新 `scripts/ci-full-result.py::health()`**，使无新提交窗口内的合法 `same_sha_verified` 观察不因原 `5h` 启动间隔阈值误报 stale，而发布校验 `ci-full-result.py::verify()` 继续严格核验 30 天内真实全量成功回执（绝不将跳过观察产物本身视为发布资格；手动 `workflow_dispatch` 始终允许强制重验）。
-  2. **确定性失败熔断与瞬态退避**：同一完整验证身份已确认为代码、配置或缺失脚本导致的确定性失败且 `main` 无新提交时，后续 cron 时隙熔断跳过重复重跑，**同时 `health()` 与 `verify()` 必须持续保持失败（red）状态**，直至新提交合入或人工修复重跑成功；平台/网络瞬态故障仅允许有界单次重试，严禁用熔断跳过掩盖主线不健康。
+  1. **同源已成功抑制**：当 `main` 无新提交且同一完整验证身份在 `24h` 日级保鲜窗（`SAME_SHA_FRESHNESS_SECONDS = 86400`）内已存在真实成功 `oasis7.ci-full-result/v1` 回执时，`periodic-admission` 输出显式 `same_sha_verified` 观察回执并跳过重复重回归；`scripts/ci-full-result.py::health()` 同步识别 `24h` 无新提交窗口内的有效 `same_sha_verified` 观察（不因原 `5h` 启动间隔阈值误报 stale），而发布校验 `ci-full-result.py::verify()` 继续严格核验 30 天内真实全量成功回执（绝不将跳过观察产物本身视为发布资格；手动 `workflow_dispatch` 始终允许强制重验）。
+  2. **确定性失败熔断与瞬态退避**：同一完整验证身份已确认为代码、配置或缺失脚本导致的确定性失败且 `main` 无新提交时，后续 cron 时隙熔断跳过重复重跑（`deterministic_failure_circuit_break`），**同时 `health()` 与 `verify()` 持续保持失败（red）状态**，直至新提交合入或人工修复重跑成功；平台/网络瞬态故障（`timed_out`/`cancelled`/`startup_failure` 或无失败 step 的 runner 丢失）仅允许有界单次重试后熔断（`transient_failure_circuit_break`），严禁用熔断跳过掩盖主线不健康。
 - **连续失败止血**：定时全量或发版前置链路因缺失脚本、镜像漂移、YAML 语法错误或 OOM 连续失败并阻塞下游（如 `ecs-packages.yml`、`release-packages.yml`、`testnet-packages.yml`）时，必须优先止血修复或显式收口故障分支入口，禁止无人值守连续空转烧算力。
 
 ### 3. 严防元治理自锁与过度设计（Zero Self-Locking Meta-Tests）
@@ -95,7 +95,7 @@
 | `pages.yml` | `workflow_dispatch` | 静态站点手动部署 | **保留守卫（Keep，按需手动）** | 维持纯手动部署入口 |
 | `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **退役清退（Retire & Delete）** | 过渡对照使命已结束；核实无开放依赖单后连同 `rust.yml` 内预览节点及专属预览脚本/单测分批下线 |
 | `ecs-build-metrics.yml` | `workflow_dispatch` | 一次性 ECS 原生编译并发对比度量（历史 `0` 次运行） | **退役清退（Retire & Delete）** | 核实无未结度量任务后下线工作流包装器与专属失效合约引用 |
-| `codeql-rust-model-diagnostic.yml` | `workflow_dispatch` | CodeQL Rust 公共模型专项性能探针工作流（历史 `0` 次运行） | **退役清退（Retire & Delete）** | 核实无在途 hosted 探针验收后下线 `.yml` 工作流入口；仍受 `codeql-rust-extraction-and-coverage.md` 约束的本地 CLI 诊断脚本按其技术合同独立保留或另行评审 |
+| `codeql-rust-model-diagnostic.yml` | `workflow_dispatch` | CodeQL Rust 公共模型专项性能探针工作流（历史 `0` 次运行） | **退役清退（Retire & Delete，已完成 / `#8043`）** | 已按 `#8043` 下线并删除 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流入口；仍受 `codeql-rust-extraction-and-coverage.md` 约束的本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 诊断脚本按其技术合同独立保留 |
 | `_reusable-rust-ordinary-builds.yml`<br>`_reusable-rust-formal-debug-builds.yml`<br>`_reusable-package-native.yml`<br>`_reusable-package-web-dist.yml` | `workflow_call` | 由 `rust.yml`、`rust-full.yml` 及各 `*-packages.yml` 复用的构建与打包子工作流 | **保留守卫（随调用方演进）** | 仅响应受控 caller 调用，不独立触发；仅当全部上游 caller 解绑后才允许连带清理 |
 
 ---
