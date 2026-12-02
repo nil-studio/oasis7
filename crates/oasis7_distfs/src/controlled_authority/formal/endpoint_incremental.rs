@@ -23,6 +23,7 @@ use oasis7_formal_protocol::{
         CoreBudget, CoreRequest, OriginalObjectReader, WrittenValueBudget, verify_commit_core,
         verify_native_environment, verify_state_values, verify_written_values,
     },
+    incremental_artifacts::{ExecutionManifestModeV1, IwsExecutionManifestV1},
     incremental_state::StateScanBudget,
     incremental_value::{ValueIoBudget, ValueReadContext},
 };
@@ -351,7 +352,7 @@ impl FileFormalEndpoint {
         physical_core_charge?;
         // GEN alone requires full native originals; ordinary commits must
         // rely on a qualified parent's durability lease, never rescan them.
-        let _checked_native = if core.transition().is_none() {
+        let checked_native = if core.transition().is_none() {
             // ClosedRecord explicitly excludes external native chunk references.
             // Fetch the exact signed descriptor and all repeated native chunks
             // from the real physical ObjectStore. The source has a finite physical
@@ -400,6 +401,78 @@ impl FileFormalEndpoint {
         } else {
             None
         };
+        // GEN: consume the *signed* manifest original from the exact
+        // ClosedRecord/CheckedCommitCore identity before any incomplete-owner
+        // gate. This checks real source bytes and the original caller's Work,
+        // not a caller-supplied manifest DTO or accepted GEN receipt.
+        if core.transition().is_none() {
+            let native = checked_native
+                .as_ref()
+                .ok_or_else(|| invalid("IWS GEN native owner missing"))?;
+            if core_budget.objects_remaining == 0
+                || core_budget.original_bytes_remaining == 0
+            {
+                return Err(invalid("IWS GEN manifest original allowance"));
+            }
+            let manifest_id = core.execution_artifacts().manifest;
+            let max_bytes = core_budget.original_bytes_remaining.min(1024) as usize;
+            let mut original_work_error = None;
+            let loaded = {
+                let mut debit = |bytes: usize| -> Result<(), String> {
+                    if let Some(ctx) = bounded.as_deref_mut() {
+                        ctx.charge(1, bytes as u64).map_err(|error| {
+                            if original_work_error.is_none() {
+                                original_work_error = Some(error);
+                            }
+                            "IWS GEN manifest source Work".to_owned()
+                        })
+                    } else {
+                        Ok(())
+                    }
+                };
+                ClosedRecordOriginalReader {
+                    record: &candidate.material,
+                    memory,
+                    debit: &mut debit,
+                }
+                .read_original(&manifest_id, max_bytes, memory)
+            };
+            let original = loaded.map_err(|error| {
+                original_work_error
+                    .take()
+                    .unwrap_or_else(|| invalid(format!("IWS signed GEN manifest original: {error}")))
+            })?;
+            if original.is_empty() || original.len() > max_bytes || cancelled() {
+                return Err(invalid("IWS GEN manifest original admission/cancelled"));
+            }
+            core_budget.objects_remaining -= 1;
+            core_budget.original_bytes_remaining -= original.len() as u64;
+            // The canonical parser's string/layout scratch and traversal are
+            // separate from the physical source owner and remain in Ordinary.
+            let _parse_fee = memory
+                .reserve(4096 + original.len(), MemoryClass::Ordinary)
+                .map_err(|_| invalid("IWS GEN manifest parse admission"))?;
+            if let Some(ctx) = bounded.as_deref_mut() {
+                ctx.charge(1, original.len() as u64)?;
+            }
+            let manifest = IwsExecutionManifestV1::from_canonical_bytes(&original)
+                .map_err(|error| invalid(format!("IWS signed GEN manifest decode: {error}")))?;
+            let refs = core.execution_artifacts();
+            if !matches!(manifest.mode, ExecutionManifestModeV1::Genesis)
+                || manifest.scope != core.body().scope
+                || manifest.format_profile != core.config().format_profile
+                || manifest.native != refs.native
+                || manifest.executable != native.executable_id()
+                || manifest.wasm != refs.wasm
+                || manifest.rules != refs.rules
+                || manifest.policy.id != core.original_execution_policy_id()
+            {
+                return Err(invalid("IWS signed GEN manifest binding"));
+            }
+            if cancelled() {
+                return Err(invalid("IWS GEN manifest cancelled"));
+            }
+        }
         if core.body().roots
             != core
                 .roots()
