@@ -400,20 +400,26 @@ class SelectionPart5(unittest.TestCase):
 
     def test_bootstrap_handler_and_fixtures_select_ts_conformance(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        self.write('crates/oasis7_game_client/Cargo.toml',
-                   '[package]\nname="oasis7_game_client"\nversion="0.1.0"\n')
+        packages = ('oasis7_game_client', 'oasis7_agent_api')
+        for package in packages:
+            self.write(f'crates/{package}/Cargo.toml',
+                       f'[package]\nname="{package}"\nversion="0.1.0"\n')
         base = self.commit()
-        graph = ({'oasis7_game_client': ('crates/oasis7_game_client', {})},
-                 {'oasis7_game_client': set()}, {})
+        graph = ({name: (f'crates/{name}', {}) for name in packages},
+                 {name: set() for name in packages}, {})
         with patch.object(selector, 'cargo_graph', return_value=graph):
-            for path in ('src/game_read_api.rs', 'src/game_read_api_tests.rs',
-                         'src/game_read_api_protocol_fixtures_tests.rs',
-                         'tests/fixtures/signed_read_bootstrap.json'):
-                self.write('crates/oasis7_game_client/' + path, 'fixture')
+            for path in (
+                'crates/oasis7_game_client/src/game_read_api.rs',
+                'crates/oasis7_game_client/src/game_read_api_tests.rs',
+                'crates/oasis7_game_client/src/game_read_api_protocol_fixtures_tests.rs',
+                'crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json',
+            ):
+                self.write(path, 'fixture')
                 head = self.commit()
                 plan = selector.select(config, base, head)
                 self.assertIn('workspace_support', plan['groups'])
                 self.assertIn('oasis7_agent_api', plan['workspace_support_profiles'])
+                self.assertIn('oasis7_game_client', plan['workspace_support_profiles'])
                 base = head
 
     def test_game_client_routes_through_support_and_server_consumer(self):
