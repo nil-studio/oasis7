@@ -8,6 +8,9 @@ pub struct SessionAuthorityView {
     /// Derived from stored row.active, independently of effective time validity.
     /// None denotes an existing session whose registration epoch is exhausted.
     pub next_registration_epoch: Option<u32>,
+    /// Stored last_revocation_nonce.checked_add(1), independent of time validity.
+    /// No stored row starts at 1; None on an existing row denotes u64 exhaustion.
+    pub next_revocation_nonce: Option<u64>,
     pub session_pubkey: [u8; 32],
     pub certificate_digest: [u8; 32],
     pub allowed_scope_mask: u64,
