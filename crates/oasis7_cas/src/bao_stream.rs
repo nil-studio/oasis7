@@ -366,7 +366,7 @@ mod durability_tests {
         assert_eq!(
             std::fs::read(
                 store
-                    .blob_path(&blake3::Hash::from(cid).to_hex().to_string())
+                    .blob_path(blake3::Hash::from(cid).to_hex().as_ref())
                     .unwrap()
             )
             .unwrap(),
