@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use crate::operation_store::OperationStore;
 use serde_json::json;
 fn view(id: &str, seq: u64) -> VerifiedTaskWorldView {
