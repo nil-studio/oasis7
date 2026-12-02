@@ -7,9 +7,10 @@ use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionFactKindV1},
     incremental_material::{
         CandidateFactRequestV1, CheckedCommitCore, CheckedNativeEnvironment, CoreError,
-        ExecutionArtifactBudget, ExecutionArtifactReadContext, FactBudget, OriginalArtifactBudget,
-        OriginalObjectStreamReader, check_candidate_fact_bounded_v1, check_candidate_fact_v1,
-        verify_execution_artifacts_with_work, verify_fact_originals_with_work,
+        ExecutionArtifactBudget, ExecutionArtifactReadContext, FactBudget, GenRuntimeResultV1,
+        OriginalArtifactBudget, OriginalObjectStreamReader, check_candidate_fact_bounded_v1,
+        check_candidate_fact_v1, verify_execution_artifacts_with_work,
+        verify_gen_fact_originals_with_work,
     },
 };
 use std::{cell::RefCell, io::Write};
@@ -282,7 +283,7 @@ pub(super) fn verify<O: OriginalObjectStreamReader<Error = FormalError>>(
             original_bytes_remaining: originals.remaining_bytes,
             max_fact_bytes: originals.remaining_bytes,
         };
-        let observed = verify_fact_originals_with_work(
+        let (observed, runtime) = verify_gen_fact_originals_with_work(
             core,
             &mut originals,
             source.memory,
@@ -292,9 +293,12 @@ pub(super) fn verify<O: OriginalObjectStreamReader<Error = FormalError>>(
         )?;
         // The authority binds the activation payload. Locate each matching Input
         // in the authenticated order, independent of the caller or package order.
+        let selected = runtime.selected_ordinal()?;
         for (ordinal, fact) in core.facts().facts.iter().enumerate() {
             (pay.borrow_mut())(1, fact.id.len() as u64)?;
-            if fact.kind == ExecutionFactKindV1::Input && fact.id == core.original_input_id() {
+            let activation =
+                fact.kind == ExecutionFactKindV1::Input && fact.id == core.original_input_id();
+            if activation || ordinal as u64 == selected {
                 let request = CandidateFactRequestV1 {
                     kind: fact.kind,
                     candidate: candidate.context,
@@ -309,7 +313,14 @@ pub(super) fn verify<O: OriginalObjectStreamReader<Error = FormalError>>(
                     CoreError::Binding(oasis7_formal_protocol::controlled_authority::formal::incremental::BindingError::Protocol(formal)) => formal,
                     other => invalid(other.to_string()),
                 }))?;
-                if occurrence.location().original != signed_input {
+                if ordinal as u64 == selected {
+                    GenRuntimeResultV1::verify_candidate(
+                        &runtime,
+                        &occurrence,
+                        source.memory,
+                        &mut |s, b| (pay.borrow_mut())(s, b),
+                    )?;
+                } else if occurrence.location().original != signed_input {
                     return Err(CoreError::Invalid("GEN activation Input occurrence"));
                 }
             }
