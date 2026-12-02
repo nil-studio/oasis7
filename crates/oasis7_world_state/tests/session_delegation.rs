@@ -67,6 +67,12 @@ fn signed_revoke_retry_preserves_original_result_after_later_rotation_and_restor
     );
     assert!(!registry.row(first.actor_id).unwrap().active);
     registry.register(WORLD, &cert(1).encode(), 2).unwrap();
+    let mut second = revoke.clone();
+    second.revoked_epoch = 1;
+    second.revocation_nonce = 2;
+    second.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
+    let newer = registry.revoke(WORLD, &second.encode()).unwrap();
+    assert_eq!(newer.result_epoch, 2);
     registry.register(WORLD, &cert(2).encode(), 3).unwrap();
     let bytes = serde_cbor::to_vec(&registry).unwrap();
     let mut restored: SessionDelegationRegistry = serde_cbor::from_slice(&bytes).unwrap();
@@ -74,7 +80,19 @@ fn signed_revoke_retry_preserves_original_result_after_later_rotation_and_restor
     let retry = restored.revoke(WORLD, &revoke.encode()).unwrap();
     assert!(retry.repeated);
     assert_eq!(retry.result_epoch, original.result_epoch);
+    let recent_retry = restored.revoke(WORLD, &second.encode()).unwrap();
+    assert!(recent_retry.repeated);
+    assert_eq!(recent_retry.result_epoch, newer.result_epoch);
     assert_eq!(restored.row(first.actor_id).unwrap().active_epoch, 2);
+    let mut conflicting = revoke.clone();
+    conflicting.revoked_epoch = 1;
+    conflicting.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
+    assert!(restored.revoke(WORLD, &conflicting.encode()).is_err());
+    let mut forged = serde_json::to_value(&restored).unwrap();
+    forged["rows"][hex::encode(first.actor_id)]["revocation_history"]["1"]["result_epoch"] =
+        serde_json::json!(99);
+    let forged: SessionDelegationRegistry = serde_json::from_value(forged).unwrap();
+    assert!(forged.validate(WORLD).is_err());
     let mut tampered = revoke.encode();
     *tampered.last_mut().unwrap() ^= 1;
     assert!(restored.revoke(WORLD, &tampered).is_err());
