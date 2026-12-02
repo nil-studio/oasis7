@@ -401,9 +401,9 @@ fn protected_signing_request_refusal_precedes_real_provider_signature() {
 #[test]
 fn response_header_original_clones_pay_the_caller_before_real_signing() {
     with_checkpoint_endpoint(|fixture, endpoint, _, signatures| {
-        let world = &endpoint.authority.definition().world;
-        let head = &endpoint.store.body.head;
-        let checkpoint = &endpoint.store.checkpoint;
+        let world = endpoint.authority.definition().world.clone();
+        let head = endpoint.store.body.head.clone();
+        let checkpoint = endpoint.store.checkpoint.clone();
         let fields = [
             world.world_id.as_str(),
             world.chain_id.as_str(),
@@ -436,9 +436,9 @@ fn response_header_original_clones_pay_the_caller_before_real_signing() {
             Ok(Value::Complete),
             Some(RpcReadBudget::new(&memory, &work, &mut || false)),
         ).unwrap();
-        assert_eq!(owner.response().body.world, *world);
-        assert_eq!(owner.response().body.head, *head);
-        assert_eq!(owner.response().body.checkpoint, *checkpoint);
+        assert_eq!(owner.response().body.world, world);
+        assert_eq!(owner.response().body.head, head);
+        assert_eq!(owner.response().body.checkpoint, checkpoint);
         assert_eq!(signatures.load(Ordering::SeqCst), 1);
         assert!(memory.used() >= allocation, "header copies must remain charged while signed wire lives");
         assert!(work.remaining_read_bytes() < before);
