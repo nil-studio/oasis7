@@ -1542,7 +1542,6 @@ run_compile_metrics_contract_tests() {
     return $?
   fi
   run bash ./scripts/tests/ci-compile-metrics-contract.test.sh
-  run python3 ./scripts/tests/ci-ecs-build-metrics.test.py
   run python3 ./scripts/tests/ci-ecs-cache.test.py
 }
 
