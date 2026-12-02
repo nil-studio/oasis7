@@ -54,13 +54,18 @@ fn spawn(root: &Path, key: &Path) -> (Running, Value) {
     let frame = serde_json::from_str(&line).expect("first stdout line must be JSON ready frame");
     (process, frame)
 }
+#[track_caller]
 fn wait_exit(process: &mut Child, timeout: Duration) -> std::process::ExitStatus {
     let deadline = std::time::Instant::now() + timeout;
     loop {
         if let Some(status) = process.try_wait().unwrap() {
             return status;
         }
-        assert!(std::time::Instant::now() < deadline, "bounded child exit");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "bounded child exit for process {}",
+            process.id()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -208,6 +213,9 @@ fn start_legacy(root: &Path) -> (Running, String) {
     drop(reservation);
     let process = Running(
         Command::new(env!("CARGO_BIN_EXE_oasis7_viewer_live"))
+            // Cargo injects build-library search paths on macOS. These standalone
+            // binaries need none; inheriting them stalls dyld before Rust starts.
+            .env_remove("DYLD_FALLBACK_LIBRARY_PATH")
             .args(["--generated-world-dir"])
             .arg(root)
             .args([
