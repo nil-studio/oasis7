@@ -157,6 +157,10 @@ resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 co
 
 原始响应字节上限 64 KiB、请求关联输入上限 8 KiB，校验先于构造 verified consumer 值。持久 Outbox、IndexedDB 完成事务后发送、真实 40/41/42 收敛及性能分别由客户端存储/SDK 与实际服务集成验证；该共享合同不代签它们。
 
+### 正交Outbox的便携状态与Native持久边界
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。Outbox按完整world/genesis、固定受信service key及master actor分区，先核opaque响应的整个分区，再核每条原件证明；裸watermark从不删除原件。跨epoch总64条、每原始L0 Intent最多4096B、完整AEAD密文严格小于1MiB；证书原件、服务水位与有界projection cursor一并保存，私有委托签名密钥仍归既有identity owner。新epoch序号基线只能来自verified resume，队列中原签名字节不重签、不重编码，过期/rekey不清除未知旧件，Outbox不本地裁决Intent expiry，同seq异原件报冲突。每epoch分别保存已签server committed与本地issued水位，更高tick但server committed倒退也拒绝；水位只授序号基线，不授原件删除。enqueue用于当前有效委托的新入队或同原件幂等确认；旧epoch重试从已持久pending读原字节，不要求用新enqueue重建或清理旧件。当前便携core只作同步状态变换与有界CBOR codec，普通pending不是持久完成凭据；注册证书可独立保存但不自授新epoch序号，历史epoch查询不丢失最新基线，已无pending的旧epoch元数据不无限积累。Native持久provider由后继完整阶段消费该core，以下是其必要合同而非本片已接线结果：Native复用OperationStore私有cap目录/密钥、同namespace OS锁及现成AEAD原子替换，锁覆盖read/validate/mutate/persist，真实sync成功后才返回opaque DurablePacket（仅证明本地持久，不授当前World权限）。create与open-existing明确区分；lock绑定标记或record缺失、坏AEAD/异分区均failclosed，不自动空表恢复；写入未知结果poison该实例，必须显式open-existing重验现场。Web/SDK后继沿同core，在IndexedDB tx.oncomplete后才交付网络packet，crypto与网络不在事务内await，原件/CBOR以字节保存，不经JS Number保存u64。Native库测试不代签Browser、真实Host no-op、closed-epoch终结或50ms整体Continue基准。
+
 ## 7. 状态、一致性与恢复
 
 <a id="des-agc-004"></a>
