@@ -2,6 +2,14 @@
 use oasis7_proto::orthogonal_intent::{KNOWN_SCOPE_MASK, SessionDelegationCert, SessionRevocation};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+/// Durable original result for one already accepted signed revocation nonce.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionRevocationRecord {
+    pub original_bytes: Vec<u8>,
+    pub digest: [u8; 32],
+    pub result_epoch: u32,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionDelegationRow {
@@ -14,6 +22,8 @@ pub struct SessionDelegationRow {
     pub last_revocation_bytes: Vec<u8>,
     pub last_revocation_digest: [u8; 32],
     pub last_revocation_result_epoch: u32,
+    #[serde(default)]
+    pub revocation_history: BTreeMap<u64, SessionRevocationRecord>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -79,13 +89,14 @@ impl SessionDelegationRegistry {
         }
         cert.verify(tick, cert.session_epoch, cert.allowed_scope_mask, 0)
             .map_err(|_| "session certificate signature/time")?;
-        let (nonce, digest, result, revocation_bytes) =
-            old.map_or((0, [0; 32], 0, Vec::new()), |r| {
+        let (nonce, digest, result, revocation_bytes, revocation_history) =
+            old.map_or((0, [0; 32], 0, Vec::new(), BTreeMap::new()), |r| {
                 (
                     r.last_revocation_nonce,
                     r.last_revocation_digest,
                     r.last_revocation_result_epoch,
                     r.last_revocation_bytes.clone(),
+                    r.revocation_history.clone(),
                 )
             });
         self.rows.insert(
@@ -100,6 +111,7 @@ impl SessionDelegationRegistry {
                 last_revocation_bytes: revocation_bytes,
                 last_revocation_digest: digest,
                 last_revocation_result_epoch: result,
+                revocation_history,
             },
         );
         Ok(AuthorityOutcome {
@@ -121,6 +133,19 @@ impl SessionDelegationRegistry {
             .rows
             .get_mut(&hex::encode(request.actor_id))
             .ok_or("unregistered session")?;
+        // Older signed revocation retries must recover their ORIGINAL durable
+        // result even after newer epochs and nonces are accepted.
+        if let Some(previous) = row.revocation_history.get(&request.revocation_nonce) {
+            if previous.digest != digest || previous.original_bytes != bytes {
+                return Err("stale revocation nonce/epoch".into());
+            }
+            return Ok(AuthorityOutcome {
+                actor: request.actor_id,
+                result_epoch: previous.result_epoch,
+                repeated: true,
+            });
+        }
+        // Compatibility with previously persisted rows before history existed.
         if request.revocation_nonce == row.last_revocation_nonce
             && digest == row.last_revocation_digest
         {
@@ -146,6 +171,14 @@ impl SessionDelegationRegistry {
         row.last_revocation_bytes = bytes.to_vec();
         row.last_revocation_digest = digest;
         row.last_revocation_result_epoch = next;
+        row.revocation_history.insert(
+            request.revocation_nonce,
+            SessionRevocationRecord {
+                original_bytes: bytes.to_vec(),
+                digest,
+                result_epoch: next,
+            },
+        );
         Ok(AuthorityOutcome {
             actor: request.actor_id,
             result_epoch: next,
@@ -212,6 +245,32 @@ impl SessionDelegationRegistry {
                     || !row.last_revocation_bytes.is_empty())
             {
                 return Err("stored revocation metadata".into());
+            }
+            // Validate every durable replay binding, not merely the latest.
+            // A forged earlier result must not survive deserialization.
+            for (nonce, stored) in &row.revocation_history {
+                let revoke = SessionRevocation::decode(&stored.original_bytes)
+                    .map_err(|_| "stored revoke history encoding")?;
+                revoke.verify_signature().map_err(|_| "stored revoke history signature")?;
+                if *nonce == 0
+                    || *nonce > row.last_revocation_nonce
+                    || revoke.revocation_nonce != *nonce
+                    || revoke.actor_id != cert.actor_id
+                    || revoke.world_id != world
+                    || revoke.revoked_epoch.checked_add(1) != Some(stored.result_epoch)
+                    || stored.result_epoch > row.active_epoch
+                    || stored.digest != *blake3::hash(&stored.original_bytes).as_bytes()
+                {
+                    return Err("stored revoke history binding".into());
+                }
+            }
+            if let Some(latest) = row.revocation_history.get(&row.last_revocation_nonce) {
+                if latest.original_bytes != row.last_revocation_bytes
+                    || latest.digest != row.last_revocation_digest
+                    || latest.result_epoch != row.last_revocation_result_epoch
+                {
+                    return Err("stored last revoke/history mismatch".into());
+                }
             }
             if row.last_revocation_nonce > 0 {
                 let revoke = SessionRevocation::decode(&row.last_revocation_bytes)
