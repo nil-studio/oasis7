@@ -88,7 +88,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / ".github/workflows/rust-full.yml").read_text() if (ROOT / ".github/workflows/rust-full.yml").is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 TRUSTED_SOURCE_WRITERS = (
     'oasis7-test-build-trusted', 'formal-debug-build-trusted',
@@ -354,12 +357,14 @@ worker-build() { echo "0.7.5"; }
         self.assertIn(push_group, concurrency)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", concurrency)
         self.assertNotIn("github.event_name == 'push'", concurrency.split('cancel-in-progress:', 1)[1])
-        self.assertIn("format('periodic-observe-{0}', github.run_id)", concurrency)
+        full_concurrency = FULL_WORKFLOW.split('concurrency:', 1)[1].split('permissions:', 1)[0]
+        self.assertIn("format('periodic-observe-{0}', github.run_id)", full_concurrency)
         self.assertIn('group: rust-periodic-admission-main', JOBS['periodic-admission'])
         self.assertIn('cancel-in-progress: false', JOBS['periodic-admission'])
-        self.assertIn("format('candidate-full-{0}-{1}'", concurrency)
-        self.assertIn('cron: "17,37,57 * * * *"', WORKFLOW)
+        self.assertIn("format('candidate-full-{0}-{1}'", full_concurrency)
+        self.assertIn('cron: "17,37,57 * * * *"', FULL_WORKFLOW)
         self.assertIn('github.workflow', concurrency)
+        self.assertIn('github.workflow', full_concurrency)
 
     def test_main_fast_cache_writer_preserves_identity_inline_and_recovery_boundaries(self):
         prefix = 'fromJSON(needs.select.outputs.plan).'

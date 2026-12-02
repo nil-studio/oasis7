@@ -2,7 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORKFLOW="$ROOT_DIR/.github/workflows/rust.yml"
+WORKFLOW="$ROOT_DIR/.github/workflows/rust-full.yml"
+if [[ ! -f "$WORKFLOW" ]]; then
+  WORKFLOW="$ROOT_DIR/.github/workflows/rust.yml"
+fi
 
 python3 - "$WORKFLOW" <<'PY'
 from pathlib import Path

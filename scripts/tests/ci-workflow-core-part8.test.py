@@ -68,7 +68,10 @@ def workflow_contract_view(workflow):
 
 
 WORKFLOW = workflow_contract_view(RAW_WORKFLOW)
-JOBS = workflow_jobs(WORKFLOW)
+FULL_RAW_WORKFLOW = (ROOT / ".github/workflows/rust-full.yml").read_text() if (ROOT / ".github/workflows/rust-full.yml").is_file() else RAW_WORKFLOW
+FULL_WORKFLOW = workflow_contract_view(FULL_RAW_WORKFLOW)
+FULL_JOBS = workflow_jobs(FULL_WORKFLOW)
+JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 
 TRUSTED_SOURCE_WRITERS = (
     'oasis7-test-build-trusted', 'formal-debug-build-trusted',
@@ -246,6 +249,12 @@ class WorkflowCorePart8(unittest.TestCase):
                 'viewer-performance-report', 'launcher-web',
                 'doc-checker-contracts',
             ),
+            'rust-full.yml': (
+                'oasis7-test-build-candidate', 'oasis7-test-build-trusted',
+                'formal-debug-build', 'formal-debug-build-trusted',
+                'formal-endpoint-build', 'formal-endpoint-build-trusted',
+                'formal-test-build',
+            ),
             'rust-cache.yml': ('worker-build-cache', 'shared-native-cache', 'web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
             'ecs-packages.yml': ('web', 'native', 'native-trusted'),
@@ -256,7 +265,7 @@ class WorkflowCorePart8(unittest.TestCase):
         action = 'uses: ./.github/actions/setup-linux-mold'
         for filename, names in required.items():
             wf_path = ROOT / '.github/workflows' / filename
-            if filename == 'native-cache-diagnostic.yml' and not wf_path.is_file():
+            if filename in ('native-cache-diagnostic.yml', 'rust-full.yml') and not wf_path.is_file():
                 continue
             jobs = workflow_jobs(wf_path.read_text())
             for name in names:
@@ -265,7 +274,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 with self.subTest(workflow=filename, job=name):
                     steps = jobs[name].split('    steps:', 1)[1]
                     validate_mold_identity_order(steps, trusted_image=(
-                        filename == 'rust.yml' and name == 'oasis7-test-build-trusted'
+                        filename in ('rust.yml', 'rust-full.yml') and name == 'oasis7-test-build-trusted'
                         and '    container:' in jobs[name]), portable_worker=(
                         filename == 'rust-cache.yml' and name == 'worker-build-cache'
                         and '    container:' in jobs[name]), release_web=(

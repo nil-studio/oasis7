@@ -923,6 +923,9 @@ budget_entries = {
     'rust.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                  1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in rust
                  else (2 if 'uses: ./.github/workflows/_reusable-rust-ordinary-builds.yml' in rust else 3)),
+    **({'rust-full.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
+                          1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 2)}
+       if (root / '.github/workflows/rust-full.yml').is_file() else {}),
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
@@ -950,7 +953,7 @@ def check_repository_cache_budgets(workflows):
         assert declared_env(header, 0).get(variable) == repository_budget, (name, 'repository budget')
         reference = '${{ env.' + variable + ' }}'
         expected = [(2, variable, repository_budget)]
-        if name == 'rust.yml':
+        if name == ('rust-full.yml' if 'rust-full.yml' in workflows else 'rust.yml'):
             formal = {
                 role: (
                     job_body(workflows['_reusable-rust-formal-debug-builds.yml'], 'formal-debug-build-trusted')
