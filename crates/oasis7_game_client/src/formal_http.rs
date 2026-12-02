@@ -49,6 +49,7 @@ pub(crate) mod tests {
                     Err(error) => panic!("accept: {error}"),
                 }
             };
+            stream.set_nonblocking(false).unwrap();
             stream.set_read_timeout(Some(TIMEOUT)).unwrap();
             stream.set_write_timeout(Some(TIMEOUT)).unwrap();
             let mut request = Vec::new();
