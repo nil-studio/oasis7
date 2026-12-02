@@ -733,7 +733,7 @@ fn paid_oracle_verifies_original_reply_identity_evidence_and_both_signatures() {
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = Work::new(1_000_000, 1 << 26).unwrap();
         for fault in cases {
-            let run = |paid: bool| {
+            let mut run = |paid: bool| {
                 let mut guard = endpoint.guard().unwrap();
                 let request = oracle_signing_request(endpoint, &*guard);
                 *oracle.next_signed_reply_fault.lock().unwrap() = Some(*fault);
