@@ -691,3 +691,6 @@ mod fresh_submit_timing;
 mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer_web_bridge;
+
+#[cfg(unix)]
+pub mod orthogonal_native_client;

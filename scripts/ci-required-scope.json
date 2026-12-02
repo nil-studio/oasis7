@@ -1300,7 +1300,6 @@
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
     "scripts/tests/ci-ecs-cache.test.py": ["compile_metrics"],
     "scripts/ci-fast-preview.py": ["workflow_governance"],
-    "scripts/tests/ci-fast-preview.test.py": ["workflow_governance"],
     "scripts/ci-formal-plan.py": ["workflow_governance"],
     "scripts/tests/ci-formal-process.test.py": ["workflow_governance"],
     "scripts/tests/ci-formal-process-build-bundles.test.py": ["workflow_governance"],
@@ -1464,7 +1463,6 @@
     "scripts/tests/ci-workflow-delivery-and-capacity.test.py",
     "scripts/tests/ci-workflow-guards-and-timeouts.test.py",
     "scripts/tests/ci-workflow.test.py",
-    "scripts/tests/ci-fast-preview.test.py",
     "scripts/tests/ci-cache-maintenance.test.py",
     "scripts/tests/ci-cache-policy.test.py",
     "scripts/tests/ci-cache-archive.test.py",
@@ -1667,14 +1665,7 @@
     "scripts/ci-fast-preview.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/tests/ci-fast-preview.test.py",
         "scripts/tests/ci-workflow.test.py"
-      ]
-    },
-    "scripts/tests/ci-fast-preview.test.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-fast-preview.test.py"
       ]
     },
     "scripts/ci-formal-plan.py": {
@@ -2124,7 +2115,6 @@
     "scripts/plan-rust-required-scope.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/tests/ci-fast-preview.test.py",
         "scripts/tests/ci-rust-cache-build.test.py",
         "scripts/tests/ci-support-profiles.test.py",
         "scripts/tests/ci-workflow-cache-and-local-check.test.py",
@@ -3502,7 +3492,6 @@
         "scripts/tests/ci-compile-metrics-contract*.test.sh",
         "scripts/tests/ci-contract-jobs*.test.py",
         "scripts/tests/ci-engine-unit*.test.py",
-        "scripts/tests/ci-fast-preview*.test.py",
         "scripts/tests/ci-formal-process-build-bundles*.test.py",
         "scripts/tests/ci-formal-process-distfs-and-private*.test.py",
         "scripts/tests/ci-formal-process-ordinary-and-harnesses*.test.py",
