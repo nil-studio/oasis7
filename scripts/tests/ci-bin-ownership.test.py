@@ -295,6 +295,18 @@ class Ownership(unittest.TestCase):
         ):
             with self.assertRaises(AssertionError):
                 self.require_native_viewer_codec_archive_owner(wrong, manifest_data)
+        inventory = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_fast_targets']
+        native_tests = (ROOT / 'crates/oasis7_chain_runtime/src/native_viewer_codec_tests.rs').read_text()
+        client_tests = (ROOT / 'crates/oasis7_viewer_codec/src/client_codec.rs').read_text()
+        native_cases = {'native_viewer_codec::tests::' + name
+                        for name in re.findall(r'#\[test\]\s+fn (\w+)\(', native_tests)}
+        client_cases = {'client_codec::tests::' + name
+                        for name in re.findall(r'#\[test\]\s+fn (\w+)\(', client_tests)}
+        self.assertEqual(len(native_cases), 9)
+        self.assertEqual(len(client_cases), 2)
+        self.assertTrue(native_cases <= set(inventory['chain-authority']['cases']))
+        self.assertIn('native_viewer_codec::tests::', inventory['chain-authority']['case_prefixes'])
+        self.assertEqual(set(inventory['viewer-codec-lib']['cases']), client_cases)
         native_target = 'cfg(not(target_arch = "wasm32"))'
         removed = {
             **manifest_data,
