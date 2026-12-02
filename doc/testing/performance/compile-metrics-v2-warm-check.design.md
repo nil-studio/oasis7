@@ -612,7 +612,7 @@ Keep three conditions separate: cold dependencies, warm dependencies with worksp
 For the production native root set, the canonical timed command is:
 
 ```bash
-env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo build --locked --timings --profile ecs --message-format=json-render-diagnostics -p oasis7_chain_runtime -p oasis7_launcher_backend -p oasis7_viewer_runtime --bin oasis7_chain_runtime --bin oasis7_game_launcher --bin oasis7_viewer_live
+env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo build --features oasis7_chain_runtime/legacy-viewer-host --locked --timings --profile ecs --message-format=json-render-diagnostics -p oasis7_chain_runtime -p oasis7_launcher_backend --bin oasis7_chain_runtime --bin oasis7_game_launcher --bin oasis7_viewer_live
 ```
 
 Preserve JSON stdout, rendered compiler diagnostics, Cargo timing HTML and an external wall-clock/resource report outside the scanned checkout. Identify each compiler artifact by package ID, target name/kind, resolved features and profile, then record its `fresh` value. Keep binary package source identity validation separate from Cargo freshness. Timing HTML distinguishes frontend/codegen where available; unavailable fields are unknown rather than zero. If LLVM inspection is needed to establish concrete codec ownership, retain its exact invocation/profile and actual unit/symbol evidence separately; moving a type alias does not establish code-generation consolidation.

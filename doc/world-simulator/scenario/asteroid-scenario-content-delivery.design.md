@@ -101,10 +101,10 @@ fragment ID 形如 `frag-{x}-{y}-{z}-{idx}`，由生成路径分配；缺号可�
 | 消费入口与当前源 | 保留或改变的内容 | 可作出的交付判断 |
 | --- | --- | --- |
 | Simulator `build_world_model` / `initialize_kernel`；[init demo](../../../crates/oasis7_simulator/src/bin/oasis7_init_demo.rs) | 按场景生成 origin、普通地点、frag、Agent 和显式设施；kernel 在时间 0 保留初始模型及适用 Init 事件 | 可核四场景的 Simulator 初态；demo 文本摘要不包含全部位置/profile/预算。 |
-| named runtime-live；[bootstrap_runtime_world_with_chunk_runtime](../../../crates/oasis7_runtime_host/src/bootstrap.rs)与[入口分流](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/support.rs) | 从模型投影 Runtime；返回路径不保留完整 seed model | 适合其 Runtime 调试用途，不能据场景标签宣称完整模型原样保留。 |
+| named runtime-live；[bootstrap_runtime_world_with_chunk_runtime](../../../crates/oasis7_runtime_host/src/bootstrap.rs)与[入口分流](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/support.rs) | 从模型投影 Runtime；返回路径不保留完整 seed model | 适合其 Runtime 调试用途，不能据场景标签宣称完整模型原样保留。 |
 | runtime-live `--generated-world-dir`；同 bootstrap 源 | 加载 sidecar snapshot/config/model/chunk runtime，并保留 seed model 参与 Viewer 映射；Agent 仍由 Runtime 投影 | 能验证被实际保留的地点/profile/引用，不自动保留零 Agent 或完整原始库存。 |
 | 本地无场景默认入口；[formal_release_default_seed_model](../../../crates/oasis7_runtime_host/src/gameplay_actions.rs) | 程序内构造 seed `0x0A51_5700_0000_0001`、bootstrap `(0,0,0)`、关闭 origin 与一个 starter Agent，不读取这四份 JSON | 是另一份已采用本地输入；函数名不证明正式 starter 或 chain provenance 已接通。 |
-| world-service / 正式世界激活 | [world-service 分流](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/support.rs)等待权威读取；[正式初始化](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)接外部准备材料 | 以实际权威 snapshot/配置为源，不把本目录当正式世界初态。 |
+| world-service / 正式世界激活 | [world-service 分流](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/support.rs)等待权威读取；[正式初始化](../../../crates/oasis7_chain_runtime/src/host/world_initialization.rs)接外部准备材料 | 以实际权威 snapshot/配置为源，不把本目录当正式世界初态。 |
 
 named runtime 和 generated sidecar 共用 `bootstrap_runtime_world_from_model`：模型无 Agent 时补入 `runtime-agent-0/1`；每个 Runtime Agent 的 Electricity/Data 至少为 `32/8`，低于该值的场景初值会被提高；另有固定 world 库存与工业准备。因此 detail 的零 Agent 以及其他场景的 `15/20` 电力只描述 Simulator 初态。工业账本、owner/site/profile 与首局可行性继续由[工业内容设计](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)维护。
 
@@ -113,7 +113,7 @@ named runtime 和 generated sidecar 共用 `bootstrap_runtime_world_from_model`�
 
 [现有生成器](../../../crates/oasis7_ops_tools/src/bin/oasis7_generate_world_artifact.rs)消费内置场景和默认 WorldConfig，保存初始化 kernel，并输出 `artifact_kind`、`scenario_id`、`seed`、场景 spec `config`、public manifest 摘要和条目数。spec 不包含全部继承默认值，manifest 摘要也不是 sidecar 内容摘要。
 
-当前 Runtime bootstrap 对 provenance 只执行 `is_file()`，随后加载 `generated-scenario-world`。CLI 另检查所需 snapshot/journal 文件存在，但没有因此完成 provenance 内容绑定。已有[sidecar 测试](../../../crates/oasis7_viewer_runtime/src/viewer/runtime_live/tests/snapshot_generated_world.rs)使用场景 seed=9、provenance seed=42 的 fixture，断言映射而非来源一致。交接应分别报告“文件可取得”“模型已载入”“内容来源已绑定”“同输入独立重建一致”，不能将前三者合并为当前通过结论。
+当前 Runtime bootstrap 对 provenance 只执行 `is_file()`，随后加载 `generated-scenario-world`。CLI 另检查所需 snapshot/journal 文件存在，但没有因此完成 provenance 内容绑定。已有[sidecar 测试](../../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/snapshot_generated_world.rs)使用场景 seed=9、provenance seed=42 的 fixture，断言映射而非来源一致。交接应分别报告“文件可取得”“模型已载入”“内容来源已绑定”“同输入独立重建一致”，不能将前三者合并为当前通过结论。
 
 组合验收固定实际程序/场景文件/有效默认配置/触发顺序、输出 snapshot/journal、manifest 和目标入口；原证据保留其原版本。generated sidecar 与 audited governed world 的分离沿[已采用 artifact 设计](unified-world-seed-fragment-runtime.design.md#artifact-separation-design)，不能用 sidecar 覆盖正式材料或用目录存在证明消费者已绑定。
 

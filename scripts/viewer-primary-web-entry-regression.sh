@@ -443,8 +443,8 @@ trap cleanup EXIT
 
 release_web_fixture_build "$out_dir/fixture-build.json"
 
-echo "+ oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_viewer_runtime --bin oasis7_viewer_live --bin oasis7_game_launcher"
-if ! OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_viewer_runtime --bin oasis7_viewer_live --bin oasis7_game_launcher >>"$launcher_log" 2>&1; then
+echo "+ oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live --bin oasis7_game_launcher"
+if ! OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_viewer_live --bin oasis7_game_launcher >>"$launcher_log" 2>&1; then
   print_launcher_failure_context "launcher prebuild failed"
   exit 1
 fi

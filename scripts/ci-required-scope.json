@@ -141,7 +141,7 @@
   "targeted_policy_required_packages": {
     "runtime_host_packages": ["oasis7_runtime_host", "oasis7"],
     "anchor_packages": ["oasis7_chain_runtime"],
-    "viewer_runtime_package": "oasis7_viewer_runtime"
+    "viewer_runtime_package": "oasis7_chain_runtime"
   },
   "provider_artifact_checker": {
     "package": "oasis7_distfs",
@@ -150,10 +150,10 @@
   },
   "snapshot_regression_owners": {
     "snapshot-tests": "oasis7",
-    "viewer-snapshot-tests": "oasis7_viewer_runtime"
+    "viewer-snapshot-tests": "oasis7_chain_runtime"
   },
   "artifact_build_contracts": {
-    "viewer_binary": {"package": "oasis7_viewer_runtime", "bin": "oasis7_viewer_live"},
+    "viewer_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_viewer_live"},
     "runtime_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_chain_runtime"},
     "endpoint_binary": {"package": "oasis7_distfs", "bin": "oasis7_durability_endpoint"},
     "distfs_lib_package": "oasis7_distfs",
@@ -297,8 +297,7 @@
     "oasis7",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
-    "oasis7_simulator",
-    "oasis7_viewer_runtime"
+    "oasis7_simulator"
   ],
   "distfs_clippy_contract_version": 1,
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
@@ -613,21 +612,6 @@
         "tests::resolve_trace_session_id_is_stable_within_process"
       ]
     },
-    "viewer-runtime-lib": {
-      "package": "oasis7_viewer_runtime",
-      "target_kind": "lib",
-      "target_name": "oasis7_viewer_runtime",
-      "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
-      "cases": [
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_same_phase_dispatches_once_with_exact_identity",
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_config_or_full_phase_changes_release_no_job",
-        "viewer::runtime_live::control_plane::llm_sidecar::hosted_identity_tests::deferred_identity_queue_failure_keeps_exact_original_and_lookup_recovery",
-        "viewer::runtime_live::stream_budget_diagnostics::tests::numeric_ring_is_bounded_and_disabled_after_snapshot"
-      ]
-    },
     "executable-image-lib": {
       "package": "oasis7_executable_image",
       "target_kind": "lib",
@@ -812,16 +796,6 @@
         "pub use world::incremental_commit::{CommitPreparationRequest, ParentCommitView, PreparedRuntimeCommit,};",
         "pub use world::incremental_allocators::{RuntimeAllocatorV1, RuntimeSequenceV1};"
       ]
-    },
-    {
-      "paths": [
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live.rs"
-      ],
-      "targets": [
-        "viewer-runtime-lib"
-      ],
-      "reason": "additive_native_viewer_service_module_wiring",
-      "static_module_additions": true
     }
   ],
   "ordinary_fast_component_rules": [
@@ -834,17 +808,6 @@
         "executable-image-lib"
       ],
       "reason": "loaded_executable_digest_with_stable_facade_and_complete_native_tests"
-    },
-    {
-      "match": [
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live/agent_service_*.rs",
-        "crates/oasis7_viewer_runtime/src/viewer/runtime_live/stream_budget_diagnostics.rs"
-      ],
-      "exclude": [],
-      "targets": [
-        "viewer-runtime-lib"
-      ],
-      "reason": "native_viewer_agent_io_phase_and_stream_diagnostics_with_complete_library_tests"
     },
     {
       "match": [
@@ -2312,6 +2275,7 @@
     "oasis7_cas": {"ordinary_package": true},
     "oasis7_chain_runtime": {
       "ordinary_package": true,
+      "snapshot_assembly_features": ["legacy-viewer-host"],
       "full_tier_requires_host_docker": true,
       "host_docker_wasm_fixtures": [
         "provider_preview_wasm"

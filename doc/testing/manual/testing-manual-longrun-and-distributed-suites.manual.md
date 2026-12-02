@@ -119,7 +119,7 @@ npm --prefix crates/oasis7_viewer run build:viewer:visual-test
 - 漂移定位/回滚演练门禁（TASK-GAME-014）：
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required tests::persistence::recovery_tests::rollback_with_reconciliation_recovers_from_detected_tick_consensus_drift -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --lib --features test_tier_required runtime_authoritative_recovery_rollback -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib --features test_tier_required runtime_authoritative_recovery_rollback -- --nocapture
 ```
 - 演练通过标准：
   - 能定位 `mismatch_tick`；

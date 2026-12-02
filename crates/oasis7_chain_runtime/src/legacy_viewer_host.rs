@@ -1,4 +1,4 @@
-//! Viewer application, sessions, recovery orchestration and network transports.
+// Explicit legacy Viewer host; authority stays in this native service process.
 pub(crate) mod geometry {
     pub use oasis7_agent_api::world_action::GeoPos;
     pub use oasis7_agent_api::world_geometry::space_distance_cm;

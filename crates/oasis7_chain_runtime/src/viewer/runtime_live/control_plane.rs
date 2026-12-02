@@ -31,6 +31,7 @@ mod agent_memory_correction;
 mod auth_helpers;
 #[path = "control_plane/canonical_agent_chat.rs"]
 mod canonical_agent_chat;
+#[path = "llm_sidecar.rs"]
 pub(in crate::viewer::runtime_live) mod llm_sidecar;
 #[path = "control_plane/prompt_control_enhanced.rs"]
 mod prompt_control_enhanced;
