@@ -114,7 +114,6 @@ jobs:
       run:
         shell: bash
     outputs:
-      formal_image_compatible: ${{ steps.formal-image-contract.outputs.compatible }}
       legacy_support_image_compatible: ${{ steps.legacy-support-image-contract.outputs.compatible }}
       legacy_support_fixture_required: ${{ steps.legacy-support-image-contract.outputs.fixture_required }}
       viewer_image_compatible: ${{ steps.viewer-image-contract.outputs.compatible }}
@@ -482,29 +481,6 @@ jobs:
           else
             python3 "$RUNNER_TEMP/ci-authority/ci-formal-plan.py" --plan "$RUNNER_TEMP/selection.json" --config "$RUNNER_TEMP/ci-authority/ci-required-scope.json" --github-output "$GITHUB_OUTPUT"
           fi
-      - name: Select the compatible Formal image environment
-        id: formal-image-contract
-        env:
-          SOURCE_SHA: ${{ steps.select.outputs.source_sha }}
-          TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
-          PRIORITY_HOST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') }}
-        run: |
-          set -euo pipefail
-          image_source=aaf303591b0aba71fe1436fea8ff078827055716
-          compatible=false
-          if [[ "$PRIORITY_HOST" != true && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
-             [[ "$RUST_TOOLCHAIN/$OASIS7_WASM_TOOLCHAIN/$OASIS7_WASM_TARGET" == 1.96.0/nightly-2025-12-11/wasm32-unknown-unknown ]] &&
-             git cat-file -e "${SOURCE_SHA}^{commit}" 2>/dev/null &&
-             git cat-file -e "${TESTED_SHA}^{commit}" 2>/dev/null &&
-             git merge-base --is-ancestor "$image_source" "$SOURCE_SHA" &&
-             git merge-base --is-ancestor "$SOURCE_SHA" "$TESTED_SHA"; then
-            if git diff --quiet --no-ext-diff --no-textconv "$image_source" "$TESTED_SHA" -- rust-toolchain rust-toolchain.toml; then
-              compatible=true
-            else
-              test "$?" = 1
-            fi
-          fi
-          printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
       - name: Select the compatible legacy Workspace Support image environment
         id: legacy-support-image-contract
         env:
@@ -1315,7 +1291,6 @@ jobs:
       source_sha: ${{ needs.select.outputs.source_sha }}
       selection_artifact: ${{ needs.select.outputs.selection_artifact }}
       authority_artifact: ${{ needs.select.outputs.authority_artifact }}
-      formal_image_compatible: ${{ needs.select.outputs.formal_image_compatible }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
       trusted_source: ${{ needs.select.outputs.trusted_source }}
       run_mode: ${{ inputs.run_mode }}
@@ -1345,7 +1320,6 @@ jobs:
       source_sha: ${{ needs.select.outputs.source_sha }}
       selection_artifact: ${{ needs.select.outputs.selection_artifact }}
       authority_artifact: ${{ needs.select.outputs.authority_artifact }}
-      formal_image_compatible: ${{ needs.select.outputs.formal_image_compatible }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
       trusted_source: ${{ needs.select.outputs.trusted_source }}
       run_mode: ${{ inputs.run_mode }}
@@ -1359,7 +1333,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-candidate-container
-      image: &formal-candidate-image ${{ needs.select.outputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1459,28 +1433,11 @@ jobs:
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        with:
-          python-version: '3.12'
       - &formal-endpoint-report-formal-endpoint-workspace-cache-capacity
         name: Report formal-endpoint workspace cache capacity
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py preflight --scope formal-endpoint --report "$RUNNER_TEMP/formal-endpoint-cache-preflight.json"
-      - name: Install pinned Rust toolchains
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
-          rustup default "$RUST_TOOLCHAIN"
-          rustup toolchain install "$OASIS7_WASM_TOOLCHAIN" --profile minimal --component rust-src
-          rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN"
-          rustup target add wasm32-unknown-unknown
-      - name: Stabilize Rust cache toolchains
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - name: Install dependency cache admission
         id: dependency-cache-tools
         if: >-
@@ -1498,7 +1455,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ${{ env.FORMAL_CANDIDATE_IMAGE != '' && 'ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || 'ci-formal-endpoint-deps-trusted-v1' }}
+          shared-key: ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -1547,12 +1504,6 @@ jobs:
           python3 scripts/ci-workspace-cache.py restore --scope formal-endpoint --cache "$RUNNER_TEMP/formal-endpoint-workspace-cache" \
             --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
             --report "$RUNNER_TEMP/formal-endpoint-cache-restore.json"
-      - name: Install native libraries
-        if: env.FORMAL_CANDIDATE_IMAGE == ''
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
       - &formal-endpoint-component-artifact
         id: component-artifact
         shell: bash
@@ -1841,26 +1792,6 @@ jobs:
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: env.RUST_FORMAL_BUILD_IMAGE == ''
-        with:
-          python-version: '3.12'
-      - name: Install pinned Rust toolchain for artifact verification
-        if: env.RUST_FORMAL_BUILD_IMAGE == ''
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          rustup default "$RUST_TOOLCHAIN"
-      - name: Stabilize verification Rust toolchain
-        if: env.RUST_FORMAL_BUILD_IMAGE == ''
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN"
-      - name: Install native libraries
-        if: env.RUST_FORMAL_BUILD_IMAGE == ''
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
       - name: Require exact successful Formal component artifacts
         env:
           DEBUG_ARTIFACT: ${{ needs.formal-debug-build.outputs.artifact || needs.formal-debug-build-trusted.outputs.artifact }}
@@ -2279,7 +2210,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ (needs.formal-test-build-trusted.result == 'success' || (needs.formal-test-build.result == 'success' && needs.select.outputs.formal_image_compatible == 'true')) && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -2289,8 +2220,7 @@ jobs:
         shell: bash
     env:
       RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
-      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && needs.select.outputs.formal_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
-      FORMAL_VERIFY_IMAGE: ghcr.io/nil-studio/oasis7/ci-build@sha256:027eb11ad5c315b7ba3aaf834d3ceff5bd84cf6d4d7dfb196bbe4989fc9aa57c
+      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
     steps:
       - *formal-candidate-container-isolation
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2308,16 +2238,6 @@ jobs:
         with:
           name: ${{ needs.select.outputs.authority_artifact }}
           path: ${{ runner.temp }}/ci-authority
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: env.RUST_FORMAL_BUILD_IMAGE == ''
-        with:
-          python-version: '3.12'
-      - name: Install native libraries
-        if: ${{ env.RUST_FORMAL_BUILD_IMAGE == '' && !contains(fromJSON('["storage-recovery","world-history","healthy-set","lifecycle-cli","runtime-protocol"]'), matrix.shard) }}
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: formal-tests-${{ matrix.shard }}-${{ github.sha }}
@@ -2331,36 +2251,15 @@ jobs:
       - name: Run exact formal process suite without Cargo
         env:
           USE_PREBUILT: ${{ contains(fromJSON('["storage-recovery","world-history","healthy-set","lifecycle-cli","runtime-protocol"]'), matrix.shard) }}
-          GHCR_TOKEN: ${{ env.RUST_FORMAL_BUILD_IMAGE == '' && contains(fromJSON('["storage-recovery","world-history","healthy-set","lifecycle-cli","runtime-protocol"]'), matrix.shard) && github.token || '' }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
           set -euo pipefail
-          command=(python3 scripts/ci-test-artifacts.py run --plan "$RUNNER_TEMP/selection.json" --formal-config "$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json" --bundle "$RUNNER_TEMP/native-tests" --shard "$SHARD" --results output/formal-process/results.jsonl)
-          if [[ -n "${RUST_FORMAL_BUILD_IMAGE:-}" ]]; then
-            test "$USE_PREBUILT" = true
-            export HOME=/tmp
-            exec "${command[@]}"
-          fi
-          if [[ "$USE_PREBUILT" != true ]]; then
-            exec "${command[@]}"
-          fi
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d)
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          unset GHCR_TOKEN
-          time docker pull "$FORMAL_VERIFY_IMAGE"
-          # Reap orphaned process fixtures inside the container PID namespace.
-          docker run --rm --init --pull never --user "$(id -u):$(id -g)" \
-            --mount "type=bind,source=$GITHUB_WORKSPACE,target=$GITHUB_WORKSPACE" \
-            --mount "type=bind,source=$RUNNER_TEMP/selection.json,target=$RUNNER_TEMP/selection.json,readonly" \
-            --mount "type=bind,source=$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json,target=$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json,readonly" \
-            --mount "type=bind,source=$RUNNER_TEMP/native-tests,target=$RUNNER_TEMP/native-tests,readonly" \
-            --workdir "$GITHUB_WORKSPACE" --env HOME=/tmp \
-            --env SOURCE_SHA --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env RUST_TOOLCHAIN --env ImageOS \
-            "$FORMAL_VERIFY_IMAGE" "${command[@]}"
+          test -n "${RUST_FORMAL_BUILD_IMAGE:-}"
+          test "$USE_PREBUILT" = true
+          export HOME=/tmp
+          exec python3 scripts/ci-test-artifacts.py run --plan "$RUNNER_TEMP/selection.json" --formal-config "$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json" --bundle "$RUNNER_TEMP/native-tests" --shard "$SHARD" --results output/formal-process/results.jsonl
       - name: Upload safe process diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

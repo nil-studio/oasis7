@@ -128,10 +128,7 @@ class WorkflowCorePart7(unittest.TestCase):
                     self.assertIsNotNone(pinned)
                     image_namespace = f'ci-formal-{component}-deps-image-{pinned[1]}'
                 for index, cache in enumerate(caches):
-                    cache_namespace = image_namespace if image else namespace
-                    if candidate_image and index == 0:
-                        cache_namespace = (f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_namespace}' "
-                                           f"|| '{namespace}' }}}}")
+                    cache_namespace = image_namespace if (image or (candidate_image and index == 0)) else namespace
                     self.assertIn(f'shared-key: {cache_namespace}\n', cache)
                     if image:
                         self.assertIn('cache-provider: github', cache)

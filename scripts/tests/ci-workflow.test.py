@@ -1465,13 +1465,11 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertEqual(writer.count(boundary), 1)
                 legacy = reader.split(boundary)[1]
                 image = writer.split(boundary)[1]
-                apt = re.search(r'^      - name: Install native libraries\n.*?(?=^      - |\Z)',
-                                legacy, re.M | re.S)[0]
-                self.assertEqual(legacy.replace(apt, '', 1).strip(), image.strip())
+                self.assertNotIn('Install native libraries', legacy)
+                self.assertEqual(legacy.strip(), image.strip())
                 self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
                 if 'FORMAL_CANDIDATE_IMAGE:' in reader:
                     self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', reader)
-                    self.assertIn("if: env.FORMAL_CANDIDATE_IMAGE == ''", apt)
                 self.assertIn('Verify the trusted Formal image and workspace', writer)
             else:
                 self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
@@ -1710,11 +1708,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                       JOBS['formal-debug-build-trusted'])
                     self.assertIsNotNone(image)
                     image_key = f'ci-formal-{component[1]}-deps-image-{image[1]}'
-                    if name.endswith('-trusted'):
-                        namespace = image_key
-                    else:
+                    if not name.endswith('-trusted'):
                         self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
-                        namespace = f"${{{{ env.FORMAL_CANDIDATE_IMAGE != '' && '{image_key}' || '{namespace}' }}}}"
+                    namespace = image_key
                 self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
