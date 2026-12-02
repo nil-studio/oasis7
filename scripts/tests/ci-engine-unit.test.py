@@ -223,6 +223,18 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         spec.loader.exec_module(mod)
         return mod
 
+    def test_materialized_production_proof_requires_the_v2_consumer(self):
+        planner = self._load_mod("_planner_production_version", "plan-rust-required-scope.py")
+        cfg = json.loads((HERE / "ci-required-scope.json").read_text())
+        for field in (None, 'ordinary_production_binary', 'ordinary_default_production_binary'):
+            plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
+                        groups=['oasis7_required'], test_policy_changed=False,
+                        oasis7_required_packages=['oasis7_chain_runtime'], oasis7_required_wasm_packages=[])
+            if field:
+                plan[field] = {}  # The factory/producer validate payload; versioning depends on presence.
+            planner.materialize_execution_contracts(cfg, plan)
+            self.assertEqual(plan['ordinary_execution_contract']['version'], 2 if field else 1)
+
     def test_artifacts_consumes_materialized_contract_and_capabilities(self):
         import json
         art = self._load_mod("_art_test", "ci-test-artifacts.py")

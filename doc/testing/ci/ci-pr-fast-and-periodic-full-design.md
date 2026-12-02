@@ -171,6 +171,10 @@ DistFS workflow 显式通过 `OASIS7_CI_DISTFS_PLAN_FILE` 传递完整 selection
 
 沿用本分册 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。required 生产 tuple 只证明实际启用特性的非测试编译，不证明 `not(test_tier_required)` 分支。独立默认 tuple 从可信逻辑 bin 名与固定比较树的唯一 Cargo owner、显式 bin 路径和 `required-features` 生成；保留默认 features，不加入测试 tier，并以单 root 的独立 Cargo 调用构建，不能并入 required 批次。计划记录请求及预期完整本包 feature 闭包；producer 和加载器均核对非测试 bin、实际 owner/target/profile、默认设置、请求集合和 Cargo 实报的精确 feature 集合。缺产物、额外 feature、请求或实际 feature 不符均拒绝。只有该合同真实执行并验证的 tuple 可为缺 feature 提供负证据，旧 required 合同仍用正 feature 子集。
 
+使用任一生产证明时，可信 selector 将既有 `ordinary_execution_contract.version` 条件提升为 2，新 producer/consumer 必须识别并强制上述两个 tuple 与受控上下文；无证明的计划保持版本 1。旧 decoder 对该既有字段的未知版本必须拒绝，不能静默忽略新顶层 tuple 字段后继续构建。候选必须先同步新 consumer 合同再使用升级后的可信计划。
+
+Cargo feature 数组与 `profile.test=false` 本身不能排除 build.rs 或 rustflags 另行注入 `cfg(test)` / feature。凡用于 required/default 生产证明的 Viewer bin，producer 必须单独构建，不并入测试批次；以最高优先级的空 `CARGO_ENCODED_RUSTFLAGS` 固定额外 flags，并显式空置两种 Cargo wrapper 及对应配置环境入口，保留链接器等无 CFG 注入作用的受信配置。收集同一 Cargo JSON 流中 root package 的全部 `build-script-executed.cfgs`，任何额外 CFG 或缺失字段均拒绝；依赖包的 CFG 不冒充 root。产物记录版本化的固定上下文，打包/加载验证器同时核对，缺失或旧上下文不得消费为生产证明。该边界承接 Cargo 官方的 [flags 优先级](https://doc.rust-lang.org/stable/cargo/reference/config.html#buildrustflags)与[空 wrapper 语义](https://doc.rust-lang.org/stable/cargo/reference/environment-variables.html)，不声称对抗任意恶意编译器或同 UID 文件篡改。
+
 证明仅覆盖可解析到实际 lib/bin 根的生产 item，以及完整函数/impl 和语句祖先门控均在同一 tuple 为真的语句；测试、未知 cfg/属性、宏输入、未知所有权或未选根保守拒绝。编译不等于执行测试，原整包测试、case 集合、receipt、超时预算与受众范围不变。
 
 普通包可声明有界、唯一排序的 `snapshot_assembly_features` 以装配真实默认 snapshot 宿主，禁止测试 tier。读取计划 descriptor 只做类型与合同检查，不能要求消费者具备源码 checkout；只有真正选中该 snapshot producer 时才核实际 Cargo feature 声明。新增元数据不自行产生编译证明，必须由实际构建及产物校验消费。

@@ -614,6 +614,12 @@ class ParentSourceScanCache(unittest.TestCase):
 
 
 class ScheduledProductionBinary(unittest.TestCase):
+    def execution_contract(self):
+        return dict(version=2, mode='artifact-v1', candidate_container_eligible=False,
+                    supports_universal_v2=False, logical_harness_aliases={},
+                    artifact_partitions=[], partitions=['all'], required_wasm_packages=[],
+                    required_host_docker_wasm_fixtures=[], delegated_clippy=[], deferred_cases={})
+
     def fixture(self):
         manifest = {'package': {'name': 'hostpkg', 'version': '0.1.0'},
                     'bin': [{'name': 'host', 'path': 'src/bin/host.rs'}],
@@ -681,7 +687,8 @@ class ScheduledProductionBinary(unittest.TestCase):
             sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
             plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
                         groups=['oasis7_required'], oasis7_required_packages=['hostpkg'],
-                        architecture=dict(source=sha, tested=sha), ordinary_default_production_binary=proof)
+                        ordinary_execution_contract=self.execution_contract(), architecture=dict(source=sha, tested=sha), ordinary_default_production_binary=proof,
+                        ordinary_production_binary=selector.scheduled_viewer_production_binary(config, inputs))
             bundle, restored = root / 'bundle', root / 'restored'
             with patch.object(artifacts, 'ROOT', root), \
                     patch.object(artifacts, 'required_packages', return_value=['hostpkg']), \
@@ -704,11 +711,41 @@ class ScheduledProductionBinary(unittest.TestCase):
                 for damage in ({}, {'test': True}, {'features': ['default', 'legacy_host', 'test_tier_required']},
                                {'features': ['legacy_host']}, {'requested_features': []},
                                {'package': 'former_owner'}, {'default_features': False},
-                               {'target': 'other'}, {'profile': {'test': True}}, {'variant': 'required'}):
+                               {'target': 'other'}, {'profile': {'test': True}}, {'variant': 'required'},
+                               {'production_context': None},
+                               {'production_context': dict(artifacts.production_context(), root_build_cfgs=['test'])}):
                     broken = dict(manifest, binaries=dict(manifest['binaries']))
                     broken['binaries']['default-production-viewer'] = dict(entry, **damage) if damage else {}
                     with self.subTest(damage=damage), self.assertRaises(ValueError):
                         artifacts.validate_default_production_binary(broken)
+
+                (root / '.cargo').mkdir()
+                wrapper = root / 'inject-wrapper'
+                wrapper.write_text('#!/usr/bin/env python3\nimport os,sys\n'
+                    'os.execv(sys.argv[1], sys.argv[1:]+([] if "--test" in sys.argv else ["--cfg","test"]))\n')
+                wrapper.chmod(0o755)
+                (root / '.cargo/config.toml').write_text('[build]\nrustflags=["--cfg","test"]\n'
+                    f'rustc-wrapper={json.dumps(str(wrapper))}\n'
+                    f'rustc-workspace-wrapper={json.dumps(str(wrapper))}\n')
+                with patch.dict(os.environ, RUSTFLAGS='--cfg test', CARGO_ENCODED_RUSTFLAGS='--cfg\x1ftest'):
+                    raw = subprocess.run(['cargo', 'run', '--bin', 'host', '--features', 'legacy_host'],
+                                         cwd=root, capture_output=True, text=True)
+                    self.assertNotEqual(raw.returncode, 0)
+                    self.assertIn('assertion', raw.stderr)
+                    artifacts.build(root / 'controlled', 'ordinary', plan=plan)
+                    subprocess.run([str(root / 'controlled/bin/default-production-viewer')], check=True)
+                for number, cfg in enumerate(('test', 'feature="test_tier_required"')):
+                    (root / 'build.rs').write_text('fn main() { println!('
+                        + json.dumps('cargo:rustc-cfg=' + cfg) + '); }')
+                    subprocess.run(['git', 'add', 'build.rs'], cwd=root, check=True)
+                    subprocess.run(['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid',
+                                    'commit', '-qm', 'inject build cfg'], cwd=root, check=True)
+                    injected_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+                    plan['architecture'] = dict(source=injected_sha, tested=injected_sha)
+                    with patch.dict(os.environ, SOURCE_SHA=injected_sha):
+                        with self.assertRaisesRegex(ValueError, 'production build cfg'):
+                            artifacts.build(root / f'injected-{number}', 'ordinary', plan=plan)
+
 
     def test_default_production_rejects_uncompiled_opaque_and_test_statements(self):
         cases = [
@@ -749,7 +786,8 @@ class ScheduledProductionBinary(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('production_artifacts', HERE / 'ci-test-artifacts.py')
         artifacts = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(artifacts)
-        plan = {'ordinary_production_binary': proof}
+        plan = {'ordinary_production_binary': proof,
+                'ordinary_execution_contract': self.execution_contract()}
         with patch.object(artifacts, 'fast_plan', side_effect=lambda value: value), \
                 patch.object(artifacts, 'ordinary_fast_targets', return_value=None), \
                 patch.object(artifacts, 'ordinary_partition_targets', return_value=[]), \
@@ -769,7 +807,7 @@ class ScheduledProductionBinary(unittest.TestCase):
             for name, contents in inputs['sources'].items():
                 (root / name.removeprefix('crates/hostpkg/')).write_bytes(contents)
             env = dict(os.environ)
-            env.pop('RUSTC_WRAPPER', None)
+            env = artifacts.production_build_environment(env)
             completed = subprocess.run(['cargo', *command, '--message-format=json'], cwd=root, env=env,
                                        text=True, capture_output=True, check=True)
             binary = next(json.loads(line) for line in completed.stdout.splitlines()
@@ -777,14 +815,23 @@ class ScheduledProductionBinary(unittest.TestCase):
             subprocess.run([binary['executable']], check=True)
         entry = dict(package='hostpkg', target='host', target_kind=binary['target']['kind'],
                      test=binary['profile']['test'], profile=binary['profile'], default_features=True,
-                     features=binary['features'], requested_features=requested)
+                     features=binary['features'], requested_features=requested,
+                     production_context=artifacts.production_context())
         manifest = dict(scope='ordinary', execution_plan=plan, binaries={'viewer': entry})
         artifacts.validate_production_binary(manifest)
+        for version in (1, 3, True):
+            with self.subTest(contract_version=version), self.assertRaises(ValueError):
+                artifacts.resolve_ordinary_execution_contract(dict(plan, ordinary_execution_contract=
+                    dict(self.execution_contract(), version=version)))
+        no_proof = {'ordinary_execution_contract': dict(self.execution_contract(), version=1)}
+        self.assertEqual(artifacts.resolve_ordinary_execution_contract(no_proof)['version'], 1)
+        artifacts.resolve_ordinary_execution_contract(plan)
         for damage in ({}, {'test': True}, {'features': []}, {'package': 'former_owner'},
                        {'default_features': False}, {'target_kind': ['lib']},
                        {'profile': {'test': True}}, {'requested_features': []}, {'profile': None},
                        {'features': {'test_tier_required': True}},
-                       {'requested_features': {'test_tier_required': True}}):
+                       {'requested_features': {'test_tier_required': True}}, {'production_context': None},
+                       {'production_context': dict(artifacts.production_context(), root_build_cfgs=['test'])}):
             with self.subTest(damage=damage), self.assertRaises(ValueError):
                 artifacts.validate_production_binary(dict(manifest, binaries={'viewer': dict(entry, **damage)}
                     if damage else {}))
