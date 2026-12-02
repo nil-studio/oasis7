@@ -48,6 +48,9 @@ pub(crate) mod capability_authorization_command_stage;
 mod capability_authorization_events;
 pub(crate) mod capability_authorization_publication;
 mod capability_authorization_state;
+pub(crate) mod session_delegation;
+#[cfg(test)]
+mod session_delegation_tests;
 mod provider_terminal_authority;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]

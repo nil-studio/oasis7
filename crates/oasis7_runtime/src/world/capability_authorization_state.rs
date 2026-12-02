@@ -92,6 +92,11 @@ impl World {
         if let Some(index) = &capability_revocation_state.task_terminals_v2 {
             index.validate().map_err(deny)?;
         }
+        if !capability_revocation_state.session_delegations.is_empty() {
+            capability_revocation_state.session_delegations
+                .validate(super::session_delegation::wire_id(self)?)
+                .map_err(|reason| deny(&reason))?;
+        }
         // Correlation results share the durable snapshot/journal container,
         // but are not permissions. Their bytes remain committed by the full
         // execution snapshot and journal; recording an outcome must not revoke
