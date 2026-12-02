@@ -45,9 +45,10 @@ pub(super) struct Binding {
 }
 impl Binding {
     pub fn acquire(directory: &Path, leaf: Option<&str>) -> io::Result<Self> {
+        let directory = directory.canonicalize()?;
         #[cfg(unix)]
-        super::command_wal::sync_ancestors(directory, sync_directory)?;
-        Self::acquire_with_sync(directory, leaf, sync_directory)
+        super::command_wal::sync_ancestors(&directory, sync_directory)?;
+        Self::acquire_with_sync(&directory, leaf, sync_directory)
     }
     fn acquire_with_sync(
         directory: &Path,
