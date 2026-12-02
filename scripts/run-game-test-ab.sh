@@ -222,6 +222,10 @@ fail_if_software_renderer() {
     echo "error: ${mode_label} browser is using SwiftShader/software WebGL; viewer did not enter canonical viewer mode (see $BROWSER_ENV_JSON, renderer=$renderer, renderMode=${render_mode:-<none>}, softwareSafeReason=${software_safe_reason:-<none>}, userAgent=$user_agent, agentBrowserArgs=${browser_args:-<none>})" >&2
     return 1
   fi
+  if [[ "$render_mode" != "viewer" ]]; then
+    echo "error: browser did not enter canonical viewer mode (see $BROWSER_ENV_JSON, renderer=${renderer:-<none>}, renderMode=${render_mode:-<none>})" >&2
+    return 1
+  fi
   return 0
 }
 
