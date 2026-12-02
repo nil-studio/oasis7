@@ -100,12 +100,12 @@ impl IwsPageStoreCapabilityV1 {
     }
 }
 
-/// Settle only physical bytes and reads the real page session consumed in
+/// Settle physical read bytes and actual read/sync operations consumed in
 /// this phase, on the same optional caller Work as package and original reads.
 /// Existing PageIoBudget enforces the physical cap *during* each read; settling
 /// here preserves the first physical verifier error and does not reset work.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn charge_iws_physical_reads(
+pub(super) fn charge_iws_physical_io(
     initial: &PageIoBudget,
     after: &PageIoBudget,
     bounded: Option<&mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>>,
@@ -114,6 +114,13 @@ pub(super) fn charge_iws_physical_reads(
         .reads_remaining
         .checked_sub(after.reads_remaining)
         .ok_or_else(|| invalid("IWS physical read counter increased"))?;
+    let syncs = initial
+        .writes_remaining
+        .checked_sub(after.writes_remaining)
+        .ok_or_else(|| invalid("IWS physical write counter increased"))?;
+    let operations = reads
+        .checked_add(syncs)
+        .ok_or_else(|| invalid("IWS physical operation overflow"))?;
     let bytes = initial
         .read_bytes_remaining
         .checked_sub(after.read_bytes_remaining)
@@ -124,7 +131,7 @@ pub(super) fn charge_iws_physical_reads(
         // existing exclusive child reconciliation contract. Then poll for
         // cancellation so the caller sees Cancelled with spent Work retained.
         let child = context.work().begin_child()?;
-        let paid = child.consume(reads, bytes);
+        let paid = child.consume(operations, bytes);
         child.finish();
         paid?;
         context.consume_steps(0)?;
@@ -348,7 +355,7 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(&limits.state_page_io, &used, bounded.as_deref_mut())
+                charge_iws_physical_io(&limits.state_page_io, &used, bounded.as_deref_mut())
             });
         let core = core_result.map_err(|error| {
             first_work_error.take().unwrap_or_else(|| {
@@ -373,53 +380,45 @@ impl FileFormalEndpoint {
             if stopped.load(Ordering::Acquire) {
                 return Err(invalid("IWS native original cancelled"));
             }
-            let native_result = (|| -> Result<_, FormalError> {
-                let store = IncrementalObjectStore::open(
-                    pages,
-                    MemoryClass::Ordinary,
-                    &mut native_page_io,
-                    &stopped,
-                )
-                .map_err(page_store_formal_error)?;
-                let mut io = ObjectIo {
-                    physical: &mut native_page_io,
-                    logical: &mut native_value_io,
-                    class: MemoryClass::Ordinary,
-                    cancelled: &stopped,
-                };
-                let mut originals = store.original_reader(&mut io);
-                let native = verify_native_environment(
-                    &core,
-                    &mut originals,
-                    memory,
-                    &mut core_budget,
-                    || {
-                        let stop = cancelled();
-                        if stop {
-                            stopped.store(true, Ordering::Release);
-                        }
-                        stop
-                    },
-                )
-                .map_err(|error| invalid(format!("IWS native external original: {error}")))?;
-                Ok((store, native))
-            })();
-            let native_charge = charge_iws_physical_reads(
-                &limits.native_object_page_io,
-                &native_page_io,
-                bounded.as_deref_mut(),
-            );
-            let (store, native) = native_result?;
-            native_charge?;
-
-            let before_objects = native_page_io.clone();
-            let before_pages = state.remaining_io().map_err(page_store_formal_error)?;
+            let work = std::cell::RefCell::new(bounded.as_deref_mut());
+            let mut reconcile = |before: &PageIoBudget, after: &PageIoBudget| {
+                charge_iws_physical_io(before, after, work.borrow_mut().as_deref_mut())
+            };
+            let opened =
+                IncrementalObjectStore::open_for_durability(pages, &mut native_page_io, &stopped);
+            let open_charge = reconcile(&limits.native_object_page_io, &native_page_io);
+            let store = opened.map_err(page_store_formal_error)?;
+            open_charge?;
             let mut io = ObjectIo {
                 physical: &mut native_page_io,
                 logical: &mut native_value_io,
                 class: MemoryClass::Ordinary,
                 cancelled: &stopped,
             };
+            let mut originals = gen_artifacts::DurableOriginals {
+                store: &store,
+                io: &mut io,
+                reconcile: &mut reconcile,
+            };
+            let mut poll = || {
+                let stop = cancelled();
+                if stop {
+                    stopped.store(true, Ordering::Release);
+                }
+                stop
+            };
+            let native = verify_native_environment(
+                &core,
+                &mut originals,
+                memory,
+                &mut core_budget,
+                &mut poll,
+            )
+            .map_err(|error| match error {
+                oasis7_formal_protocol::incremental_material::CoreError::Object(error) => error,
+                other => invalid(format!("IWS native external original: {other}")),
+            })?;
+            let before_pages = state.remaining_io().map_err(page_store_formal_error)?;
             let result = gen_artifacts::verify(
                 gen_artifacts::GenesisCandidate {
                     core: &core,
@@ -428,30 +427,19 @@ impl FileFormalEndpoint {
                 },
                 &native,
                 oasis7_formal_protocol::incremental_material::ExecutionArtifactReadContext {
-                    objects: &mut store.original_reader(&mut io),
+                    objects: &mut originals,
                     pages: &state,
                     memory,
                 },
                 core_budget,
-                bounded.as_deref_mut(),
-                || {
-                    let stop = cancelled();
-                    if stop {
-                        stopped.store(true, Ordering::Release);
-                    }
-                    stop
-                },
+                &work,
+                &mut poll,
             );
-            let object_charge =
-                charge_iws_physical_reads(&before_objects, &native_page_io, bounded.as_deref_mut());
             let page_charge = state
                 .remaining_io()
                 .map_err(page_store_formal_error)
-                .and_then(|used| {
-                    charge_iws_physical_reads(&before_pages, &used, bounded.as_deref_mut())
-                });
+                .and_then(|after| reconcile(&before_pages, &after));
             result?;
-            object_charge?;
             page_charge?;
         }
         if core.body().roots
@@ -490,7 +478,7 @@ impl FileFormalEndpoint {
                 .remaining_io()
                 .map_err(page_store_formal_error)
                 .and_then(|used| {
-                    charge_iws_physical_reads(&limits.value_page_io, &used, bounded.as_deref_mut())
+                    charge_iws_physical_io(&limits.value_page_io, &used, bounded.as_deref_mut())
                 });
             written.map_err(|error| invalid(format!("IWS final written values: {error}")))?;
             value_charge?;
@@ -523,13 +511,13 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(&state_before_values, &used, bounded.as_deref_mut())
+                charge_iws_physical_io(&state_before_values, &used, bounded.as_deref_mut())
             });
         let physical_value_charge = values
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(&value_before_values, &used, bounded.as_deref_mut())
+                charge_iws_physical_io(&value_before_values, &used, bounded.as_deref_mut())
             });
         let checked = verified_values.map_err(|error| {
             state
@@ -556,12 +544,12 @@ impl FileFormalEndpoint {
             .remaining_io()
             .map_err(page_store_formal_error)
             .and_then(|used| {
-                charge_iws_physical_reads(&state_before_owner, &used, bounded.as_deref_mut())
+                charge_iws_physical_io(&state_before_owner, &used, bounded.as_deref_mut())
             });
         let value_owner_charge = values
             .remaining_io()
             .map_err(page_store_formal_error)
-            .and_then(|used| charge_iws_physical_reads(&value_before_owner, &used, bounded));
+            .and_then(|used| charge_iws_physical_io(&value_before_owner, &used, bounded));
         let coverage = owner_result.map_err(|error| {
             state
                 .take_read_error()

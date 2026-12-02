@@ -68,6 +68,33 @@ impl<'a> IncrementalObjectStore<'a> {
         io: &mut PageIoBudget,
         cancelled: &AtomicBool,
     ) -> Result<Self> {
+        Self::open_with_sync(pages, class, io, cancelled, |path, _, _| files::sync(path))
+    }
+
+    /// The GEN verifier completes the actual capability publication before any
+    /// retained original. Both opening barriers belong to this operation loan.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_for_durability(
+        pages: &'a IncrementalPageStore,
+        io: &mut PageIoBudget,
+        cancelled: &AtomicBool,
+    ) -> Result<Self> {
+        Self::open_with_sync(
+            pages,
+            MemoryClass::Ordinary,
+            io,
+            cancelled,
+            files::sync_metered,
+        )
+    }
+
+    fn open_with_sync(
+        pages: &'a IncrementalPageStore,
+        class: MemoryClass,
+        io: &mut PageIoBudget,
+        cancelled: &AtomicBool,
+        mut sync: impl FnMut(&Path, &mut PageIoBudget, &AtomicBool) -> Result<()>,
+    ) -> Result<Self> {
         let charge = pages.memory.reserve(4096, class)?;
         check_cancelled(cancelled)?;
         files::validate_store_io(&pages.root, io, cancelled)?;
@@ -80,8 +107,8 @@ impl<'a> IncrementalObjectStore<'a> {
         // Capability publication may have failed on an already live page
         // handle after the marker became readable. Complete its durability
         // before this object handle can acknowledge any original writes.
-        files::sync(&pages.root.join("objects-format"))?;
-        files::sync(&pages.root)?;
+        sync(&pages.root.join("objects-format"), io, cancelled)?;
+        sync(&pages.root, io, cancelled)?;
         check_cancelled(cancelled)?;
         Ok(IncrementalObjectStore {
             pages,
@@ -91,9 +118,13 @@ impl<'a> IncrementalObjectStore<'a> {
 }
 
 impl IncrementalObjectStore<'_> {
+    pub(crate) fn allocation_budget(&self) -> &MemoryBudget {
+        &self.pages.memory
+    }
+
     /// Check producer admission against the actual physical page pool.
     pub fn uses_budget(&self, memory: &MemoryBudget) -> bool {
-        self.pages.memory.same_pool(memory)
+        self.allocation_budget().same_pool(memory)
     }
 
     /// Store the actual protocol producer's history material, one original at
@@ -481,7 +512,7 @@ impl oasis7_formal_protocol::incremental_material::OriginalObjectReader
         self.io.class
     }
     fn allocation_budget(&self) -> &MemoryBudget {
-        &self.store.pages.memory
+        self.store.allocation_budget()
     }
     fn read_original(
         &mut self,
