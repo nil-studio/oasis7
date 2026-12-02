@@ -13,7 +13,7 @@ fn validation(error: crate::local_blob_codec::OnlineDecodeError) -> RetentionErr
     }
 }
 impl VerifiedAssetScope {
-    fn install_existing_receipt(
+    pub(super) fn install_existing_receipt(
         &self,
         state: &mut State,
         receipt: PublishedBlob,
