@@ -194,6 +194,13 @@ render_mode = (browser_env.get("state") or {}).get("renderMode")
 is_software_renderer = "SwiftShader" in renderer or "Software" in renderer
 
 checks = {
+    "canonicalViewerMode": all(
+        isinstance(state, dict) and state.get("renderMode") == "viewer"
+        for state in (
+            browser_env.get("state"), initial_state, feedback_state,
+            entry_state, followup_state,
+        )
+    ),
     "connected": initial_state.get("connectionStatus") == "connected",
     "hardwareRendererOrSafeMode": not is_software_renderer,
     "feedbackAdvanced": (
