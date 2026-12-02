@@ -1162,7 +1162,11 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(result['checks_executed'], 27)
         self.assertEqual([len(group['commands']) for group in result['groups']], [23, 4])
-        self.assertEqual(result['groups'][0]['business_tests_executed'], 37)
+        self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
+        browser = next(command for command in result['groups'][0]['commands']
+                       if any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in command['argv']))
+        counts = (browser['tests_expected'], browser['tests_executed'], browser['business_tests_executed'])
+        self.assertEqual(counts, (14, 14, 0))
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
         for group in result['groups']:
