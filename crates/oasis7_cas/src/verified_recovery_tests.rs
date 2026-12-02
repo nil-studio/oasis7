@@ -558,3 +558,32 @@ fn scope_owner_excludes_an_independent_process_after_replacement() {
         drop(scope);
     }
 }
+
+#[test]
+fn references_iterator_cannot_bypass_owner_confirmation_or_retire_pins() {
+    for recovery in [false, true] {
+        let f = fixture();
+        let scope = f.create().unwrap();
+        f.publish(&scope, 0);
+        let path = scope.lease_path.clone();
+        let before = std::fs::read(&path).unwrap();
+        let references = std::iter::once_with(|| {
+            std::fs::remove_file(path.with_extension("binding")).unwrap();
+            live(&f)
+        });
+        let result = if recovery {
+            drop(scope);
+            recover(&f, references, 1000, cp(1)).map(|_| ())
+        } else {
+            let result = scope.reconcile(cp(1), references, 1000);
+            assert!(matches!(
+                scope.contains(&live(&f).cid, DATA.len() as u32, 0),
+                Err(Error::RecoveryRequired)
+            ));
+            result
+        };
+        assert!(matches!(result, Err(Error::RecoveryRequired)));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        f.alive();
+    }
+}

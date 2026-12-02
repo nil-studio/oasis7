@@ -147,7 +147,15 @@ impl VerifiedAssetScope {
         Ok(state)
     }
     fn persist(&self, state: &State) -> Result<()> {
-        lease_store::save_with_checkpoint(&self.lease_path, state.checkpoint, &state.entries)
+        self._owner
+            .check()
+            .and_then(|()| {
+                lease_store::save_with_checkpoint(
+                    &self.lease_path,
+                    state.checkpoint,
+                    &state.entries,
+                )
+            })
             .and_then(|()| self._owner.check())
             .inspect_err(|_| self.failed.store(true, Ordering::Release))
     }

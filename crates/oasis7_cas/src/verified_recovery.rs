@@ -126,7 +126,9 @@ impl VerifiedAssetScope {
                 }
             }
         }
+        owner.check()?;
         lease_store::save_with_checkpoint(&lease_path, Some(proof.checkpoint), &entries)?;
+        owner.check()?;
         scan_pins(&store, &scope, Some(&entries))?;
         owner.check()?;
         Ok(Self {
@@ -177,18 +179,24 @@ impl VerifiedAssetScope {
         {
             insert(&mut retained, *entry)?;
         }
+        let candidate = State {
+            checkpoint: Some(checkpoint),
+            entries: retained,
+            leases: 0,
+            publications: 0,
+        };
         let _retention = self.store.acquire_retention_guard().map_err(storage)?;
         let result = (|| {
-            lease_store::save_with_checkpoint(&self.lease_path, Some(checkpoint), &retained)?;
-            scan_pins(&self.store, &self.scope, Some(&retained))?;
-            Ok(())
+            self.persist(&candidate)?;
+            scan_pins(&self.store, &self.scope, Some(&candidate.entries))?;
+            self._owner.check()
         })();
         if result.is_err() {
             self.require_recovery();
         }
         result?;
-        state.entries = retained;
-        state.checkpoint = Some(checkpoint);
+        state.entries = candidate.entries;
+        state.checkpoint = candidate.checkpoint;
         Ok(())
     }
 }
