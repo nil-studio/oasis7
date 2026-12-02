@@ -509,13 +509,16 @@ class WorkflowCorePart13(unittest.TestCase):
                 condition = re.search(r'^        if: (.*)$', cache, re.M).group(1)
                 for outcome in ('success', 'failure', 'skipped', 'cancelled'):
                     for has_toolchains in (False, True):
-                        predicate = condition.replace('steps.dependency-cache-tools.outcome', repr(outcome))
-                        if dual_ecs and family == 'ecs':
-                            predicate = predicate.replace('github.job', repr('native'))
-                        predicate = predicate.replace("hashFiles('scripts/ci-rust-cache-toolchains.py')",
-                                                      repr('hash' if has_toolchains else ''))
-                        allowed = eval(predicate.replace('&&', ' and '), {'__builtins__': {}}, {})
-                        self.assertEqual(allowed, outcome == 'success' and (family != 'ecs' or has_toolchains))
+                        for skip in ('false', 'true'):
+                            predicate = condition.replace('steps.dependency-cache-tools.outcome', repr(outcome))
+                            predicate = predicate.replace('steps.cache-idempotency.outputs.skip', repr(skip))
+                            if dual_ecs and family == 'ecs':
+                                predicate = predicate.replace('github.job', repr('native'))
+                            predicate = predicate.replace("hashFiles('scripts/ci-rust-cache-toolchains.py')",
+                                                          repr('hash' if has_toolchains else ''))
+                            allowed = eval(predicate.replace('&&', ' and '), {'__builtins__': {}}, {})
+                            expected_skip = (skip != 'true') if 'steps.cache-idempotency.outputs.skip' in condition else True
+                            self.assertEqual(allowed, expected_skip and outcome == 'success' and (family != 'ecs' or has_toolchains))
                 for step in steps:
                     if step != cache:
                         self.assertNotIn('steps.dependency-cache-tools.outputs.path', step)
@@ -565,10 +568,12 @@ class WorkflowCorePart13(unittest.TestCase):
         self.assertNotIn('continue-on-error', completion)
         self.assertLess(steps.index(cache), steps.index(completion))
         condition = re.search(r'^        if: (.*)$', completion, re.M)[1]
-        for hit in ('true', 'false', '', 'unknown'):
-            with self.subTest(cache_hit=hit):
-                expression = condition.replace('steps.native-cache.outputs.cache-hit', repr(hit))
-                self.assertEqual(eval(expression, {'__builtins__': {}}, {}), hit != 'true')
+        for skip in ('false', 'true'):
+            for hit in ('true', 'false', '', 'unknown'):
+                with self.subTest(skip=skip, cache_hit=hit):
+                    expression = condition.replace('steps.native-cache.outputs.cache-hit', repr(hit)).replace(
+                        'steps.cache-idempotency.outputs.skip', repr(skip)).replace('&&', ' and ')
+                    self.assertEqual(eval(expression, {'__builtins__': {}}, {}), skip != 'true' and hit != 'true')
         self.assertNotIn('full-extended', writer)
         for name, job in JOBS.items():
             if 'shared-key: ci-shared-native-trusted-v4' in job:

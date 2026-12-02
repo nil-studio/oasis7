@@ -1366,6 +1366,7 @@
     "scripts/tests/ci-required-result.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-admission.test.py": ["workflow_governance"],
+    "scripts/ci-rust-cache-idempotency.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-build.test.py": ["workflow_governance"],
     "scripts/ci-image-cache.py": ["workflow_governance"],
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
@@ -1879,6 +1880,13 @@
     "scripts/tests/ci-image-cache.test.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-image-cache.test.py"]
+    },
+    "scripts/ci-rust-cache-idempotency.py": {
+      "group": "workflow_governance",
+      "tests": [
+        "scripts/tests/ci-workflow-cache-and-local-check.test.py",
+        "scripts/tests/ci-workflow.test.py"
+      ]
     },
     "scripts/ci-rust-cache-toolchains.py": {
       "group": "workflow_governance",
