@@ -63,7 +63,11 @@ impl Listener {
         let Ok((mut stream, peer)) = self.socket.accept() else {
             return;
         };
-        if !peer.ip().is_loopback() || !valid_request(&mut stream, &self.authority) {
+        // BSD accept inherits O_NONBLOCK; this protocol uses bounded blocking IO.
+        if !peer.ip().is_loopback()
+            || stream.set_nonblocking(false).is_err()
+            || !valid_request(&mut stream, &self.authority)
+        {
             return;
         }
         let status = runtime.bft_v3_status();

@@ -279,6 +279,10 @@ fn supervise_inner(
         }
         match listener.accept() {
             Ok((mut socket, _)) => {
+                // The listener polls; each accepted control stream uses finite IO timeouts.
+                socket
+                    .set_nonblocking(false)
+                    .map_err(|error| error.to_string())?;
                 socket
                     .set_read_timeout(Some(Duration::from_secs(1)))
                     .map_err(|error| error.to_string())?;

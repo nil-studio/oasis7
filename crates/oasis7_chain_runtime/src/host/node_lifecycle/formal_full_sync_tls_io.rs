@@ -334,6 +334,7 @@ mod tests {
                     Err(e) => panic!("bounded TLS accept: {e}"),
                 }
             };
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
@@ -468,6 +469,7 @@ mod tests {
         loop {
             match listener.accept() {
                 Ok((socket, _)) => {
+                    socket.set_nonblocking(false).unwrap();
                     socket
                         .set_read_timeout(Some(Duration::from_secs(2)))
                         .unwrap();

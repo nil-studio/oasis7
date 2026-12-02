@@ -174,6 +174,7 @@ fn serve_lookup(
             );
             thread::sleep(Duration::from_millis(5));
         };
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();

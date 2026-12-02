@@ -199,6 +199,7 @@ fn configured_evidence_mtls_requires_server_pin_hostname_and_client_certificate(
                         Err(error) => panic!("bounded evidence TLS accept: {error}"),
                     }
                 };
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
