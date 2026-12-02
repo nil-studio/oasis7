@@ -764,7 +764,7 @@ run_rust_baseline
         for selected, status, accepted in (('true', 'success', True), ('false', 'skipped', True),
                                           ('true', 'failure', False), ('true', 'cancelled', False),
                                           ('true', 'skipped', False), ('false', 'success', False)):
-            for damage in (None, 'route', 'package', 'sha', 'count', 'missing') if selected == 'true' and status == 'success' else (None,):
+            for damage in (None, 'route', 'package', 'sha', 'malformed-sha', 'count', 'missing') if selected == 'true' and status == 'success' else (None,):
                 with self.subTest(selected=selected, status=status, damage=damage):
                     needs = {'select': {'outputs': {'run_windows_wal': selected,
                              'windows_wal_package': package, 'tested_sha': 'b' * 40}},
@@ -772,8 +772,8 @@ run_rust_baseline
                              'unrelated': {'result': 'failure'}}
                     if damage in ('route', 'package'):
                         needs['select']['outputs']['run_windows_wal' if damage == 'route' else 'windows_wal_package'] = 'wrong'
-                    elif damage in ('sha', 'count'):
-                        needs['windows-local-wal']['outputs']['tested-sha' if damage == 'sha' else 'cases'] = '0'
+                    elif damage in ('sha', 'malformed-sha', 'count'):
+                        needs['windows-local-wal']['outputs']['cases' if damage == 'count' else 'tested-sha'] = 'c' * 40 if damage == 'sha' else '0'
                     elif damage == 'missing':
                         del needs['windows-local-wal']
                     namespace = dict(needs=needs, re=re, os=SimpleNamespace(environ={'WAL_SELECTED': selected, 'WAL_PACKAGE': package}))
