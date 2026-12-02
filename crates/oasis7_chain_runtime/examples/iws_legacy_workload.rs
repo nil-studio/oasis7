@@ -1,4 +1,6 @@
 //! Prepare fixed inputs and run the real legacy baseline in a separate process.
+#[path = "iws_legacy_workload/observation.rs"]
+mod observation;
 #[path = "iws_legacy_workload/support.rs"]
 mod support;
 #[path = "iws_legacy_workload/workload.rs"]
@@ -48,9 +50,23 @@ fn main() -> support::Result<()> {
             )?;
             println!("{}", serde_json::to_string(&report)?);
         }
+        Some("observe") if args.len() == 5 => {
+            if !cfg!(target_os = "linux") {
+                return Err("legacy process memory observation requires Linux /proc".into());
+            }
+            let timeout = std::time::Duration::from_secs(args[4].parse()?);
+            let bundle = std::path::Path::new(&args[2]);
+            let (input, _) = support::load(bundle)?;
+            observation::observe_legacy(
+                bundle,
+                std::path::Path::new(&args[3]),
+                timeout,
+                &serde_json::to_value(input)?,
+            )?;
+        }
         _ => {
             return Err(
-                "usage: iws_legacy_workload prepare REPO BUNDLE SOURCE_SHA H | validate BUNDLE | run BUNDLE OUTPUT"
+                "usage: iws_legacy_workload prepare REPO BUNDLE SOURCE_SHA H | validate BUNDLE | run BUNDLE OUTPUT | observe BUNDLE OUTPUT TIMEOUT_SECONDS"
                     .into(),
             );
         }

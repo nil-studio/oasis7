@@ -65,3 +65,66 @@ fn real_legacy_workload_1024_ticks() -> support::Result<()> {
     assert!(workload.tick().is_err());
     Ok(())
 }
+
+// Execute the shipped CLI, not this harness: observe must launch its own ELF.
+#[cfg(target_os = "linux")]
+#[test]
+fn real_legacy_cli_observation() -> support::Result<()> {
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_iws_legacy_workload_cli"));
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("oasis7-cli-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    let scratch = Scratch(root);
+    let bundle = scratch.0.join("bundle");
+    let output = scratch.0.join("observation");
+    let source =
+        std::env::var("GITHUB_SHA").or_else(|_| std::env::var("OASIS7_LEGACY_SOURCE_SHA"))?;
+    let prepared = std::process::Command::new(cli)
+        .arg("prepare")
+        .arg(&repo)
+        .arg(&bundle)
+        .arg(&source)
+        .arg("1")
+        .status()?;
+    assert!(prepared.success());
+    let observed = std::process::Command::new(cli)
+        .arg("observe")
+        .arg(&bundle)
+        .arg(&output)
+        .arg("120")
+        .status()?;
+    assert!(observed.success());
+    let read = |path| -> support::Result<serde_json::Value> {
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    };
+    let input = read(bundle.join("input.json"))?;
+    let report = read(output.join("run/report.json"))?;
+    let observation = read(output.join("observation.json"))?;
+    assert_eq!(
+        observation["schema"],
+        "oasis7.iws_legacy_process_observation.v1"
+    );
+    assert_eq!(observation["input"], input);
+    assert_eq!(observation["workload_report"], report);
+    assert_eq!(report["completed_ticks"], 1);
+    assert_eq!(report["transfers"], 1);
+    assert_eq!(report["runtime_charges"], 1);
+    assert_eq!(report["journal_events_evicted"], 0);
+    assert!(observation["process"]["samples"].as_u64().unwrap() > 0);
+    assert!(observation["process"]["sampled_rss_kib"].as_u64().unwrap() > 0);
+    assert!(observation["process"]["live_heap_bytes"].is_null());
+    assert_eq!(observation["elf_sha256"], support::file_digest(cli)?);
+    for (key, path) in [
+        ("input_json_sha256", bundle.join("input.json")),
+        ("report_json_sha256", output.join("run/report.json")),
+    ] {
+        assert_eq!(observation[key], support::digest(&std::fs::read(path)?));
+    }
+    assert!(output.join("run/initial").is_dir());
+    assert!(output.join("run/final").is_dir());
+    Ok(())
+}
