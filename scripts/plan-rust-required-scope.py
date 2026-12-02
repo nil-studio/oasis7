@@ -1423,6 +1423,32 @@ def scheduled_viewer_production_binary(config, inputs):
                 features=['test_tier_required'], default_features=True)
 
 
+def scheduled_viewer_default_production_binary(config, inputs):
+    # Resolve the same trusted logical name, without borrowing a required build.
+    name = config.get('artifact_build_contracts', {}).get('viewer_binary', {}).get('bin')
+    owners = [(package, target) for package, manifest in inputs.get('manifests', {}).items()
+              for target in manifest.get('bin', []) if target.get('name') == name]
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', name) or len(owners) != 1:
+        return None
+    package, target = owners[0]
+    manifest = inputs['manifests'][package]
+    path, directory = target.get('path'), inputs.get('directories', {}).get(package)
+    features = target.get('required-features', [])
+    if (not isinstance(path, str) or directory is None or posixpath.isabs(path)
+            or posixpath.normpath(path) != path or '..' in path.split('/')
+            or posixpath.join(directory, path) not in inputs.get('sources', {})
+            or not isinstance(features, list) or any(not isinstance(value, str)
+                or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', value) for value in features)
+            or not set(features) <= set(manifest.get('features', {}))
+            or set(features) & {'test_tier_required', 'test_tier_full'}):
+        return None
+    enabled = default_feature_closure(manifest, initial=['default', *features])
+    if enabled & {'test_tier_required', 'test_tier_full'}:
+        return None
+    return dict(version=1, package=package, binary=name, features=sorted(set(features)),
+                enabled_features=sorted(enabled), default_features=True)
+
+
 def default_feature_closure(manifest, *, initial=None):
     features = manifest.get('features', {})
     enabled, pending = set(), (list(initial) if initial is not None else
@@ -3481,7 +3507,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         pixel_platform_driver=False, unit_test_targets=(), unit_test_sources=None,
                         required_group_source_targets=None, registered_ignored=None,
                         no_default_compile_packages=(), production_binary=None,
-                        production_proof_paths=None):
+                        production_proof_paths=None, default_production_binary=None,
+                        default_production_proof_paths=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4713,18 +4740,18 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         return True
 
     production_walks = {}
-    def production_reaches(path, package, features):
-        key = package, frozenset(features)
+    def production_reaches(path, package, features, closed_features=()):
+        key = package, frozenset(features), frozenset(closed_features)
         if key not in production_walks:
             manifest, directory = source_inputs['manifests'][package], directories[package]
             roots = [posixpath.join(directory, target['path']) for target in manifest.get('bin', [])
-                     if target.get('name') == production_binary['binary'] and 'path' in target]
+                     if target.get('name') == (production_binary or default_production_binary)['binary'] and 'path' in target]
             if 'lib' in manifest or manifest.get('package', {}).get('autolib', True):
                 roots.append(posixpath.join(directory, manifest.get('lib', {}).get('path', 'src/lib.rs')))
             production_walks[key] = ([(root, posixpath.dirname(root)) for root in roots], set(), set())
         pending, visited, reachable = production_walks[key]
         def compiled(gates):
-            return all(gate_value(gate, True, features, test_build=False) is True
+            return all(gate_value(gate, True, features, test_build=False, closed_features=closed_features) is True
                        if gate[0] == 'cfg' else conditional_metadata(gate)
                        or gate[0] == 'path' or ordinary_attribute(gate, True) for gate in gates)
         while path not in reachable and pending:
@@ -4789,6 +4816,84 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             return False
         if production_proof_paths is not None:
             production_proof_paths.add(path)
+        return True
+
+    def default_production_proves(path, attribute, owner, test_owners):
+        spec = default_production_binary
+        if (not spec or attribute[0] != 'cfg' or owner[0] == 'unresolved'
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))
+                or source_owners(path) != {spec['package']}):
+            return False
+        info = parsed(path, True)
+        if owner[0] in ('fn', 'impl') and owner not in info[11]:
+            return False
+        positions = [index if inner else target for gate, target_owner, index, target, inner in info[12]
+                     if gate == attribute and target_owner == owner]
+        tokens, closing = info[7:9]
+        ancestors = bracket_ancestors_of(tokens, closing)
+        lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors)
+        features = set(spec['enabled_features'])
+        closed = set(source_inputs['manifests'][spec['package']].get('features', {}))
+        for position in positions:
+            local = list(lexical_attributes(info, position))
+            enclosing = [body for body in lex['function_bodies'] if body[0] < position < body[1]]
+            if enclosing:
+                if len(enclosing) != 1 or enclosing[0][0] not in lex['stable_functions']:
+                    return False
+                left, right, function = enclosing[0]
+                if function in test_owners or any(op in lex['macro_openings'] for op in ancestors(position)):
+                    return False
+                # Include gates on the actual function/impl and all containing
+                # statements. Bounded token spans skip complete nested groups.
+                for gate, target_owner, index, target, inner in info[12]:
+                    if inner or target > position:
+                        continue
+                    target = closing[index + 1] + 1
+                    while target + 1 in closing and tokens[target][1] == '#':
+                        target = closing[target + 1] + 1
+                    end, cursor = target, target
+                    while cursor < len(tokens):
+                        value = tokens[cursor][1]
+                        if value in (';', '}'):
+                            end = cursor
+                            break
+                        if cursor in closing:
+                            end = closing[cursor]
+                            if value == '{' and tokens[target][1] != 'let':
+                                # Else branches are part of the same if expression.
+                                following = end + 1
+                                # This may be a block-valued header or a chained
+                                # block expression, rather than the statement end.
+                                if (left < target and end < position and following < len(tokens)
+                                        and (tokens[following][1] in {
+                                        '{', '(', '[', '.', '?', '+', '-', '*', '/', '%', '^', '&', '|',
+                                        '<', '>', '=', ':', 'as', 'in', 'if'} or (tokens[following][1] == '!'
+                                        and following + 1 < len(tokens) and tokens[following + 1][1] == '='))):
+                                    if (tokens[following][1] == 'if' and tokens[target][1]
+                                            in ('if', 'while', 'for', 'match', '{', 'unsafe', 'async', 'loop')):
+                                        break  # A completed block statement may precede a separate if.
+                                    return False
+                                if following >= len(tokens) or tokens[following][1] != 'else':
+                                    break
+                            cursor = end + 1
+                        else:
+                            cursor += 1
+                    if target <= position <= end:
+                        local.append((gate, target_owner))
+            elif owner not in info[11] or owner[0] not in ('fn', 'impl', 'struct', 'enum', 'const', 'static', 'type'):
+                return False
+            if any(applies_to(target, test) for _, target in local for test in test_owners):
+                return False
+            if any(not (gate[0] == 'cfg' or conditional_metadata(gate) or ordinary_attribute(gate, True)
+                        or builtin_attribute(gate, ('inline',)))
+                   or gate[0] == 'cfg' and gate_value(gate, True, features, test_build=False,
+                                                    closed_features=closed) is not True
+                   for gate, _ in local):
+                return False
+        if not positions or not production_reaches(path, spec['package'], features, closed):
+            return False
+        if default_production_proof_paths is not None:
+            default_production_proof_paths.add(path)
         return True
 
     def no_default_production_proves(path, attribute, owner, test_owners):
@@ -5064,7 +5169,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             raise TestPolicyError('new ignored test lacks a trusted execution mapping: ' + path
                                   + '; keep it executable or register its actual ignored-test runner')
         for attribute, owner in added_attrs:
-            if scheduled_production_proves(path, attribute, owner, test_owners):
+            if (scheduled_production_proves(path, attribute, owner, test_owners)
+                    or default_production_proves(path, attribute, owner, test_owners)):
                 production_cfg_paths.append(path)
                 continue
             if production_import_proves(path, attribute, owner):
@@ -5873,7 +5979,8 @@ def materialize_execution_contracts(config, plan):
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []
     )
     plan['ordinary_execution_contract'] = {
-        'version': 2 if 'ordinary_production_binary' in plan else 1,
+        'version': (2 if any(key in plan for key in (
+            'ordinary_production_binary', 'ordinary_default_production_binary')) else 1),
         'mode': mode, 'supports_universal_v2': supports_v2,
         'candidate_container_eligible': engine_eligible,
         'selected_packages': selected_ord,
@@ -6014,7 +6121,10 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     }
     for before, after in comparisons or [(base, source)]:
         comparison_native_roots = set()
-        production_proof_paths = set()
+        production_proof_paths, default_production_proof_paths = set(), set()
+        default_production_binary = (scheduled_viewer_default_production_binary(
+            config, (source_inputs or {}).get(resolve_commit(after), {}))
+            if 'oasis7_required' in chosen else None)
         production_binary = (scheduled_viewer_production_binary(
             config, (source_inputs or {}).get(resolve_commit(after), {}))
             if 'oasis7_required' in chosen else None)
@@ -6038,11 +6148,17 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             registered_ignored=(postgres_test_contract(config)
                                 if 'distfs' in chosen else None),
             no_default_compile_packages=no_default_compile_packages,
-            production_binary=production_binary, production_proof_paths=production_proof_paths)
+            production_binary=production_binary, production_proof_paths=production_proof_paths,
+            default_production_binary=default_production_binary,
+            default_production_proof_paths=default_production_proof_paths)
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:
                 raise TestPolicyError('source/tested production build tuples differ')
+        if default_production_proof_paths:
+            previous = plan.setdefault('ordinary_default_production_binary', default_production_binary)
+            if previous != default_production_binary:
+                raise TestPolicyError('source/tested default production build tuples differ')
         native_root_comparisons.append(comparison_native_roots)
         policy_paths.update(changed_policy)
         ignored_risk |= changed_ignored

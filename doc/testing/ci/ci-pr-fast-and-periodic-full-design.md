@@ -168,11 +168,21 @@ DistFS workflow 显式通过 `OASIS7_CI_DISTFS_PLAN_FILE` 传递完整 selection
 
 例如 [共识用例](../../../crates/oasis7_consensus/src/quorum/tests.rs)中的冲突拒绝和提交后发布可作为快速层的真实不变量检查；[成员恢复认证矩阵](../../../crates/oasis7_consensus/src/membership_restore_auth_tests.rs)使用真实签名并检查拒绝后原状态不变，不能用“只保留成功 smoke”替代。Formal 的 `protected_endpoint_children_world_long_history_prunes_reopens_and_retains_original` 和 `protected_endpoint_children_sigkill_runtime_durable_phases_resume_original_once` 均在定期或显式候选 full 执行，历史裁剪、重开、durable 阶段及 crash/retry 修改也不改变其所属层。完整选择依据逻辑合同和实际 case，不按物理 shard 名推断覆盖。
 
-### required 生产证明的受控编译上下文
+### 生产证明的受控编译上下文
 
-沿用 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。`profile.test=false` 和 Cargo features 不足以排除额外 CFG：已选 required 生产证明的 bin 必须独立构建，以既有可信 PATH/toolchain 的 compiler 固定 `build.rustc` / `RUSTC` / `CARGO_BUILD_RUSTC` 选择，最高优先空 encoded flags 与显式空 wrappers 关闭正常配置注入，受信 mold linker 环境保留。JSON 流按实际 compiler-artifact 完整 package_id 收集 root build-script 的所有 CFG，额外或不完整数据拒绝；依赖包不冒充 root。固定 typed context 由 producer、pack/load 共同核验，不能复用同 target 内先前错误编译的原件。PATH/toolchain 主信任沿既有可信 CI，不声称通用恶意 compiler attestation。
+沿用 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。`profile.test=false` 和 Cargo features 不足以排除额外 CFG：已选 required/default 生产证明的 bin 必须独立构建，以既有可信 PATH/toolchain 的 compiler 固定 `build.rustc` / `RUSTC` / `CARGO_BUILD_RUSTC` 选择，最高优先空 encoded flags 与显式空 wrappers 关闭正常配置注入，受信 mold linker 环境保留。JSON 流按实际 compiler-artifact 完整 package_id 收集 root build-script 的所有 CFG，额外或不完整数据拒绝；依赖包不冒充 root。固定 typed context 由 producer、pack/load 共同核验，不能复用同 target 内先前错误编译的原件。PATH/toolchain 主信任沿既有可信 CI，不声称通用恶意 compiler attestation。
 
-使用生产证明的计划将既有 `ordinary_execution_contract.version` 提升为 2；旧 decoder 必须拒绝，不能因不认识新字段而静默放行。无证明的计划保持版本 1，原 fn/impl 白名单、全部测试/receipt/预算均不扩不减。新增默认生产 tuple 与 statement/pattern 证明由独立后继承接，不在此修复中授能力。Cargo [flags 优先级](https://doc.rust-lang.org/stable/cargo/reference/config.html#buildrustflags)与[compiler/wrapper 入口](https://doc.rust-lang.org/stable/cargo/reference/environment-variables.html)按真实受控 fixture 验证。
+使用生产证明的计划将既有 `ordinary_execution_contract.version` 提升为 2；旧 decoder 必须拒绝，不能因不认识新字段而静默放行。无证明的计划保持版本 1，原 fn/impl 白名单、全部测试/receipt/预算均不扩不减。默认 tuple 与 statement/pattern 的适用边界见下一节。Cargo [flags 优先级](https://doc.rust-lang.org/stable/cargo/reference/config.html#buildrustflags)与[compiler/wrapper 入口](https://doc.rust-lang.org/stable/cargo/reference/environment-variables.html)按真实受控 fixture 验证。
+
+### 隔离默认生产编译证据
+
+沿用本分册 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。required 生产 tuple 只证明实际启用特性的非测试编译，不证明 `not(test_tier_required)` 分支。独立默认 tuple 从可信逻辑 bin 名与固定比较树的唯一 Cargo owner、显式 bin 路径和 `required-features` 生成；保留默认 features，不加入测试 tier，并以单 root 的独立 Cargo 调用构建，不能并入 required 批次。计划记录请求及预期完整本包 feature 闭包；producer 和加载器均核对非测试 bin、实际 owner/target/profile、默认设置、请求集合和 Cargo 实报的精确 feature 集合。缺产物、额外 feature、请求或实际 feature 不符均拒绝。只有该合同真实执行并验证的 tuple 可为缺 feature 提供负证据，旧 required 合同仍用正 feature 子集。
+
+使用任一生产证明时，可信 selector 将既有 `ordinary_execution_contract.version` 条件提升为 2，新 producer/consumer 必须识别并强制上述两个 tuple 与受控上下文；无证明的计划保持版本 1。旧 decoder 对该既有字段的未知版本必须拒绝，不能静默忽略新顶层 tuple 字段后继续构建。候选必须先同步新 consumer 合同再使用升级后的可信计划。
+
+证明仅覆盖可解析到实际 lib/bin 根的生产 item，以及完整函数/impl 和语句祖先门控均在同一 tuple 为真的语句；测试、未知 cfg/属性、宏输入、未知所有权或未选根保守拒绝。编译不等于执行测试，原整包测试、case 集合、receipt、超时预算与受众范围不变。
+
+普通包可声明有界、唯一排序的 `snapshot_assembly_features` 以装配真实默认 snapshot 宿主，禁止测试 tier。读取计划 descriptor 只做类型与合同检查，不能要求消费者具备源码 checkout；只有真正选中该 snapshot producer 时才核实际 Cargo feature 声明。新增元数据不自行产生编译证明，必须由实际构建及产物校验消费。
 
 ### 快速基础检查与编译范围
 
