@@ -246,7 +246,7 @@ mod tests {
     }
     #[test]
     fn missing_corrupt_replaced_and_legacy_bindings_do_not_heal() {
-        for damage in 0..6 {
+        for damage in 0..7 {
             let path = root();
             let _first =
                 EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).unwrap();
@@ -271,8 +271,14 @@ mod tests {
                     std::os::unix::fs::symlink(path.join("LEASE"), &binding).unwrap();
                 }
                 4 => fs::remove_file(path.join("LEASE")).unwrap(),
-                _ => fs::write(path.join("LEASE"), []).unwrap(),
+                5 => fs::write(path.join("LEASE"), []).unwrap(),
+                _ => {
+                    let mut lease = fs::read(path.join("LEASE")).unwrap();
+                    lease[16..24].fill(0);
+                    fs::write(path.join("LEASE"), lease).unwrap();
+                }
             }
+            let damaged_lease = fs::read(path.join("LEASE")).ok();
             committed.tick = 2;
             assert!(epoch.commit(&mut wal, &committed, 12).is_err());
             if damage != 2 {
@@ -280,6 +286,7 @@ mod tests {
                     EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 21, 30).is_err()
                 );
             }
+            assert_eq!(fs::read(path.join("LEASE")).ok(), damaged_lease);
             assert_eq!(fs::read(&wal_path).unwrap(), original);
             fs::remove_dir_all(path).unwrap();
         }

@@ -170,6 +170,9 @@ impl EpochFencedSequencer {
             let mut bytes = [0; 32];
             file.read_exact(&mut bytes)?;
             let current = EpochLease::decode(bytes);
+            if current.active_epoch == 0 {
+                return Err(io::Error::other("corrupt zero epoch"));
+            }
             if current.world_id != world_id || now_ms <= current.lease_deadline_ms {
                 return Err(io::Error::other("lease active or world mismatch"));
             }
