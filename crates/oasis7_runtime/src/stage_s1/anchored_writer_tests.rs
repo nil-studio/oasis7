@@ -1,12 +1,12 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Fixture {
-    root: PathBuf,
-    lock: LocalFlockSequencer,
-    scope: WalScope,
+pub(in super::super) struct Fixture {
+    pub(in super::super) root: PathBuf,
+    pub(in super::super) lock: LocalFlockSequencer,
+    pub(in super::super) scope: WalScope,
 }
-fn temporary_root() -> PathBuf {
+pub(in super::super) fn temporary_root() -> PathBuf {
     std::env::temp_dir().join(format!(
         "o7-anchor-{}-{}",
         std::process::id(),
@@ -14,7 +14,7 @@ fn temporary_root() -> PathBuf {
     ))
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(in super::super) fn new() -> Self {
         let root = temporary_root();
         let lock = LocalFlockSequencer::acquire(&root).unwrap();
         Self {
@@ -23,10 +23,10 @@ impl Fixture {
             scope: WalScope::new("world", "genesis").unwrap(),
         }
     }
-    fn path(&self) -> PathBuf {
+    pub(in super::super) fn path(&self) -> PathBuf {
         self.root.join("wal")
     }
-    fn writer(&self) -> io::Result<AnchoredWriter> {
+    pub(in super::super) fn writer(&self) -> io::Result<AnchoredWriter> {
         AnchoredWriter::create_genesis(
             &self.path(),
             self.scope,
@@ -40,7 +40,7 @@ impl Drop for Fixture {
         fs::remove_dir_all(&self.root).unwrap();
     }
 }
-fn frame(tick: u64) -> WalFrame {
+pub(in super::super) fn frame(tick: u64) -> WalFrame {
     WalFrame {
         epoch: 1,
         tick,

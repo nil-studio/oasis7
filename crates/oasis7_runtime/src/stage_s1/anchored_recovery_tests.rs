@@ -1,0 +1,352 @@
+use super::super::anchored_writer::tests::{Fixture, frame, temporary_root};
+use super::*;
+impl Fixture {
+    fn recover(
+        &self,
+        work: &mut AnchorRecoveryWork,
+        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<AnchoredWriter> {
+        AnchoredWriter::recover_genesis(
+            &self.path(),
+            self.scope,
+            [1; 32],
+            work,
+            WalFence::Local(&self.lock),
+            apply,
+        )
+    }
+}
+fn work() -> AnchorRecoveryWork {
+    AnchorRecoveryWork {
+        metadata_ops: 100,
+        frames: 100,
+        bytes: 100_000_000,
+    }
+}
+fn ledger(frame: &WalFrame) -> io::Result<[u8; 32]> {
+    Ok([frame.tick as u8; 32])
+}
+#[test]
+fn complete_extra_frames_and_short_tail_are_adopted_only_after_all_validation() {
+    for tail in [1, 31, 40] {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        writer
+            .commit(&frame(1), [1; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        drop(writer);
+        let path = segment_path(&f.path(), 1);
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        for tick in 2..=3 {
+            file.write_all(&frame(tick).encode().unwrap()).unwrap();
+        }
+        file.write_all(&frame(4).encode().unwrap()[..tail]).unwrap();
+        file.sync_all().unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(
+            f.recover(&mut work(), |value| if value.tick == 3 {
+                Err(invalid())
+            } else {
+                ledger(value)
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let mut seen = Vec::new();
+        let mut recovered = f
+            .recover(&mut work(), |value| {
+                seen.push(value.tick);
+                ledger(value)
+            })
+            .unwrap();
+        assert_eq!(seen, [1, 2, 3]);
+        assert_eq!(recovered.last_tick(), 3);
+        assert_eq!(
+            fs::metadata(&path).unwrap().len(),
+            PREFIX_LEN + 3 * frame(1).encode().unwrap().len() as u64
+        );
+        recovered
+            .commit(&frame(4), [4; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        drop(recovered);
+        assert_eq!(f.recover(&mut work(), ledger).unwrap().last_tick(), 4);
+    }
+}
+#[test]
+fn acknowledged_body_loss_bad_header_and_continuous_work_never_repair() {
+    for damage in 0..6 {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        for tick in 1..=2 {
+            writer
+                .commit(&frame(tick), [tick as u8; 32], WalFence::Local(&f.lock))
+                .unwrap();
+        }
+        drop(writer);
+        let path = segment_path(&f.path(), 1);
+        let mut bytes = fs::read(&path).unwrap();
+        let mut budget = work();
+        match damage {
+            0 => bytes.truncate(PREFIX_LEN as usize),
+            1 => bytes.truncate(bytes.len() - 1),
+            2 => bytes[PREFIX_LEN as usize + 4] ^= 1,
+            3 => budget.frames = 1,
+            4 => {
+                budget.bytes =
+                    PREFIX_LEN + INVENTORY_LEN as u64 + frame(1).encode().unwrap().len() as u64
+            }
+            _ => budget.metadata_ops = 1,
+        }
+        fs::write(&path, &bytes).unwrap();
+        assert!(f.recover(&mut budget, ledger).is_err(), "damage {damage}");
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        if damage == 3 {
+            assert_eq!(budget.frames, 0);
+        }
+    }
+}
+#[test]
+fn unpublished_rotation_prefix_is_validated_before_namespace_cleanup() {
+    for damage in 0..5 {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        writer
+            .commit(&frame(1), [1; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        let next = Header {
+            scope: f.scope.digest,
+            index: 2,
+            previous: 1,
+            previous_seal: writer.guard.seal(writer.header),
+            base_tick: 1,
+            base_epoch: 1,
+            base_ledger: [1; 32],
+        };
+        drop(writer);
+        let path = segment_path(&f.path(), 2);
+        let mut bytes = next.encode().to_vec();
+        bytes.extend_from_slice(&Guard::initial(next).encode(next));
+        if damage == 1 {
+            bytes[1] ^= 1;
+        }
+        if damage == 2 {
+            bytes.extend_from_slice(&frame(2).encode().unwrap());
+        }
+        fs::write(&path, &bytes).unwrap();
+        let tmp = f.path().join("INVENTORY.tmp");
+        let mut inventory = Inventory {
+            scope: f.scope.digest,
+            active: 2,
+            header_digest: next.digest(),
+        }
+        .encode();
+        if damage == 3 {
+            inventory[1] ^= 1;
+        }
+        fs::write(&tmp, inventory).unwrap();
+        let result = f.recover(&mut work(), |value| {
+            if damage == 4 {
+                Err(invalid())
+            } else {
+                ledger(value)
+            }
+        });
+        if damage == 0 {
+            assert_eq!(result.unwrap().last_tick(), 1);
+            assert!(!path.exists());
+            assert!(!tmp.exists());
+        } else {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert_eq!(fs::read(&tmp).unwrap(), inventory);
+        }
+    }
+}
+
+#[test]
+fn whole_segment_inventory_loss_and_cross_segment_work_fail_closed() {
+    for damage in 0..5 {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        for tick in 1..=8 {
+            writer
+                .commit(
+                    &WalFrame {
+                        epoch: 1,
+                        tick,
+                        payload: vec![tick as u8; command_wal::MAX_PAYLOAD],
+                    },
+                    [tick as u8; 32],
+                    WalFence::Local(&f.lock),
+                )
+                .unwrap();
+        }
+        drop(writer);
+        assert_eq!(read_inventory(&f.path(), f.scope).unwrap().active, 2);
+        match damage {
+            0 => fs::remove_file(segment_path(&f.path(), 1)).unwrap(),
+            1 => fs::remove_file(segment_path(&f.path(), 2)).unwrap(),
+            2 => fs::remove_file(f.path().join("INVENTORY")).unwrap(),
+            3 => {
+                let mut file = open_regular(&segment_path(&f.path(), 2), false).unwrap();
+                file.seek(SeekFrom::Start(HEADER_LEN as u64)).unwrap();
+                file.write_all(&[0; GUARD_LEN]).unwrap();
+            }
+            _ => (),
+        }
+        let names: Vec<_> = fs::read_dir(f.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        let original: Vec<_> = names
+            .iter()
+            .map(|n| fs::read(f.path().join(n)).unwrap())
+            .collect();
+        let mut budget = work();
+        if damage == 4 {
+            budget.frames = 7;
+        }
+        assert!(f.recover(&mut budget, ledger).is_err());
+        for (name, bytes) in names.iter().zip(original) {
+            assert_eq!(fs::read(f.path().join(name)).unwrap(), bytes);
+        }
+        if damage == 4 {
+            assert_eq!(budget.frames, 0);
+        }
+    }
+}
+
+#[test]
+fn recovery_flush_failure_never_returns_a_writer_even_for_an_intact_guard() {
+    for suffix in [false, true] {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        writer
+            .commit(&frame(1), [1; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        drop(writer);
+        if suffix {
+            let mut file = fs::OpenOptions::new()
+                .append(true)
+                .open(segment_path(&f.path(), 1))
+                .unwrap();
+            file.write_all(&frame(2).encode().unwrap()).unwrap();
+        }
+        let mut calls = 0;
+        assert!(
+            AnchoredWriter::recover_with_sync(
+                &f.path(),
+                f.scope,
+                [1; 32],
+                &mut work(),
+                WalFence::Local(&f.lock),
+                ledger,
+                |_| {
+                    calls += 1;
+                    Err(io::Error::other("uncertain recovery flush"))
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(
+            f.recover(&mut work(), ledger).unwrap().last_tick(),
+            if suffix { 2 } else { 1 }
+        );
+    }
+}
+
+#[test]
+fn fenced_future_epoch_short_headers_and_unknown_names_preserve_evidence() {
+    let mut accepted = Vec::new();
+    for damage in 0..10 {
+        let root = temporary_root();
+        fs::create_dir(&root).unwrap();
+        let scope = WalScope::new("world", "genesis").unwrap();
+        let lease = super::super::sequencer::EpochFencedSequencer::acquire(
+            &root.join("LEASE"),
+            scope.wire,
+            0,
+            100,
+        )
+        .unwrap();
+        let directory = root.join("wal");
+        drop(
+            AnchoredWriter::create_genesis(&directory, scope, [1; 32], WalFence::Fenced(&lease, 1))
+                .unwrap(),
+        );
+        let path = segment_path(&directory, 1);
+        match damage {
+            0..=6 => {
+                let bytes = WalFrame {
+                    epoch: if damage < 3 { 2 } else { 0 },
+                    ..frame(1)
+                }
+                .encode()
+                .unwrap();
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(&bytes[..[24, 31, 40, 132, 24, 31, 40][damage]])
+                    .unwrap();
+            }
+            7 => fs::write(directory.join("unrecognized"), b"keep").unwrap(),
+            8 => std::os::unix::fs::symlink(&path, segment_path(&directory, 2)).unwrap(),
+            _ => {
+                let mut file = open_regular(&path, false).unwrap();
+                let (header, _) = read_prefix(&mut file, scope, 1).unwrap();
+                let mut guard = Guard::initial(header);
+                guard.epoch = 2;
+                guard.tick = 1;
+                guard.end = PREFIX_LEN + 32;
+                file.seek(SeekFrom::Start(HEADER_LEN as u64)).unwrap();
+                file.write_all(&guard.encode(header)).unwrap();
+            }
+        }
+        let original = fs::read(&path).unwrap();
+        let mut callbacks = 0;
+        let result = AnchoredWriter::recover_genesis(
+            &directory,
+            scope,
+            [1; 32],
+            &mut work(),
+            WalFence::Fenced(&lease, 1),
+            |frame| {
+                callbacks += 1;
+                ledger(frame)
+            },
+        );
+        if result.is_ok() || callbacks != 0 || fs::read(&path).unwrap() != original {
+            accepted.push(damage);
+        }
+        drop(lease);
+        fs::remove_dir_all(root).unwrap();
+    }
+    assert!(
+        accepted.is_empty(),
+        "accepted/changed fenced cases: {accepted:?}"
+    );
+}
+
+#[test]
+fn local_zero_epoch_remains_valid() {
+    let f = Fixture::new();
+    let value = WalFrame {
+        epoch: 0,
+        ..frame(1)
+    };
+    f.writer()
+        .unwrap()
+        .commit(&value, [1; 32], WalFence::Local(&f.lock))
+        .unwrap();
+    let mut seen = Vec::new();
+    let recovered = f
+        .recover(&mut work(), |value| {
+            seen.push(value.epoch);
+            ledger(value)
+        })
+        .unwrap();
+    assert_eq!(seen, [0]);
+    assert_eq!(recovered.last_tick(), 1);
+}

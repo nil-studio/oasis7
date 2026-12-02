@@ -1,0 +1,266 @@
+//! Deferred, all-or-nothing visibility for genesis-only guarded recovery.
+use super::{
+    anchored_metadata::*,
+    anchored_writer::*,
+    command_wal::{self, ScanOptions, ScanWork, WalFrame},
+};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::Path,
+};
+impl AnchoredWriter {
+    /// apply must mutate only an unpublished recovery candidate, discarded on
+    /// ANY error. No bare caller floor/checkpoint tuple is accepted.
+    pub fn recover_genesis(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<Self> {
+        Self::recover_with_sync(
+            directory,
+            scope,
+            initial_ledger,
+            work,
+            fence,
+            apply,
+            |file| file.sync_data(),
+        )
+    }
+    fn recover_with_sync(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        mut apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+        mut sync: impl FnMut(&File) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        supported()?;
+        fence.run(|permit| {
+            let directory = directory.canonicalize()?;
+            let parent = directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, scope.wire, None)?;
+            if work.bytes < INVENTORY_LEN as u64 {
+                return Err(io::Error::other("anchor work exhausted"));
+            }
+            work.bytes -= INVENTORY_LEN as u64;
+            let inventory = read_inventory(&directory, scope)?;
+            let (orphan, temporary) = inspect_namespace(&directory, inventory, work)?;
+            if inventory.active > work.metadata_ops {
+                return Err(io::Error::other("anchor work exhausted"));
+            }
+            let mut expected = Header {
+                scope: scope.digest,
+                index: 1,
+                previous: 0,
+                previous_seal: [0; 32],
+                base_tick: 0,
+                base_epoch: 0,
+                base_ledger: initial_ledger,
+            };
+            for index in 1..=inventory.active {
+                if work.bytes < PREFIX_LEN {
+                    return Err(io::Error::other("anchor work exhausted"));
+                }
+                work.metadata_ops -= 1;
+                work.bytes -= PREFIX_LEN;
+                let mut file = open_regular(&segment_path(&directory, index), false)?;
+                let (header, guard) = read_prefix(&mut file, scope, index)?;
+                let newest = index == inventory.active;
+                if header != expected
+                    || file.metadata()?.len() > command_wal::SEGMENT_BYTES
+                    || (!newest && file.metadata()?.len() != guard.end)
+                    || (newest && inventory.header_digest != header.digest())
+                    || permit
+                        .maximum_epoch()
+                        .is_some_and(|epoch| guard.epoch > epoch)
+                {
+                    return Err(invalid());
+                }
+                let mut latest = Guard::initial(header);
+                let minimum_epoch = if permit.maximum_epoch().is_some() {
+                    header.base_epoch.max(1)
+                } else {
+                    header.base_epoch
+                };
+                let scan = command_wal::scan_segment(
+                    &mut file,
+                    ScanOptions {
+                        newest,
+                        durable_floor: guard.tick,
+                        previous_tick: header.base_tick,
+                        data_start: PREFIX_LEN,
+                        epochs: Some((minimum_epoch, permit.maximum_epoch().unwrap_or(u64::MAX))),
+                    },
+                    &mut ScanWork {
+                        frames: &mut work.frames,
+                        bytes: &mut work.bytes,
+                    },
+                    |frame, raw_header, end| {
+                        if frame.epoch < latest.epoch
+                            || permit
+                                .maximum_epoch()
+                                .is_some_and(|epoch| frame.epoch > epoch)
+                        {
+                            return Err(invalid());
+                        }
+                        let ledger = apply(&frame)?;
+                        let next = Guard {
+                            tick: frame.tick,
+                            epoch: frame.epoch,
+                            end,
+                            frame_digest: hash(&raw_header, &frame.payload),
+                            ledger,
+                        };
+                        if frame.tick == guard.tick && next != guard {
+                            return Err(invalid());
+                        }
+                        latest = next;
+                        Ok(())
+                    },
+                )?;
+                if latest.tick < guard.tick || scan.end < guard.end || (!newest && latest != guard)
+                {
+                    return Err(invalid());
+                }
+                if newest {
+                    let next_header = Header {
+                        scope: scope.digest,
+                        index: index.checked_add(1).ok_or_else(invalid)?,
+                        previous: index,
+                        previous_seal: guard.seal(header),
+                        base_tick: guard.tick,
+                        base_epoch: guard.epoch,
+                        base_ledger: guard.ledger,
+                    };
+                    if orphan || temporary {
+                        // A rotation prefix cannot coexist with unguarded body
+                        // adoption: it must seal this exact acknowledged guard.
+                        if latest != guard || scan.repair || !orphan {
+                            return Err(invalid());
+                        }
+                        charge_bytes(work, PREFIX_LEN)?;
+                        let mut next =
+                            open_regular(&segment_path(&directory, next_header.index), false)?;
+                        if next.metadata()?.len() != PREFIX_LEN
+                            || read_prefix(&mut next, scope, next_header.index)?
+                                != (next_header, Guard::initial(next_header))
+                        {
+                            return Err(invalid());
+                        }
+                        if temporary {
+                            charge_bytes(work, INVENTORY_LEN as u64)?;
+                            let mut file = open_regular(&directory.join("INVENTORY.tmp"), false)?;
+                            let mut bytes = [0; INVENTORY_LEN];
+                            file.read_exact(&mut bytes)?;
+                            let proposed = Inventory::decode(bytes)?;
+                            if file.metadata()?.len() != INVENTORY_LEN as u64
+                                || proposed
+                                    != (Inventory {
+                                        scope: scope.digest,
+                                        active: next_header.index,
+                                        header_digest: next_header.digest(),
+                                    })
+                            {
+                                return Err(invalid());
+                            }
+                        }
+                    }
+                    // All preceding segments and the entire newest suffix have
+                    // passed callbacks before any repair or writer is exposed.
+                    if scan.repair || latest != guard {
+                        if scan.repair {
+                            file.set_len(scan.end)?;
+                        }
+                        file.seek(SeekFrom::Start(HEADER_LEN as u64))?;
+                        file.write_all(&latest.encode(header))?;
+                    }
+                    if temporary {
+                        fs::remove_file(directory.join("INVENTORY.tmp"))?;
+                    }
+                    if orphan {
+                        fs::remove_file(segment_path(&directory, next_header.index))?;
+                    }
+                    // Complete a prior writer's uncertain flush/rename even
+                    // when validation found no bytes to repair.
+                    sync(&file)?;
+                    sync_directory(&directory)?;
+                    file.seek(SeekFrom::Start(latest.end))?;
+                    return Ok(Self {
+                        directory,
+                        scope,
+                        header,
+                        guard: latest,
+                        file,
+                        poisoned: false,
+                    });
+                }
+                expected = Header {
+                    scope: scope.digest,
+                    index: index.checked_add(1).ok_or_else(invalid)?,
+                    previous: index,
+                    previous_seal: guard.seal(header),
+                    base_tick: guard.tick,
+                    base_epoch: guard.epoch,
+                    base_ledger: guard.ledger,
+                };
+            }
+            Err(invalid())
+        })
+    }
+}
+
+fn charge_bytes(work: &mut AnchorRecoveryWork, bytes: u64) -> io::Result<()> {
+    work.bytes = work
+        .bytes
+        .checked_sub(bytes)
+        .ok_or_else(|| io::Error::other("anchor work exhausted"))?;
+    Ok(())
+}
+// Enumerate without allocating a directory-sized collection. Every entry costs
+// the same continuous recovery work budget as later prefix validation.
+fn inspect_namespace(
+    directory: &Path,
+    inventory: Inventory,
+    work: &mut AnchorRecoveryWork,
+) -> io::Result<(bool, bool)> {
+    let mut orphan = false;
+    let mut temporary = false;
+    for entry in fs::read_dir(directory)? {
+        work.metadata_ops = work
+            .metadata_ops
+            .checked_sub(1)
+            .ok_or_else(|| io::Error::other("anchor work exhausted"))?;
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(invalid)?;
+        if name == "INVENTORY" {
+            continue;
+        }
+        if name == "INVENTORY.tmp" {
+            temporary = true;
+            continue;
+        }
+        let index = name
+            .strip_prefix("wal_")
+            .and_then(|n| n.strip_suffix(".seg"))
+            .filter(|n| n.len() == 20 && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse::<u64>().ok())
+            .ok_or_else(invalid)?;
+        if index == 0 || index > inventory.active.checked_add(1).ok_or_else(invalid)? {
+            return Err(invalid());
+        }
+        if index > inventory.active {
+            orphan = true;
+        }
+    }
+    Ok((orphan, temporary))
+}
+
+#[cfg(all(test, unix))]
+#[path = "anchored_recovery_tests.rs"]
+mod tests;
