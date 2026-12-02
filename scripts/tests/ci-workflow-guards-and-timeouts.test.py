@@ -760,6 +760,7 @@ class WindowsWalContract(unittest.TestCase):
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
         self.assertIn('if not cases or any(', native)
+        self.assertIn('if len(process_cases) < 3:', native)
         self.assertIn('filter=stage_s1', native)
         self.assertIn('int(results[0]) != len(names)', native)
         self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
@@ -768,7 +769,8 @@ class WindowsWalContract(unittest.TestCase):
         code = self.code("python3 - <<'PY_WINDOWS_CASES'\n", '          PY_WINDOWS_CASES')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            names = ['parent_a', 'parent_b', 'parent_c', 'writer_child']
+            names = ['stage_s1::anchored_writer::windows_process_tests::' + name
+                     for name in ('parent_a', 'parent_b', 'parent_c', 'writer_child')]
             (root / 'wal-list.txt').write_text(''.join(name + ': test\n' for name in names))
             env = {**os.environ, 'RUNNER_TEMP': directory,
                    'GITHUB_OUTPUT': str(root / 'output'), 'TESTED_SHA': 'a' * 40}
@@ -780,6 +782,13 @@ class WindowsWalContract(unittest.TestCase):
                 result = subprocess.run([sys.executable, '-c', code], env=env,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(result.returncode == 0, expected == 0)
+            # Other Runtime cases cannot substitute for the third process parent.
+            replacement = names[2].replace('windows_process_tests', 'codec_tests')
+            (root / 'wal-list.txt').write_text(''.join(name + ': test\n' for name in names).replace(names[2], replacement))
+            (root / 'wal-test.txt').write_text(good.replace(names[2], replacement))
+            result = subprocess.run([sys.executable, '-c', code], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertNotEqual(result.returncode, 0)
 
 if __name__ == '__main__':
     unittest.main()

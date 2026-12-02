@@ -173,7 +173,6 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     let target = path.join("target");
     let alias = path.join("junction");
     fs::create_dir(&target).unwrap();
-    fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
     assert!(
         Command::new("cmd")
             .args(["/C", "mklink", "/J"])
@@ -184,6 +183,9 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
             .status
             .success()
     );
+    assert!(LocalFlockSequencer::acquire(&alias).is_err());
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
     assert!(
         super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err()
     );

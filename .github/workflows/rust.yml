@@ -3889,6 +3889,9 @@ jobs:
           temp = Path(os.environ['RUNNER_TEMP'])
           names = re.findall(r'^(\S+): test$', (temp / 'wal-list.txt').read_text(), re.M)
           cases = [name for name in names if not name.endswith('::writer_child')]
+          process_cases = [name for name in cases if '::windows_process_tests::' in name]
+          if len(process_cases) < 3:
+              raise ValueError('real Windows process fault inventory is incomplete')
           log = (temp / 'wal-test.txt').read_text()
           if not cases or any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in cases):
               raise ValueError('real Windows Runtime cases did not all execute')

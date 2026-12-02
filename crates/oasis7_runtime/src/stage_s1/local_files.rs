@@ -41,10 +41,14 @@ pub(super) fn confirm_namespace(directory: &Path, file: &Path) -> io::Result<()>
 #[cfg(windows)]
 pub(super) mod windows {
     use std::{
-        fs::{File, OpenOptions},
+        fs::{self, File, OpenOptions},
         io,
-        os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
-        path::{Component, Path, Prefix},
+        os::windows::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        },
+        path::{Component, Path, PathBuf, Prefix},
     };
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
@@ -95,6 +99,21 @@ pub(super) mod windows {
                     }
                 }
                 _ => (),
+            }
+        }
+        let mut prefix = PathBuf::new();
+        for part in path.components() {
+            prefix.push(part.as_os_str());
+            if matches!(part, Component::Prefix(_)) {
+                continue;
+            }
+            match fs::symlink_metadata(&prefix) {
+                Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+                    return Err(invalid());
+                }
+                Ok(_) => (),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error),
             }
         }
         Ok(())
