@@ -1357,6 +1357,7 @@
     "scripts/tests/ci-formal-process-partitions.test.py": ["workflow_governance"],
     "scripts/ci-full-result.py": ["workflow_governance"],
     "scripts/tests/ci-full-result.test.py": ["workflow_governance"],
+    "scripts/tests/ci-full-result-idempotency.test.py": ["workflow_governance"],
     "scripts/ci-local-check-plan.py": ["workflow_governance"],
     "scripts/tests/ci-local-check-plan.test.py": ["workflow_governance"],
     "scripts/check-local.py": ["workflow_governance"],
@@ -1479,6 +1480,7 @@
     "scripts/tests/ci-storage-network.test.py",
     "scripts/tests/ci-required-result.test.py",
     "scripts/tests/ci-full-result.test.py",
+    "scripts/tests/ci-full-result-idempotency.test.py",
     "scripts/tests/ci-apt-install.test.py",
     "scripts/tests/ci-apt-dns.test.py",
     "scripts/tests/ci-linux-mold.test.py",
@@ -1830,6 +1832,7 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-full-result.test.py",
+        "scripts/tests/ci-full-result-idempotency.test.py",
         "scripts/tests/ci-workflow.test.py"
       ]
     },
@@ -1837,6 +1840,12 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-full-result.test.py"
+      ]
+    },
+    "scripts/tests/ci-full-result-idempotency.test.py": {
+      "group": "workflow_governance",
+      "tests": [
+        "scripts/tests/ci-full-result-idempotency.test.py"
       ]
     },
     "scripts/ci-local-signer-tests.py": {
