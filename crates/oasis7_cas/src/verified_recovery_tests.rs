@@ -163,7 +163,7 @@ fn checksum(bytes: &mut [u8]) {
     bytes[56..88].copy_from_slice(hash.finalize().as_bytes());
 }
 #[test]
-fn missing_published_pin_is_not_healed_and_missing_scope_needs_explicit_closure() {
+fn missing_published_pin_is_not_healed_and_lost_scope_needs_staging_metadata() {
     let f = fixture();
     published(&f);
     let path = lease_store::path(f.store.root(), WORLD);
@@ -177,9 +177,12 @@ fn missing_published_pin_is_not_healed_and_missing_scope_needs_explicit_closure(
     assert!(!pin.exists());
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_file(path.with_extension("owner")).unwrap();
-    let recovered = recover(&f, [live(&f)], 0, cp(0)).unwrap();
-    f.alive();
-    drop(recovered);
+    assert!(matches!(
+        recover(&f, [live(&f)], 0, cp(0)),
+        Err(Error::RecoveryRequired)
+    ));
+    assert!(!path.exists());
+    assert!(!path.with_extension("owner").exists());
     assert!(matches!(f.create(), Err(Error::RecoveryRequired)));
 }
 #[test]
@@ -203,6 +206,7 @@ fn raw_and_legacy_recovery_keep_the_same_gc_and_retirement_contract() {
     use std::{io::Write, sync::mpsc, time::Duration};
     for legacy in [false, true] {
         let f = fixture();
+        drop(f.create().unwrap()); // Proven first scope: persist the empty O7LEASE2 before recovery.
         let data = vec![b'a'; 262145];
         let cid = *blake3::hash(&data).as_bytes();
         let hash = hex::encode(cid);
@@ -292,7 +296,7 @@ fn pin_directory_alias_and_bad_cold_object_preserve_the_original_evidence() {
     assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
     assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
     let f = fixture();
-    std::fs::create_dir_all(f.store.root()).unwrap();
+    drop(f.create().unwrap()); // Empty metadata, not a fabricated cached payload receipt.
     let path = f.store.blob_path(&hex::encode(live(&f).cid)).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"wrong bytes").unwrap();
@@ -336,4 +340,50 @@ fn lost_manifest_never_retires_acknowledged_unconsumed_upload() {
     assert!(recover(&f, [], 1, cp(0)).is_err());
     f.store.prune_orphan_blobs().unwrap();
     f.alive();
+}
+
+#[test]
+fn missing_staging_metadata_never_becomes_an_empty_scope() {
+    let mut failures = Vec::new();
+    for lost in 0..4 {
+        let f = fixture();
+        published(&f); // ACK at tick0 promises staging through tick600.
+        let manifest = lease_store::path(f.store.root(), WORLD);
+        let owner = manifest.with_extension("owner");
+        let pins = f
+            .store
+            .pin_scope_dir(&format!("orthogonal-verified-{}", hex::encode(WORLD)))
+            .unwrap();
+        let blob = f.store.blob_path(&hex::encode(live(&f).cid)).unwrap();
+        let original = std::fs::read(&blob).unwrap();
+        std::fs::remove_file(&manifest).unwrap();
+        if lost & 1 != 0 {
+            std::fs::remove_file(&owner).unwrap();
+        }
+        if lost & 2 != 0 {
+            std::fs::remove_dir_all(&pins).unwrap();
+        }
+        let result = recover(&f, [], 1, cp(0));
+        if !matches!(result, Err(Error::RecoveryRequired))
+            || manifest.exists()
+            || owner.exists() != (lost & 1 == 0)
+            || pins.exists() != (lost & 2 == 0)
+        {
+            failures.push(lost);
+        }
+        assert_eq!(std::fs::read(&blob).unwrap(), original);
+        if pins.exists() {
+            f.alive();
+        } else {
+            // No staging proof means independent GC is NOT authorized here.
+            assert_eq!(
+                f.store.get_verified(&hex::encode(live(&f).cid)).unwrap(),
+                DATA
+            );
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "missing metadata opened/recreated scope in cases {failures:?}"
+    );
 }
