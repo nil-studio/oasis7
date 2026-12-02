@@ -165,9 +165,9 @@ CFG 原始图诊断可显式使用 `--scope-identities`，仅为 `DomainEvent`�
 
 性能问题解决与 Rust 启用是两项验收：本入口即使完整 candidate 通过，也不代签 legacy、Linux image、全仓覆盖及运营验收。具体运行身份、结果和未知项写对应 PR/Issue，不在本手册追加运行历史。
 
-诊断当前由独立 `.github/workflows/codeql-rust-model-diagnostic.yml` 的 `workflow_dispatch` 显式触发（已从早期 `rust.yml` 拆出；因该 Actions 工作流历史 `0` 次运行，按 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 将 `.yml` 工作流包装器列入**退役清退（Retire & Delete）**，待核实无在途 hosted 探针任务并由 Chore 切片下线时同步移除本段远端触发说明，而本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留），`model_probe` 选择上述探针，`model_bundle_version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版；本地入口对应 `--bundle-version`。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。派发前冻结诊断 source SHA 与业务 checkout SHA，读回唯一 run 后沿该身份观察，不重复派发。
+原 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流包装器已按 `#8043` 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 退役删除（历史 `0` 次运行），本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留；本地入口通过 `--probe` 选择上述探针，`--bundle-version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。执行前冻结诊断 source SHA 与业务 checkout SHA，沿该身份观察并保留失败证据。
 
-`model_probe=trait-scope-plan` 仅在完整官方 2.27.3 上做隔离库编译计划实验：将 trait 可见性图的 ItemNode 域限制为目标点所属作用域及其完整反向外层闭包，保留原作用域跳转、图边和相关 trait/element 配对。有限图差分和路径等价证明不代替实际 Rust 语义验收。入口先核固定官方文件摘要，仅在私有副本中替换一处；两版分别编译公共 localFlow 与 getStaticTarget 查询，使用独立冷编译缓存、同一 360 秒共享编译预算及原 1080 秒/20 分钟总门。没有数据库、提取或求值，不读取业务源码，不上传 SARIF，不安装无需使用的 Rust 工具链。完整 RA 必须独立复核作用域约束是否进入图边构造，以及是否只是把工作移到 relevantItemNode/getADescendant；无有效减算证据时淘汰或记 INCONCLUSIVE，runtime_go 始终为 false，不能因编译成功自动启动后续求值。官方包原件及其他诊断模式保持不变。
+`--probe trait-scope-plan` 仅在完整官方 2.27.3 上做隔离库编译计划实验：将 trait 可见性图的 ItemNode 域限制为目标点所属作用域及其完整反向外层闭包，保留原作用域跳转、图边和相关 trait/element 配对。有限图差分和路径等价证明不代替实际 Rust 语义验收。入口先核固定官方文件摘要，仅在私有副本中替换一处；两版分别编译公共 localFlow 与 getStaticTarget 查询，使用独立冷编译缓存、同一 360 秒共享编译预算及原 1080 秒/20 分钟总门。没有数据库、提取或求值，不读取业务源码，不上传 SARIF，不安装无需使用的 Rust 工具链。完整 RA 必须独立复核作用域约束是否进入图边构造，以及是否只是把工作移到 relevantItemNode/getADescendant；无有效减算证据时淘汰或记 INCONCLUSIVE，runtime_go 始终为 false，不能因编译成功自动启动后续求值。官方包原件及其他诊断模式保持不变。
 
 ## Hosted 验收与回退
 

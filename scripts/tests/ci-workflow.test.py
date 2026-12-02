@@ -1501,7 +1501,15 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn(f"needs.{name}.result == 'skipped'", matrix)
 
     def test_preview_is_cold_read_only_and_independent_of_required_authority(self):
-        preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view((ROOT / '.github/workflows/pr-fast-preview.yml').read_text()))
+        preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
+        if not preview_path.is_file():
+            self.assertNotIn('pr-fast-preview-plan', JOBS)
+            self.assertNotIn('pr-fast-preview', JOBS)
+            self.assertNotIn('pr-governance-preview', JOBS)
+            self.assertNotIn('pr-fast-preview', JOBS['required-gate'])
+            self.assertNotIn('pr-fast-preview', full_jobs()['explicit-full-gate'])
+            return
+        preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view(preview_path.read_text()))
         planner, preview = preview_jobs['pr-fast-preview-plan'], preview_jobs['pr-fast-preview']
         self.assertTrue(
             "if: github.event_name == 'pull_request' && github.event.action != 'labeled' && "
