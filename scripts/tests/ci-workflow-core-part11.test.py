@@ -221,7 +221,7 @@ class WorkflowCorePart11(unittest.TestCase):
     def test_heavy_pr_jobs_declare_bounded_fallback_timeout_minutes(self):
         expected_limits = {
             '.github/workflows/rust.yml': {
-                'oasis7-test-build-candidate': 40,
+                'oasis7-test-build-candidate': 55,
                 'oasis7-test-build-trusted': 45,
                 'formal-debug-build': 35,
                 'formal-debug-build-trusted': 35,
