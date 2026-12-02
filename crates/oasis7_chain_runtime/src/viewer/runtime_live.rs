@@ -768,7 +768,8 @@ impl ViewerRuntimeLiveServer {
                                 )?;
                             }
                             agency_control::ParsedAgencyControlFrame::NotAgencyControl => {
-                                if let Ok(request) = oasis7_viewer_codec::request_from_json(trimmed)
+                                if let Ok(request) =
+                                    crate::native_viewer_codec::request_from_json(trimmed)
                                 {
                                     let request_phase =
                                         stream_budget_diagnostics::phase(match &request {

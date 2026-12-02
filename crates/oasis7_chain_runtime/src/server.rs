@@ -754,7 +754,7 @@ fn read_requests(stream: TcpStream, tx: mpsc::Sender<ViewerRequest>) {
                 if trimmed.is_empty() {
                     continue;
                 }
-                match oasis7_viewer_codec::request_from_json(trimmed) {
+                match crate::native_viewer_codec::request_from_json(trimmed) {
                     Ok(request) => {
                         if tx.send(request).is_err() {
                             break;
@@ -774,7 +774,7 @@ fn send_response(
     writer: &mut BufWriter<TcpStream>,
     response: &ViewerResponse,
 ) -> Result<(), ViewerServerError> {
-    oasis7_viewer_codec::write_buffered_response_json(&mut *writer, response)?;
+    crate::native_viewer_codec::write_buffered_response_json(&mut *writer, response)?;
     writer.write_all(b"\n")?;
     writer.flush()?;
     Ok(())

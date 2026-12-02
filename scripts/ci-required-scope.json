@@ -346,6 +346,15 @@
         "wasmtime"
       ],
       "cases": [
+        "native_viewer_codec::tests::native_archive_owner_retains_exact_original_viewer_response_identity",
+        "native_viewer_codec::tests::canonical_simulator_trace_metrics_and_world_time_keep_legacy_viewer_wire_type",
+        "native_viewer_codec::tests::concrete_writer_and_string_preserve_legacy_compact_bytes",
+        "native_viewer_codec::tests::correlated_envelope_preserves_flatten_none_some_and_typed_error",
+        "native_viewer_codec::tests::request_parser_preserves_success_and_original_errors",
+        "native_viewer_codec::tests::writer_errors_propagate_without_flush_or_full_response_buffer",
+        "native_viewer_codec::tests::buffered_writer_preserves_bytes_across_capacity_and_large_chunk_boundaries",
+        "native_viewer_codec::tests::buffered_partial_errors_do_not_retry_pending_bytes_or_flush",
+        "native_viewer_codec::tests::independent_client_preserves_original_server_snapshot_event_and_error_frames",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_reconciles_lost_decision_without_reexecuting_world",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_tests::formal_cached_candidate_matches_exact_frozen_and_cannot_assert_prepared_rank",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_tests::recovery_commit_adapter_uses_original_authority_from_successor_anchor",
@@ -362,6 +371,7 @@
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion"
       ],
       "case_prefixes": [
+        "native_viewer_codec::tests::",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::",
         "execution_bridge_real_tests::real_execution_bridge::formal_node_hook::tests::",
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::"
@@ -595,9 +605,8 @@
         "test_tier_required"
       ],
       "cases": [
-        "tests::concrete_writer_and_string_preserve_legacy_compact_bytes",
-        "tests::request_parser_preserves_success_and_original_errors",
-        "tests::writer_errors_propagate_without_flush_or_full_response_buffer"
+        "client_codec::tests::original_snapshot_fields_and_numeric_epoch_keys_round_trip_without_runtime_types",
+        "client_codec::tests::only_well_formed_original_agent_spoke_events_complete_chat"
       ]
     },
     "observability-lib": {

@@ -297,7 +297,7 @@ fn original_lookup_after_restart_uses_signed_registration_and_never_submits() {
             request: original.clone(),
         })
         .unwrap();
-        let decoded = oasis7_viewer_codec::request_from_json(&wire).unwrap();
+        let decoded = crate::native_viewer_codec::request_from_json(&wire).unwrap();
         let prepared =
             ViewerRuntimeLiveServer::prepare_shared_gameplay_lookup(&shared, &decoded, &session)
                 .unwrap();
@@ -383,7 +383,7 @@ fn original_lookup_denies_asserted_foreign_revoked_and_tampered_contexts_without
             request: original.clone(),
         })
         .unwrap();
-        let decoded = oasis7_viewer_codec::request_from_json(&wire).unwrap();
+        let decoded = crate::native_viewer_codec::request_from_json(&wire).unwrap();
         let prepared =
             ViewerRuntimeLiveServer::prepare_shared_gameplay_lookup(&shared, &decoded, &session)
                 .unwrap();
