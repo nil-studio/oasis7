@@ -4,7 +4,7 @@ use std::{
     io,
     path::Path,
 };
-fn open_regular(path: &Path, create: bool) -> io::Result<File> {
+pub(super) fn open_regular(path: &Path, create: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -66,6 +66,9 @@ pub(super) struct WalWritePermit<'a> {
     lease: Option<EpochLease>,
 }
 impl WalWritePermit<'_> {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
     pub fn check(&self, directory: &Path, wire: [u8; 16], epoch: Option<u64>) -> io::Result<()> {
         let canonical = directory.canonicalize()?;
         if canonical != self.directory {
