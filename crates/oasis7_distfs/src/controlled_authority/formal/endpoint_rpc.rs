@@ -31,7 +31,8 @@ pub(crate) struct RpcResponseOwner {
     _business_path: Option<PaidBusinessPathRetention>,
     _checkpoint: Option<CheckpointRetention>,
     _ancestry: Option<minimum_paid::AncestryRetention>,
-    // The protected endpoint signature copy stays paid until response drop.
+    // Both the protected attestation graph and its separate endpoint signature
+    // copy stay charged until the complete response is dropped.
     _signature_copy_fee: Option<MemoryReservation>,
     // The original pinned response identity digests stay paid until wire drop.
     _identity_fees: Option<[MemoryReservation; 2]>,
@@ -39,6 +40,12 @@ pub(crate) struct RpcResponseOwner {
     _header_copy_fee: Option<MemoryReservation>,
 }
 impl RpcResponseOwner {
+    #[cfg(test)]
+    pub(in crate::controlled_authority::formal::endpoint) fn signature_owner_bytes(&self) -> usize {
+        self._signature_copy_fee
+            .as_ref()
+            .map_or(0, MemoryReservation::bytes)
+    }
     pub(crate) fn response(&self) -> &Response {
         &self.response
     }
@@ -582,8 +589,13 @@ impl FileFormalEndpoint {
                 purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
                 preimage: bytes(RESPONSE_DOMAIN, response_digest)?,
             };
+            let mut signature_owner = None;
             let signed = match context.as_mut() {
-                Some(ctx) => sign_with_paid_oracle(guard, request.clone(), ctx)?,
+                Some(ctx) => {
+                    let (signed, fee) = sign_with_paid_oracle(guard, request.clone(), ctx)?;
+                    signature_owner = Some(fee);
+                    signed
+                }
                 None => guard
                     .sign_endpoint(request.clone())
                     .map_err(fencing_error)?,
@@ -597,7 +609,10 @@ impl FileFormalEndpoint {
                         &self.authority,
                         ctx,
                     )?;
-                    let (copy, fee) = paid_signature_copy(verified, ctx)?;
+                    let (copy, mut fee) = paid_signature_copy(verified, ctx)?;
+                    if let Some(retained) = signature_owner.as_mut() {
+                        fee.merge(retained).map_err(invalid)?;
+                    }
                     (copy, Some(fee))
                 }
                 None => (
