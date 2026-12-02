@@ -302,28 +302,19 @@ class WorkflowCorePart6(unittest.TestCase):
                             or 'container: &formal-trusted-container' in JOBS[name])
             self.assertIn('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image', JOBS[name])
         trusted = "needs.formal-test-build-trusted.result == 'success'"
-        candidate = ("needs.formal-test-build.result == 'success' && "
-                     "needs.select.outputs.formal_image_compatible == 'true'")
-        if 'FORMAL_CANDIDATE_IMAGE:' in verifier:
-            image_choice = f"({trusted} || ({candidate}))"
-            self.assertIn(f"FORMAL_CANDIDATE_IMAGE: ${{{{ {candidate} && '{image[1]}' || '' }}}}", verifier)
-            for name in ('formal-debug-build', 'formal-endpoint-build', 'formal-test-build'):
-                job = JOBS[name]
-                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
-                self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', job)
-                self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
-                self.assertIn('Verify the candidate Formal image and workspace', job)
-                self.assertNotIn('actions: write', job)
-                self.assertIn('test "$(pwd -P)" = "$GITHUB_WORKSPACE"', job)
-        else:
-            image_choice = trusted
-        boundary = f"{image_choice} && '{image[1]}' || ''"
-        if 'FORMAL_CANDIDATE_IMAGE:' in verifier:
-            self.assertEqual(verifier.count(boundary), 1)
-            self.assertIn(f"RUST_FORMAL_BUILD_IMAGE: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
-            self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', verifier)
-        else:
-            self.assertEqual(verifier.count(boundary), 2)
+        candidate = "needs.formal-test-build.result == 'success'"
+        self.assertIn(f"      image: {image[1]}\n", verifier)
+        self.assertIn(f"FORMAL_CANDIDATE_IMAGE: ${{{{ {candidate} && '{image[1]}' || '' }}}}", verifier)
+        self.assertIn(f"RUST_FORMAL_BUILD_IMAGE: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
+        self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', verifier)
+        for name in ('formal-debug-build', 'formal-endpoint-build', 'formal-test-build'):
+            job = JOBS[name]
+            self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
+            self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', job)
+            self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
+            self.assertIn('Verify the candidate Formal image and workspace', job)
+            self.assertNotIn('actions: write', job)
+            self.assertIn('test "$(pwd -P)" = "$GITHUB_WORKSPACE"', job)
         self.assertIn('--user 1001:1001 --init', verifier)
         self.assertIn('test ! -w /var/run/docker.sock', verifier)
         self.assertIn('test "$(git rev-parse HEAD)" = "$TESTED_SHA"', verifier)
@@ -353,62 +344,20 @@ class WorkflowCorePart6(unittest.TestCase):
             self.assertFalse(witness.exists())
 
     def test_formal_candidate_image_uses_actual_compatible_git_sources(self):
-        selector = JOBS['select']
-        if 'id: formal-image-contract' not in selector:
-            self.assertNotIn('FORMAL_CANDIDATE_IMAGE:', JOBS['formal-debug-build'])
-            return
-        self.assertIn('formal_image_compatible: ${{ steps.formal-image-contract.outputs.compatible }}', selector)
-        step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', selector, re.M | re.S)
-                    if 'id: formal-image-contract\n' in step)
-        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", step)
-        self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-priority')", step)
-        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        image_source = re.search(r'^image_source=([a-f0-9]{40})$', script, re.M)[1]
-        def git(root, *args, content=None):
-            return subprocess.check_output(['git', *args], cwd=root, input=content, text=True).strip()
-
-        previous = git(ROOT, 'rev-parse', f'{image_source}^')
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / 'repo'
-            git(ROOT, 'clone', '--quiet', '--no-checkout', '--shared', str(ROOT), str(root))
-            def changed_toolchain(path, contents):
-                git(root, 'read-tree', image_source)
-                toolchain = git(root, 'hash-object', '-w', '--stdin', content=contents)
-                git(root, 'update-index', '--add', '--cacheinfo', f'100644,{toolchain},{path}')
-                # Shared clones of a blob-filtered CI checkout may lack unrelated
-                # historical blobs. This synthetic commit preserves their exact
-                # tree identities; only its newly written toolchain blob is needed.
-                git(root, 'cat-file', '-e', f'{toolchain}^{{blob}}')
-                tree = git(root, 'write-tree', '--missing-ok')
-                self.assertEqual(
-                    git(root, 'diff-tree', '--no-commit-id', '--name-only',
-                        '--no-renames', '-r', image_source, tree).splitlines(),
-                    [path],
-                )
-                return git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                           'commit-tree', tree, '-p', image_source, '-m', 'Exercise the toolchain mismatch')
-
-            drift = changed_toolchain('rust-toolchain.toml', '[toolchain]\nchannel = "0.0.0"\n')
-            legacy = changed_toolchain('rust-toolchain', '0.0.0\n')
-            out = Path(temporary) / 'output'
-            for source, tested, priority, stable, compatible in (
-                (image_source, image_source, 'false', '1.96.0', True),
-                (image_source, image_source, 'true', '1.96.0', False),
-                (previous, image_source, 'false', '1.96.0', False),
-                (image_source, previous, 'false', '1.96.0', False),
-                ('0' * 40, image_source, 'false', '1.96.0', False),
-                (image_source, '', 'false', '1.96.0', False),
-                (image_source, drift, 'false', '1.96.0', False),
-                (image_source, legacy, 'false', '1.96.0', False),
-                (image_source, image_source, 'false', '1.99.0', False),
-            ):
-                out.unlink(missing_ok=True)
-                env = dict(os.environ, SOURCE_SHA=source, TESTED_SHA=tested, PRIORITY_HOST=priority,
-                           GITHUB_OUTPUT=str(out), RUST_TOOLCHAIN=stable,
-                           OASIS7_WASM_TOOLCHAIN='nightly-2025-12-11', OASIS7_WASM_TARGET='wasm32-unknown-unknown')
-                result = subprocess.run(['bash', '-c', script], cwd=root, env=env, text=True, capture_output=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(out.read_text(), f"compatible={str(compatible).lower()}\n")
+        reusable = (ROOT / '.github/workflows/_reusable-rust-formal-debug-builds.yml').read_text()
+        for source in (WORKFLOW, FULL_RAW_WORKFLOW, reusable):
+            self.assertNotIn('formal-image-contract', source)
+            self.assertNotIn('formal_image_compatible', source)
+            self.assertNotIn('FORMAL_VERIFY_IMAGE', source)
+        image = re.search(r'^      image: &formal-trusted-image (ghcr[.]io/[^\n]+@sha256:[a-f0-9]{64})$',
+                          JOBS['formal-debug-build-trusted'], re.M)[1]
+        for workflow_jobs_map in (JOBS, workflow_jobs(FULL_WORKFLOW)):
+            for name in ('formal-debug-build', 'formal-endpoint-build', 'formal-test-build', 'formal-process-tests'):
+                job = workflow_jobs_map[name]
+                self.assertIn(image, job)
+                for fallback in ('actions/setup-python@', 'rustup toolchain install',
+                                 'ci-rust-cache-toolchains.py', 'ci-apt-install.py'):
+                    self.assertNotIn(fallback, job, f'{name} must not retain host fallback {fallback}')
 
     def test_formal_mergers_reject_every_incomplete_producer_combination(self):
         import runpy

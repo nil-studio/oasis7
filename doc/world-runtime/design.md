@@ -224,7 +224,10 @@ guard绑定版本、完整world身份、segment/base anchor、最高可能已ACK
 Genesis-only Reader 使用同一连续metadata/frame/byte预算：目录逐项计费且不收集无界清单，inventory要求的全部段及前驱seal必须存在；未知文件、未来checkpoint字段与损坏metadata均拒绝。旧inventory下只能清理严格匹配其末guard的下一空prefix及完整匹配的INVENTORY.tmp，不能重建有body或坏prefix的orphan；所有原件/根/预算检查先完成，失败不改现场。不足32B的真实EOF后缀不能声称已验证header CRC；若已存在完整epoch字段（24B及以上），恢复须保守拒绝超出已验证前驱epoch至当前fence epoch范围的值，保留现场。更短字段不参与epoch解读，仍仅允许在已验证guard.end之后修复。Fenced恢复的完整frame及已存在的完整epoch字段下界至少为1，跨段仍不得低于前驱epoch；genesis Header/initial Guard的base_epoch=0仅作哨兵，不能授予epoch0写入。Local允许epoch0的既有合同不变，不据此声称检测任意非零epoch物理回滚。即使完整guard无需修复，恢复开放Writer前仍须同fd sync_data与目录sync，补全前次不确定flush/rename；任何失败均不返回Writer，调用者丢弃私有回放候选。
 故障验收须真实读取持久guard/inventory而非手填floor：覆盖body短写、guard逐字节撕裂/合法旧guard、sync前后kill、完整已ACK后缀缺失、整个active段丢失、rotation每个sync/rename窗口、checkpoint两处删除窗口。存储层先证单fd group flush与保护性拒绝；真实World producer/Host接入后再执行40/41/42、原receipt、非空模块换版及World/Host roots组合，原语/codec测试不代签后者。
 
-v1当前边界为显式create_new的genesis→全量WAL保留writer；existing profile一律RecoveryRequired，没有未实现open分支。Reader后继验证全部metadata/连续后缀与私有候选后才取得opaque可恢复写anchor。v1没有PublishedCheckpoint许可，拒不明retired/checkpoint扩展，不提供裸tuple GC/retire API。checkpoint退休、完整RootSet E/Host/worker、Windows/云端storage硬fence与性能仍按完整目标另行验收，不以writer故障测试代签恢复开放。
+v1为genesis→全量WAL保留profile：create_genesis仅显式新建，existing profile仍拒绝；recover_genesis验证全部metadata/连续后缀与私有候选并完成平台发布确认后才取得可恢复写实例。v1没有PublishedCheckpoint许可，拒不明retired/checkpoint扩展，不提供裸tuple GC/retire API。checkpoint退休、完整RootSet E/Host/worker、Windows/云端storage硬fence与性能仍按完整目标另行验收，不以writer故障测试代签恢复开放。
+
+Windows原生Runtime qualification由主Rust workflow消费既有StageS1 codec、dedup与Unsupported failclosed用例，并核对实际tested SHA、非零逐case执行和strict结果。select与gate各自从受信architecture包表/full重算选择；字段缺失或非法保守选择，selected必须success、未选仅skip。只有核过该独立job后才从旧结果校验输入中精确剥离它，其余job/extras规则不放松。当前qualification不表示Windows WAL后端已支持；后端完整实现后，同一job须执行实际Windows kill/restart、文件身份与恢复fault bank，并确认至少三个真实父故障case全部执行，不借旧codec结果代签。Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
+
 
 ### 4.3 两档单写者隔离与四步确定性冷启动恢复状态机
 
@@ -708,6 +711,8 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#
 Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自定epoch或从时间生成revocation nonce。显式创建必须先取得严格`VerifiedResume`基线；open_existing缺文件/坏AEAD/坏分区不能重建。新Intent先读取next_seq准备并签名，再由NativeOutbox完整锁RMW持久；并发失配不发包，只有durable commit/read产生的`DurablePacket`可交真实HTTP。服务端Intent ACK即使严格验真也不裁剪Outbox，只有signed resume逐raw proof才清理；网络/写入unknown保原bytes/seq/epoch，恢复按序发送原件，不重新签成新效果。
 
 同一仍有效session下已过期的pending Intent原件仍送Host决定持久NOOP，客户端不跳过41先造42。旧epoch/已失效证书而缺closed-epoch原件证明时保留并报告，不能从active/current epoch或watermark推断已关闭/可丢弃。Native消费者不包含注册/revoke、Blob传输、renderer/默认切流、投影游标刷新或真实Continue性能验收；这些原义务保持后继，不以CLI/TCP与持久队列测试替代真实世界结果。
+
+Native CLI消费通过现有`oasis7_pure_api_client orthogonal --request-json`显式入口：closed、有界JSON外层仅含typed SDK request及master/session私钥文件路径，既有private_key_file逐文件验证nofollow/单链接/当前owner/0600/精确32B后借入SDK，不增secret URL/环境变量渠道；重复命令载体拒绝。该入口消费#8095实际main，复用SDK全部持久与原件恢复顺序，真实子进程/TCP矩阵仅证明客户端行为，不证明HTTP Host、闭epoch、Windows或世界结果。
 
 #### Web durable sender与typed签名前桥
 

@@ -3,7 +3,10 @@ use crate::incremental_record_columns_read::{
     ColumnCellV1, ColumnKeyV1, ColumnReadProfileV1, read_columns_v1,
 };
 use oasis7_formal_protocol::incremental_state::StateScanBudget;
+use oasis7_proto::memory_budget::MemoryReservation;
 use std::collections::BTreeMap;
+#[path = "incremental_pending_action_string_vector.rs"]
+mod vector;
 /// A cold typed value and locator. Stored, envelope and action columns keep
 /// their Ordinary reservations. Fixed-size child maps are charged while open.
 pub struct RecoveredPendingActionRecordV1 {
@@ -92,7 +95,16 @@ where
         std::mem::size_of::<RecoveredPendingActionRecordV1>(),
         MemoryClass::Ordinary,
     )?;
-    let result = schema::restore(&mut action, &mut columns)?;
+    let result = schema::restore(
+        &mut action,
+        &mut SelectedChildren {
+            ctx,
+            scan,
+            max_heap_per_tree,
+            profile,
+            retained: &mut fee,
+        },
+    )?;
     ctx.check()?;
     for mut charge in [stored_fee, envelope_fee, action_fee] {
         fee.merge(&mut charge).map_err(ValueTreeError::Invalid)?;
@@ -106,4 +118,39 @@ where
         }),
         original,
     })
+}
+
+struct SelectedChildren<'a, 'io, M, R, E, C> {
+    ctx: &'a mut WorldFieldReadContextV1<'io, M, R, E, C>,
+    scan: &'a mut StateScanBudget,
+    max_heap_per_tree: usize,
+    profile: ColumnReadProfileV1,
+    retained: &'a mut MemoryReservation,
+}
+
+impl<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+> schema::ReadChild for SelectedChildren<'_, '_, M, R, E, C>
+{
+    fn columns(
+        &mut self,
+        root: &StateRootV1,
+    ) -> Result<(Cells, MemoryReservation), ValueTreeError> {
+        read_columns_v1(
+            self.profile,
+            root,
+            self.ctx,
+            self.scan,
+            self.max_heap_per_tree,
+        )
+        .map(|columns| columns.into_parts())
+    }
+    fn strings(&mut self, root: &StateRootV1) -> Result<Vec<String>, ValueTreeError> {
+        let columns = self.columns(root)?;
+        let memory = self.ctx.values.memory;
+        vector::restore(columns, memory, self.retained, || self.ctx.check())
+    }
 }

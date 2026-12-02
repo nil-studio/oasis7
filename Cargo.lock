@@ -5794,11 +5794,14 @@ dependencies = [
 name = "oasis7_client_cli"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "ed25519-dalek",
  "getrandom 0.4.3",
  "hex",
  "libc",
  "oasis7_client_api",
+ "oasis7_client_storage",
+ "oasis7_game_client",
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_runtime_host",

@@ -421,7 +421,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
             let swapped;
             let action = match (fixed, ordinal) {
                 (Some(case), 0) if case.swap_original => {
-                    swapped = fixed::Case::other_position();
+                    swapped = case.swapped_first();
                     &swapped
                 }
                 (None, 2 | 3) => &actions[0], // distinct business ID or same-ID swapped actor
@@ -449,12 +449,12 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
             Ok(())
         },
     );
-    if fixed.is_some_and(|case| case.cells == 123) {
+    if fixed.is_some_and(|case| case.cells + 1 == case.complete_cells()) {
         use oasis7_world_state::incremental_field_member::MemberRecordError;
         assert!(matches!(
             prepared, Err(MemberRecordError::Value(ValueTreeError::ResourceLimited("pending scalar cells")))
         ));
-        assert_eq!(rows.len(), 7, "metadata and six rows; seventh did not publish");
+        assert_eq!(rows.len(), actions.len(), "only metadata and the complete prefix were emitted");
         assert_eq!((remaining, cells), (0, 0));
         return;
     }
@@ -542,7 +542,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         let remaining = state.remaining_io().unwrap();
         let reads = row_io.reads_remaining - remaining.reads_remaining;
         let bytes = row_io.read_bytes_remaining - remaining.read_bytes_remaining;
-        println!("fixed fixture physical reads: writer={row_reads}/{row_bytes} bytes, cold state={reads}/{bytes} bytes");
+        println!("typed fixture physical reads: writer={row_reads}/{row_bytes} bytes, cold state={reads}/{bytes} bytes");
         return;
     }
     let mut read_work = work();

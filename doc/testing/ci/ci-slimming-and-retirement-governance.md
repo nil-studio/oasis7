@@ -93,7 +93,7 @@
 | `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，按需手动）** | 维持纯手动专项入口，不挂载日常 PR |
 | `daily-github-release.yml` | `workflow_dispatch` | 按需日期标签 GitHub Release 创建 | **保留守卫（Keep，按需手动）** | 维持纯手动发版辅助入口 |
 | `pages.yml` | `workflow_dispatch` | 静态站点手动部署 | **保留守卫（Keep，按需手动）** | 维持纯手动部署入口 |
-| `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **已退役删除（Retired & Deleted，#8043）** | 已按 `#8043` 下线并删除 `.github/workflows/pr-fast-preview.yml` 及 `rust.yml::pr-governance-preview` 预览节点；专属预览脚本与单测按同系列后续切片收口下线 |
+| `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **已退役删除（Retired & Deleted，#8043）** | 已按 `#8043` 下线并删除 `.github/workflows/pr-fast-preview.yml`、`rust.yml::pr-governance-preview` 预览节点及专属预览脚本与单测（`ci-fast-preview.py`、`ci-governance-preview.py` 及其单测） |
 | `ecs-build-metrics.yml` | `workflow_dispatch` | 一次性 ECS 原生编译并发对比度量（历史 `0` 次运行） | **已退役删除（Retired & Deleted，#8043）** | 已下线工作流包装器、`scripts/ci-ecs-build-metrics.py`、`scripts/tests/ci-ecs-build-metrics.test.py` 及对应合约引用 |
 | `codeql-rust-model-diagnostic.yml` | `workflow_dispatch` | CodeQL Rust 公共模型专项性能探针工作流（历史 `0` 次运行） | **退役清退（Retire & Delete，已完成 / `#8043`）** | 已按 `#8043` 下线并删除 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流入口；仍受 `codeql-rust-extraction-and-coverage.md` 约束的本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 诊断脚本按其技术合同独立保留 |
 | `_reusable-rust-ordinary-builds.yml`<br>`_reusable-rust-formal-debug-builds.yml`<br>`_reusable-package-native.yml`<br>`_reusable-package-web-dist.yml` | `workflow_call` | 由 `rust.yml`、`rust-full.yml` 及各 `*-packages.yml` 复用的构建与打包子工作流 | **保留守卫（随调用方演进）** | 仅响应受控 caller 调用，不独立触发；仅当全部上游 caller 解绑后才允许连带清理 |

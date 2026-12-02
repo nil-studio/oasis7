@@ -1275,8 +1275,6 @@
     "scripts/ci-trusted-full-regression-cache.py": ["workflow_governance"],
     "scripts/ci-trusted-full-regression-cache-transport.mjs": ["workflow_governance"],
     "scripts/ci-full-provider-producer.sh": ["workflow_governance"],
-    "scripts/ci-governance-preview.py": ["workflow_governance"],
-    "scripts/tests/ci-governance-preview.test.py": ["workflow_governance"],
     "scripts/tests/ci-python-control-contracts.test.py": ["workflow_governance"],
     "scripts/tests/pr-review-threads.test.py": ["workflow_governance"],
     "scripts/ci-apt-install.py": ["workflow_governance"],
@@ -1336,7 +1334,6 @@
     "scripts/tests/ci-hosted-login-package.test.py": ["workflow_governance", "packaging_contracts"],
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
     "scripts/tests/ci-ecs-cache.test.py": ["compile_metrics"],
-    "scripts/ci-fast-preview.py": ["workflow_governance"],
     "scripts/ci-formal-plan.py": ["workflow_governance"],
     "scripts/tests/ci-formal-process.test.py": ["workflow_governance"],
     "scripts/tests/ci-formal-process-build-bundles.test.py": ["workflow_governance"],
@@ -1514,8 +1511,7 @@
     "scripts/tests/ci-tool-cache.test.py",
     "scripts/tests/ci-worker-build.test.py",
     "scripts/tests/ci-local-signer-tests.test.py",
-    "scripts/tests/pr-review-threads.test.py",
-    "scripts/tests/ci-governance-preview.test.py"
+    "scripts/tests/pr-review-threads.test.py"
   ],
   "python_control_contract_version": 1,
   "python_control_contracts": {
@@ -1697,12 +1693,6 @@
       "group": "compile_metrics",
       "tests": [
         "scripts/tests/ci-ecs-cache.test.py"
-      ]
-    },
-    "scripts/ci-fast-preview.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-workflow.test.py"
       ]
     },
     "scripts/ci-formal-plan.py": {
@@ -2260,19 +2250,6 @@
     "scripts/tests/plan-rust-required-scope-selection-part6.test.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/plan-rust-required-scope-selection-part6.test.py"]
-    },
-    "scripts/ci-governance-preview.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-governance-preview.test.py",
-        "scripts/tests/ci-workflow.test.py"
-      ]
-    },
-    "scripts/tests/ci-governance-preview.test.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-governance-preview.test.py"
-      ]
     }
   },
   "generated_inputs": [
@@ -3514,7 +3491,6 @@
         "scripts/tests/ci-rust-cache-toolchains*.test.py",
         "scripts/tests/ci-storage-network*.test.py",
         "scripts/tests/ci-browser-offline-apt*.test.py",
-        "scripts/tests/ci-governance-preview*.test.py",
         "scripts/tests/ci-linux-mold*.test.py",
         "scripts/tests/ci-local-signer-tests*.test.py",
         "scripts/tests/ci-portable-cache-archive*.test.py",

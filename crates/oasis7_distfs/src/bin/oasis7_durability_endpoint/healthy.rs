@@ -109,6 +109,7 @@ pub(super) fn run(
     listen: SocketAddr,
     timeout: Duration,
     frame_admission: Option<FormalRpcFrameAdmissionLimitsV1>,
+    iws_page_source: Option<IwsPageSource>,
 ) -> Result<(), String> {
     let preparation_started = std::time::Instant::now();
     if bootstrap.management_listen == listen {
@@ -245,7 +246,7 @@ pub(super) fn run(
     let management = TcpListener::bind(bootstrap.management_listen).map_err(|e| e.to_string())?;
     if let Some(endpoint) = active {
         retain_management(server, management)?;
-        return serve_ready(endpoint, listen, timeout, frame_admission);
+        return serve_ready(endpoint, listen, timeout, frame_admission, iws_page_source);
     }
     report_bootstrap_timing("management_ready", preparation_started);
     println!(
@@ -261,7 +262,7 @@ pub(super) fn run(
         ) {
             Ok(Some(endpoint)) => {
                 retain_management(server, management)?;
-                return serve_ready(endpoint, listen, timeout, frame_admission);
+                return serve_ready(endpoint, listen, timeout, frame_admission, iws_page_source);
             }
             Ok(None) => {}
             Err(error) => report_management_error(&error),
@@ -310,11 +311,10 @@ fn serve_ready(
     listen: SocketAddr,
     timeout: Duration,
     frame_admission: Option<FormalRpcFrameAdmissionLimitsV1>,
+    iws_page_source: Option<IwsPageSource>,
 ) -> Result<(), String> {
     let listener = TcpListener::bind(listen).map_err(|e| e.to_string())?;
-    let mut server =
-        FormalEndpointServer::new_with_frame_admission(endpoint, timeout, frame_admission)
-            .map_err(|e| e.to_string())?;
+    let mut server = super::open_server(endpoint, timeout, frame_admission, iws_page_source)?;
     println!(
         "formal_endpoint_listening={}",
         listener.local_addr().map_err(|e| e.to_string())?
