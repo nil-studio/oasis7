@@ -3871,7 +3871,7 @@ jobs:
           ref: ${{ needs.select.outputs.tested_sha }}
           persist-credentials: false
       - name: Install pinned native toolchain
-        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy && rustup default "$RUST_TOOLCHAIN"
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy && rustup default "$RUST_TOOLCHAIN"
       - name: Execute existing Runtime contracts on Windows
         id: qualify
         run: |

@@ -242,6 +242,24 @@ def validate_workerd_capture(node, summary):
         raise ValueError('workerd failure evidence must survive later attempts')
 
 
+def windows_gate_dependencies(jobs, gate):
+    if 'windows-local-wal' in jobs:
+        native = jobs['windows-local-wal']
+        if (not re.search(r'^    needs: select$', native, re.M)
+                or not re.search(r'^    runs-on: windows-2022$', native, re.M)
+                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'" not in native
+                or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
+                or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
+            raise ValueError('Windows qualification requires the actual native consumer')
+        if ("wal = needs.pop('windows-local-wal')" not in gate
+                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in gate
+                or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in gate
+                or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in gate):
+            raise ValueError('Windows qualification must be independently verified before legacy validation')
+        return {'windows-local-wal'}
+    return set()
+
+
 def validate_candidate_graph(workflow, config):
     jobs = workflow_jobs(workflow)
     jobs = (FULL_JOBS | jobs) if 'required-gate' in jobs else (workflow_jobs(WORKFLOW) | jobs)
@@ -263,20 +281,7 @@ def validate_candidate_graph(workflow, config):
                 or '${{ steps.rust-architecture-handoff.outputs.legacy-needs }}' not in gate):
             raise ValueError('gate dependencies must cover the Rust architecture split')
         expected.add('rust-architecture')
-    if 'windows-local-wal' in jobs:
-        native = jobs['windows-local-wal']
-        if (not re.search(r'^    needs: select$', native, re.M)
-                or not re.search(r'^    runs-on: windows-2022$', native, re.M)
-                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'" not in native
-                or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
-                or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
-            raise ValueError('Windows qualification requires the actual native consumer')
-        if ("wal = needs.pop('windows-local-wal')" not in gate
-                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in gate
-                or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in gate
-                or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in gate):
-            raise ValueError('Windows qualification must be independently verified before legacy validation')
-        expected.add('windows-local-wal')
+    expected.update(windows_gate_dependencies(jobs, gate))
     if set(dependencies) != expected or len(dependencies) != len(expected):
         raise ValueError('gate dependencies must exactly cover candidate groups')
     if 'always()' not in gate or 'continue-on-error:' in without_optional_dependency_cache_install(workflow, config):
