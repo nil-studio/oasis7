@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -192,6 +193,8 @@ def validate_candidate_graph(workflow, config):
                 or '${{ steps.rust-architecture-handoff.outputs.legacy-needs }}' not in gate):
             raise ValueError('gate dependencies must cover the Rust architecture split')
         expected.add('rust-architecture')
+    native_gate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part14.test.py'))['windows_gate_dependencies']
+    expected.update(native_gate(jobs, gate))
     if set(dependencies) != expected or len(dependencies) != len(expected):
         raise ValueError('gate dependencies must exactly cover candidate groups')
     if 'always()' not in gate or 'continue-on-error:' in without_optional_dependency_cache_install(workflow, config):
