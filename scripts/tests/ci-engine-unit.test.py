@@ -224,6 +224,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
         return mod
 
     def test_materialized_production_proof_requires_the_v2_consumer(self):
+        import json
         planner = self._load_mod("_planner_production_version", "plan-rust-required-scope.py")
         cfg = json.loads((HERE / "ci-required-scope.json").read_text())
         for field in (None, 'ordinary_production_binary', 'ordinary_default_production_binary'):
