@@ -138,15 +138,7 @@ Trace refs: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3；对应 [LOCAL-AC-1–5
 
 ECS workspace 缓存的容量、信任边界和证据标准见[CI 设计](../../../doc/testing/ci/ci-tiered-execution.design.md#ecs-workspace-artifact-cache)。`ecs-packages.yml` 先做只读容量预检，构建后重新清点；缓存故障继续完整构建。核对 `ecs-native-timings` 中的 preflight、stage、restore、save 及 unit 报告：配置预算不等于实时额度，action 命中不等于 payload 验证通过，`stage.save=true` 不等于远端已保存。两代为保留目标；容量足够时先保存第三代，再由独立维护确认当前条目并回收未保护旧代。容量不足应报告跳过，不能先删恢复点腾空间或提高额度。精确命中的成功 producer 也重新确认条目并触发维护。
 
-手动执行 `ECS Native Build Metrics` 并提供明确的 `measurement_baseline`，取得独立的 full native/no-op/Viewer 改动对照；正常完整包另由 `ECS Server Package` 构建。选择相同 jobs（串行归因选 1），分别保留 `ecs-build-metrics` 与 `oasis7-ecs-linux-x64` 两类产物。前者测量三个生产 binary 的完整 native 闭包，后者另验证 Web/native 组合与 package source/hash；不能互相代签。
-
-已有所需 Git revisions 和 Linux x64/Rust 1.96.0 环境时，可直接执行：
-
-```bash
-python3 scripts/ci-ecs-build-metrics.py --baseline-ref <baseline-sha> --current-ref <current-sha> --jobs 1 --out-dir <external-new-report-directory>
-```
-
-脚本在自有临时 worktree/target 中预取锁定依赖，依次执行 seed、同命令 no-op 和固定 Viewer 注释变更重建。报告目录必须在 checkout 外，不能清空开发 target 造冷样本。核对来源、patch、profile/features/flags、Fresh/rebuilt 及实际重建闭包；比较不同功能修订时注明混杂因素。真实跨 run 加速仍需可信 main producer 保存成功和独立 consumer 恢复后的实际编译/包身份，PR 分支始终只读。具体测量协议见[性能设计](../../../doc/testing/performance/compile-metrics-v2-warm-check.design.md#113-executable-ecs-native-build-and-viewer-experiment)。
+完整 ECS 包由 `ECS Server Package`（`ecs-packages.yml`，产出 `oasis7-ecs-linux-x64`）构建，用于验证 Web/native 组合与 package source/hash。真实跨 run 加速仍需可信 main producer 保存成功和独立 consumer 恢复后的实际编译/包身份，PR 分支始终只读（原一次性对照入口 `ecs-build-metrics.yml` / `scripts/ci-ecs-build-metrics.py` 已按 `#8043` 退役下线）。
 
 <a id="testing-default-selection-tree"></a>
 

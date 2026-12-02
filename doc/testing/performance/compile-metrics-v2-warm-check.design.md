@@ -633,9 +633,9 @@ For every sample preserve immutable source/head IDs, scenario patch, exact comma
 
 Cache-hit, successful build, test execution and package verification are distinct facts. A compile-only harness or surviving executable is not test execution evidence. Report regressions and missing measurements explicitly; architecture acceptance and real remote workspace cache consumption remain independent completion items. This manual protocol does not add a default gate, threshold or automatic workflow trigger.
 
-### 11.3 Executable ECS native build and Viewer experiment
+### 11.3 Executable ECS native build and Viewer experiment (Retired)
 
-[`scripts/ci-ecs-build-metrics.py`](../../../scripts/ci-ecs-build-metrics.py) implements the full three-binary native closure and Viewer row of the protocol above. It is independent of the V2 check schema. The [ECS Native Build Metrics workflow](../../../.github/workflows/ecs-build-metrics.yml) is manual-only, requires `measurement_baseline`, and produces measurement evidence without building, publishing, or deploying an ECS package. Run the separate [ECS package workflow](../../../.github/workflows/ecs-packages.yml) for Web/native deliverable validation. No automatic PR trigger, timing threshold or cache writer is added.
+The historical `ci-ecs-build-metrics.py` harness and `ecs-build-metrics.yml` workflow (which implemented the full three-binary native closure and Viewer row independently of the V2 check schema) have been retired under `#8043` with zero workflow runs. Run the separate [ECS package workflow](../../../.github/workflows/ecs-packages.yml) for Web/native deliverable validation. No automatic PR trigger, timing threshold or cache writer is added.
 
 Resolve baseline and current revisions to immutable commits before any measurement. The workflow fetches only the requested baseline; the harness never fetches or changes the canonical task checkout. It creates separate detached checkouts and empty run-owned external targets, prefetches locked dependencies outside the timing interval, and executes offline builds with Rust 1.96.0, `ecs`, native host, default features, fixed jobs and incremental disabled. Current and baseline never share compiled targets.
 
@@ -686,10 +686,9 @@ Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；承接 [跨入口构�
 ```bash
 python3 scripts/ci-test-artifacts.py required-args --phase native-commands --plan "$PLAN_PATH"
 ./scripts/ci-compile-metrics.sh --package oasis7_viewer_runtime --check-only --no-default-features --measure-warm-check --baseline-ref "$BASELINE_SHA" --out-dir "$OUT_DIR/check"
-python3 scripts/ci-ecs-build-metrics.py --current-ref "$CANDIDATE_SHA" --baseline-ref "$BASELINE_SHA" --out-dir "$OUT_DIR/ecs" --jobs 1 --viewer-touch-samples 1
 ```
 
-第一项只展开该计划的普通 native 命令，不执行构建，也不表示 Formal/ECS 命令。对其输出与实际 Cargo argv、package/target/kind/features/profile、Fresh/rebuilt 清单做对应；额外单元归属为传递依赖、build script/proc-macro、保留的测试/产物变体或待查异常。第二项是 no-default-features check 观察面，不能替代 PR 中不同 feature 的测试。第三项只实现 §11.3 的 seed/no-op/固定 Viewer 补丁，不覆盖任意 manifest 变化或远端缓存消费。其余场景使用原入口的准确命令与受控 fixture；若缺少可保留这些身份的采集入口，先列为未测缺口，并在有限实现中补采集，不能虚构已有一键工具。
+第一项只展开该计划的普通 native 命令，不执行构建，也不表示 Formal/ECS 命令。对其输出与实际 Cargo argv、package/target/kind/features/profile、Fresh/rebuilt 清单做对应；额外单元归属为传递依赖、build script/proc-macro、保留的测试/产物变体或待查异常。第二项是 no-default-features check 观察面，不能替代 PR 中不同 feature 的测试。其余场景使用原入口的准确命令与受控 fixture；若缺少可保留这些身份的采集入口，先列为未测缺口，并在有限实现中补采集，不能虚构已有一键工具。
 
 #### 两个候选假设与成本口径
 
