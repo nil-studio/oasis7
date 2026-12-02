@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-oasis7_viewer_codec = { version = "0.1.0", path = "../oasis7_viewer_codec" }
+oasis7_viewer_codec = { version = "0.1.0", path = "../oasis7_viewer_codec", features = ["legacy-server"] }
 oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_hosted_access = { path = "../oasis7_hosted_access" }
 url = "2"
