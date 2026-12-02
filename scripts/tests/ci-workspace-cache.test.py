@@ -1172,8 +1172,39 @@ class RealCargoCompact(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertIn('--test', calls[0])
                 self.assertIn('incremental_cognition_history_original', calls[0])
-                self.assertIn('debug/.fingerprint/oasis7_chain_runtime-fedcba9876543210',
-                              state.get('ordinary_baseline_units', ()))
+                warmed_fp = 'debug/.fingerprint/oasis7_chain_runtime-fedcba9876543210'
+                self.assertIn(warmed_fp, state.get('ordinary_baseline_units', ()))
+
+                # On test_policy_changed=True, successful warmup replaces expanded test_tier_full baseline units.
+                expanded_fp = 'debug/.fingerprint/oasis7_runtime-1111111111111111'
+                policy_changed_plan = dict(
+                    fast_plan_version=1, execution_profile='main-fast', scope='full',
+                    groups=['baseline', 'oasis7_required'], oasis7_required_packages=['oasis7_chain_runtime'],
+                    oasis7_required_wasm_packages=[], test_policy_changed=True,
+                )
+                state['ordinary_baseline_units'] = [expanded_fp]
+                with patch.dict(os.environ, environment('ordinary'), clear=True):
+                    cache.units._warm_ordinary_targeted_cache(state, {}, full_variants, plan=policy_changed_plan)
+                self.assertEqual(state['ordinary_baseline_units'], [warmed_fp])
+
+                # On test_policy_changed=False, warmup appends to existing required baseline units.
+                normal_plan = dict(policy_changed_plan, test_policy_changed=False)
+                state['ordinary_baseline_units'] = [expanded_fp]
+                with patch.dict(os.environ, environment('ordinary'), clear=True):
+                    cache.units._warm_ordinary_targeted_cache(state, {}, full_variants, plan=normal_plan)
+                self.assertEqual(state['ordinary_baseline_units'], [expanded_fp, warmed_fp])
+
+                # If warmup fails under test_policy_changed=True, prior baseline units are preserved.
+                class FailingProcess(FakeProcess):
+                    def wait(self):
+                        return 1
+                state['ordinary_baseline_units'] = [expanded_fp]
+                state.pop('error', None)
+                with patch.object(cache.units.subprocess, 'Popen', side_effect=FailingProcess), \
+                     patch.dict(os.environ, environment('ordinary'), clear=True):
+                    cache.units._warm_ordinary_targeted_cache(state, {}, full_variants, plan=policy_changed_plan)
+                self.assertEqual(state['ordinary_baseline_units'], [expanded_fp])
+                self.assertEqual(state.get('error'), 'ordinary targeted cache warmup failed')
 
 
 if __name__ == '__main__':
