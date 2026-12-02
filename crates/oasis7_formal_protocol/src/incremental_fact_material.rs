@@ -142,6 +142,19 @@ pub fn verify_fact_originals<O: OriginalObjectStreamReader>(
     objects: &mut O,
     memory: &MemoryBudget,
     budget: &mut FactBudget,
+    cancelled: impl FnMut() -> bool,
+) -> Result<ReservedValue<CheckedFactOriginals>, CoreError<O::Error>> {
+    verify_fact_originals_with_work(core, objects, memory, budget, &mut |_, _| Ok(()), cancelled)
+}
+
+/// Verify every ordered original and meter observation metadata and the body
+/// digest. The supplied reader continues to own streaming and physical IO.
+pub fn verify_fact_originals_with_work<O: OriginalObjectStreamReader>(
+    core: &CheckedCommitCore,
+    objects: &mut O,
+    memory: &MemoryBudget,
+    budget: &mut FactBudget,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<ReservedValue<CheckedFactOriginals>, CoreError<O::Error>> {
     let charge = memory
@@ -171,6 +184,7 @@ pub fn verify_fact_originals<O: OriginalObjectStreamReader>(
     let mut counts = [0u64; 3];
     let mut bytes = 0u64;
     for fact in &core.facts.facts {
+        work(1, std::mem::size_of::<CheckedFactOccurrence>() as u64)?;
         if cancelled() {
             return Err(CoreError::Cancelled);
         }
@@ -201,7 +215,7 @@ pub fn verify_fact_originals<O: OriginalObjectStreamReader>(
         return Err(CoreError::Cancelled);
     }
     Ok(charge.retain(CheckedFactOriginals {
-        body: core.body.digest()?,
+        body: core.body.digest_with_work(work)?,
         facts: core.body.facts,
         counts,
         bytes,
