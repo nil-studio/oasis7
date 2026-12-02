@@ -280,7 +280,7 @@ fn owned_pending_permit_cannot_cross_provider_or_world_and_scope_never_recreates
         )
         .is_err()
     );
-    let foreign = WorldIdentity {
+    let foreign = oasis7_client_api::world_service::WorldIdentity {
         world_id: "foreign".into(),
         genesis_digest: "genesis".into(),
     };
