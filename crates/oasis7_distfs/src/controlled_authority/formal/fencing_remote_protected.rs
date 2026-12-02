@@ -61,7 +61,7 @@ pub(super) fn protected_sign(
     {
         return Err(FencingError::FencingUnproven);
     }
-    let state = exchange(
+    let (state, command) = exchange_retaining_command(
         guard
             .stream
             .get_mut()
@@ -70,8 +70,11 @@ pub(super) fn protected_sign(
         &guard.key,
         &guard.policy,
         Some(&guard.state.lease),
-        MonotonicOracleCommandV1::ProtectedSign(Box::new(request.clone())),
+        MonotonicOracleCommandV1::ProtectedSign(Box::new(request)),
     )?;
+    let MonotonicOracleCommandV1::ProtectedSign(request) = command else {
+        return Err(FencingError::FencingUnproven);
+    };
     if state.durable_set != guard.state.durable_set
         || state.resource_binding != guard.state.resource_binding
         || state.protected_custody != guard.state.protected_custody
@@ -89,7 +92,12 @@ pub(super) fn protected_sign(
     if signature.body.resource_binding != state.resource_binding {
         return Err(FencingError::FencingUnproven);
     }
-    verify_protected_endpoint_signature(&signature, &request, &guard.instance, &guard.policy)?;
+    verify_protected_endpoint_signature(
+        &signature,
+        request.as_ref(),
+        &guard.instance,
+        &guard.policy,
+    )?;
     guard.state = state;
     Ok(signature)
 }
