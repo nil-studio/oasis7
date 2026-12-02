@@ -7,6 +7,7 @@ use oasis7_client_storage::operation_store::orthogonal_outbox::{
 };
 use wasm_bindgen::prelude::*;
 
+#[allow(clippy::needless_pass_by_value)] // Result::map_err consumes its error.
 fn error(value: OutboxError) -> JsValue {
     JsValue::from_str(match value {
         OutboxError::Conflict => "outbox_conflict",
@@ -205,6 +206,7 @@ impl BrowserOrthogonalOutbox {
     pub fn certificate(&self) -> Option<Vec<u8>> {
         self.state.certificate().map(<[u8]>::to_vec)
     }
+    #[must_use]
     pub fn last_service_tick(&self) -> String {
         self.state.last_service_tick().to_string()
     }

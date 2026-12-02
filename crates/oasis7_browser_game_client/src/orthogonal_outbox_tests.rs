@@ -3,10 +3,15 @@ use ed25519_dalek::SigningKey;
 use oasis7_client_api::{orthogonal_response::*, world_service::WorldIdentity};
 use oasis7_proto::{orthogonal_intent::*, viewer::GameplayActionRequest};
 use serde_json::json;
+use std::fmt::Write;
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|v| format!("{v:02x}")).collect()
+    bytes.iter().fold(String::new(), |mut text, value| {
+        write!(text, "{value:02x}").unwrap();
+        text
+    })
 }
+#[allow(clippy::too_many_lines)] // One fixed, independently signed browser corpus.
 fn fixture() -> serde_json::Value {
     let actor = SigningKey::from_bytes(&[9; 32]);
     let session = SigningKey::from_bytes(&[8; 32]);
@@ -98,8 +103,9 @@ fn fixture() -> serde_json::Value {
         session_epoch: 0,
         client_seq: seq.into(),
         commit_tick: seq.into(),
-        original_intent_digest: *blake3::hash(&packets[(seq - 40) as usize]).as_bytes(),
-        receipt_hash: [seq as u8; 32],
+        original_intent_digest: *blake3::hash(&packets[usize::try_from(seq - 40).unwrap()])
+            .as_bytes(),
+        receipt_hash: [u8::try_from(seq).unwrap(); 32],
         outcome_code: u16::from(seq == 41),
     };
     let resume = |tick, watermark: Option<u64>, records| {

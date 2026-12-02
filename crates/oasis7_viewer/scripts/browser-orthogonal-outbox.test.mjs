@@ -122,6 +122,15 @@ test("two independent tabs cannot commit different originals at the same sequenc
   assert.deepEqual(await page.evaluate(async () => ({ count: (await p.pending()).length, next: await p.nextSequence("0") })), { count: 1, next: "41" });
   await other.evaluate(() => p.close()); await other.close();
 });
+test("duplicate retry persists the higher service tick across reopen", async () => {
+  await reset();
+  await page.evaluate(async () => {
+    await w.create(); await w.send(); await w.send(0, "authority_high"); p.close();
+    globalThis.p = await w.m.openBrowserOrthogonalOutbox(w.scope);
+    if ((await p.metadata()).lastServiceTick !== "300") throw Error("duplicate tick lost");
+    await w.refused(() => w.send(0, "authority_low"), "outbox_invalid");
+  });
+});
 test("aborted and unknown transactions never publish a packet; reopen authenticates the winner", { timeout: 120000 }, async () => {
   await reset();
   await page.evaluate(async () => {
