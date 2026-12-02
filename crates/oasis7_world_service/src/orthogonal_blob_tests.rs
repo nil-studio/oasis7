@@ -392,9 +392,10 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     };
     let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
     upload.push_chunk(&f.current, &data, &[]).unwrap();
-    f.current.tick.store(650, Ordering::Release);
-    let upload_rejected = upload.finish(&f.current).is_err();
-    f.provider.expire(650).unwrap();
+    f.current.tick.store(500, Ordering::Release);
+    let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
+    let upload_rejected = upload.finish(&current).is_err();
+    f.provider.expire(1150).unwrap();
     struct Advance<'a>(&'a Current, std::sync::atomic::AtomicUsize);
     impl CurrentWorld for Advance<'_> {
         fn with_current<T>(
@@ -402,7 +403,7 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
             read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
         ) -> crate::orthogonal_blob::Result<T> {
             if self.1.fetch_add(1, Ordering::AcqRel) != 0 {
-                self.0.tick.store(1300, Ordering::Release);
+                self.0.tick.fetch_add(650, Ordering::AcqRel);
             }
             self.0.with_current(read)
         }
@@ -422,5 +423,5 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
         f.provider.presign(&f.current, f.authorize(&existing)),
         Ok(BlobAdmission::Existing(_))
     ));
-    assert_eq!(f.provider.expire(1899).unwrap(), 0);
+    assert_eq!(f.provider.expire(2399).unwrap(), 0);
 }
