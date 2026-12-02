@@ -5979,8 +5979,8 @@ def materialize_execution_contracts(config, plan):
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []
     )
     plan['ordinary_execution_contract'] = {
-        'version': (2 if any(key in plan for key in (
-            'ordinary_production_binary', 'ordinary_default_production_binary')) else 1),
+        'version': (3 if 'ordinary_default_production_binary' in plan
+                    else 2 if 'ordinary_production_binary' in plan else 1),
         'mode': mode, 'supports_universal_v2': supports_v2,
         'candidate_container_eligible': engine_eligible,
         'selected_packages': selected_ord,

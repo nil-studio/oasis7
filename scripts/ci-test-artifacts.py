@@ -972,8 +972,8 @@ def resolve_ordinary_execution_contract(plan):
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
-    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (2 if any(key in plan for key in (
-                'ordinary_production_binary', 'ordinary_default_production_binary')) else 1)
+    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (3 if 'ordinary_default_production_binary' in plan
+                else 2 if 'ordinary_production_binary' in plan else 1)
             or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
@@ -1511,7 +1511,8 @@ def production_binary_contract(plan):
             or spec['features'] != ['test_tier_required'] or spec['default_features'] is not True
             or not isinstance(plan.get('ordinary_execution_contract'), dict)
             or type(plan['ordinary_execution_contract'].get('version')) is not int
-            or plan['ordinary_execution_contract']['version'] != 2
+            or plan['ordinary_execution_contract']['version'] != (
+                3 if 'ordinary_default_production_binary' in plan else 2)
             or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
         raise ValueError('invalid scheduled production binary contract')
     return spec
@@ -1557,7 +1558,7 @@ def default_production_binary_contract(plan):
             or set(spec['enabled_features']) & {'test_tier_required', 'test_tier_full'}
             or not isinstance(plan.get('ordinary_execution_contract'), dict)
             or type(plan['ordinary_execution_contract'].get('version')) is not int
-            or plan['ordinary_execution_contract'].get('version') != 2
+            or plan['ordinary_execution_contract']['version'] != 3
             or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
         raise ValueError('invalid isolated default production binary contract')
     return spec

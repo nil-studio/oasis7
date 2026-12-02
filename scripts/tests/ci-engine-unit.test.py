@@ -226,18 +226,24 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
     def test_production_proof_requires_upgraded_execution_contract(self):
         planner = self._load_mod("_required_context_planner", "plan-rust-required-scope.py")
         art = self._load_mod("_required_context_art", "ci-test-artifacts.py")
-        for proof in (None, "ordinary_production_binary", "ordinary_default_production_binary"):
-            with self.subTest(proof=proof):
+        for required, default in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(required=required, default=default):
                 plan = dict(fast_plan_version=1, execution_profile="pr-fast",
                             test_policy_changed=False, oasis7_required_packages=[])
-                if proof:
-                    plan[proof] = {}
+                if required:
+                    plan["ordinary_production_binary"] = {}
+                if default:
+                    plan["ordinary_default_production_binary"] = {}
                 planner.materialize_execution_contracts({}, plan)
-                self.assertEqual(plan["ordinary_execution_contract"]["version"], 2 if proof else 1)
+                expected = 3 if default else 2 if required else 1
+                self.assertEqual(plan["ordinary_execution_contract"]["version"], expected)
                 art.resolve_ordinary_execution_contract(plan)
-                plan["ordinary_execution_contract"]["version"] = 1 if proof else 2
-                with self.assertRaises(ValueError):
-                    art.resolve_ordinary_execution_contract(plan)
+                for version in (1, 2, 3, True, None):
+                    if type(version) is int and version == expected:
+                        continue
+                    plan["ordinary_execution_contract"]["version"] = version
+                    with self.subTest(version=version), self.assertRaises(ValueError):
+                        art.resolve_ordinary_execution_contract(plan)
 
     def test_artifacts_consumes_materialized_contract_and_capabilities(self):
         import json

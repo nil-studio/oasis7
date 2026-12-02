@@ -615,8 +615,8 @@ class ParentSourceScanCache(unittest.TestCase):
 
 
 class ScheduledProductionBinary(unittest.TestCase):
-    def execution_contract(self):
-        return dict(version=2, mode='artifact-v1', candidate_container_eligible=False,
+    def execution_contract(self, version=2):
+        return dict(version=version, mode='artifact-v1', candidate_container_eligible=False,
                     supports_universal_v2=False, logical_harness_aliases={},
                     artifact_partitions=[], partitions=['all'], required_wasm_packages=[],
                     required_host_docker_wasm_fixtures=[], delegated_clippy=[], deferred_cases={})
@@ -771,7 +771,7 @@ class ScheduledProductionBinary(unittest.TestCase):
                 with self.subTest(contract=tier), self.assertRaises(ValueError):
                     artifacts.default_production_binary_contract(dict(
                         ordinary_default_production_binary=proof,
-                        ordinary_execution_contract=self.execution_contract()))
+                        ordinary_execution_contract=self.execution_contract(3)))
 
     def test_default_production_statement_requires_an_isolated_exact_build(self):
         config, inputs, path = self.fixture()
@@ -816,7 +816,7 @@ class ScheduledProductionBinary(unittest.TestCase):
             sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
             plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
                         groups=['oasis7_required'], oasis7_required_packages=['hostpkg'],
-                        ordinary_execution_contract=self.execution_contract(), architecture=dict(source=sha, tested=sha), ordinary_default_production_binary=proof,
+                        ordinary_execution_contract=self.execution_contract(3), architecture=dict(source=sha, tested=sha), ordinary_default_production_binary=proof,
                         ordinary_production_binary=selector.scheduled_viewer_production_binary(config, inputs))
             bundle, restored = root / 'bundle', root / 'restored'
             with patch.object(artifacts, 'ROOT', root), \
