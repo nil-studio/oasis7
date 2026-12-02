@@ -6,6 +6,10 @@ on:
       role:
         type: string
         required: true
+      candidate_runs_on:
+        type: string
+        required: false
+        default: "ubuntu-24.04"
       tested_sha:
         type: string
         required: false
@@ -72,8 +76,7 @@ env:
 jobs:
   formal-debug-build:
     if: inputs.role == 'candidate'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    cache-mode: read
+    runs-on: ${{ inputs.candidate_runs_on }}
     permissions:
       contents: read
       actions: read
@@ -472,7 +475,6 @@ jobs:
   formal-debug-build-trusted:
     if: inputs.role == 'trusted'
     runs-on: ubuntu-24.04
-    cache-mode: write
     permissions:
       contents: read
       actions: read

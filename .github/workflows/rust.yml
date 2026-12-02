@@ -1414,6 +1414,7 @@ jobs:
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
 
   formal-debug-build:
+    cache-mode: read
     permissions:
       contents: read
       actions: read
@@ -1431,6 +1432,7 @@ jobs:
     uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml
     with:
       role: candidate
+      candidate_runs_on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
       tested_sha: ${{ needs.select.outputs.tested_sha }}
       source_sha: ${{ needs.select.outputs.source_sha }}
       selection_artifact: ${{ needs.select.outputs.selection_artifact }}
@@ -1443,6 +1445,7 @@ jobs:
     secrets: inherit
 
   formal-debug-build-trusted:
+    cache-mode: write
     permissions:
       contents: read
       actions: read
