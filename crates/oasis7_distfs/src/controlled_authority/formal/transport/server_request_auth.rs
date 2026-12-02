@@ -96,7 +96,7 @@ fn charge_validation_scan(
     ctx.charge(8, bytes)
 }
 
-pub(super) fn paid_authority_digest(
+pub(in crate::controlled_authority::formal) fn paid_authority_digest(
     definition: &AuthorityDefinitionV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(String, MemoryReservation), FormalError> {
@@ -129,7 +129,7 @@ pub(super) fn paid_authority_digest(
     value_digest(Some(AUTHORITY_ID_DOMAIN_V1), definition, ctx)
 }
 
-pub(super) fn paid_instance_digest(
+pub(in crate::controlled_authority::formal) fn paid_instance_digest(
     instance: &fencing::EndpointInstanceBindingV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(String, MemoryReservation), FormalError> {

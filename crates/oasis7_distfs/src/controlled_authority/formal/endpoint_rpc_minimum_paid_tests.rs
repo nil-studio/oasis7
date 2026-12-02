@@ -220,8 +220,10 @@ fn response_ancestry_keeps_original_and_copy_fees_until_owner_drop() {
             "raw element owners remain live"
         );
         drop(original);
-        let retained =
-            original_fee + copy_fee(&expected) + 2 * (checkpoint.len() + size_of::<Vec<u8>>());
+        let retained = original_fee
+            + copy_fee(&expected)
+            + 2 * (checkpoint.len() + size_of::<Vec<u8>>())
+            + 2 * (64 + size_of::<String>());
         for guarded in [false, true] {
             let before = work.remaining_read_bytes();
             let owner = respond(
@@ -233,6 +235,14 @@ fn response_ancestry_keeps_original_and_copy_fees_until_owner_drop() {
             .unwrap();
             let response = owner.response();
             assert_eq!(response.body.ancestry, expected);
+            assert_eq!(
+                response.body.authority_id,
+                endpoint.authority.authority_id().unwrap()
+            );
+            assert_eq!(
+                response.body.instance_digest,
+                endpoint.instance().digest().unwrap()
+            );
             verify_formal_rpc_checkpoint(&response.body, &endpoint.authority, endpoint.role)
                 .unwrap();
             assert_eq!(pool.used(), retained);
