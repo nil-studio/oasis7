@@ -235,6 +235,55 @@ class SelectionPart3(unittest.TestCase):
         self.assertTrue(plan['test_policy_changed'])
         self.assertNotIn('ordinary_fast_targets', plan)
 
+    def test_inherited_lint_cfg_attr_does_not_select_child_execution(self):
+        path = 'crates/core/src/parent/child.rs'
+        config = self.bounded_config((path,))
+        self.write('crates/core/src/lib.rs', 'mod parent;\n')
+        for attribute in (
+            '#![cfg_attr(not(feature="test_tier_full"), allow(dead_code, unused_imports))]',
+            '#![cfg_attr(custom_predicate, allow(dead_code), warn(unused_imports))]',
+        ):
+            with self.subTest(attribute=attribute):
+                self.write('crates/core/src/parent.rs', attribute + '\nmod child;\n')
+                self.write(path, '#[test] fn existing() { assert!(true); }\n')
+                base = self.commit()
+                self.write(path, '#[test] fn existing() { assert!(false); }\n')
+                plan = selector.select(config, base, self.commit(), profile='pr-fast')
+                self.assertFalse(plan['test_policy_changed'])
+                self.assertEqual(plan['fast_test_inventory_version'], 1)
+
+    def test_inherited_selecting_or_opaque_cfg_attr_stays_fail_closed(self):
+        path = 'crates/core/src/parent/child.rs'
+        config = self.bounded_config((path,))
+        self.write('crates/core/src/lib.rs', 'mod parent;\n')
+        for attribute in (
+            '#![cfg_attr(feature="test_tier_full", cfg(test))]',
+            '#![cfg_attr(feature="test_tier_full", allow(dead_code), cfg(test))]',
+            '#![cfg_attr(feature="test_tier_full", custom::allow(dead_code))]',
+        ):
+            with self.subTest(attribute=attribute):
+                self.write('crates/core/src/parent.rs', attribute + '\nmod child;\n')
+                self.write(path, '#[test] fn existing() { assert!(true); }\n')
+                base = self.commit()
+                self.write(path, '#[test] fn existing() { assert!(false); }\n')
+                plan = selector.select(config, base, self.commit(), profile='pr-fast')
+                self.assertTrue(plan['test_policy_changed'])
+                self.assertNotIn('ordinary_fast_targets', plan)
+
+    def test_inherited_lint_metadata_does_not_hide_real_feature_gate(self):
+        path = 'crates/core/src/parent/child.rs'
+        config = self.bounded_config((path,))
+        self.write('crates/core/src/lib.rs', 'mod parent;\n')
+        self.write('crates/core/src/parent.rs',
+                   '#![cfg_attr(not(feature="test_tier_full"), allow(dead_code))]\n'
+                   '#[cfg(feature="test_tier_full")] mod child;\n')
+        self.write(path, '#[test] fn existing() { assert!(true); }\n')
+        base = self.commit()
+        self.write(path, '#[test] fn existing() { assert!(false); }\n')
+        plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertTrue(plan['test_policy_changed'])
+        self.assertNotIn('ordinary_fast_targets', plan)
+
     def test_bounded_existing_enabled_gate_body_stays_fast(self):
         config = self.bounded_config()
         path = 'crates/core/src/lib.rs'
