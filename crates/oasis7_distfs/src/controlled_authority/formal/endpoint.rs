@@ -861,11 +861,8 @@ impl FileFormalEndpoint {
                 FormalRequestStateV1::Prepared { candidate: old, .. }
                 | FormalRequestStateV1::Decided { candidate: old, .. }
                 | FormalRequestStateV1::Ready { candidate: old, .. }
-                    if candidate.branch == FormalCompletionBranchV1::CompletePrepared && {
-                        let mut retained = old.clone();
-                        retained.branch = candidate.branch;
-                        retained == candidate
-                    } => {}
+                    if candidate.branch == FormalCompletionBranchV1::CompletePrepared
+                        && candidate.matches_retained_request(old) => {}
                 _ => {
                     return Err(FormalError::Conflict(
                         "formal retained original candidate".into(),

@@ -482,12 +482,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalCoordinator
                 outcome.map_err(|cause| self.unknown(&request, cause))?
             {
                 if let Some(old) = entry.candidate()
-                    && old != &candidate
-                    && !(candidate.branch == FormalCompletionBranchV1::CompletePrepared && {
-                        let mut retained = old.clone();
-                        retained.branch = candidate.branch;
-                        retained == candidate
-                    })
+                    && !candidate.matches_retained_request(old)
                 {
                     return Err(FormalCoordinatorErrorV1::Rejected(FormalError::Conflict(
                         "formal original candidate retained".into(),
