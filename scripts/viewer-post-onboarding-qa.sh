@@ -155,8 +155,10 @@ write_summary() {
     "$console_log_arg" \
     "$console_errors_log_arg" \
     "$stack_logs_dir_arg" <<'PY'
+import ipaddress
 import json
 import pathlib
+import socket
 import sys
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -224,6 +226,15 @@ def viewer_origin(value):
         host = parsed.hostname
         if not host:
             return None
+        # Browsers canonicalize IPv6 notation and abbreviated/numeric IPv4
+        # hosts (127.1 -> 127.0.0.1) before exposing location.href.
+        try:
+            host = str(ipaddress.ip_address(host))
+        except ValueError:
+            try:
+                host = str(ipaddress.IPv4Address(socket.inet_aton(host)))
+            except OSError:
+                host = host.encode("idna").decode("ascii")
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         return (parsed.scheme, host, port)
     except (ValueError, TypeError):
