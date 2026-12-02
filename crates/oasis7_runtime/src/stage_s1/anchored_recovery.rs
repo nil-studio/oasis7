@@ -82,6 +82,11 @@ impl AnchoredWriter {
                     return Err(invalid());
                 }
                 let mut latest = Guard::initial(header);
+                let minimum_epoch = if permit.maximum_epoch().is_some() {
+                    header.base_epoch.max(1)
+                } else {
+                    header.base_epoch
+                };
                 let scan = command_wal::scan_segment(
                     &mut file,
                     ScanOptions {
@@ -89,10 +94,7 @@ impl AnchoredWriter {
                         durable_floor: guard.tick,
                         previous_tick: header.base_tick,
                         data_start: PREFIX_LEN,
-                        epochs: Some((
-                            header.base_epoch,
-                            permit.maximum_epoch().unwrap_or(u64::MAX),
-                        )),
+                        epochs: Some((minimum_epoch, permit.maximum_epoch().unwrap_or(u64::MAX))),
                     },
                     &mut ScanWork {
                         frames: &mut work.frames,
