@@ -549,7 +549,7 @@ fn wait_all_height(nodes: &[NodeRuntime], identities: &[NodeIdentity], target: u
         }
         assert!(
             Instant::now() < deadline,
-            "timed out waiting for {label} at BFT V2 height {target}: {}; provider service errors: {provider_errors:?}; worker status: {}",
+            "timed out waiting for {label} at BFT V2 height {target}: {}; provider service errors: {provider_errors:?}; worker status: {}; available_parallelism={:?}; RUST_TEST_THREADS={:?}; HOME={:?}",
             snapshots
                 .iter()
                 .map(|snapshot| format!(
@@ -564,7 +564,10 @@ fn wait_all_height(nodes: &[NodeRuntime], identities: &[NodeIdentity], target: u
                     .map(NodeRuntime::bft_v2_status)
                     .collect::<Vec<_>>()
             )
-            .expect("serialize public test worker status")
+            .expect("serialize public test worker status"),
+            std::thread::available_parallelism(),
+            std::env::var("RUST_TEST_THREADS"),
+            std::env::var("HOME")
         );
         thread::sleep(Duration::from_millis(10));
     }
