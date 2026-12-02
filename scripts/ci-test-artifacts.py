@@ -4308,6 +4308,21 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
             row['elapsed_ms'] for row in profile['harnesses']}
 
 
+def ordinary_v1_job_sort_key(job, binaries):
+    entry = job['_entry']
+    binary = binaries.get(job.get('binary'), {})
+    elapsed_ms = 0
+    if (binary.get('variant') == 'required' and binary.get('target_kind') == ['test']
+            and entry.get('batch') and not entry.get('skip') and not entry.get('skip_exact')):
+        hints = _DEFAULT_CAPS.get(binary.get('package'), {}).get('ordinary_v1_harness_costs', {})
+        hint = hints.get(binary.get('target'), {}) if isinstance(hints, dict) else {}
+        observed = hint.get('elapsed_ms') if isinstance(hint, dict) else None
+        if type(observed) is int and 0 < observed <= 3600000:
+            elapsed_ms = observed
+    # Unknown or partial harnesses retain the original stable count fallback.
+    return (-elapsed_ms, -(job['count'] or 0))
+
+
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
     from ci_process_runner import run
     # An omitted partition retains the local full-bundle execution path.
@@ -4434,9 +4449,10 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                     item['name'],
                 )
             jobs.sort(key=_v2_job_sort_key)
+        elif plan.get('ordinary_artifact_partition_version') == 1:
+            # A long single-case harness must not trail behind fast large suites.
+            jobs.sort(key=lambda item: ordinary_v1_job_sort_key(item, manifest['binaries']))
         else:
-            # Start the largest libraries/suites first so long-running crates do not
-            # trail behind short targets at the end of a v1 partition.
             jobs.sort(key=lambda item: -(item['count'] or 0))
     for item in jobs:
         item.pop('_entry', None)

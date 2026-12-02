@@ -150,6 +150,8 @@ select 先产生明确的非空逻辑组列表，按资源组并行执行。普�
 
 记录 source HEAD、base 和实际测试对象及运行链接。普通 PR 权限只读，从同一事件 BASE 提取可信选择器、scope 配置与结果汇总器，候选 checkout 的 driver 执行真实测试；候选控制变化不能缩小基线覆盖。CI 控制、安全或兼容边界变化接受对应能力的独立评审。
 
+完整 ordinary artifact v1 的并行消费者可读取 `package_capabilities.<package>.ordinary_v1_harness_costs`，按具体测试 harness 的已观测耗时先启长任务。每条 hint 声明目标名、正整数 `elapsed_ms`（不超过一小时）及实际 `run_id`/`job_id`，只适用于没有排除项的完整 required test batch；未知、部分批次与其他变体保持原稳定 case-count 回退，v2 原策略不变。hint 不决定选测、case、worker、CPU、超时、receipt 或合入；取消前的独立成功 receipt 和完整成功 harness 可作调度样本，新 critical path 仍须由实际 CI 终态证明，不能把时长重放作为成功。
+
 ## 专项条件
 
 缺测试先补普通 CI。只有普通 runner 难以提供的真实长期状态、专用硬件或受控环境才使用专项验证，说明具体不足、环境、版本、通过标准和实际结果。阻塞专项纳入同一 PR 最终汇总；调试 dispatch 不能替代 PR 检查。
