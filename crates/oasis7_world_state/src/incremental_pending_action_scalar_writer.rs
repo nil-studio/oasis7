@@ -80,6 +80,29 @@ impl<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool> Writer<'_, '_, W,
         )?;
         Ok(())
     }
+    fn field(
+        &mut self,
+        action: &mut StateRootV1,
+        key: &str,
+        field: schema::Field<'_>,
+    ) -> Result<(), MemberRecordError> {
+        let fields = match field {
+            schema::Field::Scalar(value) => return self.put(action, key, value),
+            schema::Field::Child(fields) => fields,
+        };
+        let mut child = self.tree()?;
+        match fields {
+            schema::FixedChild::Position(pos) => {
+                for (name, cm) in [("x_cm", pos.x_cm), ("y_cm", pos.y_cm), ("z_cm", pos.z_cm)] {
+                    self.put(&mut child, name, MemberPayloadRefV1::I64(cm))?;
+                }
+            }
+            schema::FixedChild::UnitVariant(tag) => {
+                self.put(&mut child, "tag", MemberPayloadRefV1::U64(tag))?;
+            }
+        }
+        self.child(action, key, child)
+    }
     fn reference<K: SemanticKeyV1 + ?Sized>(
         &mut self,
         key: &K,
@@ -107,7 +130,7 @@ impl<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool> Writer<'_, '_, W,
 }
 
 /// Emit a complete, versioned stored/envelope/action RecordRoot at this
-/// position. None means the complete input needs compound codecs. This is
+/// position. None means the complete input needs another projection. This is
 /// determined before any provisional page is written.
 pub(super) fn prepare_pending_scalar_record_v1<
     W: StatePageWriter + ValueNodeReader,
@@ -136,7 +159,9 @@ pub(super) fn prepare_pending_scalar_record_v1<
         limit: max_pending_node_bytes,
     };
     let mut action = w.tree()?;
-    schema::visit(&source.action, |key, value| w.put(&mut action, key, value))?;
+    schema::visit(&source.action, |key, value| {
+        w.field(&mut action, key, value)
+    })?;
     let mut envelope = w.tree()?;
     w.put(
         &mut envelope,

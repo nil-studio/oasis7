@@ -4,8 +4,8 @@ use crate::incremental_record_columns_read::{
 };
 use oasis7_formal_protocol::incremental_state::StateScanBudget;
 use std::collections::BTreeMap;
-/// A cold typed value and locator. All three physically recovered column sets
-/// keep their Ordinary reservations until the reconstructed fields are dropped.
+/// A cold typed value and locator. Stored, envelope and action columns keep
+/// their Ordinary reservations. Fixed-size child maps are charged while open.
 pub struct RecoveredPendingActionRecordV1 {
     envelope: ReservedValue<ActionEnvelope>,
     original: OriginalArtifactRefV1,
@@ -60,6 +60,7 @@ where
         groups: &[],
         reference_schema: None,
     };
+    let memory = ctx.values.memory;
     let mut columns = |tree: &StateRootV1| {
         read_columns_v1(profile, tree, ctx, scan, max_heap_per_tree).map(|v| v.into_parts())
     };
@@ -87,11 +88,11 @@ where
         return Err(invalid());
     }
     let (mut action, action_fee) = columns(&action_root)?;
-    let mut fee = ctx.values.memory.reserve(
+    let mut fee = memory.reserve(
         std::mem::size_of::<RecoveredPendingActionRecordV1>(),
         MemoryClass::Ordinary,
     )?;
-    let result = schema::restore(&mut action)?;
+    let result = schema::restore(&mut action, &mut columns)?;
     ctx.check()?;
     for mut charge in [stored_fee, envelope_fee, action_fee] {
         fee.merge(&mut charge).map_err(ValueTreeError::Invalid)?;

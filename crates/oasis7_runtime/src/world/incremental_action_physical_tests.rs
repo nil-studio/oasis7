@@ -303,13 +303,15 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
 
 #[test]
 fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_objectstore() {
-    check_rooted_pending_actions(false);
+    check_rooted_pending_actions(false, None);
 }
 #[test]
 fn real_rooted_pending_scalar_records_match_actors_and_reject_swapped_original() {
-    check_rooted_pending_actions(true);
+    check_rooted_pending_actions(true, None);
 }
-fn check_rooted_pending_actions(mixed: bool) {
+#[path = "incremental_action_fixed_physical_tests.rs"]
+mod fixed;
+fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     use oasis7_formal_protocol::{
         incremental_artifacts::OriginalArtifactRefV1,
         incremental_execution::ExecutionWriteV1,
@@ -367,6 +369,12 @@ fn check_rooted_pending_actions(mixed: bool) {
         });
         actions.push_back(ActionEnvelope { action: grant(i64::MIN + 1), ..action() });
     }
+    if let Some(case) = fixed {
+        actions = case.inputs();
+    }
+    let fixed_expected = fixed.map(|_| {
+        actions.iter().map(|row| oasis7_wasm_abi::encode_canonical_cbor(row).unwrap()).collect::<Vec<_>>()
+    });
     let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
     let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
     assert_ne!(a, b);
@@ -384,16 +392,17 @@ fn check_rooted_pending_actions(mixed: bool) {
     let mut rows: Vec<ReservedValue<ExecutionWriteV1>> = Vec::new();
     let row_count = actions.len() + 1;
     let mut remaining = row_count as u64;
-    let prepare = |source: &_, ctx: &mut _, rows: &mut _, persist: &mut _, emit: &mut _| {
+    let mut cells = fixed.map_or(100, |case| case.cells);
+    let mut prepare = |source: &_, ctx: &mut _, rows: &mut _, persist: &mut _, emit: &mut _| {
         if mixed {
             prepare_mixed_pending_action_references_genesis_v1(
-                source, ctx, rows, &mut 100, 4 << 20, persist, emit,
+                source, ctx, rows, &mut cells, 4 << 20, persist, emit,
             )
         } else {
             prepare_pending_action_references_genesis_v1(source, ctx, rows, persist, emit)
         }
     };
-    prepare(
+    let prepared = prepare(
         &actions,
         &mut MemberRecordWriteContext {
             sink: &mut values,
@@ -409,9 +418,14 @@ fn check_rooted_pending_actions(mixed: bool) {
         },
         &mut remaining,
         &mut |ordinal, row_action| {
-            let action = match ordinal {
-                2 | 3 => &actions[0], // distinct business ID or same-ID swapped actor
-                5 => &actions[1],     // same actor and ID, distinct signed payload
+            let swapped;
+            let action = match (fixed, ordinal) {
+                (Some(case), 0) if case.swap_original => {
+                    swapped = fixed::Case::other_position();
+                    &swapped
+                }
+                (None, 2 | 3) => &actions[0], // distinct business ID or same-ID swapped actor
+                (None, 5) => &actions[1],     // same actor and ID, distinct signed payload
                 _ => row_action,
             };
             let mut writer = objects.provisional_read_write_session(&mut object_io).unwrap();
@@ -434,8 +448,20 @@ fn check_rooted_pending_actions(mixed: bool) {
             rows.push(row);
             Ok(())
         },
-    )
-    .unwrap();
+    );
+    if fixed.is_some_and(|case| case.cells == 123) {
+        use oasis7_world_state::incremental_field_member::MemberRecordError;
+        assert!(matches!(
+            prepared, Err(MemberRecordError::Value(ValueTreeError::ResourceLimited("pending scalar cells")))
+        ));
+        assert_eq!(rows.len(), 7, "metadata and six rows; seventh did not publish");
+        assert_eq!((remaining, cells), (0, 0));
+        return;
+    }
+    prepared.unwrap();
+    if fixed.is_some() {
+        assert_eq!(cells, 0);
+    }
     let absent = actions.len() as u64;
     let expected = [a.as_slice(), b.as_slice()];
     drop(actions);
@@ -458,7 +484,14 @@ fn check_rooted_pending_actions(mixed: bool) {
     );
     values.put_state_pages(&delta, &memory).unwrap();
 
-    let state = pages.state_session(row_io, MemoryClass::Ordinary).unwrap();
+    let row_cost = fixed.map(|_| {
+        let remaining = values.remaining_io().unwrap();
+        (row_io.reads_remaining - remaining.reads_remaining, row_io.read_bytes_remaining - remaining.read_bytes_remaining)
+    });
+    if fixed.is_some() {
+        row_io.reads_remaining = 800_000;
+    }
+    let state = pages.state_session(row_io.clone(), MemoryClass::Ordinary).unwrap();
     let values = pages.value_session(physical());
     let mut state_io = logical();
     let mut state_work = SemanticKeyBudget {
@@ -476,11 +509,42 @@ fn check_rooted_pending_actions(mixed: bool) {
         key_work: &mut state_work,
         semantic_bytes: 4096,
         record_bytes: 1 << 20,
-        take_state_error: || None,
+        take_state_error: || state.take_read_error().map(|error| {
+            use oasis7_distfs::incremental_page_store::PageStoreError as Page;
+            match error {
+                Page::ResourceLimited(s) => ValueTreeError::ResourceLimited(s),
+                Page::Memory(e) => ValueTreeError::Memory(e),
+                Page::Io(e) => ValueTreeError::Io(e),
+                Page::Cancelled => ValueTreeError::Cancelled,
+                _ => ValueTreeError::Invalid("physical pending Scheduler page"),
+            }
+        }),
         cancelled: || false,
     };
     let mut readonly = objects.original_reader(&mut object_io);
     let before = memory.used();
+    if let (Some(case), Some(expected), Some((row_reads, row_bytes))) = (fixed, fixed_expected, row_cost) {
+        case.verify(&expected, &memory, |ordinal, scan, heap, mut cancel| {
+            read_rooted_pending_action_record_data_v1(
+                &mut ctx, PendingActionPositionV1 { era: 0, ordinal }, scan,
+                heap, &mut work(), &mut cancel, 1024, &mut readonly,
+            )
+        });
+        ctx.values.io.nodes_remaining = 0;
+        let mut scan = StateScanBudget { nodes_remaining: 200_000, read_bytes_remaining: 512 << 20, leaves_remaining: 200 };
+        assert!(matches!(
+            read_rooted_pending_action_record_data_v1(
+                &mut ctx, PendingActionPositionV1 { era: 0, ordinal: 0 }, &mut scan,
+                32 << 10, &mut work(), &mut || false, 1024, &mut readonly,
+            ),
+            Err(BodyMutationError::Value(ValueTreeError::ResourceLimited("node/IO allowance")))
+        ));
+        let remaining = state.remaining_io().unwrap();
+        let reads = row_io.reads_remaining - remaining.reads_remaining;
+        let bytes = row_io.read_bytes_remaining - remaining.read_bytes_remaining;
+        println!("fixed fixture physical reads: writer={row_reads}/{row_bytes} bytes, cold state={reads}/{bytes} bytes");
+        return;
+    }
     let mut read_work = work();
     for ordinal in 0..2 {
         let result = read_rooted_pending_action_original_data_v1(
