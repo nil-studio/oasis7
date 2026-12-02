@@ -281,6 +281,6 @@ impl AnchoredWriter {
 #[path = "anchored_writer_tests.rs"]
 pub(super) mod tests;
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 #[path = "windows_process_tests.rs"]
 mod windows_process_tests;

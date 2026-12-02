@@ -42,16 +42,18 @@ fn recover_directory(directory: &Path, lock: &LocalFlockSequencer) -> io::Result
     )
 }
 fn junction(alias: &Path, target: &Path) {
-    assert!(
-        Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(alias)
-            .arg(target)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    let mut command = Command::new(if cfg!(windows) { "cmd" } else { "ln" });
+    if cfg!(windows) {
+        command.args(["/C", "mklink", "/J"]);
+    } else {
+        command.arg("-s");
+    }
+    if cfg!(windows) {
+        command.arg(alias).arg(target);
+    } else {
+        command.arg(target).arg(alias);
+    }
+    assert!(command.output().unwrap().status.success());
 }
 struct Running(Child, PathBuf);
 impl Drop for Running {
@@ -171,29 +173,44 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     let path = root();
     let lock = LocalFlockSequencer::acquire(&path).unwrap();
     let binding = fs::read(path.join("BINDING")).unwrap();
-    assert_eq!(&binding[..4], b"O7F2");
-    assert_eq!(
-        &binding[4..28],
-        &super::super::local_files::windows::identity(
-            &open_regular(&path.join("LOCK"), false).unwrap()
-        )
-        .unwrap()[..]
-    );
+    let identity = super::super::fence_identity::coordination_identity(
+        &open_regular(&path.join("LOCK"), false).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(identity.len(), if cfg!(windows) { 24 } else { 8 });
+    assert_eq!(&binding[..4], if cfg!(windows) { b"O7F2" } else { b"O7F1" });
+    assert_eq!(&binding[4..4 + identity.len()], identity);
     assert!(LocalFlockSequencer::acquire(&path).is_err());
     assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100).is_err());
-    assert!(fs::rename(path.join("LOCK"), path.join("moved")).is_err());
+    let renamed = fs::rename(path.join("LOCK"), path.join("moved"));
+    if cfg!(windows) {
+        assert!(renamed.is_err());
+    } else {
+        renamed.unwrap();
+        assert!(lock.wal_permit().check(&path, scope().wire, None).is_err());
+        fs::rename(path.join("moved"), path.join("LOCK")).unwrap();
+    }
     for name in ["owner.", "owner ", "owner:stream", "NUL", "COM1"] {
-        assert!(LocalFlockSequencer::acquire(&path.join(name)).is_err());
+        let acquired = LocalFlockSequencer::acquire(&path.join(name));
+        assert_eq!(acquired.is_err(), cfg!(windows));
+        drop(acquired);
     }
     let target = path.join("target");
     let alias = path.join("junction");
     fs::create_dir(&target).unwrap();
     junction(&alias, &target);
-    assert!(LocalFlockSequencer::acquire(&alias).is_err());
-    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    let acquired = LocalFlockSequencer::acquire(&alias);
+    assert_eq!(acquired.is_err(), cfg!(windows));
+    drop(acquired);
+    if cfg!(windows) {
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    } else {
+        assert!(target.join("BINDING").is_file());
+    }
     fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
-    assert!(
-        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err()
+    assert_eq!(
+        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err(),
+        cfg!(windows)
     );
     assert_eq!(fs::read(target.join("INVENTORY")).unwrap(), b"unchanged");
     let mut writer =
@@ -206,7 +223,7 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     let wal_bytes = fs::read(segment_path(&path.join("wal"), 1)).unwrap();
     let wal_alias = path.join("wal-alias");
     junction(&wal_alias, &path.join("wal"));
-    assert!(recover_directory(&wal_alias, &lock).is_err());
+    assert_eq!(recover_directory(&wal_alias, &lock).is_err(), cfg!(windows));
     assert_eq!(
         fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
         wal_bytes

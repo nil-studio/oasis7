@@ -138,7 +138,7 @@ impl Binding {
     }
 }
 
-fn coordination_identity(file: &File) -> io::Result<Vec<u8>> {
+pub(super) fn coordination_identity(file: &File) -> io::Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

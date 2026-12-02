@@ -237,6 +237,8 @@ Windows local沿既有单机进程Crash-Recovery故障域：操作系统与本�
 
 Windows锁与事务保持固定LOCK、mode/leaf与32B lease规则；句柄不公开、不继承，活锁deny DELETE sharing并核no-reparse regular类型。live身份比较完整volume serial与128-bit FileId；持久Windows绑定显式版本化O7F2，不截断为Unix8B ino，不把O7F1或无proof旧profile自动迁移。UnixO7F1编码保持。已知LOCK/BINDING/lease丢失、损坏、epoch0或身份改变继续RecoveryRequired，不能创建替代锁域。
 
+同一进程/文件故障bank在Unix也实际执行kill、rotation与恢复，使用各平台真实的rename/canonical alias语义；Windows专属F2/noDELETE/reparse拒绝断言必须在原生Windows执行，不以早退或条件忽略代签。
+
 正式Windows CI必须执行非零真实父子进程用例：持锁新进程拒绝、TerminateProcess后新PID获得同owner并恢复已ACK帧、未确认body/guard阶段、rotation/inventory、known metadata与新FileId替换、路径/reparse及CRC/截尾拒绝；仅cross-compile、历史hosted_access锁测试或Unix故障bank不代签。Runtime后端只交付现有sequencer/Writer/Reader闭包，CAS可信manifest与IWS物理页仍需各自Windows后端；完整Host/RootSet/worker与默认切流另验。Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。
 
 
