@@ -50,3 +50,7 @@ path = "tests/incremental_world_suite.rs"
 [[test]]
 name = "session_delegation"
 path = "tests/session_delegation.rs"
+
+[[test]]
+name = "pending_action_reference"
+path = "tests/pending_action_reference.rs"
