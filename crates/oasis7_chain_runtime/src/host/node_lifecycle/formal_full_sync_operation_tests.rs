@@ -316,6 +316,7 @@ fn real_tcp_body_accounting_survives_original_identity_reopen() {
                 Err(error) => panic!("bounded test accept failed: {error}"),
             }
         };
+        socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
