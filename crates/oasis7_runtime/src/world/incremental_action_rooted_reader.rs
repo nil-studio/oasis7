@@ -76,7 +76,7 @@ where
     if cancelled() {
         return Err(ValueTreeError::Cancelled.into());
     }
-    let data = super::incremental_action_physical::read_pending_action_original_data_v1(
+    let data = super::reader::read_pending_action_original_data_v1(
         reference.original,
         ctx.values.memory,
         work,
