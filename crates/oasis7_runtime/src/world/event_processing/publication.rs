@@ -340,7 +340,9 @@ impl World {
                 self.prepare_governance_registry_event(event)?,
             )),
             WorldEventBody::CapabilityAuthorization(
-                event @ (CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
+                event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
+                | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
+                | CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
                 | CapabilityAuthorizationEvent::ParticipantRegistered { .. }
                 | CapabilityAuthorizationEvent::AuthorityInstalledWithProof { .. }
                 | CapabilityAuthorizationEvent::AgentIdentityInstalled { .. }

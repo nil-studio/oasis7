@@ -183,6 +183,10 @@ pub trait RuntimeEngine {
 
 物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
 
+Stage S1 的 `commit_tick` 是 WAL 连续提交序号，与 `WorldTime` 模拟时间分离；注册、撤销、有效动作和过期墓碑均占用该序号。实际 World 适配器必须借用既有唯一写入者，在同一 prepared transaction 中准备业务原事件、授权/额度投影、回执和双根；日志同步成功后只安装已验证候选。不得以第二个 World、仅 counter 的夹具或 `WorldTime` 强转代替该驱动。注册会话要求原主密钥属于当前正式 participant 或 canonical Agent owner，不能仅因证书自签有效就授予世界权限；动作仍按真实受控 Agent 校验当前 owner，首次 Claim 的 claimer 与 target 必须分别解释。注册/撤销原件作为 capability 授权事件参与既有 root 和同源 prepare/replay，过期墓碑保持零业务事件、零费用、业务 state root 不变。恢复入口同时获得明确的 Intent/Register/Revoke kind、原签名字节、原事件与原回执，先校验操作域、原件与事件绑定及 `commit_tick`，再重算双根并安装；不得把签名字节仅作旁存。CAS 恢复引用来自已验证业务事件及 checkpoint root，不能扫描所有原意图的 blob_refs：合法过期原件可引用根本不存在的对象。
+
+World 的会话权威视图从当前注册表读取原证书、epoch、key、scope 和累计额度，读水位使用 Host 提交序号。实际 E 在持有唯一写入者时，以即将提交的序号和真实准备结果的费用重查有效期、scope、额度及注册证书摘要；网关上一个读水位的成功不代替提交时校验。即使意图自身已过期并准备零副作用墓碑，证书也必须在本次提交时仍有效，不能以 no-op 延长过期会话。该委托校验不替代原意图验签、当前 Agent owner 校验或业务可执行性判断。
+
 1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
    - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
    - **提交生效点**：当某 Tick 的 WAL 帧顺序写入当前段并完成一次 Group Commit `fdatasync`（每 Tick `50–100 ms` 仅一次物理落盘），该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。

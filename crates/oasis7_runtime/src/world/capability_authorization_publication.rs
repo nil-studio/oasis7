@@ -345,6 +345,10 @@ impl World {
         capability_budget_accounts: &mut BTreeMap<String, CapabilityBudgetAccount>,
     ) -> Result<(), WorldError> {
         match event {
+            CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
+            | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. } => {
+                super::session_delegation::project_event(self, capability_revocation_state, event)
+            }
             CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. }
             | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
             | CapabilityAuthorizationEvent::ParticipantRegistered { .. } => {
