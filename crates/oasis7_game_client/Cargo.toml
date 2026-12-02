@@ -73,7 +73,3 @@ path = "tests/dev_test_cli.rs"
 [[test]]
 name = "catalog_and_identity_cli"
 path = "tests/catalog_and_identity_cli.rs"
-
-[[test]]
-name = "orthogonal_native_sender"
-path = "tests/orthogonal_native_sender.rs"

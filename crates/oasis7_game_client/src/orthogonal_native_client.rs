@@ -319,3 +319,7 @@ pub fn execute_native_intent(
         "server_tick":outbox.last_service_tick().map_err(storage)?.to_string()}),
     )
 }
+
+#[cfg(test)]
+#[path = "orthogonal_native_client_tests.rs"]
+mod tests;

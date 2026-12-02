@@ -95,7 +95,7 @@ impl Fixture {
         let request = json!({
             "endpoint":self.endpoint,"world":world(),"service_public_key":hex::encode(key(9).verifying_key().to_bytes()),"state_directory":self.root.join("state"),"certificate_hex":hex::encode(self.cert.encode()),"create_new":create,"timeout_ms":10000,
             "action":if submit {json!({"action_id":"claim","target_agent_id":"agent","player_id":"player","public_key":hex::encode(self.cert.actor_id)})}else{Value::Null},"max_tick_expiry":if submit{json!("101")}else{Value::Null}});
-        oasis7_game_client::orthogonal_native_client::execute_native_intent(
+        crate::orthogonal_native_client::execute_native_intent(
             serde_json::from_value(request).unwrap(),
             &key(7),
             &key(8),
