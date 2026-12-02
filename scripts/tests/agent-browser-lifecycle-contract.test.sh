@@ -373,6 +373,37 @@ PY
   fi
 done
 
+
+# Chromium URL serialization canonicalizes some valid same-origin host
+# spellings before exposing location.href; those must not become blockers.
+while IFS='|' read -r requested expected; do
+  [[ -n "$requested" ]] || continue
+  python3 - "$qa_dir/browser-env.json" "$expected" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["url"] = sys.argv[2]
+path.write_text(json.dumps(data) + "\n")
+PY
+  case_out="$lifecycle_tmp/qa-canonicalized-host-$(printf '%s' "$requested" | sha256sum | cut -c1-12)"
+  if ! bash "$qa_runner" --summary-fixture "$qa_dir" --out-dir "$case_out" --url "$requested" >"$lifecycle_tmp/qa-host-pass.log" 2>&1; then
+    fail "PostOnboarding QA rejected browser-normalized same-origin URL $requested => $expected"
+  else
+    python3 - "$case_out" <<'PY'
+import json, pathlib, sys
+receipts = list(pathlib.Path(sys.argv[1]).glob("*/post-onboarding-summary.json"))
+assert len(receipts) == 1
+data = json.loads(receipts[0].read_text())
+assert data["result"] == "pass", data
+assert data["checks"]["canonicalViewerMode"] and data["checks"]["canonicalViewerEntry"], data
+PY
+  fi
+done <<'EOF'
+http://127.1:4173/viewer.html?render_mode=viewer|http://127.0.0.1:4173/viewer.html?render_mode=viewer
+http://0x7f.1:4173/viewer.html?render_mode=viewer|http://127.0.0.1:4173/viewer.html?render_mode=viewer
+http://[0:0:0:0:0:0:0:1]:4173/viewer.html?render_mode=viewer|http://[::1]:4173/viewer.html?render_mode=viewer
+EOF
+
 if [[ "$failures" -ne 0 ]]; then
   printf 'agent-browser lifecycle contract: RED (%s failure(s))\n' "$failures" >&2
   exit 1
