@@ -573,3 +573,5 @@ mod restore_verified;
 
 #[cfg(test)]
 mod segmentation_tests;
+
+pub mod bao_stream;

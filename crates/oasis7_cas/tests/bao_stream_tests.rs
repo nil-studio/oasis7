@@ -1,0 +1,215 @@
+use oasis7_cas::{BlobStore, bao_stream::*};
+use std::sync::atomic::{AtomicU64, Ordering};
+fn path() -> std::path::PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    std::env::temp_dir().join(format!(
+        "o7-bao-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+#[test]
+fn two_chunks_verify_standard_cid_and_remove_staging() {
+    let data = vec![17; BAO_CHUNK_BYTES + 1];
+    let left = leaf_hash(0, &data[..BAO_CHUNK_BYTES]);
+    let right = leaf_hash(1, &data[BAO_CHUNK_BYTES..]);
+    let staging = path();
+    let mut writer = BaoVerifiedStreamWriter::new(
+        staging.clone(),
+        *blake3::hash(&data).as_bytes(),
+        parent_hash(left, right),
+        data.len() as u64,
+    )
+    .unwrap();
+    writer
+        .push_chunk(&data[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    assert!(writer.finish().is_err());
+    assert!(!staging.exists());
+    drop(writer);
+    let mut writer = BaoVerifiedStreamWriter::new(
+        staging.clone(),
+        *blake3::hash(&data).as_bytes(),
+        parent_hash(left, right),
+        data.len() as u64,
+    )
+    .unwrap();
+    writer
+        .push_chunk(&data[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    writer
+        .push_chunk(&data[BAO_CHUNK_BYTES..], &[left])
+        .unwrap();
+    assert_eq!(std::fs::read(writer.finish().unwrap()).unwrap(), data);
+    drop(writer);
+    assert!(!staging.exists());
+}
+#[test]
+fn corrupt_chunk_and_wrong_cid_never_finish() {
+    let data = vec![3; 99];
+    let staging = path();
+    let mut writer =
+        BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], leaf_hash(0, &data), 99).unwrap();
+    assert!(writer.push_chunk(&[4; 99], &[]).is_err());
+    assert!(writer.finish().is_err());
+    assert!(!staging.exists());
+}
+
+#[test]
+fn publish_is_pinned_and_compatible_with_existing_cas() {
+    use oasis7_cas::BlobStore;
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let data = vec![17; BAO_CHUNK_BYTES + 1];
+    let cid = *blake3::hash(&data).as_bytes();
+    let left = leaf_hash(0, &data[..BAO_CHUNK_BYTES]);
+    let right = leaf_hash(1, &data[BAO_CHUNK_BYTES..]);
+    let staging = root.join("upload.tmp");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut writer =
+        BaoVerifiedStreamWriter::new(staging, cid, parent_hash(left, right), data.len() as u64)
+            .unwrap();
+    writer
+        .push_chunk(&data[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    writer
+        .push_chunk(&data[BAO_CHUNK_BYTES..], &[left])
+        .unwrap();
+    writer.publish(&store, "staging").unwrap();
+    let hash = blake3::Hash::from(cid).to_hex().to_string();
+    assert_eq!(store.get_verified(&hash).unwrap(), data);
+    assert_eq!(store.put_bytes(&data).unwrap(), hash);
+    writer.publish(&store, "staging").unwrap();
+    assert!(store.is_effectively_pinned(&hash).unwrap());
+    assert!(
+        store
+            .pin_verified_blob_if_present(&cid, data.len() as u32, "presign")
+            .unwrap()
+    );
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, data.len() as u32)
+            .unwrap()
+    );
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, data.len() as u32 - 1)
+            .is_err()
+    );
+    assert!(!store.has_verified_blob_with_len(&[0; 32], 1).unwrap());
+    drop(writer);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn extreme_length_is_rejected_before_creating_staging() {
+    let staging = path();
+    assert!(BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX).is_err());
+    assert!(!staging.exists());
+}
+
+#[test]
+fn sha256_store_rejected_before_namespace_publication() {
+    let root = path();
+    std::fs::create_dir_all(&root).unwrap();
+    let store = oasis7_cas::LocalCasStore::new_with_hash_algorithm(
+        &root,
+        oasis7_cas::HashAlgorithm::Sha256,
+    );
+    let data = b"hello";
+    let cid = *blake3::hash(data).as_bytes();
+    let mut writer = BaoVerifiedStreamWriter::new(
+        root.join("staging"),
+        cid,
+        leaf_hash(0, data),
+        data.len() as u64,
+    )
+    .unwrap();
+    writer.push_chunk(data, &[]).unwrap();
+    assert!(writer.publish(&store, "staging").is_err());
+    assert!(!store.blobs_dir().exists());
+    drop(writer);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_publish_removes_only_its_new_pin() {
+    for existing_pin in [false, true] {
+        let root = path();
+        let store = oasis7_cas::LocalCasStore::new(&root);
+        let bytes = b"verified publication";
+        let hash = store.put_bytes(bytes).unwrap();
+        let cid = *blake3::hash(bytes).as_bytes();
+        let pin = store.pin_scope_shard_path("failed-upload", &hash).unwrap();
+        if existing_pin {
+            store
+                .replace_pin_scope_shard(
+                    "failed-upload",
+                    &hash,
+                    &std::collections::BTreeSet::from([hash.clone()]),
+                )
+                .unwrap();
+        }
+        // An existing corrupt object fails the final create-if-absent branch.
+        std::fs::write(root.join("blobs").join(format!("{hash}.blob")), b"corrupt").unwrap();
+        let mut writer =
+            BaoVerifiedStreamWriter::new(path(), cid, leaf_hash(0, bytes), bytes.len() as u64)
+                .unwrap();
+        writer.push_chunk(bytes, &[]).unwrap();
+        assert!(writer.publish(&store, "failed-upload").is_err());
+        assert_eq!(pin.exists(), existing_pin);
+        if existing_pin {
+            store
+                .verify_pin_scope_shard(
+                    "failed-upload",
+                    &hash,
+                    &std::collections::BTreeSet::from([hash.clone()]),
+                )
+                .unwrap();
+        }
+        drop(writer);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn legacy_normalization_verifies_before_atomic_replacement() {
+    use std::io::Write;
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let data = vec![7; BAO_CHUNK_BYTES + 1];
+    let hash = store.put_bytes(&data).unwrap();
+    let cid = *blake3::hash(&data).as_bytes();
+    let mut legacy = b"O7CBLOB1".to_vec();
+    legacy.extend_from_slice(&(data.len() as u64).to_le_bytes());
+    legacy.extend_from_slice(hash.as_bytes());
+    let mut encoder = zstd::stream::write::Encoder::new(&mut legacy, 3).unwrap();
+    encoder.write_all(&data).unwrap();
+    encoder.finish().unwrap();
+    let destination = store.blobs_dir().join(format!("{hash}.blob"));
+    std::fs::write(&destination, &legacy).unwrap();
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, data.len() as u32)
+            .is_err()
+    );
+    assert!(
+        store
+            .normalize_legacy_blob(&cid, data.len() as u32)
+            .unwrap()
+    );
+    assert_eq!(store.get_verified(&hash).unwrap(), data);
+    assert!(
+        store
+            .pin_verified_blob_if_present(&cid, data.len() as u32, "migrated")
+            .unwrap()
+    );
+    legacy[16] ^= 1;
+    std::fs::write(&destination, &legacy).unwrap();
+    assert!(
+        store
+            .normalize_legacy_blob(&cid, data.len() as u32)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), legacy);
+    std::fs::remove_dir_all(root).unwrap();
+}
