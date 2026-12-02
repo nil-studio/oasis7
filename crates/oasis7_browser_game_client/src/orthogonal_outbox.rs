@@ -1,6 +1,6 @@
 //! In-memory protocol state only; the browser provider owns durable publication.
 use oasis7_client_api::orthogonal_response::{
-    verify_response, ControlKind, ExpectedResponse, VerifiedResponse,
+    ControlKind, ExpectedResponse, VerifiedResponse, verify_response,
 };
 use oasis7_client_storage::operation_store::orthogonal_outbox::{
     OutboxError, OutboxPartition, OutboxState,

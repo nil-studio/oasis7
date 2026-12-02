@@ -157,13 +157,15 @@ fn browser_outbox_corpus_uses_strict_real_service_proofs() {
     let state = OutboxState::initialize(part.clone(), &proof).unwrap();
     assert_eq!(state.next_sequence(0).unwrap(), None);
     assert_eq!(state.last_service_tick(), u64::MAX);
-    assert!(verified(
-        &part,
-        ControlKind::Resume,
-        b"different request",
-        &decode(data["resume_max"].as_str().unwrap())
-    )
-    .is_err());
+    assert!(
+        verified(
+            &part,
+            ControlKind::Resume,
+            b"different request",
+            &decode(data["resume_max"].as_str().unwrap())
+        )
+        .is_err()
+    );
     if let Ok(path) = std::env::var("OASIS7_BROWSER_OUTBOX_CORPUS") {
         std::fs::write(path, serde_json::to_vec_pretty(&data).unwrap()).unwrap();
     } else {
