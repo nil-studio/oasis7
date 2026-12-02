@@ -46,7 +46,7 @@ pub(super) struct Binding {
     file: File,
     path: PathBuf,
     record: Vec<u8>,
-    coordination_id: [u8; 16],
+    coordination_id: [u8; 8],
 }
 impl Binding {
     pub fn acquire(directory: &Path, leaf: Option<&str>, coordination: &File) -> io::Result<Self> {
@@ -130,15 +130,11 @@ impl Binding {
     }
 }
 
-fn coordination_identity(file: &File) -> io::Result<[u8; 16]> {
+fn coordination_identity(file: &File) -> io::Result<[u8; 8]> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata()?;
-        let mut id = [0; 16];
-        id[..8].copy_from_slice(&metadata.dev().to_le_bytes());
-        id[8..].copy_from_slice(&metadata.ino().to_le_bytes());
-        Ok(id)
+        Ok(file.metadata()?.ino().to_le_bytes())
     }
     #[cfg(not(unix))]
     {
@@ -314,6 +310,13 @@ mod tests {
         // Complete the uncertain prior rename under the same coordination lock.
         let binding = Binding::acquire(&path, None, &_lock).unwrap();
         binding.check().unwrap();
+        use std::os::unix::fs::MetadataExt;
+        let bytes = fs::read(path.join("BINDING")).unwrap();
+        assert_eq!(bytes.len(), 15);
+        assert_eq!(
+            &bytes[4..12],
+            &_lock.metadata().unwrap().ino().to_le_bytes()
+        );
         assert!(Binding::acquire(&path, Some("LEASE"), &_lock).is_err());
         fs::remove_dir_all(path).unwrap();
     }
