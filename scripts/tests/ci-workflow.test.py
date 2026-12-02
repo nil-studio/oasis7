@@ -1780,6 +1780,11 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
             self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
             self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
+        if 'candidate-full-regression-provider' in all_jobs:
+            expected.remove('candidate-full-regression')
+            job = all_jobs['candidate-full-regression']
+            self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
+            self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
         if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])

@@ -1803,7 +1803,12 @@ prepare_full_provider_artifact() {
   provider_bundle=$(mktemp -d "$repo_root/target/ci-preview-provider.XXXXXX")
   provider_env="$provider_bundle/environment.sh"
   if [[ -n "${OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE:-}" ]]; then
+    local -a candidate_args=()
+    if [[ "${OASIS7_FULL_PROVIDER_CANDIDATE:-0}" == 1 || "${GITHUB_JOB:-}" == candidate-full-regression ]]; then
+      candidate_args=(--candidate)
+    fi
     run "$ci_python" "$driver_dir/ci-trusted-full-provider.py" consume \
+      "${candidate_args[@]}" \
       --root "$repo_root" --bundle "$provider_bundle/imported" \
       --archive "$OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE" --source "${SOURCE_SHA:?}" \
       --run-id "${GITHUB_RUN_ID:?}" --attempt "${GITHUB_RUN_ATTEMPT:?}" \

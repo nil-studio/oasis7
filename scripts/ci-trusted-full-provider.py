@@ -68,6 +68,21 @@ def trusted_consumer(env, source):
         raise ValueError('Provider handoff requires schedule or full dispatch')
 
 
+def candidate_consumer(env):
+    required = {
+        'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY,
+        'GITHUB_EVENT_NAME': 'workflow_dispatch',
+        'GITHUB_JOB': 'candidate-full-regression',
+        'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'X64',
+    }
+    if any(env.get(name) != value for name, value in required.items()):
+        raise ValueError('Provider handoff requires the exact candidate full regression job')
+    with verified_file(Path(env['GITHUB_EVENT_PATH']), MAX_RECORD_BYTES) as file:
+        inputs = json.load(file).get('inputs') or {}
+    if inputs.get('run_mode') != 'full':
+        raise ValueError('Provider handoff requires a full workflow_dispatch run')
+
+
 def verified_file(path, bound):
     if any(parent.is_symlink() for parent in path.parents):
         raise ValueError('Provider path has a symlink ancestor')
@@ -206,11 +221,15 @@ def main():
     parser.add_argument('--artifact-id')
     parser.add_argument('--sha256')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--candidate', action='store_true')
     args = parser.parse_args()
     if args.operation == 'pack':
         print(pack(args.root, args.bundle, args.source, args.run_id, args.attempt, args.archive))
         return
-    trusted_consumer(os.environ, args.source)
+    if args.candidate:
+        candidate_consumer(os.environ)
+    else:
+        trusted_consumer(os.environ, args.source)
     if (os.getuid(), os.getgid()) != (1001, 1001):
         raise ValueError('Provider consumer requires the original Linux runner UID and GID')
     if args.run_id != os.environ.get('GITHUB_RUN_ID') or args.attempt != os.environ.get('GITHUB_RUN_ATTEMPT'):
