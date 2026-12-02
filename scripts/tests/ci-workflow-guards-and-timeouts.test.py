@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Self-contained workflow guard and timeout contract tests."""
 from pathlib import Path
+import json
+import os
+import sys
+import textwrap
 import re
 import subprocess
 import tempfile
@@ -667,6 +671,108 @@ class PythonTestScriptLineCapGuardTests(unittest.TestCase):
                 ],
             )
 
+
+
+class WindowsWalContract(unittest.TestCase):
+    def setUp(self):
+        self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
+        self.package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
+
+    def code(self, marker, end):
+        return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
+
+    def select(self, plan):
+        code = self.code("python3 - <<'PY_WINDOWS_WAL'\n", '          PY_WINDOWS_WAL')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'selection.json').write_text(json.dumps(plan))
+            output = root / 'output'
+            subprocess.run([sys.executable, '-c', code], check=True, env={
+                **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
+                'WAL_PACKAGE': self.package,
+            })
+            return 'selected=true' in output.read_text()
+
+    def test_selection_is_conservative_and_does_not_rely_on_new_policy_fields(self):
+        def plan(packages):
+            return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
+        for value in ({}, [], dict(scope='full'), dict(scope='explicit-full'),
+                      plan(None), plan([self.package]), plan(['x', 'x']), plan([{}])):
+            with self.subTest(value=value):
+                self.assertTrue(self.select(value))
+        self.assertFalse(self.select(plan([])))
+        self.assertFalse(self.select(plan(['unrelated'])))
+        bad = plan([])
+        bad['architecture']['version'] = True
+        self.assertTrue(self.select(bad))
+
+    def gate(self, needs, selected='true'):
+        from types import SimpleNamespace
+        code = self.code('          # windows-wal-gate/v1\n', '          # windows-wal-gate-end')
+        exec(code, dict(needs=needs, re=re, os=SimpleNamespace(environ={
+            'WAL_SELECTED': selected, 'WAL_PACKAGE': self.package,
+        })))
+
+    def test_gate_rejects_wrong_result_identity_empty_cases_and_missing_job(self):
+        good = {'select': {'outputs': {'run_windows_wal': 'true',
+                'windows_wal_package': self.package, 'tested_sha': 'a' * 40}},
+                'windows-local-wal': {'result': 'success', 'outputs': {
+                    'tested-sha': 'a' * 40, 'cases': '4'}},
+                'unrelated-failure': {'result': 'failure'}}
+        remaining = json.loads(json.dumps(good))
+        self.gate(remaining)
+        self.assertEqual(set(remaining), {'select', 'unrelated-failure'})
+        for damage in range(8):
+            needs = json.loads(json.dumps(good))
+            native = needs['windows-local-wal']
+            if damage < 3:
+                native['result'] = ['skipped', 'cancelled', 'failure'][damage]
+            elif damage == 3:
+                native['outputs']['tested-sha'] = 'b' * 40
+            elif damage == 4:
+                native['outputs']['cases'] = '0'
+            elif damage == 5:
+                needs.pop('windows-local-wal')
+            elif damage == 6:
+                needs['select']['outputs']['run_windows_wal'] = 'false'
+            else:
+                needs['select']['outputs']['windows_wal_package'] = 'different'
+            with self.subTest(damage=damage), self.assertRaises((ValueError, KeyError)):
+                self.gate(needs)
+        unselected = json.loads(json.dumps(good))
+        unselected['select']['outputs']['run_windows_wal'] = 'false'
+        unselected['windows-local-wal'] = {'result': 'skipped'}
+        self.gate(unselected, 'false')
+        unselected['windows-local-wal'] = {'result': 'success'}
+        with self.assertRaises(ValueError):
+            self.gate(unselected, 'false')
+
+    def test_native_job_uses_selected_sha_and_real_nonzero_parent_cases(self):
+        jobs = workflow_jobs(self.raw)
+        native = jobs['windows-local-wal']
+        self.assertIn('runs-on: windows-2022', native)
+        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
+        self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
+        self.assertIn('len(parents) < 3', native)
+        self.assertIn('int(results[0]) != len(names)', native)
+        self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
+
+    def test_native_case_qualifier_rejects_empty_or_unexecuted_parent_cases(self):
+        code = self.code("python3 - <<'PY_WINDOWS_CASES'\n", '          PY_WINDOWS_CASES')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = ['parent_a', 'parent_b', 'parent_c', 'writer_child']
+            (root / 'wal-list.txt').write_text(''.join(name + ': test\n' for name in names))
+            env = {**os.environ, 'RUNNER_TEMP': directory,
+                   'GITHUB_OUTPUT': str(root / 'output'), 'TESTED_SHA': 'a' * 40}
+            good = ''.join('test ' + name + ' ... ok\n' for name in names)
+            good += 'test result: ok. 4 passed; 0 failed;\n'
+            for log, expected in ((good, 0), ('test result: ok. 0 passed; 0 failed;\n', 1),
+                                  (good.replace('parent_b ... ok', 'parent_b ... ignored'), 1)):
+                (root / 'wal-test.txt').write_text(log)
+                result = subprocess.run([sys.executable, '-c', code], env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual(result.returncode == 0, expected == 0)
 
 if __name__ == '__main__':
     unittest.main()
