@@ -40,6 +40,8 @@ mod lease_failure;
 mod lease_failure_tests;
 #[path = "fencing_remote_protected.rs"]
 mod protected_client;
+#[path = "fencing_remote_request.rs"]
+mod request_wire;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MonotonicOracleCommandV1 {
     Acquire(EndpointCheckpointBindingV1),
@@ -166,27 +168,17 @@ fn exchange_retaining_command(
     command: MonotonicOracleCommandV1,
     budget: &mut Option<&mut dyn ProtectedOracleReplyBudgetV1>,
 ) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
-    let body = MonotonicOracleRequestBodyV1 {
-        schema_version: 1,
-        instance: instance.clone(),
-        authentication_public_key: hex::encode(key.verifying_key().to_bytes()),
-        lease: lease.map(str::to_string),
-        challenge: fresh_challenge()?,
-        command,
-    };
-    let request_digest = hash_value(&body)?;
-    let request = SignedMonotonicOracleRequestV1 {
-        signature: sign(REQUEST, &body, key)?,
-        body,
-    };
-    let encoded = serde_cbor::to_vec(&request).map_err(|e| invalid(e.to_string()))?;
-    if encoded.len() > LIMIT {
-        return Err(invalid("monotonic oracle frame bound"));
-    }
-    stream
-        .write_all(&(encoded.len() as u32).to_be_bytes())
-        .and_then(|_| stream.write_all(&encoded))
-        .map_err(|e| FencingError::Io(format!("monotonic oracle request write: {e}")))?;
+    let admitted = budget.as_deref_mut().and_then(|b| b.request_work());
+    let sent =
+        request_wire::send(stream, instance, key, lease, command, admitted).map_err(|cause| {
+            match cause {
+                request_wire::Error::Provider(error) => error,
+                request_wire::Error::Budget(error) => match budget.as_deref_mut() {
+                    Some(budget) => budget.reject_request(error),
+                    None => FencingError::FencingUnproven,
+                },
+            }
+        })?;
     let mut length = [0; 4];
     if let Some(budget) = budget.as_deref_mut() {
         budget.charge_io(length.len())?;
@@ -230,8 +222,8 @@ fn exchange_retaining_command(
         || !policy
             .authorized_resource_bindings
             .contains(&state.resource_binding)
-        || state.request_digest != request_digest
-        || state.challenge != request.body.challenge
+        || state.request_digest != sent.digest
+        || state.challenge != sent.request.body.challenge
         || lease.is_some_and(|old| old != state.lease)
     {
         return Err(FencingError::FencingUnproven);
@@ -268,7 +260,7 @@ fn exchange_retaining_command(
             return Err(FencingError::FencingUnproven);
         }
     }
-    Ok((state, request.body.command))
+    Ok((state, sent.request.body.command))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(

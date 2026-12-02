@@ -1,6 +1,7 @@
 use super::*;
 use crate::controlled_authority::formal::endpoint::native_rpc::{
-    paid_signature_copy, prepay_response_header_copies, sign_with_paid_oracle_reply,
+    paid_signature_copy, prepay_response_header_copies, sign_with_paid_oracle,
+    sign_with_paid_oracle_reply,
 };
 use crate::controlled_authority::formal::transport::Value;
 use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
@@ -504,22 +505,63 @@ fn real_protected_response_keeps_signature_copy_fee_until_drop() {
     });
 }
 
+fn oracle_signing_request(
+    endpoint: &FileFormalEndpoint,
+    guard: &dyn fencing::MonotonicEndpointGuard,
+) -> fencing::ProtectedEndpointSigningRequestV1 {
+    fencing::ProtectedEndpointSigningRequestV1 {
+        schema_version: 1,
+        instance_digest: endpoint.instance().digest().unwrap(),
+        checkpoint: guard.checkpoint().clone(),
+        challenge: h(34),
+        purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
+        preimage: fencing::encoding_bytes(
+            fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse.domain(),
+            &h(35),
+        )
+        .unwrap(),
+    }
+}
+#[test]
+fn paid_oracle_outbound_refusal_retires_real_guard_and_fresh_lease_can_sign() {
+    with_checkpoint_endpoint(|_, endpoint, _, signatures| {
+        let mut guard = endpoint.guard().unwrap();
+        let request = oracle_signing_request(endpoint, &*guard);
+        let work = Work::new(100_000, 1 << 22).unwrap();
+        let tight = MemoryBudget::new(0, 0).unwrap();
+        let error = sign_with_paid_oracle(
+            guard.as_mut(),
+            request.clone(),
+            &mut Context::new(&tight, &work, &mut || false),
+        )
+        .unwrap_err();
+        assert_eq!(error, invalid("protected oracle request admission"));
+        assert!(guard.evidence().is_err());
+        assert_eq!(signatures.load(Ordering::SeqCst), 0);
+        assert_eq!(tight.used(), 0);
+        drop(guard);
+
+        let mut fresh = endpoint.guard().unwrap();
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let signed = sign_with_paid_oracle(
+            fresh.as_mut(),
+            request.clone(),
+            &mut Context::new(&memory, &work, &mut || false),
+        )
+        .unwrap();
+        assert_eq!(signed.body.challenge, request.challenge);
+        assert_eq!(signatures.load(Ordering::SeqCst), 1);
+        assert!(fresh.evidence().is_ok());
+        assert_eq!(memory.used(), 0);
+        assert!(!work.is_child_active());
+    });
+}
+
 #[test]
 fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() {
     with_checkpoint_endpoint(|_, endpoint, _, _| {
         let mut guard = endpoint.guard().unwrap();
-        let request = fencing::ProtectedEndpointSigningRequestV1 {
-            schema_version: 1,
-            instance_digest: endpoint.instance().digest().unwrap(),
-            checkpoint: guard.checkpoint().clone(),
-            challenge: h(34),
-            purpose: fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse,
-            preimage: fencing::encoding_bytes(
-                fencing::ProtectedEndpointSignaturePurposeV1::RpcResponse.domain(),
-                &h(35),
-            )
-            .unwrap(),
-        };
+        let request = oracle_signing_request(endpoint, &*guard);
         let work = Work::new(1000, 1 << 20).unwrap();
         let tight = MemoryBudget::new(0, 0).unwrap();
         let error = sign_with_paid_oracle_reply(
