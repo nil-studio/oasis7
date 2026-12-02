@@ -448,7 +448,7 @@ fn response_header_original_clones_pay_the_caller_before_real_signing() {
         assert_eq!(signatures.load(Ordering::SeqCst), 0);
 
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-        let work = Work::new(1_000_000, 1 << 30).unwrap();
+        let work = ReadWork::new(1_000_000, 1 << 30).unwrap();
         let before = work.remaining_read_bytes();
         let minimum = fixture.authority.definition().world.genesis_head().unwrap();
         let owner = endpoint
