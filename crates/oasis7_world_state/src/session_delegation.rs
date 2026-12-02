@@ -22,7 +22,7 @@ pub struct SessionDelegationRow {
     pub last_revocation_bytes: Vec<u8>,
     pub last_revocation_digest: [u8; 32],
     pub last_revocation_result_epoch: u32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub revocation_history: BTreeMap<u64, SessionRevocationRecord>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -165,6 +165,37 @@ impl SessionDelegationRegistry {
             .active_epoch
             .checked_add(1)
             .ok_or("session epoch exhausted")?;
+        // A legacy last-only row has one verifiable original, not a complete
+        // inferred history. Retain that exact evidence before overwriting it.
+        if row.last_revocation_nonce > 0
+            && !row
+                .revocation_history
+                .contains_key(&row.last_revocation_nonce)
+        {
+            let previous = SessionRevocation::decode(&row.last_revocation_bytes)
+                .map_err(|_| "legacy revoke encoding")?;
+            previous
+                .verify_signature()
+                .map_err(|_| "legacy revoke signature")?;
+            if previous.world_id != world
+                || previous.actor_id != request.actor_id
+                || previous.revocation_nonce != row.last_revocation_nonce
+                || previous.revoked_epoch.checked_add(1) != Some(row.last_revocation_result_epoch)
+                || row.last_revocation_result_epoch > row.active_epoch
+                || *blake3::hash(&row.last_revocation_bytes).as_bytes()
+                    != row.last_revocation_digest
+            {
+                return Err("legacy revoke binding".into());
+            }
+            row.revocation_history.insert(
+                row.last_revocation_nonce,
+                SessionRevocationRecord {
+                    original_bytes: row.last_revocation_bytes.clone(),
+                    digest: row.last_revocation_digest,
+                    result_epoch: row.last_revocation_result_epoch,
+                },
+            );
+        }
         row.active_epoch = next;
         row.active = false;
         row.last_revocation_nonce = request.revocation_nonce;
@@ -248,10 +279,13 @@ impl SessionDelegationRegistry {
             }
             // Validate every durable replay binding, not merely the latest.
             // A forged earlier result must not survive deserialization.
+            let mut previous_result = 0;
             for (nonce, stored) in &row.revocation_history {
                 let revoke = SessionRevocation::decode(&stored.original_bytes)
                     .map_err(|_| "stored revoke history encoding")?;
-                revoke.verify_signature().map_err(|_| "stored revoke history signature")?;
+                revoke
+                    .verify_signature()
+                    .map_err(|_| "stored revoke history signature")?;
                 if *nonce == 0
                     || *nonce > row.last_revocation_nonce
                     || revoke.revocation_nonce != *nonce
@@ -259,10 +293,19 @@ impl SessionDelegationRegistry {
                     || revoke.world_id != world
                     || revoke.revoked_epoch.checked_add(1) != Some(stored.result_epoch)
                     || stored.result_epoch > row.active_epoch
+                    || stored.result_epoch <= previous_result
                     || stored.digest != *blake3::hash(&stored.original_bytes).as_bytes()
                 {
                     return Err("stored revoke history binding".into());
                 }
+                previous_result = stored.result_epoch;
+            }
+            if !row.revocation_history.is_empty()
+                && !row
+                    .revocation_history
+                    .contains_key(&row.last_revocation_nonce)
+            {
+                return Err("stored revoke history missing latest".into());
             }
             if let Some(latest) = row.revocation_history.get(&row.last_revocation_nonce) {
                 if latest.original_bytes != row.last_revocation_bytes

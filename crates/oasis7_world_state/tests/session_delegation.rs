@@ -139,3 +139,86 @@ fn inactive_rows_require_the_current_certificate_signed_revocation() {
             .is_err()
     );
 }
+
+#[test]
+fn legacy_last_only_revoke_is_preserved_before_a_later_nonce_overwrites_it() {
+    let first = cert(0);
+    let master = SigningKey::from_bytes(&[7; 32]);
+    let mut registry = SessionDelegationRegistry::default();
+    registry.register(WORLD, &first.encode(), 1).unwrap();
+    let mut revoke = SessionRevocation {
+        world_id: WORLD,
+        actor_id: first.actor_id,
+        revoked_epoch: 0,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revoke.sign(&master).unwrap();
+    let original = revoke.encode();
+    registry.revoke(WORLD, &original).unwrap();
+    let actor = hex::encode(first.actor_id);
+    let mut legacy = serde_json::to_value(&registry).unwrap();
+    legacy["rows"][&actor]
+        .as_object_mut()
+        .unwrap()
+        .remove("revocation_history");
+    let mut restored: SessionDelegationRegistry = serde_json::from_value(legacy).unwrap();
+    restored.validate(WORLD).unwrap();
+    assert!(
+        serde_json::to_value(&restored).unwrap()["rows"][&actor]
+            .get("revocation_history")
+            .is_none()
+    );
+    registry.register(WORLD, &cert(1).encode(), 2).unwrap();
+    restored.register(WORLD, &cert(1).encode(), 2).unwrap();
+    revoke.revoked_epoch = 1;
+    revoke.revocation_nonce = 2;
+    revoke.sign(&master).unwrap();
+    registry.revoke(WORLD, &revoke.encode()).unwrap();
+    restored.revoke(WORLD, &revoke.encode()).unwrap();
+    assert_eq!(registry, restored);
+    let bytes = serde_cbor::to_vec(&restored).unwrap();
+    let mut restored: SessionDelegationRegistry = serde_cbor::from_slice(&bytes).unwrap();
+    restored.validate(WORLD).unwrap();
+    let before = restored.clone();
+    let retry = restored.revoke(WORLD, &original).unwrap();
+    assert!(retry.repeated);
+    assert_eq!(retry.result_epoch, 1);
+    assert_eq!(restored, before);
+    let value = serde_json::to_value(&restored).unwrap();
+    for fault in 0..4 {
+        let mut forged = value.clone();
+        let history = forged["rows"][&actor]["revocation_history"]
+            .as_object_mut()
+            .unwrap();
+        match fault {
+            0 => {
+                history.remove("2");
+            }
+            1 => {
+                let record = history.remove("1").unwrap();
+                history.insert("3".into(), record);
+            }
+            2 => {
+                let byte = history["1"]["original_bytes"][127].as_u64().unwrap();
+                history["1"]["original_bytes"][127] = serde_json::json!(byte ^ 1);
+            }
+            _ => {
+                let mut conflicting = revoke.clone();
+                conflicting.revocation_nonce = 1;
+                conflicting.sign(&master).unwrap();
+                let bytes = conflicting.encode();
+                history.insert(
+                    "1".into(),
+                    serde_json::json!({
+                        "original_bytes": bytes.to_vec(),
+                        "digest": blake3::hash(&bytes).as_bytes(),
+                        "result_epoch": 2,
+                    }),
+                );
+            }
+        }
+        let invalid: SessionDelegationRegistry = serde_json::from_value(forged).unwrap();
+        assert!(invalid.validate(WORLD).is_err());
+    }
+}
