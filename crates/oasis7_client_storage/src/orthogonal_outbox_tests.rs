@@ -361,3 +361,30 @@ fn decoding_never_loses_allocated_uncommitted_originals() {
     assert_eq!(state.pending().len(), 1);
     assert!(OutboxState::decode(&part(), &state.encode().unwrap()).is_ok());
 }
+
+#[cfg(unix)]
+#[path = "orthogonal_outbox_native_tests.rs"]
+mod native;
+
+#[test]
+fn duplicate_success_advances_tick_but_conflict_does_not() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
+    let original = raw(0, 1, 0);
+    state.enqueue(&authority(0), &cert(0), &original).unwrap();
+    let newer = authority_for(&cert(0), 100);
+    assert_eq!(
+        state.enqueue(&newer, &cert(0), &raw(0, 1, 512)),
+        Err(OutboxError::Conflict)
+    );
+    assert_eq!(state.last_service_tick(), 39);
+    state.enqueue(&newer, &cert(0), &original).unwrap();
+    assert_eq!(state.last_service_tick(), 100);
+    assert_eq!(state.pending()[0].original(), original);
+    assert_eq!(state.pending()[0].certificate(), cert(0));
+    assert!(
+        state
+            .enqueue(&authority_for(&cert(0), 80), &cert(0), &raw(0, 2, 0))
+            .is_err()
+    );
+    assert_eq!(state.pending().len(), 1);
+}

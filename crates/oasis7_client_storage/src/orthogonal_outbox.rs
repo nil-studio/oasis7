@@ -242,6 +242,7 @@ impl OutboxState {
             .find(|old| old.epoch == record.epoch && old.seq == record.seq)
         {
             return if old.original == record.original && old.certificate == record.certificate {
+                self.0.last_tick = payload.current_tick.get();
                 Ok(old.clone())
             } else {
                 Err(OutboxError::Conflict)
@@ -417,3 +418,9 @@ impl OutboxState {
 #[cfg(test)]
 #[path = "orthogonal_outbox_tests.rs"]
 mod tests;
+
+#[cfg(unix)]
+#[path = "orthogonal_outbox_native.rs"]
+mod native;
+#[cfg(unix)]
+pub use native::{DurablePacket, NativeOutbox};
