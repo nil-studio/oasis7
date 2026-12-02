@@ -391,6 +391,40 @@ class BuildAndBundles(unittest.TestCase):
                     else:
                         self.assertNotIn('ordinary_baseline_units', state)
 
+    def test_snapshot_descriptor_does_not_read_the_producer_checkout(self):
+        with patch.object(artifacts, 'workspace_package_manifests',
+                          side_effect=AssertionError('descriptor read the source checkout')):
+            self.assertIn('viewer-snapshot-tests',
+                          [name for name, _, _ in artifacts.build_variants('ordinary')])
+
+    def test_selected_snapshot_producer_rejects_unknown_features_before_cargo(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(artifacts, 'build_variants', return_value=[('viewer-snapshot-tests',
+                    ['test', '-p', 'fixture_owner', '--lib', '--features', 'missing', '--no-run'], ['missing'])]), \
+                patch.object(artifacts, 'workspace_package_manifests', return_value={
+                    'fixture_owner': {'features': {}}}), \
+                patch.object(artifacts.subprocess, 'Popen') as cargo:
+            with self.assertRaisesRegex(ValueError, 'unknown or invalid support feature'):
+                artifacts.build(Path(temporary) / 'bundle', 'ordinary')
+            cargo.assert_not_called()
+
+    def test_snapshot_assembly_uses_declared_features_for_any_owner(self):
+        owner = 'fixture_owner'
+        capability = dict(ordinary_package=True, snapshot_assembly_features=['native-host'])
+        with patch.object(artifacts, '_load_scope_capabilities', return_value={owner: capability}), \
+             patch.object(artifacts, 'workspace_package_manifests', return_value={owner: {'features': {'native-host': []}}}):
+            self.assertEqual(artifacts.snapshot_assembly_features(owner), ['native-host'])
+            with self.assertRaises(ValueError):
+                artifacts.support_declared_features(owner, ['missing'], [])
+            for invalid in (None, 'native-host', ['native-host', 'native-host'],
+                            ['test_tier_required'], ['test_tier_full'], ['bad/path']):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    with patch.object(artifacts, '_load_scope_capabilities', return_value={
+                            owner: dict(capability, snapshot_assembly_features=invalid)}):
+                        artifacts.snapshot_assembly_features(owner)
+        with patch.object(artifacts, '_load_scope_capabilities', return_value={}):
+            self.assertEqual(artifacts.snapshot_assembly_features(owner), [])
+
     def test_formal_builder_does_not_wait_for_ordinary_targets(self):
         formal = artifacts.build_variants('formal')
         ordinary = artifacts.build_variants('ordinary')

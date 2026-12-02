@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
 
@@ -636,6 +637,106 @@ class ScheduledProductionBinary(unittest.TestCase):
             {'hostpkg': set(inputs['manifests']['hostpkg']['features'])},
             source_inputs=inputs, production_binary=proof, production_proof_paths=used)
         return result, used
+
+    def test_default_production_statement_requires_an_isolated_exact_build(self):
+        config, inputs, path = self.fixture()
+        inputs['manifests']['hostpkg']['bin'][0]['required-features'] = ['legacy_host']
+        body = ('#[cfg(not(any(test, feature="test_tier_required")))] pub struct Phase; '
+                '#[cfg(not(any(test, feature="test_tier_required")))] impl Drop for Phase { fn drop(&mut self) {} } '
+                '#[inline] pub fn value() -> u32 { '
+                '#[cfg(not(any(test, feature="test_tier_required")))] { drop(Phase); return 7; } 9 }')
+        inputs['sources'][path] = body.encode()
+        inputs['sources']['crates/hostpkg/src/layer.rs'] = b'pub mod child; pub use self::child::value;'
+        inputs['ref_sources']['source'][path] = body
+        with self.assertRaises(selector.TestPolicyError):
+            self.check_policy(inputs, path, selector.scheduled_viewer_production_binary(config, inputs))
+        proof = selector.scheduled_viewer_default_production_binary(config, inputs)
+        used = set()
+        result = selector.changed_test_policy(
+            'base', 'source', [path], {path: {'hostpkg'}}, {'hostpkg'},
+            {'hostpkg': set(inputs['manifests']['hostpkg']['features'])},
+            source_inputs=inputs, default_production_binary=proof,
+            default_production_proof_paths=used)
+        self.assertEqual(used, {path})
+        self.assertIn(path, result[2])
+        self.assertEqual(proof['features'], ['legacy_host'])
+        self.assertEqual(proof['enabled_features'], ['default', 'legacy_host'])
+        spec = importlib.util.spec_from_file_location('default_artifacts', HERE / 'ci-test-artifacts.py')
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'src/bin').mkdir(parents=True)
+            (root / 'Cargo.toml').write_text('[package]\nname="hostpkg"\nversion="0.1.0"\n'
+                '[[bin]]\nname="host"\npath="src/bin/host.rs"\nrequired-features=["legacy_host"]\n'
+                '[features]\ndefault=[]\ntest_tier_required=["legacy_host"]\nlegacy_host=[]\n')
+            for name, contents in inputs['sources'].items():
+                (root / name.removeprefix('crates/hostpkg/')).write_bytes(contents)
+            with (root / 'src/lib.rs').open('ab') as stream:
+                stream.write(b'\n#[test] fn original_behavior() { assert_eq!(gated::value(), 9); }')
+            for command in (['cargo', 'generate-lockfile'], ['git', 'init', '-q'], ['git', 'add', '.'],
+                            ['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid',
+                             'commit', '-qm', 'fixture']):
+                subprocess.run(command, cwd=root, check=True, capture_output=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
+                        groups=['oasis7_required'], oasis7_required_packages=['hostpkg'],
+                        architecture=dict(source=sha, tested=sha), ordinary_default_production_binary=proof)
+            bundle, restored = root / 'bundle', root / 'restored'
+            with patch.object(artifacts, 'ROOT', root), \
+                    patch.object(artifacts, 'required_packages', return_value=['hostpkg']), \
+                    patch.object(artifacts, 'required_arguments', return_value=[
+                        '-p', 'hostpkg', '--lib', '--features', 'test_tier_required']), \
+                    patch.dict(os.environ, SOURCE_SHA=sha):
+                variants = artifacts.build_variants('ordinary', plan)
+                isolated = next(item for item in variants if item[0] == 'default-production-viewer')
+                self.assertIn(isolated, artifacts.batch_ordinary_viewer_build(variants))
+                self.assertEqual(isolated[1], ['build', '-p', 'hostpkg', '--bin', 'host', '--features', 'legacy_host'])
+                artifacts.build(bundle, 'ordinary', plan=plan)
+                archive = root / 'bundle.tar.gz'
+                artifacts.pack(bundle, archive, suite='ordinary', plan=plan)
+                restored.mkdir()
+                with tarfile.open(archive) as packed:
+                    packed.extractall(restored, filter='data')
+                manifest, _ = artifacts.load(restored, suite='ordinary', plan=plan)
+                entry = manifest['binaries']['default-production-viewer']
+                subprocess.run([str(restored / entry['path'])], check=True)
+                for damage in ({}, {'test': True}, {'features': ['default', 'legacy_host', 'test_tier_required']},
+                               {'features': ['legacy_host']}, {'requested_features': []},
+                               {'package': 'former_owner'}, {'default_features': False},
+                               {'target': 'other'}, {'profile': {'test': True}}, {'variant': 'required'}):
+                    broken = dict(manifest, binaries=dict(manifest['binaries']))
+                    broken['binaries']['default-production-viewer'] = dict(entry, **damage) if damage else {}
+                    with self.subTest(damage=damage), self.assertRaises(ValueError):
+                        artifacts.validate_default_production_binary(broken)
+
+    def test_default_production_rejects_uncompiled_opaque_and_test_statements(self):
+        cases = [
+            '#[cfg(test)] pub fn value() { #[cfg(not(feature="test_tier_required"))] let n = 7; }',
+            '#[erase] pub fn value() { #[cfg(not(feature="test_tier_required"))] let n = 7; }',
+            'pub fn value() { #[cfg(feature="disabled")] { #[cfg(not(feature="test_tier_required"))] let n = 7; } }',
+            'pub fn value() { #[cfg(feature="disabled")] let f = || { #[cfg(not(feature="test_tier_required"))] let n = 7; }; }',
+            'pub fn value() { wrap! { #[cfg(not(feature="test_tier_required"))] let n = 7; } }',
+            'pub fn value() { #[cfg(not(feature="test_tier_required"))] fn nested() {} }',
+            '#[cfg_attr(feature="legacy_host", erase)] pub fn value() { #[cfg(not(feature="test_tier_required"))] let n = 7; }',
+            'pub fn value() { #[cfg(unknown_predicate)] { #[cfg(not(feature="test_tier_required"))] let n = 7; } }',
+        ]
+        for body in cases:
+            with self.subTest(body=body):
+                config, inputs, path = self.fixture()
+                inputs['manifests']['hostpkg']['bin'][0]['required-features'] = ['legacy_host']
+                inputs['manifests']['hostpkg']['features']['disabled'] = []
+                inputs['sources'][path] = body.encode()
+                inputs['ref_sources']['source'][path] = body
+                proof = selector.scheduled_viewer_default_production_binary(config, inputs)
+                used = set()
+                try:
+                    selector.changed_test_policy('base', 'source', [path], {path: {'hostpkg'}}, {'hostpkg'},
+                        {'hostpkg': set(inputs['manifests']['hostpkg']['features'])}, source_inputs=inputs,
+                        default_production_binary=proof, default_production_proof_paths=used)
+                except selector.TestPolicyError:
+                    pass
+                self.assertFalse(used)
 
     def test_real_production_impl_build_and_artifact_are_required(self):
         config, inputs, path = self.fixture()
