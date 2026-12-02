@@ -8,7 +8,7 @@ ALLOWED_CAPABILITY_KEYS = frozenset({
     "ordinary_package", "support_profile", "inline_dedicated_partition", "compact_non_runtime_excluded",
     "required_wasm_build", "full_tier_requires_host_docker", "host_docker_wasm_fixtures",
     "splittable_lib_harness", "group_library_proof", "platform_cfg_assumptions",
-    "no_default_features_production_check", "ordinary_v1_harness_costs",
+    "no_default_features_production_check", "ordinary_v1_harness_costs", "snapshot_assembly_features",
 })
 ALLOWED_SUPPORT_KEYS = frozenset({"profile_id", "partition", "requires_host_runner", "extra_features", "wasm_compile_feature_sets"})
 ALLOWED_SUPPORT_PARTITIONS = frozenset({"custody", "other"})
@@ -58,6 +58,12 @@ def validate_package_capabilities_static(
         fixtures = _req_strs(raw.get("host_docker_wasm_fixtures", []), f"{pkg}.host_docker_wasm_fixtures")
         if set(fixtures) - ALLOWED_HOST_DOCKER_FIXTURES or (fixtures and not host_docker):
             raise ValueError(f"{pkg}: invalid host_docker_wasm_fixtures or missing full_tier_requires_host_docker")
+        if "snapshot_assembly_features" in raw:
+            assembly = _req_strs(raw["snapshot_assembly_features"], f"{pkg}.snapshot_assembly_features")
+            if (not ordinary or len(assembly) > 16 or assembly != sorted(set(assembly))
+                    or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", feature)
+                           or feature in {"test_tier_required", "test_tier_full"} for feature in assembly)):
+                raise ValueError(f"{pkg}.snapshot_assembly_features invalid")
         costs = raw.get("ordinary_v1_harness_costs")
         if costs is not None:
             if (not ordinary or not isinstance(costs, Mapping) or not costs or len(costs) > 256
@@ -128,6 +134,10 @@ def validate_package_capabilities_against_workspace(
         raise ValueError(f"package_capabilities workspace mismatch: missing={missing}, extra={extra}")
     if package_features is not None:
         for pkg, raw in capabilities.items():
+            assembly = raw.get("snapshot_assembly_features", [])
+            unknown_assembly = sorted(set(assembly) - set(package_features.get(pkg, ())))
+            if unknown_assembly:
+                raise ValueError(f"{pkg}: unknown snapshot_assembly_features: {unknown_assembly}")
             pcfg = raw.get("platform_cfg_assumptions") if isinstance(raw, Mapping) else None
             if isinstance(pcfg, Mapping) and "known_target_features" in pcfg:
                 unknown = sorted(set(pcfg["known_target_features"]) - set(package_features.get(pkg, ())))

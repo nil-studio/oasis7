@@ -965,14 +965,15 @@ def required_packages(plan=None):
 
 
 def resolve_ordinary_execution_contract(plan):
-    """Verify and return required materialized ordinary_execution_contract v1 (S5 fail-closed)."""
+    """Verify the materialized contract; v2 also requires controlled production proof."""
     if not isinstance(plan, dict):
         raise ValueError('ordinary plan must be a JSON object')
     raw = plan.get('ordinary_execution_contract')
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
-    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (2 if 'ordinary_production_binary' in plan else 1)
+    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (3 if 'ordinary_default_production_binary' in plan
+                else 2 if 'ordinary_production_binary' in plan else 1)
             or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
@@ -1510,7 +1511,8 @@ def production_binary_contract(plan):
             or spec['features'] != ['test_tier_required'] or spec['default_features'] is not True
             or not isinstance(plan.get('ordinary_execution_contract'), dict)
             or type(plan['ordinary_execution_contract'].get('version')) is not int
-            or plan['ordinary_execution_contract']['version'] != 2
+            or plan['ordinary_execution_contract']['version'] != (
+                3 if 'ordinary_default_production_binary' in plan else 2)
             or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
         raise ValueError('invalid scheduled production binary contract')
     return spec
@@ -1538,9 +1540,50 @@ def validate_production_binary(manifest):
     validate_production_context(binary)
 
 
+def default_production_binary_contract(plan):
+    if not isinstance(plan, dict) or 'ordinary_default_production_binary' not in plan:
+        return None
+    spec = plan['ordinary_default_production_binary']
+    if (not isinstance(spec, dict) or set(spec) != {'version', 'package', 'binary', 'features',
+                                                  'enabled_features', 'default_features'}
+            or type(spec['version']) is not int or spec['version'] != 1
+            or spec['default_features'] is not True
+            or any(not isinstance(spec[key], str) or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', spec[key]) is None
+                   for key in ('package', 'binary'))
+            or any(not isinstance(spec[key], list) or len(spec[key]) > 256
+                   or any(not isinstance(value, str) or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', value) is None
+                          for value in spec[key]) or spec[key] != sorted(set(spec[key]))
+                   for key in ('features', 'enabled_features'))
+            or not set(spec['features']) <= set(spec['enabled_features'])
+            or set(spec['enabled_features']) & {'test_tier_required', 'test_tier_full'}
+            or not isinstance(plan.get('ordinary_execution_contract'), dict)
+            or type(plan['ordinary_execution_contract'].get('version')) is not int
+            or plan['ordinary_execution_contract']['version'] != 3
+            or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
+        raise ValueError('invalid isolated default production binary contract')
+    return spec
+
+
+def validate_default_production_binary(manifest):
+    spec = default_production_binary_contract(manifest.get('execution_plan'))
+    if spec is None or manifest.get('scope') not in ('ordinary', 'all'):
+        return
+    entry = manifest.get('binaries', {}).get('default-production-viewer', {})
+    if (not isinstance(entry, dict) or entry.get('package') != spec['package'] or entry.get('target') != spec['binary']
+            or entry.get('target_kind') != ['bin'] or entry.get('test') is not False
+            or not isinstance(entry.get('profile'), dict) or entry['profile'].get('test') is not False
+            or entry.get('default_features') is not True
+            or entry.get('variant') != 'default-production-viewer'
+            or entry.get('requested_features') != spec['features']
+            or entry.get('features') != spec['enabled_features']):
+        raise ValueError('missing exact isolated default production binary artifact')
+    validate_production_context(entry)
+
+
 def validate_ordinary_selection(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
+    validate_default_production_binary(manifest)
     partition = manifest.get('ordinary_partition')
     if partition is not None and manifest.get('scope') != 'ordinary':
         raise ValueError('ordinary partition requires an ordinary bundle')
@@ -1749,6 +1792,23 @@ def load_legacy_viewer_process_consumers(scope_config=None):
     return frozenset(packages)
 
 
+def snapshot_assembly_features(package):
+    """Default snapshot coverage may need assembly, never either test tier."""
+    capability = _load_scope_capabilities().get(package, {})
+    if not isinstance(capability, dict):
+        raise ValueError('invalid snapshot assembly capability')
+    features = capability.get('snapshot_assembly_features', [])
+    if (not isinstance(features, list) or len(features) > 16
+            or any(not isinstance(feature, str)
+                   or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+.-]*', feature)
+                   or feature in {'test_tier_required', 'test_tier_full'} for feature in features)
+            or features != sorted(set(features))
+            or (features and capability.get('ordinary_package') is not True)):
+        raise ValueError('invalid snapshot assembly features')
+    return features
+
+
+
 def build_variants(scope, plan=None, ordinary_partition=None):
     if ordinary_partition is not None and scope != 'ordinary':
         raise ValueError('ordinary partition requires ordinary build scope')
@@ -1762,6 +1822,14 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     snapshot_owners = scope_cfg.get('snapshot_regression_owners') or _DEFAULT_SCOPE_CONFIG.get('snapshot_regression_owners', {})
     viewer_spec = build_contracts.get('viewer_binary', {})
     production = production_binary_contract(plan)
+    default_production = default_production_binary_contract(plan)
+    default_variants = []
+    if default_production is not None:
+        spec = default_production
+        command = ['build', '-p', spec['package'], '--bin', spec['binary']]
+        if spec['features']:
+            command += ['--features', ','.join(spec['features'])]
+        default_variants = [('default-production-viewer', command, spec['features'])]
     if production is not None:
         viewer_spec = {'package': production['package'], 'bin': production['binary']}
     runtime_spec = build_contracts.get('runtime_binary', {})
@@ -1778,10 +1846,12 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         ('endpoint', ['build', '-p', endpoint_spec['package'], '--bin', endpoint_spec['bin'], '--release'], []),
         ('distfs-tests', ['test', '-p', distfs_lib_pkg, '--lib', '--no-run'], []),
         *( [('snapshot-tests', ['test', '-p', 'oasis7', '--lib', '--no-run'], [])] if 'oasis7' in required_pkgs else [] ),
-        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib', '--no-run'], []),
+        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib',
+            *(['--features', ','.join(assembly)] if (assembly := snapshot_assembly_features(viewer_snapshot_pkg)) else []),
+            '--no-run'], assembly),
     ]
     if scope == 'all':
-        return variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
+        return variants + default_variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
     if scope == 'ordinary':
         targets = ordinary_fast_targets(plan)
         selected_targets = ordinary_partition_targets(plan, ordinary_partition)
@@ -1804,9 +1874,9 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             selected.extend(v for v in variants if owners.get(v[0]) in packages
                             and (v[0] != 'viewer-snapshot-tests' or not reuse_ordinary_viewer_snapshot(plan)
                                  or owners[v[0]] + '/test_tier_required' not in features))
-            return (selected + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
+            return (selected + default_variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
                     + target_build_variants(ordinary_risk_supplements(plan), 'required-risk-'))
-        return [v for v in variants if v[0] in ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')]
+        return [v for v in variants if v[0] in ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')] + default_variants
     if scope in ('formal', 'storage', *BUILD_COMPONENTS):
         # Keep both core libraries and the exact Chain binary harness. Chain
         # configuration library tests belong to the ordinary required variant;
@@ -2164,6 +2234,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     for variant, args, features in variants:
+        if variant == 'viewer-snapshot-tests' and features:
+            support_declared_features(args[args.index('-p') + 1], features, [])
         logical_variant = 'required' if variant.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX) else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
         if (members and scope == 'ordinary' and plan is not None
@@ -2171,7 +2243,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             key = target_build_key(target_specs[variant])
             members = {name: target for name, target in target_specs.items()
                        if name.startswith('required-fast-') and target_build_key(target) == key}
-        controlled = variant == 'viewer' and production_binary_contract(plan) is not None
+        controlled = ((variant == 'viewer' and production_binary_contract(plan) is not None)
+                      or (variant == 'default-production-viewer'
+                          and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
@@ -2782,7 +2856,8 @@ def dependency_closure(manifest, config, suite=None, shard=None):
     if suite == 'ordinary':
         required = {name for name, binary in binaries.items()
                     if (binary.get('ordinary') and set(binary['tests']) - set(binary['ignored_tests']))
-                    or name in ('viewer', 'snapshot-tests', 'viewer-snapshot-tests') or name.startswith('required-executable-')}
+                    or name in ('viewer', 'snapshot-tests', 'viewer-snapshot-tests', 'default-production-viewer')
+                    or name.startswith('required-executable-')}
         for owner, _ in snapshot_regressions(manifest):
             if owner not in required:
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
