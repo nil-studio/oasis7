@@ -24,10 +24,14 @@ pub struct WorldAuthority<'a> {
 pub struct AuthorizedBlob {
     request: PresignRequest,
     certificate: Vec<u8>,
+    original_digest: [u8; 32],
 }
 impl AuthorizedBlob {
     pub fn request(&self) -> &PresignRequest {
         &self.request
+    }
+    pub fn original_digest(&self) -> [u8; 32] {
+        self.original_digest
     }
 }
 impl<'a> WorldAuthority<'a> {
@@ -170,6 +174,7 @@ impl<'a> WorldAuthority<'a> {
         Ok(AuthorizedBlob {
             request,
             certificate: certificate.to_vec(),
+            original_digest: *blake3::hash(raw).as_bytes(),
         })
     }
     pub fn refresh_blob(&self, request: &AuthorizedBlob) -> Result<()> {
