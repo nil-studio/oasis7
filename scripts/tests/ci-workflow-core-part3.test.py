@@ -301,51 +301,6 @@ def validate_candidate_graph(workflow, config):
 
 
 class WorkflowCorePart3(unittest.TestCase):
-    def test_preview_invocation_passes_plan_only_to_its_actual_consumers(self):
-        preview_job = JOBS['pr-fast-preview'] if 'pr-fast-preview' in JOBS else workflow_jobs((ROOT / '.github/workflows/pr-fast-preview.yml').read_text())['pr-fast-preview']
-        step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)',
-                                                preview_job, re.M | re.S)
-                    if 'name: Execute actual preview group' in step)
-        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / 'scripts').mkdir()
-            (root / 'scripts/ci-tests.sh').write_text(
-                '#!/usr/bin/env bash\nprintf "%s\\0" "$@" > "$ARGV_LOG"\n'
-                + 'cat "$OASIS7_CI_ARCHITECTURE_PLAN_FILE" > "$PLAN_LOG"\nexit "$DRIVER_EXIT"\n')
-            for sample, groups in (
-                ('runtime-world', ('baseline', 'rust_baseline', 'oasis7_required', 'consensus', 'distfs', 'net', 'node')),
-                ('game-client-private-unix', ('baseline', 'rust_baseline', 'oasis7_required')),
-                ('world-state-unit-tests', ('baseline', 'rust_baseline', 'oasis7_required')),
-            ):
-                selection = root / 'previews' / sample / 'selection.json'
-                selection.parent.mkdir(parents=True)
-                data = {'sample': sample, 'reasons': ["quoted ' \" \\\n$(touch transport-must-not-execute)\nPY\n" * 4000]}
-                selection.write_text(json.dumps(data))
-                self.assertGreater(selection.stat().st_size, 128 * 1024)
-                for group in groups:
-                    partitions = ('oasis7_runtime', 'oasis7_world_state') if (
-                        sample == 'runtime-world' and group == 'oasis7_required') else ('all',)
-                    for partition in partitions:
-                        for code in (0, 19):
-                            result = subprocess.run(['bash', '-c', script], cwd=root, text=True, capture_output=True,
-                                env=dict(os.environ, PREVIEW_GROUP=group, PREVIEW_SAMPLE=sample,
-                                         PREVIEW_PARTITION=partition, RUNNER_TEMP=str(root),
-                                         GITHUB_WORKSPACE=str(root), ARGV_LOG=str(root / 'args'),
-                                         PLAN_LOG=str(root / 'plan-log'), DRIVER_EXIT=str(code)))
-                            args = (root / 'args').read_text().strip('\0').split('\0')
-                            expected = ['required', '--group', group]
-                            if group in ('rust_baseline', 'oasis7_required', 'distfs'):
-                                expected.extend(['--plan', str(selection)])
-                            if group == 'oasis7_required':
-                                expected.extend(['--ordinary-partition', partition])
-                            expected.extend(['--repo-root', str(root)])
-                            with self.subTest(sample=sample, group=group, partition=partition, driver_exit=code):
-                                self.assertEqual(args, expected)
-                                self.assertEqual(json.loads((root / 'plan-log').read_text()), data)
-                                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-                                self.assertFalse((root / 'transport-must-not-execute').exists())
-
     def test_distfs_workflow_binds_new_handoffs_and_preserves_old_source_ref_cli(self):
         job = JOBS['distfs']
         self.assertIn('ref: ${{ needs.select.outputs.tested_sha }}', job)

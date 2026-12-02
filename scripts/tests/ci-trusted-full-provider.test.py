@@ -296,6 +296,57 @@ prepare_full_provider_artifact
         self.assertEqual(observed['m1.power.storage.wasm'], active['m1.power.storage'])
         self.assertNotEqual(observed['m1.power.storage.wasm'], legacy['m1.power.storage'])
 
+    def test_candidate_consumer_and_producer_gate(self):
+        event = self.directory / 'candidate-dispatch.json'
+        event.write_text(json.dumps({'inputs': {'run_mode': 'full', 'source_ref': self.source}}))
+        candidate = {
+            'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': handoff.REPOSITORY,
+            'GITHUB_REF': 'refs/heads/topic', 'GITHUB_SHA': '1' * 40,
+            'GITHUB_WORKFLOW_SHA': '2' * 40, 'GITHUB_JOB': 'candidate-full-regression',
+            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_EVENT_PATH': str(event),
+            'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'X64',
+        }
+        handoff.candidate_consumer(candidate)
+        for name, changed in [('GITHUB_EVENT_NAME', 'schedule'), ('GITHUB_EVENT_NAME', 'pull_request'),
+                              ('GITHUB_JOB', 'full-regression'), ('GITHUB_REPOSITORY', 'other/repo'),
+                              ('GITHUB_ACTIONS', 'false')]:
+            with self.subTest(name=name, changed=changed), self.assertRaises(ValueError):
+                handoff.candidate_consumer(candidate | {name: changed})
+        bad_event = self.directory / 'bad-dispatch.json'
+        bad_event.write_text(json.dumps({'inputs': {'run_mode': 'other'}}))
+        with self.assertRaises(ValueError):
+            handoff.candidate_consumer(candidate | {'GITHUB_EVENT_PATH': str(bad_event)})
+
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
+        original = 'prepare_full_provider_artifact() {'
+        command = original + driver.split(original, 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+        for extra_env, expected in (
+                ({}, 'ci-trusted-full-provider.py consume --root'),
+                ({'OASIS7_FULL_PROVIDER_CANDIDATE': '1'}, 'ci-trusted-full-provider.py consume --candidate --root'),
+                ({'GITHUB_JOB': 'candidate-full-regression'}, 'ci-trusted-full-provider.py consume --candidate --root')):
+            script = command + r'''
+run() { printf '%s %s %s %s\n' "${2##*/}" "$3" "$4" "$5"; return 19; }
+repo_root=$1; driver_dir=$repo_root; ci_python=python3
+export OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE=/absent SOURCE_SHA=sha
+export GITHUB_RUN_ID=711 GITHUB_RUN_ATTEMPT=2 OASIS7_TRUSTED_FULL_PROVIDER_ARTIFACT_ID=55
+export OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT=1 OASIS7_TRUSTED_FULL_PROVIDER_SHA256=digest
+prepare_full_provider_artifact
+'''
+            result = subprocess.run(['bash', '-c', script, 'test', str(self.checkout)],
+                                    env=os.environ | extra_env, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 19, result.stderr)
+            self.assertTrue(result.stdout.strip().startswith(expected), result.stdout)
+
+        producer = str(ROOT / 'scripts/ci-full-provider-producer.sh')
+        for kind, job_name in (('candidate-provider', 'candidate-full-regression-provider'),
+                               ('candidate-builtins', 'candidate-full-regression-builtins')):
+            cmd = ['bash', '-c', 'source "$1"; verify_candidate_provider_job "$2" "$3"', 'cand-auth',
+                   producer, self.source, kind]
+            env_ok = dict(os.environ, **(candidate | {'GITHUB_JOB': job_name}))
+            self.assertEqual(subprocess.run(cmd, env=env_ok, check=False).returncode, 0)
+            self.assertNotEqual(subprocess.run(cmd, env=env_ok | {'GITHUB_JOB': 'full-regression-provider'}, check=False).returncode, 0)
+            self.assertNotEqual(subprocess.run(cmd, env=env_ok | {'GITHUB_EVENT_NAME': 'schedule'}, check=False).returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

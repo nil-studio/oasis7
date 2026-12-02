@@ -625,46 +625,13 @@ class OfficialInputs(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    def assert_diagnostic_job_contract(self, job):
-        self.assertIn("github.event_name == 'workflow_dispatch'",job)
-        self.assertIn('timeout-minutes: 20',job)
-        self.assertIn('permissions:\n      contents: read',job)
-        for forbidden in ('security-events','GH_TOKEN','GITHUB_TOKEN','upload-sarif','codeql/analyze','--admin','continue-on-error'):
-            self.assertNotIn(forbidden,job)
-
-    def test_native_extraction_uses_mold_within_the_fixed_preparation_budget(self):
-        text=(P.resolve().parents[2]/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
-        job=workflow_job(text, 'codeql-rust-model-diagnostic')
-        steps=re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-        setups=[i for i, step in enumerate(steps)
-                if 'uses: ./.github/actions/setup-linux-mold' in step]
-        self.assertEqual(len(setups), 1)
-        setup=setups[0]
-        # Rust extraction can compile build.rs and procedural macros even with
-        # build-mode=none; the QL-only plan must retain its no-Rust preparation.
-        self.assertIn("if: inputs.model_probe != 'trait-scope-plan'\n", steps[setup])
-        self.assertIn('MODEL_DEADLINE=', steps[0])
-        self.assertLess(0, setup)
-        self.assertIn('ref: ${{ github.workflow_sha }}', steps[setup-1])
-        self.assertIn('sparse-checkout: .github/actions/setup-linux-mold\n', steps[setup-1])
-        self.assertNotIn('path:', steps[setup-1])
-        self.assertIn('ref: ${{ github.workflow_sha }}', steps[setup+1])
-        self.assertNotIn('sparse-checkout:', steps[setup+1])
-        self.assertNotIn('path:', steps[setup+1])
-        self.assertIn('ref: 49b25e1ab631ffb433bce88709fa5601720cfc17\n', steps[setup+2])
-        self.assertIn('path: model-source\n', steps[setup+2])
-        for checkout in (steps[setup-1], steps[setup+1], steps[setup+2]):
-            self.assertIn('uses: actions/checkout@', checkout)
-            self.assertIn('persist-credentials: false\n', checkout)
-        for boundary in ('Set up selected immutable Rust CodeQL bundle',
-                         'Diagnose selected public-model partition'):
-            self.assertLess(setup, next(i for i, step in enumerate(steps) if boundary in step))
+    def test_diagnostic_workflow_is_retired(self):
+        root=P.resolve().parents[2]
+        self.assertFalse((root/'.github/workflows/codeql-rust-model-diagnostic.yml').exists())
 
     def test_literal_manual_has_no_scan_or_required_override(self):
         root=P.resolve().parents[2];text=(root/'.github/workflows/rust.yml').read_text()
-        diag=(root/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
-        job=workflow_job(diag, 'codeql-rust-model-diagnostic')
-        self.assert_diagnostic_job_contract(job)
+        self.assertFalse((root/'.github/workflows/codeql-rust-model-diagnostic.yml').exists())
         # Evaluate the real selection guard instead of requiring its historical
         # one-line spelling. Schedule-only admission may precede select.
         condition=re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)',
@@ -694,39 +661,8 @@ class Workflow(unittest.TestCase):
             text,
         )
         self.assertEqual(m.MODEL_BUNDLE_VERSIONS,('2.27.2','2.27.3'))
-        for version in m.MODEL_BUNDLE_VERSIONS:self.assertIn(version,job);self.assertIn(m.BUNDLES[version]['sha256'],job)
-        self.assertIn(' + 1080 ',job);self.assertIn('64 * 1024**2',job)
-        self.assertRegex(job, r'(?m)^      image: ghcr\.io/nil-studio/oasis7/ci-codeql-rust@sha256:[a-f0-9]{64}$')
-        self.assertIn('options: --user 1001:1001 --init --read-only', job)
-        self.assertIn('packages: read', job)
-        self.assertLess(job.index('TMPDIR=%s'), job.index('Configure mold for Linux host linking'))
-        installation = job.split('if [ "$MODEL_PROBE" != trait-scope-plan ]; then',1)[1].split('          fi',1)[0]
-        self.assertEqual(job.count('rustup toolchain install'), 2)
-        self.assertEqual(installation.count('rustup toolchain install'), 2)
-        self.assertIn('mkdir -- "$RUSTUP_HOME" "$CARGO_HOME"', installation)
-        self.assertIn('install "$RUST_TOOLCHAIN" --no-self-update --profile minimal --component rustfmt --component clippy', installation)
-        self.assertIn('install 1.98.1 --profile minimal --no-self-update', installation)
         self.assertIn('run python3 ./scripts/security/codeql-rust-model-diagnostic.test.py',
                       (root/'scripts/ci-tests.sh').read_text())
-
-    def test_job_boundary_excludes_neighbors_but_keeps_own_security_checks(self):
-        text=(P.resolve().parents[2]/'.github/workflows/codeql-rust-model-diagnostic.yml').read_text()
-        job=workflow_job(text, 'codeql-rust-model-diagnostic')
-        for neighbor in ('periodic-admission', 'different_job', 'select'):
-            fixture=('jobs:\n  codeql-rust-model-diagnostic:\n' + job
-                     + '\n  ' + neighbor + ':\n    env:\n      GH_TOKEN: neighbor-only\n')
-            with self.subTest(neighbor=neighbor):
-                extracted=workflow_job(fixture, 'codeql-rust-model-diagnostic')
-                self.assertEqual(extracted.strip(), job.strip())
-                self.assert_diagnostic_job_contract(extracted)
-        for forbidden in ('security-events','GH_TOKEN','GITHUB_TOKEN','upload-sarif',
-                          'codeql/analyze','--admin','continue-on-error'):
-            with self.subTest(forbidden=forbidden), self.assertRaises(AssertionError):
-                self.assert_diagnostic_job_contract(job + '\n    probe: ' + forbidden + '\n')
-        for invalid in ('jobs:\n  other:\n    runs-on: ubuntu-24.04\n',
-                        'jobs:\n  codeql-rust-model-diagnostic:\n' + job
-                        + '\n  codeql-rust-model-diagnostic:\n' + job):
-            with self.assertRaises(ValueError): workflow_job(invalid, 'codeql-rust-model-diagnostic')
 
 
 if __name__=='__main__':unittest.main()

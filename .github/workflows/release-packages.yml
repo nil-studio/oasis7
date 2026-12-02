@@ -63,7 +63,6 @@ jobs:
       checkoutSha: ${{ steps.source.outputs.checkoutSha }}
       webImageCompatible: ${{ steps.source.outputs.webImageCompatible }}
       soakImage: ${{ steps.soak-image.outputs.compatible }}
-      runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}
       runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}
       runtimePackageImage: ${{ steps.package-container.outputs.compatible }}
       version: ${{ steps.source.outputs.version }}
@@ -458,7 +457,7 @@ jobs:
       OASIS7_WASM_BUILD_STD: "1"
       OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
     container:
-      image: ${{ needs.plan.outputs.runtimeSyncImage == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || '' }}
+      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
       credentials:
@@ -475,30 +474,19 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
           sparse-checkout: .github/actions/setup-linux-mold
-      - name: Configure mold for Linux host linking
-        if: ${{ !job.container.id }}
-        uses: ./.github/actions/setup-linux-mold
-        with:
-          cache_read_only: ${{ needs.plan.outputs.readOnly == 'true' }}
       - name: Save executing workflow tools before the planned source checkout
-        env:
-          RUNTIME_SYNC_CONTAINER: ${{ job.container.id != '' }}
         run: |
           set -euo pipefail
-          if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then
-            test "$(id -u):$(id -g)" = 0:0
-            test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
-            git config --global --add safe.directory "$GITHUB_WORKSPACE"
-            git config --global --add safe.directory /home/runner/work/oasis7/oasis7
-          fi
+          test "$(id -u):$(id -g)" = 0:0
+          test "$(stat -c '%d:%i' "$GITHUB_WORKSPACE")" = "$(stat -c '%d:%i' /home/runner/work/oasis7/oasis7)"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /home/runner/work/oasis7/oasis7
           tools="$RUNNER_TEMP/runtime-sync-tools"
           mkdir -m 700 "$tools"
           git show "${GITHUB_WORKFLOW_SHA}:scripts/package-release-runtime-sync-container.py" > "$tools/package-release-runtime-sync-container.py"
           git show "${GITHUB_WORKFLOW_SHA}:scripts/ci-test-artifacts.py" > "$tools/ci-test-artifacts.py"
           git show "${GITHUB_WORKFLOW_SHA}:scripts/package-runtime-sync-check.sh" > "$tools/package-runtime-sync-check.sh"
-          if [[ "$RUNTIME_SYNC_CONTAINER" == true ]]; then
-            python3 .github/actions/setup-linux-mold/setup.py
-          fi
+          python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -510,23 +498,9 @@ jobs:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Verify the planned runtime sync job container
-        if: job.container.id
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
         run: python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" preflight "$EXPECTED_SHA"
-      - name: Install pinned Rust toolchain
-        if: ${{ !job.container.id }}
-        run: |
-          rustup toolchain install "${RUST_TOOLCHAIN}" --profile default
-          rustup default "${RUST_TOOLCHAIN}"
-          rustup toolchain install "${OASIS7_WASM_TOOLCHAIN}" --profile minimal --component rust-src
-          rustup target add "${OASIS7_WASM_TARGET}" --toolchain "${OASIS7_WASM_TOOLCHAIN}"
-          rustup target add wasm32-unknown-unknown --toolchain "${RUST_TOOLCHAIN}"
-      - name: Install Linux system dependencies
-        if: ${{ !job.container.id }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y             jq             pkg-config             libwayland-dev             wayland-protocols             libxkbcommon-dev             libx11-dev             libxi-dev             libxcursor-dev             libxrandr-dev             libxinerama-dev             libasound2-dev             libudev-dev
       - name: Normalize Rust cache toolchains
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         shell: bash
@@ -534,7 +508,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ${{ job.container.id && 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || 'ci-shared-native-trusted-v4' }}
+          shared-key: ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true

@@ -83,9 +83,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'formal-process': 5,
                 'required-gate': 5,
                 'select': 5,
-                'pr-governance-preview': 5,
-                'pr-fast-preview-plan': 5,
-                'pr-fast-preview': 20,
                 'baseline': 10,
                 'codex-agent-config-validation': 5,
                 'macos-package-contract': 5,
@@ -115,10 +112,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
             },
-            '.github/workflows/pr-fast-preview.yml': {
-                'pr-fast-preview-plan': 5,
-                'pr-fast-preview': 20,
-            },
             '.github/workflows/command-center.yml': {
                 'desktop': 16,
             },
@@ -127,9 +120,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
             '.github/workflows/pages.yml': {
                 'deploy': 5,
-            },
-            '.github/workflows/ecs-build-metrics.yml': {
-                'build-metrics': 150,
             },
             '.github/workflows/ecs-packages.yml': {
                 'web': 18,
@@ -158,7 +148,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'build-components': 125,
                 'build': 10,
                 'verify': 130,
-                'attempt-release-reference': 50,
                 'capacity-long': 360,
                 'full-node-long': 360,
                 'summary': 5,
@@ -177,7 +166,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
         }
         retiring = {
-            '.github/workflows/pr-fast-preview.yml',
             '.github/workflows/command-center.yml',
             '.github/workflows/native-cache-diagnostic.yml',
             '.github/workflows/wasm-darwin-docker-evidence.yml',
@@ -186,7 +174,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
             'codex-agent-config-validation', 'compile-metrics', 'site-quality',
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-            'macos-package-contract', 'pr-fast-preview-plan', 'pr-fast-preview',
+            'macos-package-contract',
         }
         for rel_path, limits in expected_limits.items():
             if rel_path in retiring and not (ROOT / rel_path).is_file():

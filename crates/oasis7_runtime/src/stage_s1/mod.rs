@@ -24,4 +24,7 @@ mod stage_s1_wal_codec_tests;
 
 pub mod host_contract;
 
+mod anchored_metadata;
+mod anchored_recovery;
+pub mod anchored_writer;
 mod fence_identity;
