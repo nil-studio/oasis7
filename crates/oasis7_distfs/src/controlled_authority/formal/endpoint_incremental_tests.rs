@@ -1,5 +1,5 @@
 //! Real signed IWS originals reach the page-backed owner gate, never a receipt.
-use super::super::incremental::charge_iws_physical_reads;
+use super::super::incremental::charge_iws_physical_io;
 use super::*;
 use crate::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
@@ -25,11 +25,11 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
     let actual = PageIoBudget {
         reads_remaining: 17,
         read_bytes_remaining: (1 << 20) - 900,
-        writes_remaining: 4,
+        writes_remaining: 2,
         write_bytes_remaining: 4096,
     };
     let work = FormalBoundedWorkV1::new(10, 2000).unwrap();
-    charge_iws_physical_reads(
+    charge_iws_physical_io(
         &initial,
         &actual,
         Some(&mut FormalBoundedContextV1::new(
@@ -39,12 +39,12 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
         )),
     )
     .unwrap();
-    assert_eq!(work.remaining_steps(), 7);
+    assert_eq!(work.remaining_steps(), 5);
     assert_eq!(work.remaining_read_bytes(), 1100);
     assert_eq!(memory.used(), 0);
     let depleted = FormalBoundedWorkV1::new(2, 1200).unwrap();
     assert!(matches!(
-        charge_iws_physical_reads(
+        charge_iws_physical_io(
             &initial,
             &actual,
             Some(&mut FormalBoundedContextV1::new(
@@ -58,7 +58,7 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
     assert_eq!(depleted.remaining_steps(), 0);
     let cancelled = FormalBoundedWorkV1::new(10, 2000).unwrap();
     assert!(matches!(
-        charge_iws_physical_reads(
+        charge_iws_physical_io(
             &initial,
             &actual,
             Some(&mut FormalBoundedContextV1::new(
@@ -71,11 +71,11 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
     ));
     // Cancellation surfaced only after the physical reader completed: both
     // balances must still reflect the actual consumed pages and bytes.
-    assert_eq!(cancelled.remaining_steps(), 7);
+    assert_eq!(cancelled.remaining_steps(), 5);
     assert_eq!(cancelled.remaining_read_bytes(), 1100);
     let out_of_bytes = FormalBoundedWorkV1::new(10, 100).unwrap();
     assert!(matches!(
-        charge_iws_physical_reads(
+        charge_iws_physical_io(
             &initial,
             &actual,
             Some(&mut FormalBoundedContextV1::new(
@@ -86,9 +86,9 @@ fn actual_physical_page_delta_debits_the_same_continuing_work() {
         ),
         Err(FormalError::Invalid(reason)) if reason == "bounded archive read bytes"
     ));
-    assert_eq!(out_of_bytes.remaining_steps(), 7);
+    assert_eq!(out_of_bytes.remaining_steps(), 5);
     assert_eq!(out_of_bytes.remaining_read_bytes(), 0);
-    assert!(charge_iws_physical_reads(&initial, &initial, None).is_ok());
+    assert!(charge_iws_physical_io(&initial, &initial, None).is_ok());
     assert_eq!(memory.used(), 0);
 }
 
@@ -117,6 +117,11 @@ fn signed_gen_fact_repeats_charge_each_external_original() {
     signed_gen_catalogs(GenCase::OneFactByteShort);
 }
 
+#[test]
+fn signed_gen_external_occurrence_requires_its_last_directory_barrier() {
+    signed_gen_catalogs(GenCase::LastSyncShort);
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
@@ -124,6 +129,7 @@ enum GenCase {
     OneShort,
     MissingWasmPage,
     OneFactByteShort,
+    LastSyncShort,
 }
 
 fn signed_gen_catalogs(case: GenCase) {
@@ -504,7 +510,13 @@ fn signed_gen_catalogs(case: GenCase) {
         max_pending_node_bytes: 4 << 20,
         state_page_io: io(),
         value_page_io: io(),
-        native_object_page_io: io(),
+        // Two capability-opening barriers plus three physical native occurrences,
+        // three catalog leaves and two external facts, each with two barriers.
+        native_object_page_io: PageIoBudget {
+            writes_remaining: 18 - u64::from(case == GenCase::LastSyncShort),
+            write_bytes_remaining: 0,
+            ..io()
+        },
         // Streaming original_reader reconstructs the authenticated native
         // descriptor/chunk into bounded output, charging ValueIo write bytes
         // on read_range as well as the finite source read counters.
@@ -671,6 +683,29 @@ fn signed_gen_catalogs(case: GenCase) {
         FormalQueryOutcomeV1::NotRecorded
     ));
     install(fact, &mut original_physical, &mut original_logical);
+    if case == GenCase::LastSyncShort {
+        let work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+        let error = endpoint
+            .prepare_iws_with_bounded_context(
+                candidate,
+                &mut FormalBoundedContextV1::new(&paid_pool, &work, &mut || false),
+                || false,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(&error, FormalError::Io(reason)
+            if reason.contains(&hex::encode(external_fact)) && reason.contains("physical write allowance")),
+            "{error}"
+        );
+        assert!(work.remaining_steps() < 100_000_000);
+        assert!(!work.is_child_active());
+        assert_eq!(paid_pool.used(), baseline_used);
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
     if case == GenCase::OneFactByteShort {
         let short = endpoint.prepare(candidate).unwrap_err();
         assert!(

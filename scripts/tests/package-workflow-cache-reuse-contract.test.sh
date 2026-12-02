@@ -787,13 +787,13 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     inputs = values(cache[2], 10)
     sync_digest = '714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
     if name == 'release_gate_runtime_sync' and '    container:' in body:
-        key = "${{ job.container.id && 'ci-ordinary-image-" + sync_digest + "' || 'ci-shared-native-trusted-v4' }}"
+        key = 'ci-ordinary-image-' + sync_digest
         assert inputs['shared-key'] == key
-        assert ("image: ${{ needs.plan.outputs.runtimeSyncImage == 'true' && "
-                "'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:" + sync_digest + "' || '' }}") in body
+        assert ('image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:' + sync_digest) in body
+        assert 'ci-shared-native-trusted-v4' not in body
+        assert '!job.container.id' not in body
         assert 'preflight "$EXPECTED_SHA"' in body[:cache.start()]
         assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
-        inputs['shared-key'] = 'ci-ordinary-image-' + sync_digest if image_sync else 'ci-shared-native-trusted-v4'
     elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
         package_digest = 'bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf'
@@ -830,6 +830,9 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
             toolchains.add(args[3])
         elif args[1] == "default":
             default = args[2]
+    if name == 'release_gate_runtime_sync' and '    container:' in body:
+        default = env['RUST_TOOLCHAIN']
+        toolchains.update({default, env['OASIS7_WASM_TOOLCHAIN']})
     image = re.search(r"^    container:\n      image: ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})$",
                       body, re.M)
     if image:
@@ -1044,7 +1047,7 @@ reject_budget_mutation(budget_workflows | {
 print(f'ok: {len(budget_entries)} repository-wide 20 GB budgets and forwarding; {budget_negative_cases} drift mutations rejected')
 
 native_gates = ("release_gate_runtime_core", "release_gate_runtime_support",
-                "release_gate_runtime_sync", "release_gate_soak")
+                "release_gate_soak")
 for name in native_gates:
     assert cache_identity(release, name)["shared-key"] == "ci-shared-native-trusted-v4", name
 for workflow in (release,):
@@ -1060,8 +1063,9 @@ for workflow in (release,):
                 pass
             else:
                 raise AssertionError('wrong package image accepted')
-    if '    container:' in job_body(workflow, 'release_gate_runtime_sync'):
-        assert cache_identity(workflow, 'release_gate_runtime_sync', image_sync=True)['shared-key'].startswith('ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8')
+    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    assert "save-if: false" in job_body(workflow, 'release_gate_runtime_sync')
+    assert "    cache-mode: read\n" in job_body(workflow, 'release_gate_runtime_sync')
 for wf_label, wf_text, allow_candidate in (
     ("testnet-packages.yml", testnet, True),
     ("release-packages.yml", release, False),
@@ -1527,12 +1531,13 @@ def sync_container_contract(workflow):
     header, steps = body.split('    steps:\n', 1)
     assert '    timeout-minutes: 35\n' in header and '    runs-on: ubuntu-24.04\n' in header
     assert '    permissions:\n      contents: read\n      packages: read\n' in header
-    assert ('    container:\n      image: ${{ needs.plan.outputs.runtimeSyncImage == \'true\' && '
-            "'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:" + sync_pin + "' || '' }}\n"
+    assert ('    container:\n      image: '
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:' + sync_pin + '\n'
             '      volumes:\n        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7\n'
             '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n') in header
     assert not any(value in header for value in ('privileged', 'docker.sock', '--user', '--group-add'))
-    assert '      runtimeSyncImage: ${{ steps.sync-container.outputs.compatible }}\n' in job_body(workflow, 'plan')
+    assert 'runtimeSyncImage' not in job_body(workflow, 'plan') and 'runtimeSyncImage' not in body
+    assert 'ci-shared-native-trusted-v4' not in body and '!job.container.id' not in body
     assert '      runtimeSyncToolchain: ${{ steps.sync-container.outputs.toolchain }}\n' in job_body(workflow, 'plan')
     assert '      RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}\n' in header
     assert 'run: python3 scripts/package-release-runtime-sync-container.py select "$SOURCE_SHA"' in job_body(workflow, 'plan')
@@ -1549,9 +1554,8 @@ def sync_container_contract(workflow):
     assert protected_tools.index("stat -c '%d:%i'") < protected_tools.index('git config --global') < protected_tools.index('git show ')
     assert steps.count('preflight "$EXPECTED_SHA"') == 1
     assert 'Select runtime sync image' not in steps and 'GHCR_TOKEN:' not in steps
-    assert '        if: ${{ !job.container.id }}\n        uses: ./.github/actions/setup-linux-mold' in steps
-    for title in ('Install pinned Rust toolchain', 'Install Linux system dependencies'):
-        assert '      - name: ' + title + '\n        if: ${{ !job.container.id }}\n' in steps
+    for title in ('Configure mold for Linux host linking', 'Install pinned Rust toolchain', 'Install Linux system dependencies'):
+        assert title not in steps
     assert steps.count('save-if: false') == steps.count('cache-on-failure: false') == 1
     gate_script = steps[gate:].split('        run: |\n', 1)[1].split('      - name:', 1)[0]
     assert 'python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" run "$EXPECTED_SHA"' in gate_script
@@ -1582,7 +1586,7 @@ for workflow in (release,):
         workflow.replace(sync_pin, '0' * 64),
         workflow.replace('timeout-minutes: 35', 'timeout-minutes: 36'),
         workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
-        workflow.replace('        if: ${{ !job.container.id }}\n        run: |', '        run: |'),
+        workflow.replace('ci-ordinary-image-' + sync_pin, 'ci-shared-native-trusted-v4'),
         workflow.replace('          save-if: false', '          save-if: true'),
         workflow.replace('run: bash ./scripts/package-release-gate-aggregate.sh', 'run: true'),
         workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
@@ -1815,20 +1819,6 @@ if helper_path.exists():
                     patch.dict(os.environ, context):
                 helper.main()
             assert output.read_text() == 'compatible=false\ntoolchain=1.97.0\n'
-            channel = dict(line.split('=', 1) for line in output.read_text().splitlines())['toolchain']
-            bindir = directory / 'bin'; bindir.mkdir()
-            rustup = bindir / 'rustup'
-            rustup.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RECORD"\n')
-            rustup.chmod(0o755)
-            body = job_body(release, 'release_gate_runtime_sync')
-            setup = body.split('      - name: Install pinned Rust toolchain\n', 1)[1].split('      - name:', 1)[0]
-            command = textwrap.dedent(setup.split('        run: |\n', 1)[1])
-            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command], check=True,
-                env=dict(os.environ, PATH=str(bindir)+os.pathsep+os.environ['PATH'], RUST_TOOLCHAIN=channel,
-                         OASIS7_WASM_TOOLCHAIN='nightly-2025-12-11', OASIS7_WASM_TARGET='wasm32-unknown-unknown',
-                         RECORD=str(directory/'record')))
-            assert 'toolchain install 1.97.0 --profile default' in (directory/'record').read_text()
-            assert 'default 1.97.0' in (directory/'record').read_text()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'github-output'
             with patch.object(helper, 'source_contract', side_effect=ValueError('unsupported historical source')), \

@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 #[path = "client_attestation.rs"]
-mod attestation;
+pub(super) mod attestation;
 pub(in crate::controlled_authority::formal) use attestation::verify_paid_server_custody;
 #[path = "client_observation.rs"]
 mod observation;

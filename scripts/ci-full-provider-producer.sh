@@ -29,6 +29,24 @@ PY_DISPATCH
   esac
 }
 
+verify_candidate_provider_job() {
+  local job=candidate-full-regression-provider
+  if [[ "${2:-candidate-provider}" == candidate-builtins ]]; then job=candidate-full-regression-builtins; fi
+  [[ "${GITHUB_ACTIONS:-}" == true &&
+     "${GITHUB_REPOSITORY:-}" == nil-studio/oasis7 &&
+     "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
+     "${GITHUB_JOB:-}" == "$job" &&
+     "$1" =~ ^[0-9a-f]{40}$ &&
+     "${RUNNER_ENVIRONMENT:-}/${RUNNER_OS:-}/${RUNNER_ARCH:-}" == github-hosted/Linux/X64 ]] || return 1
+  python3 -I - "$GITHUB_EVENT_PATH" <<'PY_DISPATCH'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+assert path.is_absolute() and not path.is_symlink() and path.stat().st_size <= 1024 * 1024
+inputs = json.loads(path.read_text())['inputs']
+assert inputs.get('run_mode') == 'full'
+PY_DISPATCH
+}
+
 run_provider_in_image() (
   set -euo pipefail
   local source_sha=${1:?expected trusted source} material=${2:-provider}
@@ -38,7 +56,7 @@ run_provider_in_image() (
   local provider_target="$provider_manifest_parent/target"
   local output=target/full-provider-transport/provider.tar module manifest extra
   local -a owned_targets=() required_targets=("$provider_target")
-  if [[ "$material" == builtins ]]; then output=target/full-builtins-transport/builtins.tar; fi
+  if [[ "$material" == builtins || "$material" == candidate-builtins ]]; then output=target/full-builtins-transport/builtins.tar; fi
   test "$(id -u):$(id -g)" = 0:0
   test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_CONFIG:-}"
   test -S "$socket"
@@ -62,7 +80,7 @@ run_provider_in_image() (
 
   scratch=$(mktemp -d "$temp/provider.XXXXXX")
   trap 'rm -rf -- "$scratch"' EXIT
-  if [[ "$material" == builtins ]]; then
+  if [[ "$material" == builtins || "$material" == candidate-builtins ]]; then
     required_targets=()
     while read -r module manifest extra; do
       [[ "$module" =~ ^m[145]\.[a-z0-9._-]+$ && -z "$extra" &&
@@ -84,7 +102,7 @@ run_provider_in_image() (
     owned_targets+=("$entry")
   done
   install -d -m 0755 -o 1001 -g 1001 target .tmp "${output%/*}"
-  if [[ "$material" == builtins ]]; then
+  if [[ "$material" == builtins || "$material" == candidate-builtins ]]; then
     # The shared candidate summary creates this directory unconditionally,
     # then exits before hydration. Keep its empty path root-owned.
     test ! -e "$root/.distfs" && test ! -L "$root/.distfs" || exit 1
@@ -125,7 +143,7 @@ PY_CAPS
     test -z "$(git status --porcelain)"
     python3 .github/actions/setup-linux-mold/setup.py --install-dir "$TMPDIR/mold"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TMPDIR/mold/bin/oasis7-mold-gcc"
-    if [[ "$MATERIAL_KIND" == builtins ]]; then
+    if [[ "$MATERIAL_KIND" == builtins || "$MATERIAL_KIND" == candidate-builtins ]]; then
       exec python3 scripts/ci-trusted-full-builtins.py build --root "$PWD" \
         --source "$SOURCE_SHA" --run-id "$ORIGIN_RUN" --attempt "$ORIGIN_ATTEMPT" \
         --archive "$MATERIAL_OUTPUT"
@@ -148,7 +166,14 @@ PY_CAPS
 )
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  case "${2:-provider}" in provider|builtins) ;; *) exit 2 ;; esac
-  verify_provider_job "${1:?expected trusted source}" "${2:-provider}"
+  case "${2:-provider}" in
+    provider|builtins)
+      verify_provider_job "${1:?expected trusted source}" "${2:-provider}"
+      ;;
+    candidate-provider|candidate-builtins)
+      verify_candidate_provider_job "${1:?expected candidate source}" "${2:-provider}"
+      ;;
+    *) exit 2 ;;
+  esac
   run_provider_in_image "$1" "${2:-provider}"
 fi

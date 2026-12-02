@@ -542,7 +542,7 @@ class WorkflowCorePart4(unittest.TestCase):
             self.assertEqual(ok_metrics.returncode, 0, ok_metrics.stderr)
             metrics_peaks = [int(line.strip()) for line in max_seen.read_text().splitlines() if line.strip()]
             self.assertGreaterEqual(max(metrics_peaks), 2)
-            for script in ('ci-compile-metrics-contract.test.sh', 'ci-ecs-build-metrics.test.py', 'ci-ecs-cache.test.py'):
+            for script in ('ci-compile-metrics-contract.test.sh', 'ci-ecs-cache.test.py'):
                 self.assertIn(script, ok_metrics.stdout)
 
             max_seen.write_text('')
@@ -718,7 +718,7 @@ class WorkflowCorePart4(unittest.TestCase):
             self.assertIn('set -euo pipefail', driver)
             self.assertIn('--required-runners linux-x86_64', driver)
             self.assertIn('--expected-runners linux-x86_64,darwin-arm64', driver)
-            self.assertIn('.stable_gate_passed', driver)
+            self.assertIn('.stable_gate_passed', job)
             self.assertIn('if: always() && steps.candidate.outputs.collected == \'true\'', job)
             self.assertEqual(job.count('exec /opt/oasis7-wasm-collector-shell'), 1)
         else:

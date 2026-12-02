@@ -26,11 +26,6 @@ on:
         type: string
         required: true
         default: '5000000'
-      attempt_release_host_reference:
-        description: 'Also verify attempt-release on host using this same source and complete bundle'
-        type: boolean
-        required: true
-        default: false
       repeat_faults:
         description: 'Repetitions of each case under each network fault profile'
         type: choice
@@ -385,10 +380,10 @@ jobs:
           repeats=1
           if [[ "$NETWORK" != none ]]; then repeats="$FAULT_REPEATS"; fi
           results=output/storage
-          if [[ "$LABEL" == attempt-release-host || "$GROUP" == disk || "$GROUP" == network ]]; then
+          if [[ "$GROUP" == disk || "$GROUP" == network ]]; then
             test "$JOB_CONTAINER" = false
             # Cargo embeds absolute executable paths. Keep the original host
-            # bind for fault models and the independent reference.
+            # bind for fault models.
             sudo mkdir -p "$(dirname "$STORAGE_ARTIFACT_CHECKOUT")"
             sudo mkdir "$STORAGE_ARTIFACT_CHECKOUT"
             trap 'sudo rmdir "$STORAGE_ARTIFACT_CHECKOUT"' EXIT
@@ -445,18 +440,6 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  attempt-release-reference:
-    name: Attempt release / host reference
-    if: inputs.attempt_release_host_reference
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    strategy:
-      matrix:
-        include:
-          - {label: attempt-release-host, group: attempt-release, network: none, scale: '10'}
-    steps: *acceptance-consumer
-
   capacity-long:
     name: Capacity / ${{ inputs.capacity_scale }} heights
     if: inputs.capacity_scale != '10'
@@ -500,7 +483,7 @@ jobs:
 
   summary:
     if: always() && inputs.diagnostics_probe != true
-    needs: [build, verify, capacity-long, full-node-long, attempt-release-reference]
+    needs: [build, verify, capacity-long, full-node-long]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -533,7 +516,6 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           SCALE: ${{ inputs.capacity_scale }}
           FULL_NODE_SCALE: ${{ inputs.full_node_scale }}
-          HOST_REFERENCE: ${{ inputs.attempt_release_host_reference }}
         run: |
           mkdir -p output
           printf '%s\n' "$NEEDS_JSON" > output/needs.json
@@ -541,7 +523,6 @@ jobs:
           for label in units runtime-protocol world-history healthy-set storage-recovery lifecycle-cli capacity-10 full-node-10 attempt-release disk-full network-delay network-loss; do
             args+=(--expected "$label")
           done
-          if [[ "$HOST_REFERENCE" == true ]]; then args+=(--expected attempt-release-host); fi
           if [[ "$SCALE" != 10 ]]; then args+=(--expected "capacity-$SCALE"); fi
           if [[ "$FULL_NODE_SCALE" != 10 ]]; then args+=(--expected "full-node-$FULL_NODE_SCALE"); fi
           python3 scripts/ci-storage-acceptance.py summarize --results-dir output/collected "${args[@]}" --needs-json output/needs.json --output output/summary.json

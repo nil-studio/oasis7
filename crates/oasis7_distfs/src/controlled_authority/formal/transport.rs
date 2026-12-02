@@ -19,6 +19,7 @@ pub use archive_delegation::{
 mod server;
 mod wire;
 pub(crate) use client::VerifiedNativeRpcContextV1;
+pub(in crate::controlled_authority) use client::attestation::oracle_checks;
 pub(super) use client::verify_paid_server_custody;
 pub use client::{PaidRemoteFormalQueryV1, RemoteFormalEndpoint, VerifiedEndpointObservationV1};
 pub use durable_set::{DurableSetCandidateServerV1, RemoteDurableSetCandidateV1};
@@ -161,10 +162,7 @@ pub(in crate::controlled_authority::formal) fn copy_paid_query_response(
     paid: &PaidFormalRequestQueryV1,
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<(Value, MemoryReservation), FormalError> {
-    ctx.consume_steps(0)?;
-    if !paid.uses_budget(ctx.memory()) {
-        return Err(invalid("formal paid Query response foreign pool"));
-    }
+    paid.validate_response_context(ctx)?;
     let workspace = paid.response_copy_workspace()?;
     let fee = ctx
         .memory()

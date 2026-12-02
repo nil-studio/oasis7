@@ -1299,7 +1299,6 @@
     ".github/workflows/ci-base-images.yml": ["workflow_governance", "packaging_contracts"],
     ".github/workflows/daily-github-release.yml": ["workflow_governance"],
     ".github/workflows/ecs-packages.yml": ["workflow_governance", "packaging_contracts"],
-    ".github/workflows/ecs-build-metrics.yml": ["workflow_governance", "compile_metrics"],
     ".github/workflows/hosted-login-linux-build.yml": ["workflow_governance"],
     ".github/workflows/pages.yml": ["workflow_governance", "site_quality"],
     ".github/workflows/pr-boundary-gate.yml": ["workflow_governance"],
@@ -1335,8 +1334,6 @@
     "scripts/tests/ci-worker-build.test.py": ["workflow_governance"],
     "scripts/ci-hosted-login-package.py": ["workflow_governance", "packaging_contracts"],
     "scripts/tests/ci-hosted-login-package.test.py": ["workflow_governance", "packaging_contracts"],
-    "scripts/ci-ecs-build-metrics.py": ["compile_metrics"],
-    "scripts/tests/ci-ecs-build-metrics.test.py": ["compile_metrics"],
     "scripts/ci-ecs-cache.py": ["compile_metrics"],
     "scripts/tests/ci-ecs-cache.test.py": ["compile_metrics"],
     "scripts/ci-fast-preview.py": ["workflow_governance"],
@@ -1369,6 +1366,7 @@
     "scripts/tests/ci-required-result.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-admission.test.py": ["workflow_governance"],
+    "scripts/ci-rust-cache-idempotency.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-build.test.py": ["workflow_governance"],
     "scripts/ci-image-cache.py": ["workflow_governance"],
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
@@ -1691,18 +1689,6 @@
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-worker-build.test.py"]
     },
-    "scripts/ci-ecs-build-metrics.py": {
-      "group": "compile_metrics",
-      "tests": [
-        "scripts/tests/ci-ecs-build-metrics.test.py"
-      ]
-    },
-    "scripts/tests/ci-ecs-build-metrics.test.py": {
-      "group": "compile_metrics",
-      "tests": [
-        "scripts/tests/ci-ecs-build-metrics.test.py"
-      ]
-    },
     "scripts/ci-ecs-cache.py": {
       "group": "compile_metrics",
       "tests": [
@@ -1894,6 +1880,13 @@
     "scripts/tests/ci-image-cache.test.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-image-cache.test.py"]
+    },
+    "scripts/ci-rust-cache-idempotency.py": {
+      "group": "workflow_governance",
+      "tests": [
+        "scripts/tests/ci-workflow-cache-and-local-check.test.py",
+        "scripts/tests/ci-workflow.test.py"
+      ]
     },
     "scripts/ci-rust-cache-toolchains.py": {
       "group": "workflow_governance",
@@ -2557,6 +2550,12 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "oasis7_client_api": [
+      "fixtures/orthogonal-control/**"
+    ],
+    "oasis7_browser_game_client": [
+      "fixtures/orthogonal-outbox/**"
+    ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
@@ -3699,6 +3698,25 @@
     },
     {
       "match": [
+        "fixtures/orthogonal-control/**"
+      ],
+      "groups": [
+        "workspace_support"
+      ],
+      "reason": "orthogonal_control_conformance_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/orthogonal-outbox/**"
+      ],
+      "groups": [
+        "workspace_support",
+        "viewer_js_required"
+      ],
+      "reason": "browser_orthogonal_outbox_fixtures"
+    },
+    {
+      "match": [
         "fixtures/p2p_real_env_host_monitor/**",
         "fixtures/p2p_real_env_observability/**",
         "fixtures/wasm_metrics_monitor/**"
@@ -3888,7 +3906,6 @@
     {
       "match": [
         "scripts/tests/ci-compile-metrics-contract*.test.sh",
-        "scripts/tests/ci-ecs-build-metrics*.test.py",
         "scripts/tests/ci-ecs-cache*.test.py"
       ],
       "groups": ["compile_metrics"],

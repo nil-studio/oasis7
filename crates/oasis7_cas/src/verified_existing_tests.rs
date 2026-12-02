@@ -3,6 +3,26 @@ use super::*;
 use crate::BlobStore;
 use std::io::Write;
 
+#[test]
+fn existing_publication_counts_its_ticket_inside_the_stream_budget() {
+    let mut f = Fixture::new();
+    f.budget = MemoryBudget::new(INDEX_BYTES + 512 * 1024, 0).unwrap();
+    let scope = f.create().unwrap();
+    let cid = hex::decode(f.store.put_bytes(DATA).unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert!(
+        scope
+            .begin_publication(0)
+            .unwrap()
+            .commit_existing(cid, DATA.len() as u32)
+            .unwrap()
+    );
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    f.alive();
+}
+
 fn legacy(f: &Fixture, data: &[u8], logs: &[u32]) -> [u8; 32] {
     let hash = f.store.put_bytes(data).unwrap();
     let mut wire = b"O7CBLOB1".to_vec();
@@ -180,7 +200,7 @@ fn missing_corrupt_and_budget_refusals_do_not_poison_or_create_pins() {
     let occupied = f
         .budget
         .reserve(
-            (8 << 20) - f.budget.used() - 512 * 1024 + 1,
+            (8 << 20) - INDEX_BYTES - 512 * 1024 + 1,
             MemoryClass::Ordinary,
         )
         .unwrap();

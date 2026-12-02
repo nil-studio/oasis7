@@ -738,9 +738,10 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     else:
         assert not {'rust-image-components', 'rust-image-net', 'rust-image-launcher',
                     'rust-image-tooling', 'rust-image-support', 'rust-image-viewer'}.intersection(families)
-    assert set(cache_jobs) == (({'shared-native-cache', 'web-wasm-cache'} if migrated
-                               else {'shared-native-cache'}) | tool_jobs
-                               | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set())), 'incomplete cache producer layout'
+    base_jobs = {'web-wasm-cache'} if migrated else set()
+    if 'shared-native-cache' in cache_jobs or 'ci-shared-native-trusted-v4' in cache_workflow:
+        base_jobs.add('shared-native-cache')
+    assert set(cache_jobs) == (base_jobs | tool_jobs | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set())), 'incomplete cache producer layout'
     family = 'release-web'
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
@@ -1010,7 +1011,7 @@ class Workflow(unittest.TestCase):
         jobs = workflow_jobs(workflow)
         web_cache_layout(workflow, (ROOT / '.github/workflows/release-packages.yml').read_text(),
                          (ROOT / 'scripts/ci-rust-cache-admission.py').read_text())
-        return workflow, jobs['shared-native-cache']
+        return workflow, jobs.get('shared-native-cache')
 
     def test_component_image_writer_matches_reader_contexts_and_rejects_partial_wiring(self):
         workflow, _ = self.shared_cache_workflow()
@@ -1501,52 +1502,50 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn(f"needs.{name}.result == 'skipped'", matrix)
 
     def test_preview_is_cold_read_only_and_independent_of_required_authority(self):
-        preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view((ROOT / '.github/workflows/pr-fast-preview.yml').read_text()))
-        planner, preview = preview_jobs['pr-fast-preview-plan'], preview_jobs['pr-fast-preview']
-        self.assertTrue(
-            "if: github.event_name == 'pull_request' && github.event.action != 'labeled' && "
-            "!github.event.pull_request.draft && "
-            "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')" in planner
-            or "if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') && "
-            "!github.event.pull_request.draft && "
-            "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')" in planner
-        )
-        self.assertNotIn('needs: select', planner)
-        self.assertIn('ci-fast-preview.py plan-matrix --base-ref "$BASE_SHA" --head-ref "$TESTED_SHA"', planner)
-        self.assertIn('SOURCE_SHA: ${{ github.event.pull_request.head.sha }}', planner)
-        self.assertIn('--source-ref "$SOURCE_SHA"', planner)
-        self.assertIn('artifact: pr-fast-preview-plan-${{ github.run_id }}-${{ github.run_attempt }}', planner)
-        self.assertIn('name: ${{ needs.pr-fast-preview-plan.outputs.artifact }}', preview)
-        self.assertIn("needs.pr-fast-preview-plan.result == 'success'", preview)
-        self.assertIn("needs.pr-fast-preview-plan.outputs.enabled == 'true'", preview)
-        self.assertIn("github.event.action != 'opened'", preview)
-        self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')", preview)
         preview_path = ROOT / '.github/workflows/pr-fast-preview.yml'
-        if preview_path.is_file():
-            preview_workflow = preview_path.read_text()
-            self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
-            for name, job in preview_jobs.items():
-                with self.subTest(preview_workflow_job=name):
-                    self.assertIn('contents: read', job)
-                    self.assertIn('persist-credentials: false', job)
-                    for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
-                                      'rust-cache@', 'actions/cache/', 'ci-full-result.py', 'ci-required-result.py'):
-                        self.assertNotIn(forbidden, job)
-        self.assertIn('matrix: ${{ steps.preview.outputs.matrix }}', planner)
-        self.assertIn('matrix: ${{ fromJSON(needs.pr-fast-preview-plan.outputs.matrix) }}', preview)
-        self.assertIn('PREVIEW_SAMPLE: ${{ matrix.sample }}', preview)
-        self.assertIn('PREVIEW_PARTITION: ${{ matrix.partition }}', preview)
+        if not preview_path.is_file():
+            for key in ('pr-fast-preview-plan', 'pr-fast-preview', 'pr-governance-preview'):
+                self.assertNotIn(key, JOBS)
+            for gate in (JOBS['required-gate'], full_jobs()['explicit-full-gate']):
+                self.assertNotIn('pr-fast-preview', gate)
+            return
+        preview_jobs = JOBS if 'pr-fast-preview-plan' in JOBS else workflow_jobs(workflow_contract_view(preview_path.read_text()))
+        planner, preview = preview_jobs['pr-fast-preview-plan'], preview_jobs['pr-fast-preview']
+        preview_cond = "!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')"
+        self.assertTrue(
+            f"if: github.event_name == 'pull_request' && github.event.action != 'labeled' && {preview_cond}" in planner
+            or f"if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-fast-preview') && {preview_cond}" in planner)
+        self.assertNotIn('needs: select', planner)
+        for text in ('ci-fast-preview.py plan-matrix --base-ref "$BASE_SHA" --head-ref "$TESTED_SHA"',
+                     'SOURCE_SHA: ${{ github.event.pull_request.head.sha }}', '--source-ref "$SOURCE_SHA"',
+                     'artifact: pr-fast-preview-plan-${{ github.run_id }}-${{ github.run_attempt }}',
+                     'matrix: ${{ steps.preview.outputs.matrix }}'):
+            self.assertIn(text, planner)
+        preview_workflow = preview_path.read_text()
+        self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', preview_workflow)
+        for name, job in preview_jobs.items():
+            with self.subTest(preview_workflow_job=name):
+                self.assertIn('contents: read', job)
+                self.assertIn('persist-credentials: false', job)
+                for forbidden in ('contents: write', 'actions: write', 'cache-mode: write', 'continue-on-error:',
+                                  'rust-cache@', 'actions/cache/', 'ci-full-result.py', 'ci-required-result.py'):
+                    self.assertNotIn(forbidden, job)
         self.assertEqual(len(re.findall(r'^    name:', preview, re.M)), 1)
-        self.assertIn('name: pr-fast-preview (${{ matrix.sample }}, ${{ matrix.group }}, ${{ matrix.partition }})', preview)
-        self.assertIn('--group "$PREVIEW_GROUP" --partition "$PREVIEW_PARTITION"', preview)
-        self.assertIn('OASIS7_PRODUCT_DOC_BASE: ${{ matrix.synthetic_base_sha }}', preview)
-        self.assertIn('name: pr-fast-preview-${{ matrix.sample }}-${{ matrix.group }}-${{ matrix.partition }}-', preview)
-        self.assertIn("'partition': os.environ['PREVIEW_PARTITION']", preview)
-        self.assertIn('fail-fast: false', preview)
-        self.assertIn('ref: ${{ needs.pr-fast-preview-plan.outputs.tested_sha }}', preview)
-        self.assertIn('ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"', preview)
-        self.assertIn('--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"', preview)
-        self.assertIn('--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"', preview)
+        for text in ('name: ${{ needs.pr-fast-preview-plan.outputs.artifact }}', "needs.pr-fast-preview-plan.result == 'success'",
+                     "needs.pr-fast-preview-plan.outputs.enabled == 'true'", "github.event.action != 'opened'",
+                     "contains(github.event.pull_request.labels.*.name, 'ci-fast-preview')",
+                     'matrix: ${{ fromJSON(needs.pr-fast-preview-plan.outputs.matrix) }}', 'PREVIEW_SAMPLE: ${{ matrix.sample }}',
+                     'PREVIEW_PARTITION: ${{ matrix.partition }}', 'name: pr-fast-preview (${{ matrix.sample }}, ${{ matrix.group }}, ${{ matrix.partition }})',
+                     '--group "$PREVIEW_GROUP" --partition "$PREVIEW_PARTITION"', 'OASIS7_PRODUCT_DOC_BASE: ${{ matrix.synthetic_base_sha }}',
+                     'name: pr-fast-preview-${{ matrix.sample }}-${{ matrix.group }}-${{ matrix.partition }}-',
+                     "'partition': os.environ['PREVIEW_PARTITION']", 'fail-fast: false', 'ref: ${{ needs.pr-fast-preview-plan.outputs.tested_sha }}',
+                     'ci-fast-preview.py restore --sample "$PREVIEW_SAMPLE"',
+                     '--metadata "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json.metadata.json"',
+                     '--plan "$RUNNER_TEMP/previews/$PREVIEW_SAMPLE/selection.json"',
+                     'scripts/ci-tests.sh required --group "$PREVIEW_GROUP" "${plan_args[@]}"',
+                     '--requirement scripts/doc-governance-requirements.txt', 'OASIS7_CI_PROFILE: pr-fast',
+                     'set -euo pipefail', 'diagnostic_only'):
+            self.assertIn(text, preview)
         compiler_name = ('Verify the preinstalled WASM C compiler'
                          if '    container:' in preview else 'Install WASM C compiler')
         compiler = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', preview, re.M | re.S)
@@ -1567,11 +1566,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertNotIn(install, preview)
         else:
             self.assertIn('--hosted-dns-recovery -- clang llvm', compiler)
-        self.assertIn('scripts/ci-tests.sh required --group "$PREVIEW_GROUP" "${plan_args[@]}"', preview)
-        self.assertIn('--requirement scripts/doc-governance-requirements.txt', preview)
-        self.assertIn('OASIS7_CI_PROFILE: pr-fast', preview)
-        self.assertIn('set -euo pipefail', preview)
-        self.assertIn('diagnostic_only', preview)
         for name, job in (('plan', planner), ('preview', preview)):
             with self.subTest(job=name):
                 self.assertIn('contents: read', job)
@@ -1581,10 +1575,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertNotIn(forbidden, job)
         self.assertNotIn('pr-fast-preview', JOBS['required-gate'])
         self.assertNotIn('pr-fast-preview', full_jobs()['explicit-full-gate'])
-        baseline = JOBS['rust-baseline']
-        self.assertIn('name: ${{ needs.select.outputs.selection_artifact }}', baseline)
-        self.assertIn('--plan "$RUNNER_TEMP/selection.json"', baseline)
-        self.assertIn('SOURCE_SHA: ${{ needs.select.outputs.source_sha }}', baseline)
+        for text in ('name: ${{ needs.select.outputs.selection_artifact }}', '--plan "$RUNNER_TEMP/selection.json"', 'SOURCE_SHA: ${{ needs.select.outputs.source_sha }}'):
+            self.assertIn(text, JOBS['rust-baseline'])
 
     def test_manual_candidate_full_is_read_only_and_not_scheduled(self):
         candidate = full_jobs()['candidate-full-regression']
@@ -1616,6 +1608,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn(f'options: [{", ".join(modes)}]', on)
         self.assertNotIn('source_ref', on)
         self.assertNotIn('workflow_run', on)
+        if writer is None: return
         self.assertIn('cache-mode: write', writer)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', writer)
         self.assertNotIn('test "$ACTIONS_CACHE_MODE"', writer)
@@ -1638,7 +1631,11 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                                 and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
 
     def test_shared_cache_checkout_verifies_actual_current_main_source(self):
-        _, writer = self.shared_cache_workflow()
+        cache_workflow, writer = self.shared_cache_workflow()
+        if writer is None:
+            self.assertNotIn('ci-shared-native-trusted-v4', cache_workflow)
+            self.assertNotIn('OASIS7_DEPENDENCY_CACHE_FAMILY: shared-native', cache_workflow)
+            return
         self.assertIn('ref: ${{ github.sha }}', writer)
         self.assertEqual(len(re.findall(r'uses: actions/checkout@[0-9a-f]{40}\b', writer)), 1)
         self.assertIn('persist-credentials: false', writer)
@@ -1725,8 +1722,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_dependency_save_requires_success_and_current_trusted_source(self):
         ecs_jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
         _, shared_writer = self.shared_cache_workflow()
-        for name, job in (('shared-native-cache', shared_writer),
-                          ('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])):
+        targets = [('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])]
+        if shared_writer is not None: targets.insert(0, ('shared-native-cache', shared_writer))
+        for name, job in targets:
             caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                       if 'uses: Swatinem/rust-cache@' in step]
             image = name in ('native', 'native-trusted') and len(caches) == 2
@@ -1773,13 +1771,12 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     'workspace-support-other','full-regression','candidate-full-regression'}
         expected = {name for name in expected if name in all_jobs or name not in ('viewer-performance-report', 'site-quality')}
         if 'workspace-support-legacy' in all_jobs: expected.add('workspace-support-legacy')
-        if 'full-regression-provider' in all_jobs:
-            expected.remove('full-regression')
-            job = all_jobs['full-regression']
-            self.assertIn('role: npm', job)
-            self.assertIn("lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}", job)
-            self.assertIn('test "$(npm config get cache)" = /home/runner/.npm', job)
-            self.assertIn('npm ci --prefix crates/oasis7_viewer', job)
+        for job_name, extra in (('full-regression', ('role: npm', "lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}")),
+                                ('candidate-full-regression', ())):
+            if f'{job_name}-provider' in all_jobs:
+                expected.remove(job_name)
+                for marker in extra + ('test "$(npm config get cache)" = /home/runner/.npm', 'npm ci --prefix crates/oasis7_viewer'):
+                    self.assertIn(marker, all_jobs[job_name])
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
         if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])
@@ -2221,7 +2218,13 @@ class WorkerToolCache(unittest.TestCase):
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
 
     def test_writer_rejects_foreign_identity_unbounded_keys_and_unadmitted_save(self):
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
+        cache_workflow = (ROOT / '.github/workflows/rust-cache.yml').read_text()
+        cache_jobs = workflow_jobs(cache_workflow)
+        if 'worker-build-cache' not in cache_jobs:
+            self.assertNotIn('worker-build-cli-v1', cache_workflow)
+            self.assertNotIn('ci-worker-build.py admit-save', cache_workflow)
+            return
+        writer = portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker')
         for before, after in [
                 ("github.ref == 'refs/heads/main'", 'true'),
                 ('github.workflow_sha == github.sha', 'true'),
@@ -2456,16 +2459,12 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
         rows = component_image_cache_writer(base_job, families)
         self.assertNotIn('viewer', rows)
 
-        viewer_match = re.search(
-            r"(ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64})",
-            JOBS['viewer-js-required'],
-        )
+        viewer_match = re.search(r"(ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64})", JOBS['viewer-js-required'])
         self.assertIsNotNone(viewer_match)
         viewer_image = viewer_match.group(1)
         viewer_ns = viewer_image.rsplit('/', 1)[1].replace('@sha256:', '-')
         viewer_row = dict(profile='viewer', family='rust-image-viewer', image=viewer_image,
-                          namespace=viewer_ns, options='--user 1001:1001 --init',
-                          **{'mold-dir': 'oasis7-viewer-mold'})
+                          namespace=viewer_ns, options='--user 1001:1001 --init', **{'mold-dir': 'oasis7-viewer-mold'})
         blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", base_job, re.DOTALL)
         if blocks:
             # Update the final complete matrix, not a legacy mode's subset.
@@ -2478,20 +2477,14 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
             migrated_job = base_job.replace('    runs-on:', viewer_yaml + '    runs-on:', 1)
         migrated_job = migrated_job.replace(
             'env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM',
-            "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}",
-        )
-        migrated_families = dict(
-            families,
-            **{'rust-image-viewer': (viewer_ns, '.github/workflows/rust-cache.yml', 'rust-image-component-cache')},
-        )
+            "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}")
+        migrated_families = dict(families, **{'rust-image-viewer': (viewer_ns, '.github/workflows/rust-cache.yml', 'rust-image-component-cache')})
         migrated_rows = component_image_cache_writer(migrated_job, migrated_families)
         self.assertIn('viewer', migrated_rows)
 
         # Mismatched options or dropping $OASIS7_WASM_TOOLCHAIN stabilization must fail closed.
-        for bad_job in (
-            migrated_job.replace('--user 1001:1001 --init', ''),
-            migrated_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"'),
-        ):
+        for bad_job in (migrated_job.replace('--user 1001:1001 --init', ''),
+                        migrated_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"')):
             with self.assertRaises(AssertionError):
                 component_image_cache_writer(bad_job, migrated_families)
 

@@ -161,6 +161,12 @@ resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 co
 
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c（[SC-9](../../product/player-entry-distribution/prd.md#sc-entry-009)）, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1（[REQ-ENTRY-LAUNCH-001](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)）。Outbox按完整world/genesis、固定受信service key及master actor分区，先核opaque响应的整个分区，再核每条原件证明；裸watermark从不删除原件。跨epoch总64条、每原始L0 Intent最多4096B、完整AEAD密文严格小于1MiB；证书原件、服务水位与有界projection cursor一并保存，私有委托签名密钥仍归既有identity owner。新epoch序号基线只能来自verified resume，队列中原签名字节不重签、不重编码，过期/rekey不清除未知旧件，Outbox不本地裁决Intent expiry，同seq异原件报冲突。每epoch分别保存已签server committed与本地issued水位，更高tick但server committed倒退也拒绝；水位只授序号基线，不授原件删除。enqueue用于当前有效委托的新入队或同原件幂等确认；旧epoch重试从已持久pending读原字节，不要求用新enqueue重建或清理旧件。当前便携core只作同步状态变换与有界CBOR codec，普通pending不是持久完成凭据；decode只恢复已认证backend明文并核静态一致性，每epoch高于committed的原件须完整覆盖已分配区间，不因坏codec跳过未提交序号；注册证书可独立保存但不自授新epoch序号，历史epoch查询不丢失最新基线，已无pending的旧epoch元数据不无限积累。Native持久provider消费该core，Native复用OperationStore私有cap目录/密钥、同namespace OS锁及现成AEAD原子替换，锁覆盖read/validate/mutate/persist，真实sync成功后才返回opaque DurablePacket（仅证明本地持久，不授当前World权限）。create与open-existing明确区分；lock绑定标记或record缺失、坏AEAD/异分区均failclosed，不自动空表恢复；写入未知结果poison该实例，必须显式open-existing重验现场。Web/SDK后继沿同core，在IndexedDB tx.oncomplete后才交付网络packet，crypto与网络不在事务内await，原件/CBOR以字节保存，不经JS Number保存u64。Native库测试不代签Browser、真实Host no-op、closed-epoch终结或50ms整体Continue基准。
 
+### Web Outbox的事务与密钥所有权
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。Web通过独立WASM桥直接消费同一OutboxState与严格control response验证，不在JS复制证书、epoch、序号或历史原件证明policy。所有u64向JS只输出规范十进制字符串，原Intent和证书始终保留字节。桥的内存状态和普通pending不授持久或服务准入资格。
+
+IndexedDB provider按完整分区保存不可导出的AES-GCM密钥和有界密文；固定envelope的version、递增u64 revision与key身份绑定AAD及完整分区，全部header/nonce/tag计入core预留48B与严格小于1MiB上限。create-new只接受全新record，open-existing不重建丢失的key/record；未知字段、版本、坏tag或错分区拒绝并保现场。crypto在IDB事务外完成；readwrite事务内只同步比较读取时的完整密文及revision、校验和put，跨tab竞争只允许一个相同前缀提交，冲突不返回新packet也不重签。显式请求strict durability并仅在tx.oncomplete后返回私有品牌DurablePacket；readonly持久读也须等待事务完成并解密/校验后才返回原件。commit结果未知时实例停止使用，显式重开认证实际旧/新图像后恢复。浏览器strict hint与本地持久完成不代签掉电硬件承诺、服务器提交、闭epoch证明或50ms Continue；实际SDK/Host与40/41/42仍须完整组合验收。
+
 ## 7. 状态、一致性与恢复
 
 <a id="des-agc-004"></a>

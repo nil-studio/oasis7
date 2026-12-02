@@ -3,6 +3,7 @@
 //! its physical nonrollback storage or signer isolation. A connection is one
 //! exclusive lease and remains alive across native publication and signing.
 use super::*;
+use crate::controlled_authority::formal::transport::oracle_checks;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
@@ -31,6 +32,8 @@ fn connect_oracle(address: &SocketAddr, timeout: Duration) -> Result<TcpStream, 
     Ok(stream)
 }
 
+#[path = "fencing_remote_decoded_reply.rs"]
+mod decoded_reply;
 #[path = "fencing_remote_durable_set.rs"]
 mod durable_set_client;
 #[path = "fencing_remote_lease_failure.rs"]
@@ -142,7 +145,7 @@ struct RemoteGuard {
     instance: EndpointInstanceBindingV1,
     key: SigningKey,
     policy: TrustedFencingPolicyV1,
-    state: MonotonicOracleReplyBodyV1,
+    state: decoded_reply::State,
 }
 fn exchange(
     stream: &mut TcpStream,
@@ -151,7 +154,7 @@ fn exchange(
     policy: &TrustedFencingPolicyV1,
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
-) -> Result<MonotonicOracleReplyBodyV1, FencingError> {
+) -> Result<decoded_reply::State, FencingError> {
     exchange_retaining_command(stream, instance, key, policy, lease, command, &mut None)
         .map(|(state, _)| state)
 }
@@ -167,7 +170,7 @@ fn exchange_retaining_command(
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
     budget: &mut Option<&mut dyn ProtectedOracleReplyBudgetV1>,
-) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
+) -> Result<(decoded_reply::State, MonotonicOracleCommandV1), FencingError> {
     let admitted = budget.as_deref_mut().and_then(|b| b.request_work());
     let sent =
         request_wire::send(stream, instance, key, lease, command, admitted).map_err(|cause| {
@@ -207,60 +210,20 @@ fn exchange_retaining_command(
     } else {
         stream.read_exact(&mut bytes).map_err(read_error)?;
     }
-    let reply: SignedMonotonicOracleReplyV1 =
-        serde_cbor::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
-    verify(
+    let reply = decoded_reply::decode(&bytes, budget)?;
+    oracle_checks::authenticate_reply(
+        budget,
+        &reply.signed,
         RESPONSE,
-        &reply.body,
-        &reply.signature,
-        &policy.provider_public_key,
+        &sent.request,
+        &sent.digest,
+        instance,
+        policy,
     )?;
-    let state = reply.body;
-    canonical_hash(&state.lease)?;
-    if state.schema_version != 1
-        || state.capability != ProviderCapabilityV1::MonotonicExclusiveSignerStorageV1
-        || !policy
-            .authorized_resource_bindings
-            .contains(&state.resource_binding)
-        || state.request_digest != sent.digest
-        || state.challenge != sent.request.body.challenge
-        || lease.is_some_and(|old| old != state.lease)
-    {
-        return Err(FencingError::FencingUnproven);
-    }
-    state.checkpoint.validate()?;
-    if let Some(seal) = &state.seal {
-        seal.validate()?;
-        if &seal.instance != instance {
-            return Err(FencingError::FencingUnproven);
-        }
-    }
-    if state.pending.is_none() {
-        let evidence = state
-            .evidence
-            .as_ref()
-            .ok_or(FencingError::FencingUnproven)?;
-        verify_monotonic_checkpoint_evidence(evidence, instance, &state.checkpoint, policy)?;
-        if evidence.statement.resource_binding != state.resource_binding {
-            return Err(FencingError::FencingUnproven);
-        }
-        if evidence.statement.seal_digest
-            != state
-                .seal
-                .as_ref()
-                .map(EpochSealBodyV1::digest)
-                .transpose()?
-            || evidence.statement.epoch_floor
-                != state
-                    .seal
-                    .as_ref()
-                    .map(|s| s.next_epoch_floor)
-                    .unwrap_or(instance.authority_epoch)
-        {
-            return Err(FencingError::FencingUnproven);
-        }
-    }
-    Ok((state, sent.request.body.command))
+    Ok((
+        decoded_reply::State::authenticated(reply),
+        sent.request.body.command,
+    ))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(

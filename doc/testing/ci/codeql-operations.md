@@ -6,21 +6,21 @@
 
 ## 运行设置
 
-> **治理对齐说明：** 依据 [CI 瘦身治理规范（工作流处置基线）](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)，`.github/workflows/codeql.yml`（`CodeQL Advisory`）无合并拦截权（`no merge authority`），已归入**降频外迁（Demote）**——后续切片将在核实 `main` 定时（Rust 日频、非 Rust 六小时频与 extended 日频）及手动扫描承接有效后移除日常 `pull_request` 同步陪跑触发，保留主干安全扫描价值并按语言 owner 独立推进新增与存量告警处置；下表记录当前工作流运行态语义，待降频切片合入时同步刷新。
+> **治理对齐说明：** 依据 [CI 瘦身治理规范（工作流处置基线）](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)，`.github/workflows/codeql.yml`（`CodeQL Advisory`）无合并拦截权（`no merge authority`），已归入**降频外迁（Demote）**并移除日常 `pull_request` 同步陪跑触发；当前工作流仅保留 `main` 定时（Rust 日频、非 Rust 六小时频与 extended 日频）及 `workflow_dispatch` 手动扫描，保留主干安全扫描价值并按语言 owner 独立推进新增与存量告警处置。
 
 `.github/workflows/codeql.yml` 读取以下 repository variables。改变它们属于运营动作，不能由候选 PR 自启用。
 
 | 设置 | 值与行为 |
 | --- | --- |
-| `OASIS7_CODEQL_MODE` | 缺省 `off`：planner 报告 disabled，不启动重型分析。`baseline`：只允许已配置批次的默认分支 schedule/manual 扫描。`observe`：另允许配置为 observe 的 default 批次参与非 draft、非 closed 的 PR 扫描。非法值使计划步骤失败。 |
+| `OASIS7_CODEQL_MODE` | 缺省 `off`：planner 报告 disabled，不启动重型分析。`baseline` / `observe`：均允许已配置批次的可信默认分支 `schedule` / `workflow_dispatch` 扫描（`codeql.yml` 已移除 `pull_request` 触发，`observe` 不再启动 PR 扫描）。非法值使计划步骤失败。 |
 | `OASIS7_CODEQL_MAX_SLOTS` | 缺省 `2`；只接受 `1` 或 `2`。重型 jobs 共用固定 native concurrency 槽位；matrix 的 max-parallel 不是仓库级上限的证明。 |
-| manual `profile` | `default` 或 `extended`。PR 固定 default；六小时 schedule 为非 Rust default，UTC 03:29 的每日时段仅选 Rust default，UTC 18:43 为既有 extended。类别为 `oasis7/<unit>/<profile>`，不能重标旧结果。 |
+| manual `profile` | `default` 或 `extended`。六小时 schedule 为非 Rust default，UTC 03:29 的每日时段仅选 Rust default，UTC 18:43 为既有 extended。类别为 `oasis7/<unit>/<profile>`，不能重标旧结果。 |
 
-四个稳定单元是 `actions-repo`、`python-repo`、`javascript-repo`、`rust-repo`。选中单元保留全语言上下文；路由清单不等于 extractor 已覆盖全部文件。维护任务提出完整四语言候选范围，再与时段语言范围及批次配置取交集，manual 必须选可信默认分支。PR 新 head 仅取消本 PR 旧 workflow；不同 PR 与维护 jobs 在共享槽位排队，job concurrency 使用 `queue: max` 且不互相取消。队列容量、取消结果和 runner 竞争仍须 hosted 验证。
+四个稳定单元是 `actions-repo`、`python-repo`、`javascript-repo`、`rust-repo`。选中单元保留全语言上下文；路由清单不等于 extractor 已覆盖全部文件。维护任务提出完整四语言候选范围，再与时段语言范围及批次配置取交集，manual 必须选可信默认分支。workflow 级 concurrency 使用独立 `run_id`（`cancel-in-progress: false`），不互相取消；共享槽位 job concurrency 使用 `queue: max` 且不互相取消。队列容量、取消结果和 runner 竞争仍须 hosted 验证。
 
 ## 分批控制
 
-`OASIS7_CODEQL_BATCH_MODES` 缺省 `{}`，八个 unit/profile 批次全部 disabled。它是 repository variable JSON object，例如 `{"actions-repo/default":"baseline"}` 仅允许该目标批次参加默认分支维护（含获授权的首次验收试运行，不代表已验收）；`observe` 仅可用于 default profile，并且全局 mode 也必须为 observe 才允许其合格 PR。删除键可停用该批次；default 值从 observe 降为 baseline 可停止该批次的 PR 扫描；global off 停止全部后续计划。非法/重复键、未知组合、非字符串值或 extended observe 使规划失败。
+`OASIS7_CODEQL_BATCH_MODES` 缺省 `{}`，八个 unit/profile 批次全部 disabled。它是 repository variable JSON object，例如 `{"actions-repo/default":"baseline"}` 仅允许该目标批次参加默认分支维护（含获授权的首次验收试运行，不代表已验收）；`observe` 仅可用于 default profile（当前 `codeql.yml` 已移除 `pull_request` 触发，`observe` 与 `baseline` 在 `schedule`/`workflow_dispatch` 下均仅参与默认分支维护）。删除键可停用该批次；global off 停止全部后续计划。非法/重复键、未知组合、非字符串值或 extended observe 使规划失败。
 
 manual/schedule 仍提出完整四语言候选范围，但实际矩阵受当前 profile 批次配置及维护时段范围约束；未启用范围逐项标明原因，不能当扫描成功。改变全局 mode 不会自动绕过批次限制。首次交付控制能力不设置外部变量、不发起扫描或上传。
 
@@ -38,7 +38,7 @@ Rust default 默认分支维护使用 90 分钟总预算。init 后读取当前 
 
 ## 可信计划与权限
 
-PR workflow 从事件 base commit 取 `scripts/security/codeql-plan.py` 与 `codeql-policy.json`，在临时目录用 isolated Python 执行，避免导入候选 planner。可信 base 缺少任一文件时，workflow 保守提出四语言 bootstrap 候选，再受可信批次配置限制；不能改用候选策略缩小范围。计划同时记录 source head 与实际 analysis checkout，二者不能混用；workflow 验证实际 checkout 等于事件分析 SHA，并按该 checkout 分析和上传。
+workflow 从事件 base commit（即默认分支 checkout SHA）取 `scripts/security/codeql-plan.py` 与 `codeql-policy.json`，在临时目录用 isolated Python 执行，避免导入候选 planner。可信 base 缺少任一文件时，workflow 保守提出四语言 bootstrap 候选，再受可信批次配置限制；不能改用候选策略缩小范围。计划同时记录 source head 与实际 analysis checkout，二者不能混用；workflow 验证实际 checkout 等于事件分析 SHA，并按该 checkout 分析和上传。
 
 planner 使用旧、新 Git 路径与 Cargo manifest 清单；未登记输入使规划失败（任意 build.rs/动态 include 的可能消费不构成登记），读不到 Git 身份或更改 symbolic link 会显式失败。未被消费的文档可得到 `not_applicable`；空计划不上传空 SARIF。排除项固定为 `third_party/`、`target/`、`node_modules/`、`dist/`、`.pm/`；维护中的本地 vendor 补丁不能被这些排除项误遮蔽。manifest 清单、动态 include/build 输入与 Rust nightly/features/targets 的实际覆盖仍需 extraction diagnostics 核对。
 
@@ -104,9 +104,9 @@ CodeQL 扫描保留实际发现和运行来源；required/advisory 由 GitHub CI
 <a id="native-configuration-lifecycle"></a>
 ## 原生配置提示与生命周期
 
-原生 `configurations not found` 表示原生比较尚未匹配到目标分支既有配置的相应分析。PR 固定 default，extended 只参加默认分支维护；按影响范围未选中 default 单元时也不会补传结果。Rust/default 按日频目标保持 baseline，PR 缺少对应 Rust 分析可以是预期行为，应核对当次计划与主干维护扫描；不为消除提示而开启 Rust PR 扫描、删除有效配置或补传空结果。分别核对事件、可信计划和实际分析，再解释覆盖提示与同时展示的告警；不能仅凭检查标题判断失败原因。
+原生 `configurations not found` 表示原生比较尚未匹配到目标分支既有配置的相应分析。`codeql.yml` 已移除 `pull_request` 触发，extended 与 default 均仅在默认分支 `schedule` / `workflow_dispatch` 运行；Rust/default 按日频目标保持 baseline。分别核对事件、可信计划和实际分析，再解释覆盖提示与同时展示的告警；不能仅凭检查标题判断失败原因。
 
-PR closed 事件会禁用扫描，plan/summary 成功且分析 job 跳过不代表合入后的 main 已重新扫描。Actions job、SARIF 接收、原生告警状态及原生覆盖提示分别记录，不能用其中一项成功替代其他项。
+`codeql.yml` 已移除 `pull_request` 触发，仅在可信默认分支 `schedule` / `workflow_dispatch` 运行。Actions job、SARIF 接收、原生告警状态及原生覆盖提示分别记录，不能用其中一项成功替代其他项。
 
 | 配置情况 | 核对依据与处置 |
 | --- | --- |
@@ -165,15 +165,15 @@ CFG 原始图诊断可显式使用 `--scope-identities`，仅为 `DomainEvent`�
 
 性能问题解决与 Rust 启用是两项验收：本入口即使完整 candidate 通过，也不代签 legacy、Linux image、全仓覆盖及运营验收。具体运行身份、结果和未知项写对应 PR/Issue，不在本手册追加运行历史。
 
-诊断当前由独立 `.github/workflows/codeql-rust-model-diagnostic.yml` 的 `workflow_dispatch` 显式触发（已从早期 `rust.yml` 拆出；因该 Actions 工作流历史 `0` 次运行，按 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 将 `.yml` 工作流包装器列入**退役清退（Retire & Delete）**，待核实无在途 hosted 探针任务并由 Chore 切片下线时同步移除本段远端触发说明，而本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留），`model_probe` 选择上述探针，`model_bundle_version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版；本地入口对应 `--bundle-version`。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。派发前冻结诊断 source SHA 与业务 checkout SHA，读回唯一 run 后沿该身份观察，不重复派发。
+原 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流包装器已按 `#8043` 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 退役删除（历史 `0` 次运行），本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留；本地入口通过 `--probe` 选择上述探针，`--bundle-version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。执行前冻结诊断 source SHA 与业务 checkout SHA，沿该身份观察并保留失败证据。
 
-`model_probe=trait-scope-plan` 仅在完整官方 2.27.3 上做隔离库编译计划实验：将 trait 可见性图的 ItemNode 域限制为目标点所属作用域及其完整反向外层闭包，保留原作用域跳转、图边和相关 trait/element 配对。有限图差分和路径等价证明不代替实际 Rust 语义验收。入口先核固定官方文件摘要，仅在私有副本中替换一处；两版分别编译公共 localFlow 与 getStaticTarget 查询，使用独立冷编译缓存、同一 360 秒共享编译预算及原 1080 秒/20 分钟总门。没有数据库、提取或求值，不读取业务源码，不上传 SARIF，不安装无需使用的 Rust 工具链。完整 RA 必须独立复核作用域约束是否进入图边构造，以及是否只是把工作移到 relevantItemNode/getADescendant；无有效减算证据时淘汰或记 INCONCLUSIVE，runtime_go 始终为 false，不能因编译成功自动启动后续求值。官方包原件及其他诊断模式保持不变。
+`--probe trait-scope-plan` 仅在完整官方 2.27.3 上做隔离库编译计划实验：将 trait 可见性图的 ItemNode 域限制为目标点所属作用域及其完整反向外层闭包，保留原作用域跳转、图边和相关 trait/element 配对。有限图差分和路径等价证明不代替实际 Rust 语义验收。入口先核固定官方文件摘要，仅在私有副本中替换一处；两版分别编译公共 localFlow 与 getStaticTarget 查询，使用独立冷编译缓存、同一 360 秒共享编译预算及原 1080 秒/20 分钟总门。没有数据库、提取或求值，不读取业务源码，不上传 SARIF，不安装无需使用的 Rust 工具链。完整 RA 必须独立复核作用域约束是否进入图边构造，以及是否只是把工作移到 relevantItemNode/getADescendant；无有效减算证据时淘汰或记 INCONCLUSIVE，runtime_go 始终为 false，不能因编译成功自动启动后续求值。官方包原件及其他诊断模式保持不变。
 
 ## Hosted 验收与回退
 
-授权运营者开启 baseline 前，读回默认/advanced setup 的有效状态并处理重复扫描，核对 required checks、rulesets/code-scanning protections、最小权限、action pins 和适用的缓存隔离。按本次目标批次记录实际 execution、upload、native Security findings、manifest/extraction diagnostics、控制样本、覆盖缺口及 owner，并验证共享槽位和实际来源。Rust/default 以日频 baseline 验收持续运行；采用 PR observe 的批次另核对 fork/Dependabot、PR 路由、跨 PR 排队与同 PR 取消。将样本耗时、runner 竞争和 required CI 延迟作为实测结果，不能用 fixture 或静态 YAML 代替。
+授权运营者开启 baseline 前，读回默认/advanced setup 的有效状态并处理重复扫描，核对 required checks、rulesets/code-scanning protections、最小权限、action pins 和适用的缓存隔离。按本次目标批次记录实际 execution、upload、native Security findings、manifest/extraction diagnostics、控制样本、覆盖缺口及 owner，并验证共享槽位和实际来源。当前 `codeql.yml` 已移除 `pull_request` 触发，Rust/default 与非 Rust 批次均以默认分支 `schedule` / `workflow_dispatch` 持续运行；将样本耗时与 runner 竞争作为实测结果，不能用 fixture 或静态 YAML 代替。
 
-只有目标包含 PR 扫描的批次，才在 hosted 验收完成且已有授权覆盖后设置 observe，并读回实际变量与非 draft PR 行为。Rust/default 按日频目标保持 baseline，不追加 PR 验收或以未开启 observe 判定未完成。当前文档不代替实际验收记录；平台 provenance 无法验证或适用覆盖缺口未解决时，保留能力不足事实并交验收 owner。
+只有获得明确重新启用 PR 扫描的授权，才可在另行评估后恢复 `pull_request` 触发；当前文档不代替实际验收记录，平台 provenance 无法验证或适用覆盖缺口未解决时，保留能力不足事实并交验收 owner。
 
 资源压力时可经授权先将 slots 降为 `1`；需停 PR 扫描时退至 `baseline`；需停全部重型执行时退至 `off`。变量设置影响后续计划，已有运行须另行核对或按授权取消。读回设置并确认新计划行为，保留既有 alerts、analysis 与失败证据；不要删除告警、改 category 或改 required policy 来制造回退成功。
 

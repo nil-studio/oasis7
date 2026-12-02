@@ -168,6 +168,22 @@ DistFS workflow 显式通过 `OASIS7_CI_DISTFS_PLAN_FILE` 传递完整 selection
 
 例如 [共识用例](../../../crates/oasis7_consensus/src/quorum/tests.rs)中的冲突拒绝和提交后发布可作为快速层的真实不变量检查；[成员恢复认证矩阵](../../../crates/oasis7_consensus/src/membership_restore_auth_tests.rs)使用真实签名并检查拒绝后原状态不变，不能用“只保留成功 smoke”替代。Formal 的 `protected_endpoint_children_world_long_history_prunes_reopens_and_retains_original` 和 `protected_endpoint_children_sigkill_runtime_durable_phases_resume_original_once` 均在定期或显式候选 full 执行，历史裁剪、重开、durable 阶段及 crash/retry 修改也不改变其所属层。完整选择依据逻辑合同和实际 case，不按物理 shard 名推断覆盖。
 
+### 生产证明的受控编译上下文
+
+沿用 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。`profile.test=false` 和 Cargo features 不足以排除额外 CFG：已选 required/default 生产证明的 bin 必须独立构建，以既有可信 PATH/toolchain 的 compiler 固定 `build.rustc` / `RUSTC` / `CARGO_BUILD_RUSTC` 选择，最高优先空 encoded flags 与显式空 wrappers 关闭正常配置注入，受信 mold linker 环境保留。JSON 流按实际 compiler-artifact 完整 package_id 收集 root build-script 的所有 CFG，额外或不完整数据拒绝；依赖包不冒充 root。固定 typed context 由 producer、pack/load 共同核验，不能复用同 target 内先前错误编译的原件。PATH/toolchain 主信任沿既有可信 CI，不声称通用恶意 compiler attestation。
+
+仅使用 required 生产证明的计划将既有 `ordinary_execution_contract.version` 提升为 2；旧 decoder 必须拒绝，不能因不认识新字段而静默放行。无证明的计划保持版本 1，原 fn/impl 白名单、全部测试/receipt/预算均不扩不减。默认 tuple 与 statement/pattern 的适用边界见下一节。Cargo [flags 优先级](https://doc.rust-lang.org/stable/cargo/reference/config.html#buildrustflags)与[compiler/wrapper 入口](https://doc.rust-lang.org/stable/cargo/reference/environment-variables.html)按真实受控 fixture 验证。
+
+### 隔离默认生产编译证据
+
+沿用本分册 Trace O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。required 生产 tuple 只证明实际启用特性的非测试编译，不证明 `not(test_tier_required)` 分支。独立默认 tuple 从可信逻辑 bin 名与固定比较树的唯一 Cargo owner、显式 bin 路径和 `required-features` 生成；保留默认 features，不加入测试 tier，并以单 root 的独立 Cargo 调用构建，不能并入 required 批次。计划记录请求及预期完整本包 feature 闭包；producer 和加载器均核对非测试 bin、实际 owner/target/profile、默认设置、请求集合和 Cargo 实报的精确 feature 集合。缺产物、额外 feature、请求或实际 feature 不符均拒绝。只有该合同真实执行并验证的 tuple 可为缺 feature 提供负证据，旧 required 合同仍用正 feature 子集。
+
+可信 selector 将既有 `ordinary_execution_contract.version` 分为无证明 v1、仅 required v2、含 default（可同时含 required）v3；新 producer/consumer 必须识别并强制对应 tuple 与受控上下文。已支持 required v2 的旧 consumer 对 default v3 也必须拒绝，不能接受 v2 后忽略新增 default 字段。旧 decoder 对该既有字段的未知版本必须拒绝，不能静默忽略新顶层 tuple 字段后继续构建。候选必须先同步新 consumer 合同再使用升级后的可信计划。
+
+证明仅覆盖可解析到实际 lib/bin 根的生产 item，以及完整函数/impl 和语句祖先门控均在同一 tuple 为真的语句；测试、未知 cfg/属性、宏输入、未知所有权或未选根保守拒绝。编译不等于执行测试，原整包测试、case 集合、receipt、超时预算与受众范围不变。
+
+普通包可声明有界、唯一排序的 `snapshot_assembly_features` 以装配真实默认 snapshot 宿主，禁止测试 tier。读取计划 descriptor 只做类型与合同检查，不能要求消费者具备源码 checkout；只有真正选中该 snapshot producer 时才核实际 Cargo feature 声明。新增元数据不自行产生编译证明，必须由实际构建及产物校验消费。
+
 ### 快速基础检查与编译范围
 
 #### 独立快速 target 库存
@@ -286,11 +302,11 @@ PR 汇总只等待本 PR 计划的必要检查，周期汇总等待本轮完整�
 
 ### 调度、并发与主线健康
 
-`.github/workflows/rust-full.yml` 的 `schedule` 使用 `17,37,57 * * * *`（UTC）执行轻量观察。短串行 admission 从实际 Actions run、jobs 与版本化 admission 产物判断：无活动 full 且距最近真实 full 启动达到四小时，才启动本轮完整图；没有历史记录且查询完整时启动首轮。失败和取消仍计入真实启动间隔，不每二十分钟重跑测试；错过多个时隙只补当前一轮（无新提交窗口下同完整验证身份 `SHA` 的幂等熔断、确定性失败保持红灯及 `ci-full-result.py health` 保鲜判定同步规则以[瘦身治理四大原则](ci-slimming-and-retirement-governance.md#principles)为准，待止血加固切片落地时与 `health()` 校验一并更新，不影响 `verify()` 对真实全量回执的要求）。每轮固定事件 main SHA，所有 checkout、产物和汇总引用该值，保留 manual full。
+`.github/workflows/rust-full.yml` 的 `schedule` 使用 `17,37,57 * * * *`（UTC）执行轻量观察。短串行 admission 从实际 Actions run、jobs 与版本化 admission 产物判断：无活动 full 且距最近真实 full 启动达到四小时，才启动本轮完整图；没有历史记录且查询完整时启动首轮。活跃变更期失败和取消仍计入真实启动间隔，不每二十分钟重跑测试；错过多个时隙只补当前一轮。当 `main` 无新提交且同一完整验证身份 `(source_sha, policy_sha, definition_digest, workflow_id)` 在 `24` 小时保鲜窗（`SAME_SHA_FRESHNESS_SECONDS = 86400`）内已存在真实成功 `oasis7.ci-full-result/v1` 回执时，`periodic-admission` 输出 `run_full=false`、`reason=same_sha_verified` 并跳过重复重回归；同一完整验证身份若已确认代码/配置/脚本等确定性失败且 `main` 无新提交，后续 cron 熔断跳过（`reason=deterministic_failure_circuit_break`），而平台/网络瞬态故障（`timed_out`/`cancelled`/`startup_failure` 或无失败 step 的 runner 丢失）仅允许有界单次重试后熔断（`reason=transient_failure_circuit_break`）。上述幂等与熔断规则同步遵循[瘦身治理四大原则](ci-slimming-and-retirement-governance.md#principles)，不影响 `verify()` 对 30 天内真实全量回执的严格要求。每轮固定事件 main SHA，所有 checkout、产物和汇总引用该值，保留 manual full。
 
 PR 并发组按 PR 编号取消过期运行（`cancel-in-progress: true`）；`main` 分支的 `push`（`main-fast`）按目标分支 ref 共享并发组但保持正在执行的单轮运行完成（对 `push` 不启用 `cancel-in-progress`），由 GitHub Actions 自动将连续合入期间排队的中间 `push` 合并为唯一最新 `pending` 项并取消更早未启动的排队项，避免半程取消导致持续回溯扩围与无效 VM 重跑，使在途运行能够推进已验证基线与 `ordinary-main-fast-cache-writer` 缓存写入。为将 `main-fast` 日均正常算力预算压缩至少一半，`main` `push` 在 `select` 前执行轻量 `main-fast-admission`（`ci-full-result.py admit-main-fast`），在最近一次真实执行并成功的 `main` `push` 完成后启用默认 `120` 分钟（`7200` 秒）冷却窗口：冷却期内新到达的 `main` `push` 上传 `ci-main-fast-deferred-*` 回执并跳过 `select`、`required-gate` 及全部下游重型任务；若最近一次真实执行的 `main` `push` 未成功则立即放行以加速主线修复。为避免合并跳过或冷却延后的中间 `push` 运行造成最新启动轮仅按最近一次 `event.before` 选测而漏掉前序合入提交的受影响验证组，`select` 在 `main-fast` 下保持 `policy_sha=event.before` 不变，同时通过有界只读 Actions 历史查询将比较基准 `range_base` 向前扩展至有界第一父提交窗口（默认 `160` 个提交，配合最多两页 `200` 条 `push` 运行历史）内最近一次真实执行并成功完成的 `main` `push` 运行提交（跳过含 `ci-main-fast-deferred-*` 产物的冷却延后运行，且绝不晚于 `event.before`；历史缺失时保守回退到窗口内最早未验证 `push` 运行的父提交或 `event.before`）；若扩展区间内存在主线在 `policy_sha` 之前已完成文件删除与旧规则退役的路径，按授权该删除的父基线（`D^1`）历史可信规则桥接验证组而不误报新路径未登记，`baseline` 与下游组同步消费该扩展范围，四小时 `periodic-full` 继续做全量兜底。schedule 观察使用每 run 独立并发组，admission job 使用固定短并发组且不取消正在执行的判断。判断与上传启动资格在同一短锁内；已发布资格但 select 尚未启动也阻止下一轮重复启动。活动 full 超期只报告，不自动取消或重叠。candidate-full 按触发 ref 与固定候选区分，避免取消主线回归或把不同候选串成一个成功结果。完整扩展 job 的执行上限为 210 分钟，主线健康检查另以四小时观测单轮预算；这不等于整条 workflow 已证明在四小时内完成。超过容量目标时优化分片或资源，不无限重叠。需要硬性隔离 PR 容量时使用独立 runner 池，普通 concurrency 不等于平台优先级。
 
-`ci-full-result.py health` 只读观察最近两天 main schedule 的实际 attempt，区分观察与实际 full，报告最近完整运行、最近终态、`last_successful_sha` 和 `commit_range`，缺数据保留 unknown。为覆盖旧 run 最近重跑，metadata 按两天窗口回看三十七天，并单独查询全部活动轮；范围覆盖 GitHub 的[三十天重跑期限](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)及[三十五天 workflow 运行上限](https://docs.github.com/en/actions/reference/limits)加两天观察窗，不把创建时间当最新 attempt 时间。
+`ci-full-result.py health` 只读观察最近两天 main schedule 的实际 attempt，区分观察与实际 full，报告最近完整运行、最近终态、`last_successful_sha`、`same_sha_verified` 状态与 `commit_range`，缺数据保留 unknown；在 `24` 小时无新提交保鲜窗内且最近 `same_sha_verified` 观察距今不超过 `5` 小时启动间隔预算时保持健康，而确定性或瞬态失败熔断期间持续保持失败（red）。为覆盖旧 run 最近重跑，metadata 按两天窗口回看三十七天，并单独查询全部活动轮；范围覆盖 GitHub 的[三十天重跑期限](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)及[三十五天 workflow 运行上限](https://docs.github.com/en/actions/reference/limits)加两天观察窗，不把创建时间当最新 attempt 时间。
 
 读取共享 120 秒、800 次请求上限，最多四个并发只读审计，预算不足保留 unknown。GitHub API 的只读 GET 仅在打开响应时得到 HTTP 502/503/504 时重试，每个请求含首次最多三次，退避为 0.5 秒、1 秒；每次实际尝试计入同一带锁请求计数，等待及后续请求共用原截止时间，额度不足立即失败。4xx、重定向、其他传输错误、损坏响应、字段缺失及合同断言不进入该请求重试；artifact 的 302 仍由独立无 token 的 storage 下载承接，storage 不进入该重试。
 

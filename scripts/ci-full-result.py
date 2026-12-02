@@ -31,6 +31,15 @@ FULL_WORKFLOW = ".github/workflows/rust-full.yml"
 FULL_WORKFLOWS = (FULL_WORKFLOW, WORKFLOW)
 MAX_BYTES = 2 * 1024 * 1024
 CADENCE_SECONDS = 4 * 3600
+SAME_SHA_FRESHNESS_SECONDS = 24 * 3600
+TRANSIENT_CONCLUSIONS = frozenset({"timed_out", "cancelled", "startup_failure"})
+PERIODIC_NON_FULL_REASONS = frozenset({
+    "not_due",
+    "full_active",
+    "same_sha_verified",
+    "deterministic_failure_circuit_break",
+    "transient_failure_circuit_break",
+})
 MAIN_FAST_COOLDOWN_SECONDS = 2 * 3600
 MAIN_FAST_DEFERRED_ARTIFACT_PREFIX = "ci-main-fast-deferred-"
 MAIN_FAST_CACHE_ROTATION_FILES = frozenset({
@@ -583,12 +592,25 @@ def validate_admission_context(context, run, repository, valid_workflows: dict[s
         raise ValueError("admission does not belong to the actual trusted Actions attempt")
 
 
+def _validate_verification_identity(identity, source_sha, policy_sha, workflow_id):
+    if not isinstance(identity, dict):
+        return False
+    digest = identity.get("definition_sha256")
+    return (
+        identity.get("source_sha") == source_sha
+        and identity.get("policy_sha") == policy_sha
+        and isinstance(digest, str) and bool(digest) and len(digest) <= 128
+        and type(identity.get("workflow_id")) is int
+        and identity["workflow_id"] == workflow_id
+    )
+
+
 def validate_admission(receipt, run, repository, valid_workflows: dict[str, int] | None = None):
     if (not isinstance(receipt, dict) or receipt.get("schema") != ADMISSION_SCHEMA
             or type(receipt.get("run_full")) is not bool
             or type(receipt.get("cadence_seconds")) is not int
             or receipt["cadence_seconds"] != CADENCE_SECONDS
-            or receipt.get("reason") not in ({"due"} if receipt["run_full"] else {"not_due", "full_active"})):
+            or receipt.get("reason") not in ({"due"} if receipt["run_full"] else PERIODIC_NON_FULL_REASONS)):
         raise ValueError("unsupported or contradictory periodic admission")
     validate_admission_context(receipt.get("context"), run, repository, valid_workflows)
     observed = timestamp(receipt.get("observed_at"))
@@ -617,9 +639,31 @@ def validate_admission(receipt, run, repository, valid_workflows: dict[str, int]
             raise ValueError("periodic admission gap does not match its prior full")
     active = bool(receipt["active_full_run_ids"])
     due = gap is None or gap >= CADENCE_SECONDS
-    expected_reason = "full_active" if active else "due" if due else "not_due"
-    if (receipt["reason"] != expected_reason or receipt["run_full"] != (due and not active)
-            or type(receipt.get("missed_intervals")) is not int
+    reason = receipt["reason"]
+    if reason in {"same_sha_verified", "deterministic_failure_circuit_break", "transient_failure_circuit_break"}:
+        if active or not due or receipt["run_full"] or previous is None:
+            raise ValueError("periodic admission circuit-break or same-SHA suppression is invalid")
+        if previous.get("status") != "completed" or previous.get("head_sha") != receipt["context"]["source_sha"]:
+            raise ValueError("periodic admission suppression does not match completed same-SHA prior full")
+        if reason == "same_sha_verified":
+            freshness = receipt.get("freshness_seconds")
+            if (previous.get("conclusion") != "success"
+                    or type(freshness) is not int or freshness < CADENCE_SECONDS or gap > freshness):
+                raise ValueError("same-SHA verified admission requires a fresh successful prior full")
+        elif previous.get("conclusion") == "success":
+            raise ValueError("failure circuit-break admission requires a failed prior full")
+        if not _validate_verification_identity(
+            receipt.get("verification_identity"),
+            receipt["context"]["source_sha"],
+            receipt["context"]["workflow_sha"],
+            run["workflow_id"],
+        ):
+            raise ValueError("periodic admission suppression missing valid verification identity")
+    else:
+        expected_reason = "full_active" if active else "due" if due else "not_due"
+        if reason != expected_reason or receipt["run_full"] != (due and not active):
+            raise ValueError("periodic admission does not obey the four-hour cadence")
+    if (type(receipt.get("missed_intervals")) is not int
             or receipt["missed_intervals"] != (max(0, int(gap // CADENCE_SECONDS) - 1) if gap is not None else 0)):
         raise ValueError("periodic admission does not obey the four-hour cadence")
     return receipt
@@ -700,6 +744,22 @@ def successful_artifact_producer(api, run, attempt, name, current_jobs):
     return origin, producer
 
 
+def _classify_failure_kind(run, current_jobs):
+    if run.get("conclusion") in TRANSIENT_CONCLUSIONS:
+        return "transient"
+    relevant = [job for job in current_jobs if job.get("name") != "periodic-admission"]
+    if any(job.get("conclusion") in TRANSIENT_CONCLUSIONS for job in relevant):
+        return "transient"
+    failed_jobs = [job for job in relevant if job.get("conclusion") == "failure"]
+    if not failed_jobs:
+        return "transient"
+    for job in failed_jobs:
+        steps = job.get("steps")
+        if isinstance(steps, list) and not any(step.get("conclusion") == "failure" for step in steps):
+            return "transient"
+    return "deterministic"
+
+
 def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     """Exclude a no-op only with its immutable decision AND actual skipped jobs.
 
@@ -726,7 +786,7 @@ def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     other_skipped = all(job.get("status") == "completed" and job.get("conclusion") == "skipped"
                         for job in current if job.get("name") != "periodic-admission")
     result = {"run": run, "kind": "full", "full_started_at": None, "reserved_at": None,
-              "successful": False, "decision": None}
+              "successful": False, "decision": None, "failure_kind": None, "full_artifact_id": None}
     if select and select[0].get("started_at") and select[0].get("conclusion") != "skipped":
         timestamp(select[0]["started_at"])
         result["full_started_at"] = select[0]["started_at"]
@@ -795,6 +855,10 @@ def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
                              and len(gates) == 1 and gates[0].get("status") == "completed"
                              and gates[0].get("conclusion") == "success"
                              and len(full_artifacts) == 1 and not full_artifacts[0].get("expired"))
+    if len(full_artifacts) == 1 and not full_artifacts[0].get("expired"):
+        result["full_artifact_id"] = full_artifacts[0].get("id")
+    if run.get("status") == "completed" and not result["successful"]:
+        result["failure_kind"] = _classify_failure_kind(run, current)
     return result
 
 
@@ -870,7 +934,18 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
                 classified[run["id"]] = item
             full = [value for value in classified.values() if value["kind"] == "full"]
             anchor = max((full_anchor(value) for value in full), default=None)
-            enough = bool(full) if for_admission else any(value["successful"] for value in full)
+            if for_admission:
+                latest_full = max(full, key=full_anchor, default=None)
+                if latest_full is None:
+                    enough = False
+                elif (latest_full["run"].get("status") == "completed"
+                      and not latest_full.get("successful")
+                      and latest_full.get("failure_kind") == "transient"):
+                    enough = len(full) >= 2
+                else:
+                    enough = True
+            else:
+                enough = any(value["successful"] for value in full)
             # Completion order is not start order, especially for reruns. Do
             # not stop at a slow full while a newer start remains unseen.
             remaining = completed[index + len(batch):]
@@ -886,7 +961,29 @@ def full_anchor(item):
     return timestamp(item["full_started_at"] or item["reserved_at"] or item["run"]["created_at"])
 
 
-def periodic_decision(history, context, now):
+def _receipt_matches_identity(receipt, source_sha, policy_sha, digest):
+    if not isinstance(receipt, dict):
+        return False
+    if receipt.get("schema") != SCHEMA or receipt.get("coverage_version") != 1:
+        return False
+    if receipt.get("definition_sha256") != digest:
+        return False
+    plan = receipt.get("plan")
+    context = receipt.get("context")
+    if not isinstance(plan, dict) or not isinstance(context, dict):
+        return False
+    if plan.get("bootstrap_full"):
+        return False
+    return (
+        plan.get("source_sha") == source_sha
+        and plan.get("tested_sha") == source_sha
+        and plan.get("policy_sha") == policy_sha
+        and context.get("workflow_sha") == policy_sha
+    )
+
+
+def periodic_decision(history, context, now, *, digest=None, workflow_id=None,
+                      freshness_seconds=SAME_SHA_FRESHNESS_SECONDS):
     full = [item for item in history if item["kind"] == "full"]
     active = [item for item in full if item["run"]["status"] != "completed"]
     previous = max(full, key=full_anchor, default=None)
@@ -895,22 +992,63 @@ def periodic_decision(history, context, now):
         raise ValueError("periodic full start is in the future")
     due = gap is None or gap >= CADENCE_SECONDS
     run_full = due and not active
+    reason = "full_active" if active else "due" if due else "not_due"
+    extra = {}
+    source_sha = context.get("source_sha")
+    policy_sha = context.get("workflow_sha")
+    if (run_full and digest is not None and previous is not None
+            and previous["run"].get("head_sha") == source_sha
+            and (workflow_id is None or previous["run"].get("workflow_id") == workflow_id)):
+        effective_wf_id = workflow_id if workflow_id is not None else previous["run"].get("workflow_id")
+        identity = {
+            "source_sha": source_sha,
+            "policy_sha": policy_sha,
+            "definition_sha256": digest,
+            "workflow_id": effective_wf_id,
+        }
+        if (previous.get("successful") and gap is not None and gap <= freshness_seconds
+                and _receipt_matches_identity(previous.get("receipt"), source_sha, policy_sha, digest)):
+            run_full = False
+            reason = "same_sha_verified"
+            extra["verification_identity"] = identity
+            extra["freshness_seconds"] = freshness_seconds
+        elif previous["run"].get("status") == "completed" and not previous.get("successful"):
+            ordered_full = sorted(full, key=full_anchor, reverse=True)
+            consecutive_failures = []
+            for item in ordered_full:
+                if item["run"].get("status") != "completed" or item.get("successful"):
+                    break
+                if (item["run"].get("head_sha") != source_sha
+                        or (effective_wf_id is not None and item["run"].get("workflow_id") != effective_wf_id)):
+                    break
+                consecutive_failures.append(item)
+            latest_failure_kind = previous.get("failure_kind") or "deterministic"
+            if latest_failure_kind == "deterministic":
+                run_full = False
+                reason = "deterministic_failure_circuit_break"
+                extra["verification_identity"] = identity
+            elif len(consecutive_failures) >= 2:
+                run_full = False
+                reason = "transient_failure_circuit_break"
+                extra["verification_identity"] = identity
     record = None
     if previous:
         run = previous["run"]
         record = {key: run.get(key) for key in ("id", "run_attempt", "head_sha", "created_at", "status", "conclusion")}
         record.update(full_started_at=previous["full_started_at"], reserved_at=previous["reserved_at"])
-    return {
+    decision = {
         "schema": ADMISSION_SCHEMA, "context": context, "observed_at": now.isoformat(),
-        "run_full": run_full, "reason": "full_active" if active else "due" if due else "not_due",
+        "run_full": run_full, "reason": reason,
         "cadence_seconds": CADENCE_SECONDS, "previous_full": record,
         "active_full_run_ids": sorted(item["run"]["id"] for item in active),
         "start_gap_seconds": gap, "missed_intervals": max(0, int(gap // CADENCE_SECONDS) - 1) if gap is not None else 0,
         "control_failure_run_ids": sorted(item["run"]["id"] for item in history if item["kind"] == "control_failure"),
     }
+    decision.update(extra)
+    return decision
 
 
-def admit_periodic(api, context, now):
+def admit_periodic(api, context, now, *, digest=None, freshness_seconds=SAME_SHA_FRESHNESS_SECONDS):
     run = api.get(f"actions/runs/{context['run_id']}")
     validate_admission_context(context, run, api.repository)
     if run.get("status") != "in_progress":
@@ -922,7 +1060,21 @@ def admit_periodic(api, context, now):
     trusted_schedule(run, {wf_path: current_wf})
     valid_workflows = resolve_full_workflows(api, known={wf_path: current_wf})
     history, _, _ = periodic_history(api, now, current_run=run, for_admission=True, valid_workflows=valid_workflows)
-    return validate_admission(periodic_decision(history, context, now), run, api.repository, valid_workflows)
+    if digest is not None:
+        full = [item for item in history if item["kind"] == "full"]
+        active = [item for item in full if item["run"]["status"] != "completed"]
+        previous = max(full, key=full_anchor, default=None)
+        if (not active and previous is not None and previous.get("successful")
+                and previous.get("full_artifact_id") is not None
+                and previous["run"].get("head_sha") == context["source_sha"]
+                and previous["run"].get("workflow_id") == current_wf):
+            gap = (now - full_anchor(previous)).total_seconds()
+            if CADENCE_SECONDS <= gap <= freshness_seconds:
+                previous["receipt"] = api.artifact(previous["full_artifact_id"], "full-result.json")
+    decision = periodic_decision(
+        history, context, now, digest=digest, workflow_id=current_wf, freshness_seconds=freshness_seconds,
+    )
+    return validate_admission(decision, run, api.repository, valid_workflows)
 
 
 def selected_source_for_attempt(api, run, artifacts, valid_workflows=None):
@@ -1018,7 +1170,32 @@ def find_verified(api, source, config, digest, run_id=None, valid_workflows: dic
     raise ValueError("no complete trusted full result for this source; run main manual full with source_ref")
 
 
-def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=None, control_failures=()):
+def _has_fresh_same_sha_observation(latest, now, start_gap, freshness_seconds, same_sha_observations):
+    if (latest.get("status") != "completed" or latest.get("conclusion") != "success"
+            or not latest.get("_full_success", True)):
+        return False
+    for obs in same_sha_observations:
+        obs_run = obs.get("run") if isinstance(obs, dict) and "run" in obs else obs
+        decision = obs.get("decision") if isinstance(obs, dict) and "decision" in obs else (
+            obs_run.get("_decision") if isinstance(obs_run, dict) else None
+        )
+        if not isinstance(obs_run, dict) or not isinstance(decision, dict):
+            continue
+        if decision.get("reason") != "same_sha_verified":
+            continue
+        if obs_run.get("head_sha") != latest.get("head_sha") or obs_run.get("workflow_id") != latest.get("workflow_id"):
+            continue
+        previous_full = decision.get("previous_full")
+        if not isinstance(previous_full, dict) or previous_full.get("id") != latest.get("id"):
+            continue
+        obs_age = (now - timestamp(decision["observed_at"])).total_seconds()
+        if 0 <= obs_age <= start_gap:
+            return True
+    return False
+
+
+def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=None, control_failures=(),
+           same_sha_observations=(), freshness_seconds=SAME_SHA_FRESHNESS_SECONDS):
     scheduled = [run for run in runs if run.get("event") == "schedule" and run.get("head_branch") == "main"]
     started_runs = [run for run in scheduled if run.get("_full_started_at", run["created_at"]) is not None]
     if not started_runs:
@@ -1032,6 +1209,10 @@ def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=N
     successes = [run for run in completed if run.get("conclusion") == "success" and run.get("_full_success", True)]
     terminal = max(completed, key=lambda run: run.get("updated_at", run["created_at"]), default=None)
     successful = max(successes, key=lambda run: run.get("updated_at", run["created_at"]), default=None)
+    same_sha_fresh = (
+        0 <= age <= freshness_seconds
+        and _has_fresh_same_sha_observation(latest, now, start_gap, freshness_seconds, same_sha_observations)
+    )
     def record(run, full_start=True):
         return ({"run_id": run["id"], "source_sha": run["head_sha"],
                  "created_at": run["created_at"], "updated_at": run.get("updated_at"),
@@ -1047,6 +1228,8 @@ def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=N
                          "head": latest["head_sha"]},
         "start_age_seconds": age, "start_gap_budget_seconds": start_gap,
         "execution_budget_seconds": run_budget,
+        "same_sha_verified": same_sha_fresh,
+        "freshness_budget_seconds": freshness_seconds,
         "latest_observation": record(max(observations or scheduled, key=attempt_clock), full_start=False),
         "control_failure_run_ids": [run["id"] for run in control_failures],
         "reserved_full_run_ids": [run["id"] for run in scheduled if run.get("_full_started_at", run["created_at"]) is None],
@@ -1058,7 +1241,7 @@ def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=N
     ]
     def fail(reason):
         raise ValueError(reason + "; schedule facts: " + json.dumps(report, sort_keys=True))
-    if age > start_gap or age < 0:
+    if age < 0 or (age > start_gap and not same_sha_fresh):
         fail("scheduled full start is missing or stale")
     if report["overdue_run_ids"]:
         fail("scheduled full exceeded its execution budget")
@@ -1080,7 +1263,13 @@ def periodic_health(api, now):
     full = [dict(item["run"], _full_started_at=item["full_started_at"], _reserved_at=item["reserved_at"],
                  _full_success=item["successful"]) for item in history if item["kind"] == "full"]
     failures = [item["run"] for item in history if item["kind"] == "control_failure"]
-    return health(full, now, observations=observations, control_failures=failures)
+    same_sha_observations = [
+        item for item in history
+        if item["kind"] == "observation"
+        and (item.get("decision") or {}).get("reason") == "same_sha_verified"
+    ]
+    return health(full, now, observations=observations, control_failures=failures,
+                  same_sha_observations=same_sha_observations)
 
 
 def _run_is_main_fast_deferred(api, run_id, cache):
@@ -1381,10 +1570,13 @@ def main():
     api = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"),
                  recover_collections=args.command in {"admit-periodic", "health"})
     if args.command == "admit-periodic":
-        receipt = admit_periodic(api, admission_context(os.environ), datetime.now(timezone.utc))
+        context = admission_context(os.environ)
+        digest = definition_digest(root, context["workflow_sha"])
+        receipt = admit_periodic(api, context, datetime.now(timezone.utc), digest=digest)
         args.output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
         with args.github_output.open("a") as output:
             output.write(f"run_full={str(receipt['run_full']).lower()}\n")
+            output.write(f"reason={receipt['reason']}\n")
         print(json.dumps(receipt, sort_keys=True))
         return
     if args.command == "health":

@@ -384,7 +384,7 @@ class WorkflowCorePart9(unittest.TestCase):
         else:
             self.assertIn('Pull the fixed image for the canonical Provider', producer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
-        self.assertIn('shared-key: ci-shared-native-trusted-v4', candidate)
+        self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', candidate)
         for job in (writer, candidate):
             self.assertIn('save-if: false', job)
             self.assertIn('./scripts/ci-tests.sh full-extended', job)
@@ -392,9 +392,25 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn('name: rust-governance-report', job)
             self.assertNotIn('cache-native', job)
             self.assertNotIn('dependency-cache-tools', job)
-        self.assertNotIn('container:', candidate)
-        self.assertNotIn('full-regression-provider', candidate)
+        self.assertIn(f'ci-rust-full-regression@sha256:{pin}', candidate)
+        self.assertIn('--user 1001:1001 --init', candidate)
+        self.assertIn('candidate-full-regression-provider', candidate)
+        self.assertIn('candidate-full-regression-builtins', candidate)
+        self.assertIn('OASIS7_FULL_PROVIDER_CANDIDATE=1', candidate)
+        self.assertIn('ci-trusted-full-builtins.py consume --candidate', candidate)
         self.assertNotIn('full-regression-cache', candidate)
+        self.assertNotIn('cache-mode: write', candidate)
+        if 'candidate-full-regression-provider' in JOBS:
+            cand_provider = JOBS['candidate-full-regression-provider']
+            cand_builtins = JOBS['candidate-full-regression-builtins']
+            for cjob, kind in ((cand_provider, 'candidate-provider'), (cand_builtins, 'candidate-builtins')):
+                self.assertIn(f'ci-rust-full-regression@sha256:{pin}', cjob)
+                self.assertIn('options: --user 0:0 --init', cjob)
+                self.assertIn('cache-mode: none', cjob)
+                self.assertIn('ref: ${{ needs.select.outputs.tested_sha }}', cjob)
+                self.assertIn(f'bash scripts/ci-full-provider-producer.sh "$SOURCE_SHA" {kind}', cjob)
+                for forbidden in ('--privileged', '--group-add', 'docker.sock:', 'GHCR_TOKEN:', 'docker run'):
+                    self.assertNotIn(forbidden, cjob)
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
         role_steps = [step for step in steps if 'uses: ./.github/actions/full-regression-cache' in step]
         self.assertEqual([(re.search(r'operation: (.+)', step)[1], re.search(r'role: (.+)', step)[1])

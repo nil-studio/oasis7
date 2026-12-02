@@ -152,28 +152,91 @@ pub fn recover_segment(
     previous_tick: u64,
     mut apply: impl FnMut(WalFrame) -> io::Result<()>,
 ) -> io::Result<u64> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+    let mut file = super::sequencer::open_regular(path, false)?;
+    let (mut frames, mut bytes) = (u64::MAX, u64::MAX);
+    let scan = scan_segment(
+        &mut file,
+        ScanOptions {
+            newest,
+            durable_floor,
+            previous_tick,
+            data_start: 0,
+            epochs: None,
+        },
+        &mut ScanWork {
+            frames: &mut frames,
+            bytes: &mut bytes,
+        },
+        |frame, _, _| apply(frame),
+    )?;
+    if scan.repair {
+        file.set_len(scan.end)?;
+        file.sync_data()?;
     }
-    let mut file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(invalid("WAL segment is not regular"));
-    }
+    file.seek(SeekFrom::End(0))?;
+    Ok(scan.tick)
+}
+pub(super) struct ScanOptions {
+    pub newest: bool,
+    pub durable_floor: u64,
+    pub previous_tick: u64,
+    pub data_start: u64,
+    pub epochs: Option<(u64, u64)>,
+}
+pub(super) struct ScanWork<'a> {
+    pub frames: &'a mut u64,
+    pub bytes: &'a mut u64,
+}
+pub(super) struct SegmentScan {
+    pub tick: u64,
+    pub end: u64,
+    pub repair: bool,
+}
+/// Plan only: no truncation/sync before the caller validates all guards/roots.
+pub(super) fn scan_segment(
+    file: &mut File,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    mut apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    let ScanOptions {
+        newest,
+        durable_floor,
+        previous_tick,
+        data_start,
+        mut epochs,
+    } = options;
     let length = file.metadata()?.len();
-    let mut offset = 0;
+    if data_start > length {
+        return Err(invalid("CorruptCommittedTailFrame"));
+    }
+    file.seek(SeekFrom::Start(data_start))?;
+    let mut offset = data_start;
     let mut last_tick = previous_tick;
+    let mut repair = false;
     while offset < length {
         let remaining = length - offset;
+        let header_bytes = remaining.min(HEADER_BYTES as u64);
+        if *work.frames == 0 || *work.bytes < header_bytes {
+            return Err(io::Error::other("WAL recovery work exhausted"));
+        }
+        *work.frames -= 1;
+        *work.bytes -= header_bytes;
         if remaining < HEADER_BYTES as u64 {
             if !newest || last_tick < durable_floor {
                 return Err(invalid("CorruptCommittedTailFrame"));
             }
-            file.set_len(offset)?;
-            file.sync_data()?;
+            // The CRC cannot authenticate an incomplete header. A complete
+            // epoch field can still conservatively disqualify tail repair.
+            let mut partial = [0; HEADER_BYTES];
+            file.read_exact(&mut partial[..remaining as usize])?;
+            if remaining >= 24 {
+                let epoch = u64::from_le_bytes(partial[16..24].try_into().unwrap());
+                if epochs.is_some_and(|(minimum, maximum)| epoch < minimum || epoch > maximum) {
+                    return Err(invalid("WAL partial epoch order"));
+                }
+            }
+            repair = true;
             break;
         }
         let mut h = [0; HEADER_BYTES];
@@ -185,6 +248,10 @@ pub fn recover_segment(
         }
         let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as usize;
         let tick = u64::from_le_bytes(h[24..32].try_into().unwrap());
+        let epoch = u64::from_le_bytes(h[16..24].try_into().unwrap());
+        if epochs.is_some_and(|(minimum, maximum)| epoch < minimum || epoch > maximum) {
+            return Err(invalid("WAL epoch order"));
+        }
         if size > MAX_PAYLOAD || Some(tick) != last_tick.checked_add(1) {
             return Err(invalid("WAL bounds/order"));
         }
@@ -192,32 +259,46 @@ pub fn recover_segment(
             if !newest || tick <= durable_floor {
                 return Err(invalid("CorruptCommittedTailFrame"));
             }
-            file.set_len(offset)?;
-            file.sync_data()?;
+            repair = true;
             break;
         }
+        let used = (HEADER_BYTES + size) as u64;
+        if *work.bytes < size as u64 {
+            return Err(io::Error::other("WAL recovery work exhausted"));
+        }
+        *work.bytes -= size as u64;
         let mut payload = vec![0; size];
         file.read_exact(&mut payload)?;
         if crc32c(&[&payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
             return Err(invalid("CorruptCommittedTailFrame"));
         }
-        apply(WalFrame {
-            epoch: u64::from_le_bytes(h[16..24].try_into().unwrap()),
-            tick,
-            payload,
-        })?;
+        offset += used;
+        apply(
+            WalFrame {
+                epoch,
+                tick,
+                payload,
+            },
+            h,
+            offset,
+        )?;
         last_tick = tick;
-        offset += (HEADER_BYTES + size) as u64;
+        if let Some((minimum, _)) = &mut epochs {
+            *minimum = epoch;
+        }
     }
     if newest && last_tick < durable_floor {
         return Err(invalid("CorruptCommittedTailFrame"));
     }
-    file.seek(SeekFrom::End(0))?;
-    Ok(last_tick)
+    Ok(SegmentScan {
+        tick: last_tick,
+        end: offset,
+        repair,
+    })
 }
 
 #[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
+pub(super) fn sync_directory(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .read(true)
@@ -226,7 +307,10 @@ fn sync_directory(path: &Path) -> io::Result<()> {
         .sync_all()
 }
 #[cfg(unix)]
-fn sync_ancestors(path: &Path, mut sync: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn sync_ancestors(
+    path: &Path,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     for directory in path.ancestors() {
         sync(directory)?;
     }

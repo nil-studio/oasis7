@@ -25,6 +25,25 @@ pub struct FormalEndpointServer {
     #[cfg(test)]
     readiness_counts: (u64, u64),
 }
+impl RpcResponseOwner {
+    pub(in crate::controlled_authority::formal) fn write_prepaid_before_deadline(
+        &self,
+        stream: &mut std::net::TcpStream,
+        deadline: Instant,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+        work: &super::super::endpoint::FormalArchiveReadWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), FormalError> {
+        wire::write_prepaid_frame_before_deadline(
+            stream,
+            self.response(),
+            deadline,
+            memory,
+            work,
+            cancelled,
+        )
+    }
+}
 impl FormalEndpointServer {
     pub fn new(endpoint: FileFormalEndpoint, timeout: Duration) -> Result<Self, FormalError> {
         Self::new_with_frame_admission(endpoint, timeout, None)
@@ -295,9 +314,8 @@ impl FormalEndpointServer {
             }
         };
         match self.frame_admission.as_ref() {
-            Some((memory, work)) => wire::write_prepaid_frame_before_deadline(
+            Some((memory, work)) => response.write_prepaid_before_deadline(
                 stream,
-                response.response(),
                 request_deadline,
                 memory,
                 work,

@@ -106,7 +106,6 @@ sudo() { return 83; }
             ('full-node', 'false', 'false', 1),
             ('network', 'true', 'false', 1),
             ('disk', 'true', 'false', 1),
-            ('attempt-release-host', 'true', 'false', 1),
         ):
             with self.subTest(group=group, mode=mode, fail=fail), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
@@ -283,7 +282,20 @@ sudo() { return 83; }
 
 
 class Contracts(unittest.TestCase):
-    def test_opt_in_host_reference_requires_its_exact_result_and_job(self):
+    def test_workflow_retires_host_reference_and_keeps_fixture_bytes_excluded(self):
+        workflow = (HERE.parent / '.github/workflows/storage-acceptance.yml').read_text()
+        self.assertNotIn('attempt_release_host_reference', workflow)
+        self.assertNotIn('attempt-release-reference', workflow)
+        self.assertNotIn('attempt-release-host', workflow)
+        self.assertIn('if [[ "$GROUP" == disk || "$GROUP" == network ]]; then', workflow)
+        self.assertIn("if: job.container.id == ''", workflow)
+        verify = workflow.split('  verify:\n', 1)[1].split('  capacity-long:', 1)[0]
+        self.assertRegex(verify, r"image: \$\{\{ matrix.group != 'disk' && matrix.group != 'network' && "
+                         r"'ghcr.io/nil-studio/oasis7/ci-build@sha256:[0-9a-f]{64}' \|\| '' \}\}")
+        self.assertIn('options: --user 1001:1001 --init', verify)
+        self.assertNotIn('docker run', verify)
+        self.assertIn('            !output/attempt-release-image/tmp/**\n', workflow)
+        self.assertIn('needs: [build, verify, capacity-long, full-node-long]', workflow)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             image = self.report('attempt-release')
@@ -291,50 +303,11 @@ class Contracts(unittest.TestCase):
             (root / 'summary.json').write_text(json.dumps(image))
             needs = {name: {'result': status} for name, status in {
                 'build': 'success', 'verify': 'success', 'capacity-long': 'skipped',
-                'full-node-long': 'skipped', 'attempt-release-reference': 'skipped'}.items()}
+                'full-node-long': 'skipped'}.items()}
             self.assertTrue(acceptance.summarize(root, ['attempt-release'], needs)['passed'])
-            needs['attempt-release-reference']['result'] = 'success'
-            with self.assertRaisesRegex(ValueError, 'host reference job'):
-                acceptance.summarize(root, ['attempt-release'], needs)
-            expected = ['attempt-release', 'attempt-release-host']
-            with self.assertRaisesRegex(ValueError, 'missing, duplicate or unexpected'):
-                acceptance.summarize(root, expected, needs)
-            reference = copy.deepcopy(image)
-            reference['label'] = 'attempt-release-host'
-            nested = root / 'reference'
-            nested.mkdir()
-            (nested / 'summary.json').write_text(json.dumps(reference))
-            self.assertTrue(acceptance.summarize(root, expected, needs)['passed'])
-            needs['attempt-release-reference']['result'] = 'skipped'
-            with self.assertRaisesRegex(ValueError, 'host reference job'):
-                acceptance.summarize(root, expected, needs)
-            del needs['attempt-release-reference']
+            needs['attempt-release-reference'] = {'result': 'skipped'}
             with self.assertRaisesRegex(ValueError, 'missing or unexpected acceptance job'):
-                acceptance.summarize(root, expected, needs)
-
-    def test_workflow_host_reference_is_opt_in_and_fixture_bytes_are_excluded(self):
-        workflow = (HERE.parent / '.github/workflows/storage-acceptance.yml').read_text()
-        self.assertIn('attempt_release_host_reference:\n', workflow)
-        self.assertIn('        default: false\n', workflow)
-        reference = workflow.split('  attempt-release-reference:\n', 1)[1].split('  capacity-long:', 1)[0]
-        self.assertIn('if: inputs.attempt_release_host_reference', reference)
-        self.assertIn('needs: build', reference)
-        self.assertIn('steps: *acceptance-consumer', reference)
-        if '          USE_PREBUILT: ' in workflow:
-            self.assertIn("matrix.label == 'attempt-release-host' || !contains", workflow)
-            self.assertIn("USE_PREBUILT: ${{ matrix.label != 'attempt-release-host' && contains", workflow)
-        else:
-            self.assertNotIn('    container:', reference)
-            self.assertIn('if [[ "$LABEL" == attempt-release-host || "$GROUP" == disk || "$GROUP" == network ]]; then', workflow)
-            self.assertIn("if: job.container.id == ''", workflow)
-            verify = workflow.split('  verify:\n', 1)[1].split('  attempt-release-reference:', 1)[0]
-            self.assertRegex(verify, r"image: \$\{\{ matrix.group != 'disk' && matrix.group != 'network' && "
-                             r"'ghcr.io/nil-studio/oasis7/ci-build@sha256:[0-9a-f]{64}' \|\| '' \}\}")
-            self.assertIn('options: --user 1001:1001 --init', verify)
-            self.assertNotIn('docker run', verify)
-        self.assertIn('            !output/attempt-release-image/tmp/**\n', workflow)
-        self.assertIn('HOST_REFERENCE: ${{ inputs.attempt_release_host_reference }}', workflow)
-        self.assertIn('if [[ "$HOST_REFERENCE" == true ]]; then args+=(--expected attempt-release-host); fi', workflow)
+                acceptance.summarize(root, ['attempt-release'], needs)
 
     def test_image_fixture_rejection_blocks_acceptance_and_summary(self):
         with tempfile.TemporaryDirectory() as temporary:

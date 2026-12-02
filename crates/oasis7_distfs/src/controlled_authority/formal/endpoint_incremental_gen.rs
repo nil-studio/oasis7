@@ -14,6 +14,87 @@ use oasis7_formal_protocol::{
 };
 use std::{cell::RefCell, io::Write};
 
+type Reconcile<'a> = dyn FnMut(&PageIoBudget, &PageIoBudget) -> Result<(), FormalError> + 'a;
+
+/// Only this source reaches the real retained namespace. Package headers and
+/// signed fact bytes bypass it and require their own later publication.
+pub(super) struct DurableOriginals<'s, 'pool, 'io, 'quota> {
+    pub(super) store: &'s IncrementalObjectStore<'pool>,
+    pub(super) io: &'io mut ObjectIo<'quota>,
+    pub(super) reconcile: &'io mut Reconcile<'io>,
+}
+
+impl DurableOriginals<'_, '_, '_, '_> {
+    fn finish<T>(
+        &mut self,
+        id: &[u8; 32],
+        label: &str,
+        before: &PageIoBudget,
+        result: Result<T, PageStoreError>,
+    ) -> Result<T, FormalError> {
+        let paid = (self.reconcile)(before, self.io.physical);
+        let value = result
+            .map_err(|error| FormalError::Io(format!("{label} {}: {error}", hex::encode(id))))?;
+        paid?;
+        Ok(value)
+    }
+
+    fn sync(&mut self, id: &[u8; 32], length: u64, label: &str) -> Result<(), FormalError> {
+        let before = self.io.physical.clone();
+        let result = self.store.sync_original_durable(id, length, self.io);
+        self.finish(id, label, &before, result)
+    }
+}
+
+impl OriginalObjectReader for DurableOriginals<'_, '_, '_, '_> {
+    type Error = FormalError;
+
+    fn allocation_budget(&self) -> &MemoryBudget {
+        self.store.allocation_budget()
+    }
+
+    fn allocation_class(&self) -> MemoryClass {
+        self.io.class
+    }
+
+    fn read_original(
+        &mut self,
+        id: &[u8; 32],
+        cap: usize,
+        memory: &MemoryBudget,
+    ) -> Result<Arc<ReservedValue<Vec<u8>>>, FormalError> {
+        let label = "IWS native external original";
+        let before = self.io.physical.clone();
+        let result = self
+            .store
+            .original_reader(self.io)
+            .read_original(id, cap, memory);
+        let bytes = self.finish(id, label, &before, result)?;
+        self.sync(id, bytes.len() as u64, label)?;
+        Ok(bytes)
+    }
+}
+
+impl OriginalObjectStreamReader for DurableOriginals<'_, '_, '_, '_> {
+    fn stream_original(
+        &mut self,
+        id: &[u8; 32],
+        cap: u64,
+        memory: &MemoryBudget,
+        output: &mut dyn Write,
+    ) -> Result<u64, FormalError> {
+        let label = "IWS GEN original";
+        let before = self.io.physical.clone();
+        let result = self
+            .store
+            .original_reader(self.io)
+            .stream_original(id, cap, memory, output);
+        let length = self.finish(id, label, &before, result)?;
+        self.sync(id, length, label)?;
+        Ok(length)
+    }
+}
+
 struct GenOriginals<'a, 'm, O> {
     signed: ClosedRecordOriginalReader<'a, 'm>,
     external: &'a mut O,
@@ -67,7 +148,7 @@ impl Write for MeteredOutput<'_> {
     }
 }
 
-impl<O: OriginalObjectStreamReader<Error = PageStoreError>> OriginalObjectStreamReader
+impl<O: OriginalObjectStreamReader<Error = FormalError>> OriginalObjectStreamReader
     for GenOriginals<'_, '_, O>
 {
     fn stream_original(
@@ -100,18 +181,15 @@ impl<O: OriginalObjectStreamReader<Error = PageStoreError>> OriginalObjectStream
                 return Err(invalid("IWS signed GEN activation Input absent"));
             }
         }
-        let length = self
-            .external
-            .stream_original(
-                id,
-                max_bytes,
-                memory,
-                &mut MeteredOutput {
-                    output,
-                    debit: self.signed.debit,
-                },
-            )
-            .map_err(|e| FormalError::Io(format!("IWS GEN original {}: {e}", hex::encode(id))))?;
+        let length = self.external.stream_original(
+            id,
+            max_bytes,
+            memory,
+            &mut MeteredOutput {
+                output,
+                debit: self.signed.debit,
+            },
+        )?;
         self.remaining_bytes = self
             .remaining_bytes
             .checked_sub(length)
@@ -127,12 +205,12 @@ pub(super) struct GenesisCandidate<'a> {
     pub(super) context: &'a VerifiedCandidateContextV1,
 }
 
-pub(super) fn verify<O: OriginalObjectStreamReader<Error = PageStoreError>>(
+pub(super) fn verify<O: OriginalObjectStreamReader<Error = FormalError>>(
     candidate: GenesisCandidate<'_>,
     native: &ReservedValue<CheckedNativeEnvironment>,
     source: ExecutionArtifactReadContext<'_, O, StatePageSession<'_>>,
     core_budget: CoreBudget,
-    bounded: Option<&mut FormalBoundedContextV1<'_>>,
+    bounded: &RefCell<Option<&mut FormalBoundedContextV1<'_>>>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<(), FormalError> {
     // Reserve exactly the manifest and two inventory descriptor occurrences.
@@ -158,7 +236,6 @@ pub(super) fn verify<O: OriginalObjectStreamReader<Error = PageStoreError>>(
         },
     };
     let mut first_error = None;
-    let bounded = RefCell::new(bounded);
     let pay = RefCell::new(|steps, bytes| -> Result<(), ExecutionError> {
         if let Some(ctx) = bounded.borrow_mut().as_deref_mut() {
             ctx.charge(steps, bytes).map_err(|error| {

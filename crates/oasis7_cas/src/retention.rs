@@ -26,6 +26,7 @@ impl CasRetentionGuard {
         scope: &str,
         references: &BTreeSet<String>,
     ) -> Result<(), WorldError> {
+        super::pin_store::check_public_pin_scope(scope)?;
         for reference in references {
             validate_hash(reference)?;
         }

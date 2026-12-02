@@ -1062,7 +1062,10 @@ if role=='npm' and 'build:viewer:bundle' in args:
 if role=='npm' and 'build:viewer:visual-test' in args:
  assert os.environ['WASM_BINDGEN_BIN'];sys.exit(0)
 if role=='node' and '--test' in args:
- assert '--test-reporter=tap' in args;assert 'OASIS7_LOCAL_CHECK' not in os.environ;tap(1);sys.exit(0)
+ assert '--test-reporter=tap' in args;assert 'OASIS7_LOCAL_CHECK' not in os.environ
+ if any(arg.endswith('browser-orthogonal-outbox.test.mjs') for arg in args):
+  assert (root/'target/build.complete').exists();tap(6);sys.exit(0)
+ tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
  assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
  print(json.dumps({{'expected_count':26,'count_ok':True,'passed':True}}));sys.exit(0)
@@ -1154,8 +1157,8 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 25)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [21, 4])
+        self.assertEqual(result['checks_executed'], 26)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [22, 4])
         self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())

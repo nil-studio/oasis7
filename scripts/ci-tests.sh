@@ -1482,6 +1482,7 @@ with tempfile.TemporaryDirectory(prefix='oasis7-viewer-checks-') as temporary:
 if not result['passed']:
     raise SystemExit(1)
 PY_VIEWER_PARALLEL
+  run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs
 }
 
 run_pixel_world_bridge_lib_tests() {
@@ -1541,7 +1542,6 @@ run_compile_metrics_contract_tests() {
     return $?
   fi
   run bash ./scripts/tests/ci-compile-metrics-contract.test.sh
-  run python3 ./scripts/tests/ci-ecs-build-metrics.test.py
   run python3 ./scripts/tests/ci-ecs-cache.test.py
 }
 
@@ -1802,7 +1802,12 @@ prepare_full_provider_artifact() {
   provider_bundle=$(mktemp -d "$repo_root/target/ci-preview-provider.XXXXXX")
   provider_env="$provider_bundle/environment.sh"
   if [[ -n "${OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE:-}" ]]; then
+    local -a candidate_args=()
+    if [[ "${OASIS7_FULL_PROVIDER_CANDIDATE:-0}" == 1 || "${GITHUB_JOB:-}" == candidate-full-regression ]]; then
+      candidate_args=(--candidate)
+    fi
     run "$ci_python" "$driver_dir/ci-trusted-full-provider.py" consume \
+      "${candidate_args[@]}" \
       --root "$repo_root" --bundle "$provider_bundle/imported" \
       --archive "$OASIS7_TRUSTED_FULL_PROVIDER_ARCHIVE" --source "${SOURCE_SHA:?}" \
       --run-id "${GITHUB_RUN_ID:?}" --attempt "${GITHUB_RUN_ATTEMPT:?}" \

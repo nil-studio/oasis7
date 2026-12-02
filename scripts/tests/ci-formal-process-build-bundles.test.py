@@ -391,6 +391,78 @@ class BuildAndBundles(unittest.TestCase):
                     else:
                         self.assertNotIn('ordinary_baseline_units', state)
 
+    def test_snapshot_descriptor_does_not_read_the_producer_checkout(self):
+        with patch.object(artifacts, 'workspace_package_manifests',
+                          side_effect=AssertionError('descriptor read the source checkout')):
+            self.assertIn('viewer-snapshot-tests',
+                          [name for name, _, _ in artifacts.build_variants('ordinary')])
+
+    def test_selected_snapshot_producer_rejects_unknown_features_before_cargo(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(artifacts, 'build_variants', return_value=[('viewer-snapshot-tests',
+                    ['test', '-p', 'fixture_owner', '--lib', '--features', 'missing', '--no-run'], ['missing'])]), \
+                patch.object(artifacts, 'workspace_package_manifests', return_value={
+                    'fixture_owner': {'features': {}}}), \
+                patch.object(artifacts.subprocess, 'Popen') as cargo:
+            with self.assertRaisesRegex(ValueError, 'unknown or invalid support feature'):
+                artifacts.build(Path(temporary) / 'bundle', 'ordinary')
+            cargo.assert_not_called()
+
+    def test_real_snapshot_alias_cannot_publish_a_consumable_tier_harness(self):
+        for tier in ('test_tier_required', 'test_tier_full'):
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / 'src').mkdir()
+                (root / 'Cargo.toml').write_text('[package]\nname="fixture_owner"\nversion="0.1.0"\n'
+                    f'[features]\ndefault=[]\nnative-host=["{tier}"]\n{tier}=[]\n')
+                (root / 'src/lib.rs').write_text('#[test] fn snapshot_progress_case() {}')
+                for command in (['cargo', 'generate-lockfile'], ['git', 'init', '-q'], ['git', 'add', '.'],
+                                ['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid',
+                                 'commit', '-qm', 'fixture']):
+                    subprocess.run(command, cwd=root, capture_output=True, check=True)
+                variants = [('viewer-snapshot-tests', ['test', '-p', 'fixture_owner', '--lib',
+                             '--features', 'native-host', '--no-run'], ['native-host'])]
+                with patch.object(artifacts, 'ROOT', root), \
+                        patch.object(artifacts, 'build_variants', return_value=variants), \
+                        patch.object(artifacts, 'workspace_package_manifests', return_value={
+                            'fixture_owner': {'features': {'native-host': [tier], tier: []}}}), \
+                        patch.object(artifacts, 'snapshot_regressions', return_value=[
+                            ('viewer-snapshot-tests', 'snapshot_progress_')]), \
+                        patch.dict(os.environ, SOURCE_SHA=subprocess.check_output(
+                            ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()):
+                    with self.assertRaisesRegex(ValueError, 'must keep default-only features'):
+                        artifacts.build(root / 'rejected', 'ordinary')
+                    self.assertFalse((root / 'rejected/manifest.json').exists())
+                    # Model an old/corrupt publisher bypassing its profile check;
+                    # the current consumer must still reject Cargo's real tier.
+                    with patch.object(artifacts, 'validate_profile'):
+                        artifacts.build(root / 'donor', 'ordinary')
+                    archive = root / 'donor.tar.gz'
+                    artifacts.pack(root / 'donor', archive, suite='ordinary')
+                    restored = root / 'restored'
+                    restored.mkdir()
+                    with tarfile.open(archive) as packed:
+                        packed.extractall(restored, filter='data')
+                    with self.assertRaisesRegex(ValueError, 'must keep default-only features'):
+                        artifacts.load(restored, suite='ordinary')
+
+    def test_snapshot_assembly_uses_declared_features_for_any_owner(self):
+        owner = 'fixture_owner'
+        capability = dict(ordinary_package=True, snapshot_assembly_features=['native-host'])
+        with patch.object(artifacts, '_load_scope_capabilities', return_value={owner: capability}), \
+             patch.object(artifacts, 'workspace_package_manifests', return_value={owner: {'features': {'native-host': []}}}):
+            self.assertEqual(artifacts.snapshot_assembly_features(owner), ['native-host'])
+            with self.assertRaises(ValueError):
+                artifacts.support_declared_features(owner, ['missing'], [])
+            for invalid in (None, 'native-host', ['native-host', 'native-host'],
+                            ['test_tier_required'], ['test_tier_full'], ['bad/path']):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    with patch.object(artifacts, '_load_scope_capabilities', return_value={
+                            owner: dict(capability, snapshot_assembly_features=invalid)}):
+                        artifacts.snapshot_assembly_features(owner)
+        with patch.object(artifacts, '_load_scope_capabilities', return_value={}):
+            self.assertEqual(artifacts.snapshot_assembly_features(owner), [])
+
     def test_formal_builder_does_not_wait_for_ordinary_targets(self):
         formal = artifacts.build_variants('formal')
         ordinary = artifacts.build_variants('ordinary')
@@ -670,6 +742,118 @@ class BuildAndBundles(unittest.TestCase):
             (target / 'artifact').write_bytes(b'x' * 101)
             self.assertFalse(artifacts.cache_budget(target, 100)['save'])
             self.assertTrue(artifacts.cache_budget(target, 101)['save'])
+
+    def test_ordinary_build_container_eligible_and_host_docker_partition_pinning(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tested = 'a' * 40
+            source = 'b' * 40
+            owners = ['native-0', 'native-1', 'native-2', 'native-3']
+            plan = {
+                'fast_plan_version': 1,
+                'execution_profile': 'pr-fast',
+                'scope': 'targeted',
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+                'test_policy_changed': False,
+                'source_sha': source,
+                'tested_sha': tested,
+                'ordinary_artifact_partition_version': 2,
+                'ordinary_artifact_delivery_version': 2,
+                'ordinary_controls_in_rust_baseline_version': 1,
+                'ordinary_clippy_group': 'rust_baseline',
+                'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': owners,
+                'architecture': {'version': 1, 'base': 'c' * 40, 'source': source, 'tested': tested},
+                'ordinary_execution_contract': {
+                    'version': 1,
+                    'mode': 'artifact-v2',
+                    'supports_universal_v2': False,
+                    'candidate_container_eligible': False,
+                    'build_container_eligible': True,
+                    'host_docker_partitions': ['native-0'],
+                    'selected_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+                    'artifact_partitions': owners,
+                    'partitions': owners,
+                    'logical_harness_aliases': {'oasis7_chain_runtime': 'runtime-tests'},
+                    'required_wasm_packages': [],
+                    'required_host_docker_wasm_fixtures': ['provider_preview_wasm'],
+                    'delegated_clippy': [],
+                    'deferred_cases': {},
+                },
+            }
+            self.assertFalse(artifacts.ordinary_candidate_image_eligible(plan))
+            self.assertTrue(artifacts.ordinary_build_image_eligible(plan))
+            for bad_contract in (
+                {'build_container_eligible': 'yes'},
+                {'host_docker_partitions': 'native-0'},
+                {'host_docker_partitions': ['native-0', 'native-0']},
+                {'host_docker_partitions': ['']},
+            ):
+                bad_plan = {**plan, 'ordinary_execution_contract': {**plan['ordinary_execution_contract'], **bad_contract}}
+                with self.subTest(bad_contract=bad_contract), self.assertRaises(ValueError):
+                    artifacts.resolve_ordinary_execution_contract(bad_plan)
+
+            plan_file = Path(temporary) / 'selection.json'
+            plan_file.write_text(json.dumps(plan))
+            digest = hashlib.sha256(plan_file.read_bytes()).hexdigest()
+            isolation = {'uid': 1001, 'gid': 1001, 'groups': [1001], 'docker_socket': 'permission_denied'}
+            output = io.StringIO()
+            with patch.object(artifacts, 'ordinary_image_preflight', return_value={'same_directory': True}), \
+                 patch.object(artifacts, 'ordinary_candidate_isolation_preflight', return_value=isolation), \
+                 patch.object(artifacts, 'ordinary_docker_preflight', side_effect=AssertionError('must not run docker preflight')), \
+                 patch.object(artifacts, 'output', return_value=tested), \
+                 patch.dict(os.environ, {'SOURCE_SHA': source}, clear=False), \
+                 patch.object(sys, 'argv', [
+                     'ci-test-artifacts.py', 'ordinary-image-preflight', '--forbid-docker',
+                     '--plan', str(plan_file), '--expected-selection-sha256', digest,
+                 ]), \
+                 patch.multiple(artifacts, ROOT=artifacts.ROOT, CONFIG=artifacts.CONFIG,
+                                FORMAL_AUTHORITY=artifacts.FORMAL_AUTHORITY), redirect_stdout(output):
+                artifacts.main()
+            self.assertEqual(json.loads(output.getvalue()),
+                             {'same_directory': True, 'candidate_isolation': isolation})
+
+            binaries = {
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime',
+                    'target': 'oasis7_chain_runtime',
+                    'target_kind': ['lib'],
+                    'variant': 'required',
+                    'ordinary': True,
+                    'test': True,
+                    'tests': [f'case_{i}' for i in range(16)],
+                    'ignored_tests': [],
+                },
+                'iws-legacy': {
+                    'package': 'oasis7_chain_runtime',
+                    'target': 'iws_legacy_workload',
+                    'target_kind': ['test'],
+                    'variant': 'required',
+                    'ordinary': True,
+                    'test': True,
+                    'tests': ['iws_a', 'iws_b'],
+                    'ignored_tests': [],
+                },
+            }
+            for idx in range(1, 6):
+                binaries[f'extra-{idx}'] = {
+                    'package': 'oasis7_runtime',
+                    'target': f'extra_test_{idx}',
+                    'target_kind': ['test'],
+                    'variant': 'required',
+                    'ordinary': True,
+                    'test': True,
+                    'tests': [f't_{idx}_1', f't_{idx}_2', f't_{idx}_3'],
+                    'ignored_tests': [],
+                }
+            manifest = {'scope': 'ordinary', 'binaries': binaries, 'execution_plan': plan}
+            by_owner = {
+                owner: [entry['binary'] for entry in artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan)]
+                for owner in owners
+            }
+            self.assertIn('iws-legacy', by_owner['native-0'])
+            for other in ('native-1', 'native-2', 'native-3'):
+                self.assertNotIn('iws-legacy', by_owner[other])
 
 
 if __name__ == '__main__':

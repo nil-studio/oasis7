@@ -965,14 +965,15 @@ def required_packages(plan=None):
 
 
 def resolve_ordinary_execution_contract(plan):
-    """Verify and return required materialized ordinary_execution_contract v1 (S5 fail-closed)."""
+    """Verify the materialized contract; v2 also requires controlled production proof."""
     if not isinstance(plan, dict):
         raise ValueError('ordinary plan must be a JSON object')
     raw = plan.get('ordinary_execution_contract')
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
     aliases = raw.get('logical_harness_aliases') if isinstance(raw, dict) else None
-    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != 1
+    if (not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != (3 if 'ordinary_default_production_binary' in plan
+                else 2 if 'ordinary_production_binary' in plan else 1)
             or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2')
             or type(raw.get('candidate_container_eligible')) is not bool
             or type(raw.get('supports_universal_v2')) is not bool
@@ -993,7 +994,13 @@ def resolve_ordinary_execution_contract(plan):
                 'required_host_docker_wasm_fixtures', 'delegated_clippy'))
             or not raw['partitions']
             or any(fx not in ('builtin_test_modules', 'provider_preview_wasm')
-                   for fx in raw['required_host_docker_wasm_fixtures'])):
+                   for fx in raw['required_host_docker_wasm_fixtures'])
+            or ('build_container_eligible' in raw and type(raw['build_container_eligible']) is not bool)
+            or ('host_docker_partitions' in raw and (
+                not isinstance(raw['host_docker_partitions'], list)
+                or any(not isinstance(item, str) or not item for item in raw['host_docker_partitions'])
+                or len(raw['host_docker_partitions']) != len(set(raw['host_docker_partitions']))
+            ))):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
     deferred = raw.get('deferred_cases')
     if (not isinstance(deferred, dict) or set(deferred) - {'runtime-tests'}
@@ -1475,6 +1482,28 @@ def target_case_inventory(target, behavior):
     return selected
 
 
+def production_build_environment(env):
+    compiler = shutil.which('rustc')
+    if compiler is None:
+        raise ValueError('trusted PATH has no rustc')
+    return dict(env, RUSTC=compiler, CARGO_BUILD_RUSTC=compiler,
+                CARGO_ENCODED_RUSTFLAGS='', RUSTFLAGS='', RUSTC_WRAPPER='',
+                RUSTC_WORKSPACE_WRAPPER='', CARGO_BUILD_RUSTC_WRAPPER='',
+                CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER='')
+
+
+def production_context():
+    return dict(version=1, compiler_policy='trusted-path', encoded_rustflags='',
+                rustc_wrapper='', rustc_workspace_wrapper='', root_build_cfgs=[])
+
+
+def validate_production_context(entry):
+    context = entry.get('production_context')
+    if (not isinstance(context, dict) or type(context.get('version')) is not int
+            or context != production_context()):
+        raise ValueError('missing controlled production build cfg context')
+
+
 def production_binary_contract(plan):
     if not isinstance(plan, dict) or 'ordinary_production_binary' not in plan:
         return None
@@ -1486,6 +1515,10 @@ def production_binary_contract(plan):
                    or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', spec[key]) is None
                    for key in ('package', 'binary'))
             or spec['features'] != ['test_tier_required'] or spec['default_features'] is not True
+            or not isinstance(plan.get('ordinary_execution_contract'), dict)
+            or type(plan['ordinary_execution_contract'].get('version')) is not int
+            or plan['ordinary_execution_contract']['version'] != (
+                3 if 'ordinary_default_production_binary' in plan else 2)
             or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
         raise ValueError('invalid scheduled production binary contract')
     return spec
@@ -1510,11 +1543,53 @@ def validate_production_binary(manifest):
             or not set(spec['features']) <= requested
             or not set(spec['features']) <= set(binary.get('features', ()))):
         raise ValueError('missing matching scheduled production binary artifact')
+    validate_production_context(binary)
+
+
+def default_production_binary_contract(plan):
+    if not isinstance(plan, dict) or 'ordinary_default_production_binary' not in plan:
+        return None
+    spec = plan['ordinary_default_production_binary']
+    if (not isinstance(spec, dict) or set(spec) != {'version', 'package', 'binary', 'features',
+                                                  'enabled_features', 'default_features'}
+            or type(spec['version']) is not int or spec['version'] != 1
+            or spec['default_features'] is not True
+            or any(not isinstance(spec[key], str) or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', spec[key]) is None
+                   for key in ('package', 'binary'))
+            or any(not isinstance(spec[key], list) or len(spec[key]) > 256
+                   or any(not isinstance(value, str) or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]*', value) is None
+                          for value in spec[key]) or spec[key] != sorted(set(spec[key]))
+                   for key in ('features', 'enabled_features'))
+            or not set(spec['features']) <= set(spec['enabled_features'])
+            or set(spec['enabled_features']) & {'test_tier_required', 'test_tier_full'}
+            or not isinstance(plan.get('ordinary_execution_contract'), dict)
+            or type(plan['ordinary_execution_contract'].get('version')) is not int
+            or plan['ordinary_execution_contract']['version'] != 3
+            or plan.get('ordinary_execution') == 'inline' or 'ordinary_fast_targets' in plan):
+        raise ValueError('invalid isolated default production binary contract')
+    return spec
+
+
+def validate_default_production_binary(manifest):
+    spec = default_production_binary_contract(manifest.get('execution_plan'))
+    if spec is None or manifest.get('scope') not in ('ordinary', 'all'):
+        return
+    entry = manifest.get('binaries', {}).get('default-production-viewer', {})
+    if (not isinstance(entry, dict) or entry.get('package') != spec['package'] or entry.get('target') != spec['binary']
+            or entry.get('target_kind') != ['bin'] or entry.get('test') is not False
+            or not isinstance(entry.get('profile'), dict) or entry['profile'].get('test') is not False
+            or entry.get('default_features') is not True
+            or entry.get('variant') != 'default-production-viewer'
+            or entry.get('requested_features') != spec['features']
+            or entry.get('features') != spec['enabled_features']):
+        raise ValueError('missing exact isolated default production binary artifact')
+    validate_production_context(entry)
 
 
 def validate_ordinary_selection(manifest):
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
+    validate_default_production_binary(manifest)
     partition = manifest.get('ordinary_partition')
     if partition is not None and manifest.get('scope') != 'ordinary':
         raise ValueError('ordinary partition requires an ordinary bundle')
@@ -1723,6 +1798,23 @@ def load_legacy_viewer_process_consumers(scope_config=None):
     return frozenset(packages)
 
 
+def snapshot_assembly_features(package):
+    """Default snapshot coverage may need assembly, never either test tier."""
+    capability = _load_scope_capabilities().get(package, {})
+    if not isinstance(capability, dict):
+        raise ValueError('invalid snapshot assembly capability')
+    features = capability.get('snapshot_assembly_features', [])
+    if (not isinstance(features, list) or len(features) > 16
+            or any(not isinstance(feature, str)
+                   or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+.-]*', feature)
+                   or feature in {'test_tier_required', 'test_tier_full'} for feature in features)
+            or features != sorted(set(features))
+            or (features and capability.get('ordinary_package') is not True)):
+        raise ValueError('invalid snapshot assembly features')
+    return features
+
+
+
 def build_variants(scope, plan=None, ordinary_partition=None):
     if ordinary_partition is not None and scope != 'ordinary':
         raise ValueError('ordinary partition requires ordinary build scope')
@@ -1736,6 +1828,14 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     snapshot_owners = scope_cfg.get('snapshot_regression_owners') or _DEFAULT_SCOPE_CONFIG.get('snapshot_regression_owners', {})
     viewer_spec = build_contracts.get('viewer_binary', {})
     production = production_binary_contract(plan)
+    default_production = default_production_binary_contract(plan)
+    default_variants = []
+    if default_production is not None:
+        spec = default_production
+        command = ['build', '-p', spec['package'], '--bin', spec['binary']]
+        if spec['features']:
+            command += ['--features', ','.join(spec['features'])]
+        default_variants = [('default-production-viewer', command, spec['features'])]
     if production is not None:
         viewer_spec = {'package': production['package'], 'bin': production['binary']}
     runtime_spec = build_contracts.get('runtime_binary', {})
@@ -1752,10 +1852,12 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         ('endpoint', ['build', '-p', endpoint_spec['package'], '--bin', endpoint_spec['bin'], '--release'], []),
         ('distfs-tests', ['test', '-p', distfs_lib_pkg, '--lib', '--no-run'], []),
         *( [('snapshot-tests', ['test', '-p', 'oasis7', '--lib', '--no-run'], [])] if 'oasis7' in required_pkgs else [] ),
-        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib', '--no-run'], []),
+        ('viewer-snapshot-tests', ['test', '-p', viewer_snapshot_pkg, '--lib',
+            *(['--features', ','.join(assembly)] if (assembly := snapshot_assembly_features(viewer_snapshot_pkg)) else []),
+            '--no-run'], assembly),
     ]
     if scope == 'all':
-        return variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
+        return variants + default_variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
     if scope == 'ordinary':
         targets = ordinary_fast_targets(plan)
         selected_targets = ordinary_partition_targets(plan, ordinary_partition)
@@ -1778,9 +1880,9 @@ def build_variants(scope, plan=None, ordinary_partition=None):
             selected.extend(v for v in variants if owners.get(v[0]) in packages
                             and (v[0] != 'viewer-snapshot-tests' or not reuse_ordinary_viewer_snapshot(plan)
                                  or owners[v[0]] + '/test_tier_required' not in features))
-            return (selected + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
+            return (selected + default_variants + target_build_variants(ordinary_full_fast_targets(plan), 'required-full-fast-')
                     + target_build_variants(ordinary_risk_supplements(plan), 'required-risk-'))
-        return [v for v in variants if v[0] in ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')]
+        return [v for v in variants if v[0] in ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')] + default_variants
     if scope in ('formal', 'storage', *BUILD_COMPONENTS):
         # Keep both core libraries and the exact Chain binary harness. Chain
         # configuration library tests belong to the ordinary required variant;
@@ -2125,7 +2227,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     if scope == 'ordinary':
         variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
         previous_variant_count = len(variants)
-        variants = batch_ordinary_viewer_build(variants)
+        if production_binary_contract(plan) is None:
+            variants = batch_ordinary_viewer_build(variants)
         viewer_batched = len(variants) < previous_variant_count
     target_specs = {}
     if scope in ('ordinary', 'all'):
@@ -2137,6 +2240,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     for variant, args, features in variants:
+        if variant == 'viewer-snapshot-tests' and features:
+            support_declared_features(args[args.index('-p') + 1], features, [])
         logical_variant = 'required' if variant.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX) else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
         if (members and scope == 'ordinary' and plan is not None
@@ -2144,6 +2249,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             key = target_build_key(target_specs[variant])
             members = {name: target for name, target in target_specs.items()
                        if name.startswith('required-fast-') and target_build_key(target) == key}
+        controlled = ((variant == 'viewer' and production_binary_contract(plan) is not None)
+                      or (variant == 'default-production-viewer'
+                          and default_production_binary_contract(plan) is not None))
+        variant_env = production_build_environment(env) if controlled else env
+        build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
         command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
@@ -2151,7 +2261,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -2159,6 +2269,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 except ValueError:
                     continue
                 observation.observe_unit(artifact)
+                if controlled and artifact.get('reason') == 'build-script-executed':
+                    if not isinstance(artifact.get('package_id'), str):
+                        raise ValueError('invalid production build cfg package identity')
+                    build_cfgs.setdefault(artifact['package_id'], []).append(artifact.get('cfgs'))
                 if artifact.get('reason') == 'compiler-message':
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
@@ -2196,6 +2310,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                                 viewer_batched=viewer_batched)
                 if logical in binaries:
                     raise ValueError(f'duplicate executable: {logical}')
+                if controlled:
+                    produced_ids[logical] = artifact.get('package_id')
                 source = Path(executable)
                 destination = bundle / 'bin' / logical
                 shutil.copy2(source, destination)
@@ -2222,6 +2338,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             binaries[logical]['libraries'].append('lib/' + library.name)
             if process.wait() != 0:
                 raise RuntimeError(f'build failed: {variant}')
+        if controlled:
+            for logical, package_id in produced_ids.items():
+                if not isinstance(package_id, str) or any(cfgs != [] for cfgs in build_cfgs.get(package_id, ())):
+                    raise ValueError('unexpected production build cfg from root build script')
+                binaries[logical]['production_context'] = production_context()
         timings.append(dict(variant=variant, elapsed_seconds=round(time.monotonic() - started, 3),
                             local_units=local_units, local_fresh=local_fresh, local_rebuilt=local_units - local_fresh,
                             dependency_units=dependency_units, dependency_fresh=dependency_fresh,
@@ -2531,6 +2652,17 @@ def ordinary_candidate_image_eligible(plan):
     )
 
 
+def ordinary_build_image_eligible(plan):
+    """Allow the non-root build image when no Docker build fixture is required."""
+    if not isinstance(plan, dict):
+        return False
+    if 'ordinary_execution_contract' in plan:
+        contract = resolve_ordinary_execution_contract(plan)
+        if 'build_container_eligible' in contract:
+            return bool(contract['build_container_eligible'])
+    return ordinary_candidate_image_eligible(plan)
+
+
 def ordinary_candidate_isolation_preflight(socket_path=Path('/var/run/docker.sock')):
     """Verify non-root UID/GID 1001 and kernel-enforced Docker socket denial."""
     ids = (os.getuid(), os.getgid(), os.geteuid(), os.getegid())
@@ -2741,7 +2873,8 @@ def dependency_closure(manifest, config, suite=None, shard=None):
     if suite == 'ordinary':
         required = {name for name, binary in binaries.items()
                     if (binary.get('ordinary') and set(binary['tests']) - set(binary['ignored_tests']))
-                    or name in ('viewer', 'snapshot-tests', 'viewer-snapshot-tests') or name.startswith('required-executable-')}
+                    or name in ('viewer', 'snapshot-tests', 'viewer-snapshot-tests', 'default-production-viewer')
+                    or name.startswith('required-executable-')}
         for owner, _ in snapshot_regressions(manifest):
             if owner not in required:
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
@@ -4304,8 +4437,52 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
 
     # Only ownership and ordering change. Unknown items still execute completely
     # with a positive estimate; case counts and elapsed milliseconds never mix.
-    for entry in sorted(remaining, key=lambda item: (
-            -weight(item), item['binary'], item.get('filter', ''), item.get('name', ''))):
+    host_docker_targets = (effective_plan.get('ordinary_host_docker_targets')
+                           if isinstance(effective_plan, dict) and 'ordinary_host_docker_targets' in effective_plan
+                           else None)
+    if host_docker_targets is None:
+        scope_file = ROOT / 'scripts/ci-required-scope.json'
+        if scope_file.is_file():
+            try:
+                loaded_scope = json.loads(scope_file.read_text(encoding='utf-8'))
+                if isinstance(loaded_scope, dict) and 'ordinary_host_docker_targets' in loaded_scope:
+                    host_docker_targets = loaded_scope['ordinary_host_docker_targets']
+            except (OSError, ValueError, TypeError):
+                host_docker_targets = None
+    if host_docker_targets is None:
+        host_docker_targets = _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ())
+    host_docker_identities = {
+        (row['package'], row['target_kind'], row['target_name'])
+        for row in (host_docker_targets or ())
+        if isinstance(row, dict) and isinstance(row.get('package'), str)
+        and isinstance(row.get('target_kind'), str) and isinstance(row.get('target_name'), str)
+    }
+    pinned_owner = None
+    if host_docker_identities:
+        contract = (resolve_ordinary_execution_contract(effective_plan)
+                    if isinstance(effective_plan, dict) and 'ordinary_execution_contract' in effective_plan
+                    else {})
+        host_parts = [p for p in (contract.get('host_docker_partitions') or ()) if p in owners]
+        pinned_owner = host_parts[0] if host_parts else ('native-0' if 'native-0' in owners else owners[0])
+
+    def is_host_docker_entry(entry):
+        if not host_docker_identities:
+            return False
+        target = manifest['binaries'][entry['binary']]
+        return (target.get('package'), '-'.join(target.get('target_kind') or ()), target.get('target')) in host_docker_identities
+
+    ordered_remaining = sorted(remaining, key=lambda item: (
+        -weight(item), item['binary'], item.get('filter', ''), item.get('name', '')))
+    pinned_entries = [entry for entry in ordered_remaining if is_host_docker_entry(entry)]
+    lpt_entries = [entry for entry in ordered_remaining if not is_host_docker_entry(entry)]
+    for entry in pinned_entries:
+        count = behavior_count(entry)
+        if count < 1:
+            raise ValueError('empty ordinary execution item')
+        buckets[pinned_owner].append(entry)
+        loads[pinned_owner] += weight(entry)
+        counts[pinned_owner] += count
+    for entry in lpt_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
@@ -4593,7 +4770,7 @@ def main():
                     or hashlib.sha256(args.plan.read_bytes()).hexdigest() != args.expected_selection_sha256):
                 raise ValueError('candidate ordinary selection digest mismatch')
             validate_plan_identity(plan)
-            if not ordinary_candidate_image_eligible(plan):
+            if not ordinary_build_image_eligible(plan):
                 raise ValueError('candidate ordinary plan is not eligible for Docker-less image execution')
             report['candidate_isolation'] = ordinary_candidate_isolation_preflight()
         else:

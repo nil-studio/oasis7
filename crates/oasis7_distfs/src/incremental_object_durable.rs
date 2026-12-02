@@ -2,9 +2,9 @@
 use super::*;
 impl IncrementalObjectStore<'_> {
     /// Stream-verify the complete actual flat ID/length, then synchronize its
-    /// winning immutable locator and containing directory through the existing
-    /// publication path, and re-read the winner before returning. No whole
-    /// original Vec is created; all read work uses this caller's actual IO.
+    /// winning immutable locator and containing directory, and re-read the
+    /// winner before returning. All reads use the caller's actual IO and stream
+    /// without allocating a whole original.
     ///
     /// Object writers flush every winning ValueTree/page barrier before making
     /// a locator visible (write_object and write_object_from_stream). Thus the
@@ -35,9 +35,17 @@ impl IncrementalObjectStore<'_> {
         }
         self.read_locator(id, &locator, &mut std::io::sink(), io)?;
         check_cancelled(io.cancelled)?;
-        // publish_original's existing-winner branch fsyncs the actual target
-        // and objects directory, then verifies the full winning original again.
-        self.publish_original(*id, exact_length, locator.value_root, io)?;
+        // Each real fsync consumes one physical operation, including a failed
+        // attempt. The held shared lease protects this immutable winning alias.
+        // A missing target cannot be created by this completion path.
+        reclaim::check_publication(&self.pages.root)?;
+        let dir = self.pages.root.join("objects");
+        files::sync_metered(&dir.join(hex::encode(id)), io.physical, io.cancelled)?;
+        files::sync_metered(&dir, io.physical, io.cancelled)?;
+        let length = self.read_object_into(id, exact_length, &mut std::io::sink(), io)?;
+        if length != exact_length {
+            return Err(PageStoreError::Corrupt("durable winning original length"));
+        }
         check_cancelled(io.cancelled)?;
         Ok(())
     }
@@ -67,9 +75,33 @@ mod tests {
         let id = objects
             .write_object(&mut bytes.as_slice(), bytes.len() as u64, None, &mut io)
             .unwrap();
+        let before = io.physical.clone();
         objects
             .sync_original_durable(&id, bytes.len() as u64, &mut io)
             .unwrap();
+        assert_eq!(before.writes_remaining - io.physical.writes_remaining, 2);
+        assert_eq!(
+            before.write_bytes_remaining,
+            io.physical.write_bytes_remaining
+        );
+        let full_reads = before.reads_remaining - io.physical.reads_remaining;
+        io.physical.reads_remaining = full_reads - 1;
+        let syncs = io.physical.writes_remaining;
+        assert!(matches!(
+            objects.sync_original_durable(&id, bytes.len() as u64, &mut io),
+            Err(PageStoreError::ResourceLimited("physical read allowance"))
+        ));
+        assert_eq!(
+            syncs - io.physical.writes_remaining,
+            2,
+            "both barriers preceded the refused final reread"
+        );
+        io.physical.reads_remaining = before.reads_remaining;
+        files::fail_after_sync(pages.root.join("objects"), 1);
+        assert!(matches!(
+            objects.sync_original_durable(&id, bytes.len() as u64, &mut io),
+            Err(PageStoreError::Io(error)) if error.to_string().contains("injected final directory sync failure")
+        ));
         assert!(
             objects
                 .sync_original_durable(&id, bytes.len() as u64 + 1, &mut io)

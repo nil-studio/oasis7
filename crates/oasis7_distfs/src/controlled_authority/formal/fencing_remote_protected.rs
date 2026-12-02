@@ -45,23 +45,8 @@ pub(super) fn protected_sign(
     request: ProtectedEndpointSigningRequestV1,
     mut budget: Option<&mut dyn ProtectedOracleReplyBudgetV1>,
 ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
-    request.validate()?;
-    if guard
-        .state
-        .durable_set
-        .as_ref()
-        .is_some_and(|s| s.activation_digest.is_none())
-    {
-        return Err(FencingError::FencingUnproven);
-    }
-    if guard.state.protected_custody != Some(ProtectedSignerCustodyV1::NonexportableLeaseBoundV1)
-        || request.instance_digest != guard.instance.digest()?
-        || request.checkpoint != guard.state.checkpoint
-        || guard.state.pending.is_some()
-        || (guard.state.seal.is_some() && request.purpose.mutation())
-    {
-        return Err(FencingError::FencingUnproven);
-    }
+    guard.state.check_origin(&mut budget)?;
+    oracle_checks::preflight(&mut budget, &request, &guard.instance, &guard.state)?;
     let (state, command) = exchange_retaining_command(
         guard
             .stream
@@ -77,29 +62,18 @@ pub(super) fn protected_sign(
     let MonotonicOracleCommandV1::ProtectedSign(request) = command else {
         return Err(FencingError::FencingUnproven);
     };
-    if state.durable_set != guard.state.durable_set
-        || state.resource_binding != guard.state.resource_binding
-        || state.protected_custody != guard.state.protected_custody
-        || state.native_checkpoint_bytes != guard.state.native_checkpoint_bytes
-        || state.checkpoint != guard.state.checkpoint
-        || state.pending.is_some()
-        || state.seal != guard.state.seal
-    {
-        return Err(FencingError::FencingUnproven);
-    }
-    let signature = state
-        .protected_signature
-        .clone()
-        .ok_or(FencingError::FencingUnproven)?;
-    if signature.body.resource_binding != state.resource_binding {
-        return Err(FencingError::FencingUnproven);
-    }
-    verify_protected_endpoint_signature(
-        &signature,
-        request.as_ref(),
+    let signature = oracle_checks::verify_signing_result(
+        &mut budget,
+        &state,
+        &guard.state,
+        &request,
         &guard.instance,
         &guard.policy,
     )?;
+    if let Some(budget) = budget.as_deref_mut() {
+        budget.admit_signature_copy(signature)?;
+    }
+    let signature = signature.clone();
     // The authenticated reply and its protected signature have now both been
     // verified. Observe cancellation before publishing the new live lease.
     if let Some(budget) = budget {

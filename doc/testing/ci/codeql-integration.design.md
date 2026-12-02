@@ -15,10 +15,10 @@
 
 ## 1. 决策摘要
 
-实现支持 Rust、Python、JavaScript/TypeScript、GitHub Actions 四类分析，按下述 unit/profile 批次逐项验收和启用。已配置为 observe 的非 Rust default 批次按 PR 影响选择语言单元；默认分支每六小时更新已启用的非 Rust 默认查询基线，Rust default 使用独立每日时段；每日运行已启用的扩展批次。初始以四个稳定的语言级单元部署，不预设每个 Rust crate 都有独立扫描价值。
+实现支持 Rust、Python、JavaScript/TypeScript、GitHub Actions 四类分析，按下述 unit/profile 批次逐项验收和启用。默认分支每六小时更新已启用的非 Rust 默认查询基线，Rust default 使用独立每日时段；每日运行已启用的扩展批次。初始以四个稳定的语言级单元部署，不预设每个 Rust crate 都有独立扫描价值。
 
 <a id="rust-daily-baseline-goal"></a>
-**Rust 当前目标是每日一次主干 default 扫描。** `rust-repo/default=baseline` 是验收后的正式持续运行模式，每日北京时间 11:29（UTC 03:29）扫描可信 main，保留完整 Rust 分析单元、原 37 条查询、适用 Linux 覆盖、官方上传和平台结果核验。Rust PR observe 不列入当前目标或后续必做项；Rust extended 与更广 target/角色覆盖按各自范围另行安排，不作为日频目标完成前置。其他语言的既有 PR observe 运行态说明保留如下；关于将日常 `pull_request` 陪跑扫描降频收敛至 `main` 定时/手动基线的准出治理决策，统一以 [CI 瘦身治理与安全退场规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 为准，待对应降频切片合入时同步更新本文触发描述。
+**Rust 当前目标是每日一次主干 default 扫描；同时依据 [CI 瘦身治理与安全退场规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)，`codeql.yml` 已移除日常 `pull_request` 陪跑触发，仅保留 `main` `schedule` 与 `workflow_dispatch`。** `rust-repo/default=baseline` 是验收后的正式持续运行模式，每日北京时间 11:29（UTC 03:29）扫描可信 main，保留完整 Rust 分析单元、原 37 条查询、适用 Linux 覆盖、官方上传和平台结果核验。Rust PR observe 不列入当前目标或后续必做项；Rust extended 与更广 target/角色覆盖按各自范围另行安排，不作为日频目标完成前置。下文中历史设计阶段的 PR observe 语义保留作设计依据记录。
 
 日频目标完成后，后续工作是观察自然调度、失败与新鲜度，并处置实际告警。后续若决定改变 Rust 触发范围，先重新确定执行路径、预算与验收；不因全局 observe 或现有 planner 支持而自行开启 Rust PR 扫描。
 
@@ -260,9 +260,7 @@ plan 至少包含：`profile`、source/base/checkout identity、策略摘要、�
 
 | 事件 | 档位和范围 | 初始策略 |
 | --- | --- | --- |
-| 非 draft PR opened/reopened/synchronize/ready_for_review | default，按需且配置为 observe 的非 Rust 单元 | Rust 保持日频 baseline，不启动 PR 扫描 |
-| draft PR | 仅轻量 plan 或跳过扫描 | 不占重型槽位 |
-| converted_to_draft、closed | 取消本 PR 旧扫描，不启动新重型任务 | 开启对应事件处理 |
+| `pull_request`（已按 `#8042` 降频移除） | 不再触发 `codeql.yml` | 由 `main` 定时与手动基线承接 |
 | main 每 6 小时 | default，已启用非 Rust 单元 | 建立/更新对比与增量基线 |
 | main 每日 UTC 03:29 | default，已启用 Rust 单元 | 在独立日频预算内更新基线 |
 | main 每日低峰 | security-extended，完整单元 | 更广查询与覆盖诊断 |
@@ -282,10 +280,10 @@ planner 为每个单元分配 slot 0 或 1；同一 run 初始任务尽量交错
 
 ```yaml
 # 核心配置片段，不是完整可执行 workflow。
-# 工作流级只去重同一 PR；非 PR 分别按 schedule/profile 建组。
+# 降频移除 pull_request 后，维护运行按 run_id 独立，不互相取消。
 concurrency:
-  group: oasis7-codeql-run-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.schedule || inputs.profile || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: oasis7-codeql-run-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   analyze:
@@ -472,7 +470,7 @@ planner 的固定 matrix/config 输出是 workflow/health 消费者的共同输�
 
 - off：不启动重型扫描；报告为 disabled，不冒充通过。
 - baseline：只允许可信 main 的定时/手动扫描，既用于首次验收，也作为已验收批次的持续运行模式；Rust/default 按此完成日频目标。
-- observe：保留 baseline，并开启非 draft PR 按需扫描。
+- observe：保留 baseline（注：`#8042` 已从 `codeql.yml` 移除 `pull_request` 触发，当前与 `baseline` 同样仅用于默认分支定时/手动维护扫描）。
 
 这是扫描运行模式，不是 required policy。变量、候选 policy、label 或 PR body 都不能减弱现有 branch/ruleset 保护、适用验证或用户限制；Issue/Project 不构成通用准入。
 

@@ -14,6 +14,9 @@ use std::{
 };
 #[path = "verified_lease_store.rs"]
 mod lease_store;
+#[path = "verified_read.rs"]
+mod read;
+pub use read::VerifiedAssetReadReceipt;
 pub const MAX_VERIFIED_BLOBS: usize = 8192;
 pub const INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASSET_LEASES: usize = 128;
@@ -169,6 +172,27 @@ impl VerifiedAssetScope {
             .get(cid)
             .is_some_and(|entry| entry.byte_len == byte_len && entry.alive(tick)))
     }
+    /// Renew a live verified entry without reading its payload. Success follows
+    /// manifest durability; permanent business references stay permanent.
+    pub fn renew_existing(&self, cid: [u8; 32], byte_len: u32, tick: u64) -> Result<bool> {
+        let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
+        if byte_len == 0 {
+            return Err(Error::Invalid);
+        }
+        let mut state = self.lock()?;
+        let Some(blob) = state.entries.get_mut(&cid) else {
+            return Ok(false);
+        };
+        if blob.byte_len != byte_len {
+            return Err(Error::Invalid);
+        }
+        if !blob.alive(tick) {
+            return Ok(false);
+        }
+        blob.expiry = merge_expiry(blob.expiry, Some(expiry));
+        self.persist(&state)?;
+        Ok(true)
+    }
     /// Reserve a table slot BEFORE a bounded DataPlane upload begins.
     pub fn begin_publication(&self, tick: u64) -> Result<Publication<'_>> {
         let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
@@ -248,15 +272,17 @@ impl VerifiedAssetScope {
     }
     fn remove_pin(&self, cid: &[u8; 32]) -> Result<()> {
         let hash = hex::encode(cid);
-        self.store
-            .remove_pin_scope_shard(&self.scope, hash.as_ref())
+        let _retention = self.store.acquire_retention_guard().map_err(storage)?;
+        let path = self
+            .store
+            .pin_scope_shard_path(&self.scope, &hash)
             .map_err(storage)?;
-        lease_store::sync_parent(
-            &self
-                .store
-                .pin_scope_shard_path(&self.scope, hash.as_ref())
-                .map_err(storage)?,
-        )
+        match std::fs::remove_file(&path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(storage(error)),
+        }
+        lease_store::sync_parent(&path)
     }
 }
 struct Ticket<'a> {
@@ -267,6 +293,13 @@ struct Ticket<'a> {
     _charge: MemoryReservation,
 }
 impl Ticket<'_> {
+    fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
+        let _state = self.index.lock()?;
+        let bytes = (512_usize * 1024)
+            .checked_sub(self._charge.bytes())
+            .ok_or(Error::Invalid)?;
+        reserve(&self.index.budget, bytes, MemoryClass::Ordinary)
+    }
     fn done(&mut self, state: &mut State) {
         if self.input {
             state.leases -= 1;
@@ -293,6 +326,13 @@ pub struct Publication<'a> {
     expiry: u64,
 }
 impl Publication<'_> {
+    /// Reserve this upload's complete 512KiB phase, including its existing ticket.
+    /// Keep the workspace through push, finish, publish and commit; release the
+    /// incoming chunk before finish/publish can decode an existing object.
+    /// `commit_existing` reserves internally: do not retain this charge there.
+    pub fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
+        self.ticket.reserve_stream_workspace()
+    }
     /// Server-only scope. Finish client validation before requesting it.
     pub fn scope(&mut self) -> &str {
         self.ticket.attempted = true;
@@ -353,3 +393,6 @@ mod recovery;
 pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
 #[path = "verified_existing.rs"]
 mod existing;
+#[cfg(all(test, unix))]
+#[path = "verified_renewal_tests.rs"]
+mod renewal_tests;

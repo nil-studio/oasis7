@@ -1094,9 +1094,26 @@ fn runtime_start_and_stop_updates_snapshot() {
         .expect("tick interval");
     let mut runtime = NodeRuntime::new(config);
     runtime.start().expect("start");
-    thread::sleep(Duration::from_millis(40));
 
-    let running = runtime.snapshot();
+    // A tick may publish Pending for the next proposal after a commit.
+    // Observe one coherent committed snapshot instead of sampling a fixed phase.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let running = loop {
+        let snapshot = runtime.snapshot();
+        if !snapshot.running
+            || snapshot.last_error.is_some()
+            || (snapshot.tick_count >= 2
+                && snapshot.last_tick_unix_ms.is_some()
+                && snapshot.consensus.committed_height >= 1
+                && snapshot.consensus.last_status == Some(PosConsensusStatus::Committed))
+            || Instant::now() >= deadline
+        {
+            break snapshot;
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+    runtime.stop().expect("stop");
+
     assert!(running.running);
     assert!(running.tick_count >= 2);
     assert!(running.last_tick_unix_ms.is_some());
@@ -1108,7 +1125,6 @@ fn runtime_start_and_stop_updates_snapshot() {
     );
     assert!(running.last_error.is_none());
 
-    runtime.stop().expect("stop");
     let stopped = runtime.snapshot();
     assert!(!stopped.running);
     assert!(stopped.tick_count >= running.tick_count);
