@@ -26,7 +26,9 @@ pub(super) trait DurableSetOracleHook: Send {
     fn normal_allowed(&self, command: &MonotonicOracleCommandV1) -> bool;
     fn installed_state(&self) -> Option<DurableSetProviderStateV1>;
 }
+type ReplyFault = fn(&mut SignedMonotonicOracleReplyV1);
 pub(super) struct Oracle {
+    pub(super) next_signed_reply_fault: Arc<std::sync::Mutex<Option<ReplyFault>>>,
     pub(super) address: std::net::SocketAddr,
     stop: Arc<AtomicBool>,
     stale_checkpoint_opens: Arc<std::sync::atomic::AtomicUsize>,
@@ -93,6 +95,8 @@ impl Oracle {
         let address = listener.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
+        let next_signed_reply_fault = Arc::new(std::sync::Mutex::new(None::<ReplyFault>));
+        let fault = Arc::clone(&next_signed_reply_fault);
         let stale_checkpoint_opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let rejected_opens = Arc::clone(&stale_checkpoint_opens);
         let mut authority = authority;
@@ -388,10 +392,15 @@ impl Oracle {
                         protected_signature,
                         durable_set: hook.as_ref().and_then(|hook| hook.installed_state()),
                     };
-                    let reply = SignedMonotonicOracleReplyV1 {
+                    let mut reply = SignedMonotonicOracleReplyV1 {
                         signature: signed(monotonic_oracle_reply_signing_bytes(&body).unwrap(), 3),
                         body,
                     };
+                    if reply.body.protected_signature.is_some()
+                        && let Some(mutate) = fault.lock().unwrap().take()
+                    {
+                        mutate(&mut reply);
+                    }
                     if send(&mut stream, &reply).is_err() {
                         break;
                     }
@@ -402,6 +411,7 @@ impl Oracle {
             address,
             stop,
             stale_checkpoint_opens,
+            next_signed_reply_fault,
             join: Some(join),
         }
     }
