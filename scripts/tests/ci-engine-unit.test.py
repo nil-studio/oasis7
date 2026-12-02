@@ -123,6 +123,23 @@ class CapabilitySchemaTests(unittest.TestCase):
                                              "extra_features": ["f1"], "wasm_compile_feature_sets": [["f1"]]}},
         }
 
+    def test_v1_harness_costs_require_bounded_time_and_concrete_evidence(self):
+        hint = dict(elapsed_ms=704757, run_id=46760129674, job_id=143058356504)
+        def capabilities(value, ordinary=True):
+            return {"alpha_pkg": dict(ordinary_package=ordinary, ordinary_v1_harness_costs=value)}
+        validate_package_capabilities_static(capabilities({"long_run": hint}))
+        for invalid in ({}, {"bad/target": hint}, {"long_run": hint | dict(elapsed_ms=True)},
+                        {"long_run": hint | dict(elapsed_ms=0)},
+                        {"long_run": hint | dict(elapsed_ms=3600001)},
+                        {"long_run": hint | dict(run_id=False)},
+                        {"long_run": hint | dict(job_id=-1)},
+                        {"long_run": hint | dict(extra=1)},
+                        {"z_run": hint, "a_run": hint}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_package_capabilities_static(capabilities(invalid))
+        with self.assertRaises(ValueError):
+            validate_package_capabilities_static(capabilities({"long_run": hint}, ordinary=False))
+
     def test_valid_dual_domain_and_projections(self):
         caps = self._sample()
         validate_package_capabilities_against_workspace(caps, {"alpha_pkg", "beta_pkg"}, package_features={"alpha_pkg": {"feat_a"}})

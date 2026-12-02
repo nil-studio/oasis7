@@ -4308,26 +4308,17 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
             row['elapsed_ms'] for row in profile['harnesses']}
 
 
-# Full-v1 scheduling hints, not selection or timeout inputs. Measured with
-# two workers / four CPUs / two libtest threads. IWS: run 46760129674,
-# job 143058356504 (704.757s); other three: run 46782172682,
-# job 143134676781 (successful per-harness receipts before job cancellation).
-_ORDINARY_V1_SLOW_HARNESS_MS = {
-    ('oasis7_chain_runtime', 'iws_legacy_workload'): 704757,
-    ('oasis7_runtime', 'incremental_main_token_policy_records'): 654683,
-    ('oasis7_runtime', 'incremental_factory_authority_records'): 583359,
-    ('oasis7_world_state', 'incremental_world_suite'): 565054,
-}
-
-
 def ordinary_v1_job_sort_key(job, binaries):
     entry = job['_entry']
     binary = binaries.get(job.get('binary'), {})
     elapsed_ms = 0
     if (binary.get('variant') == 'required' and binary.get('target_kind') == ['test']
             and entry.get('batch') and not entry.get('skip') and not entry.get('skip_exact')):
-        elapsed_ms = _ORDINARY_V1_SLOW_HARNESS_MS.get(
-            (binary.get('package'), binary.get('target')), 0)
+        hints = _DEFAULT_CAPS.get(binary.get('package'), {}).get('ordinary_v1_harness_costs', {})
+        hint = hints.get(binary.get('target'), {}) if isinstance(hints, dict) else {}
+        observed = hint.get('elapsed_ms') if isinstance(hint, dict) else None
+        if type(observed) is int and 0 < observed <= 3600000:
+            elapsed_ms = observed
     # Unknown or partial harnesses retain the original stable count fallback.
     return (-elapsed_ms, -(job['count'] or 0))
 

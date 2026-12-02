@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 from collections.abc import Mapping, Set
+import re
 
 ALLOWED_CAPABILITY_KEYS = frozenset({
     "ordinary_package", "support_profile", "inline_dedicated_partition", "compact_non_runtime_excluded",
     "required_wasm_build", "full_tier_requires_host_docker", "host_docker_wasm_fixtures",
     "splittable_lib_harness", "group_library_proof", "platform_cfg_assumptions",
-    "no_default_features_production_check",
+    "no_default_features_production_check", "ordinary_v1_harness_costs",
 })
 ALLOWED_SUPPORT_KEYS = frozenset({"profile_id", "partition", "requires_host_runner", "extra_features", "wasm_compile_feature_sets"})
 ALLOWED_SUPPORT_PARTITIONS = frozenset({"custody", "other"})
@@ -57,6 +58,18 @@ def validate_package_capabilities_static(
         fixtures = _req_strs(raw.get("host_docker_wasm_fixtures", []), f"{pkg}.host_docker_wasm_fixtures")
         if set(fixtures) - ALLOWED_HOST_DOCKER_FIXTURES or (fixtures and not host_docker):
             raise ValueError(f"{pkg}: invalid host_docker_wasm_fixtures or missing full_tier_requires_host_docker")
+        costs = raw.get("ordinary_v1_harness_costs")
+        if costs is not None:
+            if (not ordinary or not isinstance(costs, Mapping) or not costs or len(costs) > 256
+                    or any(not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", target)
+                           for target in costs) or list(costs) != sorted(costs)):
+                raise ValueError(f"{pkg}.ordinary_v1_harness_costs invalid")
+            for hint in costs.values():
+                if (not isinstance(hint, Mapping) or set(hint) != {"elapsed_ms", "run_id", "job_id"}
+                        or any(type(hint[key]) is not int or hint[key] < 1
+                               for key in ("elapsed_ms", "run_id", "job_id"))
+                        or hint["elapsed_ms"] > 3600000):
+                    raise ValueError(f"{pkg}.ordinary_v1_harness_costs invalid evidence or elapsed time")
         support = raw.get("support_profile")
         if support is not None:
             if (not isinstance(support, Mapping) or set(support.keys()) != ALLOWED_SUPPORT_KEYS
