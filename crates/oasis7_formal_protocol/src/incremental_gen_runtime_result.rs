@@ -9,6 +9,7 @@ type Capsule = [u8; CAPSULE_BYTES];
 /// Provisional source observation. Only an authenticated candidate occurrence
 /// can bind this selected original to an actual height, ordinal and Roots.
 pub struct GenRuntimeResultV1 {
+    body: [u8; 32],
     selected: Option<(u64, [u8; 32], u64, Capsule)>,
     duplicate: bool,
 }
@@ -16,6 +17,7 @@ pub struct GenRuntimeResultV1 {
 impl GenRuntimeResultV1 {
     pub(super) fn new() -> Self {
         Self {
+            body: [0; 32],
             selected: None,
             duplicate: false,
         }
@@ -46,8 +48,8 @@ impl GenRuntimeResultV1 {
             cancelled,
             |chunk| {
                 let take = chunk.len().min(CAPSULE_BYTES - used);
+                work(1, take as u64)?;
                 if take != 0 {
-                    work(1, take as u64)?;
                     capsule[used..used + take].copy_from_slice(&chunk[..take]);
                     used += take;
                 }
@@ -64,6 +66,10 @@ impl GenRuntimeResultV1 {
             }
         }
         Ok(length)
+    }
+
+    pub(super) fn bind_body(&mut self, originals: &CheckedFactOriginals) {
+        self.body = originals.body_id();
     }
 
     pub fn selected_ordinal(&self) -> Result<u64, ExecutionError> {
@@ -93,8 +99,9 @@ impl GenRuntimeResultV1 {
             ExecutionError::Invalid("missing GEN Runtime History Result"),
         )?;
         let location = occurrence.location();
-        work(1, id.len() as u64)?;
-        if occurrence.kind() != ExecutionFactKindV1::Result
+        work(2, (id.len() + selected.body.len()) as u64)?;
+        if occurrence.body_id() != selected.body
+            || occurrence.kind() != ExecutionFactKindV1::Result
             || location.height != 0
             || location.ordinal != *ordinal
             || location.original != *id

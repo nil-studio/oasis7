@@ -197,6 +197,8 @@ pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
         Some(&mut result),
         &mut cancelled,
     )?;
+    work(1, 32)?;
+    result.bind_body(&checked);
     Ok((checked, charge.retain(result)))
 }
 
