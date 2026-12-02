@@ -278,6 +278,7 @@ impl LocalCasStore {
         let compressed = (|| -> std::io::Result<()> {
             let mut encoder =
                 zstd::stream::write::Encoder::new(&mut output, COMPRESSED_BLOB_ZSTD_LEVEL)?;
+            encoder.window_log(crate::local_blob_codec::ONLINE_WINDOW_LOG)?;
             encoder.write_all(bytes)?;
             encoder.finish()?;
             Ok(())

@@ -221,3 +221,85 @@ fn legacy_normalization_verifies_before_atomic_replacement() {
     assert_eq!(std::fs::read(&destination).unwrap(), legacy);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn raw_magic_prefixes_remain_verified_and_bad_compressed_headers_rejected() {
+    for bytes in [
+        b"O7CBLOB1".to_vec(),
+        [b"O7CBLOB1".as_slice(), &[9; 100]].concat(),
+    ] {
+        let root = path();
+        let store = oasis7_cas::LocalCasStore::new(&root);
+        let hash = store.put_bytes(&bytes).unwrap();
+        let cid = *blake3::hash(&bytes).as_bytes();
+        assert!(
+            store
+                .pin_verified_blob_if_present(&cid, bytes.len() as u32, "magic")
+                .unwrap()
+        );
+        assert_eq!(store.get_verified(&hash).unwrap(), bytes);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let bytes = vec![5; 2048];
+    let hash = store.put_bytes(&bytes).unwrap();
+    let cid = *blake3::hash(&bytes).as_bytes();
+    let file = store.blobs_dir().join(format!("{hash}.blob"));
+    let mut corrupt = std::fs::read(&file).unwrap();
+    assert!(corrupt.starts_with(b"O7CBLOB1"));
+    corrupt[16] ^= 1;
+    std::fs::write(&file, &corrupt).unwrap();
+    assert!(
+        store
+            .pin_verified_blob_if_present(&cid, bytes.len() as u32, "bad")
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), corrupt);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn new_put_matches_the_bounded_online_reader_and_survives_gc_under_pin() {
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let bytes = vec![7; BAO_CHUNK_BYTES + 1];
+    let hash = store.put_bytes(&bytes).unwrap();
+    let cid = *blake3::hash(&bytes).as_bytes();
+    assert!(
+        std::fs::read(store.blobs_dir().join(format!("{hash}.blob")))
+            .unwrap()
+            .starts_with(b"O7CBLOB1")
+    );
+    let left = leaf_hash(0, &bytes[..BAO_CHUNK_BYTES]);
+    let right = leaf_hash(1, &bytes[BAO_CHUNK_BYTES..]);
+    let mut duplicate = BaoVerifiedStreamWriter::new(
+        root.join("duplicate"),
+        cid,
+        parent_hash(left, right),
+        bytes.len() as u64,
+    )
+    .unwrap();
+    duplicate
+        .push_chunk(&bytes[..BAO_CHUNK_BYTES], &[right])
+        .unwrap();
+    duplicate
+        .push_chunk(&bytes[BAO_CHUNK_BYTES..], &[left])
+        .unwrap();
+    // The put-created compressed destination forces AlreadyExists decoding.
+    duplicate.publish(&store, "compressed-existing").unwrap();
+    drop(duplicate);
+    assert!(
+        store
+            .has_verified_blob_with_len(&cid, bytes.len() as u32)
+            .unwrap()
+    );
+    assert!(
+        store
+            .pin_verified_blob_if_present(&cid, bytes.len() as u32, "online-new-put")
+            .unwrap()
+    );
+    store.prune_orphan_blobs().unwrap();
+    assert_eq!(store.get_verified(&hash).unwrap(), bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}

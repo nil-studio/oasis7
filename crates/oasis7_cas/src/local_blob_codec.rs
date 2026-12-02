@@ -1,4 +1,4 @@
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 
 use sha2::{Digest, Sha256};
 
@@ -39,15 +39,38 @@ pub fn decode_local_blob_into<R: Read, W: Write>(
 pub fn decode_local_blob_with<R: Read, T>(
     algorithm: HashAlgorithm,
     expected_hash: &str,
+    input: R,
+    max_decoded_bytes: usize,
+    max_window_log: Option<u32>,
+    consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
+) -> Result<(T, BlobReadReceipt), WorldError> {
+    decode_with_context(
+        algorithm,
+        expected_hash,
+        input,
+        max_decoded_bytes,
+        max_window_log,
+        &mut None,
+        consume,
+    )
+}
+fn decode_with_context<R: Read, T>(
+    algorithm: HashAlgorithm,
+    expected_hash: &str,
     mut input: R,
     max_decoded_bytes: usize,
     max_window_log: Option<u32>,
+    context: &mut Option<zstd::zstd_safe::DCtx<'static>>,
     consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
 ) -> Result<(T, BlobReadReceipt), WorldError> {
     validate_hash(expected_hash)?;
     let mut prefix = Vec::with_capacity(80);
     input.by_ref().take(80).read_to_end(&mut prefix)?;
-    let compressed = prefix.starts_with(b"O7CBLOB1");
+    // A raw blob may share the magic prefix; only the complete CID-bound
+    // header selects compression. Every raw fallback still checks final CID.
+    let compressed = prefix.starts_with(b"O7CBLOB1")
+        && prefix.len() == 80
+        && &prefix[16..80] == expected_hash.as_bytes();
     let expected_len = if compressed {
         if prefix.len() != 80 || &prefix[16..80] != expected_hash.as_bytes() {
             return Err(invalid("invalid compressed blob header"));
@@ -67,7 +90,18 @@ pub fn decode_local_blob_with<R: Read, T>(
         // Drop the consumed header; the remainder is the zstd stream.
         let mut raw = raw;
         std::io::copy(&mut raw.by_ref().take(80), &mut std::io::sink())?;
-        let mut decoder = zstd::stream::read::Decoder::new(raw)?;
+        let capacity = decoder_input_capacity(max_window_log);
+        let context = match context {
+            Some(context) => context,
+            empty @ None => empty.insert(
+                zstd::zstd_safe::DCtx::try_create()
+                    .ok_or_else(|| std::io::Error::other("zstd context allocation"))?,
+            ),
+        };
+        let mut decoder = zstd::stream::read::Decoder::with_context(
+            BufReader::with_capacity(capacity, raw),
+            context,
+        );
         if let Some(log) = max_window_log {
             decoder.window_log_max(log)?;
         }
@@ -293,5 +327,57 @@ mod tests {
             )
             .is_err()
         );
+    }
+}
+
+pub(crate) const ONLINE_WINDOW_LOG: u32 = 16;
+fn decoder_input_capacity(window: Option<u32>) -> usize {
+    if window.is_some() {
+        8192
+    } else {
+        zstd::zstd_safe::DCtx::in_size()
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::BlobStore;
+    #[test]
+    fn actual_put_decoder_fits_complete_online_stream_budget() {
+        let root = std::env::temp_dir().join(format!("o7-decoder-budget-{}", std::process::id()));
+        let store = crate::LocalCasStore::new(&root);
+        let bytes: Vec<u8> = (0..1048576)
+            .map(|i| ((i * 37 + i / 32768) % 251) as u8)
+            .collect();
+        let hash = store.put_bytes(&bytes).unwrap();
+        drop(bytes);
+        let mut context = Some(zstd::zstd_safe::DCtx::create());
+        let initial_context = context.as_ref().unwrap().sizeof();
+        let (_, receipt) = decode_with_context(
+            HashAlgorithm::Blake3,
+            &hash,
+            std::fs::File::open(store.blob_path(&hash).unwrap()).unwrap(),
+            1048576,
+            Some(ONLINE_WINDOW_LOG),
+            &mut context,
+            |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
+        )
+        .unwrap();
+        assert_eq!(receipt.decoded_bytes, 1048576);
+        let native = context.unwrap().sizeof();
+        // One unknown-size large frame retains its native workspace through EOF.
+        // C same-version per-block peak/EOF comparison corroborates this oracle.
+        assert!(native > initial_context + (1 << ONLINE_WINDOW_LOG));
+        let input = decoder_input_capacity(Some(ONLINE_WINDOW_LOG));
+        // Includes the 8KiB copy buffer and 56KiB allowance for writer/hash,
+        // prefix, paths, proof and small allocations; inbound chunk must be gone.
+        let total = native + input + 64 * 1024;
+        eprintln!("native={native} input={input} total_with_scratch={total}");
+        assert!(
+            total <= 512 * 1024,
+            "decoder stream peak {total} exceeds 512KiB"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

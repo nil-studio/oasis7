@@ -97,7 +97,7 @@ impl BaoVerifiedStreamWriter {
                         &cid,
                         crate::store::open_existing_blob(&destination)?.ok_or_else(invalid)?,
                         self.length as usize,
-                        Some(18),
+                        Some(crate::local_blob_codec::ONLINE_WINDOW_LOG),
                         |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
                     )
                     .map(|_| ())
@@ -300,7 +300,7 @@ impl crate::LocalCasStore {
             &hash,
             file,
             byte_len as usize,
-            Some(18),
+            Some(crate::local_blob_codec::ONLINE_WINDOW_LOG),
             |reader| std::io::copy(reader, &mut std::io::sink()).map(|_| ()),
         )?;
         if receipt.decoded_bytes != byte_len as usize {

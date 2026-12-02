@@ -166,6 +166,11 @@ pub struct CapabilityBudgetAccount {
 pub struct CapabilityRevocationState {
     #[serde(
         default,
+        skip_serializing_if = "crate::session_delegation::SessionDelegationRegistry::is_empty"
+    )]
+    pub session_delegations: crate::session_delegation::SessionDelegationRegistry,
+    #[serde(
+        default,
         skip_serializing_if = "crate::service_admission::participant::ParticipantRegistryV1::is_empty"
     )]
     pub participants: crate::service_admission::participant::ParticipantRegistryV1,

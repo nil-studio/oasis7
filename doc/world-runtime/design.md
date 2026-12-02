@@ -181,6 +181,8 @@ pub trait RuntimeEngine {
 <a id="des-runtime-wal-cow-recovery-v2"></a>
 ### 4.2 三层解耦存储物理布局（取代单行巨型事务信封）
 
+物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
+
 1. **顺序命令日志 `CommandWal`（唯一提交真相源，Commit Truth）**：
    - 每帧采用固定 `32 B` 二进制帧头：`[magic: 4B ("O7W1")][frame_len: u32][payload_crc32c: u32][header_crc32c: u32][leader_epoch: u64][tick: u64]`，后接规范编码的 `OrderedBatch`（含 `deterministic_time_ms` 与有序意图）字节流；单段文件达 `64 MiB` 自动滚动切段（`wal_00000001.seg`）。头 CRC 覆盖 `[0..12]` 与 `[16..32]`，载荷 CRC 仅覆盖载荷；恢复先验头再解释长度，防止已确认帧的长度损坏伪装可截断半帧。此格式在首次接线前固定为 v1。
    - **提交生效点**：当某 Tick 的 WAL 帧顺序写入当前段并完成一次 Group Commit `fdatasync`（每 Tick `50–100 ms` 仅一次物理落盘），该批次即不可逆生效，网关随后方可对外推送 `CommandReceipt` 与 `ProjectionDelta`。
@@ -525,7 +527,7 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 1. **双层委托会话密钥与 `4 KiB` 规范意图信封**：
    - **免打扰会话委托（`SessionDelegationCert`）**：玩家主身份密钥仅在登录建联时一次性签发绑定 `(world_id, actor_id, session_pubkey, session_epoch, issued_at_tick, expires_at_tick, allowed_scope_mask, max_quota_spend, master_sig)` 的有界委托证书；会话期内高频交互与本地 Agent 自主动作均由短期 `session_pubkey` 自动签名，支持随时吊销轮换。
-   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件幂等回原结果，同nonce异原件拒绝，撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
+   - **共享scope与撤销合同**：bit 0 `SCOPE_GAMEPLAY`、bit 1 `SCOPE_BLOB_UPLOAD`、bit 2 `SCOPE_PROJECTION_READ`，正式注册拒绝未知bit；具体动作与费用由Host从实际动作导出，不从请求自报。`SessionRevocation`固定128B：`O7R1[4] / world[16] / actor_pubkey[32] / revoked_epoch LE32 / revocation_nonce LE64 / master_signature[64]`，签名覆盖域 `oasis7.session_revoke.v1` 加前64B。Host在同WAL/事件/检查点权威内要求nonce严格递增；同nonce同原件在后续nonce成功后仍幂等回原结果，同nonce异原件拒绝。恢复逐条核原件签名、world/actor/nonce、digest、checked epoch结果与历史顺序；兼容旧last-only行时，在覆盖前仅补存可验证的旧last原件，不推断更早未知请求。空历史字段省略以保旧schema编码；canonical历史不代替后继IWS冷索引及热工作集预算。撤销原子checked递增active epoch。协议验签不代替这些持久权威检查。
    - **意图信封硬边界（`IntentEnvelope`）**：整包规范编码字节严格 `≤ 4,096 B`，严禁内联大体积字节数组，最多携带 `8` 个外部内容寻址引用：
 
 ```rust
@@ -543,6 +545,7 @@ pub struct IntentEnvelope {
 
    - **带外 CAS 预上传闭环（CAS Pre-Staging Flow）**：大于 `4 KiB` 的模块、蓝图或归档对象一律先调用 `POST /v1/blobs/presign` 校验配额并检查 `CasStore` 是否已存同 `cid = blake3::hash(raw_bytes)`（另携带 `bao_tree_root` 与 `byte_len`，逐块验证树证明，尾块后再强验标准 CID）（命中直接返回 `200 AlreadyPresent` 秒传去重）；未命中对象按固定 `256 KiB` 分块流式上传并经 Bao 增量证明逐块校验（任意单块篡改或超长在 `256 KiB` 边界立即断流丢弃、零脏文件残留），全部落盘转正后再由 `IntentEnvelope` 引用其 `32B CID`，Runtime 准入仅做 `O(1)` `CasStore::contains(cid)` 存在性核验。
    - **当前 S1 分块证明 profile（O7 chunk-proof v1）**：承接 #7864 的零新增依赖实施约束，逐块证明采用独立二叉 Merkle 树，不是标准 Bao wire 编码，不与外部 Bao 工具互操作。`bao_tree_root` 是本 profile 树根，不能作为 CID。叶哈希用 BLAKE3 derive-key 域 `oasis7.cas.chunk.v1`，输入为 LE64 块索引、LE64 块长及原字节；父哈希用域 `oasis7.cas.parent.v1`，输入为左右各32B哈希。块数向上补齐到2的幂，缺省叶为全零32B；证明自叶向根给出同层兄弟，索引位决定左右，深度必须恰好匹配声明长度。完整对象另按标准 `blake3::hash(raw_bytes)` 校验；标准 Bao 互操作不由本 profile 声称。
+   - **CAS压缩与兼容准备**：新 `LocalCasStore::put_bytes` producer固定Zstd `window_log=16`（64KiB历史），在线O7流校验decoder同限16并使用显式8KiB输入缓冲。窗口不是总内存：Zstd1.6.0实际window18 DCtx峰值751392B，加默认131075B输入已超单流512KiB；同版本当前构建window16 DCtx实测峰值358176B（各平台同codec预算回归复核），另计8KiB输入、8KiB输出、hash/路径/证明等完整并存开销。HTTP消费者必须先释放入站chunk再finish/AlreadyExists验证，16流统一预留8MiB且计入父预算；仅codec预算证明不代签实际HTTP buffer生命周期。旧对象通过显式逐对象 `normalize_legacy_blob(cid,byte_len)` 在同retention锁内完整核验CID/精确长度后写raw临时对象、sync、原子替换及blob目录sync；错误保留原件，不以裸metadata代替校验。正规化仅在串行准备阶段使用独立16MiB预算，decoder history封顶8MiB，不并行占用16流池、不先把全库列表装入内存；实际Host须提供预算和已验证对象生命周期，迁移及重启不能重复全量资产扫描冒充<200ms恢复。已受pin保护的可信索引按CID/长度O(1)命中，准入/active WAL/checkpoint交接由唯一Host维护；物理payload实际使用仍核CID。新建pin scope在blob发布前按叶目录→pin_scopes→store root逐级sync；Windows沿现有CAS策略，Unix测试不代签Windows掉电恢复。
 2. **客户端 Outbox 与 `< 50 ms` 跨会话 `Continue` 四步对账握手**：
    - 客户端本地仅持久化 `< 1 MiB` 轻量状态（Native 为原子文件/SQLite，Web 为 IndexedDB）：`SessionDelegationCert`、`last_acked_seq`、最多 `64` 条 `pending_outbox` 及 `(last_seen_tick, projection_cursor)`。
    - 重连或重启握手按四步收敛：(1) 请求 `GET /v1/sessions/resume?actor_id=...&session_epoch=...` 获取服务端已提交的 `(current_tick, last_committed_seq, recent_receipt_digests)`；(2) 本地裁除 `pending_outbox` 中 `client_seq <= last_committed_seq` 的已确认项并核验回执摘要；(3) 对全部剩余在途项按序按原签名原字节重发；服务端对已过期项持久记录零扣费、零状态副作用的 `OUTCOME_EXPIRED_NOOP` 墓碑并推进连续序号，再处理后继有效项（由服务端 `DedupTable` 保证严格一次生效）；(4) 若落后窗口在 `≤ 600` Ticks 内则流式拉取 `ProjectionDelta`，超出窗口则拉取一次按视野裁剪的基准快照，确保工业生产阻塞提示（[`PRD-WORLD_RUNTIME-019`](prd.md#prd-world-runtime-019)）与玩家进度精确接续。
