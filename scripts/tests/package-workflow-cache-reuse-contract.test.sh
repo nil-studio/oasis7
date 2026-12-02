@@ -931,7 +931,7 @@ budget_entries = {
     '_reusable-package-native.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2),
     **({'_reusable-rust-ordinary-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
        if (root / '.github/workflows/_reusable-rust-ordinary-builds.yml').is_file() else {}),
-    **({'_reusable-rust-formal-debug-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1)}
+    **({'_reusable-rust-formal-debug-builds.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 2)}
        if (root / '.github/workflows/_reusable-rust-formal-debug-builds.yml').is_file() else {}),
     'hosted-login-linux-build.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 1),
 }
