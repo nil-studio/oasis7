@@ -234,8 +234,15 @@ def viewer_origin(value):
             try:
                 host = str(ipaddress.IPv4Address(socket.inet_aton(host)))
             except OSError:
-                host = host.encode("idna").decode("ascii")
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                # The stdlib IDNA codec uses IDNA2003 (faß.de -> fass.de),
+                # unlike browsers' IDNA2008/UTS46 serialization. Reject
+                # Unicode input hosts rather than merging distinct origins.
+                # ASCII punycode hosts remain acceptable as serialized.
+                try:
+                    host = host.encode("ascii").decode("ascii").lower()
+                except UnicodeError:
+                    return None
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
         return (parsed.scheme, host, port)
     except (ValueError, TypeError):
         return None
