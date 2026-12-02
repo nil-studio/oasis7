@@ -20,7 +20,7 @@ fn error(value: OutboxError) -> JsValue {
 #[cfg(test)]
 #[path = "orthogonal_outbox_tests.rs"]
 mod tests;
-fn partition(json: &str) -> Result<OutboxPartition, String> {
+pub(crate) fn partition(json: &str) -> Result<OutboxPartition, String> {
     let value: serde_json::Value =
         oasis7_agent_api::game::parse_bounded_json(json.as_bytes(), 8192)
             .map_err(|_| "outbox_partition_invalid")?;

@@ -17,10 +17,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "0.2"
 
-[dev-dependencies]
+hex = "0.4"
+serde_ignored = "0.1"
 oasis7_proto = { path = "../oasis7_proto" }
-ed25519-dalek = "3"
 blake3 = "1"
+
+[dev-dependencies]
+ed25519-dalek = "3"
 
 [lints.rust]
 unsafe_code = "warn"
