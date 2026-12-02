@@ -111,7 +111,7 @@ pub fn prepare_pending_action_references_genesis_v1<
         payload[16..].copy_from_slice(&original.id);
         let member = write_member_record_v1(
             PENDING_ACTIONS_FIELD_V1,
-            WorldFieldRecordKindV1::Entry,
+            WorldFieldRecordKindV1::Bytes,
             &(0u64, ordinal),
             MemberPayloadRefV1::Bytes(&payload),
             ctx,
@@ -148,7 +148,7 @@ pub fn read_pending_action_reference_v1<
         .ok_or(ValueTreeError::Invalid("pending metadata missing"))?;
     ctx.records().presence(&meta_root, &metadata, 0)?;
     let (key, semantic_bytes) =
-        ctx.key(PENDING_ACTIONS_FIELD_V1, WorldFieldRecordKindV1::Entry, &(position.era, position.ordinal))?;
+        ctx.key(PENDING_ACTIONS_FIELD_V1, WorldFieldRecordKindV1::Bytes, &(position.era, position.ordinal))?;
     let Some(root) = ctx.lookup(&key)? else {
         return Ok(None);
     };
