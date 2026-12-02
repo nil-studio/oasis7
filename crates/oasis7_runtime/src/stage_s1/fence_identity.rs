@@ -1,0 +1,248 @@
+//! One immutable local coordination identity; no implicit legacy migration.
+use super::sequencer::open_regular;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
+    if matches!(fs::symlink_metadata(directory.join("BINDING")),Err(ref error) if error.kind()==io::ErrorKind::NotFound)
+    {
+        for entry in fs::read_dir(directory)? {
+            if entry?.file_name() != "LOCK" {
+                return Err(invalid());
+            }
+        }
+    }
+    let path = directory.join("LOCK");
+    let file = open_regular(&path, true)?;
+    file.try_lock().map_err(io::Error::other)?;
+    same_file(&file, &path)?;
+    Ok(file)
+}
+pub(super) fn same_file(held: &File, path: &Path) -> io::Result<()> {
+    let named = fs::symlink_metadata(path)?;
+    let held = held.metadata()?;
+    if !named.is_file() || !held.is_file() {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if named.dev() != held.dev() || named.ino() != held.ino() {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+fn invalid() -> io::Error {
+    io::Error::other("RecoveryRequired: WAL fence identity")
+}
+pub(super) struct Binding {
+    file: File,
+    path: PathBuf,
+    record: Vec<u8>,
+}
+impl Binding {
+    pub fn acquire(directory: &Path, leaf: Option<&str>) -> io::Result<Self> {
+        Self::acquire_with_sync(directory, leaf, sync_directory)
+    }
+    fn acquire_with_sync(
+        directory: &Path,
+        leaf: Option<&str>,
+        mut sync: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        let name = leaf.unwrap_or("");
+        if name.len() > 255
+            || leaf.is_some_and(|v| v.is_empty() || matches!(v, "LOCK" | "BINDING" | "BINDING.tmp"))
+        {
+            return Err(invalid());
+        }
+        let mut record = b"O7F1".to_vec();
+        record.push(u8::from(leaf.is_some()));
+        record.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        record.extend_from_slice(name.as_bytes());
+        let path = directory.join("BINDING");
+        match fs::symlink_metadata(&path) {
+            Ok(_) => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // Old epochs did not hold LOCK. Never infer their absence or
+                // migrate an existing profile merely by creating this record.
+                for entry in fs::read_dir(directory)? {
+                    let entry = entry?;
+                    if entry.file_name() != "LOCK" || entry.metadata()?.len() != 0 {
+                        return Err(invalid());
+                    }
+                }
+                let temporary = directory.join("BINDING.tmp");
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary)?;
+                file.write_all(&record)?;
+                file.sync_all()?;
+                fs::rename(&temporary, &path)?;
+                sync(directory)?;
+            }
+            Err(error) => return Err(error),
+        }
+        let binding = Self {
+            file: open_regular(&path, false)?,
+            path,
+            record,
+        };
+        binding.check()?;
+        // Also complete a prior publisher's uncertain directory flush.
+        sync(directory)?;
+        Ok(binding)
+    }
+    pub fn check(&self) -> io::Result<()> {
+        same_file(&self.file, &self.path)?;
+        let mut file = open_regular(&self.path, false)?;
+        if file.metadata()?.len() != self.record.len() as u64 {
+            return Err(invalid());
+        }
+        let mut bytes = vec![0; self.record.len()];
+        file.read_exact(&mut bytes)?;
+        if bytes != self.record {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        super::command_wal::sync_directory(directory)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = directory;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "WAL fence durability backend",
+        ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::{
+        command_wal::{CommandWal, WalFrame},
+        sequencer::{EpochFencedSequencer, LocalFlockSequencer},
+    };
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    fn root() -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "o7-binding-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+    fn frame(tick: u64) -> WalFrame {
+        WalFrame {
+            epoch: 1,
+            tick,
+            payload: vec![1],
+        }
+    }
+    #[test]
+    fn different_modes_and_epoch_leaves_never_create_a_second_writer() {
+        let path = root();
+        let local = LocalFlockSequencer::acquire(&path).unwrap();
+        let mut wal = CommandWal::create(&path, 1, 0).unwrap();
+        assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).is_err());
+        local.commit(&mut wal, &frame(1)).unwrap();
+        drop(local);
+        assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).is_err());
+        assert!(!path.join("LEASE").exists());
+        LocalFlockSequencer::acquire(&path)
+            .unwrap()
+            .commit(&mut wal, &frame(2))
+            .unwrap();
+        fs::remove_dir_all(path).unwrap();
+        let path = root();
+        let epoch = EpochFencedSequencer::acquire(&path.join("LEASE_A"), [1; 16], 0, 10).unwrap();
+        let mut wal = CommandWal::create(&path, 1, 0).unwrap();
+        assert!(EpochFencedSequencer::acquire(&path.join("LEASE_B"), [1; 16], 0, 10).is_err());
+        assert!(LocalFlockSequencer::acquire(&path).is_err());
+        epoch.commit(&mut wal, &frame(1), 1).unwrap();
+        let mut saw = false;
+        epoch
+            .commit_with_sync(&mut wal, &frame(2), 1, |file| {
+                saw = true;
+                assert!(LocalFlockSequencer::acquire(&path).is_err());
+                assert!(coordinate(&path).is_err());
+                file.sync_data()
+            })
+            .unwrap();
+        assert!(saw);
+        assert!(!path.join("LEASE_B").exists());
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn missing_corrupt_replaced_and_legacy_bindings_do_not_heal() {
+        for damage in 0..4 {
+            let path = root();
+            let epoch = EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 0, 10).unwrap();
+            let mut wal = CommandWal::create(&path, 1, 0).unwrap();
+            let binding = path.join("BINDING");
+            match damage {
+                0 => fs::remove_file(&binding).unwrap(),
+                1 => fs::write(&binding, b"bad").unwrap(),
+                2 => {
+                    fs::rename(&binding, path.join("saved")).unwrap();
+                    fs::copy(path.join("saved"), &binding).unwrap();
+                }
+                _ => {
+                    fs::remove_file(&binding).unwrap();
+                    std::os::unix::fs::symlink(path.join("LEASE"), &binding).unwrap();
+                }
+            }
+            assert!(epoch.commit(&mut wal, &frame(1), 1).is_err());
+            if damage != 2 {
+                assert!(
+                    EpochFencedSequencer::acquire(&path.join("LEASE"), [1; 16], 11, 20).is_err()
+                );
+            }
+            assert_eq!(
+                fs::metadata(path.join("wal_00000000000000000001.seg"))
+                    .unwrap()
+                    .len(),
+                0
+            );
+            fs::remove_dir_all(path).unwrap();
+        }
+        let path = root();
+        fs::write(path.join("wal_00000000000000000001.seg"), b"old").unwrap();
+        assert!(LocalFlockSequencer::acquire(&path).is_err());
+        assert!(!path.join("BINDING").exists());
+        assert!(!path.join("LOCK").exists());
+        assert_eq!(
+            fs::read(path.join("wal_00000000000000000001.seg")).unwrap(),
+            b"old"
+        );
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn failed_binding_directory_sync_never_publishes_a_sequencer() {
+        let path = root();
+        let _lock = coordinate(&path).unwrap();
+        assert!(
+            Binding::acquire_with_sync(&path, None, |_| Err(io::Error::other(
+                "injected directory sync"
+            )))
+            .is_err()
+        );
+        // Complete the uncertain prior rename under the same coordination lock.
+        let binding = Binding::acquire(&path, None).unwrap();
+        binding.check().unwrap();
+        assert!(Binding::acquire(&path, Some("LEASE")).is_err());
+        fs::remove_dir_all(path).unwrap();
+    }
+}

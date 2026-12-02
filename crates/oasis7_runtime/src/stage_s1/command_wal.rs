@@ -217,7 +217,7 @@ pub fn recover_segment(
 }
 
 #[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
+pub(super) fn sync_directory(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .read(true)
