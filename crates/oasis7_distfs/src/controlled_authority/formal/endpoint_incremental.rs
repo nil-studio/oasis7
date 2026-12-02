@@ -443,8 +443,10 @@ impl FileFormalEndpoint {
             if original.is_empty() || original.len() > max_bytes || cancelled() {
                 return Err(invalid("IWS GEN manifest original admission/cancelled"));
             }
-            core_budget.objects_remaining -= 1;
-            core_budget.original_bytes_remaining -= original.len() as u64;
+            // This is the final CoreBudget source consumer in this narrow
+            // endpoint phase. Its remaining quota bounds the read above; the
+            // original caller's continuing Work is irrevocably debited by the
+            // source and parser. No downstream artifact phase is invoked here.
             // The canonical parser's string/layout scratch and traversal are
             // separate from the physical source owner and remain in Ordinary.
             let _parse_fee = memory
