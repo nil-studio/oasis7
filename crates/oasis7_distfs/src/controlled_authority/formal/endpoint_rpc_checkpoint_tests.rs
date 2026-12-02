@@ -349,9 +349,7 @@ fn protected_signing_request_refusal_precedes_real_provider_signature() {
         let mut pressure = None;
         let result = {
             let mut stop = || {
-                if pressure.is_none()
-                    && !work.is_child_active()
-                    && memory.used() == before_signing
+                if pressure.is_none() && !work.is_child_active() && memory.used() == before_signing
                 {
                     pressure = Some(
                         memory
