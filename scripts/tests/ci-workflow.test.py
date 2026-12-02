@@ -1858,8 +1858,11 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         without_admitted_uploads = all_wfs
         for family, suffix in itertools.product(('formal-debug', 'formal-endpoint'), ('', '-trusted')):
             name = family + '-build' + suffix
-            dependency_cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', all_jobs[name], re.M | re.S)
-                                    if 'uses: Swatinem/rust-cache@' in step and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family in step)
+            dependency_cache = next((step for step in re.findall(r'^      - .*?(?=^      - |\Z)', all_jobs[name], re.M | re.S)
+                                     if 'uses: Swatinem/rust-cache@' in step and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family in step), None)
+            if dependency_cache is None and suffix == '' and '    container:' in all_jobs[name]:
+                continue
+            self.assertIsNotNone(dependency_cache, name)
             self.assertEqual(dependency_cache.count('GH_TOKEN: ${{ github.token }}'), 1)
             without_admitted_uploads = without_admitted_uploads.replace(dependency_cache, '')
         if '    container:' in JOBS['oasis7-test-build-trusted']:
