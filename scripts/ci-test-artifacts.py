@@ -1496,6 +1496,11 @@ def validate_production_binary(manifest):
     if spec is None or manifest.get('scope') not in ('ordinary', 'all'):
         return
     binary = manifest.get('binaries', {}).get('viewer', {})
+    if (not isinstance(binary, dict) or not isinstance(binary.get('profile'), dict)
+            or any(not isinstance(binary.get(key), list)
+                   or any(not isinstance(value, str) for value in binary[key])
+                   for key in ('features', 'requested_features'))):
+        raise ValueError('invalid scheduled production binary artifact metadata')
     requested = {value.split('/', 1)[-1] for value in binary.get('requested_features', ())
                  if isinstance(value, str) and ('/' not in value or value.split('/', 1)[0] == spec['package'])}
     if (binary.get('package') != spec['package'] or binary.get('target') != spec['binary']

@@ -617,9 +617,9 @@ class ScheduledProductionBinary(unittest.TestCase):
         manifest = {'package': {'name': 'hostpkg', 'version': '0.1.0'},
                     'bin': [{'name': 'host', 'path': 'src/bin/host.rs'}],
                     'features': {'default': [], 'test_tier_required': ['legacy_host'], 'legacy_host': []}}
-        path = 'crates/hostpkg/src/gated.rs'
+        path = 'crates/hostpkg/src/child.rs'
         sources = {'crates/hostpkg/src/lib.rs': b'#[cfg(feature="legacy_host")] #[path="layer.rs"] pub mod gated;',
-                   'crates/hostpkg/src/layer.rs': b'#[path="gated.rs"] pub(in crate::gated) mod child; #[cfg(not(test))] pub fn value() -> u32 { child::S::value() }',
+                   'crates/hostpkg/src/layer.rs': b'pub(in crate::gated) mod child; #[cfg(not(test))] pub fn value() -> u32 { child::S::value() }',
                    'crates/hostpkg/src/bin/host.rs': b'fn main() { assert_eq!(hostpkg::gated::value(), 7); }',
                    path: b'pub struct S; #[cfg(not(test))] impl S { pub fn value() -> u32 { 7 } }'}
         inputs = {'manifests': {'hostpkg': manifest}, 'directories': {'hostpkg': 'crates/hostpkg'},
@@ -667,7 +667,9 @@ class ScheduledProductionBinary(unittest.TestCase):
                 '[features]\ndefault=[]\ntest_tier_required=["legacy_host"]\nlegacy_host=[]\n')
             for name, contents in inputs['sources'].items():
                 (root / name.removeprefix('crates/hostpkg/')).write_bytes(contents)
-            completed = subprocess.run(['cargo', *command, '--message-format=json'], cwd=root,
+            env = dict(os.environ)
+            env.pop('RUSTC_WRAPPER', None)
+            completed = subprocess.run(['cargo', *command, '--message-format=json'], cwd=root, env=env,
                                        text=True, capture_output=True, check=True)
             binary = next(json.loads(line) for line in completed.stdout.splitlines()
                           if json.loads(line).get('executable'))
@@ -679,10 +681,42 @@ class ScheduledProductionBinary(unittest.TestCase):
         artifacts.validate_production_binary(manifest)
         for damage in ({}, {'test': True}, {'features': []}, {'package': 'former_owner'},
                        {'default_features': False}, {'target_kind': ['lib']},
-                       {'profile': {'test': True}}, {'requested_features': []}):
+                       {'profile': {'test': True}}, {'requested_features': []}, {'profile': None},
+                       {'features': {'test_tier_required': True}},
+                       {'requested_features': {'test_tier_required': True}}):
             with self.subTest(damage=damage), self.assertRaises(ValueError):
                 artifacts.validate_production_binary(dict(manifest, binaries={'viewer': dict(entry, **damage)}
                     if damage else {}))
+
+    def test_unchanged_inline_file_and_test_gates_cannot_be_bypassed(self):
+        for attribute in ('#[erase]', '#![erase]', '#[cfg_attr(feature="legacy_host", erase)]'):
+            with self.subTest(opaque=attribute):
+                config, inputs, path = self.fixture()
+                body = inputs['sources'][path].decode().replace('pub struct S;', '')
+                body = attribute + ' ' + body + ' pub struct S;'
+                inputs['sources'][path] = body.encode()
+                inputs['ref_sources']['source'][path] = body
+                proof = selector.scheduled_viewer_production_binary(config, inputs)
+                try:
+                    _, used = self.check_policy(inputs, path, proof)
+                except selector.TestPolicyError:
+                    used = set()
+                self.assertFalse(used)
+        for parent in ('#[cfg(feature="disabled")]', '#[cfg(test)]'):
+            with self.subTest(parent=parent):
+                config, inputs, path = self.fixture()
+                inputs['manifests']['hostpkg']['features']['disabled'] = []
+                inputs['sources']['crates/hostpkg/src/lib.rs'] = b'pub mod child;'
+                inputs['ref_sources']['base'][path] = 'pub struct S; ' + parent + ' mod hidden {}'
+                body = 'pub struct S; ' + parent + ' mod hidden { #[cfg(not(test))] impl super::S { fn never_compiled() {} } }'
+                inputs['sources'][path] = body.encode()
+                inputs['ref_sources']['source'][path] = body
+                proof = selector.scheduled_viewer_production_binary(config, inputs)
+                try:
+                    _, used = self.check_policy(inputs, path, proof)
+                except selector.TestPolicyError:
+                    used = set()
+                self.assertFalse(used)
 
     def test_missing_ambiguous_and_uncompiled_features_cannot_grant_proof(self):
         config, inputs, path = self.fixture()
@@ -700,6 +734,12 @@ class ScheduledProductionBinary(unittest.TestCase):
                     candidate['manifests']['hostpkg']['bin'][0]['required-features'] = ['uncompiled']
                 self.assertIsNone(selector.scheduled_viewer_production_binary(config, candidate))
         proof = selector.scheduled_viewer_production_binary(config, inputs)
+        wrong = 'crates/hostpkg/src/layer/child.rs'
+        inputs['sources'][wrong] = inputs['sources'][path]
+        inputs['ref_sources']['base'][wrong] = 'pub struct S;'
+        inputs['ref_sources']['source'][wrong] = inputs['sources'][wrong].decode()
+        with self.assertRaises(selector.TestPolicyError):
+            self.check_policy(inputs, wrong, proof)
         unused = 'crates/hostpkg/src/bin/admin.rs'
         inputs['manifests']['hostpkg']['bin'].append({'name': 'admin', 'path': 'src/bin/admin.rs'})
         inputs['sources'][unused] = b'#[cfg(not(test))] impl S {}'
