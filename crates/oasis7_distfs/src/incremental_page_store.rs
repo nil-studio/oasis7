@@ -75,7 +75,8 @@ pub enum PageCompression {
 
 /// Physical allowances are independent of logical ValueIoBudget. Failed work
 /// remains spent. Counters include recipes, frames and duplicate readback.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PageIoBudget {
     pub reads_remaining: u64,
     pub read_bytes_remaining: u64,

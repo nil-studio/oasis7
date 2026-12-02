@@ -122,6 +122,13 @@ fn signed_gen_external_occurrence_requires_its_last_directory_barrier() {
     signed_gen_catalogs(GenCase::LastSyncShort);
 }
 
+#[test]
+fn protected_primary_and_replica_consume_signed_gen_over_paid_tcp() {
+    for role in [EndpointRole::Primary, EndpointRole::Replica] {
+        signed_gen_catalogs(GenCase::ProtectedTcp(role));
+    }
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
@@ -130,6 +137,7 @@ enum GenCase {
     MissingWasmPage,
     OneFactByteShort,
     LastSyncShort,
+    ProtectedTcp(EndpointRole),
 }
 
 fn signed_gen_catalogs(case: GenCase) {
@@ -410,40 +418,6 @@ fn signed_gen_catalogs(case: GenCase) {
         frozen_material: None,
         branch: FormalCompletionBranchV1::Normal,
     };
-    let mut endpoint = FileFormalEndpoint::open_inner(
-        &fixture.pdir,
-        FormalEndpointAuthorizationV1 {
-            authority: authority.clone(),
-            original: authority.clone(),
-            recovery: None,
-            parent: None,
-        },
-        EndpointRole::Primary,
-        key(5),
-        fixture.provider.clone(),
-        true,
-        None,
-    )
-    .unwrap();
-    let request = candidate.candidate.record.request_digest.clone();
-    assert!(
-        endpoint
-            .prepare_with_cancel(candidate.clone(), || true)
-            .unwrap_err()
-            .to_string()
-            .contains("cancelled before verification")
-    );
-    assert!(matches!(
-        endpoint.query(&request).unwrap(),
-        FormalQueryOutcomeV1::NotRecorded
-    ));
-    assert!(
-        endpoint
-            .prepare(candidate.clone())
-            .unwrap_err()
-            .to_string()
-            .contains("page-store capability missing")
-    );
     let mut page_io = io();
     let no_cancel = std::sync::atomic::AtomicBool::new(false);
     for node in &catalog.new_nodes {
@@ -541,35 +515,6 @@ fn signed_gen_catalogs(case: GenCase) {
         );
     }
     let paid_pool = pages.memory_budget().clone();
-    endpoint
-        .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
-        .unwrap();
-
-    // This valid signed GEN candidate has a descriptor in the declared
-    // closure and physical ObjectStore, but its external original is missing.
-    // The native verifier must fail *before* the incomplete owner guard.
-    let baseline_used = paid_pool.used();
-    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
-    let absent = endpoint
-        .prepare_iws_with_bounded_context(
-            candidate.clone(),
-            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
-            || false,
-        )
-        .unwrap_err();
-    assert!(
-        absent.to_string().contains("IWS native external original"),
-        "{absent}"
-    );
-    assert!(missing_work.remaining_steps() < 100_000_000);
-    assert!(!missing_work.is_child_active());
-    assert_eq!(paid_pool.used(), baseline_used);
-    assert!(matches!(
-        endpoint.query(&request).unwrap(),
-        FormalQueryOutcomeV1::NotRecorded
-    ));
-    // Each retry uses the same signed candidate and physical store. Install
-    // its missing originals in catalog traversal order, one at a time.
     let install = |bytes: &[u8], physical: &mut PageIoBudget, logical: &mut ValueIoBudget| {
         let physical_pages = IncrementalPageStore::open(
             &fixture.path.join("iws-pages"),
@@ -600,6 +545,90 @@ fn signed_gen_catalogs(case: GenCase) {
             )
             .unwrap();
     };
+    if let GenCase::ProtectedTcp(role) = case {
+        return super::protected_tests::exercise_iws_prepare(
+            &fixture,
+            role,
+            &authority,
+            candidate,
+            budgets,
+            &fixture.path.join("iws-pages"),
+            || {
+                for bytes in [
+                    chunk.as_slice(),
+                    wasm_original,
+                    rule_originals[0],
+                    rule_originals[1],
+                    fact,
+                ] {
+                    install(bytes, &mut original_physical, &mut original_logical);
+                }
+            },
+        );
+    }
+    let mut endpoint = FileFormalEndpoint::open_inner(
+        &fixture.pdir,
+        FormalEndpointAuthorizationV1 {
+            authority: authority.clone(),
+            original: authority.clone(),
+            recovery: None,
+            parent: None,
+        },
+        EndpointRole::Primary,
+        key(5),
+        fixture.provider.clone(),
+        true,
+        None,
+    )
+    .unwrap();
+    let request = candidate.candidate.record.request_digest.clone();
+    assert!(
+        endpoint
+            .prepare_with_cancel(candidate.clone(), || true)
+            .unwrap_err()
+            .to_string()
+            .contains("cancelled before verification")
+    );
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    assert!(
+        endpoint
+            .prepare(candidate.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("page-store capability missing")
+    );
+    endpoint
+        .install_iws_page_store(IwsPageStoreCapabilityV1::new(pages, budgets).unwrap())
+        .unwrap();
+
+    // This valid signed GEN candidate has a descriptor in the declared
+    // closure and physical ObjectStore, but its external original is missing.
+    // The native verifier must fail *before* the incomplete owner guard.
+    let baseline_used = paid_pool.used();
+    let missing_work = FormalBoundedWorkV1::new(100_000_000, 1 << 34).unwrap();
+    let absent = endpoint
+        .prepare_iws_with_bounded_context(
+            candidate.clone(),
+            &mut FormalBoundedContextV1::new(&paid_pool, &missing_work, &mut || false),
+            || false,
+        )
+        .unwrap_err();
+    assert!(
+        absent.to_string().contains("IWS native external original"),
+        "{absent}"
+    );
+    assert!(missing_work.remaining_steps() < 100_000_000);
+    assert!(!missing_work.is_child_active());
+    assert_eq!(paid_pool.used(), baseline_used);
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    // Each retry uses the same signed candidate and physical store. Install
+    // its missing originals in catalog traversal order, one at a time.
     install(&chunk, &mut original_physical, &mut original_logical);
     let mut cancel_at = None;
     for bytes in [wasm_original, rule_originals[0], rule_originals[1]] {

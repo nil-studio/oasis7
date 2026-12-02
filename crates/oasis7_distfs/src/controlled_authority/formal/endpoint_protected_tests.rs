@@ -40,6 +40,9 @@ fn send(stream: &mut TcpStream, reply: &SignedMonotonicOracleReplyV1) -> Result<
 #[path = "endpoint_test_oracle.rs"]
 mod oracle;
 use oracle::Oracle;
+#[path = "endpoint_protected_iws_prepare_tests.rs"]
+mod iws_prepare;
+pub(super) use iws_prepare::exercise_iws_prepare;
 #[cfg(unix)]
 #[path = "endpoint_recovery_process_tests.rs"]
 mod recovery_process_tests;
