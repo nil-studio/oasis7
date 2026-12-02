@@ -17,6 +17,7 @@ fn context() -> TaskContextIdentityV1 {
         "context_commitment":format!("blake3:{}","22".repeat(32)),"provider_invocation_commitment":format!("blake3:{}","33".repeat(32)),
         "valid_until_tick":"16"})).unwrap()
 }
+#[cfg(unix)]
 fn fixture() -> (Client, PathBuf, WorldServicePayloadV1) {
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).unwrap();
@@ -93,6 +94,7 @@ fn expired_retirement_requires_strict_expiry_and_current_complete_active_fence()
     assert!(validate_expired_retirement(&stopped, Some(&stopped.fence), 17).is_err());
 }
 #[test]
+#[cfg(unix)]
 fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
     for outcome in [
         IntentOutcome::Unknown,
@@ -139,6 +141,7 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
     }
 }
 #[test]
+#[cfg(unix)]
 fn competing_original_action_blocks_retirement_without_network_or_new_outcome() {
     let (client, root, payload) = fixture();
     let WorldServicePayloadV1::Scheduler(prefix) = payload else {
@@ -216,6 +219,7 @@ fn competing_original_action_blocks_retirement_without_network_or_new_outcome() 
 }
 
 #[test]
+#[cfg(unix)]
 fn existing_outcome_cannot_be_replaced_with_a_different_reason() {
     let (client, root, payload) = fixture();
     let WorldServicePayloadV1::Scheduler(prefix) = payload else {
@@ -257,6 +261,7 @@ fn existing_outcome_cannot_be_replaced_with_a_different_reason() {
 }
 
 #[test]
+#[cfg(unix)]
 fn lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome() {
     for field in [
         "owner_generation",
@@ -302,4 +307,28 @@ fn lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creatin
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_operation_storage_remains_fail_closed_without_creating_state() {
+    let root = std::env::temp_dir().join(format!(
+        "o7-unsupported-operation-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    assert!(!root.exists());
+    for result in [
+        crate::operation_store::OperationStore::open(&root, [17; 32]),
+        crate::operation_store::OperationStore::open_existing(&root, [17; 32]),
+    ] {
+        assert_eq!(
+            result.err().unwrap(),
+            "private client operation storage unsupported"
+        );
+    }
+    assert!(!root.exists());
 }
