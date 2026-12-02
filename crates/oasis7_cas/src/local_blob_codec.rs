@@ -47,7 +47,11 @@ pub fn decode_local_blob_with<R: Read, T>(
     validate_hash(expected_hash)?;
     let mut prefix = Vec::with_capacity(80);
     input.by_ref().take(80).read_to_end(&mut prefix)?;
-    let compressed = prefix.starts_with(b"O7CBLOB1");
+    // A raw blob may share the magic prefix; only the complete CID-bound
+    // header selects compression. Every raw fallback still checks final CID.
+    let compressed = prefix.starts_with(b"O7CBLOB1")
+        && prefix.len() == 80
+        && &prefix[16..80] == expected_hash.as_bytes();
     let expected_len = if compressed {
         if prefix.len() != 80 || &prefix[16..80] != expected_hash.as_bytes() {
             return Err(invalid("invalid compressed blob header"));
