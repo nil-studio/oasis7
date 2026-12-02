@@ -320,7 +320,8 @@ fn independent_client_preserves_original_server_snapshot_event_and_error_frames(
     let mut runtime = oasis7_runtime_host::world::new().snapshot();
     runtime
         .governance_finality_epoch_snapshots
-        .insert(0, Default::default());
+        .entry(0)
+        .or_default();
     runtime
         .governance_finality_epoch_snapshots
         .entry(u64::MAX)
@@ -338,11 +339,10 @@ fn independent_client_preserves_original_server_snapshot_event_and_error_frames(
         },
         runtime_event: None,
     };
-    for frame in [
-        ViewerResponse::Snapshot { snapshot },
-        ViewerResponse::Event { event },
-        typed_error(),
-    ] {
+    for frame in std::iter::once(ViewerResponse::Snapshot { snapshot })
+        .chain(std::iter::once(ViewerResponse::Event { event }))
+        .chain(std::iter::once(typed_error()))
+    {
         let mut original = serde_json::to_value(&frame).unwrap();
         for payload in ["snapshot", "event"] {
             if let Some(object) = original
