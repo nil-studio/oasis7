@@ -61,6 +61,7 @@ pub struct NodeBftWorkerDiagnosticsV2 {
     pub accepted_messages: u64,
     pub successful_broadcasts: u64,
     pub commit_broadcasts: u64,
+    pub gossip: Option<crate::gossip_udp::GossipTrafficMetricsSnapshot>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -155,6 +156,11 @@ impl NodeRuntime {
             .last_error
             .clone()
             .or_else(|| (!status.running).then(|| "BFT V2 runtime is not serving".into()));
+        #[cfg(test)]
+        {
+            drop(state);
+            status.diagnostics.gossip = self.gossip_traffic_snapshot();
+        }
         Some(status)
     }
 
