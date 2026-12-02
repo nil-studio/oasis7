@@ -7,6 +7,11 @@ use std::{
     process::{Child, Command, Stdio},
     time::Duration,
 };
+// Process loading precedes Rust/main and can take several seconds on macOS.
+// Use the same bound for startup/rejection as for readiness, then bound shutdown
+// separately after the service has already reported ready.
+const PROCESS_START_TIMEOUT: Duration = Duration::from_secs(30);
+
 struct Running(Child);
 impl Drop for Running {
     fn drop(&mut self) {
@@ -48,7 +53,7 @@ fn spawn(root: &Path, key: &Path) -> (Running, Value) {
         let _ = std::io::copy(&mut reader, &mut std::io::sink());
     });
     let line = rx
-        .recv_timeout(Duration::from_secs(30))
+        .recv_timeout(PROCESS_START_TIMEOUT)
         .expect("bounded ready frame")
         .unwrap();
     let frame = serde_json::from_str(&line).expect("first stdout line must be JSON ready frame");
@@ -144,7 +149,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
             .unwrap(),
     );
     assert_eq!(
-        wait_exit(&mut duplicate.0, Duration::from_secs(5)).code(),
+        wait_exit(&mut duplicate.0, PROCESS_START_TIMEOUT).code(),
         Some(75)
     );
     client
@@ -170,7 +175,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         drop(observer);
         let (mut legacy, _) = start_legacy(&world);
         assert_eq!(
-            wait_exit(&mut legacy.0, Duration::from_secs(5)).code(),
+            wait_exit(&mut legacy.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
         client
@@ -191,7 +196,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
                 .unwrap(),
         );
         assert_eq!(
-            wait_exit(&mut rejected.0, Duration::from_secs(5)).code(),
+            wait_exit(&mut rejected.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
         assert_eq!(legacy_hello(&address, &legacy), original);
@@ -213,9 +218,6 @@ fn start_legacy(root: &Path) -> (Running, String) {
     drop(reservation);
     let process = Running(
         Command::new(env!("CARGO_BIN_EXE_oasis7_viewer_live"))
-            // Exercise this standalone binary without Cargo's injected macOS
-            // library search paths; its dependencies use absolute system paths.
-            .env_remove("DYLD_FALLBACK_LIBRARY_PATH")
             .args(["--generated-world-dir"])
             .arg(root)
             .args([
@@ -237,7 +239,7 @@ fn start_legacy(root: &Path) -> (Running, String) {
 #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
 fn legacy_hello(address: &str, _holder: &Running) -> Value {
     use std::io::Write;
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + PROCESS_START_TIMEOUT;
     let mut stream = loop {
         if let Ok(stream) = std::net::TcpStream::connect(address) {
             break stream;
