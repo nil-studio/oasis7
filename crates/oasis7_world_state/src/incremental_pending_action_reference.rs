@@ -5,8 +5,8 @@ use crate::{
     events::ActionEnvelope,
     incremental_field_member::{
         FieldDescriptor, FieldDestination, FieldOwner, FieldShape, MemberPayloadCodecV1,
-        MemberPayloadRefV1, MemberRecordError, MemberRecordWriteContext,
-        WorldFieldKeyV1, WorldFieldRecordKindV1, write_member_record_v1,
+        MemberPayloadRefV1, MemberRecordError, MemberRecordWriteContext, WorldFieldKeyV1,
+        WorldFieldRecordKindV1, write_member_record_v1,
     },
     incremental_field_presence::{
         PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
@@ -50,7 +50,9 @@ const ROW_BYTES: usize = 7 * 8;
 fn debit(remaining: &mut u64) -> Result<(), ValueTreeError> {
     *remaining = remaining
         .checked_sub(1)
-        .ok_or(ValueTreeError::ResourceLimited("pending action reference rows"))?;
+        .ok_or(ValueTreeError::ResourceLimited(
+            "pending action reference rows",
+        ))?;
     Ok(())
 }
 
@@ -159,14 +161,12 @@ pub fn read_pending_action_reference_v1<
     let Some(root) = ctx.lookup(&key)? else {
         return Ok(None);
     };
-    let bytes: [u8; ROW_BYTES] = ctx
-        .records()
-        .fixed(
-            &root,
-            &key,
-            semantic_bytes,
-            MemberPayloadCodecV1::FixedU64x7,
-        )?;
+    let bytes: [u8; ROW_BYTES] = ctx.records().fixed(
+        &root,
+        &key,
+        semantic_bytes,
+        MemberPayloadCodecV1::FixedU64x7,
+    )?;
     if u64::from_be_bytes(bytes[48..].try_into().unwrap()) != 1 {
         return Err(ValueTreeError::Invalid("pending reference schema"));
     }
