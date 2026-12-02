@@ -65,6 +65,21 @@ fn run() -> Result<(), String> {
             print_json(&keygen_output()?)?;
             Ok(())
         }
+        Command::Orthogonal { request_json } => {
+            #[cfg(unix)]
+            {
+                print_json(
+                    &oasis7_game_client::orthogonal_native_client::run_native_intent_cli(
+                        &request_json,
+                    )?,
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = request_json;
+                Err("native durable intents unsupported on this platform".into())
+            }
+        }
         Command::AgencyControl { request_json } => {
             oasis7_pure_api_client_support::run_agency_control(
                 addr.as_str(),
@@ -429,6 +444,9 @@ impl CliConfig {
 
 #[derive(Debug, Clone)]
 enum Command {
+    Orthogonal {
+        request_json: String,
+    },
     ChatRetry {
         signed_request_file: String,
     },
