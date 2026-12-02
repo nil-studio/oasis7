@@ -32,6 +32,8 @@ fn connect_oracle(address: &SocketAddr, timeout: Duration) -> Result<TcpStream, 
     Ok(stream)
 }
 
+#[path = "fencing_remote_decoded_reply.rs"]
+mod decoded_reply;
 #[path = "fencing_remote_durable_set.rs"]
 mod durable_set_client;
 #[path = "fencing_remote_lease_failure.rs"]
@@ -143,7 +145,7 @@ struct RemoteGuard {
     instance: EndpointInstanceBindingV1,
     key: SigningKey,
     policy: TrustedFencingPolicyV1,
-    state: MonotonicOracleReplyBodyV1,
+    state: decoded_reply::State,
 }
 fn exchange(
     stream: &mut TcpStream,
@@ -152,7 +154,7 @@ fn exchange(
     policy: &TrustedFencingPolicyV1,
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
-) -> Result<MonotonicOracleReplyBodyV1, FencingError> {
+) -> Result<decoded_reply::State, FencingError> {
     exchange_retaining_command(stream, instance, key, policy, lease, command, &mut None)
         .map(|(state, _)| state)
 }
@@ -168,7 +170,7 @@ fn exchange_retaining_command(
     lease: Option<&str>,
     command: MonotonicOracleCommandV1,
     budget: &mut Option<&mut dyn ProtectedOracleReplyBudgetV1>,
-) -> Result<(MonotonicOracleReplyBodyV1, MonotonicOracleCommandV1), FencingError> {
+) -> Result<(decoded_reply::State, MonotonicOracleCommandV1), FencingError> {
     let admitted = budget.as_deref_mut().and_then(|b| b.request_work());
     let sent =
         request_wire::send(stream, instance, key, lease, command, admitted).map_err(|cause| {
@@ -208,18 +210,20 @@ fn exchange_retaining_command(
     } else {
         stream.read_exact(&mut bytes).map_err(read_error)?;
     }
-    let reply: SignedMonotonicOracleReplyV1 =
-        serde_cbor::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
+    let reply = decoded_reply::decode(&bytes, budget)?;
     oracle_checks::authenticate_reply(
         budget,
-        &reply,
+        &reply.signed,
         RESPONSE,
         &sent.request,
         &sent.digest,
         instance,
         policy,
     )?;
-    Ok((reply.body, sent.request.body.command))
+    Ok((
+        decoded_reply::State::authenticated(reply),
+        sent.request.body.command,
+    ))
 }
 impl MonotonicEndpointProvider for RemoteMonotonicEndpointProvider {
     fn install_durable_set(

@@ -12,7 +12,7 @@ use std::{
 };
 #[path = "bounded_cbor_data_shape.rs"]
 mod shape;
-pub use shape::{CborDataShapeV1, probe_cbor_data_shape_v1};
+pub use shape::{CborDataShapeV1, probe_cbor_data_prefix_v1, probe_cbor_data_shape_v1};
 #[derive(Clone, Copy, Debug)]
 pub struct CborDataLayoutV1 {
     pub root: usize,

@@ -584,6 +584,14 @@ pub trait ProtectedOracleReplyBudgetV1 {
     ) -> FencingError {
         FencingError::Invalid(cause.to_string())
     }
+    /// The real RPC caller retains admission for the provider's verified
+    /// attestation clone. Explicitly reply-frame-only consumers keep their API.
+    fn admit_signature_copy(
+        &mut self,
+        _signature: &ProtectedEndpointSignatureV1,
+    ) -> Result<(), FencingError> {
+        Ok(())
+    }
     fn reserve_frame(
         &mut self,
         bytes: usize,

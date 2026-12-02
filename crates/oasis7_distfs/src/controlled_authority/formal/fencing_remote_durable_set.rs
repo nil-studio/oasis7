@@ -12,7 +12,7 @@ fn installed(
     instance: &EndpointInstanceBindingV1,
     sealed: &VerifiedSealedDurableSetTransitionV1,
     stream: TcpStream,
-    state: MonotonicOracleReplyBodyV1,
+    state: decoded_reply::State,
 ) -> Result<Box<dyn MonotonicEndpointGuard>, FencingError> {
     let installed = state
         .durable_set

@@ -45,6 +45,7 @@ pub(super) fn protected_sign(
     request: ProtectedEndpointSigningRequestV1,
     mut budget: Option<&mut dyn ProtectedOracleReplyBudgetV1>,
 ) -> Result<ProtectedEndpointSignatureV1, FencingError> {
+    guard.state.check_origin(&mut budget)?;
     oracle_checks::preflight(&mut budget, &request, &guard.instance, &guard.state)?;
     let (state, command) = exchange_retaining_command(
         guard
@@ -68,8 +69,11 @@ pub(super) fn protected_sign(
         &request,
         &guard.instance,
         &guard.policy,
-    )?
-    .clone();
+    )?;
+    if let Some(budget) = budget.as_deref_mut() {
+        budget.admit_signature_copy(signature)?;
+    }
+    let signature = signature.clone();
     // The authenticated reply and its protected signature have now both been
     // verified. Observe cancellation before publishing the new live lease.
     if let Some(budget) = budget {
