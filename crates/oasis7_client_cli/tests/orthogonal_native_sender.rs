@@ -15,7 +15,7 @@ use std::{
     net::{TcpListener, TcpStream},
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -379,13 +379,68 @@ fn missing_existing_state_is_not_recreated_and_never_reaches_the_transport() {
     assert!(!f.root.join("state").exists());
 }
 
+fn bounded_output(mut command: Command) -> Output {
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            if !matches!(self.0.try_wait(), Ok(Some(_))) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+    fn drain(mut pipe: impl Read) -> Vec<u8> {
+        let mut saved = Vec::new();
+        let mut chunk = [0; 8192];
+        loop {
+            let n = pipe.read(&mut chunk).unwrap();
+            if n == 0 {
+                return saved;
+            }
+            let keep = n.min((128usize * 1024).saturating_sub(saved.len()));
+            saved.extend_from_slice(&chunk[..keep]);
+        }
+    }
+    let mut child = Child(
+        command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = child.0.stdout.take().unwrap();
+    let stderr = child.0.stderr.take().unwrap();
+    let out = thread::spawn(move || drain(stdout));
+    let err = thread::spawn(move || drain(stderr));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child.0.kill().unwrap();
+            child.0.wait().unwrap();
+            panic!(
+                "CLI exceeded parent deadline: stdout={:?} stderr={:?}",
+                out.join().unwrap(),
+                err.join().unwrap()
+            );
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    Output {
+        status,
+        stdout: out.join().unwrap(),
+        stderr: err.join().unwrap(),
+    }
+}
 fn run_cli(raw: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"));
+    command
         .args(["orthogonal", "--request-json", raw])
         .env("HTTP_PROXY", "http://127.0.0.1:9")
-        .env("NO_PROXY", "")
-        .output()
-        .unwrap()
+        .env("NO_PROXY", "");
+    bounded_output(command)
 }
 #[test]
 fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
@@ -408,10 +463,9 @@ fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
     ] {
         assert!(!run_cli(&raw).status.success());
     }
-    let duplicate = Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"))
-        .args(["orthogonal", "--request-json", "{}", "--request-json", "{}"])
-        .output()
-        .unwrap();
+    let mut duplicate = Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"));
+    duplicate.args(["orthogonal", "--request-json", "{}", "--request-json", "{}"]);
+    let duplicate = bounded_output(duplicate);
     assert!(!duplicate.status.success());
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate orthogonal"));
     let master = f.root.join("master");
@@ -436,9 +490,8 @@ fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
-    let help = Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"))
-        .arg("--help")
-        .output()
-        .unwrap();
+    let mut help = Command::new(env!("CARGO_BIN_EXE_oasis7_pure_api_client"));
+    help.arg("--help");
+    let help = bounded_output(help);
     assert!(String::from_utf8_lossy(&help.stderr).contains("orthogonal --request-json"));
 }
