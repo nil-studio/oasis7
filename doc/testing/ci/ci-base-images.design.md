@@ -391,3 +391,7 @@ join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `
 同批 `workspace-support-fixture` 仍从同一固定32f底座派生，仅增加libseccomp2及原冻结fixture/service。它没有workspace/temp/token/daemon socket输入，默认root:GID1001，专用Unix socket namedvolume由root创建且客户端只读；原生架构/no_new_privs、AF_UNIX-only与禁io_uring拒绝root、降UID、继承及SCM_RIGHTS绕过。fixture子进程额外以Landlock只允许原/run、/tmp写入及已核字符设备1:3的/dev/null写入；IPC卷不可写、rename、truncate或删除，且不继承该卷FD，supervisor独立写root-owned0444完成receipt。完成权威不取自候选root ELF可修改的文件。factory只读、无网络smoke必须完整执行三个真实Linux回归，skip不算通过；原ordinary job的候选ELF与夹具业务验收另记。两叶属于同一底座的不同最小角色，不新增原生缓存writer。
 
 实际Ubuntu镜像按默认dpkg policy剔除netcat的文档/手册，而 `dpkg --verify` 仍报告缺失。package叶只在安装该包时精确保留其doc树与两份man页，保严格全包verify和真实nc smoke，不忽略校验输出或修改共享底座裁剪策略。
+
+### Wasm determinism collector 消费边界
+
+`collect-wasm-summaries` 使用统一 Ubuntu 24.04 底座的固定 full-regression 叶，保持宿主可见 canonical checkout 的同路径 bind。控制阶段只冻结入口与创建输出目录，随后一次降至 UID1001、实际 Docker socket GID、零 capabilities 与 no-new-privs，连续执行原候选收集、外部 summary staging 和 evidence 校验。候选原始材料在失败时继续上传；收集已完成后的 summary 在后续校验失败时仍保留。原 22 分钟、动态模块集合、recipe/source/raw receipt 和 Darwin 外部证据要求不变；Linux 结果只证明原 conditional-go 门禁，不代签跨宿主闭环。跟踪 #7708。

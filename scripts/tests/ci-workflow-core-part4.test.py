@@ -718,7 +718,7 @@ class WorkflowCorePart4(unittest.TestCase):
             self.assertIn('set -euo pipefail', driver)
             self.assertIn('--required-runners linux-x86_64', driver)
             self.assertIn('--expected-runners linux-x86_64,darwin-arm64', driver)
-            self.assertIn('.stable_gate_passed', driver)
+            self.assertIn('.stable_gate_passed', job)
             self.assertIn('if: always() && steps.candidate.outputs.collected == \'true\'', job)
             self.assertEqual(job.count('exec /opt/oasis7-wasm-collector-shell'), 1)
         else:
