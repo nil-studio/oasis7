@@ -510,6 +510,74 @@ fn original_request_named_packed_and_legacy_formats_use_the_same_dto_decoder() {
     });
 }
 #[test]
+fn query_response_copy_binds_signed_states_and_absence_to_original_pool_and_work() {
+    use crate::controlled_authority::formal::transport::{Value, copy_paid_query_response};
+    let mut stages = 0;
+    with_signed_request_states_fixture(|_, endpoint, request, _| {
+        let pool = memory();
+        let foreign_pool = memory();
+        let meter = work();
+        let foreign_meter = work();
+        let absent = if request == "ab".repeat(32) {
+            "cd".repeat(32)
+        } else {
+            "ab".repeat(32)
+        };
+        for key in [request, &absent] {
+            let paid = endpoint
+                .query_data_bounded(key, &pool, &meter, &mut || false)
+                .unwrap();
+            assert_eq!(paid.state().is_none(), key == absent);
+            assert!(paid.uses_budget(&pool.clone()));
+            assert!(!paid.uses_budget(&foreign_pool));
+            let original = pool.used();
+            for (memory, work, error) in [
+                (
+                    &foreign_pool,
+                    &meter,
+                    "formal paid Query response foreign pool",
+                ),
+                (
+                    &pool,
+                    &foreign_meter,
+                    "formal paid Query response foreign work",
+                ),
+            ] {
+                let before = (work.remaining_steps(), work.remaining_read_bytes());
+                let actual = copy_paid_query_response(
+                    &paid,
+                    &mut work.bounded_context(memory, &mut || false),
+                );
+                assert_eq!(actual.err(), Some(invalid(error)));
+                assert_eq!(
+                    (work.remaining_steps(), work.remaining_read_bytes()),
+                    before
+                );
+                assert_eq!(foreign_pool.used(), 0);
+                assert_eq!(pool.used(), original);
+            }
+            let (value, fee) = copy_paid_query_response(
+                &paid,
+                &mut meter.bounded_context(&pool.clone(), &mut || false),
+            )
+            .unwrap();
+            let Value::Query(outcome) = value else {
+                panic!("expected Query")
+            };
+            assert_eq!(
+                matches!(*outcome, FormalQueryOutcomeV1::NotRecorded),
+                key == absent
+            );
+            assert_eq!(pool.used(), original + fee.bytes());
+            drop((outcome, fee, paid));
+            assert_eq!(pool.used(), 0);
+        }
+        stages += 1;
+    });
+    assert_eq!(stages, 5);
+}
+
+#[test]
 fn public_endpoint_bounded_query_consumes_real_signed_states_in_original_pool() {
     with_signed_request_states_fixture(|stage, endpoint, request, expected| {
         let memory = memory();
