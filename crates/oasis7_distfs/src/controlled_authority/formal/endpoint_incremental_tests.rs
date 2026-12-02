@@ -107,11 +107,17 @@ fn signed_gen_catalogs_reject_one_missing_original_allowance() {
     signed_gen_catalogs(GenCase::OneShort);
 }
 
+#[test]
+fn signed_gen_catalogs_preserve_physical_merkle_read_errors() {
+    signed_gen_catalogs(GenCase::MissingWasmPage);
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
     WrongParent,
     OneShort,
+    MissingWasmPage,
 }
 
 fn signed_gen_catalogs(case: GenCase) {
@@ -155,8 +161,8 @@ fn signed_gen_catalogs(case: GenCase) {
     )
     .unwrap();
     let io = || PageIoBudget {
-        reads_remaining: 10000,
-        read_bytes_remaining: 16 << 20,
+        reads_remaining: 100_000,
+        read_bytes_remaining: 128 << 20,
         writes_remaining: 10000,
         write_bytes_remaining: 16 << 20,
     };
@@ -177,7 +183,9 @@ fn signed_gen_catalogs(case: GenCase) {
             .unwrap()
             .append(entries, &state, &memory, 4 << 20)
             .unwrap();
-        state.persist_artifact_pages(&delta).unwrap();
+        if kind != ArtifactKindV1::Wasm || case != GenCase::MissingWasmPage {
+            state.persist_artifact_pages(&delta).unwrap();
+        }
         delta.after.canonical_bytes().unwrap()
     };
     let wasm = inventory(
@@ -564,16 +572,25 @@ fn signed_gen_catalogs(case: GenCase) {
             endpoint.query(&request).unwrap(),
             FormalQueryOutcomeV1::NotRecorded
         ));
+        if case == GenCase::MissingWasmPage {
+            assert!(
+                matches!(&error, FormalError::Io(note) if note.contains("Missing")),
+                "{error}"
+            );
+            return;
+        }
         if case == GenCase::WrongParent {
             assert!(
-                error.to_string().contains("execution manifest mode/parent/input"),
+                error
+                    .to_string()
+                    .contains("execution manifest mode/parent/input"),
                 "{error}"
             );
             return;
         }
         if case == GenCase::Complete {
             assert!(
-                error.to_string().contains(&hex::encode(digest(bytes))),
+                matches!(&error, FormalError::Io(note) if note.contains(&hex::encode(digest(bytes)))),
                 "{error}"
             );
             cancel_at.get_or_insert(work.remaining_steps());
@@ -607,7 +624,9 @@ fn signed_gen_catalogs(case: GenCase) {
         )
         .unwrap_err();
     assert!(
-        late_error.to_string().contains("bounded archive read cancelled"),
+        late_error
+            .to_string()
+            .contains("bounded archive read cancelled"),
         "{late_error}"
     );
     assert!(!late.is_child_active());

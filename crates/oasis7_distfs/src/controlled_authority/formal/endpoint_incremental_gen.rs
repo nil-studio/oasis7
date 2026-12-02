@@ -1,15 +1,15 @@
 //! GEN reads its signed headers from the candidate and streams catalog leaves
 //! from the physical ObjectStore. Both sources use the caller's remaining Work.
 use super::*;
+use crate::incremental_page_store::StatePageSession;
 use oasis7_formal_protocol::{
     controlled_authority::formal::bounded_context::FormalBoundedContextV1,
     incremental_execution::ExecutionError,
     incremental_material::{
-        CheckedCommitCore, CheckedNativeEnvironment, ExecutionArtifactBudget,
+        CheckedCommitCore, CheckedNativeEnvironment, CoreError, ExecutionArtifactBudget,
         ExecutionArtifactReadContext, OriginalArtifactBudget, OriginalObjectStreamReader,
         verify_execution_artifacts_with_work,
     },
-    incremental_state::MerkleNodeReader,
 };
 use std::{cell::RefCell, io::Write};
 
@@ -20,7 +20,7 @@ struct GenOriginals<'a, 'm, O> {
 }
 
 impl<O> OriginalObjectReader for GenOriginals<'_, '_, O> {
-    type Error = String;
+    type Error = FormalError;
 
     fn allocation_budget(&self) -> &MemoryBudget {
         self.signed.memory
@@ -35,10 +35,13 @@ impl<O> OriginalObjectReader for GenOriginals<'_, '_, O> {
         id: &[u8; 32],
         max_bytes: usize,
         memory: &MemoryBudget,
-    ) -> Result<Arc<ReservedValue<Vec<u8>>>, String> {
+    ) -> Result<Arc<ReservedValue<Vec<u8>>>, FormalError> {
         let cap = max_bytes.min(usize::try_from(self.remaining_bytes).unwrap_or(usize::MAX));
-        let bytes = self.signed.read_original(id, cap, memory)?;
-        (self.signed.debit)(bytes.len())?;
+        let bytes = self
+            .signed
+            .read_original(id, cap, memory)
+            .map_err(invalid)?;
+        (self.signed.debit)(bytes.len()).map_err(invalid)?;
         self.remaining_bytes -= bytes.len() as u64;
         Ok(bytes)
     }
@@ -60,9 +63,8 @@ impl Write for MeteredOutput<'_> {
     }
 }
 
-impl<O: OriginalObjectStreamReader> OriginalObjectStreamReader for GenOriginals<'_, '_, O>
-where
-    O::Error: std::fmt::Display,
+impl<O: OriginalObjectStreamReader<Error = PageStoreError>> OriginalObjectStreamReader
+    for GenOriginals<'_, '_, O>
 {
     fn stream_original(
         &mut self,
@@ -70,9 +72,9 @@ where
         max_bytes: u64,
         memory: &MemoryBudget,
         output: &mut dyn Write,
-    ) -> Result<u64, String> {
+    ) -> Result<u64, FormalError> {
         if max_bytes > self.remaining_bytes {
-            return Err("IWS GEN catalog original byte allowance".into());
+            return Err(invalid("IWS GEN catalog original byte allowance"));
         }
         self.remaining_bytes -= max_bytes;
         self.external
@@ -85,22 +87,19 @@ where
                     debit: self.signed.debit,
                 },
             )
-            .map_err(|e| format!("IWS catalog original {}: {e}", hex::encode(id)))
+            .map_err(|e| FormalError::Io(format!("IWS catalog original {}: {e}", hex::encode(id))))
     }
 }
 
-pub(super) fn verify<O: OriginalObjectStreamReader, R: MerkleNodeReader>(
+pub(super) fn verify<O: OriginalObjectStreamReader<Error = PageStoreError>>(
     core: &CheckedCommitCore,
     native: &ReservedValue<CheckedNativeEnvironment>,
-    source: ExecutionArtifactReadContext<'_, O, R>,
+    source: ExecutionArtifactReadContext<'_, O, StatePageSession<'_>>,
     record: &ClosedRecord,
     core_budget: CoreBudget,
     mut bounded: Option<&mut FormalBoundedContextV1<'_>>,
     cancelled: impl FnMut() -> bool,
-) -> Result<(), FormalError>
-where
-    O::Error: std::fmt::Display,
-{
+) -> Result<(), FormalError> {
     // Reserve exactly the manifest and two inventory descriptor occurrences.
     // GenOriginals enforces one byte allowance across interleaved header and
     // leaf reads. The verifier additionally caps each source independently.
@@ -152,7 +151,12 @@ where
         &mut |steps, bytes| (pay.borrow_mut())(steps, bytes),
         cancelled,
     );
-    checked
-        .map(|_| ())
-        .map_err(|e| first_error.unwrap_or_else(|| invalid(format!("IWS GEN catalogs: {e}"))))
+    checked.map(|_| ()).map_err(|e| {
+        first_error
+            .or_else(|| source.pages.take_read_error().map(page_store_formal_error))
+            .unwrap_or_else(|| match e {
+                CoreError::Object(error) => error,
+                other => invalid(format!("IWS GEN catalogs: {other}")),
+            })
+    })
 }
