@@ -248,7 +248,7 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                     )
                     self.assertEqual(result.returncode, expected, result.stderr)
 
-    def test_software_renderer_only_allows_canonical_minimal_ab(self):
+    def test_ab_requires_canonical_viewer_on_all_renderers(self):
         source = (ROOT / "scripts/run-game-test-ab.sh").read_text()
         start = source.index("fail_if_software_renderer() {")
         end = source.index("\n}\n", start) + 2
@@ -260,18 +260,20 @@ json_get() { printf 'fixture'; }
 ab_browser_args() { printf 'fixture'; }
 state_render_mode() { printf '%s' "$MODE"; }
 state_software_safe_reason() { printf 'fixture'; }
-renderer_is_software() { return 0; }
+renderer_is_software() { [[ "$RENDERER" == "software" ]]; }
 BROWSER_ENV_JSON=/dev/null
 HEADED=0
 MODE="$1"
+RENDERER="$2"
 """
-        for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1)):
-            with self.subTest(mode=mode):
-                result = subprocess.run(
-                    ["bash", "-c", stubs + function + "\nfail_if_software_renderer", "bash", mode],
-                    capture_output=True, text=True, timeout=5,
-                )
-                self.assertEqual(result.returncode, expected, result.stderr)
+        for renderer in ("software", "hardware"):
+            for mode, expected in (("viewer", 0), ("software_safe", 1), ("observer", 1), ("", 1)):
+                with self.subTest(renderer=renderer, mode=mode):
+                    result = subprocess.run(
+                        ["bash", "-c", stubs + function + "\nfail_if_software_renderer", "bash", mode, renderer],
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_l4b_ready_url_uses_only_owned_canonical_producer_handoff(self):
         source = (ROOT / "scripts/run-playability-l4b-agent.sh").read_text()
