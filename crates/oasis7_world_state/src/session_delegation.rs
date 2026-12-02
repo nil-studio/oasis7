@@ -148,6 +148,7 @@ impl SessionDelegationRegistry {
         // Compatibility with previously persisted rows before history existed.
         if request.revocation_nonce == row.last_revocation_nonce
             && digest == row.last_revocation_digest
+            && row.last_revocation_bytes == bytes
         {
             return Ok(AuthorityOutcome {
                 actor: request.actor_id,
@@ -307,13 +308,12 @@ impl SessionDelegationRegistry {
             {
                 return Err("stored revoke history missing latest".into());
             }
-            if let Some(latest) = row.revocation_history.get(&row.last_revocation_nonce) {
-                if latest.original_bytes != row.last_revocation_bytes
+            if let Some(latest) = row.revocation_history.get(&row.last_revocation_nonce)
+                && (latest.original_bytes != row.last_revocation_bytes
                     || latest.digest != row.last_revocation_digest
-                    || latest.result_epoch != row.last_revocation_result_epoch
-                {
-                    return Err("stored last revoke/history mismatch".into());
-                }
+                    || latest.result_epoch != row.last_revocation_result_epoch)
+            {
+                return Err("stored last revoke/history mismatch".into());
             }
             if row.last_revocation_nonce > 0 {
                 let revoke = SessionRevocation::decode(&row.last_revocation_bytes)
