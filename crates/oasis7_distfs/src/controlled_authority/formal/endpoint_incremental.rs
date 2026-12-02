@@ -19,11 +19,11 @@ use oasis7_formal_protocol::controlled_authority::formal::{
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_formal_protocol::{
     controlled_authority::replicated_protocol::ClosedRecord,
+    incremental_artifacts::{ExecutionManifestModeV1, IwsExecutionManifestV1},
     incremental_material::{
         CoreBudget, CoreRequest, OriginalObjectReader, WrittenValueBudget, verify_commit_core,
         verify_native_environment, verify_state_values, verify_written_values,
     },
-    incremental_artifacts::{ExecutionManifestModeV1, IwsExecutionManifestV1},
     incremental_state::StateScanBudget,
     incremental_value::{ValueIoBudget, ValueReadContext},
 };
@@ -409,9 +409,7 @@ impl FileFormalEndpoint {
             let native = checked_native
                 .as_ref()
                 .ok_or_else(|| invalid("IWS GEN native owner missing"))?;
-            if core_budget.objects_remaining == 0
-                || core_budget.original_bytes_remaining == 0
-            {
+            if core_budget.objects_remaining == 0 || core_budget.original_bytes_remaining == 0 {
                 return Err(invalid("IWS GEN manifest original allowance"));
             }
             let manifest_id = core.execution_artifacts().manifest;
@@ -438,9 +436,9 @@ impl FileFormalEndpoint {
                 .read_original(&manifest_id, max_bytes, memory)
             };
             let original = loaded.map_err(|error| {
-                original_work_error
-                    .take()
-                    .unwrap_or_else(|| invalid(format!("IWS signed GEN manifest original: {error}")))
+                original_work_error.take().unwrap_or_else(|| {
+                    invalid(format!("IWS signed GEN manifest original: {error}"))
+                })
             })?;
             if original.is_empty() || original.len() > max_bytes || cancelled() {
                 return Err(invalid("IWS GEN manifest original admission/cancelled"));
