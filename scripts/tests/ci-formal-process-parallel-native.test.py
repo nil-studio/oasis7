@@ -223,6 +223,7 @@ class ParallelNativeExecution(unittest.TestCase):
             partition = 'integrations-0'
             if version == 2:
                 selected.pop('ordinary_fast_targets')
+                selected['oasis7_required_packages'].append(artifacts._PRIMARY_RUNTIME_PACKAGE)
                 selected.update(ordinary_artifact_delivery_version=2,
                                 ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
                 partition = next(name for name in selected['ordinary_partitions'] if name != 'controls')
