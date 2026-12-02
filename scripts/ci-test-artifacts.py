@@ -4308,6 +4308,30 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
             row['elapsed_ms'] for row in profile['harnesses']}
 
 
+# Full-v1 scheduling hints, not selection or timeout inputs. Measured with
+# two workers / four CPUs / two libtest threads. IWS: run 46760129674,
+# job 143058356504 (704.757s); other three: run 46782172682,
+# job 143134676781 (successful per-harness receipts before job cancellation).
+_ORDINARY_V1_SLOW_HARNESS_MS = {
+    ('oasis7_chain_runtime', 'iws_legacy_workload'): 704757,
+    ('oasis7_runtime', 'incremental_main_token_policy_records'): 654683,
+    ('oasis7_runtime', 'incremental_factory_authority_records'): 583359,
+    ('oasis7_world_state', 'incremental_world_suite'): 565054,
+}
+
+
+def ordinary_v1_job_sort_key(job, binaries):
+    entry = job['_entry']
+    binary = binaries.get(job.get('binary'), {})
+    elapsed_ms = 0
+    if (binary.get('variant') == 'required' and binary.get('target_kind') == ['test']
+            and entry.get('batch') and not entry.get('skip') and not entry.get('skip_exact')):
+        elapsed_ms = _ORDINARY_V1_SLOW_HARNESS_MS.get(
+            (binary.get('package'), binary.get('target')), 0)
+    # Unknown or partial harnesses retain the original stable count fallback.
+    return (-elapsed_ms, -(job['count'] or 0))
+
+
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
     from ci_process_runner import run
     # An omitted partition retains the local full-bundle execution path.
@@ -4434,9 +4458,10 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                     item['name'],
                 )
             jobs.sort(key=_v2_job_sort_key)
+        elif plan.get('ordinary_artifact_partition_version') == 1:
+            # A long single-case harness must not trail behind fast large suites.
+            jobs.sort(key=lambda item: ordinary_v1_job_sort_key(item, manifest['binaries']))
         else:
-            # Start the largest libraries/suites first so long-running crates do not
-            # trail behind short targets at the end of a v1 partition.
             jobs.sort(key=lambda item: -(item['count'] or 0))
     for item in jobs:
         item.pop('_entry', None)

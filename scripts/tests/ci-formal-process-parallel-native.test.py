@@ -213,6 +213,88 @@ class ParallelNativeExecution(unittest.TestCase):
             stream.write(json.dumps(result) + '\n')
         return result
 
+    def test_v1_measured_long_harnesses_start_first_without_changing_receipts(self):
+        for version in (1, 2):
+            selected = inline_selection() | dict(
+                scope='full', ordinary_artifact_partition_version=version,
+                ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])
+            selected.pop('fast_execution_version')
+            selected.pop('ordinary_execution')
+            partition = 'integrations-0'
+            if version == 2:
+                selected.pop('ordinary_fast_targets')
+                selected.update(ordinary_artifact_delivery_version=2,
+                                ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
+                partition = next(name for name in selected['ordinary_partitions'] if name != 'controls')
+            definitions = [
+                ('launcher', 'oasis7_launcher_backend', 'oasis7_game_launcher', 343),
+                ('world', 'oasis7_world_state', 'incremental_world_suite', 65),
+                ('factory', 'oasis7_runtime', 'incremental_factory_authority_records', 54),
+                ('main-token', 'oasis7_runtime', 'incremental_main_token_policy_records', 38),
+                ('iws', 'oasis7_chain_runtime', 'iws_legacy_workload', 1),
+                ('new-small', 'oasis7_runtime', 'unmeasured', 2),
+            ]
+            binaries = {name: dict(package=package, target=target, target_kind=['test'],
+                                   variant='required', tests=['case_' + str(i) for i in range(count)],
+                                   ignored_tests=[], path=name, cwd='.')
+                        for name, package, target, count in definitions}
+            manifest = dict(scope='ordinary', execution_plan=selected, binaries=binaries)
+            entries = [dict(binary=name, batch=True) for name, *_ in definitions]
+            expected = {name: count for name, _, _, count in definitions}
+            entered = threading.Barrier(2)
+            calls, active = [], [0, 0]
+            lock = threading.Lock()
+            def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
+                self.assertEqual(expected_count, expected[name])
+                self.assertEqual(env['RUST_TEST_THREADS'], '2')
+                self.assertEqual(command, [str(Path(temporary) / name)])
+                with lock:
+                    calls.append(name)
+                    active[0] += 1
+                    active[1] = max(active)
+                try:
+                    if name in ('iws', 'main-token'):
+                        entered.wait(timeout=2)
+                    return self.receipt(suite, name, results, expected_count)
+                finally:
+                    with lock:
+                        active[0] -= 1
+            with tempfile.TemporaryDirectory() as temporary, \
+                 patch.object(artifacts, 'load', return_value=(manifest, {})), \
+                 patch.object(artifacts, 'ordinary_artifact_entries', return_value=entries), \
+                 patch.object(artifacts, 'native_cpu_budget', return_value=4), \
+                 patch('ci_process_runner.run', side_effect=invoke):
+                results = Path(temporary) / 'results.jsonl'
+                artifacts.execute(Path(temporary), 'ordinary', results, plan=selected,
+                                  ordinary_partition=partition)
+                records = [json.loads(line) for line in results.read_text().splitlines()]
+            self.assertEqual(set(calls[:2]), {'iws', 'main-token'} if version == 1
+                             else {'launcher', 'world'})
+            self.assertEqual(active[1], 2)
+            self.assertEqual(sorted(calls), sorted(expected))
+            self.assertEqual(sorted((record['test_name'], record['expected_count']) for record in records),
+                             sorted(expected.items()))
+            self.assertTrue(all(record['passed'] and record['cleanup_result'] == 'clean' for record in records))
+
+    def test_v1_cost_hints_do_not_rank_partial_or_different_harness_identities(self):
+        binary = dict(package='oasis7_chain_runtime', target='iws_legacy_workload',
+                      target_kind=['test'], variant='required')
+        binaries = dict(full=binary, partial=binary, exact=binary,
+                        variant=binary | dict(variant='required-fast-0'),
+                        library=binary | dict(target_kind=['lib']),
+                        unknown=binary | dict(target='new_harness'),
+                        tied=binary | dict(target='another_new_harness'))
+        jobs = [dict(binary=name, count=count, _entry=entry) for name, count, entry in [
+            ('partial', 100, dict(batch=True, skip_exact=['case'])),
+            ('variant', 90, dict(batch=True)), ('library', 80, dict(batch=True)),
+            ('exact', 70, dict(name='case')), ('unknown', 60, dict(batch=True)),
+            ('tied', 60, dict(batch=True)), ('full', 1, dict(batch=True))]]
+        original = json.dumps(jobs, sort_keys=True)
+        ordered = sorted(jobs, key=lambda job: artifacts.ordinary_v1_job_sort_key(job, binaries))
+        self.assertEqual([job['binary'] for job in ordered],
+                         ['full', 'partial', 'variant', 'library', 'exact', 'unknown', 'tied'])
+        self.assertEqual(json.dumps(jobs, sort_keys=True), original)
+
     def test_inline_runs_every_complete_harness_once_with_bounded_cpu_budget(self):
         selected = self.selection()
         entered = threading.Barrier(2)
