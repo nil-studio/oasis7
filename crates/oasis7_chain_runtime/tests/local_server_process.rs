@@ -213,8 +213,8 @@ fn start_legacy(root: &Path) -> (Running, String) {
     drop(reservation);
     let process = Running(
         Command::new(env!("CARGO_BIN_EXE_oasis7_viewer_live"))
-            // Cargo injects build-library search paths on macOS. These standalone
-            // binaries need none; inheriting them stalls dyld before Rust starts.
+            // Exercise this standalone binary without Cargo's injected macOS
+            // library search paths; its dependencies use absolute system paths.
             .env_remove("DYLD_FALLBACK_LIBRARY_PATH")
             .args(["--generated-world-dir"])
             .arg(root)
