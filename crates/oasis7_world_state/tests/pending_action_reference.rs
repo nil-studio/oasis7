@@ -10,7 +10,7 @@ use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
     incremental_material::OriginalObjectStreamReader,
     incremental_state::{StateDeltaV1, StateNamespaceV1, StateRootV1},
-    incremental_value::{ValueIoBudget, ValueNodeWriter, ValueReadContext, ValueTreeError},
+    incremental_value::{ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_world_state::{
@@ -210,6 +210,18 @@ fn scheduler_root_rows_bind_two_real_physical_originals_without_minting_fifo() {
         )
         .unwrap()
         .is_none()
+    );
+
+    // Missing authenticated state pages must be an error, not an empty FIFO.
+    for node in &delta.new_nodes {
+        world_pages.remove(blake3::Hash::from_hex(&node.digest).unwrap().as_bytes());
+    }
+    assert!(
+        read_pending_action_reference_v1(
+            &mut context,
+            PendingActionPositionV1 { era: 0, ordinal: 0 },
+        )
+        .is_err()
     );
 
     // Wrong namespace cannot turn an unrelated World root into Scheduler data.
