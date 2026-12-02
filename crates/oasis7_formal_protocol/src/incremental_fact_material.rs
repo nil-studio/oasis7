@@ -86,8 +86,8 @@ impl CheckedFactOriginals {
         Ok(self.occurrences.get(ordinal))
     }
 }
-#[derive(Clone, Copy)]
 enum StreamStop {
+    Observation(ExecutionError),
     Cancelled,
     Limited,
     Interrupted,
@@ -100,7 +100,9 @@ struct HashSink<'a, C, H> {
     cancelled: &'a mut C,
     stop: Option<StreamStop>,
 }
-impl<C: FnMut() -> bool, H: FnMut(&[u8])> Write for HashSink<'_, C, H> {
+impl<C: FnMut() -> bool, H: FnMut(&[u8]) -> Result<(), ExecutionError>> Write
+    for HashSink<'_, C, H>
+{
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if self.stop.is_some() {
             return Err(std::io::Error::other("original stream stopped"));
@@ -122,7 +124,10 @@ impl<C: FnMut() -> bool, H: FnMut(&[u8])> Write for HashSink<'_, C, H> {
             self.stop = Some(StreamStop::Limited);
             return Err(std::io::Error::other("original stream byte allowance"));
         }
-        (self.observe)(&bytes[..count]);
+        if let Err(error) = (self.observe)(&bytes[..count]) {
+            self.stop = Some(StreamStop::Observation(error));
+            return Err(std::io::Error::other("original stream observation stopped"));
+        }
         self.hash.update(&bytes[..count]);
         self.bytes += count as u64;
         self.stop = None;
@@ -155,6 +160,55 @@ pub fn verify_fact_originals_with_work<O: OriginalObjectStreamReader>(
     memory: &MemoryBudget,
     budget: &mut FactBudget,
     work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<ReservedValue<CheckedFactOriginals>, CoreError<O::Error>> {
+    observe_fact_originals(core, objects, memory, budget, work, None, &mut cancelled)
+}
+
+/// Inspect only signed Result occurrences during the same original IO pass.
+/// Candidate location and GEN roots must still be bound after the pass succeeds.
+pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
+    core: &CheckedCommitCore,
+    objects: &mut O,
+    memory: &MemoryBudget,
+    budget: &mut FactBudget,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<
+    (
+        ReservedValue<CheckedFactOriginals>,
+        ReservedValue<GenRuntimeResultV1>,
+    ),
+    CoreError<O::Error>,
+> {
+    let charge = memory
+        .reserve(
+            std::mem::size_of::<GenRuntimeResultV1>(),
+            MemoryClass::Ordinary,
+        )
+        .map_err(ExecutionError::Memory)?;
+    let mut result = GenRuntimeResultV1::new();
+    let checked = observe_fact_originals(
+        core,
+        objects,
+        memory,
+        budget,
+        work,
+        Some(&mut result),
+        &mut cancelled,
+    )?;
+    work(1, 32)?;
+    result.bind_body(&checked);
+    Ok((checked, charge.retain(result)))
+}
+
+fn observe_fact_originals<O: OriginalObjectStreamReader>(
+    core: &CheckedCommitCore,
+    objects: &mut O,
+    memory: &MemoryBudget,
+    budget: &mut FactBudget,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    mut runtime: Option<&mut GenRuntimeResultV1>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<ReservedValue<CheckedFactOriginals>, CoreError<O::Error>> {
     let charge = memory
@@ -194,7 +248,18 @@ pub fn verify_fact_originals_with_work<O: OriginalObjectStreamReader>(
         let admitted = budget.max_fact_bytes.min(budget.original_bytes_remaining);
         budget.facts_remaining -= 1;
         budget.original_bytes_remaining -= admitted;
-        let length = verify_original_stream(objects, &fact.id, admitted, memory, &mut cancelled)?;
+        let length = match runtime.as_deref_mut() {
+            Some(runtime) if fact.kind == ExecutionFactKindV1::Result => runtime.observe(
+                occurrences.len() as u64,
+                &fact.id,
+                objects,
+                admitted,
+                memory,
+                work,
+                &mut cancelled,
+            )?,
+            _ => verify_original_stream(objects, &fact.id, admitted, memory, &mut cancelled)?,
+        };
         budget.original_bytes_remaining += admitted - length;
         bytes = bytes
             .checked_add(length)
@@ -249,7 +314,22 @@ pub(super) fn verify_original_stream_observed<O: OriginalObjectStreamReader>(
     memory: &MemoryBudget,
     class: MemoryClass,
     cancelled: &mut impl FnMut() -> bool,
-    observe: impl FnMut(&[u8]),
+    mut observe: impl FnMut(&[u8]),
+) -> Result<u64, CoreError<O::Error>> {
+    verify_original_stream_observing(objects, id, admitted, memory, class, cancelled, |chunk| {
+        observe(chunk);
+        Ok(())
+    })
+}
+
+fn verify_original_stream_observing<O: OriginalObjectStreamReader>(
+    objects: &mut O,
+    id: &[u8; 32],
+    admitted: u64,
+    memory: &MemoryBudget,
+    class: MemoryClass,
+    cancelled: &mut impl FnMut() -> bool,
+    observe: impl FnMut(&[u8]) -> Result<(), ExecutionError>,
 ) -> Result<u64, CoreError<O::Error>> {
     if !objects.allocation_budget().same_pool(memory) || objects.allocation_class() != class {
         return Err(CoreError::Invalid("original stream source pool/class"));
@@ -264,6 +344,7 @@ pub(super) fn verify_original_stream_observed<O: OriginalObjectStreamReader>(
     };
     let streamed = objects.stream_original(id, admitted, memory, &mut sink);
     match sink.stop {
+        Some(StreamStop::Observation(error)) => return Err(error.into()),
         Some(StreamStop::Cancelled) => return Err(CoreError::Cancelled),
         Some(StreamStop::Limited) => {
             return Err(CoreError::ResourceLimited("original stream bytes"));
@@ -282,3 +363,7 @@ pub(super) fn verify_original_stream_observed<O: OriginalObjectStreamReader>(
     }
     Ok(length)
 }
+
+#[path = "incremental_gen_runtime_result.rs"]
+mod gen_runtime_result;
+pub use gen_runtime_result::GenRuntimeResultV1;
