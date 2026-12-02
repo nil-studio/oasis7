@@ -11,6 +11,9 @@ mod durable_set;
 mod protected;
 pub use durable_set::*;
 pub use protected::*;
+#[path = "fencing_request_work.rs"]
+mod request_work;
+pub use request_work::ProtectedOracleRequestWorkV1;
 pub const SEAL_DOMAIN: &str = "oasis7.endpoint.epoch-seal.v1";
 pub const PROVIDER_DOMAIN: &str = "oasis7.endpoint.monotonic-provider.v1";
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,6 +574,16 @@ pub struct CheckpointIntentV1 {
 /// Caller-owned admission for the raw inbound oracle frame. The provider keeps
 /// the socket, authenticates the original reply and retires a failed lease.
 pub trait ProtectedOracleReplyBudgetV1 {
+    /// Explicitly reply-only callers keep their existing request path.
+    fn request_work(&mut self) -> Option<ProtectedOracleRequestWorkV1<'_>> {
+        None
+    }
+    fn reject_request(
+        &mut self,
+        cause: crate::controlled_authority::formal::FormalError,
+    ) -> FencingError {
+        FencingError::Invalid(cause.to_string())
+    }
     fn reserve_frame(
         &mut self,
         bytes: usize,
