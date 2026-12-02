@@ -434,15 +434,15 @@ fn response_header_original_clones_pay_the_caller_before_real_signing() {
             checkpoint.commitment.as_str(),
             checkpoint.head.decision_hash.as_str(),
         ];
-        let allocation = fields.iter().map(|f| f.len()).sum::<usize>()
-            + 6 * size_of::<String>();
+        let allocation = fields.iter().map(|f| f.len()).sum::<usize>() + 6 * size_of::<String>();
         assert!(allocation > 1);
         let insufficient = MemoryBudget::new(allocation - 1, 0).unwrap();
         let work = Work::new(100_000, 1 << 20).unwrap();
         let err = prepay_response_header_copies(
             fields,
             &mut Context::new(&insufficient, &work, &mut || false),
-        ).unwrap_err();
+        )
+        .unwrap_err();
         assert_eq!(err, invalid("formal RPC response header admission"));
         assert_eq!(insufficient.used(), 0);
         assert_eq!(signatures.load(Ordering::SeqCst), 0);
@@ -451,18 +451,23 @@ fn response_header_original_clones_pay_the_caller_before_real_signing() {
         let work = Work::new(1_000_000, 1 << 30).unwrap();
         let before = work.remaining_read_bytes();
         let minimum = fixture.authority.definition().world.genesis_head().unwrap();
-        let owner = endpoint.sign_formal_rpc_response(
-            h(31),
-            h(32),
-            minimum,
-            Ok(Value::Complete),
-            Some(RpcReadBudget::new(&memory, &work, &mut || false)),
-        ).unwrap();
+        let owner = endpoint
+            .sign_formal_rpc_response(
+                h(31),
+                h(32),
+                minimum,
+                Ok(Value::Complete),
+                Some(RpcReadBudget::new(&memory, &work, &mut || false)),
+            )
+            .unwrap();
         assert_eq!(owner.response().body.world, world);
         assert_eq!(owner.response().body.head, head);
         assert_eq!(owner.response().body.checkpoint, checkpoint);
         assert_eq!(signatures.load(Ordering::SeqCst), 1);
-        assert!(memory.used() >= allocation, "header copies must remain charged while signed wire lives");
+        assert!(
+            memory.used() >= allocation,
+            "header copies must remain charged while signed wire lives"
+        );
         assert!(work.remaining_read_bytes() < before);
         drop(owner);
         assert_eq!(memory.used(), 0);
