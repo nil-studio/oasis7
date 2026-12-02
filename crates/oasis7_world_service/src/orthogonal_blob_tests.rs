@@ -390,10 +390,8 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
     upload.push_chunk(&f.current, &data, &[]).unwrap();
     f.current.tick.store(650, Ordering::Release);
-    assert!(
-        upload.finish(&f.current).is_err(),
-        "expired publication must not ACK"
-    );
+    let upload_rejected = upload.finish(&f.current).is_err();
+    f.provider.expire(650).unwrap();
     struct Advance<'a>(&'a Current, std::sync::atomic::AtomicUsize);
     impl CurrentWorld for Advance<'_> {
         fn with_current<T>(
@@ -409,11 +407,13 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     let existing = vec![20; 65536];
     f.store.put_bytes(&existing).unwrap();
     let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
+    let import_rejected = f
+        .provider
+        .presign(&current, f.authorize(&existing))
+        .is_err();
     assert!(
-        f.provider
-            .presign(&current, f.authorize(&existing))
-            .is_err(),
-        "expired import must not ACK"
+        upload_rejected && import_rejected,
+        "expired ACKs: upload_rejected={upload_rejected}, import_rejected={import_rejected}"
     );
     assert!(matches!(
         f.provider.presign(&f.current, f.authorize(&existing)),
