@@ -57,6 +57,15 @@ pub(super) fn open_regular(path: &Path) -> Result<File> {
     }
     Ok(file)
 }
+pub(super) fn sync_metered(
+    path: &Path,
+    io: &mut PageIoBudget,
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    check_cancelled(cancelled)?;
+    io.write(0)?;
+    sync(path)
+}
 pub(super) fn sync(path: &Path) -> Result<()> {
     let before = fs::symlink_metadata(path)?;
     // System ancestors need not be owned by the store. Their directory fsync
