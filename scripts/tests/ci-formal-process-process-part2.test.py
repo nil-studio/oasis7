@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
@@ -29,6 +30,7 @@ def module(name):
 
 artifacts = module('ci-test-artifacts')
 from ci_process_runner import owned_processes, run
+import ci_process_runner as runner
 
 
 def with_ordinary_contract(plan):
@@ -146,6 +148,8 @@ class ProcessPart2(unittest.TestCase):
             foreign = real_popen([sys.executable, '-c', 'import time; time.sleep(20)'])
             def start(*args, **kwargs):
                 process = real_popen(*args, **kwargs)
+                if args[0] == ['/bin/ps', '-axo', 'pid=,uid=']:
+                    return process  # Native ownership inspection is not a supervised fixture role.
                 children.append(process)
                 role = kwargs['env']['OASIS7_NATIVE_FIXTURE_ROLE']
                 owners[role] = process
@@ -292,7 +296,7 @@ class ProcessPart2(unittest.TestCase):
                 return type('Stat', (), {'st_uid': os.getuid()+1})()
             def __truediv__(self, name):
                 raise AssertionError('must not read another user process')
-        with patch.object(Path, 'glob', return_value=[OtherUser()]):
+        with patch('ci_process_runner.sys.platform', 'linux'), patch.object(Path, 'glob', return_value=[OtherUser()]):
             self.assertEqual(owned_processes('owned-test'), {})
 
     def test_packed_moved_case_preserves_logical_suite_and_restores_child(self):
@@ -390,7 +394,7 @@ class ProcessPart2(unittest.TestCase):
                 if name == 'stat':
                     return type('StatFile', (), {'read_text': lambda self: '123456 (unrelated) S 1 42 42 ' + '0 '*15 + '99'})()
                 return type('Denied', (), {'read_bytes': lambda self: (_ for _ in ()).throw(PermissionError('denied'))})()
-        with patch.object(Path, 'glob', return_value=[DeniedProcess()]):
+        with patch('ci_process_runner.sys.platform', 'linux'), patch.object(Path, 'glob', return_value=[DeniedProcess()]):
             self.assertEqual(owned_processes('owned-test'), {})
             self.assertEqual(owned_processes('owned-test', group=42), {123456: '99'})
 
@@ -558,6 +562,97 @@ class ProcessPart2(unittest.TestCase):
             proc = subprocess.run([sys.executable, str(HERE / 'ci-test-artifacts.py'), *bad_args],
                                   text=True, capture_output=True)
             self.assertNotEqual(proc.returncode, 0)
+
+
+class ProcessOwnership(unittest.TestCase):
+    def test_native_owner_and_ancestor_exclude_unrelated_marker_in_argv(self):
+        marker = uuid.uuid4().hex
+        children = []
+        try:
+            for owner, ancestor in ((marker, ''), ('nested', marker), ('unrelated', '')):
+                children.append(subprocess.Popen(
+                    [sys.executable, '-c', 'import time; time.sleep(5)',
+                     'OASIS7_CI_PROCESS_OWNER=' + marker], start_new_session=True,
+                    env=dict(os.environ, OASIS7_CI_PROCESS_OWNER=owner,
+                             OASIS7_CI_PROCESS_ANCESTORS=ancestor)))
+            observed = owned_processes(marker)
+            self.assertEqual(set(observed), {child.pid for child in children[:2]})
+            self.assertNotIn(children[2].pid, observed)
+            self.assertTrue(all(child.poll() is None for child in children))
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=3)
+
+    def test_detached_redirected_child_is_rejected_and_no_longer_live(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pid_file = root / 'pid'
+            code = ('import pathlib,subprocess,sys; '
+                    'p=subprocess.Popen([sys.executable,"-c","import time; time.sleep(3)"],'
+                    'start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); '
+                    'pathlib.Path(sys.argv[1]).write_text(str(p.pid))')
+            result = run([sys.executable, '-c', code, str(pid_file)], root, os.environ,
+                         'ownership', 'detached', root / 'results.jsonl', timeout_seconds=5)
+            pid = int(pid_file.read_text())
+            def live():
+                status = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='],
+                                        text=True, capture_output=True, timeout=1)
+                return bool(status.stdout.strip()) and not status.stdout.strip().startswith('Z')
+            try:
+                self.assertFalse(result['passed'])
+                self.assertTrue(result['leaked_processes'])
+                self.assertEqual(result['cleanup_result'], 'clean')
+                self.assertFalse(live())
+            finally:
+                # A pre-fix counterexample expires by itself; never signal a reused PID.
+                deadline = time.monotonic() + 5
+                while live() and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertFalse(live(), 'bounded fixture child remained live')
+
+    def test_darwin_arguments_distinguish_environment_from_argv_and_reject_truncation(self):
+        prefix = (2).to_bytes(4, sys.byteorder, signed=True) + b'/tool\0\0tool\0'
+        raw = prefix + b'OASIS7_CI_PROCESS_OWNER=marker\0REAL=1\0'
+        environment = runner._darwin_environment_bytes(raw)
+        self.assertEqual(environment, [b'REAL=1', b''])
+        self.assertFalse(runner._owns_environment('marker', environment))
+        self.assertTrue(runner._owns_environment('marker', runner._darwin_environment_bytes(
+            raw + b'OASIS7_CI_PROCESS_ANCESTORS=parent:marker:child\0')))
+        for damaged in (b'', raw[:-1], (99).to_bytes(4, sys.byteorder) + b'/tool\0x\0'):
+            with self.subTest(length=len(damaged)), self.assertRaises(OSError):
+                runner._darwin_environment_bytes(damaged)
+
+    def test_darwin_pid_reuse_uid_zombie_and_unowned_are_never_signaled(self):
+        uid = os.getuid()
+        original = (uid, 42, 2, (1234, 5))
+        for before, after, environment, expected in (
+            (original, (uid, 42, 2, (1234, 6)), [b'OASIS7_CI_PROCESS_OWNER=marker'], {}),
+            (original, (uid + 1, 42, 2, (1234, 5)), [b'OASIS7_CI_PROCESS_OWNER=marker'], {}),
+            ((uid, 42, 5, (1234, 5)), None, [], {}),
+            (original, None, [], {}),
+            (original, original, [b'OASIS7_CI_PROCESS_OWNER=marker'], {99: (1234, 5)}),
+        ):
+            with self.subTest(before=before, after=after, expected=expected), \
+                 patch.object(runner.subprocess, 'check_output', return_value=f'99 {uid}\n'), \
+                 patch.object(runner, '_darwin_process_info', side_effect=[before, after]), \
+                 patch.object(runner, '_darwin_environment', return_value=environment):
+                self.assertEqual(runner._darwin_owned_processes('marker', None), expected)
+        with patch.object(runner.subprocess, 'check_output', return_value=f'99 {uid + 1}\n'), \
+             patch.object(runner, '_darwin_process_info') as inspect:
+            self.assertEqual(runner._darwin_owned_processes('marker', None), {})
+            inspect.assert_not_called()
+
+    def test_native_inspection_failure_cannot_report_success(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(runner, 'owned_processes', side_effect=OSError('unreadable identity')):
+            root = Path(directory)
+            result = run([sys.executable, '-c', 'pass'], root, os.environ,
+                         'ownership', 'inspection', root / 'results.jsonl', timeout_seconds=5)
+            self.assertFalse(result['passed'])
+            self.assertTrue(result['leaked_processes'])
+            self.assertEqual(result['cleanup_result'], 'unresolved')
 
 
 if __name__ == '__main__':

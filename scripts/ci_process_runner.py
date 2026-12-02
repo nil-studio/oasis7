@@ -1,5 +1,8 @@
 """Bounded child execution, process heartbeats and owned-process cleanup."""
 from datetime import datetime, timezone
+import ctypes
+import errno
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -180,8 +183,98 @@ def snapshot_output(stream, *, regular=False):
         raise
 
 
+def _owns_environment(marker, environment):
+    if ('OASIS7_CI_PROCESS_OWNER=' + marker).encode() in environment:
+        return True
+    return any(marker.encode() in value.partition(b'=')[2].split(b':')
+               for value in environment if value.startswith(b'OASIS7_CI_PROCESS_ANCESTORS='))
+
+
+@cache
+def _darwin_libraries():
+    proc = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+    proc.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
+    libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+    return proc, libc
+
+
+def _darwin_process_info(pid):
+    # Same proc_bsdinfo ABI used by resource-cleanup-executor; retain microseconds.
+    class BSDInfo(ctypes.Structure):
+        _fields_ = [('ids', ctypes.c_uint32 * 12), ('comm', ctypes.c_char * 16),
+                    ('name', ctypes.c_char * 32), ('tail', ctypes.c_uint32 * 6),
+                    ('sec', ctypes.c_uint64), ('usec', ctypes.c_uint64)]
+    info = BSDInfo()
+    result = _darwin_libraries()[0].proc_pidinfo(pid, 3, 0, ctypes.byref(info), ctypes.sizeof(info))
+    if result != ctypes.sizeof(info):
+        if ctypes.get_errno() in (errno.ESRCH, errno.ENOENT):
+            return None
+        raise OSError(errno.EIO, 'native process identity unavailable')
+    if info.ids[3] != pid or not info.sec:
+        raise OSError(errno.EIO, 'invalid native process identity')
+    return info.ids[5], info.tail[1], info.ids[1], (info.sec, info.usec)
+
+
+def _darwin_environment_bytes(raw):
+    # KERN_PROCARGS2: native argc, executable path, NUL padding, argv, environment.
+    try:
+        argc = int.from_bytes(raw[:4], sys.byteorder, signed=True)
+        if len(raw) < 5 or not 0 <= argc <= len(raw) or not raw.endswith(b'\0'):
+            raise ValueError('invalid argument image')
+        offset = raw.index(b'\0', 4) + 1
+        while offset < len(raw) and raw[offset] == 0:
+            offset += 1
+        for _ in range(argc):
+            offset = raw.index(b'\0', offset) + 1
+        return raw[offset:].split(b'\0')
+    except ValueError as error:
+        raise OSError(errno.EIO, 'incomplete native process arguments') from error
+
+
+def _darwin_environment(pid):
+    libc = _darwin_libraries()[1]
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t()
+    for output in (None, 'buffer'):
+        if output is not None:
+            if not 4 < size.value <= os.sysconf('SC_ARG_MAX') + 4:
+                raise OSError(errno.EOVERFLOW, 'native process arguments exceed bound')
+            output = ctypes.create_string_buffer(size.value)
+        if libc.sysctl(mib, 3, output, ctypes.byref(size), None, 0):
+            if ctypes.get_errno() in (errno.ESRCH, errno.EINVAL, errno.EPERM, errno.EACCES):
+                return ()  # An inaccessible same-UID service is not ours merely by UID.
+            raise OSError(ctypes.get_errno(), 'native process arguments unavailable')
+    return _darwin_environment_bytes(output.raw[:size.value])
+
+
+def _darwin_owned_processes(marker, group):
+    found = {}
+    # Never print or parse other processes' command lines or environments via ps.
+    rows = subprocess.check_output(['/bin/ps', '-axo', 'pid=,uid='], text=True, timeout=2)
+    for row in rows.splitlines():
+        pid, uid = map(int, row.split())
+        if uid != os.getuid():
+            continue
+        before = _darwin_process_info(pid)
+        if before is None or before[0] != os.getuid() or before[2] == 5:  # SZOMB
+            continue
+        if before[1] != group and not _owns_environment(marker, _darwin_environment(pid)):
+            continue
+        after = _darwin_process_info(pid)
+        if after is not None and after[0] == before[0] and after[2] != 5 and after[3] == before[3]:
+            found[pid] = before[3]
+    return found
+
+
 def owned_processes(marker, group=None):
-    """Linux environment marker survives double-fork/setsid; identity includes starttime."""
+    """Linux/Darwin group or readable inherited marker ownership, with native start identity.
+
+    Hidden environments outside the group provide no ownership proof; UID alone never does.
+    """
+    if sys.platform == 'darwin':
+        return _darwin_owned_processes(marker, group)
     found = {}
     for directory in Path('/proc').glob('[0-9]*'):
         try:
@@ -196,11 +289,8 @@ def owned_processes(marker, group=None):
                     # Same-UID runner services can be non-dumpable. They are not
                     # ours merely because their environment cannot be inspected.
                     continue
-                if ('OASIS7_CI_PROCESS_OWNER=' + marker).encode() not in environment:
-                    ancestors = next((value.partition(b'=')[2].split(b':') for value in environment
-                                      if value.startswith(b'OASIS7_CI_PROCESS_ANCESTORS=')), ())
-                    if marker.encode() not in ancestors:
-                        continue
+                if not _owns_environment(marker, environment):
+                    continue
             if fields[0] != 'Z':
                 found[int(directory.name)] = fields[19]
         except (FileNotFoundError, ProcessLookupError):
@@ -209,7 +299,7 @@ def owned_processes(marker, group=None):
 
 
 def cleanup(process, marker):
-    if Path('/proc').is_dir():
+    if sys.platform == 'darwin' or Path('/proc').is_dir():
         # Never signal a saved PID without checking its current ownership and starttime.
         initial = owned_processes(marker, process.pid)
         if not initial:
@@ -227,7 +317,7 @@ def cleanup(process, marker):
                 time.sleep(0.3)
         process.poll()
         return ('unresolved' if owned_processes(marker, process.pid) else 'clean'), bool(initial)
-    # macOS: inspect only this new process group; zombies need no signal.
+    # Other POSIX hosts: inspect only this process group; zombies need no signal.
     def members():
         rows = subprocess.check_output(['ps', '-axo', 'pid=,pgid=,stat='], text=True)
         return [int(pid) for pid, group, state in (row.split() for row in rows.splitlines())
