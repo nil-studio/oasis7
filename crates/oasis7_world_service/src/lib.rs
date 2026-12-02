@@ -90,3 +90,5 @@ pub mod orthogonal_auth;
 
 #[cfg(test)]
 mod orthogonal_auth_tests;
+
+pub mod orthogonal_blob;

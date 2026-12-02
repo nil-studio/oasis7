@@ -342,3 +342,7 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
         assert_eq!(authority.as_ref().map(|row| row.active), active);
     }
 }
+
+#[cfg(unix)]
+#[path = "orthogonal_blob_tests.rs"]
+mod blob;

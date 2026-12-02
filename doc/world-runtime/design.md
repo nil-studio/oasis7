@@ -683,3 +683,10 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 同owner目录的Local与Epoch不得选择不同锁独立授权。所有acquire及Epoch每次实际事务均先获取固定LOCK，Local终身持有；Epoch在同LOCK下核真实32B lease，并持锁到WAL sync结束。首次仅空owner目录（除空LOCK外无数据）可原子持久发布不可变BINDING，精确绑定Local或Epoch、逻辑lease basename与同owner文件系统内原LOCK inode；持久字段不含st_dev，live named/held仍核dev+ino；不同mode/leaf、缺失或损坏绑定均拒绝；已持BINDING句柄的事务拒绝named/held替换，同bytes新句柄重开仍匹配原LOCK协调域，不宣称它必被拒绝；BINDING已存在时LOCK只允许open-existing，原LOCK缺失或被复制同bytes到另一inode均不heal，也不接纳新的锁域。Epoch只有在持LOCK且初始化前BINDING确实不存在的真实首次，才可创建lease并将空文件初始化为epoch1；已知绑定下lease只open-existing且精确32B，缺失/截空拒绝，已持久Epoch0同样非法，不能重置为1。任意有效非零旧epoch被改低的检测仍须真实WAL epoch floor/存储硬fence，本规则不冒称完整物理篡改完整性。绑定与LOCK均保持真实named/held inode一致、NoFollow regular与私有File所有权。
 
 已有WAL、lease或其他profile数据而无BINDING必须RecoveryRequired并保留现场；不能直接补绑定冒充迁移。旧Epoch实例未持新LOCK，安全迁移还需实际停止旧进程并使旧epoch失效，未有该证明前本实现不自动迁移。该规则只强化本地文件后端唯一协调身份，不代签云端storage external epoch CAS硬fencing/HA或Windows持久化。
+
+
+#### Authenticated CAS provider ownership
+
+#8057（#7864 第12/19片）消费已合入的只读 World 授权与 R0 scope：BlobProvider 从同一完整 WorldIdentity、LocalCasStore 与共享 TransferPool 的父 MemoryBudget 创建或显式恢复 scope，不接收可拼接的外部 scope。所有 provider 的 GET/完整现存对象导入/待上传 token 共用16个网络槽；待上传只持 owned 元数据与槽，实际 PUT 开始才取得 Publication 与同父512KiB完整工作区。同份工作区覆盖 push、释放实际入站块、finish、publish（包括 AlreadyExists decoder）与 manifest commit。已有私有索引命中必须 renew_existing 持久续租后才 AlreadyPresent；缺索引走完整 commit_existing，不以裸 presence 发 ACK。
+
+GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID}` 签名，nonce JSON规范十进制串、canonical CBOR数字与既有控件一致；当前已注册 READ 权限和完整 World tuple 产生私有 token。CurrentWorld owner 每次只在闭包内短借真实 World 与 durable Host tick，返回即释放世界锁，再进行慢磁盘/网络IO。流式输出均 provisional，只有 scope 完整 EOF/CID/长度验证及末次当前权限复核后返回 opaque receipt。HTTP 后继必须在该成功后才发最终 chunk terminator，失败中断连接；本库不生成 Bao 下载证明，不声称实际 listener、Host admission 或 closedEpoch 证明。未知存储发布错误停 scope 并保 pin；坏上传 proof/不完整内容在发布前拒绝，不毒化共享 scope。
