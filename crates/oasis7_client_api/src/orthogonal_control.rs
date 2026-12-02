@@ -35,6 +35,21 @@ pub struct ResumeRequest {
     pub nonce: DecimalU64,
     pub requested_session_epoch: u32,
 }
+/// Exact binary CID is also bound into the GET route signature.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlobReadRequest {
+    pub world_wire_id: [u8; 16],
+    pub actor_pubkey: [u8; 32],
+    pub session_epoch: u32,
+    #[serde(with = "nonce")]
+    pub nonce: DecimalU64,
+    pub cid: [u8; 32],
+    pub byte_len: u32,
+}
+pub fn blob_read_path(cid: &[u8; 32]) -> String {
+    format!("/v1/blobs/{}", hex::encode(cid))
+}
 mod nonce {
     use super::*;
     pub fn serialize<S: serde::Serializer>(value: &DecimalU64, out: S) -> Result<S::Ok, S::Error> {

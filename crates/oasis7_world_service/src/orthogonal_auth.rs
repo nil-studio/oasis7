@@ -208,3 +208,55 @@ impl<'a> WorldAuthority<'a> {
         Ok(r)
     }
 }
+
+/// Owned read precheck, not a commit or historical ledger proof.
+pub struct AuthorizedBlobRead {
+    request: orthogonal_control::BlobReadRequest,
+    certificate: Vec<u8>,
+}
+impl AuthorizedBlobRead {
+    pub fn request(&self) -> &orthogonal_control::BlobReadRequest {
+        &self.request
+    }
+}
+impl WorldAuthority<'_> {
+    pub fn authorize_blob_read(
+        &self,
+        raw: &[u8],
+        certificate: &[u8],
+    ) -> Result<AuthorizedBlobRead> {
+        let parsed =
+            orthogonal_control::decode_control::<orthogonal_control::BlobReadRequest>(raw)?;
+        let path = orthogonal_control::blob_read_path(&parsed.request.cid);
+        let signed = self.control::<orthogonal_control::BlobReadRequest>(raw, &path)?;
+        let r = signed.request;
+        let view = self.session(
+            certificate,
+            r.world_wire_id,
+            r.actor_pubkey,
+            r.session_epoch,
+            SCOPE_PROJECTION_READ,
+        )?;
+        if r.nonce.get() == 0
+            || r.byte_len == 0
+            || signed.subject_public_key != hex::encode(view.session_pubkey)
+        {
+            return Err("blob read subject differs".into());
+        }
+        Ok(AuthorizedBlobRead {
+            request: r,
+            certificate: certificate.to_vec(),
+        })
+    }
+    pub fn refresh_blob_read(&self, token: &AuthorizedBlobRead) -> Result<()> {
+        let r = &token.request;
+        self.session(
+            &token.certificate,
+            r.world_wire_id,
+            r.actor_pubkey,
+            r.session_epoch,
+            SCOPE_PROJECTION_READ,
+        )
+        .map(|_| ())
+    }
+}
