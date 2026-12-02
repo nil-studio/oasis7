@@ -414,3 +414,15 @@ fn rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it() {
     assert_eq!(f.pending(), before);
     assert_eq!(f.originals.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn numeric_ipv6_loopback_passes_origin_policy_before_missing_state_fails_closed() {
+    let (mut f, listener) = Fixture::new();
+    drop(listener);
+    Arc::get_mut(&mut f).unwrap().endpoint = "http://[::1]:5023".into();
+    assert!(
+        f.sdk(false, false)
+            .unwrap_err()
+            .contains("original operation directory missing")
+    );
+}

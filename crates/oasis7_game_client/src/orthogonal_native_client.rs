@@ -179,10 +179,11 @@ pub fn execute_native_intent(
     }
     let url = reqwest::Url::parse(&config.endpoint).map_err(|_| "invalid endpoint")?;
     let local = url.scheme() == "http"
-        && url.host_str().is_some_and(|h| {
-            h.parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-        });
+        && match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
     if (!local && url.scheme() != "https")
         || url.origin().ascii_serialization() != config.endpoint
         || !url.username().is_empty()
