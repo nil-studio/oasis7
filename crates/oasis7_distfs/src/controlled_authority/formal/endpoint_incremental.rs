@@ -141,6 +141,23 @@ struct ClosedRecordOriginalReader<'a, 'm> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl<'a> ClosedRecordOriginalReader<'a, '_> {
+    fn find_bytes(&mut self, id: &[u8; 32]) -> Result<Option<&'a [u8]>, String> {
+        (self.debit)(id.len())?;
+        let mut encoded = [0u8; 64];
+        hex::encode_to_slice(id, &mut encoded)
+            .map_err(|_| "IWS original object ID encoding".to_owned())?;
+        for object in &self.record.objects {
+            (self.debit)(object.content_hash.len())?;
+            if object.content_hash.as_bytes() == encoded {
+                return Ok(Some(&object.bytes));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl OriginalObjectReader for ClosedRecordOriginalReader<'_, '_> {
     type Error = String;
 
@@ -161,37 +178,26 @@ impl OriginalObjectReader for ClosedRecordOriginalReader<'_, '_> {
         if !self.memory.same_pool(memory) {
             return Err("IWS original object pool mismatch".into());
         }
-        (self.debit)(id.len())?;
-        let mut id_hex = [0u8; 64];
-        hex::encode_to_slice(id, &mut id_hex)
-            .map_err(|_| "IWS original object ID encoding".to_owned())?;
-        let mut found = None;
-        for object in &self.record.objects {
-            (self.debit)(object.content_hash.len())?;
-            if object.content_hash.as_bytes() == id_hex {
-                found = Some(object);
-                break;
-            }
-        }
-        let object = found.ok_or_else(|| "IWS original object not in closed record".to_owned())?;
-        (self.debit)(object.bytes.len())?;
-        if object.bytes.len() > max_bytes || blake3::hash(&object.bytes).as_bytes() != id {
+        let bytes = self
+            .find_bytes(id)?
+            .ok_or_else(|| "IWS original object not in closed record".to_owned())?;
+        (self.debit)(bytes.len())?;
+        if bytes.len() > max_bytes || blake3::hash(bytes).as_bytes() != id {
             return Err("IWS original object bound/hash".into());
         }
-        let charge_bytes = object
-            .bytes
+        let charge_bytes = bytes
             .len()
             .checked_add(128)
             .ok_or_else(|| "IWS original object allocation overflow".to_owned())?;
         let charge = memory
             .reserve(charge_bytes, MemoryClass::Ordinary)
             .map_err(|error| error.to_string())?;
-        let mut bytes = Vec::with_capacity(object.bytes.len());
-        bytes.extend_from_slice(&object.bytes);
-        if bytes.capacity() > charge.bytes() {
+        let mut copy = Vec::with_capacity(bytes.len());
+        copy.extend_from_slice(bytes);
+        if copy.capacity() > charge.bytes() {
             return Err("IWS original object allocation bound".into());
         }
-        Ok(Arc::new(charge.retain(bytes)))
+        Ok(Arc::new(charge.retain(copy)))
     }
 }
 
@@ -415,14 +421,17 @@ impl FileFormalEndpoint {
                 cancelled: &stopped,
             };
             let result = gen_artifacts::verify(
-                &core,
+                gen_artifacts::GenesisCandidate {
+                    core: &core,
+                    material: &candidate.material,
+                    context,
+                },
                 &native,
                 oasis7_formal_protocol::incremental_material::ExecutionArtifactReadContext {
                     objects: &mut store.original_reader(&mut io),
                     pages: &state,
                     memory,
                 },
-                &candidate.material,
                 core_budget,
                 bounded.as_deref_mut(),
                 || {

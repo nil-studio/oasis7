@@ -112,12 +112,18 @@ fn signed_gen_catalogs_preserve_physical_merkle_read_errors() {
     signed_gen_catalogs(GenCase::MissingWasmPage);
 }
 
+#[test]
+fn signed_gen_fact_repeats_charge_each_external_original() {
+    signed_gen_catalogs(GenCase::OneFactByteShort);
+}
+
 #[derive(PartialEq, Eq)]
 enum GenCase {
     Complete,
     WrongParent,
     OneShort,
     MissingWasmPage,
+    OneFactByteShort,
 }
 
 fn signed_gen_catalogs(case: GenCase) {
@@ -269,6 +275,22 @@ fn signed_gen_catalogs(case: GenCase) {
     let authority = formal::verify_initial_activation(&certificate, &trust).unwrap();
     let input = initial_activation_input_bytes(&certificate).unwrap();
     let input_id = digest(&input);
+    let fact = b"external GEN fact original".as_slice();
+    let external_fact = digest(fact);
+    let genesis_facts = [
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Event,
+            id: external_fact,
+        },
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Input,
+            id: input_id,
+        },
+        ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Result,
+            id: external_fact,
+        },
+    ];
     let history = HeaderPreparation {
         config: &setup.config,
         catalog: &CatalogRootV1::empty(setup.config.scope().unwrap()).unwrap(),
@@ -276,10 +298,7 @@ fn signed_gen_catalogs(case: GenCase) {
         parent: None,
         parent_history: None,
         transition: None,
-        genesis_facts: &[ExecutionFactRefV1 {
-            kind: ExecutionFactKindV1::Input,
-            id: input_id,
-        }],
+        genesis_facts: &genesis_facts,
         operation: [51; 32],
         authority: formal::incremental::authority_binding(&authority, &memory).unwrap(),
         execution_environment: setup.config.execution_environment,
@@ -347,6 +366,20 @@ fn signed_gen_catalogs(case: GenCase) {
             },
         );
     }
+    let original_bytes = originals
+        .iter()
+        .filter(|b| digest(b) != input_id)
+        .map(|b| b.len())
+        .sum::<usize>()
+        + native.len()
+        + 2 * chunk.len()
+        + manifest.len()
+        + wasm.len()
+        + rules.len()
+        + wasm_original.len()
+        + rule_originals.iter().map(|b| b.len()).sum::<usize>()
+        + input.len()
+        + 2 * fact.len();
     for bytes in [manifest, wasm, rules] {
         put(bytes, vec![]);
     }
@@ -452,9 +485,9 @@ fn signed_gen_catalogs(case: GenCase) {
         // Core reads every fixture header except the activation Input. Native
         // reads one descriptor and two chunks, then three signed headers and
         // three catalog leaf occurrences consume the rest.
-        original_objects: (originals.len() - 1) as u64 + 3 + 3 + 3
+        original_objects: (originals.len() - 1) as u64 + 3 + 3 + 3 + genesis_facts.len() as u64
             - u64::from(case == GenCase::OneShort),
-        original_bytes: 16 << 20,
+        original_bytes: original_bytes as u64 - u64::from(case == GenCase::OneFactByteShort),
         new_pages: 10000,
         core_merkle_reads: 10000,
         state_scan_nodes: 10000,
@@ -603,6 +636,48 @@ fn signed_gen_catalogs(case: GenCase) {
             error.to_string().contains("execution original allowance"),
             "{error}"
         );
+        assert!(matches!(
+            endpoint.query(&request).unwrap(),
+            FormalQueryOutcomeV1::NotRecorded
+        ));
+        return;
+    }
+    if case == GenCase::Complete {
+        let mut changed = candidate.clone();
+        let other = hex::encode(digest(&native));
+        changed
+            .material
+            .roots
+            .insert(ArtifactRole::Input, other.clone());
+        changed.material.payload_digest = other;
+        changed.material.validate_iws().unwrap();
+        let error = endpoint.prepare(changed).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("GEN package/activation Input binding"),
+            "{error}"
+        );
+    }
+    // The activation Input is supplied only in the signed package. The other
+    // two authenticated ordinals share one physical object, still absent.
+    let missing_fact = endpoint.prepare(candidate.clone()).unwrap_err();
+    assert!(
+        matches!(&missing_fact, FormalError::Io(note) if note.contains(&hex::encode(external_fact))),
+        "{missing_fact}"
+    );
+    assert!(matches!(
+        endpoint.query(&request).unwrap(),
+        FormalQueryOutcomeV1::NotRecorded
+    ));
+    install(fact, &mut original_physical, &mut original_logical);
+    if case == GenCase::OneFactByteShort {
+        let short = endpoint.prepare(candidate).unwrap_err();
+        assert!(
+            matches!(&short, FormalError::Io(note) if note.contains(&hex::encode(external_fact))),
+            "{short}"
+        );
+        assert_eq!(paid_pool.used(), baseline_used);
         assert!(matches!(
             endpoint.query(&request).unwrap(),
             FormalQueryOutcomeV1::NotRecorded

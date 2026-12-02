@@ -110,6 +110,50 @@ fn current() -> Current {
 }
 
 #[test]
+fn bounded_gen_input_occurrence_pays_each_record_body_and_root_binding() {
+    use formal::bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1};
+    let f = current();
+    let memory = &f.s.memory;
+    let initial = memory.used();
+    let request = CandidateFactRequestV1 {
+        kind: ExecutionFactKindV1::Input,
+        candidate: &f.candidate,
+        core: &f.core,
+        originals: &f.originals,
+        ordinal: 0,
+    };
+    let bind = |work: &FormalBoundedWorkV1| {
+        check_candidate_fact_bounded_v1(
+            &request,
+            &mut FormalBoundedContextV1::new(memory, work, &mut || false),
+            || false,
+        )
+    };
+    let work = FormalBoundedWorkV1::new(1_000_000, 1 << 30).unwrap();
+    let paid = bind(&work).unwrap();
+    let legacy = check_candidate_fact_v1(&request, memory, || false).unwrap();
+    assert_eq!(paid.location(), legacy.location());
+    assert_eq!(paid.candidate_record_id(), legacy.candidate_record_id());
+    assert_eq!(paid.body_id(), legacy.body_id());
+    assert_eq!(paid.roots_id(), legacy.roots_id());
+    drop((paid, legacy));
+    let steps = 1_000_000 - work.remaining_steps();
+    let bytes = (1 << 30) - work.remaining_read_bytes();
+    assert!(steps > 1 && bytes > 32);
+    for (s, b, reason) in [
+        (steps * 2 - 1, bytes * 2, "bounded archive read steps"),
+        (steps * 2, bytes * 2 - 1, "bounded archive read bytes"),
+    ] {
+        let work = FormalBoundedWorkV1::new(s, b).unwrap();
+        drop(bind(&work).unwrap());
+        let error = bind(&work).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+        assert!(!work.is_child_active());
+        assert_eq!(memory.used(), initial);
+    }
+}
+
+#[test]
 fn generic_fact_current_kind_and_candidate_acceptance_are_exact() {
     let f = current();
     let req = CandidateFactRequestV1 {

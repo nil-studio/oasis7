@@ -31,6 +31,13 @@ impl RootSetV1 {
     }
 
     pub fn validate(&self) -> Result<(), ExecutionError> {
+        self.validate_with_work(&mut |_, _| Ok(()))
+    }
+    fn validate_with_work(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<(), ExecutionError> {
+        work(1, 0)?;
         if self.world_id.is_empty() || self.world_id.len() > 256 {
             return Err(ExecutionError::Invalid("world ID bound"));
         }
@@ -38,6 +45,8 @@ impl RootSetV1 {
             if *namespace != root.namespace {
                 return Err(ExecutionError::Invalid("root namespace order"));
             }
+            // Hex parsing and comparison against the canonical empty root.
+            work(2, 2 * root.node_root.len() as u64)?;
             root.validate().map_err(ExecutionError::Tree)?;
         }
         Ok(())
@@ -48,10 +57,17 @@ impl RootSetV1 {
     }
 
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, ExecutionError> {
-        self.validate()?;
+        self.canonical_bytes_with_work(&mut |_, _| Ok(()))
+    }
+    fn canonical_bytes_with_work(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        self.validate_with_work(work)?;
         let magic = b"oasis7.iws.root-set.v1\0";
         let payload_len =
             2 + self.world_id.len() + 48 + 6 * crate::incremental_state::STATE_ROOT_BYTES;
+        work(1, (magic.len() + 4 + payload_len) as u64)?;
         let mut bytes = Vec::with_capacity(magic.len() + 4 + payload_len);
         bytes.extend_from_slice(magic);
         bytes.extend_from_slice(&(payload_len as u32).to_be_bytes());
@@ -61,6 +77,12 @@ impl RootSetV1 {
         bytes.extend_from_slice(&self.height.to_be_bytes());
         bytes.extend_from_slice(&self.simulation_tick.to_be_bytes());
         for root in &self.state {
+            // The nested encoder validates the root and decodes its hex digest
+            // again to produce the fixed canonical state-root bytes.
+            work(
+                3,
+                3 * root.node_root.len() as u64 + crate::incremental_state::STATE_ROOT_BYTES as u64,
+            )?;
             bytes.extend_from_slice(&root.canonical_bytes().map_err(ExecutionError::Tree)?);
         }
         Ok(bytes)
@@ -102,7 +124,18 @@ impl RootSetV1 {
     }
 
     pub fn digest(&self) -> Result<[u8; 32], ExecutionError> {
-        Ok(*blake3::hash(&self.canonical_bytes()?).as_bytes())
+        self.checked_digest_with_work(&mut |_, _| Ok(()))
+    }
+
+    /// The bounded candidate consumer already verified the Core and initialized
+    /// the namespace empty-hash tables while reading these exact roots.
+    pub(crate) fn checked_digest_with_work(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<[u8; 32], ExecutionError> {
+        let bytes = self.canonical_bytes_with_work(work)?;
+        work(1, bytes.len() as u64)?;
+        Ok(*blake3::hash(&bytes).as_bytes())
     }
 
     pub(super) fn heap_bytes(&self) -> usize {
