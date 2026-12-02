@@ -4,6 +4,7 @@ use oasis7_proto::{orthogonal_intent::BlobRefList, viewer::GameplayActionRequest
 
 const SECRET: &str = "0707070707070707070707070707070707070707070707070707070707070707";
 const ACTOR: [u8; 32] = [9; 32];
+type Signed = SignedServiceResponse<ControlResponse>;
 fn world() -> WorldIdentity {
     WorldIdentity {
         world_id: "world".into(),
@@ -20,7 +21,7 @@ fn intent(seq: u64) -> Vec<u8> {
         actor_id: ACTOR,
         session_epoch: 3,
         client_seq: seq,
-        max_tick_expiry: 100,
+        max_tick_expiry: if seq == 41 { 40 } else { 100 },
         action: GameplayActionRequest {
             action_id: "move".into(),
             target_agent_id: "agent".into(),
@@ -58,20 +59,29 @@ fn resume(records: Vec<IntentReceipt>, last: u64) -> ControlResult {
         records,
     })
 }
-fn signed(
-    expected: &ExpectedResponse,
-    result: ControlResult,
-) -> SignedServiceResponse<ControlResponse> {
+fn signed(expected: &ExpectedResponse, result: ControlResult) -> Signed {
     sign_response(expected, 100, result, SECRET).unwrap()
 }
-fn wire(response: &SignedServiceResponse<ControlResponse>) -> Vec<u8> {
+fn wire(response: &Signed) -> Vec<u8> {
     serde_json::to_vec(response).unwrap()
 }
+fn authority(
+    epoch: Option<u32>,
+    nonce: Option<DecimalU64>,
+    state: Option<SessionAuthority>,
+) -> ControlResult {
+    ControlResult::Authority {
+        actor_pubkey: ACTOR,
+        next_registration_epoch: epoch,
+        next_revocation_nonce: nonce,
+        authority: state,
+    }
+}
+fn checked(e: &ExpectedResponse, response: &[u8]) -> VerifiedResponse {
+    verify_response(e, response).unwrap()
+}
 // Sign malformed payloads directly, so shape rejection cannot pass merely on a bad signature.
-fn resign(
-    expected: &ExpectedResponse,
-    response: &SignedServiceResponse<ControlResponse>,
-) -> Vec<u8> {
+fn resign(expected: &ExpectedResponse, response: &Signed) -> Vec<u8> {
     wire(
         &sign_service_response(
             expected.kind.path(),
@@ -185,7 +195,7 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
     let e = expected(ControlKind::Resume, b"request");
     let response = signed(&e, resume((1..=64).map(receipt).collect(), 64));
     assert!(verify_response(&e, &wire(&response)).is_ok());
-    for mode in 0..9 {
+    for mode in 0..10 {
         let mut changed = response.clone();
         let ControlResult::Resume(result) = &mut changed.payload.result else {
             unreachable!()
@@ -202,7 +212,8 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
             5 => result.records[0].session_epoch += 1,
             6 => result.records[0].client_seq = 0.into(),
             7 => result.records[0].commit_tick = 0.into(),
-            _ => result.records[0].commit_tick = 101.into(),
+            8 => result.records[0].commit_tick = 101.into(),
+            _ => result.last_committed_seq = None,
         }
         assert!(
             verify_response(&e, &resign(&e, &changed)).is_err(),
@@ -210,26 +221,17 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
         );
     }
     assert!(
-        verify_response(&e, &wire(&response))
-            .unwrap()
+        checked(&e, &wire(&response))
             .into_resume([0; 32], 3)
             .is_err()
     );
-    assert!(
-        verify_response(&e, &wire(&response))
-            .unwrap()
-            .into_resume(ACTOR, 4)
-            .is_err()
-    );
+    assert!(checked(&e, &wire(&response)).into_resume(ACTOR, 4).is_err());
 }
 #[test]
-fn forty_expired_forty_one_and_forty_two_require_each_original_proof() {
+fn forty_to_forty_two_require_each_original_proof() {
     let e = expected(ControlKind::Resume, b"request");
     let response = signed(&e, resume((40..=42).map(receipt).collect(), 42));
-    let verified = verify_response(&e, &wire(&response))
-        .unwrap()
-        .into_resume(ACTOR, 3)
-        .unwrap();
+    let verified = checked(&e, &wire(&response)).into_resume(ACTOR, 3).unwrap();
     for seq in 40..=42 {
         assert_eq!(
             verified.proves(seq, &intent(seq)).unwrap().outcome_code,
@@ -252,56 +254,19 @@ fn forty_expired_forty_one_and_forty_two_require_each_original_proof() {
             let mut record = receipt(seq);
             record.original_intent_digest = *blake3::hash(&original).as_bytes();
             let changed = signed(&e, resume(vec![record], seq));
-            let changed = verify_response(&e, &wire(&changed))
-                .unwrap()
-                .into_resume(ACTOR, 3)
-                .unwrap();
+            let changed = checked(&e, &wire(&changed)).into_resume(ACTOR, 3).unwrap();
             assert!(changed.proves(seq, &original).is_none());
         }
     }
     let missing = signed(&e, resume(vec![receipt(42)], 42));
-    let missing = verify_response(&e, &wire(&missing))
-        .unwrap()
-        .into_resume(ACTOR, 3)
-        .unwrap();
+    let missing = checked(&e, &wire(&missing)).into_resume(ACTOR, 3).unwrap();
     assert!(missing.proves(40, &intent(40)).is_none());
     assert!(missing.proves(41, &intent(41)).is_none());
     assert!(missing.proves(42, &intent(42)).is_some());
     assert!(missing.proves(42, b"42").is_none());
 }
 #[test]
-fn authority_and_mutation_variants_roundtrip_with_exhausted_counters() {
-    let authority = SessionAuthority {
-        active: false,
-        active_session_epoch: u32::MAX,
-        next_registration_epoch: None,
-        next_revocation_nonce: None,
-        session_pubkey: [8; 32],
-        certificate_digest: [3; 32],
-        allowed_scope_mask: u64::MAX.into(),
-        cumulative_quota_spend: u64::MAX.into(),
-        max_quota_spend: u64::MAX.into(),
-    };
-    let e = expected(ControlKind::Authority, b"request");
-    let response = signed(
-        &e,
-        ControlResult::Authority {
-            actor_pubkey: ACTOR,
-            authority: Some(authority),
-        },
-    );
-    assert!(
-        verify_response(&e, &wire(&response))
-            .unwrap()
-            .into_authority(ACTOR)
-            .is_ok()
-    );
-    assert!(
-        verify_response(&e, &wire(&response))
-            .unwrap()
-            .into_authority([0; 32])
-            .is_err()
-    );
+fn mutation_variants_roundtrip() {
     for kind in [
         ControlKind::Register,
         ControlKind::Revoke,
@@ -322,11 +287,72 @@ fn authority_and_mutation_variants_roundtrip_with_exhausted_counters() {
         };
         let response = signed(&e, result);
         assert!(verify_response(&e, &wire(&response)).is_ok());
-        assert!(
-            verify_response(&e, &wire(&response))
-                .unwrap()
-                .into_resume(ACTOR, 3)
-                .is_err()
-        );
+        assert!(checked(&e, &wire(&response)).into_resume(ACTOR, 3).is_err());
     }
+}
+
+#[test]
+fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
+    let e = expected(ControlKind::Authority, b"request");
+    let initial = signed(&e, authority(Some(0), Some(1.into()), None));
+    assert!(verify_response(&e, &wire(&initial)).is_ok());
+    for (epoch, nonce) in [
+        (None, Some(1.into())),
+        (Some(0), None),
+        (Some(1), Some(1.into())),
+        (Some(0), Some(0.into())),
+    ] {
+        let mut bad = initial.clone();
+        bad.payload.result = authority(epoch, nonce, None);
+        assert!(verify_response(&e, &resign(&e, &bad)).is_err());
+    }
+    let expired = signed(
+        &e,
+        authority(
+            Some(4),
+            Some(u64::MAX.into()),
+            Some(SessionAuthority {
+                active: false,
+                active_session_epoch: 3,
+                session_pubkey: [8; 32],
+                certificate_digest: [3; 32],
+                allowed_scope_mask: u64::MAX.into(),
+                cumulative_quota_spend: u64::MAX.into(),
+                max_quota_spend: u64::MAX.into(),
+            }),
+        ),
+    );
+    assert!(verify_response(&e, &wire(&expired)).is_ok());
+    let mut exhausted = expired.clone();
+    if let ControlResult::Authority {
+        next_registration_epoch,
+        next_revocation_nonce,
+        authority,
+        ..
+    } = &mut exhausted.payload.result
+    {
+        authority.as_mut().unwrap().active_session_epoch = u32::MAX;
+        *next_registration_epoch = None;
+        *next_revocation_nonce = None;
+    }
+    let exhausted = resign(&e, &exhausted);
+    assert!(checked(&e, &exhausted).into_authority(ACTOR).is_ok());
+    assert!(checked(&e, &exhausted).into_authority([0; 32]).is_err());
+    for original in [wire(&initial), exhausted] {
+        for field in ["next_registration_epoch", "next_revocation_nonce"] {
+            let mut value: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            value
+                .pointer_mut("/payload/result/value")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            assert!(verify_response(&e, &serde_json::to_vec(&value).unwrap()).is_err());
+        }
+    }
+    let maximum = sign_response(&e, u64::MAX, initial.payload.result, SECRET).unwrap();
+    assert_eq!(
+        checked(&e, &wire(&maximum)).payload().current_tick.get(),
+        u64::MAX
+    );
 }

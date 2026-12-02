@@ -145,11 +145,13 @@ SDK 统一严格编码、签名、世界/主体/服务绑定验证、有限响�
 
 ### Stage S1 正交响应与恢复证明
 
-Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。本节细化既有会话/恢复要求，生产提交与恢复仍遵循[World Runtime §4.2](../../world-runtime/design.md#des-runtime-wal-cow-recovery-v2)。
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c（[SC-ENTRY-009](../../product/player-entry-distribution/prd.md#sc-entry-009)）；O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-001)）。本节细化既有会话/恢复要求，生产提交与恢复仍遵循[World Runtime §4.2](../../world-runtime/design.md#des-runtime-wal-cow-recovery-v2)。
 
 共享 control response 使用既有 World Service 签名像，绑定固定路由、实际发送的完整请求字节摘要（含原签名与 nonce）、完整 world/genesis tuple、由该 tuple 重算的 world16、独立配置的受信服务公钥及实际 Host 提交水位。客户端不从响应自报的世界或公钥建立信任；响应在有限字节解析后拒绝重复/未知字段，严格校验 Ed25519 公钥与签名，全部 u64 采用规范十进制字符串，保留浏览器中的完整精度。既有 DescribeWorld 合同继续唯一提供发现语义，不新增第二套描述或授权 policy。
 
 authority、delegate、revoke、intent、resume 各有明确 typed 结果与路由。共享库的签名 producer 只接收服务端已经核验的实际 Host 结果；服务签名不能把内存候选变成持久提交，也不替代当前 authority profile 的最终性要求。网络适配器应验证实际请求原件，获得唯一 Host 的真实结果后再签发；库存在不证明 HTTP 或 World E 已接通。
+
+authority 结果总是显式返回下一注册 epoch 和下一撤销 nonce：无 row 时为 0/1，现存 row 从真实存储状态推导，计数耗尽才为 null。它们不放在可缺失的 authority row 内，也不让客户端根据 absence 或 effective active 推断；证书过期造成的 active=false 不等于存储 row 已撤销。
 
 resume 除连续提交水位外，最多返回 64 条有序且唯一的实际 cold-ledger 证明，每条绑定 actor、session epoch、client sequence、原 intent 字节摘要、原 receipt 摘要、outcome 与原提交 tick。只有严格验证后的 opaque resume 值才能用于 Outbox；每个待提交原件还须逐项核对 world/actor/epoch/seq 与原字节摘要。低于水位但缺历史证明的项保持未知，继续查询冷原件/回执或按原件重投，不按裸水位删除，不只核最后一项，不重签替代操作。真实 Host 冷索引与原回执查询须提供这些材料，不能用 DedupSlot64 的 receipt_hash 推断 original_intent_digest。
 

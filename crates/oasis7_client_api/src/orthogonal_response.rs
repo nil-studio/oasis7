@@ -65,8 +65,6 @@ impl ControlKind {
 pub struct SessionAuthority {
     pub active: bool,
     pub active_session_epoch: u32,
-    pub next_registration_epoch: Option<u32>,
-    pub next_revocation_nonce: Option<DecimalU64>,
     pub session_pubkey: [u8; 32],
     pub certificate_digest: [u8; 32],
     pub allowed_scope_mask: DecimalU64,
@@ -112,6 +110,8 @@ pub struct ResumeResult {
 pub enum ControlResult {
     Authority {
         actor_pubkey: [u8; 32],
+        next_registration_epoch: Option<u32>,
+        next_revocation_nonce: Option<DecimalU64>,
         authority: Option<SessionAuthority>,
     },
     Register(AuthorityOperation),
@@ -207,9 +207,20 @@ impl ControlResponse {
         let tick = self.current_tick.get();
         match &self.result {
             ControlResult::Authority {
-                authority: Some(a), ..
+                authority,
+                next_registration_epoch,
+                next_revocation_nonce,
+                ..
             } => {
-                if a.cumulative_quota_spend.get() > a.max_quota_spend.get() {
+                // Effective active can be false solely because of expiry.
+                // Existing-row next values come from the Host's stored state.
+                if (authority.is_none()
+                    && (*next_registration_epoch != Some(0)
+                        || *next_revocation_nonce != Some(1.into())))
+                    || authority
+                        .as_ref()
+                        .is_some_and(|a| a.cumulative_quota_spend.get() > a.max_quota_spend.get())
+                {
                     return invalid();
                 }
             }
