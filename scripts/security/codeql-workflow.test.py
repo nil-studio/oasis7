@@ -20,20 +20,17 @@ SHA, BASE, HEAD = "a" * 40, "b" * 40, "c" * 40
 
 
 class WorkflowTests(unittest.TestCase):
-    def plan(self, mode="observe", kind="pull_request", action="synchronize", draft=False,
-             profile="default", slots="2", ref=None, trusted=False, planner_failure=False,
-             batches=None, forged_rows=None, schedule=None):
+    def plan(self, mode="observe", kind="workflow_dispatch", profile="default", slots="2",
+             ref=None, trusted=False, planner_failure=False, batches=None, forged_rows=None,
+             schedule=None):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             event = {"repository": {"default_branch": "main"}}
-            if kind == "pull_request":
-                event.update(action=action, pull_request={"number": 9, "draft": draft,
-                    "base": {"sha": BASE}, "head": {"sha": HEAD}})
-            elif kind == "schedule":
+            if kind == "schedule":
                 event["schedule"] = schedule or ("43 18 * * *" if profile == "extended" else "17 */6 * * *")
             (folder / "event").write_text(json.dumps(event))
             env = {"GITHUB_EVENT_PATH": str(folder / "event"), "GITHUB_EVENT_NAME": kind,
-                   "GITHUB_SHA": SHA, "GITHUB_REF": ref or ("refs/pull/9/merge" if kind == "pull_request" else "refs/heads/main"),
+                   "GITHUB_SHA": SHA, "GITHUB_REF": ref or "refs/heads/main",
                    "RUNNER_TEMP": directory, "GITHUB_OUTPUT": str(folder / "output"),
                    "GITHUB_STEP_SUMMARY": str(folder / "summary"), "CODEQL_MODE": mode,
                    "CODEQL_PROFILE": profile, "CODEQL_SLOTS": slots}
@@ -71,14 +68,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual({r["slot"] for r in rows}, {0, 1})
         self.assertEqual(outputs["checkout"], SHA)
         self.assertTrue(all(command[:2] in (["git", "show"], ["git", "cat-file"]) for command, _ in calls))
-        self.assertTrue(all(command[2].startswith(BASE + ":") for command, _ in calls if command[:2] == ["git", "show"]))
+        self.assertTrue(all(command[2].startswith(SHA + ":") for command, _ in calls if command[:2] == ["git", "show"]))
 
-    def test_disabled_modes_and_lifecycle(self):
-        for kwargs in ({"mode": "off"}, {"mode": "baseline"}, {"draft": True}, {"action": "closed"}, {"action": "converted_to_draft"}):
-            outputs, calls = self.plan(**kwargs)
+    def test_disabled_modes_and_rejected_pr_event(self):
+        for kind in ("workflow_dispatch", "schedule"):
+            outputs, calls = self.plan(mode="off", kind=kind)
             self.assertEqual(outputs["status"], "disabled")
             self.assertEqual(outputs["has_units"], "false")
             self.assertFalse(calls)
+        with self.assertRaisesRegex(SystemExit, "unsupported CodeQL workflow event"):
+            self.plan(kind="pull_request")
 
     def test_baseline_maintenance_extended_single_slot(self):
         outputs, _ = self.plan(mode="baseline", kind="schedule", profile="extended", slots="1")
@@ -102,13 +101,16 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.plan(kind='schedule', schedule='0 0 * * *')
 
-    def test_new_scope_argument_does_not_reach_old_pr_base(self):
-        _, calls = self.plan(trusted=True)
-        self.assertNotIn('--maintenance-scope', calls[-1][0])
+    def test_maintenance_scope_passed_to_trusted_planner(self):
+        _, calls = self.plan(trusted=True, kind='workflow_dispatch')
+        command = calls[-1][0]
+        self.assertIn('--full', command)
+        self.assertEqual(command[command.index('--maintenance-scope') + 1], 'all')
         for schedule, expected in [('17 */6 * * *', 'non-rust'), ('29 3 * * *', 'rust'), ('43 18 * * *', 'all')]:
             _, calls = self.plan(trusted=True, kind='schedule', schedule=schedule,
                                  profile='extended' if schedule.startswith('43') else 'default')
             command = calls[-1][0]
+            self.assertIn('--full', command)
             self.assertEqual(command[command.index('--maintenance-scope') + 1], expected)
 
     def test_planner_cannot_forge_schedule_or_budget(self):
@@ -119,13 +121,13 @@ class WorkflowTests(unittest.TestCase):
         row['timeout_minutes'] = 45
         with self.assertRaisesRegex(SystemExit, 'matrix contract'):
             self.plan(trusted=True, kind='schedule', schedule='29 3 * * *', forged_rows=[row])
-        row['timeout_minutes'] = 90
         with self.assertRaisesRegex(SystemExit, 'matrix contract'):
-            self.plan(trusted=True, forged_rows=[row])
+            self.plan(trusted=True, kind='workflow_dispatch', forged_rows=[row])
 
     def test_rust_analysis_budget_reserves_upload_time_from_actual_job_start(self):
         section = WORKFLOW.split('      - id: rust_budget\n', 1)[1].split('      - id: analyze\n', 1)[0]
-        self.assertIn("matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request'", section)
+        self.assertIn("if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default'", section)
+        self.assertNotIn("github.event_name != 'pull_request'", section)
         body = section.split("python3 -I - <<'PY'\n", 1)[1].split('          PY', 1)[0]
         body = '\n'.join(line[10:] for line in body.splitlines())
         import datetime
@@ -183,23 +185,26 @@ class WorkflowTests(unittest.TestCase):
         command, kwargs = calls[-1]
         self.assertEqual(command[:2], ["python3", "-I"])
         self.assertEqual(command[command.index("--checkout") + 1], SHA)
-        self.assertEqual(command[command.index("--head") + 1], HEAD)
+        self.assertEqual(command[command.index("--head") + 1], SHA)
         self.assertNotEqual(kwargs["cwd"], str(ROOT))
         with self.assertRaises(subprocess.CalledProcessError):
             self.plan(trusted=True, planner_failure=True)
 
     def test_empty_batches_never_bootstrap_scans(self):
-        for kind in ("pull_request", "workflow_dispatch", "schedule"):
+        for kind in ("workflow_dispatch", "schedule"):
             outputs, _ = self.plan(kind=kind, batches="{}")
             self.assertEqual(outputs["status"], "disabled")
             self.assertEqual(json.loads(outputs["matrix"])["include"], [])
         self.assertIn("CODEQL_BATCH_MODES: ${{ vars.OASIS7_CODEQL_BATCH_MODES || '{}' }}", WORKFLOW)
 
-    def test_single_baseline_trial_cannot_enable_pr(self):
+    def test_baseline_and_off_modes_with_no_pull_request_trigger(self):
+        self.assertNotRegex(WORKFLOW, r"(?m)^  pull_request:")
+        with self.assertRaisesRegex(SystemExit, "unsupported CodeQL workflow event"):
+            self.plan(kind="pull_request")
         config = json.dumps({"actions-repo/default": "baseline"})
-        outputs, _ = self.plan(batches=config)
-        self.assertEqual(outputs["has_units"], "false")
         outputs, _ = self.plan(mode="baseline", kind="workflow_dispatch", batches=config)
+        self.assertEqual([r["unit"] for r in json.loads(outputs["matrix"])["include"]], ["actions-repo"])
+        outputs, _ = self.plan(mode="baseline", kind="schedule", batches=config)
         self.assertEqual([r["unit"] for r in json.loads(outputs["matrix"])["include"]], ["actions-repo"])
         outputs, _ = self.plan(mode="off", kind="workflow_dispatch", batches=config)
         self.assertEqual(outputs["has_units"], "false")
@@ -275,39 +280,19 @@ class WorkflowTests(unittest.TestCase):
 
     def test_shared_queue_empty_guard_and_cancel(self):
         self.assertIn("group: oasis7-codeql-scan-slot-${{ matrix.slot }}\n      queue: max\n      cancel-in-progress: false", WORKFLOW)
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", WORKFLOW)
-        self.assertIn("github.event.pull_request.number || github.run_id", WORKFLOW)
-        plan_if = "github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft && vars.OASIS7_CODEQL_MODE != '' && vars.OASIS7_CODEQL_MODE != 'off' && vars.OASIS7_CODEQL_MODE != 'baseline')"
-        self.assertIn("if: " + plan_if, WORKFLOW)
+        top_concurrency = WORKFLOW.split("concurrency:\n", 1)[1].split("\ncache-mode:", 1)[0]
+        self.assertIn("group: oasis7-codeql-run-${{ github.run_id }}", top_concurrency)
+        self.assertIn("cancel-in-progress: false", top_concurrency)
+        self.assertNotRegex(WORKFLOW, r"(?m)^  pull_request:")
+        self.assertNotIn("github.event.pull_request", WORKFLOW)
+        plan_section = WORKFLOW.split("  plan:\n", 1)[1].split("  analyze:\n", 1)[0]
+        self.assertNotRegex(plan_section, r"(?m)^    if:")
         self.assertNotIn("\n  summary:\n", WORKFLOW)
         self.assertNotIn("name: CodeQL / summary", WORKFLOW)
         self.assertIn("Finding status: unknown; see native Security.", WORKFLOW)
         self.assertIn("if: needs.plan.outputs.has_units == 'true'", WORKFLOW)
         self.assertIn("fail-fast: false", WORKFLOW)
         self.assertNotRegex(WORKFLOW, r"(?m)^  push:")
-
-        def eval_guard(expr, values):
-            rendered = expr
-            for token, value in sorted(values.items(), key=lambda item: -len(item[0])):
-                rendered = rendered.replace(token, repr(value))
-            rendered = __import__('re').sub(r'!(?!=)', 'not ', rendered.replace('&&', ' and ').replace('||', ' or '))
-            return eval(rendered, {'__builtins__': {}}, {})
-
-        for event in ('schedule', 'workflow_dispatch', 'pull_request'):
-            for mode in ('', 'off', 'baseline', 'observe', 'invalid_typo'):
-                for draft, action in (
-                        (False, 'synchronize'),
-                        (True, 'synchronize'),
-                        (False, 'closed'),
-                        (True, 'converted_to_draft')):
-                    values = {
-                        'always()': True, 'github.event_name': event, 'github.event.action': action,
-                        'github.event.pull_request.draft': draft, 'vars.OASIS7_CODEQL_MODE': mode,
-                    }
-                    expected_plan = (event != 'pull_request' or
-                                     (action != 'closed' and not draft and mode not in ('', 'off', 'baseline')))
-                    with self.subTest(event=event, mode=mode, draft=draft, action=action):
-                        self.assertEqual(eval_guard(plan_if, values), expected_plan)
 
     def test_rust_template_inclusion_uses_the_local_workspace(self):
         name = '      - name: Set Rust template inclusion from the actual checkout\n'
@@ -486,7 +471,8 @@ class WorkflowTests(unittest.TestCase):
         section = WORKFLOW.split('      - id: rust_tools\n', 1)
         self.assertEqual(len(section), 2, 'pinned production tool preparation is missing')
         tools_step = section[1].split('      - id: init\n', 1)[0]
-        self.assertIn("if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default' && github.event_name != 'pull_request'", tools_step)
+        self.assertIn("if: matrix.language == 'rust' && needs.plan.outputs.profile == 'default'", tools_step)
+        self.assertNotIn("github.event_name != 'pull_request'", WORKFLOW)
         self.assertIn('codeql-bundle-v2.27.4/codeql-bundle-rust-linux64.tar.zst', tools_step)
         self.assertIn('1c2f867094b80e43c9a0e511090e57e0ea3bf107600b4b3763c52b9020b4ec4b', tools_step)
         self.assertIn('sha256sum --check', tools_step)

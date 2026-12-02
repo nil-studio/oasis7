@@ -83,7 +83,7 @@
 | `rust.yml` | `push[main]`, `pull_request[main]` | 核心门禁主工作流（`fast-preflight`、`baseline`、按需 Rust/Web、汇总 `required-gate`） | **保留守卫 + 条件收窄 + 内嵌死节点退役** | 保留核心增量门禁与 `required-gate`；按 SOP 退役内嵌 `pr-fast-preview-plan` / `pr-governance-preview` 过渡节点，收敛误升 `scope=full` 源与 Draft 假失败噪音 |
 | `wasm-determinism-gate.yml` | `pull_request[main, paths]`, `workflow_dispatch` | 内建 WASM 候选产物跨环境确定性门禁与外部摘要核验 | **保留守卫（Keep）** | 维持精确路径触发、手动外部证据导入核验与确定性摘要比对 |
 | `ci-base-images.yml` | `pull_request[paths]`, `schedule`, `workflow_dispatch` | CI 预构建基础镜像验证、周频维护与发布 | **保留守卫（Keep）** | 维持底座目录/脚本路径过滤触发及主干周频/手动镜像维护 |
-| `codeql.yml` | `pull_request`, `schedule`, `workflow_dispatch` | `CodeQL Advisory`（无合并否决权，累计逾 1.24 万次运行中 PR 侧零合并阻断且包装器异常频发） | **降频外迁（Demote）** | 经 Step 3 核实 `main` 定时（Rust 日频、非 Rust 六小时频、extended 日频）与手动扫描承接有效后移除日常 `pull_request` 陪跑触发，按语言 owner 分流处置新增与存量告警 |
+| `codeql.yml` | `schedule`, `workflow_dispatch` | `CodeQL Advisory`（无合并否决权，累计逾 1.24 万次运行中 PR 侧零合并阻断且包装器异常频发） | **降频外迁（Demote，已完成）** | 已按 Step 3 核实 `main` 定时（Rust 日频、非 Rust 六小时频、extended 日频）与手动扫描承接有效并移除日常 `pull_request` 陪跑触发，按语言 owner 分流处置新增与存量告警 |
 | `rust-full.yml` | `schedule`, `workflow_dispatch` | 主干周期/候选完整回归与 `explicit-full-gate` 发布资格回执生产（`#7997` 拆出） | **止血加固（Fix & Circuit-Break）** | 对齐拆流后 `ci-full-result.py` 工作流身份查询，同步落地同主干 `SHA` 幂等熔断与 `health()` 保鲜判定，消除无效重复重跑与下游断流 |
 | `ecs-packages.yml` | `workflow_dispatch` | ECS 预览包构建、冷启动 smoke 与 OSS 发布（经 `ecs-preview-release.py` 核验全量回执） | **止血加固（Fix & Circuit-Break）** | 维持受控手动触发，联动 `rust-full.yml` 恢复上游全量资格校验稳定闭环 |
 | `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固（Fix & Circuit-Break）** | 清理历史环境/OOM 脆弱点并对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
