@@ -2485,7 +2485,8 @@
       "fixtures/orthogonal-control/**"
     ],
     "oasis7_browser_game_client": [
-      "fixtures/orthogonal-outbox/**"
+      "fixtures/orthogonal-outbox/**",
+      "fixtures/orthogonal-control/authority-nonce-v1.json"
     ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
@@ -3630,7 +3631,8 @@
         "fixtures/orthogonal-control/**"
       ],
       "groups": [
-        "workspace_support"
+        "workspace_support",
+        "viewer_js_required"
       ],
       "reason": "orthogonal_control_conformance_fixtures"
     },

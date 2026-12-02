@@ -13,6 +13,7 @@ export function loadBrowserGameProtocol() {
       verifyGatewayResponse: bridge.world_verify_gateway_response,
       validate: bridge.world_validate,
       build: bridge.world_build,
+      OrthogonalSigner: bridge.BrowserOrthogonalSigner,
       OutboxState: bridge.BrowserOrthogonalOutbox,
     });
   })().catch(() => { loaded = null; throw new Error("game_protocol_unavailable"); });

@@ -714,3 +714,15 @@ Native SDK/CLI只消费已注册且当前服务端权威核准的证书，不自
 同一仍有效session下已过期的pending Intent原件仍送Host决定持久NOOP，客户端不跳过41先造42。旧epoch/已失效证书而缺closed-epoch原件证明时保留并报告，不能从active/current epoch或watermark推断已关闭/可丢弃。Native消费者不包含注册/revoke、Blob传输、renderer/默认切流、投影游标刷新或真实Continue性能验收；这些原义务保持后继，不以CLI/TCP与持久队列测试替代真实世界结果。
 
 Native CLI消费通过现有`oasis7_pure_api_client orthogonal --request-json`显式入口：closed、有界JSON外层仅含typed SDK request及master/session私钥文件路径，既有private_key_file逐文件验证nofollow/单链接/当前owner/0600/精确32B后借入SDK，不增secret URL/环境变量渠道；重复命令载体拒绝。该入口消费#8095实际main，复用SDK全部持久与原件恢复顺序，真实子进程/TCP矩阵仅证明客户端行为，不证明HTTP Host、闭epoch、Windows或世界结果。
+
+#### Web durable sender与typed签名前桥
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；#8103/#7958消费已合#8027的IDB provider，属于#7864第21/21实际consumer准备，不重复20/21持久层。该provider不证明真实Host、默认renderer、Windows Native或Continue已接线。
+
+BrowserGameClient负责typed AuthorityRequest/ResumeRequest和L0 Intent的签前准备及完成校验：JSON中的u64保持规范十进制字符串，WASM先按正式DTO解码，再使用nonhuman serializer生成原canonical CBOR数值签名域；禁止以generic serde_json::Value直接签JSON字符串nonce。WebCrypto只签该精确预像，完成桥核预期公钥、签名与同一准备上下文绑定，再产生原始signed envelope。MAX nonce跨语言向量复用`fixtures/orthogonal-control/authority-nonce-v1.json`；JS不经Number重编码u64或已签原件。
+
+生产JS sender只复用现有IDB Outbox/Core：异步签名和crypto在事务外完成，seq准备不授发送权；只有真实IDB CAS/RMW事务`oncomplete`后产生的durable packet可以交fetch。并发revision/seq冲突不发送；重开和未知结果保原seq/epoch/cert/signature字节，绝不自动重新签名为新效果。严格ACK可以展示原件结果但不清队列，只有Rust严格验证的opaque Resume逐raw proof才能reconcile；缺41原件proof、旧epoch未有closed证明时保留并报告，不从当前epoch、水位或证书过期推断可删除。
+
+HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadRequest完整原JSON字节的lowerhex header≤8192，证书独立固定L0原件header，应用构造的请求行与header预算≤16384；浏览器附加的Origin/User-Agent等字段不可由JS完整枚举，真实入站总头限额仍由服务端硬性执行，不把应用预算冒称实际所有头的精确总量。expected response绑定完整World/genesis、预期服务key、route和exact原请求bytes。Browser fetch使用`redirect:error`、`credentials:omit`、显式操作deadline/AbortSignal及有界读取响应（控制JSON≤64KiB，超限立即中止）；浏览器可能受系统代理和自动内容解码控制，不能声称Native noProxy或禁止透明解压。客户端不接收重定向后的替代服务身份。
+
+真实HTTP服务端15/21仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
