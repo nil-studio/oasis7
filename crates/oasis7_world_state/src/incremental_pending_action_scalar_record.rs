@@ -11,8 +11,13 @@ use oasis7_formal_protocol::{
     incremental_state::{StatePageWriter, StateRootV1},
 };
 use oasis7_proto::memory_budget::MemoryClass;
+#[path = "incremental_pending_action_scalar_recovery.rs"]
+mod recovery;
 #[path = "incremental_pending_action_scalar_schema.rs"]
 mod schema;
+pub use recovery::RecoveredPendingScalarRecordV1;
+pub(super) use recovery::recover_selected;
+use recovery::{Cells, take};
 #[path = "incremental_pending_action_scalar_writer.rs"]
 mod writer;
 
@@ -118,20 +123,9 @@ where
     let stored = child(key, bytes)?;
     validate_tree(ctx, &stored)?;
     let (_, id): (_, [u8; 64]) = column(ctx, &stored, "original_id", MemberPayloadCodecV1::Text)?;
-    if id
-        .iter()
-        .any(|b| !b.is_ascii_digit() && !(b'a'..=b'f').contains(b))
-    {
-        return Err(invalid());
-    }
-    let id = *blake3::Hash::from_hex(std::str::from_utf8(&id).map_err(|_| invalid())?)
-        .map_err(|_| invalid())?
-        .as_bytes();
     let (_, len) = column(ctx, &stored, "original_bytes", MemberPayloadCodecV1::U64)?;
     let byte_len = u64::from_be_bytes(len);
-    if id == [0; 32] || byte_len == 0 {
-        return Err(invalid());
-    }
+    let original = original_ref(&id, byte_len)?;
     let (edge, raw): (_, [u8; RECORD_ROOT_BYTES]) =
         column(ctx, &stored, "envelope", MemberPayloadCodecV1::RecordRoot)?;
     let envelope = child(&edge, &raw)?;
@@ -140,6 +134,23 @@ where
     Ok(PendingActionReferenceV1 {
         position,
         action_id: u64::from_be_bytes(number),
-        original: OriginalArtifactRefV1 { id, byte_len },
+        original,
     })
+}
+
+fn original_ref(text: &[u8], byte_len: u64) -> Result<OriginalArtifactRefV1, ValueTreeError> {
+    if text.len() != 64
+        || text
+            .iter()
+            .any(|b| !b.is_ascii_digit() && !(b'a'..=b'f').contains(b))
+    {
+        return Err(invalid());
+    }
+    let id = *blake3::Hash::from_hex(text)
+        .map_err(|_| invalid())?
+        .as_bytes();
+    if id == [0; 32] || byte_len == 0 {
+        return Err(invalid());
+    }
+    Ok(OriginalArtifactRefV1 { id, byte_len })
 }

@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 
 #[path = "incremental_pending_action_scalar_record.rs"]
 mod scalar_record;
+pub use scalar_record::RecoveredPendingScalarRecordV1;
 pub use scalar_record::prepare_mixed_pending_action_references_genesis_v1;
 
 /// One immutable ordered row in the Scheduler namespace, not an execution token.
@@ -170,6 +171,59 @@ pub fn read_pending_action_reference_v1<
     ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
     position: PendingActionPositionV1,
 ) -> Result<Option<PendingActionReferenceV1>, ValueTreeError> {
+    read_row(
+        ctx,
+        position,
+        |ctx, key, bytes| scalar_record::locator(ctx, position, key, bytes),
+        |reference| reference,
+    )
+}
+
+pub enum PendingActionRecordDataV1 {
+    Legacy(PendingActionReferenceV1),
+    Scalar(Box<RecoveredPendingScalarRecordV1>),
+}
+
+/// Recover an original locator from a legacy row or all closed columns from
+/// a scalar row. Absence is distinct from unsupported compound projection.
+pub fn read_pending_action_record_data_v1<M, R, E, C>(
+    ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    position: PendingActionPositionV1,
+    scan: &mut oasis7_formal_protocol::incremental_state::StateScanBudget,
+    max_heap_per_tree: usize,
+) -> Result<Option<PendingActionRecordDataV1>, ValueTreeError>
+where
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+{
+    read_row(
+        ctx,
+        position,
+        |ctx, key, bytes| {
+            scalar_record::recover_selected(ctx, key, bytes, scan, max_heap_per_tree)
+                .map(|record| PendingActionRecordDataV1::Scalar(Box::new(record)))
+        },
+        PendingActionRecordDataV1::Legacy,
+    )
+}
+fn read_row<M, R, E, C, T>(
+    ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    position: PendingActionPositionV1,
+    scalar: impl FnOnce(
+        &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+        &WorldFieldKeyV1,
+        &[u8],
+    ) -> Result<T, ValueTreeError>,
+    legacy: impl FnOnce(PendingActionReferenceV1) -> T,
+) -> Result<Option<T>, ValueTreeError>
+where
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+{
     ctx.check()?;
     if ctx.root.namespace != StateNamespaceV1::Scheduler {
         return Err(ValueTreeError::Invalid("pending Scheduler root namespace"));
@@ -212,7 +266,7 @@ pub fn read_pending_action_reference_v1<
         return Err(ValueTreeError::Invalid("pending row semantic length"));
     }
     if info.codec == MemberPayloadCodecV1::RecordRoot {
-        return scalar_record::locator(ctx, position, &key, &bytes[..RECORD_ROOT_BYTES]).map(Some);
+        return scalar(ctx, &key, &bytes[..RECORD_ROOT_BYTES]).map(Some);
     }
     if info.codec != MemberPayloadCodecV1::FixedU64x7 {
         return Err(ValueTreeError::Invalid("pending row payload codec"));
@@ -228,9 +282,9 @@ pub fn read_pending_action_reference_v1<
     if original.byte_len == 0 || original.id == [0; 32] {
         return Err(ValueTreeError::Invalid("pending original row identity"));
     }
-    Ok(Some(PendingActionReferenceV1 {
+    Ok(Some(legacy(PendingActionReferenceV1 {
         position,
         action_id: u64::from_be_bytes(bytes[..8].try_into().unwrap()),
         original,
-    }))
+    })))
 }
