@@ -7,6 +7,20 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
+pub(super) fn check_public_pin_scope(scope: &str) -> Result<(), WorldError> {
+    const PREFIX: &[u8] = b"orthogonal-verified-";
+    if scope
+        .as_bytes()
+        .get(..PREFIX.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(PREFIX))
+    {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "private verified scope requires its owner".into(),
+        });
+    }
+    Ok(())
+}
+
 impl LocalCasStore {
     fn load_pins(&self) -> Result<PinFile, WorldError> {
         if !self.pins_path.exists() {
@@ -127,6 +141,7 @@ impl LocalCasStore {
         shard: &str,
         pins: &BTreeSet<String>,
     ) -> Result<(), WorldError> {
+        check_public_pin_scope(scope)?;
         let _retention = self.lock_retention()?;
         for pin in pins {
             validate_hash(pin.as_str())?;
@@ -212,6 +227,7 @@ impl LocalCasStore {
     }
 
     pub fn remove_pin_scope_shard(&self, scope: &str, shard: &str) -> Result<bool, WorldError> {
+        check_public_pin_scope(scope)?;
         let _retention = self.lock_retention()?;
         let path = self.pin_scope_shard_path(scope, shard)?;
         match fs::remove_file(path) {
@@ -244,6 +260,7 @@ impl LocalCasStore {
     }
 
     pub fn clear_pin_scope(&self, scope: &str) -> Result<(), WorldError> {
+        check_public_pin_scope(scope)?;
         let _retention = self.lock_retention()?;
         let path = self.pin_scope_dir(scope)?;
         match fs::remove_dir_all(path) {

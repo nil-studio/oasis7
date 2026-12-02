@@ -169,6 +169,27 @@ impl VerifiedAssetScope {
             .get(cid)
             .is_some_and(|entry| entry.byte_len == byte_len && entry.alive(tick)))
     }
+    /// Renew a live verified entry without reading its payload. Success follows
+    /// manifest durability; permanent business references stay permanent.
+    pub fn renew_existing(&self, cid: [u8; 32], byte_len: u32, tick: u64) -> Result<bool> {
+        let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
+        if byte_len == 0 {
+            return Err(Error::Invalid);
+        }
+        let mut state = self.lock()?;
+        let Some(blob) = state.entries.get_mut(&cid) else {
+            return Ok(false);
+        };
+        if blob.byte_len != byte_len {
+            return Err(Error::Invalid);
+        }
+        if !blob.alive(tick) {
+            return Ok(false);
+        }
+        blob.expiry = merge_expiry(blob.expiry, Some(expiry));
+        self.persist(&state)?;
+        Ok(true)
+    }
     /// Reserve a table slot BEFORE a bounded DataPlane upload begins.
     pub fn begin_publication(&self, tick: u64) -> Result<Publication<'_>> {
         let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
@@ -248,15 +269,17 @@ impl VerifiedAssetScope {
     }
     fn remove_pin(&self, cid: &[u8; 32]) -> Result<()> {
         let hash = hex::encode(cid);
-        self.store
-            .remove_pin_scope_shard(&self.scope, hash.as_ref())
+        let _retention = self.store.acquire_retention_guard().map_err(storage)?;
+        let path = self
+            .store
+            .pin_scope_shard_path(&self.scope, &hash)
             .map_err(storage)?;
-        lease_store::sync_parent(
-            &self
-                .store
-                .pin_scope_shard_path(&self.scope, hash.as_ref())
-                .map_err(storage)?,
-        )
+        match std::fs::remove_file(&path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(storage(error)),
+        }
+        lease_store::sync_parent(&path)
     }
 }
 struct Ticket<'a> {
@@ -353,3 +376,6 @@ mod recovery;
 pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
 #[path = "verified_existing.rs"]
 mod existing;
+#[cfg(all(test, unix))]
+#[path = "verified_renewal_tests.rs"]
+mod renewal_tests;
