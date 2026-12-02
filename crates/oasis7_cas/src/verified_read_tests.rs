@@ -68,10 +68,10 @@ fn raw_and_compressed_reads_verify_the_complete_object_without_a_result_vec() {
         scope
             .reconcile(
                 RetentionCheckpoint {
-                    tick: 1,
-                    root: [5; 32],
+                    commit_tick: 1,
+                    root_digest: [5; 32],
                 },
-                &[BlobDescriptor {
+                [BlobDescriptor {
                     cid: asset.cid,
                     byte_len: asset.byte_len,
                     expiry: None,
@@ -100,10 +100,10 @@ fn the_real_io_lease_blocks_retirement_and_gc_through_the_callback() {
             assert_eq!(
                 scope.reconcile(
                     RetentionCheckpoint {
-                        tick: 1,
-                        root: [8; 32]
+                        commit_tick: 1,
+                        root_digest: [8; 32]
                     },
-                    &[],
+                    std::iter::empty(),
                     601
                 ),
                 Err(Error::Backpressure)
