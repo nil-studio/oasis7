@@ -403,7 +403,7 @@ impl World {
     pub(super) fn step_inner(&mut self) -> Result<(), WorldError> {
         self.state.time = self.state.time.saturating_add(1);
         let _ = self.process_factory_depreciation()?;
-        while let Some(envelope) = self.pending_actions.pop_front() {
+        while let Some(envelope) = self.pop_control_action_hot() {
             self.validate_governance_action_authorization(&envelope)?;
             if let Err(reason) = self.safe_alternative_action_guard(&envelope) {
                 self.append_action_accepted_event(&envelope)?;
@@ -616,7 +616,7 @@ impl World {
             }
         }
         if !resume_after_product_validation_intent {
-            while let Some(envelope) = self.pending_actions.pop_front() {
+            while let Some(envelope) = self.pop_control_action_hot() {
                 self.validate_governance_action_authorization(&envelope)?;
                 if let Err(reason) = self.safe_alternative_action_guard(&envelope) {
                     self.append_action_accepted_event(&envelope)?;

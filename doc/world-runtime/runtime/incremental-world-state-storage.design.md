@@ -437,3 +437,11 @@ Append/front-pop/任意locator删除只修改目标页、必要邻居与head；�
 大集合bootstrap仅在隔离candidate namespace中按有限页批次调用现StateDeltaV1::build和真实state/value writer，同一预算/取消跨批累计。候选保原World identity/genesis/height/time，不以私有partial-seal伪造业务Tick；完整head与所有页完成后才返回DATA RootSet，失败不返回可采用部分结果。父namespace须为空，v1持久数据保留读取而不隐式迁移或覆盖。
 
 B2必须由同一World/control owner维护identity到全部locator及capability-link/eligible索引，原ActionID可roll era、identity不默认唯一；真实Runtime producer和prepared publication/step一起接线，准备阶段完成可能失败的IO/分配，install无IO只交换已备root。旧非fallible submit_action/take_next_effect保持纯hot路径，S1 cold读取走不暴露mutable legacy World的fallible准备入口；公共Snapshot Vec/Vec/BTreeMap与legacy commitment不改。真实WAL保留许可前不trim热历史，本B1不完成B2、mixed E/sole seal、Checkpoint或LWS1整体。
+
+### LWS1B2A 现有Hot control准备与安装接口
+
+#8255/#8256先交付真实Runtime消费者的兼容Adapter：HotControlProjection借同一World的pending actions/effects、inflight、capability receipt-links及action allocator，触及集合才复制；同一投影后续操作读取已暂存前缀。PreparedControlDelta只持已构造的owned集合、allocator和eviction计数，RootInstallContext安装只move，不再构造JSON、clone safe-alternative maps或追加新队列对象。Action ID的era滚动、同identity全部effect删除、first-unlinked eviction、linked预算保护和inflight冲突保持原语义；不能把identity当唯一地址。
+
+该接口必须被现actions、effects dispatch/receipt、effect publication/raw replay、TrustedCommandStage及capability authorization/link projections实际消费。Safe-alternative动作解析、allocator预览、追加/结果删除与限流均在准备候选内完成，late prepare/consensus失败保原World，安装仅替换已备字段。当前Hot存储与公开非fallible API、WorldSnapshot DTO和legacy commitment不变，不引入Cold假分支或给旧snapshot追加IO；不把Hot集合复制称作H有界或解决World::step克隆。
+
+后继paged/index实现复用此操作与安装职责，再由opaque owner按值持唯一World并隐藏mutable legacy访问；cold snapshot通过独立fallible读页接口构造同一DTO/commitment。完整identity/eligible/link页、同Root TX、预算、mixed E与durable后的真实发布许可仍须实际接线，本接口前置不授WorldReady或完成LWS1B。

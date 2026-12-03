@@ -18,6 +18,7 @@ use super::super::{
 };
 use super::World;
 use super::capability_authorization_events::validate_authority_record_transition;
+use super::control_prepare::{HotControlProjection, PreparedControlDelta};
 use crate::world::transition::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
@@ -32,6 +33,7 @@ pub(crate) struct CapabilityAuthorizationBatchDelta {
     capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
     capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
     capability_authorization_root: String,
+    control: PreparedControlDelta,
     events: Vec<WorldEvent>,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
@@ -52,15 +54,11 @@ impl SubsystemDelta for CapabilityAuthorizationBatchDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         let world = ctx.world_mut();
         world.capability_grants_v2 = self.capability_grants_v2;
-        let previous_alternatives = world.capability_revocation_state.safe_alternatives.clone();
         world.capability_revocation_state = self.capability_revocation_state;
-        let records = world.capability_revocation_state.safe_alternatives.clone();
-        for (key, record) in &records {
-            world.install_safe_alternative_queue(previous_alternatives.get(key), record);
-        }
         world.capability_invocation_contexts = self.capability_invocation_contexts;
         world.capability_budget_accounts = self.capability_budget_accounts;
         world.capability_authorization_root = self.capability_authorization_root;
+        ctx.install_control(self.control);
         ctx.install_journal_tail(
             self.next_event_id,
             self.next_event_id_era,
@@ -115,35 +113,84 @@ pub(crate) struct StagedCapabilityGrantV2 {
 }
 impl StagedTransition for StagedCapabilityGrantV2 {
     type Delta = Option<CapabilityAuthorizationBatchDelta>;
-    fn prepare(&self, view: &BorrowedWorldView<'_>, _ctx: &TransitionContext) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
+    fn prepare(
+        &self,
+        view: &BorrowedWorldView<'_>,
+        _ctx: &TransitionContext,
+    ) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
         let (world, grant) = (view.world(), &self.grant);
         let deny = |s: String| super::capability_authorization::deny(s);
         world.verify_capability_authorization_root()?;
-        grant.validate().map_err(|e| deny(format!("grant validation: {e}")))?;
-        if !grant.body_hash_matches().map_err(|e| deny(format!("grant body hash: {e}")))?
-            || grant.expected_grant_id().map_err(|e| deny(format!("grant id hash: {e}")))? != grant.grant_id
+        grant
+            .validate()
+            .map_err(|e| deny(format!("grant validation: {e}")))?;
+        if !grant
+            .body_hash_matches()
+            .map_err(|e| deny(format!("grant body hash: {e}")))?
+            || grant
+                .expected_grant_id()
+                .map_err(|e| deny(format!("grant id hash: {e}")))?
+                != grant.grant_id
         {
-            return Err(super::capability_authorization::deny("grant canonical body hash or id mismatch").into());
+            return Err(super::capability_authorization::deny(
+                "grant canonical body hash or id mismatch",
+            )
+            .into());
         }
-        if grant.expires_at_tick.is_none() || grant.status != "verified" || grant.issued_at_tick > world.state.time {
-            return Err(super::capability_authorization::deny("grant is not finalized, verified, and live").into());
+        if grant.expires_at_tick.is_none()
+            || grant.status != "verified"
+            || grant.issued_at_tick > world.state.time
+        {
+            return Err(super::capability_authorization::deny(
+                "grant is not finalized, verified, and live",
+            )
+            .into());
         }
         world.verify_issuer(grant)?;
         world.verify_live_revocation(grant)?;
         world.verify_parent_chain(grant)?;
         if let oasis7_wasm_abi::CapabilitySubject::System { system_id, .. } = &grant.subject {
-            let manifest = world.active_module_manifest(&grant.scope.module_id).map_err(|e| deny(format!("system subject module is not live: {e:?}")))?;
-            if grant.scope.module_id.strip_prefix("module.").map(|s| format!("system-{s}")).as_deref() != Some(system_id.as_str()) || manifest.version != grant.scope.module_version {
-                return Err(super::capability_authorization::deny("system subject is not bound to a live module system").into());
+            let manifest = world
+                .active_module_manifest(&grant.scope.module_id)
+                .map_err(|e| deny(format!("system subject module is not live: {e:?}")))?;
+            if grant
+                .scope
+                .module_id
+                .strip_prefix("module.")
+                .map(|s| format!("system-{s}"))
+                .as_deref()
+                != Some(system_id.as_str())
+                || manifest.version != grant.scope.module_version
+            {
+                return Err(super::capability_authorization::deny(
+                    "system subject is not bound to a live module system",
+                )
+                .into());
             }
         }
         let encoded = serde_json::to_value(grant).map_err(WorldError::from)?;
         if let Some(existing) = world.capability_grants_v2.get(&grant.grant_id) {
-            if existing != &encoded { return Err(super::capability_authorization::deny("immutable grant body changed").into()); }
-            return Ok(PreparedStagedCommit::new(view.base_head().clone(), None, None));
+            if existing != &encoded {
+                return Err(
+                    super::capability_authorization::deny("immutable grant body changed").into(),
+                );
+            }
+            return Ok(PreparedStagedCommit::new(
+                view.base_head().clone(),
+                None,
+                None,
+            ));
         }
-        let (delta, consensus) = world.prepare_capability_authorization_event_batch(&[CapabilityAuthorizationEvent::GrantRegistered { grant: grant.clone() }])?;
-        Ok(PreparedStagedCommit::new(view.base_head().clone(), Some(consensus), Some(delta)))
+        let (delta, consensus) = world.prepare_capability_authorization_event_batch(&[
+            CapabilityAuthorizationEvent::GrantRegistered {
+                grant: grant.clone(),
+            },
+        ])?;
+        Ok(PreparedStagedCommit::new(
+            view.base_head().clone(),
+            Some(consensus),
+            Some(delta),
+        ))
     }
 }
 
@@ -155,21 +202,42 @@ pub(crate) struct StagedCapabilityRevokeV2 {
 }
 impl StagedTransition for StagedCapabilityRevokeV2 {
     type Delta = CapabilityAuthorizationBatchDelta;
-    fn prepare(&self, view: &BorrowedWorldView<'_>, _ctx: &TransitionContext) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
+    fn prepare(
+        &self,
+        view: &BorrowedWorldView<'_>,
+        _ctx: &TransitionContext,
+    ) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
         let world = view.world();
         if self.grant_id.trim().is_empty() {
-            return Err(super::capability_authorization::deny("capability revocation grant id is required").into());
+            return Err(super::capability_authorization::deny(
+                "capability revocation grant id is required",
+            )
+            .into());
         }
         let mut record = self.record.clone();
         record.revoked_grant_ids.insert(self.grant_id.clone());
         world.verify_capability_authorization_root()?;
         super::capability_authorization::validate_authority_record(&record)?;
         world.verify_capability_authority_finality_proof(&record, &self.proof)?;
-        if world.chain_resource_manifest.world_id != "unbound" && world.chain_resource_manifest.world_id != record.world_id {
-            return Err(super::capability_authorization::deny("authority record world does not match live world").into());
+        if world.chain_resource_manifest.world_id != "unbound"
+            && world.chain_resource_manifest.world_id != record.world_id
+        {
+            return Err(super::capability_authorization::deny(
+                "authority record world does not match live world",
+            )
+            .into());
         }
-        let (delta, consensus) = world.prepare_capability_authorization_event_batch(&[CapabilityAuthorizationEvent::AuthorityInstalledWithProof { record, proof: self.proof.clone() }])?;
-        Ok(PreparedStagedCommit::new(view.base_head().clone(), Some(consensus), delta))
+        let (delta, consensus) = world.prepare_capability_authorization_event_batch(&[
+            CapabilityAuthorizationEvent::AuthorityInstalledWithProof {
+                record,
+                proof: self.proof.clone(),
+            },
+        ])?;
+        Ok(PreparedStagedCommit::new(
+            view.base_head().clone(),
+            Some(consensus),
+            delta,
+        ))
     }
 }
 
@@ -180,6 +248,7 @@ pub(super) struct PreparedCapabilityAuthorizationEvent {
     capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
     capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
     capability_authorization_root: String,
+    control: PreparedControlDelta,
 }
 
 impl PreparedCapabilityAuthorizationEvent {
@@ -189,15 +258,11 @@ impl PreparedCapabilityAuthorizationEvent {
 
     pub(super) fn install(self, world: &mut World) {
         world.capability_grants_v2 = self.capability_grants_v2;
-        let previous_alternatives = world.capability_revocation_state.safe_alternatives.clone();
         world.capability_revocation_state = self.capability_revocation_state;
-        let records = world.capability_revocation_state.safe_alternatives.clone();
-        for (key, record) in &records {
-            world.install_safe_alternative_queue(previous_alternatives.get(key), record);
-        }
         world.capability_invocation_contexts = self.capability_invocation_contexts;
         world.capability_budget_accounts = self.capability_budget_accounts;
         world.capability_authorization_root = self.capability_authorization_root;
+        RootInstallContext::new(world).install_control(self.control);
     }
 }
 
@@ -224,6 +289,12 @@ impl World {
                 &capability_invocation_contexts,
                 &capability_budget_accounts,
             )?;
+        let mut control = HotControlProjection::new(self);
+        control.prepare_safe_alternatives(
+            &self.capability_revocation_state.safe_alternatives,
+            &capability_revocation_state.safe_alternatives,
+        )?;
+        let control = control.finish();
         Ok(PreparedCapabilityAuthorizationEvent {
             event: event.clone(),
             capability_grants_v2,
@@ -231,6 +302,7 @@ impl World {
             capability_invocation_contexts,
             capability_budget_accounts,
             capability_authorization_root,
+            control,
         })
     }
 
@@ -319,6 +391,12 @@ impl World {
                 &capability_budget_accounts,
             )?;
 
+        let mut control = HotControlProjection::new(self);
+        control.prepare_safe_alternatives(
+            &self.capability_revocation_state.safe_alternatives,
+            &capability_revocation_state.safe_alternatives,
+        )?;
+        let control = control.finish();
         Ok((
             CapabilityAuthorizationBatchDelta {
                 capability_grants_v2,
@@ -326,6 +404,7 @@ impl World {
                 capability_invocation_contexts,
                 capability_budget_accounts,
                 capability_authorization_root,
+                control,
                 events: prepared_events,
                 next_event_id,
                 next_event_id_era,

@@ -20,10 +20,12 @@ impl World {
         authorization: oasis7_agent_api::world_action::GovernanceAuthorizationV1,
     ) -> ActionId {
         let id = self.allocate_next_action_id();
-        self.pending_actions.push_back(ActionEnvelope {
-            id, action, governance_authorization: Some(authorization), committed_recipe_origin: None,
+        self.push_control_action_hot(ActionEnvelope {
+            id,
+            action,
+            governance_authorization: Some(authorization),
+            committed_recipe_origin: None,
         });
-        self.enforce_pending_action_limit();
         id
     }
 
@@ -47,13 +49,12 @@ impl World {
             }
         }
         let action_id = self.allocate_next_action_id();
-        self.pending_actions.push_back(ActionEnvelope {
+        self.push_control_action_hot(ActionEnvelope {
             id: action_id,
             action,
             governance_authorization: None,
             committed_recipe_origin: Some(origin),
         });
-        self.enforce_pending_action_limit();
         Ok(action_id)
     }
 
@@ -61,13 +62,12 @@ impl World {
     /// commit finalization uses this to keep the receipt's action_id identical
     /// to the ActionEnvelope that the step actually executes.
     pub(super) fn submit_action_with_id(&mut self, action_id: ActionId, action: Action) {
-        self.pending_actions.push_back(ActionEnvelope {
+        self.push_control_action_hot(ActionEnvelope {
             governance_authorization: None,
             committed_recipe_origin: None,
             id: action_id,
             action,
         });
-        self.enforce_pending_action_limit();
     }
 
     pub fn pending_actions_len(&self) -> usize {

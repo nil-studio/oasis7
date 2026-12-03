@@ -28,7 +28,7 @@ impl World {
     }
 
     pub(crate) fn allocate_next_action_id(&mut self) -> ActionId {
-        Self::allocate_rolling_sequence_id(&mut self.next_action_id, &mut self.next_action_id_era)
+        self.allocate_control_action_hot()
     }
 
     /// Reconcile an authenticated journal action causality or disposition

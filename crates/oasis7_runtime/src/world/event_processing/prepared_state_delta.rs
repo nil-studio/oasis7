@@ -30,13 +30,11 @@ pub(in crate::world::event_processing) enum PreparedEventStateDelta {
     ModuleRuntimeCharged(super::super::super::module_runtime_metering::PreparedModuleRuntimeCharge),
     EffectQueued {
         intent_id: String,
-        pending_effects: VecDeque<EffectIntent>,
-        pending_effects_evicted: u64,
+        control: crate::world::control_prepare::PreparedControlDelta,
     },
     ReceiptAppended {
         intent_id: String,
-        pending_effects: VecDeque<EffectIntent>,
-        inflight_effects: BTreeMap<String, EffectIntent>,
+        control: crate::world::control_prepare::PreparedControlDelta,
     },
     ModuleEvent {
         event: ModuleEvent,
@@ -500,24 +498,8 @@ impl PreparedEventStateDelta {
                 world.state.module_visual_entities = next;
             }
             Self::ModuleRuntimeCharged(prepared) => prepared.install_infallible(world),
-            Self::EffectQueued {
-                pending_effects,
-                pending_effects_evicted,
-                ..
-            } => {
-                world.pending_effects = pending_effects;
-                world.runtime_backpressure_stats.pending_effects_evicted = world
-                    .runtime_backpressure_stats
-                    .pending_effects_evicted
-                    .saturating_add(pending_effects_evicted);
-            }
-            Self::ReceiptAppended {
-                pending_effects,
-                inflight_effects,
-                ..
-            } => {
-                world.pending_effects = pending_effects;
-                world.inflight_effects = inflight_effects;
+            Self::EffectQueued { control, .. } | Self::ReceiptAppended { control, .. } => {
+                crate::world::transition::RootInstallContext::new(world).install_control(control);
             }
             Self::ModuleEvent {
                 module_registry,

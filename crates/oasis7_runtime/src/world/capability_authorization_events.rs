@@ -518,21 +518,12 @@ fn apply_registered_grant(
     Ok(())
 }
 
-pub(super) fn validate_and_project_registered_grant(world: &World, capability_grants_v2: &mut BTreeMap<String, serde_json::Value>, grant: &CapabilityGrantV2, time: WorldTime) -> Result<(), WorldError> { validate_and_project_registered_grant_with_revocation_state(world, &world.capability_revocation_state, capability_grants_v2, grant, time) }
-pub(super) fn validate_and_project_registered_grant_with_revocation_state(world: &World, rev: &crate::capability_authorization::CapabilityRevocationState, capability_grants_v2: &mut BTreeMap<String, serde_json::Value>, grant: &CapabilityGrantV2, time: WorldTime) -> Result<(), WorldError> {
-    validate_grant_body(grant, time)?;
-    world.verify_issuer_with_revocation_state(rev, grant)?;
-    World::verify_live_revocation_with_state(rev, grant)?;
-    world.verify_parent_chain_with_revocation_state(rev, grant)?;
-    let encoded = serde_json::to_value(grant)?;
-    if let Some(existing) = capability_grants_v2.get(&grant.grant_id)
-        && existing != &encoded
-    {
-        return Err(deny("immutable grant body changed"));
-    }
-    capability_grants_v2.insert(grant.grant_id.clone(), encoded);
-    Ok(())
-}
+#[path = "capability_grant_projection.rs"]
+mod grant_projection;
+pub(super) use grant_projection::{
+    validate_and_project_registered_grant,
+    validate_and_project_registered_grant_with_revocation_state,
+};
 
 #[allow(clippy::too_many_arguments)]
 fn apply_command_commit(
@@ -550,10 +541,8 @@ fn apply_command_commit(
     receipt: &CapabilityAuthorizationAuditReceipt,
     effect_receipt_links: &std::collections::BTreeMap<String, CapabilityEffectReceiptLink>,
     time: WorldTime,
-) -> Result<
-    super::capability_authz::command_projection::PreparedCapabilityCommandCommit,
-    WorldError,
-> {
+) -> Result<super::capability_authz::command_projection::PreparedCapabilityCommandCommit, WorldError>
+{
     let mut capability_grants_v2 = world.capability_grants_v2.clone();
     let mut capability_nonce_records = world.capability_nonce_records.clone();
     let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
@@ -793,7 +782,7 @@ fn apply_command_commit(
             capability_nonce_records,
             capability_authorization_receipts,
             capability_budget_accounts,
-            capability_effect_receipt_links,
+            control: world.prepare_control_links(capability_effect_receipt_links),
             capability_authorization_root,
         },
     )
@@ -805,8 +794,10 @@ fn prepare_effect_receipt_commit(
     intent_id: &str,
     authorization_receipt_id: &str,
     effect_receipt_id: &str,
-) -> Result<super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt, WorldError>
-{
+) -> Result<
+    super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt,
+    WorldError,
+> {
     let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
     let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
     if intent_id.trim().is_empty()
@@ -842,7 +833,7 @@ fn prepare_effect_receipt_commit(
                 super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt {
                     event: event.clone(),
                     capability_authorization_receipts,
-                    capability_effect_receipt_links,
+                    control: world.prepare_control_links(capability_effect_receipt_links),
                     capability_authorization_root,
                 },
             );
@@ -880,7 +871,7 @@ fn prepare_effect_receipt_commit(
         super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt {
             event: event.clone(),
             capability_authorization_receipts,
-            capability_effect_receipt_links,
+            control: world.prepare_control_links(capability_effect_receipt_links),
             capability_authorization_root,
         },
     )

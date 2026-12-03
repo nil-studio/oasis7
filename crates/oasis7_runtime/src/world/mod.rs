@@ -3,6 +3,7 @@ mod host_reads;
 pub use host_reads::{JournalEventPosition, RecipeExecutionReadiness};
 
 mod actions;
+mod control_prepare;
 pub(crate) use oasis7_world_state::world::{
     agent_claim_economic_publication, agent_claim_light_lifecycle_publication,
     agent_claim_terminal_publication, alliance_war_publication, economic_contract_publication,
@@ -39,8 +40,6 @@ pub use industrial::{
 mod native_resource_basis;
 mod ordinary_starter;
 pub use native_resource_basis::*;
-#[path = "../domains/capability_authz/mod.rs"]
-pub mod capability_authz;
 mod capability_authorization;
 mod capability_authorization_admin;
 mod capability_authorization_command;
@@ -48,18 +47,20 @@ pub(crate) mod capability_authorization_command_stage;
 mod capability_authorization_events;
 pub(crate) mod capability_authorization_publication;
 mod capability_authorization_state;
+#[path = "../domains/capability_authz/mod.rs"]
+pub mod capability_authz;
+mod provider_terminal_authority;
 pub(crate) mod session_delegation;
 #[cfg(test)]
 mod session_delegation_tests;
-mod provider_terminal_authority;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 mod capability_test_fixture;
 mod cognition_command;
 mod cognition_economy;
+mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
-mod cognition_economy_staged;
 mod cognition_feedback;
 mod cognition_gpd;
 mod cognition_orchestration;
@@ -934,57 +935,18 @@ impl World {
     }
 
     pub(super) fn enforce_pending_action_limit(&mut self) {
-        let max_len = self.runtime_memory_limits.max_pending_actions.max(1);
-        while self.pending_actions.len() > max_len {
-            let _ = self.pending_actions.pop_front();
-            self.runtime_backpressure_stats.pending_actions_evicted = self
-                .runtime_backpressure_stats
-                .pending_actions_evicted
-                .saturating_add(1);
-        }
+        self.bound_control_actions_hot();
     }
 
     pub(super) fn push_pending_effect_bounded(
         &mut self,
         intent: EffectIntent,
     ) -> Result<(), WorldError> {
-        let max_len = self.runtime_memory_limits.max_pending_effects.max(1);
-        if self.pending_effects.len() >= max_len
-            && !self.pending_effects.iter().any(|pending| {
-                !self
-                    .capability_effect_receipt_links
-                    .contains_key(&pending.identity_key())
-            })
-        {
-            // An authorization-linked intent represents a durable budget debit;
-            // refuse the new queue event rather than stranding its recovery receipt.
-            return Err(WorldError::CapabilityAuthorizationDenied {
-                reason: "effect queue is full of authorization-linked intents".to_string(),
-            });
-        }
-        self.pending_effects.push_back(intent);
-        self.enforce_pending_effect_limit();
-        Ok(())
+        self.push_control_effect_hot(intent)
     }
 
     pub(super) fn enforce_pending_effect_limit(&mut self) {
-        let max_len = self.runtime_memory_limits.max_pending_effects.max(1);
-        while self.pending_effects.len() > max_len {
-            let Some(eviction_index) = self.pending_effects.iter().position(|intent| {
-                !self
-                    .capability_effect_receipt_links
-                    .contains_key(&intent.identity_key())
-            }) else {
-                // Keep linked effects durable below a lowered limit; a real
-                // provider receipt can still close them after restart.
-                break;
-            };
-            let _ = self.pending_effects.remove(eviction_index);
-            self.runtime_backpressure_stats.pending_effects_evicted = self
-                .runtime_backpressure_stats
-                .pending_effects_evicted
-                .saturating_add(1);
-        }
+        self.bound_control_effects_hot();
     }
 
     pub(super) fn inflight_effect_capacity_reached(&self) -> bool {
@@ -1000,29 +962,7 @@ impl World {
     }
 
     pub(super) fn enforce_inflight_effect_limit(&mut self) {
-        let max_len = self.runtime_memory_limits.max_inflight_effects.max(1);
-        while self.inflight_effects.len() > max_len {
-            if let Some(first_key) = self
-                .inflight_effects
-                .keys()
-                .find(|intent_id| {
-                    !self
-                        .capability_effect_receipt_links
-                        .contains_key(*intent_id)
-                })
-                .cloned()
-            {
-                self.inflight_effects.remove(first_key.as_str());
-                self.runtime_backpressure_stats.inflight_effects_evicted = self
-                    .runtime_backpressure_stats
-                    .inflight_effects_evicted
-                    .saturating_add(1);
-            } else {
-                // Never drop an in-flight intent whose authorization budget
-                // is already debited and whose receipt link is still open.
-                break;
-            }
-        }
+        self.bound_control_inflight_hot();
     }
 
     pub(super) fn enforce_journal_event_limit(&mut self) {
@@ -1088,10 +1028,10 @@ pub use participant_devlocal::DevLocalParticipantAuthority;
 #[cfg(test)]
 mod persistence_fixture_identity_tests;
 
-pub mod incremental_body;
-pub mod incremental_body_event;
 pub mod incremental_action_original;
 pub mod incremental_action_physical;
+pub mod incremental_body;
+pub mod incremental_body_event;
 mod incremental_module_fee;
 pub(crate) mod incremental_module_fee_accounts;
 pub(crate) mod incremental_module_fee_contribution;

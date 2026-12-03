@@ -28,9 +28,8 @@ pub(crate) struct PendingActionQueueDelta {
 
 impl SubsystemDelta for PendingActionQueueDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
-        let queue = &mut ctx.world_mut().pending_actions;
         for expected_id in self.expected_front_ids {
-            let popped = queue.pop_front();
+            let popped = ctx.world_mut().pop_control_action_hot();
             debug_assert_eq!(popped.as_ref().map(|env| env.id), Some(expected_id));
         }
     }
