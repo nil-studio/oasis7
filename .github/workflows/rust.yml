@@ -704,7 +704,7 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client'}.intersection(packages))
+          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client', 'oasis7_world_service'}.intersection(packages))
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\n')
           PY_WINDOWS_CLIENT_SELECT
@@ -4007,6 +4007,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          # Compile legacy client-cache consumers without enabling their Unix-only store.
+          env -u RUSTC_WRAPPER cargo check -p oasis7_world_service --no-default-features --lib --locked
           for package in oasis7_client_storage oasis7_game_client; do
             args=(-p "$package" --lib --locked)
             env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/$package-list.txt"
