@@ -20,6 +20,8 @@ const workspace = '/home/runner/work/oasis7/oasis7';
 const toolRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/,'');
 let inspectorRoot = workspace;
 const environment = process.env;
+// Node handlers prepend GITHUB_PATH; candidate tools must not resolve helpers there.
+if (core.getInput('authority') === 'candidate-read') environment.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 const inspectorEnvironment = cacheGitEnvironment(environment);
 const metadata = {
   actualKey: core.getInput('key'),
