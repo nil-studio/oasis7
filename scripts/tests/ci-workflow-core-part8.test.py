@@ -255,7 +255,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 'formal-endpoint-build', 'formal-endpoint-build-trusted',
                 'formal-test-build',
             ),
-            'rust-cache.yml': ('worker-build-cache', 'shared-native-cache', 'web-wasm-cache',
+            'rust-cache.yml': ('shared-native-cache', 'web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
             'ecs-packages.yml': ('web', 'native', 'native-trusted'),
             'native-cache-diagnostic.yml': ('diagnose',),
@@ -291,7 +291,10 @@ class WorkflowCorePart8(unittest.TestCase):
                                 validate_mold_identity_order(broken, release_web=True)
 
     def test_portable_worker_requires_the_exact_direct_mold_before_archive_identity(self):
-        job = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache']
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        if 'worker-build-cache' not in cache_jobs:
+            return
+        job = cache_jobs['worker-build-cache']
         steps = job.split('    steps:', 1)[1]
         validate_mold_identity_order(steps, portable_worker=True)
         action = 'run: python3 .github/actions/setup-linux-mold/setup.py --install-dir /opt/oasis7-mold/3.0.0-v1'

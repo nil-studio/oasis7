@@ -2175,10 +2175,13 @@ class WorkerToolCache(unittest.TestCase):
                      'oasis7_dev_test_worker', 'helper.is_symlink()',
                      'os.execv(sys.executable'):
             self.assertIn(text, identity)
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
-        worker_tool_cache_writer(writer)
-        key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1]
-        self.assertIn(key.replace('steps.worker-meta.outputs', 'steps.worker-image-meta.outputs'), restore)
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        expected_key = ('worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-image-meta.outputs.definition_sha }}')
+        if 'worker-build-cache' in cache_jobs:
+            writer = portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker')
+            worker_tool_cache_writer(writer)
+            expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1].replace('steps.worker-meta.outputs', 'steps.worker-image-meta.outputs')
+        self.assertIn(expected_key, restore)
         self.assertIn('steps.worker-image-meta.outputs.root', restore)
         self.assertNotIn('restore-keys:', restore)
         self.assertNotIn('actions/cache/save@', job)
@@ -2205,10 +2208,12 @@ class WorkerToolCache(unittest.TestCase):
                         job.index('Execute selected group'))
 
     def test_exact_readers_and_sole_trusted_writer(self):
-        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
-        writer = cache_jobs['worker-build-cache']
-        worker_tool_cache_writer(writer)
-        expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1]
+        cache_workflow = (ROOT / '.github/workflows/rust-cache.yml').read_text()
+        cache_jobs = workflow_jobs(cache_workflow)
+        if 'worker-build-cache' in cache_jobs:
+            worker_tool_cache_writer(cache_jobs['worker-build-cache'])
+        else:
+            self.assertNotIn('worker-build-cli-v1', cache_workflow)
         self.assertEqual(CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['group'], 'workflow_governance')
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['tests'])
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
@@ -2237,10 +2242,15 @@ class WorkerToolCache(unittest.TestCase):
                 '          restore-keys: worker-build-cli-\n          key: worker-build-cli-v1-', 1))
 
     def test_prepare_hit_miss_and_real_failure_propagation(self):
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
-        for name, job in [('writer', writer), *([('legacy', JOBS['workspace-support-legacy'])] if 'workspace-support-legacy' in JOBS else [])]:
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        targets = ([('writer', portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker'),
+                     'name: Prepare verified Worker build tool')] if 'worker-build-cache' in cache_jobs else [])
+        if 'workspace-support-legacy' in JOBS:
+            targets.append(('legacy', JOBS['workspace-support-legacy'], 'name: Prepare verified Worker build tool'))
+        targets.append(('image', JOBS['workspace-support-other'], 'name: Prepare verified image Worker build tool'))
+        for name, job, step_name in targets:
             step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-                        if 'name: Prepare verified Worker build tool' in step)
+                        if step_name in step)
             self.assertIn('timeout-minutes: 11', step)
             script = textwrap.dedent(step.split('        run: |\n', 1)[1])
             for hit, command in [('true', 'check'), ('false', 'ensure'), ('', 'ensure')]:
@@ -2261,7 +2271,7 @@ class WorkerToolCache(unittest.TestCase):
 """
                         result = subprocess.run(['bash', '-euo', 'pipefail', '-c', stub + isolated + '\necho reached-build'],
                             env=dict(os.environ, TOOL_CACHE_HIT=hit, CODE=str(code), XDG_CACHE_HOME=str(root / 'cache'),
-                                     FIXTURE_ARCHIVE_ROOT=str(archive)), text=True, capture_output=True)
+                                     FIXTURE_ARCHIVE_ROOT=str(archive), WORKER_TOOL_ROOT=str(archive)), text=True, capture_output=True)
                         self.assertEqual(result.returncode, code, result.stderr)
                         self.assertIn('called:scripts/ci-worker-build.py ' + command, result.stdout)
                         self.assertEqual('reached-build' in result.stdout, code == 0)

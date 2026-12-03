@@ -3,11 +3,16 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {
   physicalPath,
   restoreFullCache,
   saveFullCache,
   verifyFullCacheAuthority,
+  verifyCandidateReadAuthority,
+  resolveCandidateSource,
+  candidatePolicyFiles,
   verifiedNpmLockDigest,
 } from '../ci-trusted-full-regression-cache-transport.mjs';
 
@@ -20,6 +25,176 @@ const trunk = {
   installerHashFiles: digest,
 };
 const cwd = '/home/runner/work/oasis7/oasis7';
+
+test('candidate cache identity is read-only and separate from the main writer', () => {
+  const env = {
+    GITHUB_ACTIONS:'true', GITHUB_REPOSITORY:'nil-studio/oasis7', GITHUB_REF:'refs/heads/main',
+    GITHUB_WORKFLOW_REF:'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
+    GITHUB_JOB:'candidate-full-regression', GITHUB_SHA:sha, GITHUB_WORKFLOW_SHA:sha,
+    GITHUB_RUN_ID:'1234', GITHUB_RUN_ATTEMPT:'1', GITHUB_EVENT_NAME:'workflow_dispatch',
+    RUNNER_ENVIRONMENT:'github-hosted', RUNNER_OS:'Linux', RUNNER_ARCH:'X64',
+    ACTIONS_CACHE_SERVICE_V2:'True', ACTIONS_CACHE_MODE:'read',
+  };
+  const source = 'c'.repeat(40);
+  const identity = {head:source, selectedSource:source, resolvedSource:source, platform:'linux', uid:1001, gid:1001};
+  const dispatch = {run_mode:'full', source_ref:'refs/tags/candidate'};
+  for (const role of ['wasm-bindgen']) {
+    verifyCandidateReadAuthority(env, identity, 'restore', dispatch, role);
+    assert.throws(() => verifyCandidateReadAuthority(env, identity, 'save', dispatch, role));
+  }
+  for (const [key,value] of [
+    ['GITHUB_ACTIONS','false'], ['GITHUB_REPOSITORY','fork/oasis7'],
+    ['GITHUB_REF','refs/pull/1/merge'], ['GITHUB_WORKFLOW_REF','nil-studio/oasis7/.github/workflows/rust.yml@refs/heads/main'],
+    ['GITHUB_JOB','full-regression'], ['GITHUB_SHA',source], ['GITHUB_WORKFLOW_SHA',source],
+    ['GITHUB_RUN_ID','0'], ['GITHUB_RUN_ATTEMPT',''], ['GITHUB_EVENT_NAME','schedule'],
+    ['RUNNER_ENVIRONMENT','self-hosted'], ['RUNNER_OS','Windows'], ['RUNNER_ARCH','ARM64'],
+    ['ACTIONS_CACHE_SERVICE_V2','false'], ['ACTIONS_CACHE_MODE','write'],
+  ]) assert.throws(() => verifyCandidateReadAuthority({...env,[key]:value}, identity, 'restore', dispatch, 'wasm-bindgen'),key);
+  for (const change of [
+    {head:sha}, {selectedSource:sha}, {resolvedSource:sha}, {head:'main'},
+    {platform:'darwin'}, {uid:0}, {gid:0},
+  ]) assert.throws(() => verifyCandidateReadAuthority(env, {...identity,...change}, 'restore', dispatch, 'wasm-bindgen'));
+  for (const inputs of [undefined, {}, {...dispatch,run_mode:'fast'}, {...dispatch,source_ref:''}]) {
+    assert.throws(() => verifyCandidateReadAuthority(env, identity, 'restore', inputs, 'wasm-bindgen'));
+  }
+  for (const role of ['npm','trunk','sentinel','unknown']) {
+    assert.throws(() => verifyCandidateReadAuthority(env, identity, 'restore', dispatch, role));
+  }
+  assert.throws(() => verifyFullCacheAuthority(env, identity, 'restore', dispatch));
+  assert.throws(() => verifyCandidateReadAuthority(env, {...identity,head:sha,selectedSource:sha,resolvedSource:sha}, 'restore', dispatch, 'wasm-bindgen'));
+});
+
+test('the actual candidate workflow restores finite roles with explicit archive geometry', async () => {
+  const workflow = await fs.readFile(new URL('../../.github/workflows/rust-full.yml', import.meta.url), 'utf8');
+  const candidate = workflow.split('\n  candidate-full-regression:\n')[1].split('\n  full-gate:\n')[0];
+  assert.match(candidate, /cache-mode: read/);
+  assert.equal((candidate.match(/INPUT_AUTHORITY: candidate-read/g) || []).length,1);
+  for (const role of ['wasm-bindgen']) assert.match(candidate,new RegExp(`INPUT_ROLE: ${role}`));
+  assert.match(candidate, /uses: actions\/cache\/restore@/);
+  assert.match(candidate, /path: \$\{\{ runner.temp \}\}\/ci-tools\/trunk-x86_64-unknown-linux-gnu.tar.gz/);
+  assert.match(candidate, /test -x "\$bindgen_bin"/);
+  assert.match(candidate, /wasm-bindgen \$WASM_BINDGEN_LOCK_VERSION/);
+  const action = await fs.readFile(new URL('../../.github/actions/full-regression-cache/run.mjs', import.meta.url), 'utf8');
+  assert.match(action, /resolveCandidateSource\(inputs\?\.source_ref, workspace, inspectorEnvironment\)/);
+  assert.match(action, /identity.resolvedSource/);
+  assert.match(action, /authority === 'main' && !hit/);
+  assert.match(action, /verifyCandidatePolicyTools\(toolRoot,workspace,environment.GITHUB_WORKFLOW_SHA\)/);
+});
+
+test('source references resolve actual commits without accepting missing or ambiguous names', async () => {
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'candidate-ref-'));
+  const git = (...args) => execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+  try {
+    git('init','--quiet');
+    git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','--allow-empty','-m','fixture');
+    const source = git('rev-parse','HEAD');
+    git('branch','candidate'); git('tag','release');
+    git('update-ref','refs/remotes/origin/remote-only',source);
+    for (const ref of [source,'candidate','refs/heads/candidate','release','refs/tags/release','remote-only','refs/heads/remote-only']) {
+      assert.equal(resolveCandidateSource(ref,root,process.env),source);
+    }
+    git('tag','candidate');
+    git('tag','remote-only');
+    git('branch','divergent',source);
+    git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','--allow-empty','-m','next');
+    git('update-ref','refs/remotes/origin/divergent',git('rev-parse','HEAD'));
+    for (const ref of ['candidate','remote-only','divergent','missing','--help','',null]) {
+      assert.throws(() => resolveCandidateSource(ref,root,process.env));
+    }
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
+});
+
+test('workflow tools authorize a historical checkout independently of its old action', async () => {
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'candidate-policy-'));
+  const repositoryRoot = path.join(root,'repo');
+  const current = path.resolve(import.meta.dirname,'../..');
+  const git = (...args) => execFileSync('git',['-C',repositoryRoot,...args],{encoding:'utf8'}).trim();
+  const commit = message => git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','-am',message);
+  try {
+    await fs.mkdir(repositoryRoot); git('init','--quiet');
+    for (const name of candidatePolicyFiles) {
+      await fs.mkdir(path.dirname(path.join(repositoryRoot,name)),{recursive:true});
+      await fs.writeFile(path.join(repositoryRoot,name),execFileSync('git',[
+        '-C',current,'show',`aa77b4b1935438e071230e81894d45da69cec129:${name}`,
+      ],{maxBuffer:8 * 1024 * 1024}));
+    }
+    git('add','.'); commit('historical candidate'); const source = git('rev-parse','HEAD');
+    for (const name of candidatePolicyFiles) await fs.copyFile(path.join(current,name),path.join(repositoryRoot,name));
+    commit('workflow policy'); const policy = git('rev-parse','HEAD'); git('checkout','--quiet',source);
+    git('replace',policy,source);
+    assert.equal(git('show',`${policy}:.github/actions/full-regression-cache/run.mjs`),
+      git('show',`${source}:.github/actions/full-regression-cache/run.mjs`));
+    const fakeBin = path.join(root,'fake-bin'); await fs.mkdir(fakeBin);
+    for (const name of ['git','python3','node']) await fs.writeFile(path.join(fakeBin,name),'#!/bin/sh\nexit 77\n',{mode:0o755});
+    const poisoned = {...process.env,PATH:`${fakeBin}:${process.env.PATH}`,
+      GIT_DIR:path.join(root,'missing-git'),GIT_WORK_TREE:path.join(root,'missing-tree'),GIT_CONFIG_COUNT:'1'};
+    const workflow = await fs.readFile(path.join(current,'.github/workflows/rust-full.yml'),'utf8');
+    const script = workflow.split("/usr/bin/python3 -I - <<'PY_CACHE_POLICY'\n")[1].split('\n          PY_CACHE_POLICY')[0]
+      .split('\n').map(line => line.slice(10)).join('\n');
+    const output = path.join(root,'environment');
+    execFileSync('/usr/bin/python3',['-I','-c',script],{cwd:repositoryRoot,env:{...poisoned,
+      GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
+    const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
+    const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
+    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned);
+    assert.match(execFileSync('/usr/bin/python3',['-s',path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
+      {cwd:repositoryRoot,encoding:'utf8'}),/Archive inspection/);
+    const sdk = await import(pathToFileURL(path.join(directory,'vendor/actions-cache-explicit-context/index.mjs')));
+    const sandbox = path.join(root,'home/runner/work/oasis7/oasis7');
+    const cache = path.join(root,'home/runner/.cache/oasis7/wasm-bindgen-cli/0.2.130');
+    const archive = path.join(root,'archive');
+    await fs.mkdir(sandbox,{recursive:true}); await fs.mkdir(cache,{recursive:true}); await fs.mkdir(archive);
+    await fs.writeFile(path.join(cache,'payload'),'original');
+    await sdk.tar.createTar(archive,[path.relative(sandbox,cache)],'zstd-without-long',sandbox);
+    const packed = path.join(archive,sdk.utils.getCacheFileName('zstd-without-long'));
+    const marker = path.join(root,'user-site-ran');
+    const inspectorEnv = {PATH:process.env.PATH,HOME:path.join(root,'user-home')};
+    const site = execFileSync('/usr/bin/python3',['-s','-c','import site; print(site.getusersitepackages())'],{env:inspectorEnv,encoding:'utf8'}).trim();
+    assert.ok(site.startsWith(inspectorEnv.HOME + path.sep));
+    await fs.mkdir(site,{recursive:true});
+    await fs.writeFile(path.join(site,'usercustomize.py'),`import pathlib; pathlib.Path(${JSON.stringify(marker)}).write_text('ran')\n`);
+    const bindHelper = text => new Function('execFileSync','inspectorRoot','metadata','workspace',
+      'return (' + text.slice(text.indexOf('function helper('),text.indexOf('async function save(')).trim() + ')')(
+      execFileSync,directory,{bindgenLockVersion:'0.2.130'},repositoryRoot);
+    const checkInspect = async helper => {
+      const inspect = () => helper('inspect','wasm-bindgen',['--archive',packed],inspectorEnv,70_000);
+      if (process.platform === 'darwin' && (await fs.lstat('/home')).isSymbolicLink()) {
+        assert.throws(inspect,/archive destination uses a symlink/);
+      } else {
+        const inspected = inspect();
+        assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
+      }
+    };
+    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','f0e455ccdc1695715c0f5446eb0cff04e48d6198:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
+    assert.equal(await fs.readFile(marker,'utf8'),'ran'); await fs.unlink(marker);
+    await checkInspect(bindHelper(await fs.readFile(path.join(directory,'.github/actions/full-regression-cache/run.mjs'),'utf8')));
+    await assert.rejects(fs.stat(marker),{code:'ENOENT'});
+    await fs.rm(cache,{recursive:true});
+    await sdk.tar.extractTar(packed,'zstd-without-long',sandbox);
+    assert.equal(await fs.readFile(path.join(cache,'payload'),'utf8'),'original');
+    assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
+    const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
+      resolvedSource:tools.resolveCandidateSource(source,repositoryRoot,poisoned),platform:'linux',uid:1001,gid:1001};
+    const environment = {GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'nil-studio/oasis7',
+      GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
+      GITHUB_SHA:policy,GITHUB_WORKFLOW_SHA:policy,GITHUB_JOB:'candidate-full-regression',
+      GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'workflow_dispatch',
+      RUNNER_ENVIRONMENT:'github-hosted',RUNNER_OS:'Linux',RUNNER_ARCH:'X64',
+      ACTIONS_CACHE_SERVICE_V2:'True',ACTIONS_CACHE_MODE:'read'};
+    const dispatch = {run_mode:'full',source_ref:source};
+    const historical = await import(pathToFileURL(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
+    assert.throws(() => historical.verifyFullCacheAuthority(environment,identity,'restore',dispatch));
+    tools.verifyCandidateReadAuthority(environment,identity,'restore',dispatch,'wasm-bindgen');
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,source),/differs/);
+    const dependency = path.join(directory,'scripts/ci_process_runner.py');
+    await fs.appendFile(dependency,'\n# changed\n');
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),/differs/);
+    await fs.unlink(dependency);
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),{code:'ENOENT'});
+    for (const name of candidatePolicyFiles) await fs.copyFile(path.join(repositoryRoot,name),path.join(directory,name));
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned),/differs/);
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
+});
 
 test('only the dedicated trusted main full workflow and exact source are authorized', () => {
   const env = {

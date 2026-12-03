@@ -387,3 +387,203 @@ fn missing_staging_metadata_never_becomes_an_empty_scope() {
         "missing metadata opened/recreated scope in cases {failures:?}"
     );
 }
+
+#[test]
+fn missing_or_replaced_owner_never_grants_a_second_live_scope() {
+    let mut rejected = Vec::new();
+    for replace in [false, true] {
+        let mut f = fixture();
+        f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
+        let original = f.create().unwrap();
+        f.publish(&original, 0);
+        let path = lease_store::path(f.store.root(), WORLD).with_extension("owner");
+        let held_inode = std::fs::metadata(&path).unwrap().ino();
+        if replace {
+            let replacement = path.with_extension("replacement");
+            std::fs::write(&replacement, []).unwrap();
+            assert_ne!(std::fs::metadata(&replacement).unwrap().ino(), held_inode);
+            std::fs::rename(replacement, &path).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        // Public recovery must not establish another owner while original is
+        // still alive. A per-transaction retention lock cannot replace it.
+        let second = recover(&f, [], 0, cp(0));
+        eprintln!(
+            "replace={replace} accepted={} failure={:?}",
+            second.is_ok(),
+            second.as_ref().err()
+        );
+        rejected.push(matches!(second, Err(Error::RecoveryRequired)));
+        drop(second);
+        drop(original);
+    }
+    assert_eq!(
+        rejected,
+        [true, true],
+        "missing/replaced live owner accepted"
+    );
+}
+
+#[test]
+fn damaged_scope_binding_stops_live_authority_and_preserves_staging() {
+    for damage in 0..7 {
+        let f = fixture();
+        let scope = f.create().unwrap();
+        f.publish(&scope, 0);
+        let binding = scope.lease_path.with_extension("binding");
+        let before = std::fs::read(&scope.lease_path).unwrap();
+        let mut bytes = std::fs::read(&binding).unwrap();
+        assert_eq!(bytes.len(), 28);
+        match damage {
+            0 => std::fs::remove_file(&binding).unwrap(),
+            1 => std::fs::write(&binding, []).unwrap(),
+            2 => std::fs::write(&binding, &bytes[..27]).unwrap(),
+            3..=5 => {
+                bytes[[0, 4, 20][damage - 3]] ^= 1;
+                std::fs::write(&binding, bytes).unwrap();
+            }
+            _ => {
+                std::fs::hard_link(&binding, binding.with_extension("extra")).unwrap();
+            }
+        }
+        assert!(matches!(
+            scope.renew_existing(live(&f).cid, DATA.len() as u32, 1),
+            Err(Error::RecoveryRequired)
+        ));
+        assert!(matches!(scope.expire(1000), Err(Error::RecoveryRequired)));
+        assert!(matches!(
+            scope.begin_publication(1),
+            Err(Error::RecoveryRequired)
+        ));
+        assert_eq!(std::fs::read(&scope.lease_path).unwrap(), before);
+        f.alive();
+        drop(scope);
+        assert!(recover(&f, [], 0, cp(0)).is_err());
+    }
+}
+
+#[test]
+fn owner_identity_is_checked_after_initial_manifest_publication() {
+    let f = fixture();
+    let result =
+        VerifiedAssetScope::create_with(f.store.clone(), &f.budget, WORLD, |path, entries| {
+            lease_store::save(path, entries)?;
+            std::fs::remove_file(path.with_extension("binding")).unwrap();
+            Ok(())
+        });
+    assert!(matches!(result, Err(Error::RecoveryRequired)));
+    let manifest = lease_store::path(f.store.root(), WORLD);
+    let before = std::fs::read(&manifest).unwrap();
+    assert!(matches!(
+        recover(&f, [], 0, cp(0)),
+        Err(Error::RecoveryRequired)
+    ));
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+}
+
+#[test]
+fn scope_owner_excludes_an_independent_process_after_replacement() {
+    const CHILD: &str = "OASIS7_CAS_OWNER_CHILD";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let scope = VerifiedAssetScope::recover(
+            crate::LocalCasStore::new(std::path::PathBuf::from(root)),
+            &MemoryBudget::new(32 << 20, 0).unwrap(),
+            WORLD,
+            Some(Recovery {
+                checkpoint: cp(0),
+                references: [],
+            }),
+            0,
+        );
+        if std::env::var_os("OASIS7_CAS_REPLACED").is_some() {
+            assert!(matches!(scope, Err(Error::RecoveryRequired)));
+        } else {
+            assert!(matches!(scope, Err(Error::Backpressure)));
+        }
+        return;
+    }
+    for replace in [false, true] {
+        let f = fixture();
+        let scope = f.create().unwrap();
+        f.publish(&scope, 0);
+        if replace {
+            let path = scope.lease_path.with_extension("owner");
+            let temp = path.with_extension("replacement");
+            std::fs::write(&temp, []).unwrap();
+            assert_ne!(
+                std::fs::metadata(&path).unwrap().ino(),
+                std::fs::metadata(&temp).unwrap().ino()
+            );
+            std::fs::rename(temp, path).unwrap();
+        }
+        let log = f.store.root().join("child.log");
+        let output = std::fs::File::create(&log).unwrap();
+        let name = format!(
+            "{}::scope_owner_excludes_an_independent_process_after_replacement",
+            module_path!()
+        );
+        let name = name.split_once("::").unwrap().1;
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, f.store.root())
+            .env_remove("OASIS7_CAS_REPLACED")
+            .stdout(output.try_clone().unwrap())
+            .stderr(output);
+        if replace {
+            command.env("OASIS7_CAS_REPLACED", "1");
+        }
+        let mut child = command.spawn().unwrap();
+        let start = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if start.elapsed() > std::time::Duration::from_secs(10) {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!(
+                    "owner process timeout: {}",
+                    std::fs::read_to_string(&log).unwrap()
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let output = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            status.success() && output.contains("1 passed; 0 failed; 0 ignored"),
+            "{output}"
+        );
+        drop(scope);
+    }
+}
+
+#[test]
+fn references_iterator_cannot_bypass_owner_confirmation_or_retire_pins() {
+    for recovery in [false, true] {
+        let f = fixture();
+        let scope = f.create().unwrap();
+        f.publish(&scope, 0);
+        let path = scope.lease_path.clone();
+        let before = std::fs::read(&path).unwrap();
+        let references = std::iter::from_fn(|| {
+            std::fs::remove_file(path.with_extension("binding")).unwrap();
+            None::<BlobDescriptor>
+        });
+        let result = if recovery {
+            drop(scope);
+            recover(&f, references, 1000, cp(1)).map(|_| ())
+        } else {
+            let result = scope.reconcile(cp(1), references, 1000);
+            assert!(matches!(
+                scope.contains(&live(&f).cid, DATA.len() as u32, 0),
+                Err(Error::RecoveryRequired)
+            ));
+            result
+        };
+        assert!(matches!(result, Err(Error::RecoveryRequired)));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        f.alive();
+    }
+}
