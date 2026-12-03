@@ -6031,11 +6031,13 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             policy_needs_preview = False
             policy_needs_docker_fixture = False
         elif plan.get('test_policy_changed') is True:
-            owners = (policy_owner_packages if policy_owner_packages is not None
-                      else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
-            policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
-            policy_needs_builtin = bool(builtin_owners & policy_pkgs)
-            policy_needs_preview = bool(preview_owners & policy_pkgs)
+            # Workspace cargo build unifies <pkg>/test_tier_full transitively across
+            # selected packages (e.g. oasis7_chain_runtime/client_cli/world_service/
+            # ops_tools/provider_tools -> oasis7_runtime/test_tier_full). Fail closed
+            # to every fixture owner present in selected_ord_set so Stage 3 never
+            # under-declares deferred_host_docker_wasm_fixtures.
+            policy_needs_builtin = bool(builtin_owners & selected_ord_set)
+            policy_needs_preview = bool(preview_owners & selected_ord_set)
             policy_needs_docker_fixture = policy_needs_builtin or policy_needs_preview
         else:
             policy_needs_builtin = True
