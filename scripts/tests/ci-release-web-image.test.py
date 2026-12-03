@@ -91,8 +91,8 @@ class SourceCompatibility(unittest.TestCase):
 
 class WorkflowRouting(unittest.TestCase):
     ROOT = globals()['ROOT']
-    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59"
-    KEY = "ci-rust-release-web-f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59"
+    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
+    KEY = "ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
 
     @staticmethod
     def job(text, name):
@@ -109,7 +109,7 @@ class WorkflowRouting(unittest.TestCase):
         assert 'ref: ${{ github.workflow_sha }}' in body
         assert "fetch-depth: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true' && '0' || '1' }}" in body
         assert "sparse-checkout: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && '.github/actions/setup-linux-mold' || '' }}" in body
-        assert '--preflight --image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591 --source' in body
+        assert '--preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source' in body
         assert 'ref: ${{ needs.plan.outputs.checkoutSha }}' in body
         assert 'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"' in body
         assert body.index('Verify the fixed Release Web image from trusted workflow tools') < body.index('Configure pinned mold')
@@ -170,7 +170,7 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn('image: ' + self.IMAGE, job)
         self.assertIn('RUST_RELEASE_WEB_IMAGE: ' + self.IMAGE, job)
         self.assertIn('fetch-depth: 0', job)
-        self.assertIn('--preflight --image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591 --source', job)
+        self.assertIn('--preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source', job)
         self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", job)
         self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: release-web-image', job)
         self.assertIn('shared-key: ' + self.KEY, job)

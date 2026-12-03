@@ -161,8 +161,11 @@ impl ViewerRuntimeLiveServer {
             let event_id = event.id;
             let mut event = event.clone();
             event.runtime_event = None;
-            oasis7_viewer_codec::write_response_json(writer, &ViewerResponse::Event { event })
-                .map_err(|error| ViewerRuntimeLiveServerError::Serde(error.to_string()))?;
+            crate::native_viewer_codec::write_response_json(
+                writer,
+                &ViewerResponse::Event { event },
+            )
+            .map_err(|error| ViewerRuntimeLiveServerError::Serde(error.to_string()))?;
             writer.write_all(b"\n")?;
             writer.flush()?;
             self.private_chat_event_owners.remove(&event_id);

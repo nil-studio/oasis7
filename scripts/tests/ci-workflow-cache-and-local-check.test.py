@@ -115,8 +115,9 @@ class PortableCacheContainers(unittest.TestCase):
 
     def test_both_jobs_use_finite_containers_and_remove_the_mixed_launcher(self):
         jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        self.assertNotIn('worker-build-cache', jobs)
         authority = self.authority()
-        for kind, name in (('browser', 'browser-archive-cache'), ('worker', 'worker-build-cache')):
+        for kind, name in (('browser', 'browser-archive-cache'),):
             job = jobs[name]
             self.assertIn('    container:', job)
             authority.portable_cache_container_layout(job, kind)
@@ -131,8 +132,7 @@ class PortableCacheContainers(unittest.TestCase):
         jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
         authority = self.authority()
         authority.browser_archive_cache_writer(jobs['browser-archive-cache'])
-        authority.worker_tool_cache_writer(jobs['worker-build-cache'])
-        for kind, name in (('browser', 'browser-archive-cache'), ('worker', 'worker-build-cache')):
+        for kind, name in (('browser', 'browser-archive-cache'),):
             job = jobs[name]
             for before, after in [('--user 1001:1001', '--user 0:0'),
                                   ('/home/runner/work/_temp:/home/runner/work/_temp', '/:/home/runner/work/_temp'),
@@ -144,12 +144,6 @@ class PortableCacheContainers(unittest.TestCase):
 
     def test_direct_tool_commands_preserve_real_failure_without_startup_interception(self):
         jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
-        worker = ('if [[ "$TOOL_CACHE_HIT" == true ]]; then\n'
-                  '  python3 scripts/ci-worker-build.py check --root /home/runner/.cache/oasis7/worker-build/0.7.5\n'
-                  'else\n  python3 scripts/ci-worker-build.py ensure --root /home/runner/.cache/oasis7/worker-build/0.7.5\nfi\n')
-        step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', jobs['worker-build-cache'], re.M | re.S)
-                    if 'id: prepare-worker' in step)
-        self.assertEqual(textwrap.dedent(step.split('        run: |\n', 1)[1]).strip(), worker.strip())
         browser = ('python3 scripts/ci-browser-deps.py fetch --component fonts-noto-cjk '
                    '--cache-base /home/runner/work/_temp/oasis7-browser-archives\n')
         self.assertIn('        run: ' + browser, jobs['browser-archive-cache'])
@@ -158,15 +152,12 @@ class PortableCacheContainers(unittest.TestCase):
             stub = root / 'python3'
             stub.write_text('#!/bin/sh\nprintf "<%s>\\n" "$@"\nexit "${FIXTURE_EXIT:-0}"\n')
             stub.chmod(0o755)
-            for template in (worker, browser):
-                for hit in ('true', 'false'):
-                    for code in (0, 19):
-                        env = dict(PATH=str(root) + ':' + os.environ['PATH'], HOME=str(root),
-                                   TOOL_CACHE_HIT=hit, FIXTURE_EXIT=str(code))
-                        result = subprocess.run(['bash', '-e', '-c', template + 'echo reached\n'],
-                                                env=env, capture_output=True, text=True)
-                        self.assertEqual(result.returncode, code, result.stderr)
-                        self.assertEqual('reached' in result.stdout, code == 0)
+            for code in (0, 19):
+                env = dict(PATH=str(root) + ':' + os.environ['PATH'], HOME=str(root), FIXTURE_EXIT=str(code))
+                result = subprocess.run(['bash', '-e', '-c', browser + 'echo reached\n'],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual('reached' in result.stdout, code == 0)
 
 
 
@@ -558,7 +549,7 @@ class RustCacheIdempotencyTests(unittest.TestCase):
         import re
         text = (ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8')
         jobs_section = text.split('\njobs:\n', 1)[1]
-        for job_name in ('shared-native-cache', 'rust-image-component-cache', 'web-wasm-cache'):
+        for job_name in ('rust-image-component-cache', 'web-wasm-cache'):
             match = re.search(rf'^  {re.escape(job_name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)', jobs_section, re.M | re.S)
             self.assertIsNotNone(match, job_name)
             job = match.group(1)

@@ -4,7 +4,7 @@
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|full-core|full-support|cache-native] [--repo-root PATH] [--group NAME] [--plan PATH] [--ordinary-partition NAME] [--support-plan-file PATH|--support-plan JSON|--support-profiles JSON] [--support-partition NAME] [--support-execution all|host|image] [--full-support-phase before-cross-uid|after-cross-uid] [--rust-baseline-phase checks]
+Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|full-core|full-support] [--repo-root PATH] [--group NAME] [--plan PATH] [--ordinary-partition NAME] [--support-plan-file PATH|--support-plan JSON|--support-profiles JSON] [--support-partition NAME] [--support-execution all|host|image] [--full-support-phase before-cross-uid|after-cross-uid] [--rust-baseline-phase checks]
 
   commit        Run explicit local diagnostics; the ordinary pre-commit hook remains a no-op.
   required      Run the explicit heavier required gate for local validation and PR gate.
@@ -13,7 +13,6 @@ Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|f
   full-extended Run only extensions; hosted full must also run every required group and platform.
   full-core     Run doc/fmt plus the heaviest `oasis7 --tests` full-tier shard.
   full-support  Run the remaining support crates/viewer shard plus `oasis7 --lib --bins`.
-  cache-native  Compile missing shared-cache variants without running tests.
 
 Requires Python 3.11 or newer with the standard-library tomllib module.
 The runner discovers a supported interpreter on PATH.
@@ -695,6 +694,8 @@ run_oasis7_workspace_support_crate_tests() {
   run_cargo test -p oasis7_wasm_executor --features wasmtime --lib
   run_cargo test -p oasis7_wasm_executor --features wasmtime --all-targets --locked
   run_cargo test -p oasis7_secure_envelope -p oasis7_context --all-targets --locked
+  run_cargo test -p oasis7_private_fs --all-targets --locked
+  run_cargo_clippy -p oasis7_private_fs --all-targets --locked
   run_cargo test -p oasis7_local_signer --test context_cli --locked
   # Native tool tests build the real template with the installed stable WASM target.
   OASIS7_WASM_BUILD_STD=0 run_cargo test -p wasm_build_suite -p wasm_module_observe
@@ -1167,6 +1168,7 @@ PY_TELEMETRY
 }
 
 run_workflow_governance_baseline_contract_tests() {
+  run python3 ./scripts/tests/test_stage_s1_memory_sample.py
   run node ./scripts/tests/cache-permission-probe.test.cjs
   run bash ./scripts/tests/plan-wasm-determinism-scope.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh
@@ -1726,11 +1728,6 @@ run_full_support_tier_tests() {
   run_oasis7_test_tier_with_viewer wasmtime --lib --bins
 }
 
-run_shared_native_cache_builds() {
-  # Independent trusted cache runners start with no full-test target outputs.
-  run python3 "$driver_dir/ci-shared-native-cache.py" --repo-root "$repo_root"
-}
-
 run_full_required_superset() {
   run bash ./scripts/tests/testnet-packages-macos-arm64-contract.test.sh
   run_required_gate_checks
@@ -1935,7 +1932,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 case "$tier" in
-  commit|required|full|full-standard|full-extended|full-core|full-support|cache-native) ;;
+  commit|required|full|full-standard|full-extended|full-core|full-support) ;;
   *)
     usage
     exit 1
@@ -2085,7 +2082,6 @@ else
         *) run_full_support_tier_tests "$full_support_phase" ;;
       esac
       ;;
-    cache-native) run_shared_native_cache_builds ;;
   esac
 fi
 

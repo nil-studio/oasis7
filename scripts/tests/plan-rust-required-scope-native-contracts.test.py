@@ -682,7 +682,12 @@ class AuthorityConsumerContracts(_ScopeFixtureBase):
         target = config['ordinary_fast_targets']['chain-authority']
         self.assertEqual(target['features'], ['node-libp2p', 'test_tier_required', 'wasmtime'])
         self.assertFalse(target['default_features'])
-        self.assertEqual(len(target['case_prefixes']), 3)
+        self.assertEqual(set(target['case_prefixes']), {
+            'native_viewer_codec::tests::',
+            'execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::',
+            'execution_bridge_real_tests::real_execution_bridge::formal_node_hook::tests::',
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::',
+        })
         for fragment in ('recovery_commit_adapter_uses_original_authority_from_successor_anchor',
                          'actual_node_tcp_provider_cold_object_restart_continues',
                          'actual_node_pending_apply_recovers_after_publication_failure',

@@ -1043,6 +1043,9 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_private_fs"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1232,6 +1235,9 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_private_fs"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1420,6 +1426,9 @@
         }
       ],
       "forbidden": [
+        {
+          "name": "oasis7_private_fs"
+        },
         {
           "name": "oasis7_runtime_host"
         },
@@ -1870,6 +1879,42 @@
       "forbidden": [
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
         }
       ],
       "kinds": [
@@ -1921,7 +1966,7 @@
         }
       ],
       "allows": [
-        "Viewer codec calls native L2/L4 owners on both host and wasm32 without oasis7 umbrella"
+        "Viewer presentation codec uses client DTOs; native archive encoding belongs to Chain Runtime"
       ],
       "exceptions": [],
       "required_profiles": [

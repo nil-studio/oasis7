@@ -866,6 +866,23 @@ fn protected_tcp_signer_workers_apply_transition_and_continue_after_node_restart
         Err(error) => error,
     };
     drop(lost_reply); // A pre-bind startup failure still owns its offered socket.
+    // TCP close only requests release. The provider's connection thread must
+    // durably acknowledge the rotated lease before a new startup can acquire.
+    let release_deadline = Instant::now() + Duration::from_secs(3);
+    while !identities[late_index]
+        .provider
+        .backend
+        .snapshot()
+        .lease_token_digest
+        .is_empty()
+    {
+        assert!(
+            Instant::now() < release_deadline,
+            "lost-reply signer lease did not release; provider errors={:?}",
+            identities[late_index].provider.server.errors()
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
     let committed_install_state = identities[late_index].provider.backend.snapshot().state;
     assert!(
         committed_install_state.pending_install.is_none(),

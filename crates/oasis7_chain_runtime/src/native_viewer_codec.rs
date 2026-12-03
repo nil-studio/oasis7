@@ -136,3 +136,7 @@ pub fn response_to_json(response: &ViewerResponse) -> Result<String, serde_json:
 pub fn request_from_json(json: &str) -> Result<ViewerRequest, serde_json::Error> {
     serde_json::from_str(json)
 }
+
+#[cfg(test)]
+#[path = "native_viewer_codec_tests.rs"]
+mod tests;

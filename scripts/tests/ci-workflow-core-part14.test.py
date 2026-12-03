@@ -255,12 +255,12 @@ def windows_gate_dependencies(jobs, gate):
         wal_gate = section('windows-wal-gate')
         if (not re.search(r'^    needs: select$', native, re.M)
                 or not re.search(r'^    runs-on: windows-2022$', native, re.M)
-                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'" not in native
+                or "always() && !cancelled() && needs.select.result == 'success' && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true')" not in native
                 or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
                 or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
             raise ValueError('Windows qualification requires the actual native consumer')
         if ("wal = needs.pop('windows-local-wal')" not in wal_gate
-                or "wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')" not in wal_gate
+                or "wal.get('result') != ('success' if selected_native else 'skipped')" not in wal_gate
                 or "outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']" not in wal_gate
                 or "re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))" not in wal_gate):
             raise ValueError('Windows qualification must be independently verified before legacy validation')
@@ -539,7 +539,7 @@ class WorkflowCorePart14(unittest.TestCase):
                 (', windows-local-wal', ', windows-local-wal, unrelated-extra'),
                 ('  windows-local-wal:\n', '  unrelated-extra:\n'),
                 ("wal = needs.pop('windows-local-wal')", "wal = needs['windows-local-wal']"),
-                ("wal.get('result') != ('success' if selected_wal == 'true' else 'skipped')", "False"),
+                ("wal.get('result') != ('success' if selected_native else 'skipped')", "False"),
                 ("outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']", "False"),
                 ("re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))", "True"),
             ))

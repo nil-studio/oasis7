@@ -103,7 +103,7 @@ def workspace_support_image_matrix(job):
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
+        r"'ghcr\.io/nil-studio/oasis7/(ci-rust-(?:build|package-runtime))@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
         return None
@@ -133,7 +133,7 @@ def workspace_support_image_matrix(job):
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': 'ci-rust-build-' + container[2]}
+            'image': f'{container[2]}-{container[3]}'}
     if container[1]:
         keys['signer-image'] = 'ci-rust-build-' + container[1]
     assert len(caches) == len(keys)
@@ -375,7 +375,6 @@ class AptWorkflow(unittest.TestCase):
             expected['rust', 'full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         if '    container:' not in JOBS['fleet-health']:
             expected['rust', 'fleet-health', 'Ensure Linux process inspection dependency'] = ['lsof']
-        expected['cache', 'shared-native-cache', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         actual = self.apt_steps()
         self.assertEqual(set(actual), set(expected))
         for key, step in actual.items():

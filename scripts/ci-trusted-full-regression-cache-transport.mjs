@@ -1,5 +1,6 @@
-import {lstat} from 'node:fs/promises';
+import {lstat, readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {spawnSync, execFileSync} from 'node:child_process';
 import {fullRegressionCacheLayout} from './ci-trusted-full-regression-cache-roles.mjs';
 
 const repository = 'nil-studio/oasis7';
@@ -9,6 +10,35 @@ const positiveId = /^[1-9][0-9]*$/;
 const budget = 20_000_000_000;
 
 const npmLock = 'crates/oasis7_viewer/package-lock.json';
+export const candidatePolicyFiles = [
+  '.github/actions/full-regression-cache/run.mjs',
+  'scripts/ci-trusted-full-regression-cache-roles.mjs',
+  'scripts/ci-trusted-full-regression-cache-transport.mjs',
+  'vendor/actions-cache-explicit-context/index.mjs',
+  'scripts/ci-trusted-full-regression-cache.py',
+  'scripts/ci-portable-cache-archive.py',
+  'scripts/ci-tool-cache.py',
+  'scripts/ci_process_runner.py',
+];
+
+export function cacheGitEnvironment(environment) {
+  return Object.fromEntries(['PATH','LANG','LC_ALL','HOME','TMPDIR']
+    .filter(key => environment[key]).map(key => [key,environment[key]]));
+}
+
+export async function verifyCandidatePolicyTools(directory, repositoryRoot, policySha, environment = process.env) {
+  if (!commit.test(policySha || '')) throw new Error('invalid cache workflow revision');
+  for (const name of candidatePolicyFiles) {
+    const filename = path.join(directory,name);
+    const info = await physicalPath(filename);
+    if (!info.isFile() || info.nlink !== 1 || info.size > 8 * 1024 * 1024) throw new Error('invalid cache policy tool');
+    const expected = execFileSync('/usr/bin/git', [
+      '--no-replace-objects', '--no-pager',
+      '-c', `safe.directory=${repositoryRoot}`, '-C', repositoryRoot, 'show', `${policySha}:${name}`,
+    ], {env:cacheGitEnvironment(environment),timeout:10_000,maxBuffer:8 * 1024 * 1024});
+    if (!(await readFile(filename)).equals(expected)) throw new Error('cache tool differs from workflow policy');
+  }
+}
 
 export async function physicalPath(value, allowMissing = false) {
   if (typeof value !== 'string' || !path.isAbsolute(value) ||
@@ -87,6 +117,51 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
       !(environment.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
         dispatchInputs?.run_mode === 'full')) {
     throw new Error('full cache transport requires the current main full run');
+  }
+}
+
+export function resolveCandidateSource(sourceRef, workspace, environment) {
+  if (typeof sourceRef !== 'string' || !sourceRef.trim()) throw new Error('candidate cache requires a source reference');
+  const resolve = ref => {
+    const result = spawnSync('/usr/bin/git', [
+      '--no-replace-objects', '--no-pager',
+      '-c', `safe.directory=${workspace}`, '-C', workspace,
+      'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`,
+    ], {env:cacheGitEnvironment(environment), encoding:'utf8', timeout:10_000, maxBuffer:1024});
+    if (result.error) throw result.error;
+    return result.status === 0 && !result.stderr.trim() ? result.stdout.trim() : null;
+  };
+  const branch = sourceRef.startsWith('refs/heads/') ? sourceRef.slice(11) : sourceRef;
+  const references = commit.test(sourceRef) || sourceRef.startsWith('refs/') && !sourceRef.startsWith('refs/heads/')
+    ? [sourceRef] : [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
+  const commits = new Set(references.map(resolve).filter(Boolean));
+  const tag = !sourceRef.startsWith('refs/') && !commit.test(sourceRef) ? resolve(`refs/tags/${sourceRef}`) : null;
+  if (tag && commits.size) throw new Error('candidate cache source reference is ambiguous');
+  if (tag) commits.add(tag);
+  if (commits.size !== 1) throw new Error('candidate cache source reference is missing or ambiguous');
+  return [...commits][0];
+}
+
+export function verifyCandidateReadAuthority(environment, identity, operation, dispatchInputs, role) {
+  const sha = environment.GITHUB_SHA || '';
+  if (operation !== 'restore' || role !== 'wasm-bindgen' ||
+      environment.GITHUB_ACTIONS !== 'true' || environment.GITHUB_REPOSITORY !== repository ||
+      environment.GITHUB_REF !== mainRef ||
+      environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust-full.yml@${mainRef}` ||
+      environment.GITHUB_JOB !== 'candidate-full-regression' ||
+      !commit.test(sha) || sha !== environment.GITHUB_WORKFLOW_SHA ||
+      !commit.test(identity.head || '') || identity.head !== identity.selectedSource ||
+      identity.head !== identity.resolvedSource || identity.head === sha ||
+      !positiveId.test(environment.GITHUB_RUN_ID || '') ||
+      !positiveId.test(environment.GITHUB_RUN_ATTEMPT || '') ||
+      environment.GITHUB_EVENT_NAME !== 'workflow_dispatch' || dispatchInputs?.run_mode !== 'full' ||
+      typeof dispatchInputs.source_ref !== 'string' || !dispatchInputs.source_ref.trim() ||
+      environment.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+      environment.RUNNER_OS !== 'Linux' || environment.RUNNER_ARCH !== 'X64' ||
+      identity.platform !== 'linux' || identity.uid !== 1001 || identity.gid !== 1001 ||
+      !['true', 'True'].includes(environment.ACTIONS_CACHE_SERVICE_V2) ||
+      environment.ACTIONS_CACHE_MODE !== 'read') {
+    throw new Error('candidate full cache transport requires the exact read-only dispatched source');
   }
 }
 

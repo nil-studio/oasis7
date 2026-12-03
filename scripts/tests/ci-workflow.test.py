@@ -166,7 +166,7 @@ def workspace_support_image_matrix(job):
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
+        r"'ghcr\.io/nil-studio/oasis7/(ci-rust-(?:build|package-runtime))@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
         return None
@@ -196,7 +196,7 @@ def workspace_support_image_matrix(job):
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': 'ci-rust-build-' + container[2]}
+            'image': f'{container[2]}-{container[3]}'}
     if container[1]:
         keys['signer-image'] = 'ci-rust-build-' + container[1]
     assert len(caches) == len(keys)
@@ -587,8 +587,8 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 continue
             reader = readers[name]
             expected_image_re = (
-                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}'
-                if profile == 'viewer'
+                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}' if profile == 'viewer'
+                else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:build|package-runtime)@sha256:[0-9a-f]{64}' if profile == 'support'
                 else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:wasm-)?build@sha256:[0-9a-f]{64}'
             )
             assert re.fullmatch(expected_image_re, row['image'])
@@ -745,9 +745,9 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     family = 'release-web'
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
-        assert re.findall(r'^      image: (.+)$', producer.split('    steps:', 1)[0], re.M) == [image], 'unknown Web image writer'
         header = producer.split('    steps:', 1)[0]
+        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+        assert re.findall(r'^      image: (.+)$', header, re.M) == [image], 'unknown Web image writer'
         assert '      options: --user 1001:1001 --init\n' in header
         assert '      RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in header
         assert 'volumes:' not in header and '--privileged' not in header
@@ -1139,7 +1139,7 @@ class Workflow(unittest.TestCase):
             return 'FAMILIES = ' + repr({'release-web': identity})
         self.assertFalse(web_cache_layout(native, old_release, source(old_identity)))
         self.assertTrue(web_cache_layout(new_cache, new_release, source(new_identity)))
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
+        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
         image_namespace = 'ci-rust-release-web-' + image.split('@sha256:', 1)[1]
         image_identity = (image_namespace, new_identity[1], new_identity[2])
         image_registry = 'FAMILIES = ' + repr({'release-web': new_identity, 'release-web-image': image_identity})
@@ -1665,9 +1665,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
 
     def test_readers_share_compatible_trusted_writer_identity(self):
         cache_workflow, writer = self.shared_cache_workflow()
-        self.assertIn('cache-mode: write', writer)
-        self.assertIn('shared-key: ci-shared-native-trusted-v4', writer)
-        self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', writer)
+        if writer is not None:
+            self.assertIn('cache-mode: write', writer)
+            self.assertIn('shared-key: ci-shared-native-trusted-v4', writer)
+            self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', writer)
         environments = []
         for text in (WORKFLOW, cache_workflow):
             block = re.search(r'^env:\n(.*?)(?=^[^\s#]|\Z)', text, re.M | re.S)[1]
@@ -2175,10 +2176,13 @@ class WorkerToolCache(unittest.TestCase):
                      'oasis7_dev_test_worker', 'helper.is_symlink()',
                      'os.execv(sys.executable'):
             self.assertIn(text, identity)
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
-        worker_tool_cache_writer(writer)
-        key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1]
-        self.assertIn(key.replace('steps.worker-meta.outputs', 'steps.worker-image-meta.outputs'), restore)
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        expected_key = ('worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-image-meta.outputs.definition_sha }}')
+        if 'worker-build-cache' in cache_jobs:
+            writer = portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker')
+            worker_tool_cache_writer(writer)
+            expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1].replace('steps.worker-meta.outputs', 'steps.worker-image-meta.outputs')
+        self.assertIn(expected_key, restore)
         self.assertIn('steps.worker-image-meta.outputs.root', restore)
         self.assertNotIn('restore-keys:', restore)
         self.assertNotIn('actions/cache/save@', job)
@@ -2205,10 +2209,12 @@ class WorkerToolCache(unittest.TestCase):
                         job.index('Execute selected group'))
 
     def test_exact_readers_and_sole_trusted_writer(self):
-        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
-        writer = cache_jobs['worker-build-cache']
-        worker_tool_cache_writer(writer)
-        expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1]
+        cache_workflow = (ROOT / '.github/workflows/rust-cache.yml').read_text()
+        cache_jobs = workflow_jobs(cache_workflow)
+        if 'worker-build-cache' in cache_jobs:
+            worker_tool_cache_writer(cache_jobs['worker-build-cache'])
+        else:
+            self.assertNotIn('worker-build-cli-v1', cache_workflow)
         self.assertEqual(CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['group'], 'workflow_governance')
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['python_control_contracts']['scripts/ci-worker-build.py']['tests'])
         self.assertIn('scripts/tests/ci-worker-build.test.py', CONFIG['workflow_governance_python_tests'])
@@ -2237,10 +2243,15 @@ class WorkerToolCache(unittest.TestCase):
                 '          restore-keys: worker-build-cli-\n          key: worker-build-cli-v1-', 1))
 
     def test_prepare_hit_miss_and_real_failure_propagation(self):
-        writer = portable_cache_host_layout(workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())['worker-build-cache'], 'worker')
-        for name, job in [('writer', writer), *([('legacy', JOBS['workspace-support-legacy'])] if 'workspace-support-legacy' in JOBS else [])]:
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
+        targets = ([('writer', portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker'),
+                     'name: Prepare verified Worker build tool')] if 'worker-build-cache' in cache_jobs else [])
+        if 'workspace-support-legacy' in JOBS:
+            targets.append(('legacy', JOBS['workspace-support-legacy'], 'name: Prepare verified Worker build tool'))
+        targets.append(('image', JOBS['workspace-support-other'], 'name: Prepare verified image Worker build tool'))
+        for name, job, step_name in targets:
             step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-                        if 'name: Prepare verified Worker build tool' in step)
+                        if step_name in step)
             self.assertIn('timeout-minutes: 11', step)
             script = textwrap.dedent(step.split('        run: |\n', 1)[1])
             for hit, command in [('true', 'check'), ('false', 'ensure'), ('', 'ensure')]:
@@ -2261,7 +2272,7 @@ class WorkerToolCache(unittest.TestCase):
 """
                         result = subprocess.run(['bash', '-euo', 'pipefail', '-c', stub + isolated + '\necho reached-build'],
                             env=dict(os.environ, TOOL_CACHE_HIT=hit, CODE=str(code), XDG_CACHE_HOME=str(root / 'cache'),
-                                     FIXTURE_ARCHIVE_ROOT=str(archive)), text=True, capture_output=True)
+                                     FIXTURE_ARCHIVE_ROOT=str(archive), WORKER_TOOL_ROOT=str(archive)), text=True, capture_output=True)
                         self.assertEqual(result.returncode, code, result.stderr)
                         self.assertIn('called:scripts/ci-worker-build.py ' + command, result.stdout)
                         self.assertEqual('reached-build' in result.stdout, code == 0)

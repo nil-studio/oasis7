@@ -60,6 +60,24 @@ impl From<io::Error> for PageStoreError {
         Self::Io(e)
     }
 }
+impl From<oasis7_private_fs::Error> for PageStoreError {
+    fn from(error: oasis7_private_fs::Error) -> Self {
+        use oasis7_private_fs::{Error, Invalid};
+        match error {
+            Error::Unsupported => Self::UnsupportedPlatform,
+            Error::Io(error) => Self::Io(error),
+            Error::Invalid(reason) => Self::Corrupt(match reason {
+                Invalid::Type => "physical path type",
+                Invalid::OwnerOrWriteMode => "physical path owner/write mode",
+                Invalid::OpenIdentity => "physical path changed",
+                Invalid::SyncType => "physical sync path",
+                Invalid::SyncIdentity => "physical sync identity",
+                Invalid::EmptyLength => "physical lease payload",
+                Invalid::EmptyIdentity => "physical lease identity",
+            }),
+        }
+    }
+}
 impl From<MemoryLimitExceeded> for PageStoreError {
     fn from(e: MemoryLimitExceeded) -> Self {
         Self::Memory(e)

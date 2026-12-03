@@ -106,6 +106,7 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-002](
 | `world_state` | API、Proto、WASM ABI、CAS/Formal Protocol 及已有平台依赖 | Runtime、Service、Game Client、Simulator、Viewer、Chain host、WASM 执行器；不得经 Projection 绕回上层 | [状态边界](../../world-runtime/design.md#状态与服务投影的编译边界)；下层 codec 测试不靠上层执行实现。并不禁止必要文件系统能力 |
 | `world_projection` | World State、API/Formal Protocol、**Game Client 验证核心** | normal/build 不进入 Runtime、Service、Simulator、主 `oasis7`、Viewer/Chain 宿主 | [投影边界](../../world-runtime/design.md#状态与服务投影的编译边界)；活 World 授权构造归 Service，不禁止已允许的 Game Client/HTTP 闭包 |
 | `runtime` | World State、API/Proto、CAS/Formal Protocol、WASM Executor/Router/Store/Materializer | normal/build 不反向进入 Simulator、Service、Projection、Game Client、主 `oasis7`、Viewer、Node、DistFS、Chain host | [实现边界](../../world-runtime/design.md#实现边界与共享值所有权)与[宿主边界](../../world-runtime/design.md#1-设计定位)；World State `test-support` dev 边合法，Wasmtime 生产组合单列 |
+| `viewer_codec`、薄 `viewer_runtime` | Client API/Proto 与纯 Game Client 消费 | normal/build/dev 声明及闭包不得包含 Runtime、Runtime Host、State、Projection、Service、Simulator、Chain、Node、DistFS、Consensus、Wasmtime/libp2p；可选依赖和 workspace feature 统一也不能回拉 | [三层职责](../../world-runtime/design.md#des-runtime-layered-topology-v2)，Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；原 native archive codec 与完整 server wire 类型由 Chain Runtime 拥有，旧 compact 编码及新旧真实往返在该 R2 owner 测试；编译隔离不代签薄会话或发行包 Continue |
 | `launcher_backend` | Launcher Config/UI、协议、Observability、Hosted Access、Harness、Game Client、Model Provider | normal/build 闭包不包含 Runtime 或 Simulator，包括经主 `oasis7` 中转 | [Launcher 后端边界](../../world-runtime/design.md#1-设计定位)；不能把模型配置与进程编排误当世界执行 |
 | `client_launcher` | Launcher Config、Client API、UI 与各 target 界面/HTTP 栈 | 继承现有检查的 `libp2p`、`ring@0.16.20`、`rustls-webpki@0.101.7`、`hickory-proto@0.24.4` | [现有脚本](../../../scripts/check-launcher-p2p-dependency-surface.sh)只证明实际执行的 host/无默认 features 范围；不扩大为禁止所有版本，也不伪称已经分离 dev 图 |
 | `protocol_tools` | Client API、Proto、签名/HTTP；**dev → oasis7_runtime(default-features=false,test_tier_required) 与 oasis7_world_service(default-features=false,features=[])** | normal/build 不包含 Runtime/Wasmtime | [协议工具边界](../../world-runtime/design.md#1-设计定位)；dev 只承载真实 Runtime 签名互操作，不放行生产 |
@@ -160,7 +161,7 @@ flowchart TB
     subgraph L0["L0 · Domain Primitives, Wire Contracts & Leaf Utilities"]
         L0_API["oasis7_agent_api / oasis7_client_api / oasis7_formal_protocol"]
         L0_PURE["零 I/O 协议与原语: oasis7_proto / oasis7_wasm_abi / oasis7_wasm_sdk / secure_envelope / signer_protocol / ..."]
-        L0_LEAF["无内部依赖的带能力叶子库: oasis7_wasm_build / oasis7_hosted_access / pixel_world_bridge / ..."]
+        L0_LEAF["无内部依赖的带能力叶子库: oasis7_wasm_build / oasis7_private_fs / oasis7_hosted_access / pixel_world_bridge / ..."]
         L0_DOM["oasis7_domain_types (严格零 I/O 纯值子集)"]
     end
 
@@ -213,6 +214,10 @@ flowchart TB
 | **L2** | **Authoritative State, Execution, Simulation & P2P Node（权威状态、执行、仿真与节点层）** | `oasis7_world_state`、`oasis7_world_projection`、`oasis7_runtime`、`oasis7_simulator`、`oasis7_distfs`、`oasis7_net`、`oasis7_node` | 仅可依赖 `L0`–`L1` 及同层允许边（例如 `world_projection -> world_state`、`runtime -> world_state`、`node -> net -> distfs -> world_state`）；同层禁止边沿用 `§4.3` 方向矩阵与 [Runtime 实现边界](../../world-runtime/design.md#实现边界与共享值所有权)。 |
 | **L3** | **Service Facades, Runtime Host, Bridges, Workers & Agent Harness（服务门面、运行时宿主、桥接、工作节点与驱动层）** | `oasis7_world_service`、`oasis7_chain_runtime`、`oasis7_runtime_host`（承接原 `runtime_host`、`harness_authority`、`runner`、`feedback` 等宿主实现）、`oasis7_agent_harness`、`oasis7_model_provider`、`oasis7_provider_local_bridge`、`oasis7_dev_test_worker`（历史兼容伞包 `oasis7` 已于 `#7440` / `#6152` 从 `workspace.members` 退役） | 组装受权服务用例、链运行宿主、运行时宿主、模型提供方桥接与 Agent harness；严禁绕过 `L2` 准入门禁直接修改权威状态或伪造恢复凭据。 |
 | **L4** | **Surface Apps, Viewers, Launchers & CLI/Tooling（终端宿主、视图、启动器与工具层）** | `oasis7_viewer_codec`、`oasis7_viewer_runtime`、`oasis7_launcher_backend`、`oasis7_client_cli`、`oasis7_ops_tools`、`oasis7_protocol_tools`、`oasis7_provider_tools`、`tools/scenario_test_runner`、`tools/wasm_build_suite`、`tools/wasm_module_observe` | 进程入口与运维/测试工具；可执行包之间不跨包借用源码，轻量入口（`oasis7_launcher_backend`、`oasis7_protocol_tools`、`oasis7_client_cli` 生产默认）继续遵循 `§4.3` 边界，并已在 `scripts/cargo-dev-architecture.json` 锁定对 `oasis7` 伞包的禁止边。 |
+
+### Unix 私有文件叶子
+
+`oasis7_private_fs` 是无内部workspace依赖的带I/O L0叶子，当前仅承接现Unix IWS真实使用的私有路径类型/current UID/禁止022写权限、0600/0700创建、nofollow和named/held身份、文件/目录fsync及固定空lease身份校验。实际消费者为Distfs物理页、pack、原件对象和保守回收；数据hash、逻辑权限、PageIoBudget、取消、publication顺序、共享锁持有与故障注入仍由IWS维护。错误按类别映射回原PageStoreError，保原Unix路径别名、多hardlink及持久化语义，不改变格式或回执。本次机械提取不启Windows，不预设客户端confidentiality政策；客户端现cap-std、精确0600/0700和单链接合同继续留其owner。后继Windows必须实现真实SID/DACL、完整身份/namespace与原生故障后才由真实消费者显式启用，不能把Unsupported或cross-check当支持。
 
 配套的长期净室与模块演进约束（其中 `crates/oasis7` 伞包退役与 `L0`–`L4` 禁止边门禁已随 `#6025` / `#6152` / `#7440` 落地）：
 

@@ -164,8 +164,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
             '.github/workflows/rust-cache.yml': {
                 'browser-archive-cache': 6,
-                'worker-build-cache': 12,
-                'shared-native-cache': 120,
                 'rust-image-native-cache': 20,
                 'rust-image-component-cache': 35,
                 'web-wasm-cache': 22,
@@ -671,11 +669,12 @@ class WindowsWalContract(unittest.TestCase):
     def setUp(self):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
         self.package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
+        self.cas = re.search(r'CAS_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
 
     def code(self, marker, end):
         return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
 
-    def select(self, plan):
+    def select(self, plan, cas=False):
         code = self.code("python3 - <<'PY_WINDOWS_WAL'\n", '          PY_WINDOWS_WAL')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -683,13 +682,14 @@ class WindowsWalContract(unittest.TestCase):
             output = root / 'output'
             subprocess.run([sys.executable, '-c', code], check=True, env={
                 **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
-                'WAL_PACKAGE': self.package,
+                'WAL_PACKAGE': self.package, 'CAS_PACKAGE': self.cas,
             })
             outputs = dict(line.split('=', 1) for line in output.read_text().splitlines())
-            self.assertEqual(set(outputs), {'selected', 'package'})
+            self.assertEqual(set(outputs), {'selected', 'package', 'cas-selected', 'cas-package'})
+            self.assertEqual(outputs['cas-package'], self.cas)
             self.assertEqual(outputs['package'], self.package)
             self.assertIn(outputs['selected'], ('true', 'false'))
-            return outputs['selected'] == 'true'
+            return outputs['cas-selected' if cas else 'selected'] == 'true'
 
     def test_selection_is_conservative_and_does_not_rely_on_new_policy_fields(self):
         def plan(packages):
@@ -704,18 +704,20 @@ class WindowsWalContract(unittest.TestCase):
         bad['architecture']['version'] = True
         self.assertTrue(self.select(bad))
 
-    def gate(self, needs, selected='true'):
+    def gate(self, needs, selected='true', cas_selected='false'):
         from types import SimpleNamespace
         code = self.code('          # windows-wal-gate/v1\n', '          # windows-wal-gate-end')
         exec(code, dict(needs=needs, re=re, os=SimpleNamespace(environ={
             'WAL_SELECTED': selected, 'WAL_PACKAGE': self.package,
+            'CAS_SELECTED': cas_selected, 'CAS_PACKAGE': self.cas,
         })))
 
     def test_gate_rejects_wrong_result_identity_empty_cases_and_missing_job(self):
         good = {'select': {'outputs': {'run_windows_wal': 'true',
-                'windows_wal_package': self.package, 'tested_sha': 'a' * 40}},
+                'windows_wal_package': self.package, 'tested_sha': 'a' * 40,
+                'run_windows_cas': 'false', 'windows_cas_package': self.cas}},
                 'windows-local-wal': {'result': 'success', 'outputs': {
-                    'tested-sha': 'a' * 40, 'cases': '4'}},
+                    'tested-sha': 'a' * 40, 'cases': '4', 'runtime-result': 'success', 'cas-result': 'skipped'}},
                 'unrelated-failure': {'result': 'failure'}}
         remaining = json.loads(json.dumps(good))
         self.gate(remaining)
@@ -751,20 +753,34 @@ class WindowsWalContract(unittest.TestCase):
         self.assertIn('runs-on: windows-2022', native)
         condition = re.search(r'^    if: (.*)$', native, re.M)[1]
         evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
-        values = {'needs.select.result': 'success', 'needs.select.outputs.run_windows_wal': 'true'}
+        values = {'needs.select.result': 'success', 'needs.select.outputs.run_windows_wal': 'true',
+                  'needs.select.outputs.run_windows_cas': 'false'}
         self.assertTrue(evaluate(condition, values, ['skipped', 'success']))
         for override, cancelled in (({'needs.select.result': 'failure'}, False),
                                     ({'needs.select.outputs.run_windows_wal': 'false'}, False), ({}, True)):
             self.assertFalse(evaluate(condition, dict(values, **override), ['skipped', 'success'], cancelled=cancelled))
         legacy = condition.removeprefix('always() && !cancelled() && ')
         self.assertFalse(evaluate(legacy, values, ['skipped', 'success']))
-        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
+        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 4)
+        self.assertIn("if: needs.select.outputs.run_windows_wal == 'true'", native)
+        self.assertIn("if: needs.select.outputs.run_windows_cas == 'true'", native)
+        self.assertTrue(evaluate(condition, dict(values, **{'needs.select.outputs.run_windows_wal': 'false',
+            'needs.select.outputs.run_windows_cas': 'true'}), ['skipped', 'success']))
         self.assertIn('cargo test "${args[@]}" "$filter" -- --test-threads=1', native)
         self.assertIn('if not cases or any(', native)
         self.assertIn('if len(process_cases) < 3:', native)
         self.assertIn('filter=stage_s1', native)
         self.assertIn('int(results[0]) != len(names)', native)
         self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
+        cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1]
+        self.assertEqual(cas_step.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
+        self.assertIn('args=(-p "$CAS_PACKAGE" --no-default-features --locked)', cas_step)
+        for command in ('--lib local_blob_codec -- --list', '--lib local_blob_codec -- --test-threads=1',
+                        '--test verified_scope_platform_contract -- --list',
+                        '--test verified_scope_platform_contract -- --test-threads=1',
+                        'cargo clippy "${args[@]}" --lib --tests --no-deps -- -D warnings'):
+            self.assertIn(command, cas_step)
+
 
     def test_native_case_qualifier_rejects_empty_or_unexecuted_cases(self):
         code = self.code("python3 - <<'PY_WINDOWS_CASES'\n", '          PY_WINDOWS_CASES')
@@ -790,6 +806,98 @@ class WindowsWalContract(unittest.TestCase):
             result = subprocess.run([sys.executable, '-c', code], env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             self.assertNotEqual(result.returncode, 0)
+
+
+    def test_cas_selection_and_gate_cannot_be_satisfied_by_runtime(self):
+        def plan(packages):
+            return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
+        for packages, runtime, cas in (([], False, False), ([self.package], True, False),
+                                      ([self.cas], False, True), ([self.package, self.cas], True, True)):
+            self.assertEqual(self.select(plan(packages)), runtime)
+            self.assertEqual(self.select(plan(packages), True), cas)
+        for value in ({}, [], dict(scope='full'), plan([self.cas, self.cas]), plan([True])):
+            self.assertTrue(self.select(value, True))
+        good = {'select': {'outputs': {'run_windows_wal': 'false', 'windows_wal_package': self.package,
+                'run_windows_cas': 'true', 'windows_cas_package': self.cas, 'tested_sha': 'a' * 40}},
+                'windows-local-wal': {'result': 'success', 'outputs': {
+                    'cas-tested-sha': 'a' * 40, 'cas-cases': '8', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
+        self.gate(json.loads(json.dumps(good)), 'false', 'true')
+        for damage in range(14):
+            needs = json.loads(json.dumps(good))
+            native = needs['windows-local-wal']
+            if damage < 3:
+                native['result'] = ['skipped', 'failure', 'cancelled'][damage]
+            elif damage == 3:
+                native['outputs']['cas-tested-sha'] = 'b' * 40
+            elif damage in (4, 5):
+                native['outputs']['cas-cases'] = ['0', '7'][damage - 4]
+            elif damage == 6:
+                needs['select']['outputs']['run_windows_cas'] = 'false'
+            elif damage == 7:
+                needs['select']['outputs']['windows_cas_package'] = self.package
+            elif damage == 8:
+                native['outputs'] = {'tested-sha': 'a' * 40, 'cases': '100'}
+            elif damage == 9:
+                needs.pop('windows-local-wal')
+            elif damage == 10:
+                native['outputs']['cas-result'] = 'skipped'
+            elif damage == 11:
+                native['outputs']['runtime-result'] = 'success'
+            elif damage == 12:
+                native['outputs']['cases'] = '100'
+            else:
+                native['outputs']['cas-cases'] = '08'
+            with self.subTest(damage=damage), self.assertRaises((ValueError, KeyError)):
+                self.gate(needs, 'false', 'true')
+        both = json.loads(json.dumps(good))
+        both['select']['outputs']['run_windows_wal'] = 'true'
+        with self.assertRaises(ValueError):
+            self.gate(json.loads(json.dumps(both)), 'true', 'true')
+        both['windows-local-wal']['outputs'].update({'tested-sha': 'a' * 40, 'cases': '4', 'runtime-result': 'success'})
+        self.gate(both, 'true', 'true')
+
+    def test_cas_qualifier_requires_every_real_codec_and_platform_case(self):
+        code = self.code("python3 - <<'PY_WINDOWS_CAS_CASES'\n", '          PY_WINDOWS_CAS_CASES')
+        source = (ROOT / 'crates/oasis7_cas/src/local_blob_codec.rs').read_text()
+        methods = re.findall(r'#\[test\]\s+fn (\w+)', source)
+        self.assertEqual(len(methods), 7)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(root / 'output'), TESTED_SHA='a' * 40)
+            names = ['local_blob_codec::' + name for name in methods]
+            scope = ['public_scope_platform_contract']
+            def write(suite, values):
+                (root / f'cas-{suite}-list.txt').write_text(''.join(name + ': test\n' for name in values))
+                (root / f'cas-{suite}-test.txt').write_text(''.join('test ' + name + ' ... ok\n' for name in values)
+                    + f'test result: ok. {len(values)} passed; 0 failed;\n')
+            for damage in range(10):
+                write('codec', names); write('scope', scope)
+                if damage == 1:
+                    write('codec', [])
+                elif damage == 2:
+                    write('scope', [])
+                elif damage == 3:
+                    write('codec', [*names[:-1], names[0]])
+                elif damage == 4:
+                    write('codec', [*names[:-1], 'different'])
+                elif damage == 5:
+                    write('scope', ['unrelated'])
+                elif damage == 6:
+                    file = root / 'cas-codec-test.txt'; file.write_text(file.read_text().replace(' ... ok', ' ... ignored', 1))
+                elif damage == 7:
+                    file = root / 'cas-scope-test.txt'; file.write_text(file.read_text().replace(' ... ok', ' ... FAILED'))
+                elif damage == 8:
+                    file = root / 'cas-codec-test.txt'; file.write_text(file.read_text() + file.read_text())
+                elif damage == 9:
+                    file = root / 'cas-scope-test.txt'; file.write_text(file.read_text().replace('1 passed', '0 passed'))
+                result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
+                with self.subTest(damage=damage):
+                    self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
+                if damage == 0:
+                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=8\n')
+                    (root / 'output').unlink()
+                else:
+                    self.assertFalse((root / 'output').exists())
 
 class WindowsClientQualification(unittest.TestCase):
     packages = ('oasis7_client_storage', 'oasis7_game_client')

@@ -5920,6 +5920,7 @@ dependencies = [
  "oasis7_cas",
  "oasis7_consensus",
  "oasis7_formal_protocol",
+ "oasis7_private_fs",
  "oasis7_proto",
  "oasis7_wasm_build",
  "oasis7_world_state",
@@ -6168,6 +6169,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_private_fs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "oasis7_proto"
 version = "0.1.0"
 dependencies = [
@@ -6332,8 +6340,6 @@ version = "0.1.0"
 dependencies = [
  "oasis7_client_api",
  "oasis7_proto",
- "oasis7_runtime_host",
- "oasis7_simulator",
  "serde",
  "serde_json",
 ]

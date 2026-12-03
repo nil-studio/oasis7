@@ -284,7 +284,7 @@ class WorkflowCorePart11(unittest.TestCase):
 
     def test_draft_pr_fail_closed_gate_and_main_fast_cancelled_push_range_recovery(self):
         pr_header = RAW_WORKFLOW.split('  pull_request:\n', 1)[1].split('  schedule:\n', 1)[0]
-        self.assertIn('types: [opened, synchronize, reopened, ready_for_review, labeled]', pr_header)
+        self.assertIn('types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]', pr_header)
         concurrency = RAW_WORKFLOW.split('concurrency:\n', 1)[1].split('permissions:\n', 1)[0]
         self.assertIn(
             "(github.event_name == 'pull_request' && github.event.action == 'labeled' && "
@@ -333,14 +333,34 @@ class WorkflowCorePart11(unittest.TestCase):
                 env=dict(os.environ, IS_DRAFT_PR='true', SELECT_RESULT=select_result),
                 text=True, capture_output=True,
             )
-            self.assertNotEqual(draft_res.returncode, 0)
-            self.assertIn('Draft PR skipped main CI jobs', draft_res.stdout + draft_res.stderr)
+            self.assertEqual(draft_res.returncode, 0, draft_res.stdout + draft_res.stderr)
+            self.assertIn('::notice::Draft PR skipped main CI jobs', draft_res.stdout + draft_res.stderr)
         ready_ok = subprocess.run(
             ['bash', '-euo', 'pipefail', '-c', gate_step],
             env=dict(os.environ, IS_DRAFT_PR='false', SELECT_RESULT='success'),
             text=True, capture_output=True,
         )
         self.assertEqual(ready_ok.returncode, 0, ready_ok.stdout + ready_ok.stderr)
+        for bad_select in ('skipped', 'failure', 'cancelled'):
+            ready_fail = subprocess.run(
+                ['bash', '-euo', 'pipefail', '-c', gate_step],
+                env=dict(os.environ, IS_DRAFT_PR='false', SELECT_RESULT=bad_select),
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(ready_fail.returncode, 0)
+            self.assertIn('CI scope planning did not succeed', ready_fail.stdout + ready_fail.stderr)
+        draft_step_guard = 'if: github.event_name != \'pull_request\' || !github.event.pull_request.draft'
+        for downstream_marker in (
+            'name: ${{ needs.select.outputs.authority_artifact }}',
+            'name: ${{ needs.select.outputs.selection_artifact }}',
+            'name: Verify preinstalled Python',
+            'name: Validate complete selection handoff',
+            'name: Validate Rust architecture handoff',
+            'name: Validate all expected results',
+        ):
+            self.assertIn(downstream_marker, gate)
+        self.assertGreaterEqual(gate.count(draft_step_guard), 6)
+        self.assertIn(draft_step_guard, JOBS['select'])
 
         select_job = JOBS['select']
         self.assertIn('permissions:\n      contents: read\n      actions: read', select_job)
