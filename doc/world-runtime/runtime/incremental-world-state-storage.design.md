@@ -445,3 +445,14 @@ B2必须由同一World/control owner维护identity到全部locator及capability-
 该接口必须被现actions、effects dispatch/receipt、effect publication/raw replay、TrustedCommandStage及capability authorization/link projections实际消费。Safe-alternative动作解析、allocator预览、追加/结果删除与限流均在准备候选内完成，late prepare/consensus失败保原World，安装仅替换已备字段。当前Hot存储与公开非fallible API、WorldSnapshot DTO和legacy commitment不变，不引入Cold假分支或给旧snapshot追加IO；不把Hot集合复制称作H有界或解决World::step克隆。
 
 后继paged/index实现复用此操作与安装职责，再由opaque owner按值持唯一World并隐藏mutable legacy访问；cold snapshot通过独立fallible读页接口构造同一DTO/commitment。完整identity/eligible/link页、同Root TX、预算、mixed E与durable后的真实发布许可仍须实际接线，本接口前置不授WorldReady或完成LWS1B。
+
+
+### LWS1B2B opt-in pending-actions owner
+
+#8260/#8261首先交付实际Runtime按值接管唯一World的paged pending-actions能力；不开放World引用、mutable引用、Deref或into_inner，未迁移step/Effects等能力不由此owner暴露。现Hot World方法仍纯内存，不把冷页IO塞入旧非fallible接口。Cold构造、普通/治理/recipe入队、front读取/消费、按ActionId删除全部匹配、完整Snapshot与v2 legacy commitment为独立fallible接口；仅DATA准备/同TX root安装，不授执行、durability或Host ACK。
+
+Scheduler在隔离bootstrap中同时构建固定schema marker、完整action queue head及identity索引；其他namespace非空但Scheduler为空可导入，Scheduler非空的旧/未知布局明确拒绝并保原件，不自动迁移。known marker必须具有已声明queue head；缺失视损坏，不重新创建。分批bootstrap不改变真实height/tick，完成全部索引后才交出完整RootSet；失败不暴露部分owner。Effects namespace后继须将其所有必需family/head一次同owner初始化，不能在非空namespace用missing head猜首次。
+
+ActionId不是唯一locator或分配序列。索引head按原u64 ActionId定位，保存稀疏bucket链首尾和计数；bucket地址来自稳定locator.sequence/32，每bucket至多32条完整locator并带prev/next，不假设同ID连续。front-pop以locator确定bucket，仅更新该ID局部链；按ID删除只枚举该ID全部链，空首/中/尾bucket正确unlink。queue与index在同Formal TX按前缀更新，任一错误使整TX不能seal，不返回部分删除；既有写/read/work硬界仍适用，不截断或把ResourceLimited当完成。所有页/root均在原六namespace RootSet闭包，不隐藏第二ValueRoot。
+
+Runtime owner清空迁出的Hot pending_actions并保其余唯一World；准备中先完成原件读取、签名元数据保真、预算/取消、allocator rollover与FIFO eviction，安装只move已备root/allocator/counter。完整fallible snapshot从页恢复全部pending_actions后构造原DTO，legacy envelope从此完整DTO验证，不读取清空World的control commitment。单记录/输出与连续work均按实际额度准入，失败/Drop不泄漏reservation；只读snapshot可独立保旧root，不能因新小delta重写全队列。mixed E/sole seal、Effects/inflight/links、Host/WAL与完整Checkpoint/GC仍由后继真正消费者收口。
