@@ -783,3 +783,14 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。
 
 HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。
+
+
+#### 浏览器流式数据消费者与网关资格
+
+Browser 数据客户端复用 `BrowserOrthogonalSigner` 的唯一已校验分区/证书输入，在 WASM 内按正式 `PresignRequest`、`BlobReadRequest` 生成原 numeric-CBOR 签名前像并核外部 WebCrypto 签名；私钥不进入 WASM。signed Data/metadata 复用 ClientAPI 的 strict、封闭解析与独立完整 World/service/route/exact raw/CID/len/kind/root/ticket 绑定，不把 JS JSON Value 另签一套协议。新的可选 API 不替代 durable Intent/Outbox，也不把存储结果当安装或业务提交。
+
+上传使用真实 `ReadableStream` 请求体和 `duplex:half`，不人为设置浏览器禁止的 Content-Length，也不在失败时退回整对象 Blob/ArrayBuffer。文件准备阶段逐块读取≤256KiB并只保留≤32个叶hash与增量CID；发送阶段逐块校验原proof/root，末帧须等源EOF及完整CID一致才交网络。请求流完全结束与 strict Stored 两者成立才返回本地不可伪造的成功对象；AlreadyPresent只在其 strict响应通过后返回，不为它读取上传源。GET用 BYOB 有界≤64KiB缓冲、metadata先验与增量CID/精确len，回调是临时借用且结果仍 provisional，只有网络完整EOF后可发布；deadline、取消、坏尾或sink失败均无成功对象。应用内存随单块和有界叶表增长，不随完整对象累计；浏览器实现的网络/TLS内部缓存不由 JS 精确计量，不能借此签服务端512KiB预算。
+
+生产端真实 Fetch 流必须走受信 HTTPS/H2或H3，HTTP1已知CL只是Native路径；测试以外部Chrome实际ALPN h2、跨chunk大对象、跨源CORS和实际BlobDataHttp/LocalCAS闭环。薄测试网关只作H2到已知CL协议适配，按背压转发、精确计数并保留最后一字节至H2 END_STREAM，防断流时下游提前认可EOF；fixture自签TLS信任设置、Node heap/HPACK/window均不构成production资格。生产gateway另须与同一8header/16slot/8MiB owner完成实际TLS/HPACK/codec峰值与Ordinary计费证明；外部proxy、第二池或裸MemoryReservation不能免除配额。完整控制Host/WAL/closedEpoch、默认renderer和Continue验收仍由原父项承接。
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；实际实施与验证归 #8248/#8250，生产gateway归 #8129 后继。

@@ -15,11 +15,13 @@ mod build;
 mod entry;
 mod native_delegation;
 mod ordinary_starter;
+mod orthogonal_blob_transport;
 mod orthogonal_outbox;
 mod orthogonal_signing;
 mod participant;
 mod retire;
 pub use build::world_build;
+pub use orthogonal_blob_transport::{BrowserBlobRead, BrowserBlobSource, BrowserBlobUpload};
 pub use orthogonal_outbox::BrowserOrthogonalOutbox;
 pub use orthogonal_signing::BrowserOrthogonalSigner;
 
