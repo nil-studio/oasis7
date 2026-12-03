@@ -78,3 +78,5 @@ pub mod safe_alternative;
 pub mod consensus_action_wire;
 
 pub mod orthogonal_control;
+
+pub mod orthogonal_blob_upload;

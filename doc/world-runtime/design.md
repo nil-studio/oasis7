@@ -183,8 +183,6 @@ pub trait RuntimeEngine {
 
 物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
 
-Unix IWS的文件安全/namespace操作由无内部依赖的`oasis7_private_fs`叶子实现，物理页/pack/object/reclaim仍沿Distfs原预算、取消、hash和发布顺序实际消费；UID/022、nofollow、路径别名、多链接、目录fsync与错误分类保持。此机械归位不改变PageReclaimReport，不表示Windows IWS已支持；Windows私有权限和真实namespace完成回执由后继完整后端另验。
-
 Stage S1 的 `commit_tick` 是 WAL 连续提交序号，与 `WorldTime` 模拟时间分离；注册、撤销、有效动作和过期墓碑均占用该序号。实际 World 适配器必须借用既有唯一写入者，在同一 prepared transaction 中准备业务原事件、授权/额度投影、回执和双根；日志同步成功后只安装已验证候选。不得以第二个 World、仅 counter 的夹具或 `WorldTime` 强转代替该驱动。注册会话要求原主密钥属于当前正式 participant 或 canonical Agent owner，不能仅因证书自签有效就授予世界权限；动作仍按真实受控 Agent 校验当前 owner，首次 Claim 的 claimer 与 target 必须分别解释。注册/撤销原件作为 capability 授权事件参与既有 root 和同源 prepare/replay，过期墓碑保持零业务事件、零费用、业务 state root 不变。恢复入口同时获得明确的 Intent/Register/Revoke kind、原签名字节、原事件与原回执，先校验操作域、原件与事件绑定及 `commit_tick`，再重算双根并安装；不得把签名字节仅作旁存。CAS 恢复引用来自已验证业务事件及 checkpoint root，不能扫描所有原意图的 blob_refs：合法过期原件可引用根本不存在的对象。
 
 World 的会话权威视图从当前注册表读取原证书、epoch、key、scope 和累计额度，读水位使用 Host 提交序号。实际 E 在持有唯一写入者时，以即将提交的序号和真实准备结果的费用重查有效期、scope、额度及注册证书摘要；网关上一个读水位的成功不代替提交时校验。即使意图自身已过期并准备零副作用墓碑，证书也必须在本次提交时仍有效，不能以 no-op 延长过期会话。该委托校验不替代原意图验签、当前 Agent owner 校验或业务可执行性判断。
@@ -744,3 +742,12 @@ BrowserGameClient负责typed AuthorityRequest/ResumeRequest和L0 Intent的签前
 HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadRequest完整原JSON字节的lowerhex header≤8192，证书独立固定L0原件header，应用构造的请求行与header预算≤16384；浏览器附加的Origin/User-Agent等字段不可由JS完整枚举，真实入站总头限额仍由服务端硬性执行，不把应用预算冒称实际所有头的精确总量。expected response绑定完整World/genesis、预期服务key、route和exact原请求bytes。Browser fetch使用`redirect:error`、`credentials:omit`、显式操作deadline/AbortSignal及有界读取响应（控制JSON≤64KiB，超限立即中止）；浏览器可能受系统代理和自动内容解码控制，不能声称Native noProxy或禁止透明解压。客户端不接收重定向后的替代服务身份。
 
 真实HTTP服务端15/21仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
+
+
+#### Native 带外上传与运输票据（完整consumer，服务端后继）
+Native可选上传API复用正式`SignedReadRequest<PresignRequest>`，原签名域`/v1/blobs/presign`及numeric-CBOR nonce不变，JSON使用decimal字符串。presign为POST原JSON body≤4096、固定证书lowerhex header；传输回复是封闭signed Data家族（Upload/AlreadyPresent/Stored），strict绑定完整World/genesis/wire/service、精确route、exact原JSON digest及全部CID/len/kind/proof-root。Upload另含随机generation/token各32B与1..120000ms lifetime；Stored必须匹配原ticket，不能变业务提交/安装/Outbox证明。
+Native上传POST `/v1/blobs/upload`，原JSON lowerhex≤8192、证书为唯一L0 encode原件的lowerhex（实际固定宽度由decode核定）、`X-Oasis7-Upload-Token`仅header承载`generation_hex.token_hex`，不入URL/日志。HTTP1.1已知Content-Length是本Native传输选择，不是跨端唯一协议：Web Fetch duplex/HTTP2或代理chunked及实际网关/CORS streaming仍须后继真实验证，不能由Native通过代签。
+每帧为index LE32、raw长度LE32、由总长度推导的O7 chunk-proof底向上siblings（每项32B）、raw bytes≤262144；数量ceil(len/262144)、proof深度ceil(log2(chunks))、尾块精确。客户端逐块核原proof/root与完整标准CID，不整包缓存；输入source提供有界且终止的读和proof（depth≤14），不把任意阻塞用户callback称为可被HTTP取消。应用只持一个帧；reqwest/Hyper/TLS内部缓冲不算已证明服务端512KiB。
+仅strict presign回复后才读源/send；AlreadyPresent不读源。Native复用无proxy/redirect/retry/自动解压HTTP策略，一个操作绝对deadline，ticket期限从presign开始保守计，不因响应晚到重置；所有回复有界读取且严格EOF/shape/签名，unknown不伪造Stored。票据期限独立于成功发布资产600 Host ticks TTL。
+后继唯一HTTP owner将共享header8/IO16/8MiB预算；有效generation内actor/epoch/nonce原digest冲突409，同原件重用，失败/完成记录至票据截止，满429不逐出有效历史，截止或重启旧token无效；重新presign重查当前授权/CAS，不声称跨restart永久nonce ledger。持久业务幂等仍唯一Host WAL。服务端必须实际lease+slot保持到末次World授权与ACK完成，释放实际入站chunk后finish；Native TCP fixture不证明该服务、GC、Host或Web实现。
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；承接上文正交wire与resource预算，完整Web上传/Host/Continue仍后继。
