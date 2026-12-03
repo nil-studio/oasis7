@@ -1097,6 +1097,7 @@ class WindowsClientQualification(unittest.TestCase):
         for value, expected in (({}, True), (dict(scope='full'), True), (plan(None), True),
                                 (plan([]), False), (plan(['other']), False),
                                 (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
+                                (plan(['oasis7_world_service']), True),
                                 (plan(['x', 'x']), True), (plan([{}]), True),
                                 (plan([]) | {'architecture': {'version': True}}, True)):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
@@ -1249,6 +1250,7 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
         self.assertIn('cargo clippy "${args[@]}" --tests --no-deps -- -D warnings', native)
         self.assertIn('args=(-p "$package" --lib --locked)', native)
+        self.assertIn('cargo check -p oasis7_world_service --no-default-features --lib --locked', native)
         self.assertNotIn('stage_s1', native)
         self.assertIn('windows-client-libraries', jobs['required-gate'].split('    steps:', 1)[0])
 
