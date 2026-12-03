@@ -1167,6 +1167,7 @@ PY_TELEMETRY
 }
 
 run_workflow_governance_baseline_contract_tests() {
+  run python3 ./scripts/tests/test_stage_s1_memory_sample.py
   run node ./scripts/tests/cache-permission-probe.test.cjs
   run bash ./scripts/tests/plan-wasm-determinism-scope.test.sh
   run bash ./scripts/tests/ensure-wasm-bindgen-cli.test.sh

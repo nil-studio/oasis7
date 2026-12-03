@@ -3186,6 +3186,14 @@
     },
     {
       "match": [
+        "scripts/stage_s1_memory_sample.py",
+        "scripts/tests/test_stage_s1_memory_sample.py"
+      ],
+      "groups": ["workflow_governance"],
+      "reason": "stage_s1_memory_observation"
+    },
+    {
+      "match": [
         "scripts/pr-review-thread-closeout*"
       ],
       "groups": [
