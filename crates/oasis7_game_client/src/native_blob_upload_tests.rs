@@ -102,7 +102,8 @@ fn expected(raw: &[u8], r: &PresignRequest, t: Option<UploadTicket>) -> Expected
     )
     .unwrap()
 }
-fn read_request(stream: &mut TcpStream) -> io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
+type RequestFrame = (String, Vec<(String, String)>, Vec<u8>);
+fn read_request(stream: &mut TcpStream) -> io::Result<RequestFrame> {
     let mut h = Vec::new();
     while !h.ends_with(b"\r\n\r\n") {
         assert!(h.len() < 16384);
