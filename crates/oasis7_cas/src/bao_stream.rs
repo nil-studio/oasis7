@@ -86,7 +86,7 @@ impl BaoVerifiedStreamWriter {
             {
                 let destination = store
                     .blob_path(&hex::encode(cid))
-                    .map_err(|error| io::Error::other(error.to_string()))?;
+                    .map_err(|error| io::Error::other(format!("{error:?}")))?;
                 crate::windows_local::confirm_namespace(directory, &destination)?;
             }
             #[cfg(not(any(unix, windows)))]
