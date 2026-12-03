@@ -135,6 +135,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             get,
         })
     }
+    #[cfg(test)]
+    pub(crate) fn active_headers(&self) -> usize {
+        self.get.active_headers()
+    }
     fn cleanup(&self) -> Result<()> {
         self.records.lock().map_err(|_| 503_u16)?.retain(|record| {
             record.until > Instant::now()

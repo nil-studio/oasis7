@@ -344,6 +344,10 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             _memory: memory,
         })
     }
+    #[cfg(test)]
+    pub(crate) fn active_headers(&self) -> usize {
+        self.headers.load(Ordering::Acquire)
+    }
     pub(crate) fn admit(&self) -> Result<Admission<'_>> {
         self.headers
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
