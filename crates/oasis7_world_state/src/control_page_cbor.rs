@@ -156,14 +156,14 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         Ok(())
     }
     fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.check()?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.check()?;
+            let value = f(self)?;
+            self.check()?;
+            Ok(value)
+        }));
         match result {
             Ok(result) => {
-                let result = result.and_then(|value| {
-                    self.check()?;
-                    Ok(value)
-                });
                 if result.is_err() {
                     self.poisoned = true;
                 }

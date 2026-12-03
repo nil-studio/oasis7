@@ -174,6 +174,32 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
     })();
     finished(writing, writer.finish())
 }
+// StateRootV1::get traverses 0..=256 for a 32-byte digest; StateCodec
+// bounds each physical request by STATE_MAX_PAGE_BYTES. Prepay cached reads too.
+fn state_read<M: MerkleNodeReader, C: FnMut() -> bool>(
+    txn: &mut ExecutionTransaction<'_, M>,
+    namespace: StateNamespaceV1,
+    key: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<[u8; 32]>> {
+    const NODES: u64 = (blake3::OUT_LEN * u8::BITS as usize + 1) as u64;
+    const BYTES: u64 =
+        NODES * oasis7_formal_protocol::incremental_state::STATE_MAX_PAGE_BYTES as u64;
+    ctx.check()?;
+    ctx.io.nodes_remaining = ctx
+        .io
+        .nodes_remaining
+        .checked_sub(NODES)
+        .ok_or(ValueTreeError::ResourceLimited("control state nodes"))?;
+    ctx.io.read_bytes_remaining = ctx
+        .io
+        .read_bytes_remaining
+        .checked_sub(BYTES)
+        .ok_or(ValueTreeError::ResourceLimited("control state bytes"))?;
+    let value = txn.read(namespace, key)?;
+    ctx.check()?;
+    Ok(value)
+}
 fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
     txn: &mut ExecutionTransaction<'_, M>,
     source: &R,
@@ -192,7 +218,7 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
             let family = input.family();
             let namespace = family.namespace();
             let key = family.key(None);
-            let old = match txn.read(namespace, &key)? {
+            let old = match state_read(txn, namespace, &key, ctx)? {
                 Some(id) => reader::head(source, &id, family, ctx)?,
                 None if txn.parent_state_root(namespace).leaf_count == 0 => {
                     Head(1, family.tag(), 0, 0)
@@ -205,7 +231,7 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
             for index in 0..pages {
                 ctx.operation()?;
                 let key = family.key(Some(index));
-                if txn.read(namespace, &key)?.is_some() != (index < old.3) {
+                if state_read(txn, namespace, &key, ctx)?.is_some() != (index < old.3) {
                     return Err(ControlPageError::Invalid("current page presence/head"));
                 }
                 let id = page(&input, index, sink, ctx)?;
@@ -214,7 +240,7 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
             for index in pages..old.3 {
                 ctx.operation()?;
                 let key = family.key(Some(index));
-                if txn.read(namespace, &key)?.is_none() {
+                if state_read(txn, namespace, &key, ctx)?.is_none() {
                     return Err(ControlPageError::Invalid("missing retired current page"));
                 }
                 txn.write(namespace, &key, None)?;

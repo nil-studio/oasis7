@@ -18,6 +18,7 @@ struct Pages {
     class: MemoryClass,
     nodes: Arc<Mutex<Nodes>>,
     reads: Arc<AtomicUsize>,
+    requested: Arc<AtomicUsize>,
     _charge: Arc<MemoryReservation>,
 }
 impl Pages {
@@ -27,6 +28,7 @@ impl Pages {
             class: MemoryClass::Ordinary,
             nodes: Arc::new(Mutex::new(BTreeMap::new())),
             reads: Arc::new(AtomicUsize::new(0)),
+            requested: Arc::new(AtomicUsize::new(0)),
             _charge: Arc::new(memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap()),
         }
     }
@@ -60,6 +62,7 @@ impl ValueNodeReader for Pages {
         class: MemoryClass,
     ) -> std::result::Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        self.requested.fetch_add(max, Ordering::SeqCst);
         let node = self
             .nodes
             .lock()
@@ -89,6 +92,7 @@ impl MerkleNodeReader for Pages {
     }
     fn read_node(&self, id: &str, max: usize) -> std::result::Result<Option<Node>, String> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        self.requested.fetch_add(max, Ordering::SeqCst);
         let id = *blake3::Hash::from_hex(id)
             .map_err(|e| e.to_string())?
             .as_bytes();
@@ -600,6 +604,7 @@ fn cancellation_at_final_success_boundary_still_aborts_the_supplied_transaction(
                 .is_err(),
             "cutoff {cutoff}"
         );
+        assert!(context.is_poisoned());
         let guard = tx.guard();
         assert!(
             matches!(tx.seal(&guard, &live, 1), Err(ExecutionError::Aborted)),
@@ -799,4 +804,122 @@ fn capture_never_heals_a_missing_current_page_or_overwrites_a_head_external_page
         results.push((accepted, tx.seal(&guard, &live, 3).is_ok()));
     }
     assert_eq!(results, [(false, false), (false, false)]);
+}
+
+#[test]
+fn entry_cancellation_and_unwind_are_sticky_for_both_public_read_operations() {
+    fn attempt<C: FnMut() -> bool>(
+        snapshot: &SnapshotView<Pages>,
+        page: &ReservedValue<ControlPageData>,
+        context: &mut ControlPageContext<'_, C>,
+        mode: u8,
+    ) -> Result<()> {
+        if mode == 1 {
+            snapshot
+                .stream_control_record(page, 0, context, &mut Vec::new())
+                .map(|_| ())
+        } else {
+            snapshot
+                .read_control_page(ControlFamilyV1::PendingEffects, 0, context)
+                .map(|_| ())
+        }
+    }
+    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let pages = Pages::new(&memory);
+    let snapshot = view(
+        &pages,
+        capture(
+            &pages,
+            RootSetV1::empty("entry".into(), [9; 32]).unwrap(),
+            &effects(1, 1),
+        ),
+    );
+    let mut quota = io();
+    let mut context = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
+    let page = snapshot
+        .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut context)
+        .unwrap();
+    let mut outcomes = Vec::new();
+    for mode in 0..3 {
+        let first = std::cell::Cell::new(true);
+        let mut quota = io();
+        let mut context = ControlPageContext::new(&memory, &mut quota, work(), 100, || {
+            let entry = first.replace(false);
+            assert!(!(mode == 2 && entry), "injected entry callback panic");
+            entry
+        })
+        .unwrap();
+        let first_failed = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            attempt(&snapshot, &page, &mut context, mode)
+        })) {
+            Ok(result) => result.is_err(),
+            Err(_) => true,
+        };
+        let retry_failed = attempt(&snapshot, &page, &mut context, mode).is_err();
+        outcomes.push((first_failed, retry_failed, context.is_poisoned()));
+    }
+    assert_eq!(outcomes, [(true, true, true); 3]);
+}
+#[test]
+fn capture_state_reads_use_the_same_continuous_node_and_byte_allowance() {
+    let memory = MemoryBudget::new(48 << 20, 1 << 20).unwrap();
+    let pages = Pages::new(&memory);
+    let records = effects(1, 1);
+    let roots = capture(
+        &pages,
+        RootSetV1::empty("state-io".into(), [9; 32]).unwrap(),
+        &records,
+    );
+    let mut outcomes = Vec::new();
+    for mode in 0..3 {
+        let base = parent(roots.clone());
+        let live = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [7; 32], &pages, &memory, limits()).unwrap();
+        let mut quota = io();
+        if mode == 0 {
+            quota.nodes_remaining = 0
+        }
+        if mode == 1 {
+            quota.read_bytes_remaining = 0
+        }
+        let admitted = (quota.nodes_remaining, quota.read_bytes_remaining);
+        let before = (
+            pages.reads.load(Ordering::SeqCst),
+            pages.requested.load(Ordering::SeqCst),
+        );
+        let mut context =
+            ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
+        let accepted =
+            capture_pending_effects(&mut tx, &pages, &mut pages.clone(), &mut context, &records)
+                .is_ok();
+        let observed = (
+            pages.reads.load(Ordering::SeqCst) - before.0,
+            pages.requested.load(Ordering::SeqCst) - before.1,
+        );
+        let charged = (
+            admitted.0 - context.io.nodes_remaining,
+            admitted.1 - context.io.read_bytes_remaining,
+        );
+        if mode != 2 {
+            let guard = tx.guard();
+            assert!(matches!(
+                tx.seal(&guard, &live, 2),
+                Err(ExecutionError::Aborted)
+            ));
+        }
+        outcomes.push((accepted, observed, charged));
+    }
+    assert_eq!(
+        (outcomes[0].0, outcomes[0].1),
+        (false, (0, 0)),
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        (outcomes[1].0, outcomes[1].1),
+        (false, (0, 0)),
+        "{outcomes:?}"
+    );
+    let (accepted, observed, charged) = outcomes[2];
+    assert!(accepted && observed.0 > 0 && observed.1 > 0);
+    assert!(charged.0 >= observed.0 as u64 && charged.1 >= observed.1 as u64);
 }
