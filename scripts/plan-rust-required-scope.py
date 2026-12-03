@@ -3504,7 +3504,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         required_group_source_targets=None, registered_ignored=None,
                         no_default_compile_packages=(), production_binary=None,
                         production_proof_paths=None, default_production_binary=None,
-                        default_production_proof_paths=None):
+                        default_production_proof_paths=None, default_lib_compile_packages=()):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4892,6 +4892,103 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             default_production_proof_paths.add(path)
         return True
 
+    def native_lib_complement_proves(path, attribute, owner, test_owners):
+        # A full independent native library driver witnesses both tuples:
+        # cargo clippy -p <package> --lib (production) and cargo test
+        # -p <package> --lib (test). Only an exact pair of direct function-tail
+        # expression blocks can use this proof; it never authorizes a test gate.
+        not_test = ('cfg', '(', 'not', '(', 'test', ')', ')')
+        is_test = ('cfg', '(', 'test', ')')
+        owners = source_owners(path)
+        if (attribute != not_test or len(owners) != 1 or path not in sources
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))):
+            return False
+        package = next(iter(owners))
+        if (package not in default_lib_compile_packages
+                or source_inputs.get('uncertain_modules')
+                or path in source_inputs.get('symlink_sources', ())
+                or owners & set(source_inputs.get('unresolved_includes', ()))
+                or owners & set(source_inputs.get('host_execution_inputs', ()))):
+            return False
+        target = dict(package=package, target_kind='lib', target_name=package.replace('-', '_'),
+                      default_features=True, features=[])
+        root = selected_target_root(target)
+        test_features = selected_target_features(target)
+        prod_features = source_inputs.get('default_features', {}).get(package)
+        if (root is None or test_features is None or prod_features is None
+                or not ordinary_source_structure(path, True)
+                or not selected_source_context(path, target)):
+            return False
+
+        def enabled_in_both(gate):
+            return (gate_value(gate, True, test_features) is True
+                    and gate_value(gate, True, prod_features, test_build=False) is True)
+
+        # All proven routes must be known and executable in both tuples.
+        # A convenient library mount cannot hide a different opaque route.
+        routes = inherited_paths(path, True, roots={root})
+        if (not routes or any(not proven or opaque or packages != {package}
+                              or not all(enabled_in_both(gate) for gate in gates)
+                              for gates, proven, opaque, packages in routes)):
+            return False
+        info = parsed(path, True)
+        tokens, closing = info[7:9]
+        ancestors = bracket_ancestors_of(tokens, closing)
+        lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors)
+        values = [value for _, value, _ in tokens]
+        positions = [index for gate, target_owner, index, _, inner in info[12]
+                     if gate == attribute and target_owner == owner and not inner]
+        if not positions:
+            return False
+        for position in positions:
+            bodies = [(left, right, fn) for left, right, fn in lex['function_bodies']
+                      if left < position < right]
+            if len(bodies) != 1:
+                return False
+            left, right, fn = bodies[0]
+            if (left not in lex['stable_functions'] or fn in test_owners
+                    or any(op in lex['macro_openings'] for op in ancestors(position))):
+                return False
+            # Check the real containing function, module and impl attributes.
+            starts = [lex['function_starts'][left]]
+            for start, item in info[9].items():
+                if item[0] != 'impl':
+                    continue
+                end = start + 1
+                while end < len(tokens) and values[end] not in ('{', ';'):
+                    end = closing[end] + 1 if end in closing else end + 1
+                if end in closing and end < left < closing[end]:
+                    starts.append(start)
+            local = [gate for start in starts for gate, _ in lexical_attributes(info, start)]
+            if any((gate[0] in ('cfg', 'cfg_attr') and not enabled_in_both(gate))
+                   or (gate[0] not in ('cfg', 'cfg_attr')
+                       and not builtin_attribute(gate, ('allow', 'warn', 'deny', 'forbid',
+                                                       'expect', 'doc', 'inline', 'cold')))
+                   for gate in local):
+                return False
+            cursor, branches = left + 1, {}
+            while cursor < right:
+                if values[cursor:cursor + 2] != ['#', '['] or cursor + 1 not in closing:
+                    return False
+                end = closing[cursor + 1]
+                gate = tuple(values[cursor + 2:end])
+                block = end + 1
+                if (gate not in (is_test, not_test) or gate in branches
+                        or block not in closing or values[block] != '{'):
+                    return False
+                stop = closing[block]
+                # No nested attributes, items, macro expansion or nested
+                # blocks can borrow this simple expression-pair proof.
+                if stop >= right or set(values[block + 1:stop]) & {
+                        '#', '!', '{', '}', 'fn', 'mod', 'include', 'macro_rules'}:
+                    return False
+                branches[gate] = cursor
+                cursor = stop + 1
+            if (cursor != right or set(branches) != {is_test, not_test}
+                    or branches[not_test] != position):
+                return False
+        return True
+
     def no_default_production_proves(path, attribute, owner, test_owners):
         owners = source_owners(path)
         if len(owners) != 1:
@@ -5191,6 +5288,10 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 production_cfg_paths.append(path)
                 continue
             if worker_compilation_proves(path, attribute, owner, test_owners):
+                production_cfg_paths.append(path)
+                continue
+            if (not has_removed_tests
+                    and native_lib_complement_proves(path, attribute, owner, test_owners)):
                 production_cfg_paths.append(path)
                 continue
             if no_default_production_proves(path, attribute, owner, test_owners):
@@ -6199,7 +6300,13 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             no_default_compile_packages=no_default_compile_packages,
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
-            default_production_proof_paths=default_production_proof_paths)
+            default_production_proof_paths=default_production_proof_paths,
+            # The trusted net dispatcher always runs both default-feature lib
+            # Clippy and the complete lib tests. Other groups need their own
+            # actual execution contract before using the complementary proof.
+            default_lib_compile_packages=({'oasis7_net'}
+                if 'net' in chosen and 'oasis7_net' in config.get('native_default_test_packages', ())
+                and 'net' in config['package_groups'].get('oasis7_net', ()) else ()))
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:
