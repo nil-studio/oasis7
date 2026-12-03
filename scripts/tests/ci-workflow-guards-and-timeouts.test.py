@@ -163,7 +163,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
             '.github/workflows/rust-cache.yml': {
                 'browser-archive-cache': 6,
-                'worker-build-cache': 12,
                 'shared-native-cache': 120,
                 'rust-image-native-cache': 20,
                 'rust-image-component-cache': 35,
