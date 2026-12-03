@@ -259,7 +259,7 @@ fn junction_rejected_without_target_writes(f: &Fixture) {
     } else {
         command.arg("-s").arg(&target).arg(&alias);
     }
-    assert!(command.status().unwrap().success());
+    assert!(command.stdout(Stdio::null()).status().unwrap().success());
     let result = VerifiedAssetScope::create_new(LocalCasStore::new(&alias), &f.budget, WORLD);
     assert!(result.is_err());
     drop(result);
