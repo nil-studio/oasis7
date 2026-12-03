@@ -9,12 +9,12 @@
 - Last reviewed：`2026-10-12`
 - 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)；入口动作的具体跨表面契约见 [`客户端启动器跨表面受控动作契约`](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md)
 
-本文定义基础设施内部的确定性世界执行层。该层位于分布式共识底层之上，接收已签名意图、在版本化规则边界内确定性重执行、提交已最终化结果，并向游戏、Agent 与玩家入口提供稳定协议；不定义这些消费者的规则、行为或界面。
+本文定义基础设施内部的确定性世界执行层。该层按适用运行阶段位于受控单权威持久提交层（Stage S1）或分布式共识底层（Stage S2 / M5）之上，接收已签名意图、在版本化规则边界内确定性执行/重执行、提交已最终化结果，并向游戏、Agent 与玩家入口提供稳定协议；不定义这些消费者的规则、行为或界面。
 
 <a id="使用者情境正常路径与选择"></a>
 ### 使用者体验、正常路径与决策
 
-玩家提交行动后需要知道它是否真正生效，Agent 需要基于真实结果继续规划，验证者需要确认同一输入确实得到相同结果。正常路径是：消费者确认目标 `world_id`、已验证可服务状态和协议兼容性，签名并提交 intent；活动验证者按同一版本、有序输入和父状态重执行，在可验证最终性成立后形成 committed receipt，消费者再据此更新世界结论。客户端 compatibility declaration 只说明客户端是否能理解协议，执行版本仍按 §2.2 的 canonical block 与激活边界确定。
+玩家提交行动后需要知道它是否真正生效，Agent 需要基于真实结果继续规划，验证者（Stage S2 / M5）需要确认同一输入确实得到相同结果。正常路径按[根 PRD 阶段边界](prd.md)区分：消费者确认目标 `world_id`、已验证可服务状态和协议兼容性，签名并提交 intent；在 Stage S1 受控单权威下由单写者按同一版本、有序输入和父状态执行并落盘形成持久回执，在 Stage S2 / M5 BFT 下由活动验证者重执行并在可验证共识最终性成立后形成 committed receipt，消费者再据此更新世界结论。客户端 compatibility declaration 只说明客户端是否能理解协议，执行版本仍按 §2.2 的 canonical block 与激活边界确定。
 
 未得到已提交结果时，使用者可以查看请求、等待或重新规划；仅在专业域支持安全撤回/替代时，才可选择该动作。等待可能延迟行动，激活后的重新校验可能使旧计划不再适用；原请求和替代请求仍须分别呈现真实状态，不能用重提换取免费取消、旧报价、优先级或第二次效果。已消费的投入、可用的退出处置和实际成本由相关专业合同决定，本专题不承诺完成时间或返还。失效、拒绝、过期和恢复后的选择见 §2.1/§2.2。
 
@@ -29,23 +29,23 @@
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 只定义确定性提交、待决恢复、幂等和版本边界；执行流程与状态呈现由 runtime/P2P 专业 authority 负责。
 - 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
-提交边界沿用 [P2P 合法 authority profile](../../p2p/prd.md#p2p-authority-profiles)：受控单权威不等于 BFT；超时/断连且不能证明未提交时必须表达提交未知并按原身份核对，下文无效果 pending 只用于已知尚无效果的请求。实际开放路径的投入、产出、事件、结果、里程碑和去重事实共同持久提交，replay 不重发外部行为。固定身份与合法 manifest/profile 激活链保持连续，不把版本升级当新世界。
+提交边界沿用 [P2P 合法 authority profile](../../p2p/prd.md#p2p-authority-profiles) 与[根 PRD 阶段边界](prd.md)：Stage S1 受控单权威持久回执不等于 Stage S2 / M5 验证者重执行与 BFT 共识最终性；超时/断连且不能证明未提交时必须表达提交未知并按原请求身份核对，下文无效果 pending 只用于已知尚无效果的请求。实际开放路径的投入、产出、事件、结果、里程碑和去重事实共同持久提交，replay 不重发外部行为。固定身份与合法 manifest/profile 激活链保持连续，不把版本升级当新世界。
 
 ## 1. 执行与共识边界
 
-- 两种合法 authority profile 复用同一确定性执行；`bft` 下每个活动验证者在 attestation 前完整重执行同一输入。权威世界结果只在适用 profile 的 verified commit proof 与持久提交条件成立后生效；未最终化的 signed intent 不改变世界。
-- 共识和执行是独立协议而非必须独立进程：它们通过版本化语义合同通信，in-process 与未来 IPC/network transport 必须通过同一 conformance suite。首个 triad 可单进程共运行。
+- Stage S1 受控单权威与 Stage S2 / M5 `bft` 复用同一确定性执行；Stage S1 由单写者按适用持久条件提交回执，Stage S2 / M5 `bft` 下每个活动验证者在 attestation 前完整重执行同一输入。权威世界结果只在适用 profile 的 verified commit proof 与持久提交条件成立后生效；未最终化的 signed intent 不改变世界。
+- 共识和执行是独立协议而非必须独立进程：它们通过版本化语义合同通信，in-process 与未来 IPC/network transport 必须通过同一 conformance suite。兼容拓扑中的服务端同进程（含既有 triad 示例）仍受允许，但不得把旧 embedded/triad 例子误读为玩家端权威执行，亦不宣布默认本地切流。
 - 执行版本、manifest 与激活必须可审计、治理激活且 replay-safe。软件 rolling upgrade、治理激活 runtime manifest、独立客户端升级、基础协议 fork 是不同 release lane；若混合版本能对同一输入计算不同权威结果，则必须走协调协议升级/fork。
 
 ## 2. 消费者和部署边界
 
 - gameplay、Agent 和 Viewer/玩家入口是基础设施的并发消费者，不是基础设施内的产品循环。游戏提交 intent 并投影 committed state；它不直接写入或以未最终化状态推进权威世界。
-- 普通玩家运行游戏与 light companion；operator 运行 full infrastructure node；development/local test 运行游戏与 embedded 或 full local node。所有 profile 使用同一版本化 game/infrastructure 协议，只改变共识、存储、执行和验证职责。
+- 普通玩家运行游戏与 light companion；operator 运行 full infrastructure node；本地开发/测试可运行独立本地隔离服务（例如 `crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs` 显式入口）或兼容本地节点，均不构成玩家端权威执行或默认本地切流。所有 profile 使用同一版本化 game/infrastructure 协议，只改变共识、存储、执行和验证职责。
 - 最终性不可用时权威 progression fail closed；pending signed intent 在最终化前无世界效果。local development world 必须使用不同 `world_id`，且永不合入全局历史。
 
 ### 2.1 Finality 中断时的待决 intent 连续性
 
-- 已签名并送出的 intent 在最终性不可用、陈旧或无法验证时，只能保留为**尚无世界效果的待决请求**。本地排队、提交被接收或界面仍显示请求，都不授予资源、控制权、资格、声誉、阶段完成或依赖它的后续结果，也不得被表达为执行成功或对完成时间的承诺。
+- 已签名并送出的 intent 在最终性不可用、陈旧或无法验证时，只能保留为**尚无世界效果的待决请求**（若因超时/断连无法证明未提交，则保持提交未知并按原请求核对）。本地排队、提交被接收或界面仍显示请求，都不授予资源、控制权、资格、声誉、阶段完成或依赖它的后续结果，也不得被表达为执行成功或对完成时间的承诺。
 - 恢复后，待决请求必须按当时仍有效的权限和前置条件重新进入 canonical 顺序；它可能被执行、拒绝、过期或需要替换。只有可验证的 committed receipt 才能更新玩家、Agent 或入口的世界结论。消费者必须区分仍待决与已无效、被拒绝或须重新规划，并提供查看状态、等待结果，或在专业域允许时明确撤回、替换或重提的路径。
 - 替代或撤回请求本身也是待决请求，在各自 committed receipt 出现前，不得单方面取消、覆盖、隐藏或宣称优先于原请求；原请求与其撤回/替代请求之间的关联和真实状态必须可读。若专业域不支持安全的撤回或替代，消费者只能等待、查看状态或重新规划，不能把普通重提伪装成取消。
 - 对被专业域明确标记为同一 intent lineage 中互斥的成员，首个产生有效世界效果的 committed receipt 是唯一胜者，并原子地终止其余成员为无效果、不可执行且可追溯的状态。拒绝或过期只终止自身；未标记为互斥的独立 intent 仍可并发。产品层不定义 lineage 标记、排序、原子化、pending 持久化、去重、重试、过期或 receipt schema。
@@ -103,7 +103,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[
 - 系统设计依据：[Runtime 待决接收](../../world-runtime/design.md#runtime-pending-design)已定义完整签名原件、admitted 身份、持久 owner/去重与保存边界，区分已知无效果、固定 continuation 和未知提交，并在恢复后按当前权限/资源/期限/manifest 重审；[API 目标映射](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 接收](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)逐项保留真实处置和合法下一步。
 - 设计依赖：Runtime 接收继续使用 [SR2 原件/准入/决定的持久合同](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)；通用字段/编码与原件 authority 不迁移到产品卡。
 - 设计验证方法：[GWSC PL01–03/07–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)及 [IR01–03/06](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)核持久前后、恢复条件变化/有效正例、固定原决定、未知、实际消费者与协议未支持；保留原 required/full 和根组合边界。
-- 本次设计核对：2026-11-06；输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 与本次桥接设计；原 REQ/AC/Trace、实现状态及历史源码/日期不变，方法未运行。
+- 固定设计核对出处：#5492（2026-11-06，输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2`）；方法未运行，原 REQ/AC/Trace、实现状态及 2026-10-17 历史源码证据不变。
 - 实现状态：部分实现
 - 实现与验证依据：formal-live 的 signed intent 提交只入 Node queue 并答 Received/Volatile；ready=false 在入队前拒绝。formal client lookup 对原请求结果页校验后才输出 Committed，合法分页尚未找到结果输出 Unknown。直接覆盖提交应答不冒充世界结果、该 API 结论由证明资格化的子范围；不是 finality 缺失时完整 durable pending 合同。 [formal_live_service.rs L784–862](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L862)；[client_formal_operations.rs L135–189](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/world_service/client_formal_operations.rs#L135-L189)；[formal_writer.rs L965–1081](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)；[world_service_execution.rs L12–77](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/world_service_execution.rs#L12-L77)。本轮仅固定源码审读，测试定义及CI汇总不代签业务通过。
 - 核对日期与基线：2026-10-17；需求与源码固定 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，GitHub connector静态审读；未运行本条测试、故障注入、模型、浏览器或部署。旧历史记录保持其原候选/环境，不刷新为本基线实测。
@@ -132,7 +132,7 @@ finality 中断样例能区分仍待决、被拒绝/过期、须重新规划和�
 - 系统设计依据：[Runtime lineage 接收](../../world-runtime/design.md#runtime-lineage-design)已定义显式互斥与前驱校验、原 canonical 次序、winner 与已登记且仍待决成员的 loser 处置同事务发表、迟到成员不能再生效、拒绝/过期/无效果撤回只终止自身及独立并发；[API 原关系](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 逐成员结果](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)保留当前读权、缺历史和原件归属。
 - 设计依赖：Runtime 接收继续使用 [SR2 领域关系与原子发表合同](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)；关系、字段和持久边界仍由原专业合同拥有。
 - 设计验证方法：[GWSC PL04–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)及 [IR02–06](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)核双序/同块、已知与迟到成员、独立有效正例、重复/冲突/重启及各消费者关系；保留原 LIN-01..04、required/full 和根组合边界。
-- 本次设计核对：2026-11-06；输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 与本次桥接设计；原 REQ/AC/Trace、实现状态及历史源码/日期不变，方法未运行。
+- 固定设计核对出处：#5492（2026-11-06，输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2`）；方法未运行，原 REQ/AC/Trace、实现状态及 2026-10-17 历史源码证据不变。
 - 实现状态：部分实现
 - 实现与验证依据：Agent chat 已实现明确 replaces_intent_id 关联、旧请求 superseded 记录与精确 replay 检查。 [crates/oasis7/src/runtime/world/agent_intent.rs L382-L580](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L580)。测试定义：[crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs L110-L605](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs#L110-L605)。[相关历史交付/跟踪 #3612](https://github.com/nil-studio/oasis7/pull/3612)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
 - 核对日期与基线：2026-10-17；需求与实现源码 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub 固定源码审读，未运行业务、部署或真人验收；入口、原验收条件与测试层级保持本条原文。
