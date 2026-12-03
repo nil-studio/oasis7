@@ -124,8 +124,8 @@ pub enum KmsSignVoteError {
 
 1. **废弃过渡方案定界**：[`doc/p2p/design.md`](design.md#des-p2p-bft-composite-protected-backend-v1) 中的 `des-p2p-bft-composite-protected-backend-v1`、`des-p2p-bft-protected-signer-v1` 大帧复合事务以及 `des-p2p-private-transport-memory-v1` 的 `66 MiB` 内联私有候选准入链路正式标记为**已替代过渡设计（Superseded Transitional Design）**。新演进严禁继续在 `oasis7_distfs`、`oasis7_node` 或单权威路径中扩写单行 `PostgreSQL SERIALIZABLE` 巨型混合信封、L0 内嵌 PKCS#11 驱动或跨进程 `SIGSTOP` 冻结接管状态机。
 2. **分阶段模块瘦身与代码演进顺序**：
-   - **Step A — 剥离客户端宿主后端耦合（L3 纯净化）**：将本地单人/预览世界切换为 Launcher 独立后台子进程（`oasis7-server --profile=local` over `127.0.0.1`），拔除 `oasis7_viewer_runtime` 对 `oasis7_runtime`、`oasis7_world_state`、`oasis7_node`、`oasis7_distfs` 等后端 crate 的传递依赖。
-   - **Step B — 落地 Stage S1 单权威 `CommandWal` 闭环（L1/L2 收口）**：在 `oasis7_protocol` / `oasis7_cas` / `oasis7_runtime` / `oasis7_world_service` 落地 `4 KiB` `IntentEnvelope` + 带外 `256 KiB` Bao CAS 预上传、`CommandWal`（`O7WL` 组提交）+ 内存 `DedupTable` + `SnapshotView` 异步检查点与 `< 200 ms` 四步残尾自愈状态机，服务工作包 2–4 受控单权威生产与 `< 50 ms` `Continue` 恢复。
+   - **Step A — 剥离客户端宿主后端耦合（L3 纯净化）**：将本地单人/预览世界切换为 Launcher 独立后台子进程（`oasis7-server --profile=local` 为目标名，现行显式本地隔离服务入口见 `crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs`，不宣称默认切流已完成）；#8064/#8110 已将 `oasis7_viewer_runtime`（`src/client.rs`）收敛为薄客户端库，显式 native legacy Viewer Host 迁至 `oasis7_chain_runtime`。
+   - **Step B — 落地 Stage S1 单权威 `CommandWal` 闭环（L1/L2 收口）**：在 `oasis7_proto`（目标名 `oasis7_protocol`，与独立 `oasis7_formal_protocol` 分立） / `oasis7_cas` / `oasis7_runtime` / `oasis7_world_service` 落地 `4 KiB` `IntentEnvelope` + 带外 `256 KiB` 分块校验（现行 O7 chunk-proof v1，远期目标 Bao）CAS 预上传、`CommandWal`（现行帧魔数 `O7W1`，#8159 历史标题沿用 `O7WL` 写法）+ 内存 `DedupTable` + `SnapshotView` 异步检查点与四步恢复状态机，服务工作包 2–4 受控单权威生产与 `Continue` 恢复（#7864/#7865/#8159 持续承接验收）。
    - **Step C — 清理 `oasis7_distfs` / `oasis7_node` 超前重型过渡负担**：归档旧 `#4975` 下围绕单行 PG 全命名空间保留信封、66 MiB 内联候选传输及 L0 内嵌 HSM 的超前重型子单，逐步下线未进入正式生产主路径的复合受保护后端胶水。
    - **Step D — 独立工作区推进 Stage S2（M5 L4 并行研发）**：在 M5 准入阶段以独立二进制实现 `oasis7_bft_sequencer`（对接 L2 `SequencerBackend`）与 `oasis7-kms`（`128 B` 水位防双签 + 可插拔软件/PKCS#11 签名器），先以只读观察节点验证增量批次流，验收齐备后执行 `H -> H+1` 写权交接。
 

@@ -260,10 +260,6 @@ fn serve_reloading(
 ) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
-    use std::{
-        io::Write,
-        time::{Duration, Instant},
-    };
     config.validate()?;
     let parent = config.socket.parent().ok_or("socket_parent_required")?;
     let metadata = std::fs::symlink_metadata(parent).map_err(|_| "socket_parent_unavailable")?;
@@ -275,51 +271,59 @@ fn serve_reloading(
         .map_err(|_| "socket_permissions_failed")?;
     for stream in listener.incoming() {
         let mut stream = stream.map_err(|_| "socket_accept_failed")?;
-        let started = Instant::now();
-        let received = current_config(&config, load());
-        // Even invalid policy is read under finite startup bounds, solely to
-        // return a closed denial. It never falls back to startup authorization.
-        let transport = received.as_ref().unwrap_or(&config);
-        let mut deadline = started + Duration::from_millis(transport.timeout_ms);
-        let mut body = Vec::new();
-        if read_until(
-            &mut stream,
-            &mut body,
-            transport.max_request_bytes,
-            deadline,
-        )
-        .is_err()
-        {
-            continue;
-        }
-        let Ok(request) = serde_json::from_slice::<Request>(&body) else {
-            continue;
-        };
-        let result = match received {
-            Err(status) => response(status, None),
-            Ok(received) => dispatch_reloading(
-                &config,
-                &received,
-                &load,
-                &request,
-                started,
-                &mut deadline,
-                body.len(),
-            ),
-        };
-        let Some(remaining) = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|time| !time.is_zero())
-        else {
-            continue;
-        };
-        stream
-            .set_write_timeout(Some(remaining))
-            .map_err(|_| "timeout_configuration_failed")?;
-        let response = serde_json::to_vec(&result).map_err(|_| "response_encoding_failed")?;
-        let _ = stream.write_all(&response);
+        handle_reloading_connection(&config, &load, &mut stream)?;
     }
     Err("service_listener_closed".into())
+}
+
+fn handle_reloading_connection(
+    config: &Config,
+    load: &impl Fn() -> Result<Config, String>,
+    stream: &mut std::os::unix::net::UnixStream,
+) -> Result<(), String> {
+    use std::{
+        io::Write,
+        time::{Duration, Instant},
+    };
+    let started = Instant::now();
+    let received = current_config(config, load());
+    // This snapshot only bounds transport work; it does not authorize admission.
+    // A request never expands its initial deadline or body allowance.
+    let transport = received.as_ref().unwrap_or(config);
+    let mut deadline = started + Duration::from_millis(transport.timeout_ms);
+    let mut body = Vec::new();
+    if read_until(stream, &mut body, transport.max_request_bytes, deadline).is_err() {
+        return Ok(());
+    }
+    let Ok(request) = serde_json::from_slice::<Request>(&body) else {
+        return Ok(());
+    };
+    // Publication may replace the receive-time file while the frame arrives.
+    // Re-read the current private policy, then recheck again under the usage lock.
+    let result = match current_config(config, load()) {
+        Err(status) => response(status, None),
+        Ok(received) => dispatch_reloading(
+            config,
+            &received,
+            load,
+            &request,
+            started,
+            &mut deadline,
+            body.len(),
+        ),
+    };
+    let Some(remaining) = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|time| !time.is_zero())
+    else {
+        return Ok(());
+    };
+    stream
+        .set_write_timeout(Some(remaining))
+        .map_err(|_| "timeout_configuration_failed")?;
+    let response = serde_json::to_vec(&result).map_err(|_| "response_encoding_failed")?;
+    let _ = stream.write_all(&response);
+    Ok(())
 }
 
 #[cfg(feature = "hosted-custody")]

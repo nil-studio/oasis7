@@ -53,8 +53,11 @@ validation = re.search(
     re.MULTILINE | re.DOTALL,
 )
 assert validation, "missing bundle entrypoint validation step"
-assert "./scripts/validate-release-platform-entrypoints.sh" in validation.group("body"), (
-    "Testnet Packages must call the shared release entrypoint validator"
+validation_body = validation.group("body")
+assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then' in validation_body
+assert "web_mode_args+=(--canonical-only)" in validation_body
+assert './scripts/validate-release-platform-entrypoints.sh "${web_mode_args[@]}"' in validation_body, (
+    "Testnet Packages must pass the selected Web mode to the shared release entrypoint validator"
 )
 PY
 
@@ -125,11 +128,11 @@ grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/wrong-arch.log"
 # Exercise the Python fallback without exposing file(1) in the child PATH.
 fallback_path="$TMP_DIR/fallback-bin"
 mkdir -p "$fallback_path"
-for command in dirname grep cmp python3; do
+for command in dirname grep cmp find python3; do
   ln -s "$(command -v "$command")" "$fallback_path/$command"
 done
 run_fallback() {
-  PATH="$fallback_path" "$BASH" "$validator" --platform macos-arm64 --bundle-dir "$bundle"
+  PATH="$fallback_path" "$BASH" "$validator" --platform macos-arm64 --bundle-dir "$bundle" "$@"
 }
 for fixture in arm64 fat32 fat64; do
   cat "$bundle/$fixture.header" >"$bundle/bin/oasis7_chain_runtime"
@@ -143,4 +146,45 @@ for fixture in x64 short-thin short-table short-slice wrong-slice; do
   fi
   grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/fallback.log"
 done
-echo "ok: macOS matrix contract and actual arm64 entrypoint validation"
+# Exercise the actual Testnet opt-in mode on the same real Mach-O fixtures.
+# This is a validator contract, not an installed or published native package.
+rm "$bundle/web/software_safe.js"
+cp "$bundle/web/index.html" "$bundle/web/viewer.html"
+mkdir -p "$bundle/web/pixel-world-bridge" "$bundle/web/browser-game-client"
+for rel in viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css \
+  viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css \
+  viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico \
+  pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js \
+  browser-game-client/oasis7_browser_game_client_bg.wasm; do
+  printf 'canonical fixture\n' > "$bundle/web/$rel"
+done
+cat "$bundle/arm64.header" > "$bundle/bin/oasis7_chain_runtime"
+"$validator" --platform macos-arm64 --bundle-dir "$bundle" --canonical-only
+for fixture in arm64 fat32 fat64; do
+  cat "$bundle/$fixture.header" > "$bundle/bin/oasis7_chain_runtime"
+  run_fallback --canonical-only
+done
+for fixture in x64 short-thin short-table short-slice wrong-slice; do
+  cat "$bundle/$fixture.header" > "$bundle/bin/oasis7_chain_runtime"
+  if run_fallback --canonical-only >"$TMP_DIR/canonical-fallback.log" 2>&1; then
+    echo "error: canonical-only Python fallback accepted $fixture in the macos-arm64 bundle" >&2
+    exit 1
+  fi
+  grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/canonical-fallback.log"
+done
+cat "$bundle/x64.header" > "$bundle/bin/oasis7_chain_runtime"
+if "$validator" --platform macos-arm64 --bundle-dir "$bundle" --canonical-only >"$TMP_DIR/canonical-wrong-arch.log" 2>&1; then
+  echo "error: canonical-only validator accepted x86_64 runtime" >&2
+  exit 1
+fi
+grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/canonical-wrong-arch.log"
+cat "$bundle/arm64.header" > "$bundle/bin/oasis7_chain_runtime"
+printf 'stale compressed alias\n' > "$bundle/web/software_safe.js.br"
+if run_fallback --canonical-only >"$TMP_DIR/canonical-alias.log" 2>&1; then
+  echo "error: canonical-only macos-arm64 validator accepted retired alias" >&2
+  exit 1
+fi
+grep -Fq 'canonical-only release bundle contains retired alias: software_safe.js.br' "$TMP_DIR/canonical-alias.log"
+rm "$bundle/web/software_safe.js.br"
+run_fallback --canonical-only
+echo "ok: macOS matrix contract and actual arm64 entrypoint validation (compat and canonical-only)"

@@ -237,7 +237,7 @@ Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a、O7-REQ-6e6d890d-c94d-4
 | checkpoint 恢复、响应丢失、依赖缺失 | committed 可查；未知无新处分；状态/资产/receipt 一致 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004) | 计划，未执行 |
 | 最大允许集合及超限、证据超时 | 不截断后执行、不污染无关范围 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004) | 使用下述 v1 资源边界，尚未验证吞吐/延迟 |
 
-v1 工程 admission 上限：单命令编码后 64 KiB、32 个证据引用、单次 mutation 最多 256 个规范化 scope atoms；单 case 的完整资产清单最多 65,536 项，以固定 root 分页；单主体同 case 最多 8 个活跃新请求、单 case 最多 256 个活跃新请求；读页最多 128 项。同 ID 查询/重试先查去重再查新请求配额。大 estate 可按互不重叠且无共享义务的批次推进，单次不能超限；不可分事务超过上限则明确不支持该操作，保持权利/资产原状，不切小事务制造假原子性。这些是首版安全容量选择，不是性能数据；QA 在临界值与 `limit+1` 验证零部分写，扩容须版本化并测量资源后调整。
+v1 工程 admission 上限：单命令编码后 64 KiB、32 个证据引用、单次 mutation 最多 256 个规范化 scope atoms；单 case 的完整资产清单最多 65,536 项，以固定 root 分页；单主体同 case 最多 8 个活跃新请求、单 case 最多 256 个活跃新请求；读页最多 128 项（注：此 64 KiB 与 32 个引用为本领域/旧通道工程约束，**不是** Stage S1 公共签名意图 `IntentEnvelope` 准入上限——公共入口硬限 `≤ 4,096 B` 且最多 `8` 个 `BlobRef`，见 [正交协议设计](../design.md#des-runtime-orthogonal-wire-v2)；超 `4 KiB` 材料须走带外 `oasis7_cas` 引用，超 `8` 个引用或未映射结构当前标为未接通 Stage S1 公共入口，不得擅自截断附件或拆分破坏原子性）。同 ID 查询/重试先查去重再查新请求配额。大 estate 可按互不重叠且无共享义务的批次推进，单次不能超限；不可分事务超过上限则明确不支持该操作，保持权利/资产原状，不切小事务制造假原子性。这些是首版安全容量选择，不是性能数据；QA 在临界值与 `limit+1` 验证零部分写，扩容须版本化并测量资源后调整。
 
 请求配额的接纳/释放在同一根事务更新计数与 gate；到达上限时即记录关门，恢复合法可用容量和正式入口后才条件重开。未通过身份/范围/格式校验或超限而未接纳的输入不增加计数，也不凭自己创建新 stay。未知容量/可用性在高影响提交点按关门处理；不得根据旧缓存或忽略某个受影响权利人的主体配额而继续处分。
 

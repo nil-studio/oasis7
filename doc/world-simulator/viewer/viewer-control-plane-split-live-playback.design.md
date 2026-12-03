@@ -40,7 +40,7 @@ revision 冲突使观察失效。确认按原 request_id 和原 play/pause 意�
 重连、旧 epoch/较低 revision/同 revision 冲突、迟到确认与旧 peer 无新消息。Web 必须经
 真实 handler→接收状态→可见文案测试；正式浏览器证据与模型/世界结果另外核对。
 
-`oasis7_viewer_codec` 依赖 `oasis7(default-features=false)`、`oasis7_proto` 与请求合同 owner `oasis7_client_api`，持有具体 `ViewerResponse<WorldSnapshot, WorldEvent, AgentDecisionTrace, RunnerMetrics, WorldTime>` 的非泛型 JSON writer、字符串包装和请求解析入口。Viewer runtime 依赖 codec，并 re-export 同一响应类型，保留既有公开路径和 native/WASM 条件类型。具体 archive 类型仍归 `oasis7::simulator`；codec 不拆分 archive 或空间投影，也不启用新的 Runtime/Node features。
+`oasis7_viewer_codec` 仅依赖 `oasis7_proto`、`oasis7_client_api`（及 `serde`/`serde_json`），不依赖已移除的旧 `oasis7` umbrella 或 Simulator/Runtime crate，持有通用 `ViewerResponse` 编解码与请求解析辅助；具体 `WorldSnapshot`/`WorldEvent` 等 archive codec 与显式 native legacy Viewer Host 已随 #8064/#8110 迁至 `oasis7_chain_runtime`（`--features legacy-viewer-host`），具体 archive 类型仍归 `oasis7_simulator`。`oasis7_viewer_runtime` 仅作为薄客户端库依赖 `oasis7_viewer_codec` 与 `oasis7_client_api`（non-wasm 另含 `oasis7_game_client`），不启用新的 Runtime/Node features。
 
 普通和带原请求 nonce 的 flatten envelope 编码均在 codec 中生成；nonce 为 None 时省略。公开 writer 参数保持 `&mut dyn Write`。Runtime live 使用直接编码入口；Offline TCP 使用 codec 内的 8 KiB 有界缓冲入口；Event 响应复用直写入口，避开 Linux 大 Event 实测的额外缓冲开销；具体开销机制未归因，字符串包装复用同一缓冲 serializer、请求 1 KiB 缓冲，并在未排出块时直接复用尾部 Vec。这避免原具体 BufWriter 和 Vec 路径逐片段虚分派的实测退化。普通响应有两种固定 writer 实例（动态 writer 与 `BufWriter<&mut dyn Write>`），均留在 codec 库内，不向上层导出泛型序列化树；实例数量取舍须一并测量冷构建与运行时成本。
 
@@ -402,7 +402,7 @@ completion 测试并补完整链，不引入 Web Seek 或 live seek。
 
 - 协议/服务：`crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_chain_runtime/src/server.rs`、`crates/oasis7_chain_runtime/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`。
 - PromptControl authority 与签名：`crates/oasis7_client_api/src/viewer_auth.rs`、`crates/oasis7_chain_runtime/src/viewer/runtime_live.rs`、`crates/oasis7_chain_runtime/src/viewer/runtime_live/control_plane.rs`、`crates/oasis7_chain_runtime/src/viewer/runtime_live/control_plane/prompt_profile.rs`、`crates/oasis7_chain_runtime/src/viewer/runtime_live/llm_sidecar.rs`。
-- 表现/自动化：`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成浏览器入口为 `crates/oasis7_viewer/viewer.js`。
+- 表现/自动化：受版本管理的手写源码 `crates/oasis7_viewer/viewer.html`、`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器 canonical 入口位于构建输出目录 `crates/oasis7_viewer/dist/viewer.js`（或配置的输出根，兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）。
 - PromptControl 浏览器签名与反馈 consumer 还需对齐 `crates/oasis7_viewer/software_safe_src/{main.jsx,viewer_feedback_module.js,viewer_auth_surface_module.js,software_safe_state.js}`；runner/QA 使用真实 backend-issued grant 与 runtime trace。
 - 本设计不改变世界规则、P2P/共识回退策略、视觉方向或测试发布判断；实现 leaf 不得在此 system leaf 中合并。
 

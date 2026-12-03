@@ -208,7 +208,8 @@ Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；产品适用承接：[
   - `doc/game/gameplay/gameplay-top-level-design.prd.md`（PRD-GAME-012 stable early-retention contract）
   - `crates/oasis7_chain_runtime/src/viewer/runtime_live/gameplay_snapshot.rs`
   - `crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs`
-  - `crates/oasis7_viewer/viewer.js`
+  - `crates/oasis7_viewer/viewer.html`（受版本管理的手写源码页面入口）
+  - `crates/oasis7_viewer/dist/viewer.js`（构建输出 canonical 浏览器入口，或配置的输出根；兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）
   - `crates/oasis7_viewer/software_safe_src/main.jsx`
   - `crates/oasis7_viewer/software_safe_src/legacy_core.js`
   - `testing-manual.md`

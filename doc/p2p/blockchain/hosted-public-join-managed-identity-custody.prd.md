@@ -116,7 +116,7 @@
   - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs`
   - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs`
   - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_strong_auth.rs`
-  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/viewer_auth_bootstrap.rs`
+  - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/static_http.rs` 与 `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/launcher_viewer_auth_bootstrap_tests.rs`（原 `oasis7_web_launcher/viewer_auth_bootstrap.rs` 已随 #7357 移除；trusted-local 专用，hosted 环境不得获得该本地通道）
   - `crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js`
   - `doc/p2p/prd.md` 与 `doc/p2p/blockchain/hosted-player-access-operator-runbook.md`
   - `doc/p2p/blockchain/p2p-mainnet-security-governance-readiness.prd.md`

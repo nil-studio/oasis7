@@ -82,7 +82,7 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 <a id="des-explorer-client-refresh-continuity"></a>
 ## 客户端调度与详情保留
 
-本节承接[刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity)，针对 [#4406 E1–E3](https://github.com/eng-cc/oasis7/issues/4406) 的客户端消费，不替代 #4450 历史来源所承接的后端一致性设计。
+本节承接[刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity)，作为现行客户端查询与详情连续性规范入口（原进度单 [#4406](https://github.com/nil-studio/oasis7/issues/4406) E1–E3 已按 `not_planned` 停止跟踪，[#4645](https://github.com/nil-studio/oasis7/issues/4645) 仅承接设计，不构成已实现或已验收证明；也不替代 #4450 历史来源所承接的后端一致性设计）。
 
 <a id="des-explorer-e1-empty"></a>
 ### 调度状态

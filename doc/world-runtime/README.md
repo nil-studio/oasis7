@@ -43,7 +43,7 @@
 - `prd.index.md` 是精确检索索引，适合已经知道专题名后按文件名直达，不适合作为第一次进入模块时的首读入口。
 - 高频专题文档承担专题真值：`wasm-deterministic-build-pipeline` 负责 Docker canonical build / receipt / release evidence；`wasm-observability-timing-metrics` 同时负责全局 timing/status/window 与 module-local spec/runner/template；`wasm-sdk` 负责 no_std、共享 wire 与 codec 兼容；`runtime-storage-footprint-governance` 负责 retention / GC / replay contract；`online-module-release-legality-closure` 负责线上模块发布合法性与默认安全边界。
 - `chain-pos-control-plane` 是链 PoS 时间与控制面的唯一 runtime 专业 authority：它承接 slot/tick/time-anchor 当前合同，不替代节点运维、经济规则或发布判断。
-- `formal-world-storage-efficiency` 承接正式持久世界完整历史的无损减存储目标；既有 `runtime-storage-footprint-governance` 的本地窗口和历史样本不代替该目标的完备性、独立故障域与容量证据。
+- `formal-world-storage-efficiency` 承接正式持久世界完整历史的无损减存储目标与既有离线兼容工具；Stage S1 单权威 `CommandWal`（`O7W1`）/CoW 检查点/`DedupTable` 与冷归档路线以 `design.md#runtime-authority-commit-recovery-target` 和 `runtime/incremental-world-state-storage.design.md` 为准；既有 `runtime-storage-footprint-governance` 的本地窗口和历史样本不代替 Stage S1 或完整历史/独立故障域验收。
 
 ## 活跃阅读面边界
 - 当前页只保留 `what / where / next / risk` 所需入口，不再直接平铺 runtime 高频专题长名单。
