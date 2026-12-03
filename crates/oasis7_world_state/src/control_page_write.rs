@@ -86,7 +86,6 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
     sink: &mut W,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<[u8; 32]> {
-    ctx.operation()?;
     let start = usize::try_from(
         index
             .checked_mul(32)
@@ -204,8 +203,13 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
                 .map_err(|_| ControlPageError::Invalid("queue length"))?;
             let pages = count / 32 + u64::from(!count.is_multiple_of(32));
             for index in 0..pages {
+                ctx.operation()?;
+                let key = family.key(Some(index));
+                if txn.read(namespace, &key)?.is_some() != (index < old.3) {
+                    return Err(ControlPageError::Invalid("current page presence/head"));
+                }
                 let id = page(&input, index, sink, ctx)?;
-                txn.write(namespace, &family.key(Some(index)), Some(id))?;
+                txn.write(namespace, &key, Some(id))?;
             }
             for index in pages..old.3 {
                 ctx.operation()?;

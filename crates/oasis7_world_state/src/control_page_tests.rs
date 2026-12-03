@@ -743,3 +743,60 @@ fn recovery_source_is_zero_io_and_short_or_cancelled_output_has_exact_completion
         }
     }
 }
+
+#[test]
+fn capture_never_heals_a_missing_current_page_or_overwrites_a_head_external_page() {
+    let memory = MemoryBudget::new(48 << 20, 1 << 20).unwrap();
+    let pages = Pages::new(&memory);
+    let records = effects(1, 3);
+    let roots = capture(
+        &pages,
+        RootSetV1::empty("presence".into(), [9; 32]).unwrap(),
+        &records,
+    );
+    let family = ControlFamilyV1::PendingEffects;
+    let id = roots
+        .state_root(family.namespace())
+        .get(&family.key(Some(0)), &pages)
+        .unwrap()
+        .unwrap();
+    let mut results = Vec::new();
+    for outside in [false, true] {
+        let base = parent(roots.clone());
+        let live = base.fence().unwrap();
+        let mut corrupt =
+            ExecutionTransaction::begin(base, [8; 32], &pages, &memory, limits()).unwrap();
+        corrupt
+            .write(
+                family.namespace(),
+                &family.key(Some(u64::from(outside))),
+                outside.then_some(id),
+            )
+            .unwrap();
+        let guard = corrupt.guard();
+        let sealed = corrupt.seal(&guard, &live, 2).unwrap();
+        for node in &sealed.new_nodes {
+            pages.insert(
+                *blake3::Hash::from_hex(&node.digest).unwrap().as_bytes(),
+                node.bytes.clone(),
+            );
+        }
+        let base = parent(sealed.record.after.clone());
+        let live = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [7; 32], &pages, &memory, limits()).unwrap();
+        let mut quota = io();
+        let mut context =
+            ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
+        let accepted = capture_pending_effects(
+            &mut tx,
+            &pages,
+            &mut pages.clone(),
+            &mut context,
+            &effects(if outside { 33 } else { 1 }, 3),
+        )
+        .is_ok();
+        let guard = tx.guard();
+        results.push((accepted, tx.seal(&guard, &live, 3).is_ok()));
+    }
+    assert_eq!(results, [(false, false), (false, false)]);
+}

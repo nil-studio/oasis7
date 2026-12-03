@@ -423,3 +423,5 @@ WASM/Runtime/外部效果 owner 共同确认 scheduler、allocator、授权/去�
 SnapshotView读真实RootSet叶与Value root，验证header/metadata及其地址和完整长度；选择原件按range输出provisional bytes，完整CID/len/hash及最后取消通过才返回Data completion。Ordinary、同pool、持续IO与内存收费先于相关IO；所有持有者Drop释放本组件reservation。Snapshot仅保留同一Value DAG，无额外隐式原件根；这不等于内嵌业务CID闭包或完整checkpoint/GC许可。返回值不是授权、Executed或WorldReady。Runtime实际字段/窗口消费、mixed prefix/sole seal、签名与durable后nofail install、真实Host/Checkpoint继续由LWS1B及#7865/#7990承担；本组件不完成LWS1整体。
 
 LWS1A 的 full-capture 是有限组件操作，不是生产每Tick全量重写方案；它仍受既有交易最多1024个写、4096个读以及调用者连续work/IO限制，任一不足返回受限并使整个事务不可seal，不截队列或采用部分页。当前World的pending action/effect默认各8192，但公开memory-limit配置不是不可上调的格式硬界，授权关联effect也可能在降限后合法保留；不得据默认值声称所有合法集合都能一次full-capture。LWS1B须将大集合的隔离bootstrap与仅编辑受影响稳定页的真实生产路径一起交付：未完成候选不发布为live head，小delta不因旧集合较大被迫全量重写或永久拒绝；不能用partial seal、更改formal硬界或重置配额冒充该能力。
+
+覆盖当前页之前必须核对该稳定地址的存在性与已验证旧head范围一致；范围内缺页或新增长地址已被head范围外key占用均拒绝，不能通过完整输入静默修复已知元数据缺口。尾删同样逐页要求原地址存在；不扫描历史或据此授予整World有效性。
