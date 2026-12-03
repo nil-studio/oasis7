@@ -1,24 +1,13 @@
 //! Platform fixture creation, never a substitute for production key loading.
 use std::path::Path;
-
-#[cfg(unix)]
+use std::process::Command;
 pub fn create_root(path: &Path) {
-    std::fs::create_dir(path).unwrap();
+    drop(oasis7_client_storage::private_storage::open_root(path).unwrap());
 }
-#[cfg(windows)]
-pub fn create_root(path: &Path) {
-    drop(oasis7_client_storage::private_storage::Directory::create(path).unwrap());
-}
-#[cfg(unix)]
 pub fn write_key(path: &Path, bytes: &[u8]) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, bytes).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
-}
-#[cfg(windows)]
-pub fn write_key(path: &Path, bytes: &[u8]) {
-    use oasis7_client_storage::private_storage::{Directory, publish_immutable};
-    let directory = Directory::open(path.parent().unwrap()).unwrap();
+    use oasis7_client_storage::private_storage::{open_root, publish_immutable};
+    assert!(path.parent().unwrap().is_dir());
+    let directory = open_root(path.parent().unwrap()).unwrap();
     assert!(
         publish_immutable(
             &directory,
@@ -28,31 +17,44 @@ pub fn write_key(path: &Path, bytes: &[u8]) {
         .unwrap()
     );
 }
-#[cfg(unix)]
+fn run(mut command: Command) {
+    command.stdin(std::process::Stdio::null());
+    let output = super::bounded_output(command);
+    assert!(output.status.success(), "{:?}", output);
+}
 pub fn bad_permissions(path: &Path, mut rejected: impl FnMut()) {
-    use std::os::unix::fs::PermissionsExt;
-    for mode in [0o644, 0o660] {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    if cfg!(windows) {
+        let change = |args: &[&str]| {
+            let mut command = Command::new("icacls");
+            command.arg(path).args(args);
+            run(command);
+        };
+        change(&["/grant", "*S-1-1-0:R"]);
         rejected();
+        change(&["/remove:g", "*S-1-1-0"]);
+    } else {
+        let change = |mode: &str| {
+            let mut command = Command::new("chmod");
+            command.arg(mode).arg(path);
+            run(command);
+        };
+        for mode in ["644", "660"] {
+            change(mode);
+            rejected();
+        }
+        change("600");
     }
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
-#[cfg(windows)]
-pub fn bad_permissions(path: &Path, mut rejected: impl FnMut()) {
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("icacls");
-        command.arg(path).args(args);
-        assert!(super::bounded_output(command).status.success());
+pub fn symlink(from: &Path, to: &Path) {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "mklink"]).arg(to).arg(from);
+        command
+    } else {
+        let mut command = Command::new("ln");
+        command.arg("-s").arg(from).arg(to);
+        command
     };
-    run(&["/grant", "*S-1-1-0:R"]);
-    rejected();
-    run(&["/remove:g", "*S-1-1-0"]);
-}
-#[cfg(unix)]
-pub fn symlink(from: &Path, to: &Path) {
-    std::os::unix::fs::symlink(from, to).unwrap();
-}
-#[cfg(windows)]
-pub fn symlink(from: &Path, to: &Path) {
-    std::os::windows::fs::symlink_file(from, to).unwrap();
+    command.stdin(std::process::Stdio::null());
+    run(command);
 }
