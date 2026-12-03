@@ -181,7 +181,7 @@ fn real_tcp_download_carrier_faults_cors_and_timeout_close() {
     .unwrap();
     assert_eq!(decoded, data);
     let inputs: Vec<(String, String, u16)> = serde_json::from_str(include_str!(
-        "../../../fixtures/orthogonal-blob-get/carriers.json"
+        "../../../fixtures/orthogonal-control/blob-get-carriers.json"
     ))
     .unwrap();
     assert_eq!(inputs.len(), 16);
