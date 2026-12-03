@@ -180,22 +180,6 @@ impl WireByteWindow {
     }
 
     #[cfg(test)]
-    pub(super) fn with_window_secs(limits: WireByteLimits, window_secs: u64) -> io::Result<Self> {
-        let retention_secs = window_secs
-            .checked_add(1)
-            .filter(|&secs| (2..=BUCKET_RETENTION_SECS).contains(&secs))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid test substream window duration",
-                )
-            })?;
-        let mut window = Self::new(limits)?;
-        window.bucket_retention_secs = retention_secs;
-        Ok(window)
-    }
-
-    #[cfg(test)]
     pub(super) fn with_aged_first_read(limits: WireByteLimits, age: Duration) -> (Self, Instant) {
         let window = Self::new(limits).unwrap();
         let expiry = window.seed_aged_first_read(age);
@@ -525,6 +509,26 @@ mod tests {
         sync::atomic::{AtomicBool, Ordering},
         task::{Wake, Waker},
     };
+
+    impl WireByteWindow {
+        pub(in crate::libp2p_net) fn with_window_secs(
+            limits: WireByteLimits,
+            window_secs: u64,
+        ) -> io::Result<Self> {
+            let retention_secs = window_secs
+                .checked_add(1)
+                .filter(|&secs| (2..=BUCKET_RETENTION_SECS).contains(&secs))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid test substream window duration",
+                    )
+                })?;
+            let mut window = Self::new(limits)?;
+            window.bucket_retention_secs = retention_secs;
+            Ok(window)
+        }
+    }
 
     fn limits() -> WireByteLimits {
         WireByteLimits {
