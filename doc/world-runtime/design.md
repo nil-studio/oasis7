@@ -758,3 +758,12 @@ BrowserGameClient负责typed AuthorityRequest/ResumeRequest和L0 Intent的签前
 HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadRequest完整原JSON字节的lowerhex header≤8192，证书独立固定L0原件header，应用构造的请求行与header预算≤16384；浏览器附加的Origin/User-Agent等字段不可由JS完整枚举，真实入站总头限额仍由服务端硬性执行，不把应用预算冒称实际所有头的精确总量。expected response绑定完整World/genesis、预期服务key、route和exact原请求bytes。Browser fetch使用`redirect:error`、`credentials:omit`、显式操作deadline/AbortSignal及有界读取响应（控制JSON≤64KiB，超限立即中止）；浏览器可能受系统代理和自动内容解码控制，不能声称Native noProxy或禁止透明解压。客户端不接收重定向后的替代服务身份。
 
 真实 HTTP 服务端仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
+
+
+#### Native 带外上传与运输票据（完整consumer，服务端后继）
+Native可选上传API复用正式`SignedReadRequest<PresignRequest>`，原签名域`/v1/blobs/presign`及numeric-CBOR nonce不变，JSON使用decimal字符串。presign为POST原JSON body≤4096、固定证书lowerhex header；传输回复是封闭signed Data家族（Upload/AlreadyPresent/Stored），strict绑定完整World/genesis/wire/service、精确route、exact原JSON digest及全部CID/len/kind/proof-root。Upload另含随机generation/token各32B与1..120000ms lifetime；Stored必须匹配原ticket，不能变业务提交/安装/Outbox证明。
+Native上传POST `/v1/blobs/upload`，原JSON lowerhex≤8192、证书为唯一L0 encode原件的lowerhex（实际固定宽度由decode核定）、`X-Oasis7-Upload-Token`仅header承载`generation_hex.token_hex`，不入URL/日志。HTTP1.1已知Content-Length是本Native传输选择，不是跨端唯一协议：Web Fetch duplex/HTTP2或代理chunked及实际网关/CORS streaming仍须后继真实验证，不能由Native通过代签。
+每帧为index LE32、raw长度LE32、由总长度推导的O7 chunk-proof底向上siblings（每项32B）、raw bytes≤262144；数量ceil(len/262144)、proof深度ceil(log2(chunks))、尾块精确。客户端逐块核原proof/root与完整标准CID，不整包缓存；输入source提供有界且终止的读和proof（depth≤14），不把任意阻塞用户callback称为可被HTTP取消。应用只持一个帧；reqwest/Hyper/TLS内部缓冲不算已证明服务端512KiB。
+仅strict presign回复后才读源/send；AlreadyPresent不读源。Native复用无proxy/redirect/retry/自动解压HTTP策略，一个操作绝对deadline，ticket期限从presign开始保守计，不因响应晚到重置；所有回复有界读取且严格EOF/shape/签名，unknown不伪造Stored。票据期限独立于成功发布资产600 Host ticks TTL。
+后继唯一HTTP owner将共享header8/IO16/8MiB预算；有效generation内actor/epoch/nonce原digest冲突409，同原件重用，失败/完成记录至票据截止，满429不逐出有效历史，截止或重启旧token无效；重新presign重查当前授权/CAS，不声称跨restart永久nonce ledger。持久业务幂等仍唯一Host WAL。服务端必须实际lease+slot保持到末次World授权与ACK完成，释放实际入站chunk后finish；Native TCP fixture不证明该服务、GC、Host或Web实现。
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；承接上文正交wire与resource预算，完整Web上传/Host/Continue仍后继。
