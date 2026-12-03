@@ -83,7 +83,7 @@ Runtime 的源码编译通过 API 的 `ModuleSourceCompiler` 过程内能力注�
 
 链节点进程组合由 `oasis7_chain_runtime` crate 拥有。同 package library 的 `execution_config` 拥有纯 release policy 与 retention profile 解释，binary 组装显式 `ExecutionDriverConfig` 后交给 execution driver，后者不读取进程根级 policy helper。执行桥和进程安全适配继续位于 binary。世界执行归 `oasis7_runtime`，授权投影构造归 `oasis7_world_service`，跨实现与进程适配留在 `oasis7`。纯投影承诺、规范编码和包含证明由 `oasis7_domain_types::formal_projection` 提供，并经 `oasis7_client_api::formal_projection` 兼容导出；世界适配函数 `world_service::formal_projection::commitments_for_world` 只枚举当前合法 audience、生成已提交投影并调用共享算法。客户端协议层不得反向依赖世界或节点；编码、hash domain、Merkle 结构和预算保持同一协议。
 
-本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。端点持久化与恢复仍由 `oasis7_distfs` / `oasis7_node` 负责，进程入口消费这些接口，不形成第二套存储或恢复实现。
+本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。Stage S1 单权威宿主的端点持久化与崩溃恢复由 oasis7_runtime（CommandWal + DedupSlot64 + SnapshotView / oasis7_cas）闭环负责；Stage S2 多验证者共识复制与 KMS 签名由 L4 共识宿主（见 ../p2p/bft-sequencer-and-kms.design.md）承载，不再耦合旧 oasis7_distfs / oasis7_node，进程入口消费这些接口，不形成第二套存储或恢复实现。
 
 Node snapshot 与目录存储观测到奖励运行时输入的宿主适配由实际消费它的 `oasis7_chain_runtime` reward host 拥有；core 不通过该适配依赖 Node。恢复宿主的 `BusinessIndexNodeReader` 直接消费 Formal Protocol 合同，DistFS 只保留 core 测试所需依赖。真实 Node 消费者 Chain/Viewer 直接转发 `oasis7_node/libp2p`，不经 core 传播网络 feature；这些消费者自身的 Node/DistFS 依赖仍会使其随节点实现变化而重编。
 
@@ -704,6 +704,8 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 同owner目录的Local与Epoch不得选择不同锁独立授权。所有acquire及Epoch每次实际事务均先获取固定LOCK，Local终身持有；Epoch在同LOCK下核真实32B lease，并持锁到WAL sync结束。首次仅空owner目录（除空LOCK外无数据）可原子持久发布不可变BINDING，精确绑定Local或Epoch、逻辑lease basename与同owner文件系统内原LOCK inode；持久字段不含st_dev，live named/held仍核dev+ino；不同mode/leaf、缺失或损坏绑定均拒绝；已持BINDING句柄的事务拒绝named/held替换，同bytes新句柄重开仍匹配原LOCK协调域，不宣称它必被拒绝；BINDING已存在时LOCK只允许open-existing，原LOCK缺失或被复制同bytes到另一inode均不heal，也不接纳新的锁域。Epoch只有在持LOCK且初始化前BINDING确实不存在的真实首次，才可创建lease并将空文件初始化为epoch1；已知绑定下lease只open-existing且精确32B，缺失/截空拒绝，已持久Epoch0同样非法，不能重置为1。任意有效非零旧epoch被改低的检测仍须真实WAL epoch floor/存储硬fence，本规则不冒称完整物理篡改完整性。绑定与LOCK均保持真实named/held inode一致、NoFollow regular与私有File所有权。
 
 已有WAL、lease或其他profile数据而无BINDING必须RecoveryRequired并保留现场；不能直接补绑定冒充迁移。旧Epoch实例未持新LOCK，安全迁移还需实际停止旧进程并使旧epoch失效，未有该证明前本实现不自动迁移。该规则只强化本地文件后端唯一协调身份，不代签云端storage external epoch CAS硬fencing/HA或Windows持久化。
+
+本地锁由成功获取锁后建立的私有guard拥有，正常退出、错误及Drop均显式unlock再关闭句柄。CLOEXEC只在exec时关闭，fork/pre-exec复制的open-file-description可在父close后继续保留flock，不能靠close代替释放。guard的创建PID只限定cleanup责任：fork子副本只close，不unlock父同一OFD；它不构成持久fence或云授权。Epoch同时持有的lease与固定LOCK按相反获取顺序释放；正常事务只有两者释放确认后返回。若WAL已经sync而unlock失败，结果为未知完成/RecoveryRequired，真实CommandWal与AnchoredWriter均poison且不得原实例重试、回滚或发成功ACK；必须从原件恢复。前置拒绝且未写WAL的既有可重试语义不变。
 
 
 #### 已认证CAS provider的所有权

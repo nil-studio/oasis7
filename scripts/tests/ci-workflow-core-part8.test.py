@@ -214,7 +214,7 @@ def validate_mold_identity_order(steps, *, trusted_image=False, portable_worker=
         assert action not in steps
         action = 'run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"\n'
         guard = ('run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                 'd5319297d754a9c7d4de347a2ce8e1a20ba43591 --source "$GITHUB_SHA"\n')
+                 '0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"\n')
         assert steps.count(guard) == 1
         assert steps.count(action) == 1
         assert steps.index('uses: actions/checkout@') < steps.index(guard) < steps.index(action)
@@ -255,7 +255,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 'formal-endpoint-build', 'formal-endpoint-build-trusted',
                 'formal-test-build',
             ),
-            'rust-cache.yml': ('shared-native-cache', 'web-wasm-cache',
+            'rust-cache.yml': ('web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
             'ecs-packages.yml': ('web', 'native', 'native-trusted'),
             'native-cache-diagnostic.yml': ('diagnose',),
@@ -278,7 +278,7 @@ class WorkflowCorePart8(unittest.TestCase):
                         filename == 'rust-cache.yml' and name == 'worker-build-cache'
                         and '    container:' in jobs[name]), release_web=(
                         filename == 'rust-cache.yml' and name == 'web-wasm-cache'
-                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59\n' in jobs[name]))
+                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5\n' in jobs[name]))
                     if filename == 'rust-cache.yml' and name == 'web-wasm-cache' and '    container:' in jobs[name]:
                         mold = next(part for part in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S)
                                     if 'setup-linux-mold/setup.py' in part)

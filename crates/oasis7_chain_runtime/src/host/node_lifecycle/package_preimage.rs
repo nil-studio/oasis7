@@ -173,6 +173,13 @@ fn validated_current_runtime(request: &PackageUpgradeV1) -> Result<RuntimeFileSn
 }
 
 pub(super) fn file_snapshot(path: &Path) -> Result<RuntimeFileSnapshot, String> {
+    file_snapshot_with(path, &mut hash_file)
+}
+
+fn file_snapshot_with(
+    path: &Path,
+    hash: &mut impl FnMut(&mut File) -> Result<String, String>,
+) -> Result<RuntimeFileSnapshot, String> {
     let canonical = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let mut file = open_absolute_file(&canonical)?;
     let before = file.metadata().map_err(|error| error.to_string())?;
@@ -182,7 +189,7 @@ pub(super) fn file_snapshot(path: &Path) -> Result<RuntimeFileSnapshot, String> 
             path.display()
         ));
     }
-    let sha256 = hash_file(&mut file)?;
+    let sha256 = hash(&mut file)?;
     let after = file.metadata().map_err(|error| error.to_string())?;
     if !same_file_state(&before, &after) {
         return Err(format!(
@@ -201,29 +208,53 @@ pub(super) fn file_snapshot(path: &Path) -> Result<RuntimeFileSnapshot, String> 
 pub(super) fn loaded_image_snapshot() -> Result<RuntimeFileSnapshot, String> {
     let mut image = crate::executable_image::open_loaded_image()?;
     crate::executable_image::validate_loaded_file(&image)?;
-    let before = image.metadata().map_err(|error| error.to_string())?;
     let path = fs::canonicalize(std::env::current_exe().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
-    let named_before = file_snapshot(&path)?;
-    if named_before.device != before.dev() || named_before.inode != before.ino() {
+    let snapshot = snapshot_named_image(&mut image, &path, &mut hash_file, || {})?;
+    crate::executable_image::validate_loaded_file(&image)?;
+    Ok(snapshot)
+}
+
+// The caller authenticates the actual kernel-loaded image before and after
+// this local name/content check. Metadata never substitutes for either hash.
+fn snapshot_named_image(
+    image: &mut File,
+    path: &Path,
+    hash: &mut impl FnMut(&mut File) -> Result<String, String>,
+    after_first_hash: impl FnOnce(),
+) -> Result<RuntimeFileSnapshot, String> {
+    let before = image.metadata().map_err(|error| error.to_string())?;
+    let named_before = open_absolute_file(path)?
+        .metadata()
+        .map_err(|error| error.to_string())?;
+    if !before.is_file() || !same_file_state(&named_before, &before) {
         return Err("loaded executable path differs from the actual process image".into());
     }
-    let sha256 = hash_file(&mut image)?;
+    let sha256 = hash(image)?;
+    after_first_hash();
+    let named_after = file_snapshot_with(path, hash)?;
     let after = image.metadata().map_err(|error| error.to_string())?;
-    crate::executable_image::validate_loaded_file(&image)?;
     if !same_file_state(&before, &after) {
         return Err("loaded executable changed while its image descriptor was hashed".into());
     }
-    if file_snapshot(&path)? != named_before {
+    if named_after.path != path
+        || named_after.device != before.dev()
+        || named_after.inode != before.ino()
+        || named_after.sha256 != sha256
+    {
         return Err("loaded executable pathname changed while the image was hashed".into());
     }
     Ok(RuntimeFileSnapshot {
-        path,
+        path: path.to_path_buf(),
         sha256,
         device: before.dev(),
         inode: before.ino(),
     })
 }
+
+#[cfg(test)]
+#[path = "package_preimage_snapshot_tests.rs"]
+mod snapshot_tests;
 
 fn named_component_matches_fd(
     parent: &File,
@@ -414,7 +445,7 @@ fn open_child_file(parent: &File, name: &std::ffi::OsStr) -> std::io::Result<Fil
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-fn hash_file(file: &mut File) -> Result<String, String> {
+fn hash_file(file: &mut impl Read) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {

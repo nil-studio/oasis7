@@ -67,7 +67,7 @@ Actions 工具归档的兼容性还包含实际 archive path 和压缩方式；�
 
 普通 artifact 继续严格要求生产与消费的绝对 checkout 相同，且 Cargo 会将原二进制和 manifest 路径嵌入测试产物。可信 producer 固定使用现 Ubuntu hosted consumer 的 `/home/runner/work/oasis7/oasis7` 作为实际编译目录；容器将 runner 的同一 workspace 另行 bind 到该原路径，首个预检在 shell 内声明固定原路径并显式 cd，随后通过仅含相同路径声明与 cd 的 mode 0600 Bash 启动文件，让全部后续 run 步骤也在该路径执行。不能只依赖 defaults.run.working-directory 或 job env 的 host 路径值：[runner 的容器路径映射](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/StepHost.cs)会把 host workspace 前缀转换回 `/__w`。启动前核对声明路径、脚本解析 ROOT、实际 cwd、默认 workspace 与 alias 的 directory device/inode，以及原 Git HEAD；拒绝 symlink、不同目录或任何身份不一致。不能只改 manifest、放宽 loader 的 checkout 比较或假造原二进制路径。该 bind 只提供已挂载 workspace 的另一入口，不增加宿主目录范围、capability 或 host PID 权限；真实容器路径及宿主消费仍须实测。
 
-ordinary workspace 保留当前 v1 格式与宿主兼容输入的计算方式，脚本内容变更仍按原规则改变兼容 hash；镜像路径在兼容 hash 中额外加入完整 image，并在产物 manifest 记录 image，拒绝不完整摘要。宿主与不同 digest 不共享该 workspace 兼容组。原 `shared-native-cache` 仍服务尚未迁移的 full/support/production 与宿主消费者，不为预热 ordinary 另起广泛 full 编译。真实验收分别核可信写入与后续同环境恢复、实际 ELF 与所选测试消费、mold/profile/环境 hash、冷拉取和总成本；本地合同或一次 producer 绿色不能代签跨 run 精确命中。
+ordinary workspace 保留当前 v1 格式与宿主兼容输入的计算方式，脚本内容变更仍按原规则改变兼容 hash；镜像路径在兼容 hash 中额外加入完整 image，并在产物 manifest 记录 image，拒绝不完整摘要。宿主与不同 digest 不共享该 workspace 兼容组。原 `shared-native-cache` 已随 `#8044` PR 3/3 / `#6170` 退役，`rust-cache.yml` 现已 100% 容器化；尚未迁移或宿主回退路径保留 `ci-shared-native-trusted-v4` 只读回退与正常冷路径。真实验收分别核可信写入与后续同环境恢复、实际 ELF 与所选测试消费、mold/profile/环境 hash、冷拉取和总成本；本地合同或一次 producer 绿色不能代签跨 run 精确命中。
 
 当受信任选择计划判定本轮普通构建无需运行宿主 Docker canonical WASM 材料构建（`fast_plan_version=1`、`execution_profile` 属于 `pr-fast` 或 `main-fast`、`test_policy_changed=false`、不含 `ordinary_full_fast_targets`，且 `ordinary_risk_targets` 仅含无需 `local_test_provider` 的集成测试目标）时，`oasis7-test-build-candidate` 以只读模式（`cache-mode: read`、`save-if: false`）进入同一固定完整摘要的 `rust-ordinary-builder` 容器，配对恢复主干写入的镜像依赖缓存与 `ordinary-workspace-v1`。候选容器强制声明 `--user 1001:1001 --init` 与 `--tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec`，既使 `setup-linux-mold` 在无 root/sudo 条件下保持与可信 writer 完全一致的 `/opt/oasis7-mold` 链接器路径及缓存身份，又利用普通 UID 无 `docker` 附加组的内核权限边界阻断默认挂载 `/var/run/docker.sock` 的读写与连接；启动预检除核对 canonical 工作区路径、同目录 inode、Ubuntu 24.04、`tested_sha` 与 `selection.json` SHA-256 外，还显式校验 `1001:1001` 身份及对 `/var/run/docker.sock` 的 `AF_UNIX` 连接被拒绝（`PermissionError`）。凡 `test_policy_changed=true`、`candidate-full` 或其他需构建 Docker canonical WASM 材料的运行，`container.image` 保持为空并继续回退宿主 `ubuntu-24.04`（保留宿主 SDK 磁盘回收与 `ci-shared-native-trusted-v4` 只读依赖缓存）。
 
@@ -198,14 +198,14 @@ Python，以及 Trunk 与 wasm-bindgen 的原版本校验。Provider 如从原�
 
 ### 有限归档 Adapter 的消费边界
 
-有限入口位于 `.github/actions/portable-cache-transport/`，直接导入上述固定 SDK，不另行安装依赖或打包自有逻辑。它只接受原 `worker-build` 与三种 `browser-archive` component，由原 metadata helper 派生 key、root、条目与字节上限；调用者不能指定 cwd、raw paths 或 fallback keys。SDK 使用固定宿主 canonical 工作根，保留原归档相对成员和缓存版本，不改 `GITHUB_*`。执行前核对实际 checkout HEAD、工作区和动作目录 inode、可信 main workflow/job、V2/read-write 模式与 UID/GID；save 仍依赖原 helper 的 REST/库存/20 GB 准入及测量结果，不新增授权路径。
+有限入口位于 `.github/actions/portable-cache-transport/`，直接导入上述固定 SDK，不另行安装依赖或打包自有逻辑。它接受原 `worker-build`（其唯一消费作业 `worker-build-cache` 已随 `#8044` PR 2/3 退役）与三种 `browser-archive` component，由原 metadata helper 派生 key、root、条目与字节上限；调用者不能指定 cwd、raw paths 或 fallback keys。SDK 使用固定宿主 canonical 工作根，保留原归档相对成员和缓存版本，不改 `GITHUB_*`。执行前核对实际 checkout HEAD、工作区和动作目录 inode、可信 main workflow/job、V2/read-write 模式与 UID/GID；save 仍依赖原 helper 的 REST/库存/20 GB 准入及测量结果，不新增授权路径。
 
-恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。browser-archive-cache与worker-build-cache分别以正式runtime3984与rust-build068f（含原固定Rust1.96与zstd）固定摘要运行，使用此有限入口。两个job保UID/GID1001、init与原6/12分钟/main/workflow/source守卫；原mixed Docker launcher和BASH_ENV分派删除，不维护两套执行路径。
+恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。当前仅存的活跃 producer `browser-archive-cache` 以正式 `runtime3984` 固定摘要运行，使用此有限入口并保留 UID/GID 1001、init 与原 6 分钟/main/workflow/source 守卫；原 mixed Docker launcher 和 `BASH_ENV` 分派已删除，不维护两套执行路径。原 `worker-build-cache`（曾以 `rust-build068f`、12 分钟边界运行）已随 `#8044` PR 2/3 退役下线。
 
 
-两producer只把原runner workspace/temp同目录绑定到固定canonical路径，Worker另把该job已有私有temp绑定到原cache parent，不挂home范围或授daemon权限。预检核对真实dev/inode、checkout SHA、UID、GNU tar/zstd及Docker socket不可连接；runner的实际cwd可以是同inode映射路径，收据记录observed_cwd，SDK始终明确使用canonical archiveWorkingDirectory。原GITHUB_*不重写。Browser命令显式原cache-base，Worker命令显式原root，因此rawpaths/getCacheVersion不变；Browser仅输出原准入report已有upload_bound_bytes，save必须绑定对应原admit输出。
+活跃 producer `browser-archive-cache`（以及退役前的原 `worker-build-cache`）只把原 runner workspace/temp 同目录绑定到固定 canonical 路径，原 Worker 另曾把该 job 已有私有 temp 绑定到原 cache parent，不挂 home 范围或授 daemon 权限。预检核对真实 dev/inode、checkout SHA、UID、GNU tar/zstd 及 Docker socket 不可连接；runner 的实际 cwd 可以是同 inode 映射路径，收据记录 observed_cwd，SDK 始终明确使用 canonical archiveWorkingDirectory。原 `GITHUB_*` 不重写。Browser 命令显式原 `cache-base`（原 Worker 命令曾显式原 `root`），因此 rawpaths/getCacheVersion 不变；Browser 仅输出原准入 report 已有 `upload_bound_bytes`，save 必须绑定对应原 admit 输出。
 
-Worker的mold仍由原固定setup.py核对原SHA并执行真实ELF smoke，安装于原owned /opt/oasis7-mold/3.0.0-v1。此job停止写辅助mold archive，避免默认Node cwd变化污染原宿主同key；其它job的mold cache策略不变。源码/工具预检与准备均计入原12分钟，后续正式日志记录setup-seconds；单次观察不作因果提速结论。四种原工具root各执行host默认/container显式cwd四向实际SDK tar回归，缓存API/version/exact hit与实际main准入及sharedsave另行核对，自然exacthit跳过save不能冒签新上传。
+（历史上下文：原 `worker-build-cache` 在 `#8044` PR 2/3 退役前，其 mold 曾由原固定 `setup.py` 核对原 SHA 并执行真实 ELF smoke，安装于原 owned `/opt/oasis7-mold/3.0.0-v1`，并停止写辅助 mold archive 以避免默认 Node cwd 变化污染原宿主同 key；其它 job 的 mold cache 策略不变。源码/工具预检与准备曾计入原 12 分钟，四种原工具 root 各执行 host 默认/container 显式 cwd 四向实际 SDK tar 回归，缓存 API/version/exact hit 与实际 main 准入及 sharedsave 另行核对，自然 exacthit 跳过 save 不能冒签新上传。）
 
 ### Release Web 的 Node22 headed leaf
 
@@ -258,9 +258,9 @@ miss。原 finite portable-cache adapter 的四角色不包含 Cargo target。
 恢复后的原门禁及历史host fallback；短fixture或sharedcache exacthit导致的
 save跳过不得冒签新增上传。正式发布后的新命名空间首次miss如实报告。
 
-本批消费固定正式 `ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59`，
-镜像源 d5319297d754a9c7d4de347a2ce8e1a20ba43591、可信发布
-45965554793/release-web140396891588已成功，2m48/10m。源码兼容同时
+本批消费固定正式 `ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5`，
+镜像源 0549bd1d6e256c57104149948864748d940428d3、可信发布
+47029261641/release-web143992047258已成功，2m48/10m。源码兼容同时
 核 executing workflow 与目标tag的完整Docker/build/package清单、browser
 Chrome/字体/apt/DNS/npm材料与编译器三项env；不信
 候选自报兼容。SOURCEPLAN JSON及原资格核验保持，路由bool单独输出。

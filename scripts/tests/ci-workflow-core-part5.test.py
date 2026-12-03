@@ -155,7 +155,7 @@ class WorkflowCorePart5(unittest.TestCase):
         self.assertTrue(path.is_file(), 'dependency warming must have an independent workflow')
         workflow = path.read_text()
         jobs = workflow_jobs(workflow)
-        return workflow, jobs['shared-native-cache']
+        return workflow, jobs.get('shared-native-cache')
 
     def test_viewer_cache_transition_requires_the_entire_known_configuration(self):
         for name in ('viewer-js-required', 'viewer-performance-report'):
@@ -293,7 +293,7 @@ class WorkflowCorePart5(unittest.TestCase):
 
     def assert_web_cache_writer(self, workflow, release_workflow):
         jobs = workflow_jobs(workflow)
-        native = jobs['shared-native-cache']
+        native = jobs.get('shared-native-cache')
         writer = jobs['web-wasm-cache']
         header = writer.split('    steps:', 1)[0]
         for required in ('cache-mode: write', 'runs-on: ubuntu-24.04',
@@ -301,7 +301,7 @@ class WorkflowCorePart5(unittest.TestCase):
             self.assertIn(required, header)
         self.assertNotIn('needs:', header)
         image = '    container:' in header
-        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
+        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
         if image:
             self.assertIn('      image: ' + image_ref + '\n', header)
             self.assertIn('      options: --user 1001:1001 --init\n', header)
@@ -312,13 +312,21 @@ class WorkflowCorePart5(unittest.TestCase):
         else:
             self.assertNotIn('env:', header)
         self.assertNotIn('web-wasm-cache', WORKFLOW)
+        expected_if = ("      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&\n"
+                       "      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))\n")
         self.assertEqual(re.search(r'    if: >-\n(.*?)    runs-on:', writer, re.S)[1],
-                         re.search(r'    if: >-\n(.*?)    runs-on:', native, re.S)[1])
+                         re.search(r'    if: >-\n(.*?)    runs-on:', native, re.S)[1] if native is not None else expected_if)
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
         source = next(step for step in steps if 'name: Verify current main cache source\n' in step)
-        native_source = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', native, re.M | re.S)
-                             if 'name: Verify current main cache source\n' in step)
-        self.assertEqual(source, native_source)
+        if native is not None:
+            native_source = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', native, re.M | re.S)
+                                 if 'name: Verify current main cache source\n' in step)
+            self.assertEqual(source, native_source)
+        else:
+            for line in ('test "$GITHUB_REF" = refs/heads/main',
+                         'test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"',
+                         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"'):
+                self.assertIn(line, source)
         self.assertEqual(writer.count('uses: actions/checkout@'), 1)
         self.assertIn('ref: ${{ github.sha }}\n' + ('          fetch-depth: 0\n' if image else '') + '          persist-credentials: false', writer)
         self.assertIn('npm ci --prefix crates/oasis7_viewer', writer)
@@ -338,7 +346,7 @@ class WorkflowCorePart5(unittest.TestCase):
             preflight = next(step for step in steps if 'name: Verify the fixed Release Web image and main source\n' in step)
             self.assertEqual(preflight, '      - name: Verify the fixed Release Web image and main source\n'
                 '        run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                'd5319297d754a9c7d4de347a2ce8e1a20ba43591 --source "$GITHUB_SHA"\n')
+                '0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"\n')
             self.assertEqual(writer.count(preflight), 1)
             self.assertLess(steps.index(preflight), steps.index(source))
             self.assertLess(writer.index(preflight), writer.index('npm ci'))
@@ -449,9 +457,26 @@ class WorkflowCorePart5(unittest.TestCase):
                         '          rustup toolchain install "${RUST_TOOLCHAIN}" --profile default\n'
                         '          rustup target add wasm32-unknown-unknown --toolchain "${RUST_TOOLCHAIN}"\n'
                         '          rustup default "${RUST_TOOLCHAIN}"\n')
-        header = native.split('    steps:', 1)[0]
-        preparation = ''.join((step(native, 'uses: actions/checkout@'),
-            step(native, 'name: Verify current main cache source\n'),
+        if native is not None:
+            header = native.split('    steps:', 1)[0]
+            checkout_step = step(native, 'uses: actions/checkout@')
+            verify_step = step(native, 'name: Verify current main cache source\n')
+        else:
+            header = '''    cache-mode: write
+    permissions:
+      contents: read
+      actions: read
+    if: >-
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+'''
+            web_job = workflow_jobs(workflow)['web-wasm-cache']
+            checkout_step = step(web_job, 'uses: actions/checkout@').replace('          fetch-depth: 0\n', '')
+            verify_step = step(web_job, 'name: Verify current main cache source\n')
+        preparation = ''.join((checkout_step,
+            verify_step,
             step(release_web, 'uses: actions/setup-node@'),
             step(release_web, 'name: Install viewer web dependencies\n'),
             host_install))
@@ -497,7 +522,8 @@ class WorkflowCorePart5(unittest.TestCase):
         if '  TRUNK_VERSION:' not in prefix:
             prefix += '\n  TRUNK_VERSION: ' + re.search(r'^  TRUNK_VERSION: (.+)$', release, re.M)[1] + '\n'
         def assembled(candidate):
-            return prefix + '\njobs:\n  shared-native-cache:\n' + native + '\n  web-wasm-cache:\n' + candidate
+            native_block = f'\n  shared-native-cache:\n{native}' if native is not None else ''
+            return prefix + '\njobs:' + native_block + '\n  web-wasm-cache:\n' + candidate
         self.assert_web_cache_writer(assembled(writer), release)
         for mutation in (
             writer.replace('          cache-provider: github', '          cache-provider: github\n          workspaces: . -> different-target'),
