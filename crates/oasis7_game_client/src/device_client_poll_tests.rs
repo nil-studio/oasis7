@@ -12,6 +12,7 @@ use std::{
 };
 #[derive(Clone, Copy)]
 enum Fault {
+    #[cfg(unix)]
     ImmediateCommitted,
     DropFirst,
     #[cfg(unix)]
