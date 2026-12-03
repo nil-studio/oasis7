@@ -56,8 +56,15 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         self.assertFalse(self.eligible(ordinary_fast_targets=[lib]))  # No narrowing version.
         policy_contract = self.contract(**(fast | {'test_policy_changed': True}))
         self.assertFalse(policy_contract['candidate_container_eligible'])
-        self.assertFalse(policy_contract['build_container_eligible'])
-        self.assertEqual(policy_contract['host_docker_partitions'], self.plan['ordinary_partitions'])
+        self.assertTrue(policy_contract['build_container_eligible'])
+        self.assertEqual(policy_contract['deferred_host_docker_wasm_fixtures'], ['provider_preview_wasm'])
+        self.assertEqual(policy_contract['host_docker_partitions'], ['native-0'])
+        legacy_no_delivery = {k: v for k, v in (self.plan | fast | {'test_policy_changed': True}).items()
+                              if k != 'ordinary_artifact_delivery_version'}
+        legacy_contract = selector.materialize_execution_contracts(self.config, legacy_no_delivery)['ordinary_execution_contract']
+        self.assertFalse(legacy_contract['build_container_eligible'])
+        self.assertEqual(legacy_contract['deferred_host_docker_wasm_fixtures'], [])
+        self.assertEqual(legacy_contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
     def test_missing_names_and_empty_narrowing_cannot_hide_required_target(self):
         fast = dict(fast_test_inventory_version=1)
@@ -104,15 +111,17 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                     self.assertFalse(contract['candidate_container_eligible'])
                     self.assertEqual(contract['build_container_eligible'], expected_build)
                     self.assertEqual(contract['host_docker_partitions'], expected_host)
-        for label, pkgs, policy_paths, expected_build, expected_host in (
+        for label, pkgs, policy_paths, expected_build, expected_deferred, expected_host in (
             ('leaf', ['oasis7_world_state', 'oasis7_chain_runtime'],
-             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'], True, ['native-0']),
+             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'], True, [], ['native-0']),
             ('runtime-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
-             ['crates/oasis7_runtime/src/lib.rs'], False, self.plan['ordinary_partitions']),
+             ['crates/oasis7_runtime/src/lib.rs'], True, ['builtin_test_modules'], ['native-0']),
+            ('chain-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
+             ['crates/oasis7_chain_runtime/src/lib.rs'], True, ['provider_preview_wasm'], ['native-0']),
             ('unmapped-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
-             ['scripts/ci-required-scope.json'], False, self.plan['ordinary_partitions']),
-            ('empty-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
-             [], False, self.plan['ordinary_partitions']),
+             ['scripts/ci-required-scope.json'], True, ['provider_preview_wasm'], ['native-0']),
+            ('empty-fail-closed', ['oasis7_runtime', 'oasis7_chain_runtime'],
+             [], True, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
         ):
             with self.subTest(case=label):
                 contract = self.contract(
@@ -121,7 +130,14 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                     test_policy_paths=policy_paths,
                 )
                 self.assertEqual(contract['build_container_eligible'], expected_build)
+                self.assertEqual(contract['deferred_host_docker_wasm_fixtures'], expected_deferred)
                 self.assertEqual(contract['host_docker_partitions'], expected_host)
+        for profile in ('periodic-full', 'candidate-full'):
+            with self.subTest(profile=profile):
+                contract = self.contract(execution_profile=profile, scope='full', test_policy_changed=True)
+                self.assertFalse(contract['build_container_eligible'])
+                self.assertEqual(contract['deferred_host_docker_wasm_fixtures'], [])
+                self.assertEqual(contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
 
 class _ScopeFixtureBase(unittest.TestCase):
