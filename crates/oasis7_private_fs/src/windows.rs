@@ -37,9 +37,14 @@ pub enum FileRole {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SecurityFacts {
+    /// All raw non-owner grants, including generic and inherit-only bits.
     pub foreign_allow_mask: u32,
+    /// Applicable direct grants to the captured directory owner's SID.
+    /// This is not an AccessCheck result or an effective group permission mask.
     pub current_owner_allow_mask: u32,
+    /// Applicable direct denies to that same SID; excludes inherit-only ACEs.
     pub current_owner_deny_mask: u32,
+    /// All raw denies, including groups and inherit-only bits, for conservative policy.
     pub all_deny_mask: u32,
     pub identity: [u8; 24],
     pub links: u32,
