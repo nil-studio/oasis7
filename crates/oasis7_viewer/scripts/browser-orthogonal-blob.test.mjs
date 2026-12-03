@@ -184,7 +184,9 @@ test("bad proof or source extra bytes never produce verified storage", { timeout
 });
 test("strict signed GET metadata and missing EOF cannot publish provisional bytes", { timeout: 30000 }, async () => {
   await page.evaluate(async () => blobTest.upload(await blobTest.prepare())); mode = "metadata";
-  await assert.rejects(page.evaluate(() => blobTest.download(() => { throw new Error("bad metadata delivered bytes"); })));
+  await page.evaluate(() => { globalThis.metadataDeliveries = 0; });
+  await assert.rejects(page.evaluate(() => blobTest.download(() => { globalThis.metadataDeliveries++; })));
+  assert.equal(await page.evaluate(() => globalThis.metadataDeliveries), 0, "strict metadata must reject before any provisional delivery");
   mode = "noeof"; await assert.rejects(page.evaluate(() => blobTest.download(() => {})));
   mode = "normal"; await assert.rejects(page.evaluate(() => blobTest.download(() => { throw new Error("sink failure"); })));
 });
