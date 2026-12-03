@@ -770,7 +770,7 @@ ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle�
 
 发布消费同父能力完成替换，保原文件绑定与错误证据；ProcessCrash只承诺受信本地文件系统的进程故障恢复，不冒称目录fsync、突然掉电或网络共享盘持久保证。所有能力必须先drop再清理目录，测试父进程有界等待并回收真实子进程。
 
-完整OperationStore→NativeOutbox→public Native SDK直接借入调用者现有内存密钥和signer，只有原件持久成功后才发送；重开逐raw proof恢复，ACK无proof不裁剪，未知状态保原seq/epoch/cert/bytes。Windows必须恢复原Native7、SDK6、Device4及feedback银行；这17项只是历史子集，另须恢复直接借入内存signer与OperationStore的poll9、lifecycle5、stale-rejection5共19项，并全部纳入强制minimum，以真实Windows完整清单、逐case结果和严格lint核销，不能靠过滤或Unix通过代签。
+完整OperationStore→NativeOutbox→public Native SDK直接借入调用者现有内存密钥和signer，只有原件持久成功后才发送；重开逐raw proof恢复，ACK无proof不裁剪，未知状态保原seq/epoch/cert/bytes。Windows必须恢复原Native7、SDK6、Device4共17项，另加feedback银行；这些仅为历史子集，另须恢复直接借入内存signer与OperationStore的poll9、lifecycle5、stale-rejection5共19项，并全部纳入强制minimum，以真实Windows完整清单、逐case结果和严格lint核销，不能靠过滤或Unix通过代签。
 
 原trusted/dev_test工具中5个Unix IPC方法与corrupt-cache的signer_file夹具继续归对应后继；本片不启用这些入口，若最终Windows发行承诺包含它们，仍须完成真实生产与故障验收，不以public orthogonal SDK支持推定已交付。
 
