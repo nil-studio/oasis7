@@ -166,7 +166,7 @@ def workspace_support_image_matrix(job):
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
+        r"'ghcr\.io/nil-studio/oasis7/(ci-rust-(?:build|package-runtime))@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
         return None
@@ -196,7 +196,7 @@ def workspace_support_image_matrix(job):
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': 'ci-rust-build-' + container[2]}
+            'image': f'{container[2]}-{container[3]}'}
     if container[1]:
         keys['signer-image'] = 'ci-rust-build-' + container[1]
     assert len(caches) == len(keys)
@@ -587,8 +587,8 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 continue
             reader = readers[name]
             expected_image_re = (
-                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}'
-                if profile == 'viewer'
+                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}' if profile == 'viewer'
+                else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:build|package-runtime)@sha256:[0-9a-f]{64}' if profile == 'support'
                 else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:wasm-)?build@sha256:[0-9a-f]{64}'
             )
             assert re.fullmatch(expected_image_re, row['image'])
