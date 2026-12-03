@@ -326,6 +326,13 @@ mod platform {
         let facts = file.security_facts().unwrap();
         assert_ne!(facts.all_deny_mask, 0);
         assert_eq!(facts.current_owner_deny_mask, 0);
+        // Object-specific grants are a valid OS ACL but not an interpretable
+        // ordinary-file capability; they must never silently become authority.
+        set_acl(
+            &path,
+            &format!("D:P(OA;;FR;00000000-0000-0000-0000-000000000001;;WD)(A;;FA;;;{sid})"),
+        );
+        assert!(file.security_facts().is_err());
         set_acl(&path, &format!("D:P(A;;FA;;;{sid})"));
     }
     struct Running(Child);
