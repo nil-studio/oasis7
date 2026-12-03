@@ -52,7 +52,7 @@ pub fn security() {
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o0)).unwrap();
     assert!(crate::exists(&path).unwrap());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o622)).unwrap();
     assert!(matches!(
