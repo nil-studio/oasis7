@@ -68,7 +68,7 @@ where
             .max_fact_bytes
             .min(context.fact_budget.original_bytes_remaining);
         let mut probe = Probe {
-            prefix: [0; COGNITION_HISTORY_VIEW_V2_BYTES],
+            prefix: [0; COGNITION_HISTORY_VIEW_V3_BYTES],
             copied: 0,
             bytes: 0,
             hash: blake3::Hasher::new(),
