@@ -250,7 +250,11 @@ fn retained_locators_survive_unrelated_commits_but_not_foreign_queue_births() {
     let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
     let pages = Pages::new(&memory);
     let roots = initial(&pages, &effects(33, 0));
-    let (originals, locs) = read(&pages, roots.clone());
+    let (originals, mut locs) = read(&pages, roots.clone());
+    let encoded = oasis7_wasm_abi::encode_canonical_cbor(&locs[0]).unwrap();
+    let restored: ControlQueueLocator = serde_cbor::from_slice(&encoded).unwrap();
+    assert_eq!(restored, locs[0]);
+    locs[0] = restored;
     let added = effects(1, 5).pop_front().unwrap();
     let next = commit(&pages, roots, vec![ControlQueueEdit::AppendEffect(&added)]).0;
     let after = commit(&pages, next, vec![ControlQueueEdit::Remove(&locs[0])]).0;
@@ -579,4 +583,56 @@ fn provisional_sink_failures_never_escape_a_bootstrap_candidate_and_drop_release
         );
     }
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn persisted_locator_is_closed_bounded_data_and_consumed_by_the_real_stream() {
+    let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
+    let pages = Pages::new(&memory);
+    let roots = initial(&pages, &effects(1, 0));
+    let snapshot = view(&pages, roots);
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
+    let page = snapshot
+        .read_control_queue_page(ControlFamilyV1::PendingEffects, 0, &mut ctx)
+        .unwrap();
+    let locator = page.locators().next().unwrap();
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&locator).unwrap();
+    let restored: ControlQueueLocator = serde_cbor::from_slice(&bytes).unwrap();
+    assert_eq!(
+        bytes,
+        oasis7_wasm_abi::encode_canonical_cbor(&restored).unwrap()
+    );
+    let mut output = Vec::new();
+    snapshot
+        .stream_control_queue_record(&page, &restored, &mut ctx, &mut output)
+        .unwrap();
+    assert_eq!(
+        output,
+        oasis7_wasm_abi::encode_canonical_cbor(&effects(1, 0)[0]).unwrap()
+    );
+    for (name, value) in [
+        ("unknown", serde_cbor::Value::Integer(1)),
+        ("family", serde_cbor::Value::Integer(3)),
+        ("slot", serde_cbor::Value::Integer(32)),
+        (
+            "scope",
+            serde_cbor::Value::Array(vec![serde_cbor::Value::Integer(0); 31]),
+        ),
+        (
+            "hash",
+            serde_cbor::Value::Array(vec![serde_cbor::Value::Integer(0); 33]),
+        ),
+    ] {
+        let mut wire: serde_cbor::Value = serde_cbor::from_slice(&bytes).unwrap();
+        let serde_cbor::Value::Map(ref mut fields) = wire else {
+            panic!("locator map")
+        };
+        fields.insert(serde_cbor::Value::Text(name.into()), value);
+        let changed = oasis7_wasm_abi::encode_canonical_cbor(&wire).unwrap();
+        assert!(
+            serde_cbor::from_slice::<ControlQueueLocator>(&changed).is_err(),
+            "{name}"
+        );
+    }
 }

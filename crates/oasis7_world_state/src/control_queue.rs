@@ -110,14 +110,42 @@ fn key(f: ControlFamilyV1, id: Option<u64>) -> Vec<u8> {
     k
 }
 /// Stable queue-birth identity, not an authorization capability.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ControlQueueLocator {
     scope: [u8; 32],
+    #[serde(
+        serialize_with = "serialize_family",
+        deserialize_with = "deserialize_family"
+    )]
     family: ControlFamilyV1,
     page: u64,
+    #[serde(deserialize_with = "deserialize_slot")]
     slot: u8,
     sequence: u64,
     hash: [u8; 32],
+}
+fn serialize_family<S: serde::Serializer>(
+    family: &ControlFamilyV1,
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    s.serialize_u8(family.tag())
+}
+fn deserialize_family<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<ControlFamilyV1, D::Error> {
+    match u8::deserialize(d)? {
+        1 => Ok(ControlFamilyV1::PendingActions),
+        2 => Ok(ControlFamilyV1::PendingEffects),
+        _ => Err(serde::de::Error::custom("queue locator family")),
+    }
+}
+fn deserialize_slot<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<u8, D::Error> {
+    let slot = u8::deserialize(d)?;
+    if slot >= 32 {
+        return Err(serde::de::Error::custom("queue locator slot"));
+    }
+    Ok(slot)
 }
 impl ControlQueueLocator {
     pub fn page(&self) -> u64 {
