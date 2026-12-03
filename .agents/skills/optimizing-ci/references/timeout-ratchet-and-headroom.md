@@ -84,10 +84,9 @@ TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py \
   StablePrJobTimeoutContractTests \
   ReleasePackagingJobTimeoutContractTests -v
 
-# 2. 若涉及 CodeQL / Storage Acceptance / ECS 度量等专用超时脚本，运行对应契约单测
+# 2. 若涉及 CodeQL / Storage Acceptance 等专用超时脚本，运行对应契约单测
 python3 scripts/security/codeql-workflow.test.py
-python3 scripts/ci-storage-acceptance.test.py
-python3 scripts/tests/ci-ecs-build-metrics.test.py
+python3 scripts/tests/ci-storage-acceptance.test.py
 
 # 3. 完整工作流图回归与 PR 边界检查
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py

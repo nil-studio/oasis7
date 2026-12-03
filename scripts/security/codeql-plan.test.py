@@ -60,6 +60,7 @@ class PlannerTests(unittest.TestCase):
             'crates/oasis7_runtime_host/fixtures/compressed.zst',
             'crates/oasis7_runtime_host/testdata/nested/case.json',
             'crates/oasis7_runtime_host/src/codec/serialization_fixtures/v1.json',
+            'crates/oasis7_runtime_host/tests/fixtures/runtime_history/snapshot.bin',
         ):
             for value in ('{"decision":"first"}', '{"decision":"second"}', None):
                 with self.subTest(path=path, value=value):
@@ -76,17 +77,25 @@ class PlannerTests(unittest.TestCase):
                     self.assertEqual(result['reasons']['rust-repo'], [path])
                     self.assertEqual(self.run_plan(batch_modes='{}')['selected_units'], [])
 
-        # Moving a golden fixture from crates/oasis7 to crates/oasis7_runtime_host routes both endpoints to rust-repo.
-        old_path = 'crates/oasis7/src/simulator/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json'
-        new_path = 'crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json'
-        self.write(old_path, '{"decision":"wait"}')
-        self.base = self.commit()
-        self.write(new_path, '{"decision":"wait"}')
-        (self.root / old_path).unlink()
-        self.commit()
-        moved = self.run_plan()
-        self.assertEqual(moved['selected_units'], ['rust-repo'])
-        self.assertEqual(moved['completeness']['diff_paths'], sorted([old_path, new_path]))
+        # Moving a golden fixture (including .bin) from crates/oasis7 to crates/oasis7_runtime_host routes both endpoints to rust-repo.
+        for old_path, new_path, payload in (
+            ('crates/oasis7/src/simulator/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
+             'crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow/fixtures/llm_decision_payload_legacy_all_fields.json',
+             '{"decision":"wait"}'),
+            ('crates/oasis7/tests/fixtures/runtime_history/moved.bin',
+             'crates/oasis7_runtime_host/tests/fixtures/runtime_history/moved.bin',
+             'bin-payload'),
+        ):
+            with self.subTest(old_path=old_path, new_path=new_path):
+                self.write(old_path, payload)
+                self.base = self.commit()
+                self.write(new_path, payload)
+                (self.root / old_path).unlink()
+                self.commit()
+                moved = self.run_plan()
+                self.assertEqual(moved['selected_units'], ['rust-repo'])
+                self.assertEqual(moved['completeness']['diff_paths'], sorted([old_path, new_path]))
+                self.assertEqual(self.run_plan(batch_modes='{}')['selected_units'], [])
 
     def test_frozen_runtime_history_binaries_route_rust_without_admitting_other_binaries(self):
         prefix = 'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/'
@@ -121,8 +130,12 @@ class PlannerTests(unittest.TestCase):
         self.write('crates/oasis7_runtime_host/Cargo.toml', '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\n')
         self.write('crates/oasis7_hybrid/Cargo.toml', '[package]\nname="oasis7_hybrid"\nversion="0.1.0"\n')
         self.write('crates/oasis7_hybrid/subpkg/package.json', '{"name":"hybrid"}\n')
-        self.write('web/consumer.ts', 'const f = "../../crates/oasis7_runtime_host/tests/fixtures/shared_with_ts.json";\n')
-        self.write('scripts/reader.py', 'PATH = "crates/oasis7_runtime_host/tests/fixtures/shared_with_py.json"\n')
+        self.write('web/consumer.ts',
+                   'const f = "../../crates/oasis7_runtime_host/tests/fixtures/shared_with_ts.json";\n'
+                   'const b = "../../crates/oasis7_runtime_host/tests/fixtures/shared_with_ts.bin";\n')
+        self.write('scripts/reader.py',
+                   'PATH = "crates/oasis7_runtime_host/tests/fixtures/shared_with_py.json"\n'
+                   'BIN_PATH = "crates/oasis7_runtime_host/tests/fixtures/shared_with_py.bin"\n')
         self.base = self.commit()
         for path in (
             'crates/untracked_crate/tests/fixtures/other.json',
@@ -135,13 +148,22 @@ class PlannerTests(unittest.TestCase):
             'crates/oasis7_runtime_host/tests/fixtures/other.yaml',
             'crates/oasis7_runtime_host/tests/fixtures/other.toml',
             'crates/oasis7_runtime_host/tests/fixtures/other.JSON',
+            'crates/untracked_crate/tests/fixtures/other.bin',
+            'crates/oasis7_hybrid/tests/fixtures/other.bin',
+            'crates/oasis7_runtime_host/tests/fixtures/shared_with_ts.bin',
+            'crates/oasis7_runtime_host/tests/fixtures/shared_with_py.bin',
+            'crates/oasis7_runtime_host/src/not_fixture_dir/other.bin',
+            'crates/oasis7_runtime_host/src/world/artifacts/other.bin',
+            'crates/oasis7_runtime_host/tests/fixtures/other.BIN',
+            'crates/oasis7_runtime_host/tests/fixtures/other.bin.exe',
+            'scripts/other.bin',
         ):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')
                 self.write(path, '{}')
                 self.commit()
                 for full in (False, True):
-                    with self.assertRaisesRegex(ValueError, 'unregistered input: ' + path):
+                    with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
                         self.run_plan(full=full)
                 (self.root / path).unlink()
                 self.commit()

@@ -1,0 +1,286 @@
+use super::*;
+use crate::snapshot_view::SnapshotView;
+use oasis7_formal_protocol::incremental_state::StateRootV1;
+
+/// Retained range index bound to one complete SnapshotView root digest.
+/// This verifies metadata, not all original payloads or any execution authority.
+pub struct ControlPageData {
+    snapshot: [u8; 32],
+    root: ValueRootV1,
+    payload: u64,
+    metadata: Metadata,
+}
+impl ControlPageData {
+    pub fn record_count(&self) -> usize {
+        self.metadata.rows.len()
+    }
+}
+/// Selected original byte integrity only; not decoded Action, authorization or a commit.
+pub struct ControlRecordDataCompletion {
+    bytes: u64,
+    hash: [u8; 32],
+}
+impl ControlRecordDataCompletion {
+    pub fn byte_len(&self) -> u64 {
+        self.bytes
+    }
+    pub fn blake3(&self) -> [u8; 32] {
+        self.hash
+    }
+}
+
+struct Metered<'a, 'b, R, C> {
+    source: &'a R,
+    io: RefCell<&'b mut ValueIoBudget>,
+    cancelled: &'a RefCell<C>,
+    error: RefCell<Option<ControlPageError>>,
+}
+impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '_, R, C> {
+    type Node = R::Node;
+    fn read_node(&self, id: &str, max: usize) -> std::result::Result<Option<Self::Node>, String> {
+        let result = (|| {
+            if (self.cancelled.borrow_mut())() {
+                return Err(ValueTreeError::Cancelled.into());
+            }
+            let mut io = self.io.borrow_mut();
+            io.nodes_remaining = io
+                .nodes_remaining
+                .checked_sub(1)
+                .ok_or(ValueTreeError::ResourceLimited("state nodes"))?;
+            io.read_bytes_remaining = io
+                .read_bytes_remaining
+                .checked_sub(max as u64)
+                .ok_or(ValueTreeError::ResourceLimited("state bytes"))?;
+            drop(io);
+            let result = self
+                .source
+                .read_node(id, max)
+                .map_err(ControlPageError::State)?;
+            if (self.cancelled.borrow_mut())() {
+                return Err(ValueTreeError::Cancelled.into());
+            }
+            Ok(result)
+        })();
+        result.map_err(|e| {
+            *self.error.borrow_mut() = Some(e);
+            "control state read failed".into()
+        })
+    }
+}
+fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
+    root: &StateRootV1,
+    source: &R,
+    key: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<[u8; 32]>> {
+    ctx.check()?;
+    if source.allocation_class() != Some(MemoryClass::Ordinary)
+        || !source
+            .allocation_budget()
+            .is_some_and(|m| m.same_pool(ctx.memory))
+    {
+        return Err(ControlPageError::Invalid("snapshot source pool/class"));
+    }
+    let metered = Metered {
+        source,
+        io: RefCell::new(&mut *ctx.io),
+        cancelled: &ctx.cancelled,
+        error: RefCell::new(None),
+    };
+    let result = root.get(key, &metered);
+    if let Some(error) = metered.error.into_inner() {
+        return Err(error);
+    }
+    result.map_err(ControlPageError::State)
+}
+fn root<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ValueRootV1> {
+    ctx.check()?;
+    Ok(
+        oasis7_formal_protocol::incremental_value::ValueReadContext {
+            source,
+            memory: ctx.memory,
+            class: MemoryClass::Ordinary,
+            io: &mut *ctx.io,
+        }
+        .load_root(id)?,
+    )
+}
+fn range<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    root: &ValueRootV1,
+    start: u64,
+    len: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+    out: &mut impl Write,
+) -> Result<()> {
+    ctx.check()?;
+    let n = oasis7_formal_protocol::incremental_value::ValueReadContext {
+        source,
+        memory: ctx.memory,
+        class: MemoryClass::Ordinary,
+        io: &mut *ctx.io,
+    }
+    .read_range(root, start, len, out, || (ctx.cancelled.borrow_mut())())?;
+    if n != len {
+        return Err(ControlPageError::Invalid("short control range"));
+    }
+    ctx.check()
+}
+pub(super) fn head<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    id: &[u8; 32],
+    family: ControlFamilyV1,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Head> {
+    let root = root(source, id, ctx)?;
+    if root.0.logical_len > 64 {
+        return Err(ControlPageError::Invalid("head bound"));
+    }
+    let mut bytes = Vec::with_capacity(root.0.logical_len as usize);
+    range(source, &root, 0, root.0.logical_len, ctx, &mut bytes)?;
+    ctx.preflight(&bytes)?;
+    let value: Head = serde_cbor::from_slice(&bytes)?;
+    value.validate(family)?;
+    compare(ctx, &value, &bytes)?;
+    Ok(value)
+}
+impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
+    /// Read a complete closed metadata index under this immutable root set.
+    pub fn read_control_page<C: FnMut() -> bool>(
+        &self,
+        family: ControlFamilyV1,
+        index: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<ControlPageData>> {
+        ctx.run(|ctx| {
+            ctx.operation()?;
+            let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
+            let retained = ctx.memory.reserve(META_MAX, MemoryClass::Ordinary)?;
+            let ns = self.roots().state_root(family.namespace());
+            let head_id = lookup(ns, self.source(), &family.key(None), ctx)?
+                .ok_or(ControlPageError::Invalid("missing control head"))?;
+            let current = head(self.source(), &head_id, family, ctx)?;
+            if index >= current.3 {
+                return Err(ControlPageError::Invalid("page outside head"));
+            }
+            let id = lookup(ns, self.source(), &family.key(Some(index)), ctx)?
+                .ok_or(ControlPageError::Invalid("missing current page"))?;
+            let root = root(self.source(), &id, ctx)?;
+            let mut prefix = Vec::with_capacity(10);
+            range(
+                self.source(),
+                &root,
+                0,
+                root.0.logical_len.min(10),
+                ctx,
+                &mut prefix,
+            )?;
+            if prefix.first() != Some(&0x83) {
+                return Err(ControlPageError::Invalid("control outer array"));
+            }
+            let (len, arg_len) = parse_argument(&prefix[1..], 0)?;
+            if len == 0 || len > META_MAX as u64 {
+                return Err(ControlPageError::Invalid("metadata bound"));
+            }
+            let start = 1 + arg_len as u64;
+            let mut bytes = Vec::with_capacity(len as usize);
+            range(self.source(), &root, start, len, ctx, &mut bytes)?;
+            ctx.preflight(&bytes)?;
+            let metadata: Metadata = serde_cbor::from_slice(&bytes)?;
+            compare(ctx, &metadata, &bytes)?;
+            let wanted = if index + 1 < current.3 {
+                32
+            } else {
+                (current.2 - 1) % 32 + 1
+            };
+            if metadata.version != 1
+                || metadata.family != family.tag()
+                || metadata.page != index
+                || metadata.rows.len() as u64 != wanted
+            {
+                return Err(ControlPageError::Invalid("control metadata address/count"));
+            }
+            let mut total = 0u64;
+            for (slot, row) in metadata.rows.iter().enumerate() {
+                if row.slot as usize != slot || row.offset != total || row.len == 0 {
+                    return Err(ControlPageError::Invalid("control range layout"));
+                }
+                total = total
+                    .checked_add(row.len)
+                    .ok_or(ControlPageError::Invalid("range overflow"))?;
+            }
+            if metadata.payload_len != total {
+                return Err(ControlPageError::Invalid("payload count"));
+            }
+            let end = start
+                .checked_add(len)
+                .ok_or(ControlPageError::Invalid("metadata overflow"))?;
+            let left = root
+                .0
+                .logical_len
+                .checked_sub(end)
+                .ok_or(ControlPageError::Invalid("short body"))?;
+            let mut header = Vec::with_capacity(9);
+            range(self.source(), &root, end, left.min(9), ctx, &mut header)?;
+            let (body, body_header) = parse_argument(&header, 2)?;
+            let payload = end
+                .checked_add(body_header as u64)
+                .ok_or(ControlPageError::Invalid("body offset"))?;
+            if body != total || payload.checked_add(body) != Some(root.0.logical_len) {
+                return Err(ControlPageError::Invalid("exact control length"));
+            }
+            let digest = self.roots().digest()?;
+            Ok(retained.retain(ControlPageData {
+                snapshot: digest,
+                root,
+                payload,
+                metadata,
+            }))
+        })
+    }
+    /// Stream one selected original. Every byte remains provisional until success.
+    pub fn stream_control_record<C: FnMut() -> bool>(
+        &self,
+        page: &ReservedValue<ControlPageData>,
+        slot: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+        out: &mut impl Write,
+    ) -> Result<ControlRecordDataCompletion> {
+        ctx.run(|ctx| {
+            ctx.operation()?;
+            if !page.uses_budget(ctx.memory) || page.snapshot != self.roots().digest()? {
+                return Err(ControlPageError::Invalid("record snapshot/pool"));
+            }
+            if self.source().allocation_class() != Some(MemoryClass::Ordinary)
+                || !self
+                    .source()
+                    .allocation_budget()
+                    .is_some_and(|m| m.same_pool(ctx.memory))
+            {
+                return Err(ControlPageError::Invalid("record source pool/class"));
+            }
+            let row = page
+                .metadata
+                .rows
+                .get(slot)
+                .ok_or(ControlPageError::Invalid("record slot"))?;
+            let start = page
+                .payload
+                .checked_add(row.offset)
+                .ok_or(ControlPageError::Invalid("record offset"))?;
+            let mut hash = Hashing::new(Some(out));
+            range(self.source(), &page.root, start, row.len, ctx, &mut hash)?;
+            if hash.bytes != row.len || hash.hash.finalize().as_bytes() != &row.hash {
+                return Err(ControlPageError::Invalid("original bytes hash"));
+            }
+            Ok(ControlRecordDataCompletion {
+                bytes: hash.bytes,
+                hash: row.hash,
+            })
+        })
+    }
+}

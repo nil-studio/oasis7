@@ -1,0 +1,558 @@
+//! One optional socket owner for GET, authenticated presign and bounded uploads.
+use crate::{
+    orthogonal_auth::AuthorizedBlobRead,
+    orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
+    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed},
+};
+use oasis7_client_api::{
+    orthogonal_blob_upload::{
+        CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UPLOAD_PATH,
+        UploadTicket, validate_storage_trust,
+    },
+    orthogonal_control::PRESIGN_PATH,
+};
+use std::{
+    io::{self, Read, Write},
+    net::{Shutdown, TcpStream},
+    sync::{Condvar, Mutex},
+    time::{Duration, Instant},
+};
+type Result<T> = read::Result<T>;
+const HISTORY: usize = 64;
+const ACK_BYTES: usize = 64 * 1024;
+/// Includes all fixed history metadata; each active IO phase remains <=512KiB.
+pub const HTTP_DATA_ADMISSION_BYTES: usize = read::HTTP_ADMISSION_BYTES;
+type Key = ([u8; 32], u32, u64);
+enum Phase {
+    Pending(UploadPermit),
+    Publishing(UploadPermit),
+    Working,
+    Completed,
+    Failed,
+}
+struct Record {
+    key: Key,
+    digest: [u8; 32],
+    ticket: UploadTicket,
+    until: Instant,
+    phase: Phase,
+}
+struct Claim<'a> {
+    records: &'a Mutex<Vec<Record>>,
+    wake: &'a Condvar,
+    key: Key,
+    token: [u8; 32],
+    complete: bool,
+}
+impl Claim<'_> {
+    fn finish(&mut self, phase: Phase) -> Result<()> {
+        let mut records = self.records.lock().map_err(|_| 503_u16)?;
+        if let Some(record) = records
+            .iter_mut()
+            .find(|r| r.key == self.key && r.ticket.token == self.token)
+        {
+            record.phase = phase;
+        }
+        self.complete = true;
+        self.wake.notify_all();
+        Ok(())
+    }
+    fn publish(&self, permit: UploadPermit) -> Result<()> {
+        let mut records = self.records.lock().map_err(|_| 503_u16)?;
+        let record = records
+            .iter_mut()
+            .find(|r| r.key == self.key && r.ticket.token == self.token)
+            .ok_or(410_u16)?;
+        record.phase = Phase::Publishing(permit);
+        Ok(())
+    }
+    fn pending(&mut self) -> Result<()> {
+        let mut records = self.records.lock().map_err(|_| 503_u16)?;
+        let record = records
+            .iter_mut()
+            .find(|r| r.key == self.key && r.ticket.token == self.token)
+            .ok_or(410_u16)?;
+        let Phase::Publishing(permit) = std::mem::replace(&mut record.phase, Phase::Failed) else {
+            return Err(503);
+        };
+        record.phase = Phase::Pending(permit);
+        self.complete = true;
+        self.wake.notify_all();
+        Ok(())
+    }
+}
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        if !self.complete {
+            let _ = self.finish(Phase::Failed);
+        }
+    }
+}
+/// Borrow the canonical World owner; no execution World, listener or permission table is created.
+pub struct BlobDataHttp<'a, C> {
+    records: Mutex<Vec<Record>>,
+    wake: Condvar,
+    generation: [u8; 32],
+    get: BlobReadHttp<'a, C>,
+}
+impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
+    pub fn new(
+        provider: &'a BlobProvider,
+        current: &'a C,
+        signer: &'a ed25519_dalek::SigningKey,
+        key: String,
+        origins: Vec<String>,
+        timeout: Duration,
+    ) -> std::result::Result<Self, String> {
+        validate_storage_trust(provider.identity(), &key)?;
+        let millis = u64::try_from(timeout.as_millis()).map_err(|_| "HTTP timeout")?;
+        if millis == 0 || millis > 120000 {
+            return Err("HTTP timeout".into());
+        }
+        let get = BlobReadHttp::new(
+            provider,
+            current,
+            signer,
+            key,
+            origins,
+            Duration::from_millis(millis),
+        )?;
+        let configuration = std::mem::size_of::<Self>()
+            + get.key.capacity()
+            + get.origins.capacity() * std::mem::size_of::<String>()
+            + get.origins.iter().map(String::capacity).sum::<usize>();
+        // The existing startup charge already reserves 16*4096 for bounded IO metadata.
+        // History lives in a fixed Vec, never an uncharged growing hash table.
+        let metadata = HISTORY * (std::mem::size_of::<Record>() + 64)
+            + 16 * (std::mem::size_of::<AuthorizedBlobRead>() + 256);
+        if configuration > 8192 || metadata > 16 * 4096 {
+            return Err("HTTP metadata budget".into());
+        }
+        Ok(Self {
+            records: Mutex::new(Vec::with_capacity(HISTORY)),
+            wake: Condvar::new(),
+            generation: random()?,
+            get,
+        })
+    }
+    #[cfg(test)]
+    pub(crate) fn active_headers(&self) -> usize {
+        self.get.active_headers()
+    }
+    fn cleanup(&self) -> Result<()> {
+        self.records.lock().map_err(|_| 503_u16)?.retain(|record| {
+            record.until > Instant::now()
+                || matches!(record.phase, Phase::Working | Phase::Publishing(_))
+        });
+        Ok(())
+    }
+    fn claim(
+        &self,
+        key: Key,
+        digest: [u8; 32],
+        supplied: Option<([u8; 32], [u8; 32])>,
+        deadline: &mut Instant,
+    ) -> Result<(Claim<'_>, Option<UploadPermit>, UploadTicket)> {
+        self.cleanup()?;
+        let mut records = self.records.lock().map_err(|_| 503_u16)?;
+        while records
+            .iter()
+            .any(|r| r.key == key && matches!(r.phase, Phase::Publishing(_)))
+        {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(408);
+            }
+            records = self
+                .wake
+                .wait_timeout(records, left)
+                .map_err(|_| 503_u16)?
+                .0;
+        }
+        let index = match records.iter().position(|r| r.key == key) {
+            Some(index) => index,
+            None => {
+                if supplied.is_some() {
+                    return Err(410);
+                }
+                if records.len() == HISTORY {
+                    return Err(429);
+                }
+                let ticket = UploadTicket {
+                    generation: self.generation,
+                    token: random().map_err(|_| 503_u16)?,
+                    lifetime_ms: self.get.timeout.as_millis() as u32,
+                };
+                records.push(Record {
+                    key,
+                    digest,
+                    ticket,
+                    until: *deadline,
+                    phase: Phase::Failed,
+                });
+                records.len() - 1
+            }
+        };
+        let record = &mut records[index];
+        if record.until <= Instant::now() {
+            return Err(410);
+        }
+        if record.digest != digest {
+            return Err(409);
+        }
+        if let Some((generation, token)) = supplied {
+            if generation != self.generation {
+                return Err(410);
+            }
+            if token != record.ticket.token {
+                return Err(403);
+            }
+            if !matches!(record.phase, Phase::Pending(_)) {
+                return Err(409);
+            }
+        } else if matches!(record.phase, Phase::Working) {
+            return Err(409);
+        }
+        *deadline = (*deadline).min(record.until);
+        let prior = match std::mem::replace(&mut record.phase, Phase::Working) {
+            Phase::Pending(permit) => Some(permit),
+            _ => None,
+        };
+        let ticket = record.ticket.clone();
+        Ok((
+            Claim {
+                records: &self.records,
+                wake: &self.wake,
+                key,
+                token: ticket.token,
+                complete: false,
+            },
+            prior,
+            ticket,
+        ))
+    }
+    pub fn serve_connection(&self, socket: &mut TcpStream) -> io::Result<()> {
+        let result = (|| {
+            socket.set_nonblocking(false)?;
+            let mut output = Timed {
+                socket,
+                deadline: Instant::now() + self.get.timeout,
+            };
+            let mut started = false;
+            let mut cors = String::new();
+            if let Err(status) = self.serve(&mut output, &mut started, &mut cors)
+                && !started
+            {
+                write!(
+                    output,
+                    "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                    if status == 429 {
+                        "Retry-After: 1\r\n"
+                    } else {
+                        ""
+                    }
+                )?;
+            }
+            Ok(())
+        })();
+        let closed = socket.shutdown(Shutdown::Both);
+        result.and(closed)
+    }
+    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+        // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
+        let admission = self.get.admit()?;
+        self.cleanup()?;
+        let bytes = read::read_head(output)?;
+        let head = read::parse_head(&bytes, &self.get.origins, cors, true)?;
+        if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
+            let request = read::get_request(head)?;
+            drop(bytes);
+            return self
+                .get
+                .serve_read(output, started, cors, request, admission, true);
+        }
+        if head.method == "OPTIONS" {
+            preflight(&head)?;
+            let allowed = if head.path == UPLOAD_PATH {
+                "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token"
+            } else {
+                "Content-Type, X-Oasis7-Session-Certificate"
+            };
+            drop(head);
+            drop(bytes);
+            read::no_extra(output)?;
+            *started = true;
+            write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
+            return Ok(());
+        }
+        if head.method != "POST" {
+            return Err(405);
+        }
+        let upload = head.path == UPLOAD_PATH;
+        let length = content_length(&head)?;
+        let certificate = read::lower_hex(
+            head.fields
+                .get("x-oasis7-session-certificate")
+                .ok_or(400_u16)?,
+            256,
+        )?;
+        oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
+            .map_err(|_| 400_u16)?;
+        let mut raw = if upload {
+            read::lower_hex(
+                head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
+                4096,
+            )?
+        } else {
+            if length > 4096 {
+                return Err(413);
+            }
+            if length == 0
+                || head.fields.contains_key("x-oasis7-signed-request")
+                || head.fields.contains_key("x-oasis7-upload-token")
+            {
+                return Err(400);
+            }
+            Vec::with_capacity(length as usize)
+        };
+        let expected_type = if upload {
+            "application/octet-stream"
+        } else {
+            "application/json"
+        };
+        if head
+            .fields
+            .get("content-type")
+            .is_none_or(|value| !value.eq_ignore_ascii_case(expected_type))
+        {
+            return Err(415);
+        }
+        let supplied = if upload {
+            let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
+            let (generation, token) = value.split_once('.').ok_or(400_u16)?;
+            Some((
+                read::lower_hex(generation, 32)?
+                    .try_into()
+                    .map_err(|_| 400_u16)?,
+                read::lower_hex(token, 32)?
+                    .try_into()
+                    .map_err(|_| 400_u16)?,
+            ))
+        } else {
+            None
+        };
+        drop(head);
+        drop(bytes);
+        if !upload {
+            raw.resize(length as usize, 0);
+            output.read_exact(&mut raw).map_err(|_| 408_u16)?;
+            read::no_extra(output)?;
+        }
+        let authority = self
+            .get
+            .current
+            .with_current(|a| {
+                a.authorize_blob(&raw, &certificate)
+                    .map_err(crate::orthogonal_blob::BlobError::Authority)
+            })
+            .map_err(read::storage)?;
+        output.remaining().map_err(|_| 408_u16)?;
+        let request = authority.request();
+        if upload && length != encoded_length(request.byte_len) {
+            return Err(400);
+        }
+        let key = (
+            request.actor_pubkey,
+            request.session_epoch,
+            request.nonce.get(),
+        );
+        let (mut claim, prior, ticket) = self.claim(
+            key,
+            authority.original_digest(),
+            supplied,
+            &mut output.deadline,
+        )?;
+        let expected = ExpectedStorageReply::new(
+            self.get.provider.identity().clone(),
+            self.get.key.clone(),
+            &raw,
+            request.clone(),
+            upload.then(|| ticket.clone()),
+        )
+        .map_err(|_| 503_u16)?;
+        drop(raw);
+        drop(certificate);
+        if upload {
+            let permit = prior.ok_or(409_u16)?;
+            let mut receiver = self
+                .get
+                .provider
+                .start_upload(self.get.current, permit)
+                .map_err(read::storage)?;
+            drop(admission);
+            let total = authority.request().byte_len;
+            let depth = depth(total);
+            let chunks = (total as usize).div_ceil(CHUNK_BYTES);
+            let mut chunk = vec![0; CHUNK_BYTES];
+            for index in 0..chunks {
+                let mut frame = [0; 8];
+                output.read_exact(&mut frame).map_err(|_| 408_u16)?;
+                let size = CHUNK_BYTES.min(total as usize - index * CHUNK_BYTES);
+                if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
+                    || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
+                {
+                    return Err(422);
+                }
+                let mut siblings = [[0; 32]; 14];
+                for sibling in &mut siblings[..depth] {
+                    output.read_exact(sibling).map_err(|_| 408_u16)?;
+                }
+                output.read_exact(&mut chunk[..size]).map_err(|_| 408_u16)?;
+                receiver
+                    .push_chunk(self.get.current, &chunk[..size], &siblings[..depth])
+                    .map_err(read::storage)?;
+            }
+            drop(chunk);
+            drop(authority);
+            read::no_extra(output)?;
+            receiver
+                .finish_transport(self.get.current, |_, tick| {
+                    self.reply(
+                        output,
+                        started,
+                        cors,
+                        &expected,
+                        tick,
+                        StorageResult::Stored(ticket),
+                    )
+                })
+                .map_err(read::storage)?;
+            claim.finish(Phase::Completed)?;
+        } else {
+            let mut admission = Some(admission);
+            match self
+                .get
+                .provider
+                .presign_transport(self.get.current, authority, prior, |_, tick| {
+                    drop(admission.take());
+                    self.reply(
+                        output,
+                        started,
+                        cors,
+                        &expected,
+                        tick,
+                        StorageResult::AlreadyPresent,
+                    )
+                })
+                .map_err(read::storage)?
+            {
+                TransportAdmission::Existing(()) => claim.finish(Phase::Completed)?,
+                TransportAdmission::Upload(permit, tick) => {
+                    claim.publish(*permit)?;
+                    drop(admission.take());
+                    self.reply(
+                        output,
+                        started,
+                        cors,
+                        &expected,
+                        tick,
+                        StorageResult::Upload(ticket),
+                    )
+                    .map_err(|_| 408_u16)?;
+                    claim.pending()?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn reply(
+        &self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &str,
+        expected: &ExpectedStorageReply,
+        tick: u64,
+        result: StorageResult,
+    ) -> io::Result<()> {
+        let _workspace = self
+            .get
+            .provider
+            .reserve_transport(ACK_BYTES)
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
+        output.remaining()?;
+        let secret = zeroize::Zeroizing::new(hex::encode(self.get.signer.to_bytes()));
+        let signed = expected
+            .sign(tick, result, &secret)
+            .map_err(io::Error::other)?;
+        let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
+        if bytes.len() > MAX_DATA_REPLY {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        output.remaining()?;
+        *started = true;
+        write!(
+            output,
+            "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        )?;
+        output.write_all(&bytes)
+    }
+}
+fn random() -> std::result::Result<[u8; 32], String> {
+    for _ in 0..8 {
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).map_err(|_| "transport randomness")?;
+        if bytes != [0; 32] {
+            return Ok(bytes);
+        }
+    }
+    Err("transport randomness".into())
+}
+fn depth(length: u32) -> usize {
+    (length as usize)
+        .div_ceil(CHUNK_BYTES)
+        .next_power_of_two()
+        .trailing_zeros() as usize
+}
+fn encoded_length(length: u32) -> u64 {
+    u64::from(length)
+        + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
+}
+fn content_length(head: &Head<'_>) -> Result<u64> {
+    let raw = head.fields.get("content-length").ok_or(411_u16)?;
+    let length = raw.parse::<u64>().map_err(|_| 400_u16)?;
+    if length.to_string() != *raw {
+        return Err(400);
+    }
+    Ok(length)
+}
+fn preflight(head: &Head<'_>) -> Result<()> {
+    if head.fields.get("content-length").is_some_and(|v| *v != "0")
+        || head.fields.get("access-control-request-method") != Some(&"POST")
+    {
+        return Err(400);
+    }
+    if let Some(headers) = head.fields.get("access-control-request-headers") {
+        for field in headers.split(',').map(str::trim) {
+            if head.path == PRESIGN_PATH
+                && !["content-type", "x-oasis7-session-certificate"]
+                    .iter()
+                    .any(|known| field.eq_ignore_ascii_case(known))
+            {
+                return Err(400);
+            }
+            if ![
+                "content-type",
+                "x-oasis7-session-certificate",
+                "x-oasis7-signed-request",
+                "x-oasis7-upload-token",
+            ]
+            .iter()
+            .any(|known| field.eq_ignore_ascii_case(known))
+            {
+                return Err(400);
+            }
+        }
+    }
+    Ok(())
+}

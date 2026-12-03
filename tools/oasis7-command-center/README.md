@@ -59,7 +59,7 @@ npm --prefix ui run build
 env -u RUSTC_WRAPPER cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-The independent workspace owns a single Cargo lockfile. Do not change `CARGO_TARGET_DIR`. Generated TypeScript contracts are committed and checked against Rust. [Command Center CI](../../.github/workflows/command-center.yml) runs core regressions, frontend tests/build and native host checks/build on macOS. The normal repository checks also continue to apply.
+The independent workspace owns a single Cargo lockfile. Do not change `CARGO_TARGET_DIR`. Generated TypeScript contracts are committed and checked against Rust. The dedicated `command-center.yml` CI workflow was retired in `#7535` while Command Center development is paused: regular CI routes `command_center` changes to repository `baseline` (plus lockfile audit and standalone `--locked` metadata checks when `Cargo.toml`/`Cargo.lock` changes) and does not run macOS desktop builds or packaging. Run the canonical commands above locally on macOS for core regressions, frontend tests/build, and native desktop host checks/packaging; repository `baseline` does not establish macOS packaging acceptance. The normal repository checks also continue to apply.
 
 Single-run debug loading observations are retained in [the implementation PR](https://github.com/eng-cc/oasis7/pull/4533#issuecomment-6162418199); they are not startup guarantees or production benchmarks. Actual build/environment results belong in the implementation PR.
 

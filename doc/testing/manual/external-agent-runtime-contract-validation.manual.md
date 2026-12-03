@@ -20,7 +20,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../pro
 
 既有 API/协作场景创建两个 owner、两个独立 executor、一 Agent 一任务，使用明确的授权额度与可回读 world root；api-cold-entry 的被测新主体不适用这些预置，改用该场景的无角色/任务/执行 grant 起点，合法身份获取与准入资格可预先获准但产品步骤不能代做。fixture 名称由实现 PR 注册。所有正常与负例均读取实际前后状态和持久回执，禁止仅验证 HTTP 200 或执行器自报。超时、取消和无响应先核对原操作。
 
-对于真实 Runtime，分别运行 OpenClaw 与 Codex。对于图形体验，分别运行正式 Web 和受支持原生桌面包；不得相互代签。首局沿既有 `production_only` 完成边界，不以任务关闭推导稳定生产或发行就绪。
+对于真实 Runtime，分别运行 OpenClaw 与 Codex。对于图形体验，沿[玩家接入与发行就绪边界](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md)以正式 Web 玩家入口为默认验证面，Launcher 按现行无头交付边界验收；仅在候选确实提供受支持分发包时，才另行验证该包实际拉起 Web 的路径，不得相互代签。首局沿既有 `production_only` 完成边界，不以任务关闭推导稳定生产或发行就绪。
 
 ## 场景清单
 

@@ -89,9 +89,12 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
             with self.subTest(targets=targets), self.assertRaises(ValueError):
                 selector.validate_config(self.config | {'ordinary_host_docker_targets': targets})
 
-    def test_full_scope_disables_build_container_and_routes_all_native_partitions_to_host(self):
+    def test_full_scope_and_scoped_policy_narrow_build_container_eligibility(self):
         for risk_targets in (None, [dict(package='oasis7_runtime', target_kind='test')]):
-            for scope in ('full', 'explicit-full'):
+            for scope, expected_build, expected_host in (
+                ('full', True, ['native-0']),
+                ('explicit-full', False, self.plan['ordinary_partitions']),
+            ):
                 with self.subTest(scope=scope, risk_targets=risk_targets):
                     contract = self.contract(
                         scope=scope,
@@ -99,8 +102,26 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                         ordinary_risk_targets=risk_targets,
                     )
                     self.assertFalse(contract['candidate_container_eligible'])
-                    self.assertFalse(contract['build_container_eligible'])
-                    self.assertEqual(contract['host_docker_partitions'], self.plan['ordinary_partitions'])
+                    self.assertEqual(contract['build_container_eligible'], expected_build)
+                    self.assertEqual(contract['host_docker_partitions'], expected_host)
+        for label, pkgs, policy_paths, expected_build, expected_host in (
+            ('leaf', ['oasis7_world_state', 'oasis7_chain_runtime'],
+             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'], True, ['native-0']),
+            ('runtime-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
+             ['crates/oasis7_runtime/src/lib.rs'], False, self.plan['ordinary_partitions']),
+            ('unmapped-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
+             ['scripts/ci-required-scope.json'], False, self.plan['ordinary_partitions']),
+            ('empty-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
+             [], False, self.plan['ordinary_partitions']),
+        ):
+            with self.subTest(case=label):
+                contract = self.contract(
+                    oasis7_required_packages=pkgs,
+                    test_policy_changed=True,
+                    test_policy_paths=policy_paths,
+                )
+                self.assertEqual(contract['build_container_eligible'], expected_build)
+                self.assertEqual(contract['host_docker_partitions'], expected_host)
 
 
 class _ScopeFixtureBase(unittest.TestCase):

@@ -3504,7 +3504,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         required_group_source_targets=None, registered_ignored=None,
                         no_default_compile_packages=(), production_binary=None,
                         production_proof_paths=None, default_production_binary=None,
-                        default_production_proof_paths=None):
+                        default_production_proof_paths=None, default_lib_compile_packages=()):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4892,6 +4892,103 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             default_production_proof_paths.add(path)
         return True
 
+    def native_lib_complement_proves(path, attribute, owner, test_owners):
+        # A full independent native library driver witnesses both tuples:
+        # cargo clippy -p <package> --lib (production) and cargo test
+        # -p <package> --lib (test). Only an exact pair of direct function-tail
+        # expression blocks can use this proof; it never authorizes a test gate.
+        not_test = ('cfg', '(', 'not', '(', 'test', ')', ')')
+        is_test = ('cfg', '(', 'test', ')')
+        owners = source_owners(path)
+        if (attribute != not_test or len(owners) != 1 or path not in sources
+                or '/tests/' in path or path.endswith(('_tests.rs', '/tests.rs'))):
+            return False
+        package = next(iter(owners))
+        if (package not in default_lib_compile_packages
+                or source_inputs.get('uncertain_modules')
+                or path in source_inputs.get('symlink_sources', ())
+                or owners & set(source_inputs.get('unresolved_includes', ()))
+                or owners & set(source_inputs.get('host_execution_inputs', ()))):
+            return False
+        target = dict(package=package, target_kind='lib', target_name=package.replace('-', '_'),
+                      default_features=True, features=[])
+        root = selected_target_root(target)
+        test_features = selected_target_features(target)
+        prod_features = source_inputs.get('default_features', {}).get(package)
+        if (root is None or test_features is None or prod_features is None
+                or not ordinary_source_structure(path, True)
+                or not selected_source_context(path, target)):
+            return False
+
+        def enabled_in_both(gate):
+            return (gate_value(gate, True, test_features) is True
+                    and gate_value(gate, True, prod_features, test_build=False) is True)
+
+        # All proven routes must be known and executable in both tuples.
+        # A convenient library mount cannot hide a different opaque route.
+        routes = inherited_paths(path, True, roots={root})
+        if (not routes or any(not proven or opaque or packages != {package}
+                              or not all(enabled_in_both(gate) for gate in gates)
+                              for gates, proven, opaque, packages in routes)):
+            return False
+        info = parsed(path, True)
+        tokens, closing = info[7:9]
+        ancestors = bracket_ancestors_of(tokens, closing)
+        lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors)
+        values = [value for _, value, _ in tokens]
+        positions = [index for gate, target_owner, index, _, inner in info[12]
+                     if gate == attribute and target_owner == owner and not inner]
+        if not positions:
+            return False
+        for position in positions:
+            bodies = [(left, right, fn) for left, right, fn in lex['function_bodies']
+                      if left < position < right]
+            if len(bodies) != 1:
+                return False
+            left, right, fn = bodies[0]
+            if (left not in lex['stable_functions'] or fn in test_owners
+                    or any(op in lex['macro_openings'] for op in ancestors(position))):
+                return False
+            # Check the real containing function, module and impl attributes.
+            starts = [lex['function_starts'][left]]
+            for start, item in info[9].items():
+                if item[0] != 'impl':
+                    continue
+                end = start + 1
+                while end < len(tokens) and values[end] not in ('{', ';'):
+                    end = closing[end] + 1 if end in closing else end + 1
+                if end in closing and end < left < closing[end]:
+                    starts.append(start)
+            local = [gate for start in starts for gate, _ in lexical_attributes(info, start)]
+            if any((gate[0] in ('cfg', 'cfg_attr') and not enabled_in_both(gate))
+                   or (gate[0] not in ('cfg', 'cfg_attr')
+                       and not builtin_attribute(gate, ('allow', 'warn', 'deny', 'forbid',
+                                                       'expect', 'doc', 'inline', 'cold')))
+                   for gate in local):
+                return False
+            cursor, branches = left + 1, {}
+            while cursor < right:
+                if values[cursor:cursor + 2] != ['#', '['] or cursor + 1 not in closing:
+                    return False
+                end = closing[cursor + 1]
+                gate = tuple(values[cursor + 2:end])
+                block = end + 1
+                if (gate not in (is_test, not_test) or gate in branches
+                        or block not in closing or values[block] != '{'):
+                    return False
+                stop = closing[block]
+                # No nested attributes, items, macro expansion or nested
+                # blocks can borrow this simple expression-pair proof.
+                if stop >= right or set(values[block + 1:stop]) & {
+                        '#', '!', '{', '}', 'fn', 'mod', 'include', 'macro_rules'}:
+                    return False
+                branches[gate] = cursor
+                cursor = stop + 1
+            if (cursor != right or set(branches) != {is_test, not_test}
+                    or branches[not_test] != position):
+                return False
+        return True
+
     def no_default_production_proves(path, attribute, owner, test_owners):
         owners = source_owners(path)
         if len(owners) != 1:
@@ -5093,7 +5190,16 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # Unchanged full/WASM gates still matter when the enclosed body changes.
         # Attribute diffs alone cannot prove that a narrower driver runs it.
         if narrow_unavailable is not None and path in (narrow_features_by_path or {}):
-            gates = {attribute for attribute, _ in after_attrs if attribute[0] in ('cfg', 'cfg_attr')}
+            gates = {
+                attribute
+                for attribute, owner in after_attrs
+                if attribute[0] in ('cfg', 'cfg_attr')
+                and not (
+                    (attribute, owner) in (after_attrs - before_attrs)
+                    and not test_related((attribute, owner), test_owners, path)
+                    and 'feature' not in attribute
+                )
+            }
             if source_targets:
                 feature_sets = [selected_target_features(target) for target in source_targets
                                 if selected_inherited_context(path, target)]
@@ -5182,6 +5288,10 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 production_cfg_paths.append(path)
                 continue
             if worker_compilation_proves(path, attribute, owner, test_owners):
+                production_cfg_paths.append(path)
+                continue
+            if (not has_removed_tests
+                    and native_lib_complement_proves(path, attribute, owner, test_owners)):
                 production_cfg_paths.append(path)
                 continue
             if no_default_production_proves(path, attribute, owner, test_owners):
@@ -5675,15 +5785,13 @@ def complete_ordinary_partitions(config, plan):
         and any(pkg in plan['oasis7_required_packages'] for pkg in host_pkgs)
         and all(package in plan['oasis7_required_packages'] for package in (*anchor_pkgs, viewer_pkg))
     )
-    runtime_full_requires_docker = _ordinary_runtime_full_requires_host_docker(plan, config)
     universal_v2 = (
         config.get('ordinary_universal_sharding_version') == ORDINARY_UNIVERSAL_SHARDING_VERSION
         and config.get('ordinary_artifact_delivery_version') == 2
         and 'ordinary_harness_costs' in config
-        and plan['scope'] == 'targeted'
+        and plan['scope'] in ('targeted', 'full')
         and plan.get('execution_profile') in ('pr-fast', 'main-fast')
         and type(plan.get('test_policy_changed')) is bool
-        and not runtime_full_requires_docker
         and 'ordinary_fast_targets' not in plan
         and 'ordinary_full_fast_targets' not in plan
         and isinstance(plan.get('oasis7_required_packages'), list)
@@ -5698,7 +5806,6 @@ def complete_ordinary_partitions(config, plan):
         and 'oasis7_required' in plan['groups']
         and plan.get('ordinary_execution') != 'inline'):
         if (config.get('ordinary_artifact_partition_version') == 2
-                and not runtime_full_requires_docker
                 and ((
                     (plan['scope'] == 'targeted' or (
                         plan['scope'] == 'full' and config.get('ordinary_artifact_delivery_version') == 2))
@@ -5884,7 +5991,31 @@ def fleet_health_subcontracts(config, chosen, affected, path_rules, *, full=Fals
     }
 
 
-def materialize_execution_contracts(config, plan):
+def _policy_path_owner_packages(paths, known_packages, feature_owners=None):
+    if not isinstance(paths, list) or not paths:
+        return None
+    owners = set()
+    for path in paths:
+        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path:
+            return None
+        parts = path.split('/')
+        if any(part in ('', '.', '..') for part in parts):
+            return None
+        if feature_owners is not None:
+            found = set(feature_owners.get(path) or ())
+            if not found:
+                return None
+            owners.update(found)
+        elif len(parts) >= 2 and parts[0] in ('crates', 'tools') and parts[1] in known_packages:
+            owners.add(parts[1])
+        elif parts[0] in ('src', 'tests', 'examples', 'benches') and 'oasis7' in known_packages:
+            owners.add('oasis7')
+        else:
+            return None
+    return owners
+
+
+def materialize_execution_contracts(config, plan, *, policy_owner_packages=None):
     """Materialize ordinary & workspace_support execution contracts via sibling ci_engine."""
     engine = _load_sibling_ci_engine()
     caps = _caps_of(config)
@@ -5892,25 +6023,37 @@ def materialize_execution_contracts(config, plan):
     unregistered_added = bool(plan.get('unregistered_candidate_packages'))
     host_docker_target = ordinary_selects_host_docker_target(config, plan)
     if caps is not None:
+        builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
+        preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
+        selected_ord_set = set(plan.get('oasis7_required_packages') or ())
+        if plan.get('test_policy_changed') is False:
+            policy_needs_docker_fixture = False
+        elif plan.get('test_policy_changed') is True:
+            owners = (policy_owner_packages if policy_owner_packages is not None
+                      else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
+            policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
+            policy_needs_docker_fixture = bool((builtin_owners | preview_owners) & policy_pkgs)
+        else:
+            policy_needs_docker_fixture = True
+        risk_needs_docker_fixture = (
+            risk_targets is not None and (
+                not isinstance(risk_targets, list)
+                or any(
+                    not isinstance(t, dict)
+                    or t.get('target_kind') != 'test'
+                    or t.get('package') in preview_owners
+                    for t in risk_targets
+                )
+            )
+        )
         build_eligible = (
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and plan.get('test_policy_changed') is False
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
-            and (
-                risk_targets is None
-                or (
-                    isinstance(risk_targets, list)
-                    and all(
-                        isinstance(t, dict) and t.get('target_kind') == 'test'
-                        and ('provider_preview_wasm' not in caps.get(t.get('package'), {}).get('host_docker_wasm_fixtures', ())
-                             or plan.get('scope') not in ('full', 'explicit-full'))
-                        for t in risk_targets
-                    )
-                )
-            )
+            and not policy_needs_docker_fixture
+            and not risk_needs_docker_fixture
         )
         engine_eligible = build_eligible and not host_docker_target
         if 'oasis7_required_packages' in config and set(engine.derive_ordinary_packages(caps)) != set(config['oasis7_required_packages']):
@@ -5926,7 +6069,7 @@ def materialize_execution_contracts(config, plan):
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
         )
@@ -6107,13 +6250,13 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     narrow_features_by_path, narrow_unavailable = {}, set()
     execution_capable = config.get('fast_execution_version') == FAST_EXECUTION_VERSION
     portable_paths, native_root_comparisons = set(), []
-    if config.get('fast_test_inventory_version') == FAST_TEST_INVENTORY_VERSION:
-        for rule in config['ordinary_fast_rules']:
-            if 'added_declarations' not in rule and not rule.get('static_module_additions'):
-                features = set.intersection(*(set(config['ordinary_fast_targets'][key]['features'])
-                                              for key in rule['targets']))
-                narrow_features_by_path.update((path, features) for path in rule['paths'])
     if native_fast_candidate is not None:
+        if config.get('fast_test_inventory_version') == FAST_TEST_INVENTORY_VERSION:
+            for rule in config['ordinary_fast_rules']:
+                if 'added_declarations' not in rule and not rule.get('static_module_additions'):
+                    features = set.intersection(*(set(config['ordinary_fast_targets'][key]['features'])
+                                                  for key in rule['targets']))
+                    narrow_features_by_path.update((path, features) for path in rule['paths'])
         narrow_features_by_path.update(native_fast_candidate[3])
     eff_caps = _effective_caps(config) or {}
     no_default_compile_packages = {
@@ -6157,7 +6300,14 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             no_default_compile_packages=no_default_compile_packages,
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
-            default_production_proof_paths=default_production_proof_paths)
+            default_production_proof_paths=default_production_proof_paths,
+            # Only registered independent groups with complete default lib
+            # tests AND production Clippy supply this proof.
+            default_lib_compile_packages={
+                package for group, package in group_libs.items()
+                if group in chosen and group in config['package_groups'].get(package, ())
+                and package in config.get('native_default_test_packages', ())
+            })
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:
@@ -6176,10 +6326,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     for proven in native_root_comparisons:
         portable_paths.update(native_root_deltas - proven)
     policy_paths = sorted(policy_paths)
-    if narrow_unavailable:
-        plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
-                               for path in sorted(narrow_unavailable))
-        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     def _direct_workspace_member_source(path):
         if not path_affected.get(path) or not source_inputs:
             return False
@@ -6211,7 +6357,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                 and not conservative and affected
                 and all(_direct_workspace_member_source(path) for path in production_cfg_paths)):
             scoped_production_cfg = True
-            native_fast_candidate = None
             exceptions.append('production cfg changed; full package, architecture profile, '
                               'and affected platform coverage retained')
             plan['reasons'].extend('production cfg changed; scoped package and platform coverage: ' + path
@@ -6220,12 +6365,17 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             # Production platform/feature edits are not test retirement. Preserve
             # the old necessary groups and platform jobs instead of rejecting code.
             conservative = True
+            native_fast_candidate = None
             chosen = set(config['groups'])
             plan['scope'] = 'full'
             plan['architecture']['mode'] = 'full'
             plan['workspace_support_profiles'] = sorted(sup_pkgs)
             plan['reasons'].extend('production cfg changed; conservative platform coverage: ' + path
                                    for path in sorted(production_cfg_paths))
+    if narrow_unavailable and native_fast_candidate is not None:
+        plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
+                               for path in sorted(narrow_unavailable))
+        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     if conservative:
         exceptions.append('shared control or uncertain impact; original necessary groups retained')
     if policy_paths:
@@ -6580,7 +6730,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     plan.update(fleet_health_subcontracts(config, chosen, affected, path_rules,
                                           full=conservative, additions=additions))
     postgres_execution_proof(config, plan)
-    return materialize_execution_contracts(config, plan)
+    policy_owner_packages = (_policy_path_owner_packages(policy_paths, set(eff_caps), feature_owners)
+                             if policy_paths else None)
+    return materialize_execution_contracts(config, plan, policy_owner_packages=policy_owner_packages)
 
 
 def validate_local_inputs(base, source_head, test_head, local_inputs):

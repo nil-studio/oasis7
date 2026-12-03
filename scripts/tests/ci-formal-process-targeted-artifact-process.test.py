@@ -909,7 +909,7 @@ pub fn mark(name: &str) {
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'universal sharding'):
                 artifacts.ordinary_partitions(selected | {'ordinary_universal_sharding_version': bad})
 
-    def test_universal_sharding_rejects_docker_backed_runtime_full_lib_plans(self):
+    def test_universal_sharding_accepts_docker_backed_runtime_full_lib_plans(self):
         costs = targeted_artifact_costs([
             dict(package='oasis7_runtime', target_kind='test', target_name=f'suite_{index}',
                  variant='required', mode='batch', selector='', elapsed_ms=(index + 1) * 10000)
@@ -922,26 +922,48 @@ pub fn mark(name: &str) {
             ordinary_partitions=['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
             ordinary_harness_costs=costs,
         )
-        with self.assertRaisesRegex(ValueError, 'universal sharding'):
-            artifacts.ordinary_partitions(selected | {'test_policy_changed': True})
-        with self.assertRaisesRegex(ValueError, 'universal sharding'):
-            artifacts.ordinary_partitions(selected | {
-                'risk_test_inventory_version': 1,
-                'ordinary_risk_targets': [dict(
-                    package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
-                    default_features=True, features=['test_tier_full'], cases=['wasm_case'],
-                )],
-            })
+        expected = selected['ordinary_partitions']
+        self.assertEqual(artifacts.ordinary_partitions(selected | {'test_policy_changed': True}), expected)
+        self.assertEqual(artifacts.ordinary_partitions(selected | {'scope': 'full', 'test_policy_changed': True}), expected)
+        self.assertEqual(artifacts.ordinary_partitions(selected | {
+            'risk_test_inventory_version': 1,
+            'ordinary_risk_targets': [dict(
+                package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
+                default_features=True, features=['test_tier_full'], cases=['wasm_case'],
+            )],
+        }), expected)
         without_universal = {k: v for k, v in selected.items() if k != 'ordinary_universal_sharding_version'}
-        with self.assertRaisesRegex(ValueError, 'invalid complete ordinary artifact partitions'):
-            artifacts.ordinary_partitions(without_universal | {
-                'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
-                'risk_test_inventory_version': 1,
-                'ordinary_risk_targets': [dict(
-                    package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
-                    default_features=True, features=['test_tier_full'], cases=['wasm_case'],
-                )],
-            })
+        self.assertEqual(artifacts.ordinary_partitions(without_universal | {
+            'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+            'risk_test_inventory_version': 1,
+            'ordinary_risk_targets': [dict(
+                package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
+                default_features=True, features=['test_tier_full'], cases=['wasm_case'],
+            )],
+        }), expected)
+
+
+class TestPolicyFeatureScoping(unittest.TestCase):
+    def test_changed_test_policy_scopes_full_features_to_policy_owners_and_fails_closed(self):
+        base_plan = fast_execution_selection(('oasis7_runtime', 'oasis7_world_state')) | {'test_policy_changed': True}
+        scoped = base_plan | {'test_policy_paths': ['crates/oasis7_world_state/tests/pr_fast_reducers.rs']}
+        features = artifacts.package_features(scoped['oasis7_required_packages'], scoped)
+        self.assertIn('oasis7_world_state/test_tier_full', features)
+        self.assertIn('oasis7_runtime/test_tier_required', features)
+        self.assertNotIn('oasis7_runtime/test_tier_full', features)
+        self.assertNotIn('oasis7_runtime/wasmtime', features)
+        for bad_paths in ([], ['scripts/ci-required-scope.json'], ['../escape.rs']):
+            with self.subTest(bad_paths=bad_paths):
+                fallback = artifacts.package_features(base_plan['oasis7_required_packages'],
+                                                      base_plan | {'test_policy_paths': bad_paths})
+                self.assertIn('oasis7_runtime/test_tier_full', fallback)
+                self.assertIn('oasis7_runtime/wasmtime', fallback)
+        risk_target = dict(package='oasis7_runtime', target_kind='test', target_name='incremental_full_scales',
+                           default_features=True, features=['test_tier_full'], cases=['scale_case'])
+        risk_plan = scoped | {'risk_test_inventory_version': 1, 'ordinary_risk_targets': [risk_target]}
+        self.assertEqual(artifacts.ordinary_risk_supplements(risk_plan), [risk_target])
+        self.assertEqual(artifacts.ordinary_risk_supplements(risk_plan | {'test_policy_paths': ['crates/oasis7_runtime/src/lib.rs']}), [])
+        self.assertEqual(artifacts.ordinary_risk_supplements(base_plan | {'risk_test_inventory_version': 1, 'ordinary_risk_targets': [risk_target]}), [])
 
 
 if __name__ == '__main__':

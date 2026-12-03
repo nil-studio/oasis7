@@ -292,10 +292,10 @@ Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46、O7-REQ-0bb14512-622e-4
 
 早期过渡方案曾尝试在 `oasis7_distfs`（`BftSignerBackendV3` / `BftOriginalRetentionTxnSnapshotV1`）内组合三套耦合平面——L0 内嵌 Thales Luna PKCS#11 `CKM_EDDSA` 句柄、独立 `PostgreSQL SERIALIZABLE` 单行全命名空间混合保留信封（Stored schema 1/2、`Head2 -> Head3`、`reserved_response_bytes` 累计费用账）以及最大 `64 MiB` 私有候选依赖闭包的内联准入与 `LocalBftSuccessorArchiveStoreV1` 归档（历史关联 `#5516`、`#5518`、`#5522`）。该形态将机房级 HSM 与外部关系型事务库反向锁入核心存储 crate，现已正式退役，**严禁在 `oasis7_distfs`、`oasis7_node` 或单权威链路中继续扩写单行 PG 巨型保留信封、L0 PKCS#11 驱动或大体积内联准入胶水**。
 
-其原本承担的三项安全不变量（不可导出私钥防双签、业务盘回滚隔离、大对象完整性）已按职责正交原则由理想态三层解耦架构完整接管（瘦身与下线顺序见 [`des-p2p-retirement-and-slimming-roadmap-v2`](bft-sequencer-and-kms.design.md#des-p2p-retirement-and-slimming-roadmap-v2)）：
-1. **防双签与业务盘回滚隔离**：由独立守护进程 [`oasis7-kms`](bft-sequencer-and-kms.design.md#des-p2p-kms-remote-signer-v2) 在物理隔离宿主机维护 `128 B` 单调水位（`WatermarkRegression` 硬拦截业务盘旧快照回滚，`DoubleSignViolation` 熔断同位异摘要），M5 生产机房通过 `Pkcs11LunaHsmProvider` 独立完成硬件不可导出验收。
-2. **共识排序与状态转移解耦**：由 [`des-p2p-abci-sequencer-seam-v2`](bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2) 限定 `BftBatchProposal ≤ 2 MiB` 仅承载 `≤ 4 KiB` `IntentEnvelope` 与定长 `168 B` 区块头，彻底消除远程签名通道与共识提案中的数十 MiB 状态信封。
-3. **带外内容寻址大对象传输**：大体积快照与附件统一走 [`world-runtime` 带外 `256 KiB` Bao 流式 `CasStore`](../world-runtime/design.md#des-runtime-orthogonal-wire-v2)，共识与 Runtime 仅消费已落盘校验的 `32 B` BLAKE3 CID。
+其原本承担的三项安全不变量（不可导出私钥防双签、业务盘回滚隔离、大对象完整性）按职责正交原则**目标由**理想态三层解耦架构承接（#7866 仍在途，不代表 `oasis7-kms` 或 M5 BFT 定序已落地；瘦身与下线顺序见 [`des-p2p-retirement-and-slimming-roadmap-v2`](bft-sequencer-and-kms.design.md#des-p2p-retirement-and-slimming-roadmap-v2)，既有 `wire=3` 兼容回归与安全边界保留）：
+1. **防双签与业务盘回滚隔离（目标）**：目标由独立守护进程 [`oasis7-kms`](bft-sequencer-and-kms.design.md#des-p2p-kms-remote-signer-v2) 在物理隔离宿主机维护 `128 B` 单调水位（`WatermarkRegression` 硬拦截业务盘旧快照回滚，`DoubleSignViolation` 熔断同位异摘要），M5 生产机房通过 `Pkcs11LunaHsmProvider` 独立完成硬件不可导出验收。
+2. **共识排序与状态转移解耦（目标）**：目标由 [`des-p2p-abci-sequencer-seam-v2`](bft-sequencer-and-kms.design.md#des-p2p-abci-sequencer-seam-v2) 限定 `BftBatchProposal ≤ 2 MiB` 仅承载 `≤ 4 KiB` `IntentEnvelope` 与定长 `168 B` 区块头，消除远程签名通道与共识提案中的数十 MiB 状态信封。
+3. **带外内容寻址大对象传输**：大体积快照与附件统一走 [`world-runtime` 带外 `256 KiB` 分块验证 `CasStore`](../world-runtime/design.md#des-runtime-orthogonal-wire-v2)（现行 O7 chunk-proof v1，远期目标 Bao），共识与 Runtime 仅消费已落盘校验的 `32 B` BLAKE3 CID。
 
 #### des-p2p-bft-validator-transition-v1
 
@@ -415,7 +415,7 @@ protected store 独立保留已知可信 UTC 下界 `utc_lower_floor_unix_ms`、
 | CAS 已提交但安装中到期／发生撤销，随后新 owner 重开 | 可以完成同目标的完整性恢复，不能产生新的 proposal/vote 或报告 current；新授权证据必须独立验证，不清除原 pending、锁或 journal。 |
 | 历史 exact-cut 验证通过但 checkpoint 当前性失败；私有读取授权缺失 | 明确历史 cut 与 blocker，不输出当前服务／投票就绪；私有字节仍由独立现行读权限拒绝。 |
 
-交付须同时提供 portable verifier／版本化配置、独立发行与原决定恢复、真实 Node/provider 消费门禁、checkpoint installer 的原子恢复接线，以及真实授权、保护时间、minimum 和 custody 的可复核部署证据。设计合入仅固定合同；#5525 中相应代码与真实资源验收义务保留，不能据文档或模拟 provider 宣称完成 #4975。
+交付须同时提供 portable verifier／版本化配置、独立发行与原决定恢复、真实 Node/provider 消费门禁、checkpoint installer 的原子恢复接线，以及真实授权、保护时间、minimum 和 custody 的可复核部署证据。设计合入仅固定合同；原跟踪单 #5525 已按 `not_planned` 关闭（仅作历史来源，现行 M5 路线转入 [`bft-sequencer-and-kms.design.md`](bft-sequencer-and-kms.design.md) 与 #7866），但旧 profile 适用范围内的上述代码与真实资源验收义务仍未完成、不得据此关闭或宣称完成 #4975。
 
 ##### des-p2p-bft-finality-key-rotation-v1
 
@@ -632,7 +632,7 @@ partial read或普通 I/O Err 后仍按计量点实际已读／已写 bytes 结�
 
 ## 5. 关键运行流程
 
-先校验提交身份/大小/队列→固定有序actions/root→同parent/manifest执行并匹配receipt commitments→fenced epoch/parent/head 下原子预备追加及跨故障域持久确认→合法 profile 生成并验证提交决定/证明→最终决定/证明跨故障域持久确认→消费者committed读取。BFT 的独立重执行与投票步骤继续适用其专属合同；单权威不通过等待尚未生成的证明制造循环依赖。当前prototype推进与目标QC闸门不是同一实现证明。恢复先证明原world历史链再判只读；当前追加/finality/manifest/head全满足才重新serve/vote，失效回只读/隔离。
+先校验提交身份/大小/队列→固定有序actions/root→同parent/manifest执行并匹配receipt commitments→按适用阶段完成耐久提交（Stage S1 受控单权威在本地持久数据完好前提下以 `CommandWal` `fdatasync` + 同 inode 守卫为提交点；旧受保护 P/R 双端 profile 与凡承诺独立故障域的部署须满足跨独立故障域持久确认；Stage S2/M5 由验证者重执行与共识最终性裁决）→合法 profile 生成并验证提交决定/证明→消费者committed读取。BFT 的独立重执行与投票步骤继续适用其专属合同；单权威不通过等待尚未生成的证明制造循环依赖。当前prototype推进与目标QC闸门不是同一实现证明。恢复先证明原world历史链再判只读；当前追加/finality/manifest/head全满足才重新serve/vote，失效回只读/隔离。
 
 拒绝保留可定位原因；timeout/retry受原策略有界限制。并发冲突遵循原guard/precondition/共识authority，不能因接线或重连获得新权限。取消/替代只有外部专业合同明确支持时成立，本设计不新建取消或补偿schema。
 

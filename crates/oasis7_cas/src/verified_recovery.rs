@@ -46,7 +46,7 @@ impl VerifiedAssetScope {
         tick: u64,
     ) -> Result<Self> {
         let proof = proof.ok_or(Error::RecoveryRequired)?;
-        if store.hash_algorithm() != crate::HashAlgorithm::Blake3 || !cfg!(unix) {
+        if store.hash_algorithm() != crate::HashAlgorithm::Blake3 || !cfg!(any(unix, windows)) {
             return Err(Error::Invalid);
         }
         let lease_path = lease_store::path(store.root(), world);
@@ -86,8 +86,11 @@ impl VerifiedAssetScope {
         {
             insert(&mut entries, *descriptor)?;
         }
-        match std::fs::remove_file(lease_path.with_extension("pending")) {
-            Ok(()) => lease_store::sync_parent(&lease_path)?,
+        match crate::remove_local_file(lease_path.with_extension("pending")) {
+            Ok(()) => {
+                #[cfg(unix)]
+                lease_store::sync_parent(&lease_path)?;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(storage(error)),
         }
@@ -237,6 +240,11 @@ fn scan_pins(store: &LocalCasStore, scope: &str, keep: Option<&Entries>) -> Resu
                 return Err(Error::Invalid);
             }
         }
+        #[cfg(windows)]
+        crate::windows_local::one_link(
+            &crate::windows_local::open_regular(&item.path(), false).map_err(storage)?,
+        )
+        .map_err(storage)?;
         let name = item.file_name();
         let name = name.to_str().ok_or(Error::Invalid)?;
         let remove = if let Some(hash) = name.strip_suffix(".json") {
@@ -278,7 +286,8 @@ fn scan_pins(store: &LocalCasStore, scope: &str, keep: Option<&Entries>) -> Resu
             true
         };
         if remove {
-            std::fs::remove_file(item.path()).map_err(storage)?;
+            crate::remove_local_file(item.path()).map_err(storage)?;
+            #[cfg(unix)]
             lease_store::sync_parent(&item.path())?;
         }
     }

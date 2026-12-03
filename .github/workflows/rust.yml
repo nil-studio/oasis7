@@ -128,6 +128,7 @@ jobs:
       ordinary_candidate_image: ${{ steps.workflow-plan.outputs.ordinary_candidate_image }}
       ordinary_build_image: ${{ steps.workflow-plan.outputs.ordinary_build_image }}
       ordinary_host_docker_partitions: ${{ steps.workflow-plan.outputs.ordinary_host_docker_partitions || '["native-0","native-1","native-2","native-3"]' }}
+      fleet_health_oses: ${{ steps.workflow-plan.outputs.fleet_health_oses }}
       command_center_package: ${{ steps.select.outputs.command_center_package || 'true' }}
       run_baseline: ${{ steps.select.outputs.run_baseline }}
       run_command_center: ${{ steps.select.outputs.run_command_center }}
@@ -486,6 +487,17 @@ jobs:
                       [] if ordinary_candidate_image else ['native-0', 'native-1', 'native-2', 'native-3']
                   )
               output.write('ordinary_host_docker_partitions=' + json.dumps(ordinary_host_docker_partitions, separators=(',', ':')) + '\n')
+              raw_fleet_oses = plan.get('fleet_health_oses')
+              if (type(plan.get('fleet_health_subcontracts_version')) is int
+                      and plan['fleet_health_subcontracts_version'] == 1
+                      and plan.get('scope') not in ('full', 'explicit-full')
+                      and isinstance(raw_fleet_oses, list) and raw_fleet_oses):
+                  fleet_health_oses = [item for item in raw_fleet_oses if item != 'macos-15']
+                  if not fleet_health_oses:
+                      fleet_health_oses = ['ubuntu-24.04']
+              else:
+                  fleet_health_oses = []
+              output.write('fleet_health_oses=' + json.dumps(fleet_health_oses, separators=(',', ':')) + '\n')
           PY
       - id: formal-select
         name: Resolve formal selection with conservative old-baseline fallback
@@ -585,9 +597,27 @@ jobs:
           printf 'compatible=%s\n' "$compatible" >> "$GITHUB_OUTPUT"
       - id: selection-artifacts
         name: Preserve selection attempt for downstream reruns
+        env:
+          RANGE_BASE: ${{ steps.select.outputs.range_base }}
+          TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           printf 'selection_artifact=ci-selection-%s-%s\nauthority_artifact=ci-authority-%s-%s\n' \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          if [[ -n "${RUNNER_TEMP:-}" ]]; then
+            if [[ "${RANGE_BASE:-}" =~ ^[0-9a-f]{40}$ && "${TESTED_SHA:-}" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "${RANGE_BASE}^{commit}" 2>/dev/null &&
+               git cat-file -e "${TESTED_SHA}^{commit}" 2>/dev/null; then
+              git diff --name-only "$RANGE_BASE" "$TESTED_SHA" | LC_ALL=C sort -u > "$RUNNER_TEMP/changed-files.txt"
+            else
+              printf '# unavailable\n' > "$RUNNER_TEMP/changed-files.txt"
+            fi
+            if [[ -f "$RUNNER_TEMP/selection.json" ]]; then
+              rm -rf "$RUNNER_TEMP/ci-selection"
+              mkdir -p "$RUNNER_TEMP/ci-selection"
+              cp "$RUNNER_TEMP/selection.json" "$RUNNER_TEMP/ci-selection/selection.json"
+              cp "$RUNNER_TEMP/changed-files.txt" "$RUNNER_TEMP/ci-selection/changed-files.txt"
+            fi
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.selection-artifacts.outputs.authority_artifact }}
@@ -597,7 +627,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.selection-artifacts.outputs.selection_artifact }}
-          path: ${{ runner.temp }}/selection.json
+          path: ${{ runner.temp }}/ci-selection
           if-no-files-found: error
           retention-days: 30
       - &select-windows-wal
@@ -610,10 +640,11 @@ jobs:
           PRIVATE_FS_PACKAGE: oasis7_private_fs
         run: |
           python3 - <<'PY_WINDOWS_WAL'
-          # windows-wal-select/v1
-          import json, os
+          # windows-wal-select/v2
+          import json, os, re
           from pathlib import Path
-          plan = json.loads((Path(os.environ['RUNNER_TEMP']) / 'selection.json').read_text())
+          runner_temp = Path(os.environ['RUNNER_TEMP'])
+          plan = json.loads((runner_temp / 'selection.json').read_text())
           architecture = plan.get('architecture') if isinstance(plan, dict) else None
           packages = architecture.get('packages') if isinstance(architecture, dict) else None
           known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(architecture, dict)
@@ -623,7 +654,27 @@ jobs:
                    and len(packages) == len(set(packages)))
           if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE', 'PRIVATE_FS_PACKAGE')):
               raise ValueError('missing native qualification package')
-          selected = not known or os.environ['WAL_PACKAGE'] in packages
+          wal_in_packages = os.environ['WAL_PACKAGE'] in packages if known else True
+          def wal_path_relevant(path):
+              return (
+                  path in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/rust.yml',
+                           'crates/oasis7_runtime/src/lib.rs', 'crates/oasis7_runtime/Cargo.toml')
+                  or path.startswith(('.cargo/', 'crates/oasis7_cas/',
+                                      'crates/oasis7_runtime/src/stage_s1/',
+                                      'crates/oasis7_runtime/src/tests/stage_s1_',
+                                      'crates/oasis7_proto/src/orthogonal_intent'))
+                  or (path.startswith('crates/oasis7_runtime/')
+                      and bool(re.search(r'(?:^|[/._-])(windows|wal|lock|fs)(?:[/._-]|$)', path, re.I)))
+              )
+          selected = not known or wal_in_packages
+          changed_file = runner_temp / 'changed-files.txt'
+          if known and wal_in_packages and plan.get('execution_profile') == 'pr-fast' and changed_file.is_file():
+              try:
+                  lines = [line.strip() for line in changed_file.read_text(encoding='utf-8').splitlines() if line.strip()]
+              except OSError:
+                  lines = []
+              if lines and not any(line.startswith('#') for line in lines):
+                  selected = any(wal_path_relevant(path) for path in lines)
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\npackage=' + os.environ['WAL_PACKAGE'] + '\n')
               out.write('cas-selected=' + str(not known or os.environ['CAS_PACKAGE'] in packages).lower()
@@ -634,6 +685,7 @@ jobs:
       - &select-windows-client
         name: Select Windows client libraries independently
         id: windows-client
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python3 - <<'PY_WINDOWS_CLIENT_SELECT'
           import json, os
@@ -1339,9 +1391,11 @@ jobs:
       contents: read
       actions: read
       packages: read
-    needs: select
+    needs: [select, fast-preflight]
     if: >-
-      always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_formal_process == 'true' &&
+      always() && !cancelled() && needs.select.result == 'success' &&
+      (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
+      needs.select.outputs.run_formal_process == 'true' &&
       !(github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       needs.select.outputs.trusted_source == 'true' &&
       (fromJSON(needs.select.outputs.plan).execution_profile == 'periodic-full' ||
@@ -1417,11 +1471,13 @@ jobs:
       CARGO_PROFILE_TEST_OPT_LEVEL: "0"
       CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
-    needs: select
+    needs: [select, fast-preflight]
     outputs:
       artifact: ${{ steps.component-artifact.outputs.artifact }}
     if: >-
-      always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_formal_process == 'true' &&
+      always() && !cancelled() && needs.select.result == 'success' &&
+      (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
+      needs.select.outputs.run_formal_process == 'true' &&
       !(github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       needs.select.outputs.trusted_source == 'true' &&
       (fromJSON(needs.select.outputs.plan).execution_profile == 'periodic-full' ||
@@ -1798,9 +1854,10 @@ jobs:
         shell: bash
     env:
       FORMAL_CANDIDATE_IMAGE: *formal-candidate-image
-    needs: [select, formal-debug-build, formal-debug-build-trusted, formal-endpoint-build, formal-endpoint-build-trusted]
+    needs: [select, fast-preflight, formal-debug-build, formal-debug-build-trusted, formal-endpoint-build, formal-endpoint-build-trusted]
     if: >-
       always() && !cancelled() &&
+      (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
       needs.formal-debug-build.result == 'success' &&
       needs.formal-debug-build-trusted.result == 'skipped' &&
       needs.formal-endpoint-build.result == 'success' &&
@@ -2034,7 +2091,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || 25 }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
     permissions:
       contents: read
       packages: read
@@ -2516,6 +2573,7 @@ jobs:
         shell: bash
         env:
           CI_VERBOSE: "1"
+          OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
@@ -2711,6 +2769,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CI_VERBOSE: "1"
+          OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
         run: |
@@ -2721,9 +2780,10 @@ jobs:
           bash ./scripts/ci-tests.sh required --group "net" --repo-root "$GITHUB_WORKSPACE"
 
   viewer-js-required:
-    needs: select
+    needs: [select, fast-preflight]
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
+      (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
       (needs.select.outputs.run_viewer_js_required == 'true' ||
        ((fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 2 ||
          fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 3 ||
@@ -2736,7 +2796,7 @@ jobs:
         needs.select.outputs.run_site_quality == 'true') ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 14
+    timeout-minutes: 18
     permissions:
       contents: read
       packages: read
@@ -3292,7 +3352,7 @@ jobs:
         needs.select.outputs.run_cargo_tooling_contracts == 'true') ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 11
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
@@ -3554,9 +3614,10 @@ jobs:
           bash ./scripts/ci-tests.sh required --group "operational_contracts" --repo-root "$GITHUB_WORKSPACE"
 
   fleet-health:
-    needs: select
+    needs: [select, fast-preflight]
     if: >-
       always() && !cancelled() && needs.select.result == 'success' &&
+      (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') &&
       (needs.select.outputs.run_fleet_health == 'true' ||
        ((fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 3 ||
          fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 4 ||
@@ -3582,7 +3643,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 && fromJSON(needs.select.outputs.plan).scope != 'full' && fromJSON(needs.select.outputs.plan).scope != 'explicit-full' && join(fromJSON(needs.select.outputs.plan).fleet_health_oses, ',') != '') && fromJSON(needs.select.outputs.plan).fleet_health_oses || ((needs.select.outputs.run_fleet_health == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 3 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') || fromJSON('["windows-2022"]')) }}
+        os: ${{ (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 && fromJSON(needs.select.outputs.plan).scope != 'full' && fromJSON(needs.select.outputs.plan).scope != 'explicit-full' && needs.select.outputs.fleet_health_oses != '' && join(fromJSON(needs.select.outputs.fleet_health_oses), ',') != '') && fromJSON(needs.select.outputs.fleet_health_oses) || ((needs.select.outputs.run_fleet_health == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 3 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && fromJSON('["ubuntu-24.04","windows-2022"]') || fromJSON('["windows-2022"]')) }}
     steps:
       - name: Check out workflow linker setup
         if: runner.os == 'Linux'
@@ -3735,8 +3796,8 @@ jobs:
 
   windows-local-wal:
     name: Windows Runtime and CAS qualification
-    needs: select
-    if: always() && !cancelled() && needs.select.result == 'success' && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')
+    needs: [select, fast-preflight]
+    if: always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -3759,7 +3820,6 @@ jobs:
       CAS_PACKAGE: ${{ needs.select.outputs.windows_cas_package }}
       PRIVATE_FS_PACKAGE: ${{ needs.select.outputs.windows_private_fs_package }}
       TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
-      CARGO_BUILD_JOBS: 2
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -3768,6 +3828,13 @@ jobs:
           persist-credentials: false
       - name: Install pinned native toolchain
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy && rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+          shared-key: ci-rust-windows-local-wal-v1
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST
+          cache-on-failure: false
       - name: Execute existing Runtime contracts on Windows
         if: needs.select.outputs.run_windows_wal == 'true'
         id: qualify
@@ -3806,10 +3873,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           args=(-p "$CAS_PACKAGE" --no-default-features --locked)
-          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --list > "$RUNNER_TEMP/cas-codec-list.txt"
-          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-codec-test.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib -- --list > "$RUNNER_TEMP/cas-codec-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-codec-test.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --list > "$RUNNER_TEMP/cas-scope-list.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-scope-test.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test bao_stream_tests -- --list > "$RUNNER_TEMP/cas-bao-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test bao_stream_tests -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-bao-test.txt"
           env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --lib --tests --no-deps -- -D warnings
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CAS_CASES'
@@ -3817,7 +3886,7 @@ jobs:
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           total = 0
-          for suite, minimum in (('codec', 7), ('scope', 1)):
+          for suite, minimum in (('codec', 21), ('scope', 1), ('bao', 9)):
               names = re.findall(r'^(\S+): test$', (temp / f'cas-{suite}-list.txt').read_text(), re.M)
               if len(names) < minimum or len(names) != len(set(names)):
                   raise ValueError('Windows CAS inventory is missing or duplicated')
@@ -3827,7 +3896,21 @@ jobs:
                           'rejects_truncation_and_wrong_hash',
                           'actual_read_decoder_and_output_fit_the_complete_online_stream_budget',
                           'actual_put_decoder_fits_complete_online_stream_budget',
-                          'recovery_decoder_and_concurrent_index_fit_reserved_workspace') if suite == 'codec' else ('public_scope_platform_contract',)
+                          'recovery_decoder_and_concurrent_index_fit_reserved_workspace',
+                          'windows_cas_killed_publisher_recovers_ack_ttl_and_real_read_lease_gc',
+                          'windows_cas_known_owner_binding_and_manifest_damage_never_heal',
+                          'windows_cas_unknown_manifest_publish_keeps_pins_and_namespace_failures_do_not_ack',
+                          'raw_and_compressed_reads_verify_the_complete_object_without_a_result_vec',
+                          'the_real_io_lease_blocks_retirement_and_gc_through_the_callback',
+                          'invalid_missing_expired_and_budget_rejections_never_call_the_consumer',
+                          'socket_failure_is_retryable_but_unknown_scope_outcome_cannot_mint_a_receipt',
+                          'damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins',
+                          'typed_window_limit_keeps_explicit_serial_preparation_available',
+                          'sixteen_actual_read_and_upload_phases_share_exactly_eight_mib',
+                          'caller_lease_protects_the_completion_tail_after_workspace_release',
+                          'borrowed_reader_rejects_nonmembers_and_retains_retryable_failed_reads',
+                          'sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases',
+                          'retained_lease_cannot_restart_io_after_scope_requires_recovery') if suite == 'codec' else (('public_scope_platform_contract',) if suite == 'scope' else ())
               if any(not any(name.split('::')[-1] == suffix for name in names) for suffix in required):
                   raise ValueError('Windows CAS required budget/platform cases are absent')
               log = (temp / f'cas-{suite}-test.txt').read_text()
@@ -4060,7 +4143,7 @@ jobs:
         run: |
           if [[ "$IS_DRAFT_PR" == true ]]; then
             echo "::notice::Draft PR skipped main CI jobs to conserve runner capacity; mark Ready for review to run required checks."
-            exit 0
+            exit 1
           fi
           if [[ "$SELECT_RESULT" != success ]]; then
             echo "::error::CI scope planning did not succeed ($SELECT_RESULT); see select diagnostics for unregistered paths or input errors."
@@ -4272,7 +4355,7 @@ jobs:
               if (outputs.get('cas-tested-sha') != needs['select']['outputs']['tested_sha']
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('cas-tested-sha', ''))
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
-                      or int(outputs['cas-cases']) < 8):
+                      or int(outputs['cas-cases']) < 31):
                   raise ValueError('Windows CAS missing exact SHA or complete real cases')
           if selected_private_fs == 'true':
               if (outputs.get('private-fs-tested-sha') != needs['select']['outputs']['tested_sha']

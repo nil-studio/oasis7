@@ -456,16 +456,8 @@ worker-build() { echo "0.7.5"; }
             self.assertNotIn('full-extended --plan', JOBS[name])
             self.assertNotIn('OASIS7_CI_TEST_BUNDLE', JOBS[name])
             self.assertNotIn('name: native-tests-', JOBS[name])
-        center_path = ROOT / '.github/workflows/command-center.yml'
-        if center_path.is_file():
-            center = center_path.read_text()
-            self.assertIn('ref: ${{ inputs.source_sha }}', center)
-            self.assertIn('package_app: ${{ needs.select.outputs.command_center_package', JOBS['command-center'])
-            self.assertIn('- name: Package development App\n        if: inputs.package_app', center)
-            host = center.split('      - name: Check desktop host\n', 1)[1].split('      - name:', 1)[0]
-            self.assertNotIn('if:', host)
-            self.assertIn('--workspace --all-targets', host)
-            self.assertIn('cancel-in-progress: false', center)
+        self.assertFalse((ROOT / '.github/workflows/command-center.yml').exists())
+        self.assertNotIn('command-center', JOBS)
 
     def test_token_regression_is_witnessed_in_governance_and_full_only(self):
         entry = 'scripts/main-token-regression.sh'

@@ -81,7 +81,7 @@
   2. Flow-SCR-002: `CI 触发脚本 -> 失败定位到参数/环境 -> 修复后重跑`
   3. Flow-SCR-003: `常规链路无法复现 -> 触发 fallback 工具 -> 采集诊断证据`
   4. Flow-SCR-004: `new-task-worktree.sh <module> <task> -> 创建默认 task/<module>-<task> 分支和 worktree（旧 codex/* 可显式附加或原位恢复） -> setup；失败保留 -> --resume-setup 补齐缺失步骤`
-  6B. Flow-SCR-006B: 按需运行 `pr-review-thread-closeout.sh [pr-number] --unresolved-only` 查询线程 → 处理实际反馈 → 显式指定 PR，运行 `pr-review-thread-closeout.sh <pr-number> --resolve-thread <id>` 或 `pr-review-thread-closeout.sh <pr-number> --resolve-all-unresolved` → 回读线程及本次结果。合入前另按开发规范核对当前候选，不以线程数量代替合入判断。
+  6B. Flow-SCR-006B: 按需运行 `python3 scripts/pr-review-threads.py [pr-number] --unresolved-only` 查询线程 → 处理实际反馈 → 显式指定 PR，运行 `python3 scripts/pr-review-threads.py <pr-number> --resolve-thread <id>` 或 `python3 scripts/pr-review-threads.py <pr-number> --resolve-all-unresolved` → 回读线程及本次结果（旧薄包装 `scripts/pr-review-thread-closeout.sh` 已随 `#7446` 移除）。合入前另按开发规范核对当前候选，不以线程数量代替合入判断。
   6C. Flow-SCR-006C（已退役）: 早期 `.pm/**` rebase 冲突辅助流程已随本地 `.pm` 执行器退役；当前仅保留 Git history 参考。
   7. Flow-SCR-007: `确定独立分支与隔离需求 -> 保留已有工作 -> 实施与验证 -> 正常受保护 PR 合入`
   8. Flow-SCR-008: `cargo-dev.sh check/test/run -> 使用 Cargo 原生 target 解析 -> 应用本地开发 profile 与可用 sccache -> 执行 cargo`
@@ -113,8 +113,8 @@
   - AC-13: `scripts/new-task-worktree.sh` 默认在源 worktree 脏时阻断，并给出显式 override；对已存在路径、已被其他 worktree 占用的分支和非法空 slug 提供清晰失败语义。
   - AC-14: `--json` stdout 仅一个对象，包含 `worktree`、`worktree_path`、`branch`、实际 `head`、`worktree_created`、`setup_status`、`failed_step`、`recovery_command`。setup 失败返回 1 并保留现场；身份或参数冲突返回 2。
   - AC-16: `scripts/new-task-worktree.sh --json --init-docs` 必须输出机器可读 `doc_checks`；加 `--with-harness` 时，stdout 仍保持单个 JSON 对象，并附带 `harness` 摘要字段。
-  - AC-18C: `scripts/pr-review-thread-closeout.sh` 默认按当前分支关联的 PR 查询线程；`--unresolved-only` 只筛选返回的线程列表。resolve 必须显式指定 PR，重复的 `--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥；核对线程属于目标 PR，执行后回读确认结果。
-  - AC-18D: `scripts/pr-review-thread-closeout.sh --help` 说明查询和显式 resolve 参数。工具以 JSON 返回 `pr.number`、`pr.url`、`summary.total_threads`、`summary.unresolved_threads`、`threads` 和 `resolved_now` ID 数组；线程使用 `id`、`isResolved`、`isOutdated`、`path`、`line`，统计基于完整查询结果。线程结果不包含合入判断，当前字段和失败行为由 `scripts/pr-review-threads.py` 及其测试核验。
+  - AC-18C: `python3 scripts/pr-review-threads.py` 默认按当前分支关联的 PR 查询线程；`--unresolved-only` 只筛选返回的线程列表。resolve 必须显式指定 PR，重复的 `--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥；核对线程属于目标 PR，执行后回读确认结果（旧薄包装 `scripts/pr-review-thread-closeout.sh` 已随 `#7446` 移除）。
+  - AC-18D: `python3 scripts/pr-review-threads.py --help` 说明查询和显式 resolve 参数。工具以 JSON 返回 `pr.number`、`pr.url`、`summary.total_threads`、`summary.unresolved_threads`、`threads` 和 `resolved_now` ID 数组；线程使用 `id`、`isResolved`、`isOutdated`、`path`、`line`，统计基于完整查询结果。线程结果不包含合入判断，当前字段和失败行为由 `scripts/pr-review-threads.py` 及 `scripts/tests/pr-review-threads.test.py` 核验。
   - AC-18I（历史入口已随 #7446 移除）：原轻量免 Runtime tooling 预检 `scripts/viewer-software-safe-step-regression-smoke.sh` 已随 #7446 删除，不再作为当前可运行入口（该轻量夹具覆盖当前缺失；现存 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不作等价替代，但浏览器端回归、状态与产物契约要求仍保留）。
   - AC-20: `resource-cleanup-executor.py` 默认只读；只有身份、expected HEAD、已合入证明、资料与占用检查通过才可执行 worktree remove 和 ref CAS 删除；含子模块时仅按开发规范的显式有条件例外执行单次强制删除。阻挡或部分完成返回 1；参数错误返回 2。
   - AC-22: `--resume-setup` 只恢复同 common-dir、精确 path/branch 的注册独立 worktree；不更改 HEAD 或 dirty 文件，与 `--with-harness` 互斥。config 已有则保留；缺失发布不覆盖；不创建、替换或准备 Cargo target。
@@ -162,8 +162,7 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；本接口承接同一�
   - `scripts/worktree-harness.sh`
   - `scripts/cargo-dev.sh`
   - `scripts/new-task-worktree.sh`
-  - `scripts/viewer-software-safe-step-regression-smoke.sh`
-  - `scripts/pr-review-thread-closeout.sh`
+  - `scripts/pr-review-threads.py`
   - `scripts/worktree-gc-report.sh`
   - `scripts/resource-cleanup-executor.py`
   - `scripts/build-wasm-module.sh`
@@ -222,7 +221,8 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；本接口承接同一�
 | --- | --- | --- | --- | --- |
 | PRD-SCRIPTS-001 | TASK-SCRIPTS-001/002/005/009/011 | `test_tier_required` | 脚本分层与入口清单核验 | 日常开发链路稳定性 |
 | PRD-SCRIPTS-002 | TASK-SCRIPTS-002/003/005 | `test_tier_required` + `test_tier_full` | 参数契约与失败语义回归 | CI 稳定性与故障定位效率 |
-| PRD-SCRIPTS-002 / AC-18I | `scripts/viewer-software-safe-step-regression-smoke.sh` | 手动工具层预检，未接入常规 required/full | 真实浏览器在临时 HTML fixture 上验证工具链和 summary/state 产物；不作为 Viewer 产品回归证据 | 浏览器工具链与产物契约 |
+| PRD-SCRIPTS-002 / AC-18I | 历史入口 `scripts/viewer-software-safe-step-regression-smoke.sh`（已随 `#7446` 移除） | 历史手动工具层预检，当前无活跃等价免 Runtime 夹具 | 历史曾以临时 HTML fixture 验证浏览器工具链与 summary/state 产物；现存 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，属不同层正式验证，不代签旧夹具语义 | 浏览器工具链与产物契约 |
+| PRD-SCRIPTS-007B / AC-18C/D | `python3 scripts/pr-review-threads.py` / `scripts/tests/pr-review-threads.test.py` | `workflow_governance` | `--help` + Python 线程分页、显式目标校验与回读确认回归 | PR 评审线程查询与显式 resolve 契约 |
 | PRD-SCRIPTS-003 | TASK-SCRIPTS-003/004/005/010 | `test_tier_required` | fallback 使用条件抽样检查 | 排障闭环和风险控制 |
 | PRD-SCRIPTS-004 | TASK-SCRIPTS-014 | `test_tier_required` | `bash -n` + `--help` + 双实例并行 smoke + `state.json` / ready payload 检查 + 文档治理检查 | 多 worktree 并行执行稳定性与 agent 可驱动性 |
 | PRD-SCRIPTS-005 | PR / Issue 按需 | `test_tier_required` | 真实 Git hook 失败保留、resume 幂等与身份冲突回归 | bootstrap 数据保护 |

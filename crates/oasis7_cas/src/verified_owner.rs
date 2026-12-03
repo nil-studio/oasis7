@@ -12,7 +12,7 @@ pub(super) struct Owner {
     binding_path: PathBuf,
     world: [u8; 16],
 }
-fn open(path: &Path, create: bool, write: bool) -> Result<File> {
+pub(super) fn open(path: &Path, create: bool, write: bool) -> Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(write);
     if create {
@@ -25,6 +25,11 @@ fn open(path: &Path, create: bool, write: bool) -> Result<File> {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
+    #[cfg(windows)]
+    {
+        crate::windows_local::validate_path(path).map_err(storage)?;
+        crate::windows_local::options(&mut options);
+    }
     options.open(path).map_err(|error| {
         if matches!(
             error.kind(),
@@ -36,23 +41,38 @@ fn open(path: &Path, create: bool, write: bool) -> Result<File> {
         }
     })
 }
-fn identity(metadata: &std::fs::Metadata) -> Result<(u64, u64)> {
+pub(super) fn identity(file: &File) -> Result<Vec<u8>> {
+    let metadata = file.metadata().map_err(storage)?;
+    if !metadata.is_file() {
+        return Err(Error::RecoveryRequired);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if metadata.is_file() && metadata.nlink() == 1 {
-            return Ok((metadata.dev(), metadata.ino()));
+            let mut id = metadata.dev().to_le_bytes().to_vec();
+            id.extend_from_slice(&metadata.ino().to_le_bytes());
+            return Ok(id);
         }
     }
-    #[cfg(not(unix))]
-    let _ = metadata;
-    Err(Error::RecoveryRequired)
+    #[cfg(windows)]
+    {
+        crate::windows_local::one_link(file).map_err(storage)?;
+        crate::windows_local::identity(file).map_err(storage)
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Error::RecoveryRequired)
+    }
 }
-fn named(file: &File, path: &Path, length: u64) -> Result<(u64, u64)> {
+fn named(file: &File, path: &Path, length: u64) -> Result<Vec<u8>> {
     let held = file.metadata().map_err(storage)?;
-    let current = std::fs::symlink_metadata(path).map_err(|_| Error::RecoveryRequired)?;
-    let id = identity(&held)?;
-    if held.len() != length || current.len() != length || identity(&current)? != id {
+    let current = open(path, false, false)?;
+    let id = identity(file)?;
+    if held.len() != length
+        || current.metadata().map_err(storage)?.len() != length
+        || identity(&current)? != id
+    {
         return Err(Error::RecoveryRequired);
     }
     Ok(id)
@@ -69,17 +89,13 @@ impl Owner {
         }
         let file = open(&path, create, true)?;
         file.try_lock().map_err(|_| Error::Backpressure)?;
-        let inode = named(&file, &path, 0)?.1;
+        let record = binding_record(&world, &named(&file, &path, 0)?);
         if create {
             file.sync_all().map_err(storage)?;
             lease_store::sync_parent(&path)?;
         }
         let mut binding = open(&binding_path, create, create)?;
         if create {
-            let mut record = [0; 28];
-            record[..4].copy_from_slice(b"O7C1");
-            record[4..20].copy_from_slice(&world);
-            record[20..].copy_from_slice(&inode.to_le_bytes());
             binding.write_all(&record).map_err(storage)?;
             binding.sync_all().map_err(storage)?;
             lease_store::sync_parent(&binding_path)?;
@@ -95,20 +111,26 @@ impl Owner {
         Ok(owner)
     }
     pub(super) fn check(&self) -> Result<()> {
-        let inode = named(&self.file, &self.path, 0)?.1;
-        named(&self.binding, &self.binding_path, 28)?;
+        let expected = binding_record(&self.world, &named(&self.file, &self.path, 0)?);
+        named(&self.binding, &self.binding_path, expected.len() as u64)?;
         let mut reader = &self.binding;
         reader.rewind().map_err(storage)?;
-        let mut record = [0; 28];
-        reader.read_exact(&mut record).map_err(storage)?;
+        let mut buffer = [0; 44];
+        let record = &mut buffer[..expected.len()];
+        reader.read_exact(record).map_err(storage)?;
         let mut tail = [0];
-        if reader.read(&mut tail).map_err(storage)? != 0
-            || record[..4] != *b"O7C1"
-            || record[4..20] != self.world
-            || record[20..] != inode.to_le_bytes()
-        {
+        if reader.read(&mut tail).map_err(storage)? != 0 || record != expected.as_slice() {
             return Err(Error::RecoveryRequired);
         }
         Ok(())
     }
+}
+
+fn binding_record(world: &[u8; 16], identity: &[u8]) -> Vec<u8> {
+    let (magic, id): (&[u8], &[u8]) = if cfg!(windows) {
+        (b"O7C2", identity)
+    } else {
+        (b"O7C1", &identity[8..])
+    };
+    [magic, world.as_slice(), id].concat()
 }

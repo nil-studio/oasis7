@@ -166,7 +166,7 @@
 ```
 
 该入口的 evidence 必须同时说明：
-- 本机节点使用的 manifest / `world_id` / `chain_id` / genesis / bootstrap peers；非 managed observer 的 manifest 必须绑定当前 validator registry 的精确 ref、raw SHA-256 与 semantic SHA-256，observer sync/apply 必须把该 registry 及其 digest 一起写入本机 env/config。managed triad 节点另须使用完整 deployment inventory。
+- 本机节点使用的 manifest / `world_id` / `chain_id` / genesis / bootstrap peers；非 managed observer 的 manifest 必须绑定当前 validator registry 的精确 ref、raw SHA-256 与 semantic SHA-256，observer sync/apply 必须把该 registry 及其 digest 一起写入本机 env/config。注：若所用 governed manifest 声明三验证者，即使对非 managed observer，`scripts/p2p-public-testnet-local-observer-sync.sh` 也要求显式传入匹配的 `--deployment-inventory <path>` 用于只读核验（不将该清单写入普通观察者 env，也不将既有两验证者示例或任意部署改为三验证者）；managed triad 节点另须使用完整 deployment inventory。
 - 本机节点健康、已连接 testnet peers，且 height/head 持续推进。
 - hosted-login / launcher / viewer / pure API 指向该节点 world state。
 - 若只完成账号登录 smoke 或本地 hosted-public-join UI smoke，不得写成已接入 `public_testnet` 大世界。

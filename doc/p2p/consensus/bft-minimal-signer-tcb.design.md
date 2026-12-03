@@ -1,10 +1,10 @@
 # BFT 受保护签名器最小可信基（Minimal TCB）与职责解耦设计
 
-- 状态：`target`（中期演进设计，尚未实现；不替代现行 `wire=3` / `#5518` 交付合同）
+- 状态：`historical / superseded`（旧中期过渡设计；现行 M5 BFT 定序与远程签名哨兵目标转入 [`bft-sequencer-and-kms.design.md`](../bft-sequencer-and-kms.design.md) 与 #7866；原 `wire=3` / `#5518` 生产交付已按 `not_planned` 关闭，既有 `wire=3` 兼容回归与安全验收仍保留）
 - 所属模块与专题：`p2p` / `consensus`
 - Owner role：`runtime_engineer`（协同 `blockchain_ops_engineer`、`qa_engineer`）
 - 审读基线：`27bfa563d30fea72a5bf67cbf5e736ba18a19681`
-- 上游权威：[`doc/p2p/prd.md`](../prd.md#p2p-target-bft)、[`doc/p2p/design.md`](../design.md#des-p2p-bft-protected-signer-v1)、[`分布式共识与状态可用性 PRD`](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-004)
+- 上游权威：[`doc/p2p/bft-sequencer-and-kms.design.md`](../bft-sequencer-and-kms.design.md)、[`doc/p2p/prd.md`](../prd.md#p2p-target-bft)、[`doc/p2p/design.md`](../design.md#des-p2p-bft-protected-signer-v1)、[`分布式共识与状态可用性 PRD`](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-004)
 
 ## 1. 问题、目标与非目标
 
@@ -33,8 +33,8 @@
 ### 1.3 非目标
 
 - 本设计不修改产品层最终性、恢复闸门或 `H/H+1` 权威交接承诺。
-- 本设计不自动豁免、缩减或关闭现行 `bft/version=1/wire=3` 下的 `#5518` / `#4975` 验收义务；现行 `wire=3` 生产落地仍按既有 `BftSignerBackendV3` 契约执行，本设计通过独立新后端契约与显式版本命名空间分阶段演进。
-- 本设计文档合入不代表新精简接口、迁移切片或运行证据已实现。
+- 原 `bft/version=1/wire=3` 下的 `#5518` 生产交付已按 `not_planned` 关闭（不重启已关闭交付或重开 `#4975` 子项）；现行 M5 目标由 [`bft-sequencer-and-kms.design.md`](../bft-sequencer-and-kms.design.md) 与 #7866 承接。既有 `wire=3` 代码路径与拒绝/只读安全兼容回归继续保留，不因目标替换而删除。
+- 本设计文档不代表新精简接口、迁移切片或运行证据已实现。
 
 ## 2. 上游约束与相关角色
 
@@ -159,4 +159,4 @@ Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46, O7-REQ-0bb14512-622e-48
 
 - **核心架构取舍**：以“Node 本地耐久归档 + 签名器 `< 4 KiB` 摘要锚定（含 `schedule_digest`、`retention_head_digest` 与续期/撤销 floor）”替代“将数十 MiB 业务保留状态塞入签名器原子 CAS”。这消除了对不存在的“全能大存储硬件 HSM”的依赖，同时完整保留了防双签、防 `h+2` 集合转换遗忘、防续期回滚与防本地删库伪造的安全边界。
 - **当轮/跨轮 Polka 验证开销**：由于签名器不再缓存完整历史高度日志，跨轮 `prevote` 解锁与每次非 `nil` `precommit` 请求须附带对应 `(height, valid_round)` 或 `(height, round)` 的去重 `prevote` 签名证明（256 成员上限内编码仍远小于数十 KiB，验签通过后无需落盘整包票据，仅原子更新 `< 4 KiB` 水位与锁字段）。
-- **与 `#5518` 的衔接边界**：在后续专门立项实施本演进设计前，`#5518` 仍按现行 `BftSignerBackendV3` 接口推进交付；不得以本中期目标文档尚未实施为由阻塞当前任务，也不得以本文档合入宣称 `#5518` 已完成。
+- **与现行 M5 路线及历史 `#5518` 的边界**：原 `#5518`（`wire=3` 生产交付）已按 `not_planned` 关闭，不再重启或作为在途交付目标；现行 M5 路线转入 [`bft-sequencer-and-kms.design.md`](../bft-sequencer-and-kms.design.md) 与 `#7866`。既有 `wire=3` 兼容回归与拒绝/只读安全边界继续保留。

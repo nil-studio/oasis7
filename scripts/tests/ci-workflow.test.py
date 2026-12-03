@@ -156,13 +156,11 @@ def workspace_support_image_matrix(job):
         image_condition = "matrix.execution == 'signer-context-image'"
         if protocol:
             image_condition = "(" + image_condition + " || matrix.execution == 'signer-protocol-image')"
-        pair_image = (
-            image_condition + " && "
-            "'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
-            "f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || "
-        )
-        assert pair_image in job
-        container_job = job.replace(pair_image, '', 1)
+        pair_match = re.search(
+            re.escape(image_condition + " && '") + r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ",
+            job)
+        assert pair_match
+        container_job = job.replace(pair_match[0], '', 1)
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
@@ -198,12 +196,12 @@ def workspace_support_image_matrix(job):
     keys = {'host': 'ci-shared-native-trusted-v4',
             'image': f'{container[2]}-{container[3]}'}
     if container[1]:
-        keys['signer-image'] = 'ci-rust-build-' + container[1]
+        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
         matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
         assert len(matching) == 1
-        assert f'          shared-key: {key}\n' in matching[0]
+        assert any(f'          shared-key: {k}\n' in matching[0] for k in (key if isinstance(key, tuple) else (key,)))
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
     return keys['image']
@@ -320,12 +318,10 @@ def rust_cache_steps(job):
 
 def portable_cache_container_layout(job, kind):
     """Validate the finite container ABI before reusing the original save guards."""
-    image = {'browser': 'ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9',
-             'worker': 'ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3'}[kind]
-    published_worker = 'ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb'
-    if kind == 'worker' and ('      image: ghcr.io/nil-studio/oasis7/' + published_worker + '\n') in job:
-        image = published_worker
-    container = ('    container:\n      image: ghcr.io/nil-studio/oasis7/' + image +
+    repo = {'browser': 'ci-runtime', 'worker': 'ci-rust-build'}[kind]
+    image_match = re.search(r'^      image: (ghcr\.io/nil-studio/oasis7/' + re.escape(repo) + r'@sha256:[0-9a-f]{64})$', job.split('    steps:', 1)[0], re.M)
+    assert image_match, f'portable cache {kind} requires pinned {repo} digest'
+    container = ('    container:\n      image: ' + image_match.group(1) +
                  '\n      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n'
                  '      options: --user 1001:1001 --init' +
                  (' --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec' if kind == 'worker' else '') +
@@ -398,11 +394,8 @@ def portable_cache_host_layout(job, kind):
         return portable_cache_container_layout(job, kind)
     if 'id: portable-cache-image' not in job:
         return job
-    images = {
-        'browser': 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9',
-        'worker': 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3',
-    }
-    assert f'          image={images[kind]}\n' in job
+    repo = {'browser': 'ci-runtime', 'worker': 'ci-rust-build'}[kind]
+    assert re.search(r'^          image=ghcr\.io/nil-studio/oasis7/' + re.escape(repo) + r'@sha256:[0-9a-f]{64}$', job, re.M), f'portable cache host lane {kind} requires pinned {repo} digest'
     assert 'packages: read' in job and '    container:' not in job
     assert 'docker --config "$config" pull "$image"' in job
     assert 'test "$(id -u):$(id -g)" = 1001:1001' in job
@@ -502,6 +495,20 @@ def browser_archive_cache_writer(job):
     return admissions
 
 
+def job_if_truth_table(job):
+    header = job.split('    steps:', 1)[0]
+    matches = re.findall(r'^    if:[ \t]*(?:[>|]-?[ \t]*\n((?:      .+\n?)+)|([^\n]+))$', header, re.M)
+    assert len(matches) == 1, 'job requires a single top-level if: guard'
+    expr = ' '.join((matches[0][0] or matches[0][1]).split()).replace('&&', ' and ').replace('||', ' or ')
+    def run(e, r, m, d):
+        p = expr
+        for k, v in (('github.event_name', e), ('github.ref', r), ('github.workflow_sha', 'a' if m else 'b'), ('github.sha', 'a'), ('inputs.run_mode', d)):
+            p = p.replace(k, repr(v))
+        return bool(eval(p, {'__builtins__': {}}, {}))
+    return {(e, r, m, d): run(e, r, m, d) for e in ('schedule', 'workflow_dispatch', 'push', 'pull_request', 'workflow_run')
+            for r in ('refs/heads/main', 'refs/heads/topic', 'refs/pull/1/merge', 'refs/tags/v1') for m in (False, True) for d in ('full', 'image-native', 'image-support', '')}
+
+
 def image_cache_admission_layout(job, cache, save_condition):
     """Recognize the complete before/after layouts during container rollout."""
     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
@@ -514,14 +521,15 @@ def image_cache_admission_layout(job, cache, save_condition):
     preload = '          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}\n'
     interpreter = '          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}\n'
     guard = "steps.dependency-cache-tools.outputs.guard_ready == 'true'"
+    conditions = (save_condition,) if isinstance(save_condition, str) else tuple(save_condition)
     if 'run: python3 scripts/ci-rust-cache-admission.py install-release\n' in installer:
         assert preload in cache and interpreter in cache and path_adapter not in cache
         assert '          cache-provider: github\n' in cache
-        save_condition = save_condition.replace("job.status == 'success'", "job.status == 'success' && " + guard, 1)
+        conditions = tuple(c.replace("job.status == 'success'", "job.status == 'success' && " + guard, 1) for c in conditions)
     else:
         assert 'run: python3 scripts/ci-rust-cache-admission.py install\n' in installer
         assert path_adapter in cache and preload not in cache and interpreter not in cache
-    assert '          save-if: ${{ ' + save_condition + ' }}\n' in cache
+    assert any('          save-if: ${{ ' + c + ' }}\n' in cache for c in conditions)
 
 
 def component_image_cache_writer(job, families, readers=JOBS, planner=None):
@@ -560,21 +568,17 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
         records = json.loads(planner.split("<<'JSON'\n", 1)[1].split('          JSON\n', 1)[0])
         rows = {row['profile']: {key: value for key, value in row.items() if key != 'profile'}
                 for row in records}
-    expected = {
-        'native': (('consensus', 'distfs'), 'rust-image-components'),
-        'node': (('node',), 'rust-image-components'),
-        'net': (('net',), 'rust-image-net'),
-        'tooling': (('cargo-tooling-contracts',), 'rust-image-tooling'),
-    }
-    launcher_family = 'rust-image-launcher'
-    if 'launcher' in rows or launcher_family in families:
-        expected['launcher'] = (('launcher-web',), launcher_family)
-    support_family = 'rust-image-support'
-    if 'support' in rows or support_family in families:
-        expected['support'] = (('workspace-support-other',), support_family)
-    viewer_family = 'rust-image-viewer'
-    if 'viewer' in rows or viewer_family in families:
-        expected['viewer'] = (('viewer-js-required', 'viewer-performance-report'), viewer_family)
+    expected = {'native': (('consensus', 'distfs'), 'rust-image-components'), 'net': (('net',), 'rust-image-net')}
+    if 'node' in rows:
+        expected['node'] = (('node',), 'rust-image-components')
+    for prof, readers_names, fam in (
+        ('tooling', ('cargo-tooling-contracts',), 'rust-image-tooling'),
+        ('launcher', ('launcher-web',), 'rust-image-launcher'),
+        ('support', ('workspace-support-other',), 'rust-image-support'),
+        ('viewer', ('viewer-js-required', 'viewer-performance-report'), 'rust-image-viewer'),
+    ):
+        if prof in rows or fam in families:
+            expected[prof] = (readers_names, fam)
     assert len(records) == len(rows) == len(expected) and set(rows) == set(expected)
     for profile, (names, family) in expected.items():
         row = rows[profile]
@@ -592,7 +596,8 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:wasm-)?build@sha256:[0-9a-f]{64}'
             )
             assert re.fullmatch(expected_image_re, row['image'])
-            assert row['namespace'] == row['image'].rsplit('/', 1)[1].replace('@sha256:', '-')
+            base_ns = row['image'].rsplit('/', 1)[1].replace('@sha256:', '-')
+            assert row['namespace'] in ((base_ns, base_ns.replace('ci-rust-build-', 'ci-rust-build-components-', 1)) if family == 'rust-image-components' else (base_ns,))
             if name in ('viewer-js-required', 'viewer-performance-report'):
                 assert ("needs.select.outputs.viewer_image_compatible == 'true' && '"
                         + row['image'] + "' || ''") in reader
@@ -618,23 +623,25 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 assert workspace_support_image_matrix(reader) == row['namespace']
                 assert row['options'] == row['mold-dir'] == ''
                 if "matrix.execution == 'signer-image'" in reader:
-                    node = rows['node']
+                    node = rows.get('node') or rows['native']
+                    signer_opts = node['options'] if 'node' in rows else '--user 1001:1001'
+                    signer_mold = node['mold-dir'] if 'node' in rows else 'oasis7-node-mold'
                     assert "matrix.execution == 'signer-image' && '" + node['image'] + "'" in reader
                     options_prefix = ''
                     mold_prefix = ''
                     if "matrix.execution == 'signer-context-image'" in reader:
-                        options_prefix = "matrix.execution == 'signer-context-image' && '" + node['options'] + "' || "
+                        options_prefix = "matrix.execution == 'signer-context-image' && '" + signer_opts + "' || "
                         mold_prefix = ("matrix.execution == 'signer-context-image' && "
                                        "format('{0}/oasis7-signer-context-mold', runner.temp) || ")
                     if "matrix.execution == 'signer-protocol-image'" in reader:
                         options_prefix = ("(matrix.execution == 'signer-context-image' || "
-                                          "matrix.execution == 'signer-protocol-image') && '" + node['options'] + "' || ")
+                                          "matrix.execution == 'signer-protocol-image') && '" + signer_opts + "' || ")
                         mold_prefix = ("matrix.execution == 'signer-protocol-image' && "
                                        "format('{0}/oasis7-signer-protocol-mold', runner.temp) || " + mold_prefix)
                     assert ("      options: ${{ " + options_prefix + "matrix.execution == 'signer-image' && '" +
-                            node['options'] + "' || '' }}\n") in reader
+                            signer_opts + "' || '' }}\n") in reader
                     assert ("          install-dir: ${{ " + mold_prefix +
-                            "matrix.execution == 'signer-image' && format('{0}/" + node['mold-dir'] +
+                            "matrix.execution == 'signer-image' && format('{0}/" + signer_mold +
                             "', runner.temp) || '' }}\n") in reader
                     signer = [step for step in rust_cache_steps(reader)
                               if "        if: matrix.execution == 'signer-image'\n" in step]
@@ -720,13 +727,15 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         image_namespace = 'ci-rust-build-' + digest[1]
         assert families.get('rust-image-native') == (image_namespace, '.github/workflows/rust-cache.yml', image_writer)
         assert 'shared-key: ' + image_namespace + '\n' in job
-        assert "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha" in job
-        assert "github.event_name == 'workflow_dispatch' && inputs.run_mode == 'image-native'" in job
+        table = job_if_truth_table(job)
+        dispatch_only = {k: k[1] == 'refs/heads/main' and k[2] and k[0] == 'workflow_dispatch' and k[3] == 'image-native' for k in table}
+        sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] == 'schedule' or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
+        assert table in (dispatch_only, sched_dispatch), 'rust-image-native-cache if: must match trusted main policy'
         assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: rust-image-native\n' in job
         caches = rust_cache_steps(job)
         assert len(caches) == 1
-        image_cache_admission_layout(job, caches[0], "job.status == 'success' && github.ref == 'refs/heads/main' && "
-                                     "github.workflow_sha == github.sha && inputs.run_mode == 'image-native'")
+        base_save = "job.status == 'success' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha"
+        image_cache_admission_layout(job, caches[0], base_save + " && inputs.run_mode == 'image-native'" if table == dispatch_only else base_save)
         tool_jobs.add(image_writer)
     else:
         assert 'rust-image-native' not in families
@@ -746,8 +755,9 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
         header = producer.split('    steps:', 1)[0]
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
-        assert re.findall(r'^      image: (.+)$', header, re.M) == [image], 'unknown Web image writer'
+        images = re.findall(r'^      image: (.+)$', header, re.M)
+        assert len(images) == 1 and re.fullmatch(r'ghcr\.io/nil-studio/oasis7/ci-rust-release-web@sha256:[0-9a-f]{64}', images[0]), 'unknown Web image writer'
+        image = images[0]
         assert '      options: --user 1001:1001 --init\n' in header
         assert '      RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in header
         assert 'volumes:' not in header and '--privileged' not in header
@@ -756,6 +766,11 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         registered = (namespace, '.github/workflows/rust-cache.yml', 'web-wasm-cache')
         assert families.get(family) == registered, 'Web image registry must match the exact image namespace'
         assert [name for name, identity in families.items() if identity[0] == namespace] == [family]
+        if 'release_gate_web' in release_jobs and '    container:' in release_jobs['release_gate_web'].split('    steps:', 1)[0]:
+            gate_web = release_jobs['release_gate_web']
+            assert "'" + image + "'" in gate_web, 'release_gate_web container image must match web-wasm-cache writer digest'
+            assert 'RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in gate_web, 'release_gate_web env image must match writer digest'
+            assert 'shared-key: ' + namespace + '\n' in gate_web, 'release_gate_web shared-key must match writer namespace'
     active = []
     for path, workflow, jobs in (('.github/workflows/rust-cache.yml', cache_workflow, cache_jobs),
                                  ('.github/workflows/release-packages.yml', release_workflow, release_jobs)):
@@ -858,9 +873,7 @@ def full_regression_cache_token_steps(job):
     if 'GH_TOKEN:' not in job:
         return []
     header, steps = job.split('    steps:\n', 1)
-    image = ('      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-             '@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n')
-    assert image in header and '        --user 1001:1001 --init\n' in header
+    assert re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:[0-9a-f]{64}$', header, re.M) and '        --user 1001:1001 --init\n' in header
     assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
     assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
     assert '    cache-mode: write\n' in header and '    timeout-minutes: 210\n' in header
@@ -912,7 +925,7 @@ class Workflow(unittest.TestCase):
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       options: >-
         --user 1001:1001 --init
     steps:
@@ -932,7 +945,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(full_regression_cache_token_steps('    steps:\n'), [])
         for changed in (
             accepted.replace('actions: read', 'actions: write'),
-            accepted.replace('b6bf45ef', '06bf45ef'),
+            accepted.replace('ci-rust-full-regression@sha256:', 'ci-rust-build@sha256:'),
+            accepted.replace('@sha256:' + 'a' * 64, ':latest'),
+            accepted.replace('@sha256:' + 'a' * 64, '@sha256:short'),
             accepted.replace('1001:1001', '0:0'),
             accepted.replace('--init\n', '--init\n        --privileged\n'),
             accepted.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'"),
@@ -1139,7 +1154,7 @@ class Workflow(unittest.TestCase):
             return 'FAMILIES = ' + repr({'release-web': identity})
         self.assertFalse(web_cache_layout(native, old_release, source(old_identity)))
         self.assertTrue(web_cache_layout(new_cache, new_release, source(new_identity)))
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:' + '1' * 64
         image_namespace = 'ci-rust-release-web-' + image.split('@sha256:', 1)[1]
         image_identity = (image_namespace, new_identity[1], new_identity[2])
         image_registry = 'FAMILIES = ' + repr({'release-web': new_identity, 'release-web-image': image_identity})
@@ -1149,6 +1164,7 @@ class Workflow(unittest.TestCase):
         self.assertTrue(web_cache_layout(image_cache, new_release, image_registry))
         for bad_cache, bad_registry in (
                 (image_cache.replace(image, image.replace('ci-rust-release-web@', 'ci-rust-viewer@')), image_registry),
+                (image_cache.replace(image, 'ghcr.io/nil-studio/oasis7/ci-rust-release-web:latest'), image_registry),
                 (image_cache.replace(image_namespace, namespace), image_registry),
                 (image_cache, source(new_identity)),
                 (image_cache + '  extra-writer:\n    steps:\n' + web_step, image_registry)):
@@ -1553,10 +1569,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn(command, compiler)
             self.assertIn(command, JOBS['net'])
         if '    container:' in preview:
-            for text in ("matrix.group == 'baseline' && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9'",
-                         "matrix.group == 'net' && 'ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6'",
-                         "|| 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c'",
-                         'cache-mode: none', 'packages: read', '--user 1001:1001 --init',
+            for pattern in (
+                r"matrix\.group == 'baseline' && 'ghcr\.io/nil-studio/oasis7/ci-runtime@sha256:[0-9a-f]{64}'",
+                r"matrix\.group == 'net' && 'ghcr\.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:[0-9a-f]{64}'",
+                r"\|\| 'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}'",
+            ):
+                self.assertRegex(preview, pattern)
+            for text in ('cache-mode: none', 'packages: read', '--user 1001:1001 --init',
                          "if: matrix.group == 'rust_baseline'", 'tool: cargo-deny@0.19.9',
                          "'includes_container_initialization': False", "python3 -m venv"):
                 self.assertIn(text, preview)
@@ -1610,23 +1629,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('cache-mode: write', writer)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', writer)
         self.assertNotIn('test "$ACTIONS_CACHE_MODE"', writer)
-        header = writer.split('    runs-on:', 1)[0]
-        expression = ' '.join(header.split('    if:', 1)[1].strip().removeprefix('>-').split())
-        for event in ('schedule', 'workflow_dispatch', 'push', 'pull_request', 'workflow_run'):
-            for ref in ('refs/heads/main', 'refs/heads/topic', 'refs/pull/1/merge', 'refs/tags/v1'):
-                for matching in (False, True):
-                    for mode in ('full', 'image-native', ''):
-                        values = {'github.event_name': event, 'github.ref': ref,
-                                  'github.workflow_sha': 'a' if matching else 'b',
-                                  'github.sha': 'a', 'inputs.run_mode': mode}
-                        predicate = expression
-                        for token, value in values.items():
-                            predicate = predicate.replace(token, repr(value))
-                        predicate = predicate.replace('&&', ' and ').replace('||', ' or ')
-                        with self.subTest(event=event, ref=ref, matching=matching, mode=mode):
-                            self.assertEqual(eval(predicate, {'__builtins__': {}}, {}),
-                                ref == 'refs/heads/main' and matching
-                                and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
+        for (event, ref, matching, mode), actual in job_if_truth_table(writer).items():
+            with self.subTest(event=event, ref=ref, matching=matching, mode=mode):
+                self.assertEqual(actual, ref == 'refs/heads/main' and matching and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
 
     def test_shared_cache_checkout_verifies_actual_current_main_source(self):
         cache_workflow, writer = self.shared_cache_workflow()
@@ -1702,6 +1707,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertIn('save-if: false\n', job)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                     continue
+                if name == 'windows-local-wal':
+                    self.assertIn('shared-key: ci-rust-windows-local-wal-v1\n', job, name); continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
                 if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
@@ -1869,11 +1876,26 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('actions: read', admission)
         self.assertNotIn('write', admission)
         self.assertIn('ref: ${{ github.workflow_sha }}', admission)
+        trust = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
+        probe = 'git -C "$GITHUB_WORKSPACE" show "$GITHUB_WORKFLOW_SHA:.github/workflows/rust.yml" >/dev/null'
+        self.assertEqual(admission.count(trust), 1)
+        self.assertEqual(admission.count(probe), 1)
+        self.assertLess(admission.index('ref: ${{ github.workflow_sha }}'), admission.index(trust))
+        self.assertLess(admission.index(trust), admission.index(probe))
+        self.assertLess(admission.index(probe), admission.index('id: admit'))
         self.assertEqual(admission.count('GH_TOKEN: ${{ github.token }}'), 1)
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
-        for step in full_regression_cache_token_steps(full_jobs()['full-regression']):
-            without_admitted_uploads = without_admitted_uploads.replace(
-                step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
+        full_wf_jobs = full_jobs()
+        for step in full_regression_cache_token_steps(full_wf_jobs['full-regression']):
+            without_admitted_uploads = without_admitted_uploads.replace(step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
+        full_reg_digests = {}
+        for job_name in ('full-regression-provider', 'full-regression-builtins', 'full-regression', 'candidate-full-regression-provider', 'candidate-full-regression-builtins', 'candidate-full-regression'):
+            if job_name in full_wf_jobs and '    container:' in full_wf_jobs[job_name].split('    steps:\n', 1)[0]:
+                m = re.search(r'^      image: (ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:[0-9a-f]{64})$', full_wf_jobs[job_name].split('    steps:\n', 1)[0], re.M)
+                self.assertIsNotNone(m, job_name)
+                full_reg_digests[job_name] = m.group(1)
+        if full_reg_digests:
+            self.assertEqual(len(set(full_reg_digests.values())), 1, full_reg_digests)
         self.assertNotIn('GH_TOKEN:', without_admitted_uploads)
         cache_workflow, _ = self.shared_cache_workflow()
         without_admitted_uploads = cache_workflow

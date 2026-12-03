@@ -204,7 +204,7 @@ as end-to-end player-authority paths or lift their existing contract limitations
 - Legacy workspace installer/policy: `scripts/setup-provider-oasis7-runtime.sh` and `tools/provider/oasis7_provider_workspace/AGENTS.md`.
 - Parity harness: `scripts/provider-parity-p0.sh`.
 - Dual-mode contract/verdict: `doc/world-simulator/llm/provider-agent-dual-mode.prd.md` and `doc/world-simulator/llm/provider-agent-dual-mode-contract.md`.
-- Historical parity provenance: `doc/testing/provider-agent-parity-p0-t4-closure-2026-03-17.md`; not a current candidate's verdict.
+- Historical parity provenance: [provider-agent-parity-p0-t4-closure-2026-03-17.md (fixed commit `026b8aaf`)](https://github.com/nil-studio/oasis7/blob/026b8aaffc425d26abfe50a15c66171e812b75ee/doc/testing/provider-agent-parity-p0-t4-closure-2026-03-17.md) (file removed from current tree in #6615); historical provenance only, not a current candidate's verdict.
 - Delivery facts: the applicable PR, actual CI/review and test records; Issue/Project tracking is optional under the repository workflow.
 
 ## Output Expectations

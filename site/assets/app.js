@@ -3,6 +3,9 @@
   const LANGUAGE_REDIRECT_KEY = "oasis7_pages_lang_redirect_done_v1";
   const LANGUAGE_MANUAL_CHOICE_KEY = "oasis7_pages_lang_manual_choice_v1";
   const releaseRefreshCallbacks = [];
+  // A historical download section is bound to its recorded tag, never to latest.
+  const historicalReleaseTag = document.querySelector("[data-historical-release-tag]")
+    ?.getAttribute("data-historical-release-tag") || "";
 
   let releaseCandidate = null;
   const releaseAssetUrl = (fallbackUrl) => window.oasis7Release.assetUrl(releaseCandidate, fallbackUrl);
@@ -450,7 +453,7 @@
       return;
     }
 
-    const apiUrl = window.oasis7Release.latestApi;
+    const apiUrl = window.oasis7Release.releaseApi(historicalReleaseTag);
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     let timeoutId = 0;
     if (controller) {
@@ -477,7 +480,7 @@
         return response.json();
       })
       .then((release) => {
-        const candidate = window.oasis7Release.fromRelease(release);
+        const candidate = window.oasis7Release.fromRelease(release, historicalReleaseTag);
         const tagName = candidate.tag;
         const publishedAt = candidate.publishedAt;
         releaseCandidate = candidate;
@@ -506,7 +509,9 @@
           setDownloadLink(node, releaseAssetUrl(node.getAttribute("href")));
         });
         document.querySelectorAll("[data-release-status]").forEach((node) => {
-          node.textContent = pageLang.startsWith("zh") ? "已读取发行元数据；未代签安装或玩法验收。" : "Release metadata loaded; not installation or gameplay validation.";
+          node.textContent = historicalReleaseTag
+            ? (pageLang.startsWith("zh") ? "已读取历史版本发行元数据；未代签安装或玩法验收。" : "Historical release metadata loaded; not installation or gameplay validation.")
+            : (pageLang.startsWith("zh") ? "已读取发行元数据；未代签安装或玩法验收。" : "Release metadata loaded; not installation or gameplay validation.");
         });
         releaseRefreshCallbacks.forEach((refresh) => refresh());
       })
@@ -632,6 +637,8 @@
         sourceMap.set(platformId, {
           url: String(node.getAttribute("data-download-source-url") || "").trim(),
           title: readText("[data-download-source-title]"),
+          badge: readText("[data-download-source-badge]"),
+          footnote: readText("[data-download-source-footnote]"),
           copy: readText("[data-download-source-copy]"),
           linkLabel: readText("[data-download-source-link-label]"),
           requirements: readText("[data-download-source-requirements]"),
@@ -675,7 +682,7 @@
 
         const recommendationText = buildRecommendationText(platformId, selectionMode);
         if (badgeNode) {
-          badgeNode.textContent = recommendationText.badge;
+          badgeNode.textContent = historicalReleaseTag ? next.badge : recommendationText.badge;
         }
         if (titleNode && next.title) {
           titleNode.textContent = next.title;
@@ -703,8 +710,10 @@
         }
         if (footnoteNode) {
           footnoteNode.textContent = releaseCandidate && !releaseAssetUrl(next.url)
-            ? (isZh ? "本候选缺少此平台资产或 checksum，下载推荐已停止。请查看发行说明或换平台。" : "This candidate lacks the platform asset or checksum. Download recommendation stopped; see release notes or choose another platform.")
-            : recommendationText.footnote;
+            ? (historicalReleaseTag
+              ? (isZh ? "该历史版本缺少此平台资产或 checksum，下载链接已停用；请核对发行说明。" : "This historical release lacks the platform asset or checksum. Download link disabled; check its release notes.")
+              : (isZh ? "本候选缺少此平台资产或 checksum，下载推荐已停止。请查看发行说明或换平台。" : "This candidate lacks the platform asset or checksum. Download recommendation stopped; see release notes or choose another platform."))
+            : (historicalReleaseTag ? next.footnote : recommendationText.footnote);
         }
       };
 

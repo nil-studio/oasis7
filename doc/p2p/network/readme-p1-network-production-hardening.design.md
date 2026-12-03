@@ -38,13 +38,13 @@
 - `oasis7_net` 不得反向依赖 node；wasm stub 的所有网络动作必须结构化失败，不能静默转成本地成功路径。
 
 <a id="typed-failure-contract"></a>
-### 4.1 Net → Node typed failure 合同（#5097 候选实现，独立评审与 CI 待完成）
+### 4.1 Net → Node typed failure 合同
 
 Trace ID: O7-REQ-9b6f5d9f-b86b-4b30-957a-6a7a5fe301c0
 
 本专业要求限定 replication 请求错误的内部跨层语义：诊断文案不拥有 fallback、重试或拒绝策略。Net/request producer 保留真实失败来源，Node bridge 传递事实，replication policy 消费事实；不得仅把旧 reason 包装成 enum。产品层不另立要求：本条是 [REQ-DCS-005](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-005) 可用性反馈的内部工程边界，不新增玩家可用性承诺。
 
-候选实现由 `oasis7_proto::network_failure` 保留内部事实，Net 原生 outbound/command/DHT/publish 与 Node provider/decode 路径赋值，Node policy 消费事实；保留的文本解释见下述兼容范围。此状态不表示已合入、部署或完成独立安全/兼容验收。
+现行实现由 `oasis7_proto::network_failure` 保留内部事实，Net 原生 outbound/command/DHT/publish 与 Node provider/decode 路径赋值，Node policy 消费事实；保留的文本解释见下述兼容范围（结项记录与合入验证见 [#5097](https://github.com/nil-studio/oasis7/issues/5097) 与 [#5147](https://github.com/nil-studio/oasis7/pull/5147)）。代码合入仅证明该 PR 所载验证范围，不推断真实部署或扩大迟安装能力。
 
 内部 outcome 至少区分以下信息；这些是语义职责，不是新增 wire 字段或 Rust 类型名的承诺：
 

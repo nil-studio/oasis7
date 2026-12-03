@@ -30,24 +30,47 @@ impl VerifiedAssetScope {
         &self,
         asset: &BlobRef,
         tick: u64,
-        mut deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
+        deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
         if asset.byte_len == 0 {
             return Err(Error::Invalid);
         }
         let mut refs = BlobRefList::default();
         refs.push(*asset).map_err(|_| Error::Invalid)?;
-        let lease = self.lease_assets(&refs, tick)?;
-        let _workspace = lease.ticket.reserve_stream_workspace()?;
+        let mut lease = self.lease_assets(&refs, tick)?;
+        lease.stream_verified_asset(asset, deliver)
+    }
+}
+impl AssetLease<'_> {
+    /// Read one exact leased reference, retaining this lease after verified EOF.
+    /// The exclusive borrow permits only one decoder workspace per charged lease.
+    /// Output remains provisional until this method returns a verified receipt;
+    /// the caller may then hold the lease across its final authorization and ACK.
+    /// The same-parent complete 512KiB phase emits provisional <=64KiB slices.
+    pub fn stream_verified_asset(
+        &mut self,
+        asset: &BlobRef,
+        mut deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        if asset.byte_len == 0
+            || !self.refs.iter().any(|item| {
+                item.cid == asset.cid && item.byte_len == asset.byte_len && item.kind == asset.kind
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        let scope = self.ticket.index;
+        drop(scope.lock()?);
+        let _workspace = self.ticket.reserve_stream_workspace()?;
         let hash = hex::encode(asset.cid);
-        let input = self
+        let input = scope
             .store
             .blob_path(&hash)
             .and_then(|path| crate::store::open_existing_blob(&path).map_err(Into::into));
         let input = match input {
             Ok(Some(file)) => file,
             result => {
-                self.require_recovery();
+                scope.require_recovery();
                 return Err(match result {
                     Ok(None) => Error::MissingBlob,
                     Err(error) => storage(error),
@@ -71,7 +94,7 @@ impl VerifiedAssetScope {
         });
         match decoded {
             Ok(((), receipt)) if receipt.decoded_bytes == asset.byte_len as usize => {
-                let _state = self.lock()?;
+                let _state = scope.lock()?;
                 Ok(VerifiedAssetReadReceipt {
                     cid: asset.cid,
                     byte_len: asset.byte_len,
@@ -80,7 +103,7 @@ impl VerifiedAssetScope {
             Err(OnlineDecodeError::Window(_)) => Err(Error::MaintenanceRequired),
             Err(OnlineDecodeError::Other(error)) if delivery_failed => Err(storage(error)),
             result => {
-                self.require_recovery();
+                scope.require_recovery();
                 Err(match result {
                     Err(OnlineDecodeError::Other(error)) => storage(error),
                     _ => Error::Invalid,
@@ -90,6 +113,6 @@ impl VerifiedAssetScope {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "verified_read_tests.rs"]
 mod tests;

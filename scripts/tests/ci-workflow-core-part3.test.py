@@ -204,8 +204,9 @@ def validate_candidate_graph(workflow, config):
         'os: ${{ (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 && '
         'fromJSON(needs.select.outputs.plan).scope != \'full\' && '
         'fromJSON(needs.select.outputs.plan).scope != \'explicit-full\' && '
-        'join(fromJSON(needs.select.outputs.plan).fleet_health_oses, \',\') != \'\') && '
-        'fromJSON(needs.select.outputs.plan).fleet_health_oses || '
+        'needs.select.outputs.fleet_health_oses != \'\' && '
+        'join(fromJSON(needs.select.outputs.fleet_health_oses), \',\') != \'\') && '
+        'fromJSON(needs.select.outputs.fleet_health_oses) || '
         '((needs.select.outputs.run_fleet_health == \'true\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'full\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'explicit-full\' || '
@@ -213,7 +214,7 @@ def validate_candidate_graph(workflow, config):
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && '
-        'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\') || fromJSON(\'["windows-2022"]\')) }}'
+        'fromJSON(\'["ubuntu-24.04","windows-2022"]\') || fromJSON(\'["windows-2022"]\')) }}'
     )
     if (subcontract_fleet_os not in fleet
             or 'runs-on: ${{ matrix.os }}' not in fleet
