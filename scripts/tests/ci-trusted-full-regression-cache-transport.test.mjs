@@ -135,6 +135,31 @@ test('workflow tools authorize a historical checkout independently of its old ac
     execFileSync('/usr/bin/python3',['-I','-c',script],{cwd:repositoryRoot,env:{...poisoned,
       GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
     const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
+    assert.equal(directory,path.join(repositoryRoot,'target/ci-candidate-cache-policy'));
+    const manifest = await fs.readFile(path.join(directory,'action.yml'),'utf8');
+    assert.equal(manifest,'name: Workflow-owned candidate cache restore\ndescription: Read-only policy consumer\nruns:\n  using: node24\n  main: .github/actions/full-regression-cache/run.mjs\n');
+    const step = workflow.split('      - name: Export workflow-owned candidate cache tools')[1]
+      .split('      - name: Prepare exact wasm-bindgen tool directory')[0];
+    assert.match(step,/uses: \.\/target\/ci-candidate-cache-policy/);
+    assert.doesNotMatch(step,/run: \/opt\/oasis7-node|ACTIONS_RUNTIME_TOKEN:|ACTIONS_CACHE_MODE:/);
+    const exportAgain = () => execFileSync('/usr/bin/python3',['-I','-c',script],{cwd:repositoryRoot,
+      env:{...poisoned,GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output},stdio:'pipe'});
+    assert.throws(exportAgain,/FileExistsError/);
+    for (const kind of ['file','symlink','target-symlink']) {
+      const saved = directory + '-saved'; await fs.rename(directory,saved);
+      if (kind === 'file') await fs.writeFile(directory,'occupied');
+      else if (kind === 'symlink') await fs.symlink(saved,directory);
+      else {
+        await fs.rename(path.dirname(directory),path.dirname(directory) + '-saved');
+        await fs.symlink(path.dirname(directory) + '-saved',path.dirname(directory));
+      }
+      assert.throws(exportAgain);
+      if (kind === 'target-symlink') {
+        await fs.unlink(path.dirname(directory));
+        await fs.rename(path.dirname(directory) + '-saved',path.dirname(directory));
+      } else await fs.unlink(directory);
+      await fs.rename(saved,directory);
+    }
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
     await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned);
     assert.match(execFileSync('/usr/bin/python3',['-s',path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
@@ -165,7 +190,7 @@ test('workflow tools authorize a historical checkout independently of its old ac
         assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
       }
     };
-    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','f0e455ccdc1695715c0f5446eb0cff04e48d6198:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
+    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','aa77b4b1935438e071230e81894d45da69cec129:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
     assert.equal(await fs.readFile(marker,'utf8'),'ran'); await fs.unlink(marker);
     await checkInspect(bindHelper(await fs.readFile(path.join(directory,'.github/actions/full-regression-cache/run.mjs'),'utf8')));
     await assert.rejects(fs.stat(marker),{code:'ENOENT'});

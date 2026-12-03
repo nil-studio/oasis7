@@ -316,7 +316,7 @@ trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ h
 
 ordinary、formal-debug、formal-endpoint 的 trusted workspace writer 与 `full-regression` 仅在 main、workflow SHA 与事件 SHA 一致、selector 证明 source 等于事件 SHA、且事件与 profile 准入时执行。在这些条件下 tested SHA 与事件 SHA 相同，writer checkout 可直接引用 `github.sha`；candidate 必须继续引用选定的 `tested_sha`，包括 main dispatch 指定另一候选提交的场景。合同测试联合验证 selector 和 job 条件，只允许这四个 writer 首次 checkout 的两种等价 ref 表达；其余 checkout 设置、后续步骤内容与顺序，以及既有缓存保存差异继续逐项核对。复用步骤的 alias 不得掩盖缺失、重复、未知引用或执行差异。
 
-宿主原生 Rust CI 与 Release / Mainnet 的 runtime core、support、sync、soak 按作业配置读取 `ci-shared-native-trusted-v4`。这个宿主缓存族仅由独立 `rust-cache.yml` 的 `shared-native-cache` 生产，接受 main 的四小时 schedule 或 `run_mode=full` 手动触发；不接受 source 覆盖，也不从候选 workflow、产物或分支取得代码。checkout、workflow SHA、事件 SHA、精确 job 和 REST run 身份须一致。Release / Mainnet gate 仅有只读 cache token，Rust `full-regression` 也只读这份依赖缓存；其原有 Trunk、wasm-bindgen 和 npm 工具缓存合同保留。GitHub cache 是不可变归档，同 key 的并行保存不会合并各自 target，因此由 producer 在同一根 target 内形成依赖并集，全部编译成功后保存一次，禁止失败保存。
+历史宿主原生 Rust CI 与 Release / Mainnet 的 runtime core、support、sync、soak 曾按作业配置只读 `ci-shared-native-trusted-v4`；随着普通、Formal、Full Regression 与 Release Gate 均已容器化并迁入各自固定镜像缓存族，独立 `rust-cache.yml` 原裸机 `shared-native-cache` writer（及 `ci-shared-native-cache.py` / `./scripts/ci-tests.sh cache-native`）已按 `#8044` PR 3/3 / `#6170` 退役下线，`rust-cache.yml` 实现 100% 容器化。保留在工作流中的 `ci-shared-native-trusted-v4` 仅作为 `save-if: false` 的只读冷回退（供 `test_policy_changed`、宿主回退或历史 tag/commit 使用，不阻止冷构建）。Release / Mainnet gate 仅有只读 cache token，Rust `full-regression` 也仅只读其镜像缓存；其原有 Trunk、wasm-bindgen 和 npm 工具缓存合同保留。
 
 固定 `ci-rust-build` 镜像的原生 job 使用独立缓存族：在 [Rust Cache workflow](../../../.github/workflows/rust-cache.yml) 中由 `rust-image-native-cache` 在同一固定 digest 的容器中预热，只接受可信当前 main 的 `workflow_dispatch`、`run_mode=image-native`。缓存 key 绑定镜像 digest，并保留 Rust 环境 hash 与仓库缓存预算；只在成功后保存。消费者按实际镜像、工具链、环境和 key 判断命中，不跨宿主、其他镜像 digest 或缓存族回退。预热范围以该 job 实际构建的 context 为准；[主干预热样本](https://github.com/nil-studio/oasis7/actions/runs/44675338155/job/136085715334)和[同镜像消费者样本](https://github.com/nil-studio/oasis7/actions/runs/44589247897/job/136096335325)不证明其他镜像、所有容器 job 或 Storage 均命中，也不代替测试。
 
@@ -324,7 +324,7 @@ ordinary、formal-debug、formal-endpoint 的 trusted workspace writer 与 `full
 
 新命名空间使旧的不完整快照不能成为精确命中；后续改变生产覆盖时必须更新族版本，不使用每个 source SHA 或 run ID 给大依赖包换代。
 
-独立 producer 的 `cache-native` 入口通过 `ci-shared-native-cache.py` 编译自足的闭合并集：原 `full-extended` 的 core 扩展、Viewer、适用 support features、LLM fixture 和 production mock 所需构建；旧 ordinary 的四个变体；纯 `wasmtime --lib --bins --no-run`、默认 features 的 chain runtime，以及 sync 的 `hydrate_builtin_wasm` 和带 `sync-builtin-wasm-identity` 的 host helper。所有 `cargo test` 都带 `--no-run`，不运行 fixture、mock 断言或测试进程。support features 与现有 driver 使用同一包清单和 feature 解析，保留两个 WASM 构建工具的 `OASIS7_WASM_BUILD_STD=0` 环境。
+（注：原 `shared-native-cache` 的 `./scripts/ci-tests.sh cache-native` 与 `ci-shared-native-cache.py` 入口已随 `#8044` PR 3/3 退役移除；`ci-shared-native-trusted-v4` 在 `ci-cache-maintenance.py` 的 `LEGACY_DEPENDENCY_NAMESPACES` 中保留清理登记。）
 
 v4 另外从可信 checkout 的完整 fast target 清单补齐精确 `default_features`、features 和 target；同包且 feature 策略相同的 target 可合并一次 Cargo 调用，不能用更宽 feature 构建替代窄组合。旧 v3 不保证这些依赖 context，因此不能作为 v4 的精确命中；容量维护仅在完整 v4 后继、相同平台/架构/环境 hash 与 cache version、两次库存稳定身份及活动保护条件成立时退役 v3。下载的测试 binary 和其他 runner 的通过结果不算本地 target 预热，缺少单位时 reader 正常补编；任一构建失败使预热 job 失败且不保存。
 
@@ -453,7 +453,7 @@ Release 的跨平台 writer 使用同一 helper 的归档准入规则，通过�
 
 上传前验证当前可信 main 的仓库、workflow、source、job、事件及 REST run 身份，然后复用完整库存与额度规则；最终归档已经包含 action 的 tar/压缩包装，不再以比例推测，也不重复加一层不存在的包装。清点后重新确认文件身份和长度，只有实际库存加该归档不超过有效预算才允许 tar 调用返回成功。
 
-Rust cache 的 `shared-native-cache` 与 ECS `native-trusted` 仅需 `actions: read`，删除权限仍留在既有维护 job；安装适配器失败则跳过该可选缓存 action，继续冷构建。
+Rust cache 的容器化依赖 writer（原 `shared-native-cache` 已退役）与 ECS `native-trusted` 仅需 `actions: read`，删除权限仍留在既有维护 job；安装适配器失败则跳过该可选缓存 action，继续冷构建。
 
 Release writer 另外核对 source plan、实际 checkout 与 event SHA 一致，且仅成功构建保存。Release 保留既有 cache token scope；tag、历史 source 和失败构建由这些 action 的保存条件与准入拒绝写入，不将此行为等同于只读 token 隔离；同一 Linux packaging 命名空间的 Testnet 可信 Linux-only/packaging writer 也接入原 Linux tar 适配器，保留原候选只读分流；其他依赖 writer、工具缓存和跨 job 写入没有原子互斥，库存是此次上传前观察值；不为此串行化所有构建。
 

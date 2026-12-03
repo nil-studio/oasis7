@@ -1340,7 +1340,6 @@
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
-    "scripts/ci-shared-native-cache.py": ["workflow_governance"],
     "scripts/ci-storage-fixture.py": ["workflow_governance"],
     "scripts/ci-storage-acceptance.py": ["workflow_governance"],
     ".github/actions/storage-producer-diagnostics/action.yml": ["workflow_governance"],
@@ -1857,14 +1856,6 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-rust-cache-toolchains.test.py"
-      ]
-    },
-    "scripts/ci-shared-native-cache.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py",
-        "scripts/tests/ci-rust-cache-admission.test.py",
-        "scripts/tests/ci-workflow.test.py"
       ]
     },
     "scripts/ci-storage-fixture.py": {

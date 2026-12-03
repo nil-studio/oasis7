@@ -375,7 +375,6 @@ class AptWorkflow(unittest.TestCase):
             expected['rust', 'full-regression', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         if '    container:' not in JOBS['fleet-health']:
             expected['rust', 'fleet-health', 'Ensure Linux process inspection dependency'] = ['lsof']
-        expected['cache', 'shared-native-cache', 'Install system deps'] = ['clang', 'llvm', *self.NATIVE]
         actual = self.apt_steps()
         self.assertEqual(set(actual), set(expected))
         for key, step in actual.items():

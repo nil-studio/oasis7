@@ -255,7 +255,7 @@ class WorkflowCorePart8(unittest.TestCase):
                 'formal-endpoint-build', 'formal-endpoint-build-trusted',
                 'formal-test-build',
             ),
-            'rust-cache.yml': ('shared-native-cache', 'web-wasm-cache',
+            'rust-cache.yml': ('web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
             'ecs-packages.yml': ('web', 'native', 'native-trusted'),
             'native-cache-diagnostic.yml': ('diagnose',),
