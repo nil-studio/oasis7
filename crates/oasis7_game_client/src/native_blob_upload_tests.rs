@@ -208,7 +208,7 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
             let good = expected(&raw, &request, None)
                 .sign(
                     100,
-                    StorageResult::Upload(ticket()),
+                    StorageResult::AlreadyPresent,
                     &hex::encode(key(9).to_bytes()),
                 )
                 .unwrap();
@@ -229,7 +229,7 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
                     )
                 }
                 8 => {
-                    body = vec![b' '; MAX_DATA_REPLY + 1];
+                    body.resize(MAX_DATA_REPLY + 1, b' ');
                     format!(
                         "Content-Type: application/json\r\nContent-Length: {}\r\n",
                         body.len()
@@ -248,7 +248,7 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
             let _ = socket.write_all(&body);
             return;
         }
-        let result = if case == 1 {
+        let result = if case == 1 || case == 3 {
             StorageResult::AlreadyPresent
         } else {
             StorageResult::Upload(ticket())
@@ -333,6 +333,12 @@ fn network(case: u8, two: bool) -> bool {
     let server = serve(listener, r.clone(), case);
     let result = upload_blob(&config, r, &cert, &key(8), source);
     server.join().unwrap();
+    if case == 11 {
+        assert_eq!(
+            result.as_ref().err().map(String::as_str),
+            Some("upload deadline")
+        );
+    }
     if let Ok(reply) = &result {
         assert!(matches!(
             reply.reply().result,
@@ -399,7 +405,7 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
         e.verify(&bytes).unwrap().payload().current_tick.get(),
         u64::MAX
     );
-    for mode in 0..8 {
+    for mode in 0..11 {
         let mut p = good.payload.clone();
         match mode {
             0 => p.world.genesis_digest = "other".into(),
@@ -409,6 +415,9 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
             4 => p.request.nonce = 1.into(),
             5 => p.request.proof_root = [3; 32],
             6 => p.request.byte_len += 1,
+            7 => p.request.cid = [3; 32],
+            8 => p.request.session_epoch += 1,
+            9 => p.request.kind = if p.request.kind == 1 { 2 } else { 1 },
             _ => p.schema_revision = 2,
         }
         let signed = oasis7_client_api::world_service::sign_service_response(
