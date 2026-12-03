@@ -1,0 +1,418 @@
+//! Fixed-schema pending control pages. All results are DATA, never execution authority.
+use crate::{effect::EffectIntent, events::ActionEnvelope};
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionError, ExecutionTransaction},
+    incremental_state::{MerkleNodeReader, StateNamespaceV1},
+    incremental_value::{
+        ValueIoBudget, ValueNodeReader, ValueNodeWriter, ValueRootV1, ValueStreamWriter,
+        ValueTreeError,
+    },
+};
+use oasis7_proto::{
+    cbor_decode_preflight::{
+        CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
+    },
+    memory_budget::{
+        MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation, ReservedValue,
+    },
+};
+use oasis7_wasm_abi::{
+    CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+    CanonicalCborWorkV1, compare_canonical_cbor_v1, stream_canonical_cbor_v1,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    io::{self, Write},
+};
+
+pub const CONTROL_PAGE_RECORDS: usize = 32;
+// 32 fixed rows (slot, offset, len, digest[32]) plus five closed header fields.
+// This is a schema bound, unrelated to a CAS physical chunk or original length.
+const META_MAX: usize = 8192;
+const PHASE_BYTES: usize = 512 << 10;
+const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlFamilyV1 {
+    PendingActions,
+    PendingEffects,
+}
+impl ControlFamilyV1 {
+    fn tag(self) -> u8 {
+        match self {
+            Self::PendingActions => 1,
+            Self::PendingEffects => 2,
+        }
+    }
+    fn namespace(self) -> StateNamespaceV1 {
+        match self {
+            Self::PendingActions => StateNamespaceV1::Scheduler,
+            Self::PendingEffects => StateNamespaceV1::Effects,
+        }
+    }
+    fn key(self, page: Option<u64>) -> Vec<u8> {
+        let mut key = DOMAIN.to_vec();
+        key.push(self.tag());
+        match page {
+            None => key.push(0),
+            Some(n) => {
+                key.push(1);
+                key.extend_from_slice(&n.to_be_bytes());
+            }
+        }
+        key
+    }
+}
+#[derive(Debug)]
+pub enum ControlPageError {
+    Invalid(&'static str),
+    Execution(ExecutionError),
+    Value(ValueTreeError),
+    Canonical(CanonicalCborStreamError),
+    Decode(serde_cbor::Error),
+    State(String),
+    Poisoned,
+}
+impl From<ExecutionError> for ControlPageError {
+    fn from(e: ExecutionError) -> Self {
+        Self::Execution(e)
+    }
+}
+impl From<ValueTreeError> for ControlPageError {
+    fn from(e: ValueTreeError) -> Self {
+        Self::Value(e)
+    }
+}
+impl From<MemoryLimitExceeded> for ControlPageError {
+    fn from(e: MemoryLimitExceeded) -> Self {
+        Self::Value(ValueTreeError::Memory(e))
+    }
+}
+impl From<CanonicalCborStreamError> for ControlPageError {
+    fn from(e: CanonicalCborStreamError) -> Self {
+        Self::Canonical(e)
+    }
+}
+impl From<serde_cbor::Error> for ControlPageError {
+    fn from(e: serde_cbor::Error) -> Self {
+        Self::Decode(e)
+    }
+}
+impl std::fmt::Display for ControlPageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "control page: {self:?}")
+    }
+}
+impl std::error::Error for ControlPageError {}
+type Result<T> = std::result::Result<T, ControlPageError>;
+
+pub struct ControlPageContext<'a, C> {
+    memory: &'a MemoryBudget,
+    io: &'a mut ValueIoBudget,
+    work: Option<CanonicalCborWorkV1>,
+    cancelled: RefCell<C>,
+    operations: u64,
+    poisoned: bool,
+    _owner: MemoryReservation,
+}
+impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
+    pub fn new(
+        memory: &'a MemoryBudget,
+        io: &'a mut ValueIoBudget,
+        work: CanonicalCborWorkV1,
+        operations: u64,
+        cancelled: C,
+    ) -> Result<Self> {
+        let owner = memory.reserve(1024 + std::mem::size_of::<C>(), MemoryClass::Ordinary)?;
+        Ok(Self {
+            memory,
+            io,
+            work: Some(work),
+            cancelled: RefCell::new(cancelled),
+            operations,
+            poisoned: false,
+            _owner: owner,
+        })
+    }
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned || self.work.is_none()
+    }
+    fn check(&self) -> Result<()> {
+        if self.is_poisoned() {
+            return Err(ControlPageError::Poisoned);
+        }
+        if (self.cancelled.borrow_mut())() {
+            return Err(ValueTreeError::Cancelled.into());
+        }
+        Ok(())
+    }
+    fn operation(&mut self) -> Result<()> {
+        self.check()?;
+        self.operations = self
+            .operations
+            .checked_sub(1)
+            .ok_or(ValueTreeError::ResourceLimited("control operations"))?;
+        Ok(())
+    }
+    fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.check()?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        match result {
+            Ok(result) => {
+                let result = result.and_then(|value| {
+                    self.check()?;
+                    Ok(value)
+                });
+                if result.is_err() {
+                    self.poisoned = true;
+                }
+                result
+            }
+            Err(panic) => {
+                self.poisoned = true;
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+    fn preflight(&mut self, bytes: &[u8]) -> Result<()> {
+        let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+        let mut decode = CborPreflightWorkV1 {
+            bytes_remaining: work.bytes_remaining,
+            values_remaining: work.visits_remaining,
+            max_depth: work.max_depth,
+        };
+        let result =
+            preflight_definite_cbor_v1(bytes, &mut decode, || (self.cancelled.borrow_mut())());
+        work.bytes_remaining = decode.bytes_remaining;
+        work.visits_remaining = decode.values_remaining;
+        result.map(|_| ()).map_err(|e| match e {
+            CborPreflightErrorV1::Cancelled => ValueTreeError::Cancelled.into(),
+            CborPreflightErrorV1::ResourceLimited => {
+                ValueTreeError::ResourceLimited("control CBOR preflight").into()
+            }
+            CborPreflightErrorV1::Invalid => ControlPageError::Invalid("control CBOR"),
+        })
+    }
+}
+struct Allocator<'a>(&'a MemoryBudget);
+impl CanonicalCborAllocator for Allocator<'_> {
+    type Charge = MemoryReservation;
+    fn reserve(&self, n: usize) -> std::result::Result<Self::Charge, CanonicalCborStreamError> {
+        self.0
+            .reserve(n, MemoryClass::Ordinary)
+            .map_err(|_| CanonicalCborStreamError::ResourceLimited("control canonical memory"))
+    }
+}
+fn canonical<T: Serialize + ?Sized, C: FnMut() -> bool>(
+    memory: &MemoryBudget,
+    work: &mut Option<CanonicalCborWorkV1>,
+    cancelled: &RefCell<C>,
+    value: &T,
+    out: &mut dyn Write,
+) -> Result<u64> {
+    let allocator = Allocator(memory);
+    let mut ctx = CanonicalCborStreamContextV1::new(
+        &allocator,
+        work.take().ok_or(ControlPageError::Poisoned)?,
+        || (cancelled.borrow_mut())(),
+    );
+    let result = stream_canonical_cbor_v1(value, &mut ctx, out);
+    *work = Some(ctx.work);
+    Ok(result?.encoded_bytes)
+}
+fn compare<T: Serialize, C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    value: &T,
+    bytes: &[u8],
+) -> Result<()> {
+    let allocator = Allocator(ctx.memory);
+    let mut cbor = CanonicalCborStreamContextV1::new(
+        &allocator,
+        ctx.work.take().ok_or(ControlPageError::Poisoned)?,
+        || (ctx.cancelled.borrow_mut())(),
+    );
+    let result = compare_canonical_cbor_v1(value, bytes, &mut cbor);
+    ctx.work = Some(cbor.work);
+    if !result? {
+        return Err(ControlPageError::Invalid("noncanonical control bytes"));
+    }
+    Ok(())
+}
+struct Hashing<'a> {
+    out: Option<&'a mut dyn Write>,
+    hash: blake3::Hasher,
+    bytes: u64,
+}
+impl Hashing<'_> {
+    fn new(out: Option<&mut dyn Write>) -> Hashing<'_> {
+        Hashing {
+            out,
+            hash: blake3::Hasher::new(),
+            bytes: 0,
+        }
+    }
+}
+impl Write for Hashing<'_> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        let n = match &mut self.out {
+            Some(out) => out.write(b)?,
+            None => b.len(),
+        };
+        if n > b.len() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.bytes = self
+            .bytes
+            .checked_add(n as u64)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        self.hash.update(&b[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.out {
+            Some(out) => out.flush(),
+            None => Ok(()),
+        }
+    }
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    slot: u8,
+    offset: u64,
+    len: u64,
+    hash: [u8; 32],
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    version: u8,
+    family: u8,
+    page: u64,
+    payload_len: u64,
+    #[serde(deserialize_with = "rows")]
+    rows: Vec<Row>,
+}
+fn rows<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Row>, D::Error> {
+    struct Rows;
+    impl<'de> serde::de::Visitor<'de> for Rows {
+        type Value = Vec<Row>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("at most 32 control rows")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            if seq.size_hint().is_some_and(|n| n > CONTROL_PAGE_RECORDS) {
+                return Err(serde::de::Error::custom("control row bound"));
+            }
+            let mut rows = Vec::with_capacity(CONTROL_PAGE_RECORDS);
+            while let Some(row) = seq.next_element()? {
+                if rows.len() == CONTROL_PAGE_RECORDS {
+                    return Err(serde::de::Error::custom("control row bound"));
+                }
+                rows.push(row);
+            }
+            Ok(rows)
+        }
+    }
+    d.deserialize_seq(Rows)
+}
+#[derive(Serialize, Deserialize, Debug)]
+struct Head(u8, u8, u64, u64);
+impl Head {
+    fn validate(&self, family: ControlFamilyV1) -> Result<()> {
+        if self.0 != 1
+            || self.1 != family.tag()
+            || self.3 != self.2 / 32 + u64::from(self.2 % 32 != 0)
+        {
+            return Err(ControlPageError::Invalid("control head"));
+        }
+        Ok(())
+    }
+}
+fn argument(major: u8, n: u64) -> Vec<u8> {
+    let mut b = Vec::with_capacity(9);
+    match n {
+        0..=23 => b.push(major << 5 | n as u8),
+        24..=255 => {
+            b.push(major << 5 | 24);
+            b.push(n as u8)
+        }
+        256..=65535 => {
+            b.push(major << 5 | 25);
+            b.extend_from_slice(&(n as u16).to_be_bytes())
+        }
+        65536..=0xffff_ffff => {
+            b.push(major << 5 | 26);
+            b.extend_from_slice(&(n as u32).to_be_bytes())
+        }
+        _ => {
+            b.push(major << 5 | 27);
+            b.extend_from_slice(&n.to_be_bytes())
+        }
+    }
+    b
+}
+fn parse_argument(b: &[u8], major: u8) -> Result<(u64, usize)> {
+    let first = *b
+        .first()
+        .ok_or(ControlPageError::Invalid("control argument"))?;
+    if first >> 5 != major {
+        return Err(ControlPageError::Invalid("control argument type"));
+    }
+    let (n, len) = match first & 31 {
+        n @ 0..=23 => (u64::from(n), 1),
+        24 => (
+            u64::from(
+                *b.get(1)
+                    .ok_or(ControlPageError::Invalid("short argument"))?,
+            ),
+            2,
+        ),
+        25 => (
+            u64::from(u16::from_be_bytes(
+                b.get(1..3)
+                    .ok_or(ControlPageError::Invalid("short argument"))?
+                    .try_into()
+                    .unwrap(),
+            )),
+            3,
+        ),
+        26 => (
+            u64::from(u32::from_be_bytes(
+                b.get(1..5)
+                    .ok_or(ControlPageError::Invalid("short argument"))?
+                    .try_into()
+                    .unwrap(),
+            )),
+            5,
+        ),
+        27 => (
+            u64::from_be_bytes(
+                b.get(1..9)
+                    .ok_or(ControlPageError::Invalid("short argument"))?
+                    .try_into()
+                    .unwrap(),
+            ),
+            9,
+        ),
+        _ => return Err(ControlPageError::Invalid("indefinite argument")),
+    };
+    if argument(major, n).len() != len {
+        return Err(ControlPageError::Invalid("nonminimal argument"));
+    }
+    Ok((n, len))
+}
+#[path = "control_page_write.rs"]
+mod writer;
+pub use writer::{capture_pending_actions, capture_pending_effects};
+#[path = "control_page_read.rs"]
+mod reader;
+pub use reader::{ControlPageData, ControlRecordDataCompletion};
+
+#[cfg(test)]
+#[path = "control_page_tests.rs"]
+mod tests;
