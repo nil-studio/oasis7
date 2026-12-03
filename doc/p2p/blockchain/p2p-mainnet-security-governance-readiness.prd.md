@@ -34,8 +34,8 @@
 
 - `POST /v1/chain/transfer/submit` 要求 normalized ed25519 `public_key` 和 `signature`；`from_account_id` 必须等于 `oc:pk:<normalized_public_key_hex>`。缺失/无效签名或账户不匹配必须在余额、nonce 和 consensus submit 前拒绝。
 - `MainTokenActionAuthProof` 同时进入 `ConsensusActionPayloadEnvelope`，并在 shared `NodeRuntime` submit layer 对受保护 main-token actions 重验。有效请求仍执行 amount、same-account、balance 与 nonce-replay 规则。
-- `oasis7_client_launcher` 的 native 与 wasm 转账入口必须先按同一 canonical `TransferMainToken` payload 与域前缀生成 ed25519 `public_key/signature`，再提交；wasm 通过 `oasis7_web_launcher` 服务 HTML 时注入的 `window.__OASIS7_VIEWER_AUTH_ENV` 读取受信本地 signer bootstrap。
-- bootstrap 缺失或仅有 public/private key 任一侧时，客户端必须在本地明确失败并阻止 transfer POST；不得静默降级为 unsigned submission。该 local env/config/HTML bootstrap 仅是便利路径，不构成钱包托管、生产 keystore 或 custody。
+- 现行客户端与协议 CLI 转账入口必须先按同一 canonical `TransferMainToken` payload 与域前缀生成 ed25519 `public_key/signature`，再提交；trusted-local 预览下的本地 signer bootstrap 仅由现行 `oasis7_game_launcher`（`static_http.rs`）向受信本地页面注入，托管环境（`hosted_public_join`）不得获得该通道（旧 egui `oasis7_client_launcher` native/wasm 入口已随 #7419 移除）。
+- bootstrap 缺失或仅有 public/private key 任一侧时，客户端必须在本地明确失败并阻止 transfer POST；不得静默降级为 unsigned submission。该 local env/config/HTML bootstrap 仅是便利路径，不构成钱包托管、生产 keystore 或 custody；链端验签或代理夹具不代替当前客户端 UI、公网或重启验收，显式 `public_entry` 确认、拒绝与恢复要求保持不变。
 - 上述完成态不等于 custody 或 mainnet readiness，也不替代系统级多证据判定。
 - Node/replication 的签名与 allowlist 是局部防护信号；系统级评估仍须同时检查 custody、治理、创世和验证证据。
 - 所有系统级 verdict 必须能回溯到当前代码、专业文档或测试证据；不得以历史专题的完成复选框替代当前核验。

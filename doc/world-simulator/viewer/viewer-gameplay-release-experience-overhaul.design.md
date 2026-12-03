@@ -510,11 +510,9 @@ WorldView独立显示profile另沿[专项质量预算](external-agent-world-view
 
 验证责任与证明边界见 §11.1 的两条性能要求映射。
 
-实施按两条可独立验证的切片推进：先有界 DTO、具体 Rust 解析与 revision 调度，再做资源体积、hash URL、HTTP 配置和 loader 缓存恢复；每条保留正确性与真实性回归。上线前用同候选重新测两条路径，若未达预算继续定位，不降低阈值掩盖瓶颈；线上部署需后续授权，本次实现不新增 CI 控制、发布 claim 或无关后端修复范围。
+### 有界 DTO、显示预算与 WASM 载荷约束
 
-### 2026-10-19 实施范围与验收边界
-
-设计合入 `fb15585d8811ef5c7ea010139f25908812289213` 后，第一阶段实施以下路径：
+具体实现与候选记录见 [PR #4909](https://github.com/nil-studio/oasis7/pull/4909) 与 [PR #4914](https://github.com/nil-studio/oasis7/pull/4914)（设计基线 `fb15585d8811ef5c7ea010139f25908812289213`）：
 
 - `pixel_world_render_input.js` 在 Host 读取白名单并复制普通数据；输入/输出各 256 KiB，上层 schema/version 严格校验，Rust 从 JSON 字符串解析显示 DTO，避免对 Solid Proxy 逐属性反序列化。授权源实体至多 10,000，按稳定身份排序，优先保留选择、导航、目标/回执及位置依赖，再将普通显示标记裁至 500；节点或字节预算不足时缩减可选标记，必需语义无法容纳才明确 unavailable。Rust 在输出侧再次约束标记和字节数，并记录裁剪原因与源计数；启用已有 worldView/LOD 投影时不再复制未被消费的完整源列表。
 - Bevy 按选择/资源读数、主要目标、主要阻塞、其他热点、身份及装饰的稳定优先顺序约束可见标签总数为 100，每个最多 128 个 Unicode 标量；预算隐藏的标签及其背板可在预算恢复时恢复，生产者已隐藏的内容不被重新显示。
@@ -523,6 +521,4 @@ WorldView独立显示profile另沿[专项质量预算](external-agent-world-view
 - 精简 Bevy feature 和发布 WASM 的调试节，交付 `viewer-optional-payload/<sha256>.wasm` 及确定性 gzip；manifest size/hash 仍针对解码 bytes。后端仅 hash WASM 使用 immutable；JS/CSS 可协商 gzip 但保持 no-cache，HTML 不预压缩以保留既有安全注入。
 - Loader 使用正常 hash URL 缓存语义，每次核验解码 bytes；损坏缓存只自动 reload 一次。失败 init promise 可显式重试，同 descriptor 初始化保持 single-flight；资源下载/校验/准备/就绪阶段独立于世界同步。每 attempt 的 manifest、payload 及至多一次 reload 共享累计 30 秒下载/读 body 预算；核验、编译和初始化共享另计的累计 10 秒准备预算。每 attempt 使用独立 bindgen 模块实例，过期实例不能发布或污染新实例；浏览器同步 WASM 初始化不可抢占，超时在返回后检测并丢弃，因此不能保证同步阻塞期间及时绘制超时界面。
 
-本阶段的候选、构建体积、局部回归与 headed 观察记录在 [实现 PR #4909](https://github.com/nil-studio/oasis7/pull/4909)。稀疏样例只支持局部诊断，不是同世界受控前后对比，也不覆盖常规/高负载预算；初始化与交互仍需独立测量，不能宣称所有转换都在 50 ms 内。
-
-未完成项仍按原阈值保留：完整设备/网络/大世界/突发更新测量。有界裁剪、标签限制与 attempt 隔离的实现和回归不代替同候选端到端性能验收。线上发布保留多版本资源与实际缓存策略仍需部署 owner 验证；本轮实现不改变世界准入或发布就绪声明。
+**已测范围与未完成生产验证：** 上述 PR 中的稀疏样例只支持局部诊断，不是同世界受控前后对比，也不覆盖常规/高负载预算；初始化与交互仍需独立测量，不能宣称所有转换都在 50 ms 内。完整设备/网络/大世界/突发更新测量、同候选端到端性能验收，以及线上多版本资源保留与缓存策略仍须由对应 owner 在上线前独立验证，不降低阈值掩盖瓶颈。

@@ -109,7 +109,7 @@
 
 标准运行时写法为 `test_api=1`；现有解析还接受去空白、转小写后的 `true/yes/on`，这些值都不改变编译期开关。alias 名称、`render_mode=software_safe` 或 freshness rebuild 同样不能选择或升级构建类型。dist copy 与 stale-dist fallback 必须维持已选构建，保留各自兼容文件，不用另一构建的 API 可用性掩盖缺失能力。
 
-此处承接 [L4 入口兼容要求](../../testing/prd.md#l4-entry-compatibility)；L4 默认 release/UI 与 Hosted session 编排由 testing PRD/design 负责。基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056` 已有编译期 API 隔离，但 L4B runner 仍存在构建/驱动与登录前置缺口；本次只修正文档合同，运行修复与验证继续由 [#4438](https://github.com/eng-cc/oasis7/issues/4438) 跟踪。
+此处承接 [L4 入口兼容要求](../../testing/prd.md#l4-entry-compatibility)；L4 默认 release/UI 与 Hosted session 编排由 testing PRD/design 负责。基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056` 已有编译期 API 隔离，但同一会话真实 Hosted 登录、L4B runner 构建/驱动、L4-C05 四格构建、兼容路径与测试 API 隔离仍属未结项验收范围；历史单 [#4438](https://github.com/nil-studio/oasis7/issues/4438) 已按 `not_planned` 停止跟踪（[#4641](https://github.com/nil-studio/oasis7/issues/4641) 仅承接文档，未宣告实现或测试完成），不再作为现行修复或实测入口。
 
 ## 5. Acceptance Criteria
 - AC-1: `run-viewer-web.sh` 构建并服务 `viewer` canonical dist，同时保留 `software_safe` 兼容副本。
@@ -125,7 +125,7 @@
 | PRD-ID | 对应任务 | 测试层级 | 验证方法 | 回归影响范围 |
 | --- | --- | --- | --- | --- |
 | PRD-WORLD_SIMULATOR-039 | T0-T6 | `test_tier_required` | `./scripts/doc-governance-check.sh` + browser regression + 残留 grep | Web 入口、脚本与文档真值 |
-| PRD-WORLD_SIMULATOR-039 / AC-5..7 | #4438 | 文档静态核对；实现后按所选构建验证 | [L4-C05 构建/入口四格矩阵](../../../testing-manual.md#l4-toolchain-validation) | release/test、canonical/compat、opt-in 与文档一致性；计划不等于已执行 |
+| PRD-WORLD_SIMULATOR-039 / AC-5..7 | 现行规范（历史来源 #4438 已 `not_planned`，#4641 仅承接文档） | 文档静态核对；实现后按所选构建验证 | [L4-C05 构建/入口四格矩阵](../../../testing-manual.md#l4-toolchain-validation) | release/test、canonical/compat、opt-in、L4B 驱动、Hosted 登录与文档一致性；计划不等于已执行 |
 - Decision Log:
 | 决策ID | 选定方案 | 备选方案（否决） | 依据 |
 | --- | --- | --- | --- |
@@ -133,15 +133,14 @@
 | `DEC-WS-039-2` | 同一入口兼容合同覆盖 release/test，测试 API 仅属于显式测试产物和 opt-in | 由 `test_api` URL 参数把正式发布物变成测试构建 | 与当前编译期隔离一致，并使 release UI 证据和受限测试证据可分别验收。 |
 
 <a id="entry-alias-retirement-gate"></a>
-## 7. #7611 兼容静态入口退役门禁（未实施）
+## 7. 兼容静态入口退役门禁（跟踪见 #7611）
 
-此节定义 **后继切流条件**，不是现状公告。当前版本仍按 AC-1/5/6 保留 `software_safe.html`、`software_safe.js` 与历史 first-agent compat evidence 路由；在完整切流 PR 合入且验证前，不允许删除生成文件、取消 dist 必需项或修改站点对外合同。真正退役完成时，应同步替换本 PRD 的 AC-1/5/6 与 §4.4 四格矩阵，不能让“必须保留”与“已移除”两个规范同时生效。
+此节定义 **兼容静态入口退役切流条件**，而非已完成公开切流的现状公告；具体执行批次与已交付的显式准备进度以 [#7611](https://github.com/nil-studio/oasis7/issues/7611) 为准（已交付的局部显式准备不代表默认或公开切流已完成）。在完整切流合入且验证前，当前版本仍按 AC-1/5/6 保留 `software_safe.html`、`software_safe.js` 与历史 first-agent compat evidence 路由，不允许删除生成文件、取消 dist 必需项或修改站点对外合同。真正退役完成时，应同步替换本 PRD 的 AC-1/5/6 与 §4.4 四格矩阵，不能让“必须保留”与“已移除”两个规范同时生效。
 
 - **最终产物范围**：release 与显式 visual-test 各自只交付 canonical `index.html` / `viewer.html` / `viewer.js`、canonical claim evidence 及实际 CSS、pixel-world bridge、browser-game-client/WASM、资源/manifest；旧 compat HTML/JS/claim route 不再生成或被复制，重用旧 dist 时也必须清理旧文件并使 manifest/freshness 对账拒绝陈旧副本。
 - **切流边界**：先让 `viewer-compat-aliases.mjs` / finalize 与真实 Viewer build 消费者一致，再迁移 `viewer-web-dist-contract.sh`、copy、delivery、launcher bundle、agent-browser stale fallback、平台发布/preview、站点镜像/手册及已登记的回归。源码 `software_safe_src/**` 是真实实现路径，不等于要在本次静态资产切流中重命名。
 - **版本/访问语义**：正式入口只有 canonical URL，旧静态路由在切流后的新构建不再发布，且不得静默指向另一份 test/release bundle、绕过身份或给出第二玩家模式。旧发布产物和历史 evidence 原身份保留；历史 URL 失效的用户可转用本候选声明的 canonical URL，不能将缓存的旧页面当成当前候选。
-- **验收边界**：固定同候选 release/test 两类构建，各自验证 canonical 的 opt-in 开/关与 release 即使 `test_api=1` 也不安装 `__AW_TEST__`；正向执行 build/copy/freshness/packaging，负向证明旧 alias 在 **新产物** 不存在且 stale-dist 不回流；校验 CSS、WASM、manifest、公开站点引用与实际浏览器。工程 fixture 通过不能代签 Hosted 登录、真实 Viewer L4/L5 或发布 go。
-- **执行顺序**：#7611 的 2g0 文档与所有权收口 → 2g1 Viewer generator/fixture → 2g2 delivery/freshness/platform consumers → 2g3 公开站点及独立候选验收。每片只在本片强制 CI 与真实验收均达成后勾选，不以单纯 `rg` 数量代替交付。历史证据保留，原始全量零匹配验收与真实文件路径的冲突另按 2h 显式处置。
+- **验收边界**：固定同候选 release/test 两类构建，各自验证 canonical 的 opt-in 开/关与 release 即使 `test_api=1` 也不安装 `__AW_TEST__`；正向执行 build/copy/freshness/packaging，负向证明旧 alias 在 **新产物** 不存在且 stale-dist 不回流；校验 CSS、WASM、manifest、公开站点引用与实际浏览器。工程 fixture 通过不能代签 Hosted 登录、真实 Viewer L4/L5 或发布 go。历史证据保留，原始全量零匹配验收与真实文件路径的冲突按 §7.1（`DEC-WS-039-3`）处置。
 
 <a id="entry-alias-reference-classification"></a>
 ### 7.1 DEC-WS-039-3：旧静态名称的事实保留与可执行退役验收（#7611 2h）

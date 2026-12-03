@@ -428,60 +428,21 @@ completed action. Action Receipt remains the sole player-causality surface.
 
 持续验收分别核对 initial-page cursor continuation、gap/reorg 后清空旧 events 再 reload，以及多资源逐项格式化，不能将 reconnect 连续性外推为已覆盖。测试定位为 `world_feed_transport.test.js`、`world_feed_state.test.js` 和 `render_selected_resource_readout.rs`；当前合同和后续验证要求继续由本文件持有。
 
-### Current cleanup and bounded optimization backlog (2026-08-25)
+### Durable Viewer surface continuity, disclosure, accessibility, and receipt requirements
 
-This backlog is the durable Viewer-domain handoff derived from the current implementation
-review. Priority labels describe player trust/readability risk; they are not release severity,
-task status, or evidence that an implementation has shipped. The paired design document owns
-the visual treatment. PR 与实际验证记录 owns mutable execution status.
+以下条款规定 Viewer 表面的长期正确性、可读性与可访问性合同（首批实现与验证参考 [#3366](https://github.com/nil-studio/oasis7/pull/3366) / [#3367](https://github.com/nil-studio/oasis7/pull/3367)；[#3425](https://github.com/nil-studio/oasis7/issues/3425) 仅作已停止跟踪的历史来源，不代签新的实测）。视觉呈现由配对设计文档持有，动态执行状态归实际 PR 与验证记录。
 
-#### Current cleanup before further shell refinement
-
-1. **World Feed reconnect continuation (P2 correctness).** The initial continuation fix above
-   remains valid, but reconnect can retain the prior response cursor while issuing a fresh
-   `cursor:null` request. Continuation must compare the returned cursor with the cursor used by
-   that request, not with the prior response cursor. Reconnect coverage must reproduce the case
-   where the fresh first-page cursor equals the retained cursor but later pages still exist.
-2. **Truthful world freshness (P1 player trust).** `LIVE` may appear only when an existing
-   authoritative connection/freshness projection supports it. Otherwise the Player surface must
-   show a non-deceptive current/stale/reconnecting/offline/unavailable state and the last trusted
-   logical position when available. Viewer must not invent freshness from wall-clock time,
-   renderer readiness, a successful reconnect, or a retained snapshot.
-3. **Advanced disclosure containment (P2 control safety).** Prompt Overrides, approval input,
-   auth/capability state, and raw controls must remain inside the same collapsed Advanced or
-   Diagnostics boundary. A persisted child preference must not expose editable controls while
-   its parent disclosure is closed.
-4. **Mobile overlay safe area (P2 readability).** Cinematic entry, compact world readout, feed,
-   renderer fallback, and diagnostics must occupy non-overlapping slots at `390x844`, including
-   CJK and long labels. Static CSS arithmetic is not sufficient proof; headed geometry or
-   screenshot evidence is required.
-
-#### Feasible with current authoritative Viewer data
-
-- **Receipt uniqueness (verify first; P1 visual trust).** Player and Cinematic must present one
-  causal receipt surface for the active presentation. Headed verification must first determine
-  whether the normal and compact receipt overlays are simultaneously visible; if so, make them
-  mutually exclusive rather than hiding the collision with z-index changes.
-- **Readable entity identity (P1).** Targets, Canvas markers, Command context, search results, and
-  accessible names use explicit `name`, then `label`, then stable `id` as fallback. Raw IDs and
-  binding metadata remain secondary metadata or Diagnostics; Viewer must never infer a role or
-  name from an ID.
-- **Semantic selection state (P1/P2 accessibility).** Targets and Canvas hit targets expose the
-  current selection with `aria-pressed`, `aria-current`, or an equivalent appropriate semantic,
-  plus visible keyboard focus. Existing `data-selected` hooks remain available for automation.
-- **Agent Context Lite (P1/P2).** The default Agent context may format only the selected Agent's
-  explicit identity/location plus already-published Objective, recommended Next Move, blocker,
-  Player Leverage/execution state, and the latest explicit Player/Cinematic causal Action Receipt.
-  Non-causal feedback may appear only as status and cannot create, replace, or count as a Receipt. It must not infer
-  internal intent, plan, progress, rationale, or success from World Feed or event text.
-- **Player-readable receipt state (P2).** Internal confidence/state values such as
-  `world_delta` or `none` remain in stable data attributes and Diagnostics, while visible copy
-  states whether a world change is confirmed, an action is pending, or no receipt exists.
-- **Visible renderer recovery (P2; P1 when the stage is unavailable).** Renderer Unavailable
-  presents an honest retry/reattach/reload action using existing Viewer capability. Copy must say
-  that retry cannot add WebGL2 support to an incapable browser; fatal codes remain in Diagnostics.
-- **Narrow Command continuity (P2).** While Command content scrolls, the selected readable Agent
-  identity, current truthful status, Objective, and close/back route remain visible.
+- **World Feed reconnect continuation.** Reconnect may retain the prior response cursor while issuing a fresh `cursor:null` request. Continuation must compare the returned cursor with the cursor used by that request, not with the prior response cursor. Reconnect coverage must reproduce the case where the fresh first-page cursor equals the retained cursor while later pages still exist.
+- **Truthful world freshness.** `LIVE` may appear only when an existing authoritative connection/freshness projection supports it. Otherwise the Player surface must show a non-deceptive current/stale/reconnecting/offline/unavailable state and the last trusted logical position when available. Viewer must not invent freshness from wall-clock time, renderer readiness, a successful reconnect, or a retained snapshot.
+- **Advanced disclosure containment.** Prompt Overrides, approval input, auth/capability state, and raw controls must remain inside the same collapsed Advanced or Diagnostics boundary. A persisted child preference must not expose editable controls while its parent disclosure is closed.
+- **Mobile overlay safe area.** Cinematic entry, compact world readout, feed, renderer fallback, and diagnostics must occupy non-overlapping slots at `390x844`, including CJK and long labels. Static CSS arithmetic is not sufficient proof; headed geometry or screenshot evidence is required.
+- **Receipt uniqueness.** Player and Cinematic must present one causal receipt surface for the active presentation. Headed verification must confirm normal and compact receipt overlays are mutually exclusive rather than masking collisions with z-index changes.
+- **Readable entity identity.** Targets, Canvas markers, Command context, search results, and accessible names use explicit `name`, then `label`, then stable `id` as fallback. Raw IDs and binding metadata remain secondary metadata or Diagnostics; Viewer must never infer a role or name from an ID.
+- **Semantic selection state.** Targets and Canvas hit targets expose the current selection with `aria-pressed`, `aria-current`, or an equivalent appropriate semantic, plus visible keyboard focus. Existing `data-selected` hooks remain available for automation.
+- **Agent Context Lite.** The default Agent context may format only the selected Agent's explicit identity/location plus already-published Objective, recommended Next Move, blocker, Player Leverage/execution state, and the latest explicit Player/Cinematic causal Action Receipt. Non-causal feedback may appear only as status and cannot create, replace, or count as a Receipt. It must not infer internal intent, plan, progress, rationale, or success from World Feed or event text.
+- **Player-readable receipt state.** Internal confidence/state values such as `world_delta` or `none` remain in stable data attributes and Diagnostics, while visible copy states whether a world change is confirmed, an action is pending, or no receipt exists.
+- **Visible renderer recovery.** Renderer Unavailable presents an honest retry/reattach/reload action using existing Viewer capability. Copy must say that retry cannot add WebGL2 support to an incapable browser; fatal codes remain in Diagnostics.
+- **Narrow Command continuity.** While Command content scrolls, the selected readable Agent identity, current truthful status, Objective, and close/back route remain visible.
 
 #### Agent Console V2: canonical runtime Intent contract
 
