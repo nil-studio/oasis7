@@ -227,6 +227,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(uses)
         local_linker = "./.github/actions/setup-linux-mold"
         self.assertTrue(all(action == local_linker or re.fullmatch(r"(?:actions/(?:checkout|upload-artifact)|github/codeql-action/(?:init|analyze|upload-sarif))@[0-9a-f]{40}", action) for action in uses))
+        codeql_shas = {action.split("@", 1)[1] for action in uses if action.startswith("github/codeql-action/")}
+        self.assertEqual(len(codeql_shas), 1)
+        pinned_codeql_sha = next(iter(codeql_shas))
+        preload = (ROOT / "scripts/security/codeql-rust-action-deadline.cjs").read_text(encoding="utf-8")
+        layout = (ROOT / "scripts/security/codeql_rust_capacity_layout.py").read_text(encoding="utf-8")
+        self.assertIn(f"const ACTION = '{pinned_codeql_sha}';", preload)
+        self.assertIn(f"ACTION_SHA = '{pinned_codeql_sha}'", layout)
         self.assertEqual(uses.count(local_linker), 1)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), 3)
         # The local action is bound to the executing workflow revision, even

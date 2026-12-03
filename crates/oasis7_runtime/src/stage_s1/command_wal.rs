@@ -44,6 +44,9 @@ pub struct CommandWal {
     poisoned: bool,
 }
 impl CommandWal {
+    pub(super) fn require_recovery(&mut self) {
+        self.poisoned = true;
+    }
     /// Recovery must complete before opening for append.
     #[cfg(unix)]
     pub fn create(directory: &Path, segment: u64, last_tick: u64) -> io::Result<Self> {

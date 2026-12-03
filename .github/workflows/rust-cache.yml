@@ -174,186 +174,6 @@ jobs:
           admitted: ${{ steps.browser-admission-chrome.outputs.save }}
           upload-bound: ${{ steps.browser-admission-chrome.outputs.upload_bound_bytes }}
 
-  worker-build-cache:
-    cache-mode: write
-    permissions:
-      contents: read
-      actions: read
-      packages: read
-    if: >-
-      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
-      volumes:
-        - ${{ github.workspace }}:/home/runner/work/oasis7/oasis7
-        - /home/runner/work/_temp:/home/runner/work/_temp
-        - /home/runner/work/_temp:/home/runner/.cache/oasis7/worker-build
-    defaults:
-      run:
-        shell: bash
-        working-directory: /home/runner/work/oasis7/oasis7
-    env:
-      HOME: /home/runner/work/_temp/portable-worker-home
-      CARGO_HOME: /home/runner/work/_temp/portable-worker-home/.cargo
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify canonical portable cache container
-        run: python3 scripts/ci-portable-cache-job.py worker
-      - name: Verify current main cache source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Configure original pinned mold without writing its auxiliary cache
-        run: python3 .github/actions/setup-linux-mold/setup.py --install-dir /opt/oasis7-mold/3.0.0-v1
-      - name: Identify pinned Worker build tool
-        id: worker-meta
-        run: python3 scripts/ci-worker-build.py metadata --github-output "$GITHUB_OUTPUT" --root /home/runner/.cache/oasis7/worker-build/0.7.5
-      - name: Restore exact Worker build tool
-        id: worker-tool-cache
-        uses: ./.github/actions/portable-cache-transport
-        with:
-          operation: restore
-          contract: worker-build
-          component: worker-build
-          key: worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-meta.outputs.definition_sha }}
-      - name: Prepare verified Worker build tool
-        id: prepare-worker
-        shell: bash
-        timeout-minutes: 11
-        env:
-          TOOL_CACHE_HIT: ${{ steps.worker-tool-cache.outputs.cache-hit }}
-        run: |
-          if [[ "$TOOL_CACHE_HIT" == true ]]; then
-            python3 scripts/ci-worker-build.py check --root /home/runner/.cache/oasis7/worker-build/0.7.5
-          else
-            python3 scripts/ci-worker-build.py ensure --root /home/runner/.cache/oasis7/worker-build/0.7.5
-          fi
-      - name: Admit bounded Worker tool cache
-        id: worker-tool-admission
-        if: steps.worker-tool-cache.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TOOL_CACHE_KEY: worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-meta.outputs.definition_sha }}
-        run: python3 scripts/ci-worker-build.py admit-save --key "$TOOL_CACHE_KEY" --github-output "$GITHUB_OUTPUT" --root /home/runner/.cache/oasis7/worker-build/0.7.5
-      - name: Save verified Worker build tool
-        if: >-
-          success() && steps.prepare-worker.outcome == 'success' &&
-          steps.worker-tool-cache.outputs.cache-hit != 'true' &&
-          steps.worker-tool-admission.outcome == 'success' && steps.worker-tool-admission.outputs.save == 'true'
-        uses: ./.github/actions/portable-cache-transport
-        with:
-          operation: save
-          contract: worker-build
-          component: worker-build
-          key: worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-meta.outputs.definition_sha }}
-          admitted: ${{ steps.worker-tool-admission.outputs.save }}
-          upload-bound: ${{ steps.worker-tool-admission.outputs.upload_bound_bytes }}
-
-  shared-native-cache:
-    cache-mode: write
-    permissions:
-      contents: read
-      actions: read
-    if: >-
-      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-      - name: Verify current main cache source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Check same-SHA cache idempotency
-        id: cache-idempotency
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-shared-native-trusted-v4
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        with:
-          node-version: '22'
-      - name: Install viewer web dependencies
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        run: npm ci --prefix crates/oasis7_viewer
-      - name: Install pinned Rust toolchains
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        run: |
-          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rustfmt --component clippy
-          rustup default "${RUST_TOOLCHAIN}"
-          rustup toolchain install "${OASIS7_WASM_TOOLCHAIN}" --profile minimal --component rust-src
-          rustup target add "${OASIS7_WASM_TARGET}" --toolchain "${OASIS7_WASM_TOOLCHAIN}"
-          rustup target add wasm32-unknown-unknown
-      - name: Install system deps
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        shell: bash
-        timeout-minutes: 11
-        run: |
-          sudo -n /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 -- \
-            clang \
-            llvm \
-            pkg-config \
-            libwayland-dev \
-            wayland-protocols \
-            libxkbcommon-dev \
-            libx11-dev \
-            libxi-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev \
-            libasound2-dev \
-            libudev-dev
-          clang --print-targets | grep -w wasm32
-          llvm-ar --version
-      - name: Stabilize Rust cache toolchains
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - name: Install dependency cache admission
-        id: dependency-cache-tools
-        if: steps.cache-idempotency.outputs.skip != 'true'
-        continue-on-error: true
-        run: python3 scripts/ci-rust-cache-admission.py install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        id: native-cache
-        if: steps.cache-idempotency.outputs.skip != 'true' && steps.dependency-cache-tools.outcome == 'success'
-        env:
-          PATH: ${{ steps.dependency-cache-tools.outputs.path }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: shared-native
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: ci-shared-native-trusted-v4
-          add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          save-if: ${{ job.status == 'success' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
-          cache-on-failure: false
-      - name: Complete shared native cache
-        if: steps.cache-idempotency.outputs.skip != 'true' && steps.native-cache.outputs.cache-hit != 'true'
-        run: CI_VERBOSE=1 ./scripts/ci-tests.sh cache-native
-
   rust-image-native-cache:
     cache-mode: write
     permissions:
@@ -565,7 +385,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59
+      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -574,7 +394,7 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_RELEASE_WEB_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59
+      RUST_RELEASE_WEB_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -582,7 +402,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the fixed Release Web image and main source
-        run: python3 scripts/ci-release-web-image.py --preflight --image-source d5319297d754a9c7d4de347a2ce8e1a20ba43591 --source "$GITHUB_SHA"
+        run: python3 scripts/ci-release-web-image.py --preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"
       - name: Configure pinned mold without writing the host auxiliary cache
         run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"
       - name: Verify current main cache source
@@ -596,7 +416,7 @@ jobs:
         id: cache-idempotency
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
       - name: Install viewer web dependencies
         if: steps.cache-idempotency.outputs.skip != 'true'
         run: npm ci --prefix crates/oasis7_viewer
@@ -617,7 +437,7 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-release-web-f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59
+          shared-key: ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}

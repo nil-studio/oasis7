@@ -1340,7 +1340,6 @@
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
-    "scripts/ci-shared-native-cache.py": ["workflow_governance"],
     "scripts/ci-storage-fixture.py": ["workflow_governance"],
     "scripts/ci-storage-acceptance.py": ["workflow_governance"],
     ".github/actions/storage-producer-diagnostics/action.yml": ["workflow_governance"],
@@ -1348,8 +1347,12 @@
     "scripts/tests/ci-storage-acceptance.test.py": ["workflow_governance"],
     "scripts/ci-storage-network.py": ["workflow_governance"],
     "scripts/tests/ci-storage-network.test.py": ["workflow_governance"],
+    "scripts/ci-run-isolated-game-client-fixture.py": ["workflow_governance", "packaging_contracts", "workspace_support"],
     "scripts/tests/ci-support-profiles.test.py": ["workflow_governance"],
     "scripts/ci-test-artifacts.py": ["workflow_governance"],
+    "scripts/ci-wasm-collector.sh": ["workflow_governance"],
+    "scripts/ci-wasm-collector-shell.sh": ["workflow_governance"],
+    "scripts/ci-wasm-collector.test.py": ["workflow_governance"],
     "scripts/tests/ci-workflow-cache-and-local-check.test.py": ["workflow_governance"],
     "scripts/tests/ci-workflow-core-part1.test.py": ["workflow_governance"],
     "scripts/tests/ci-workflow-core-part2.test.py": ["workflow_governance"],
@@ -1855,14 +1858,6 @@
         "scripts/tests/ci-rust-cache-toolchains.test.py"
       ]
     },
-    "scripts/ci-shared-native-cache.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py",
-        "scripts/tests/ci-rust-cache-admission.test.py",
-        "scripts/tests/ci-workflow.test.py"
-      ]
-    },
     "scripts/ci-storage-fixture.py": {
       "group": "workflow_governance",
       "tests": [
@@ -1891,6 +1886,18 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-storage-network.test.py"
+      ]
+    },
+    "scripts/ci-run-isolated-game-client-fixture.py": {
+      "group": "workflow_governance",
+      "tests": [
+        "scripts/tests/ci-run-isolated-game-client-fixture.test.py"
+      ]
+    },
+    "scripts/ci-wasm-collector.test.py": {
+      "group": "workflow_governance",
+      "tests": [
+        "scripts/ci-wasm-collector.test.py"
       ]
     },
     "scripts/tests/ci-support-profiles.test.py": {
@@ -3183,6 +3190,14 @@
         "workflow_governance"
       ],
       "reason": "engineering_telemetry_contracts"
+    },
+    {
+      "match": [
+        "scripts/stage_s1_memory_sample.py",
+        "scripts/tests/test_stage_s1_memory_sample.py"
+      ],
+      "groups": ["workflow_governance"],
+      "reason": "stage_s1_memory_observation"
     },
     {
       "match": [

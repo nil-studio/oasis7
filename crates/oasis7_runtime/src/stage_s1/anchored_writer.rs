@@ -223,7 +223,7 @@ impl AnchoredWriter {
         {
             return Err(invalid());
         }
-        fence.run(|permit| {
+        let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, Some(frame.epoch))?;
             let bytes = frame.encode()?;
@@ -267,7 +267,14 @@ impl AnchoredWriter {
             self.guard = guard;
             self.poisoned = false;
             Ok(())
-        })
+        });
+        if result
+            .as_ref()
+            .is_err_and(super::owned_lock::release_unknown)
+        {
+            self.poisoned = true;
+        }
+        result
     }
     pub fn last_tick(&self) -> u64 {
         self.guard.tick

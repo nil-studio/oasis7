@@ -860,7 +860,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
             assert "pkg-config --exists wayland-client x11 alsa libudev openssl" in before_cache
         default = env["RUST_TOOLCHAIN"]
         toolchains.add(default)
-    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
+    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]
@@ -873,7 +873,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         else:
             source = '$GITHUB_SHA'
         assert ('python3 scripts/ci-release-web-image.py --preflight --image-source '
-                'd5319297d754a9c7d4de347a2ce8e1a20ba43591 --source "' + source + '"') in before_cache
+                '0549bd1d6e256c57104149948864748d940428d3 --source "' + source + '"') in before_cache
         helper = (root / 'scripts/ci-release-web-image.py').read_text()
         assert 'run(["rustc", "+" + version, "--version"], rust_env)' in helper
         assert 'if "wasm32-unknown-unknown" not in targets.splitlines():' in helper
@@ -929,7 +929,7 @@ budget_entries = {
     **({'rust-full.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                           1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 2)}
        if (root / '.github/workflows/rust-full.yml').is_file() else {}),
-    'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
+    'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 3),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
     'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
@@ -1098,7 +1098,8 @@ for name in ("release_gate_runtime_core", "release_gate_runtime_support", "relea
         )
     expected = cache_identity(release, name)
     if name in native_gates:
-        assert expected == cache_identity(native_cache, "shared-native-cache"), (name, "native writer identity differs")
+        if "  shared-native-cache:\n" in native_cache:
+            assert expected == cache_identity(native_cache, "shared-native-cache"), (name, "native writer identity differs")
         assert "save-if: false" in job_body(release, name)
         assert "    cache-mode: read\n" in job_body(release, name)
 

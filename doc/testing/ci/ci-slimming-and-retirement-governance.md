@@ -75,7 +75,7 @@
 <a id="workflow-disposition-baseline"></a>
 ### 3. 全仓现存工作流归属与处置基线表
 
-以下基线对应 `main` 分支提交 `b73d568bfa`（含 `#7734` 系列、`#7870` 静态证明清理及 `#7997` 将 `rust-full.yml` 自原 20 个工作流拆流后的全部 21 个 `.github/workflows/*.yml` 文件；历史运行统计取自 #8025 全仓三万余次 Actions 运行审计）。表中“门禁属性”描述工作流在仓库分层体系中的逻辑角色；实际生效的 GitHub 分支保护 / Rulesets Required Status Checks 名称在改动前须实时读回确认，不以静态表格替代远端设置核验：
+以下基线对应 `main` 分支提交 `b73d568bfa`（含 `#7734` 系列、`#7870` 静态证明清理及 `#7997` 将 `rust-full.yml` 自原 20 个工作流拆流后的全部 21 个 `.github/workflows/*.yml` 文件；历史运行统计取自 #8025 全仓三万余次 Actions 运行审计）。**Wave 1–3 收口状态**：随着 `#8043` 物理删除 `pr-fast-preview.yml`、`ecs-build-metrics.yml` 与 `codeql-rust-model-diagnostic.yml`，当前 `.github/workflows/*.yml` 活跃工作流已缩减至 **18 个**（含 14 个独立触发工作流与 4 个 `_reusable-*.yml`），且 `#8041`、`#8042`、`#8043`、`#8044`、`#8066`、`#7554`、`#6170` 等代码切片均已合入 `main`。表中“门禁属性”描述工作流在仓库分层体系中的逻辑角色；实际生效的 GitHub 分支保护 / Rulesets Required Status Checks 名称在改动前须实时读回确认，不以静态表格替代远端设置核验：
 
 | 工作流文件 | 当前触发入口 | 门禁属性与主责角色 | 处置分档 | 收敛目标与执行边界 |
 | --- | --- | --- | --- | --- |
@@ -84,13 +84,13 @@
 | `wasm-determinism-gate.yml` | `pull_request[main, paths]`, `workflow_dispatch` | 内建 WASM 候选产物跨环境确定性门禁与外部摘要核验 | **保留守卫（Keep）** | 维持精确路径触发、手动外部证据导入核验与确定性摘要比对 |
 | `ci-base-images.yml` | `pull_request[paths]`, `schedule`, `workflow_dispatch` | CI 预构建基础镜像验证、周频维护与发布 | **保留守卫（Keep）** | 维持底座目录/脚本路径过滤触发及主干周频/手动镜像维护 |
 | `codeql.yml` | `schedule`, `workflow_dispatch` | `CodeQL Advisory`（无合并否决权，累计逾 1.24 万次运行中 PR 侧零合并阻断且包装器异常频发） | **降频外迁（Demote，已完成）** | 已按 Step 3 核实 `main` 定时（Rust 日频、非 Rust 六小时频、extended 日频）与手动扫描承接有效并移除日常 `pull_request` 陪跑触发，按语言 owner 分流处置新增与存量告警 |
-| `rust-full.yml` | `schedule`, `workflow_dispatch` | 主干周期/候选完整回归与 `explicit-full-gate` 发布资格回执生产（`#7997` 拆出） | **止血加固（Fix & Circuit-Break）** | 对齐拆流后 `ci-full-result.py` 工作流身份查询，同步落地同主干 `SHA` 幂等熔断与 `health()` 保鲜判定，消除无效重复重跑与下游断流 |
+| `rust-full.yml` | `schedule`, `workflow_dispatch` | 主干周期/候选完整回归与 `explicit-full-gate` 发布资格回执生产（`#7997` 拆出） | **止血加固 + 容器化（已完成 `#8041` / `#8066 PR 2/2`）** | 已对齐拆流后 `ci-full-result.py` 工作流身份查询，落地同主干 `SHA` 幂等熔断与 `health()` 保鲜判定（`#8041`）；`candidate-full-regression` 已迁入 `ci-rust-full-regression` 只读容器（`cache-mode: read`、零 Docker socket，`#8066 PR 2/2`） |
 | `ecs-packages.yml` | `workflow_dispatch` | ECS 预览包构建、冷启动 smoke 与 OSS 发布（经 `ecs-preview-release.py` 核验全量回执） | **止血加固（Fix & Circuit-Break）** | 维持受控手动触发，联动 `rust-full.yml` 恢复上游全量资格校验稳定闭环 |
-| `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固（Fix & Circuit-Break）** | 清理历史环境/OOM 脆弱点并对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
+| `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固 + 容器化（`#7554` 已完成）** | 已完成 `release_gate_runtime_sync` 容器化并移除裸机回退（`#7554`）；继续对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
 | `testnet-packages.yml` | `workflow_dispatch` | 测试网多平台打包管线（调用 `ci-full-result.py verify --allow-candidate-source`） | **止血加固（Fix & Circuit-Break）** | 收敛重型 Thin LTO 内存占用与跨平台组装稳定性，保持候选源全量资格校验 |
-| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄（Narrow Scope）** | 维持仅 `main` 可写与 20 GB 预算准入；按需收敛同 `SHA` 无变更重复预热并随退役消费者清理死缓存族 |
+| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 20 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
 | `hosted-login-linux-build.yml` | `workflow_dispatch` | Hosted Login Linux 包按需构建与发布依赖预热 | **保留守卫（Keep，按需手动）** | 维持纯手动零日常陪跑，随 Hosted 发行需求维护 |
-| `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，按需手动）** | 维持纯手动专项入口，不挂载日常 PR |
+| `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，已退役 `#8066 PR 1/2`）** | 维持纯手动专项入口，不挂载日常 PR；已按 `#8066 PR 1/2` 退役 `attempt-release-reference` 对照节点 |
 | `daily-github-release.yml` | `workflow_dispatch` | 按需日期标签 GitHub Release 创建 | **保留守卫（Keep，按需手动）** | 维持纯手动发版辅助入口 |
 | `pages.yml` | `workflow_dispatch` | 静态站点手动部署 | **保留守卫（Keep，按需手动）** | 维持纯手动部署入口 |
 | `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **已退役删除（Retired & Deleted，#8043）** | 已按 `#8043` 下线并删除 `.github/workflows/pr-fast-preview.yml`、`rust.yml::pr-governance-preview` 预览节点及专属预览脚本与单测（`ci-fast-preview.py`、`ci-governance-preview.py` 及其单测） |

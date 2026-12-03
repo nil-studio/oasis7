@@ -549,14 +549,14 @@ def attempt_clock(run):
                if run.get(key))
 
 
-def trusted_schedule(run, valid_workflows: dict[str, int]):
+def _trusted_main_attempt(run, valid_workflows: dict[str, int], allowed_events: frozenset[str]):
     if isinstance(valid_workflows, int):
         valid_workflows = {WORKFLOW: valid_workflows}
     wf_path = run.get("path")
     if (not isinstance(valid_workflows, dict) or wf_path not in valid_workflows
             or type(valid_workflows[wf_path]) is not int
             or run.get("workflow_id") != valid_workflows[wf_path]
-            or run.get("event") != "schedule"
+            or run.get("event") not in allowed_events
             or run.get("head_branch") != "main"
             or type(run.get("id")) is not int or run["id"] < 1
             or type(run.get("run_attempt")) is not int or run["run_attempt"] < 1
@@ -564,6 +564,14 @@ def trusted_schedule(run, valid_workflows: dict[str, int]):
         raise ValueError("periodic observation is not a canonical main Actions attempt")
     commit(run.get("head_sha"))
     timestamp(run.get("created_at"))
+
+
+def trusted_schedule(run, valid_workflows: dict[str, int]):
+    _trusted_main_attempt(run, valid_workflows, frozenset({"schedule"}))
+
+
+def trusted_periodic_run(run, valid_workflows: dict[str, int]):
+    _trusted_main_attempt(run, valid_workflows, frozenset({"schedule", "workflow_dispatch"}))
 
 
 def admission_context(environment):
@@ -760,6 +768,20 @@ def _classify_failure_kind(run, current_jobs):
     return "deterministic"
 
 
+def _finalize_full_attempt(run, current, gates, artifacts, result):
+    full_artifacts = [item for item in artifacts
+                      if item.get("name") == f"ci-full-result-{run['id']}-{run['run_attempt']}"]
+    result["successful"] = (run.get("status") == "completed" and run.get("conclusion") == "success"
+                             and len(gates) == 1 and gates[0].get("status") == "completed"
+                             and gates[0].get("conclusion") == "success"
+                             and len(full_artifacts) == 1 and not full_artifacts[0].get("expired"))
+    if len(full_artifacts) == 1 and not full_artifacts[0].get("expired"):
+        result["full_artifact_id"] = full_artifacts[0].get("id")
+    if run.get("status") == "completed" and not result["successful"]:
+        result["failure_kind"] = _classify_failure_kind(run, current)
+    return result
+
+
 def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     """Exclude a no-op only with its immutable decision AND actual skipped jobs.
 
@@ -770,7 +792,7 @@ def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     """
     if isinstance(valid_workflows, int):
         valid_workflows = {WORKFLOW: valid_workflows}
-    trusted_schedule(run, valid_workflows)
+    trusted_periodic_run(run, valid_workflows)
     jobs = api.pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", "jobs")
     if any(job.get("name") in {"periodic-admission", "select", "explicit-full-gate"}
            and job.get("run_attempt") != run["run_attempt"] for job in jobs):
@@ -790,6 +812,25 @@ def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
     if select and select[0].get("started_at") and select[0].get("conclusion") != "skipped":
         timestamp(select[0]["started_at"])
         result["full_started_at"] = select[0]["started_at"]
+    if run.get("event") == "workflow_dispatch":
+        if artifacts is None:
+            artifacts = api.pages(f"actions/runs/{run['id']}/artifacts?per_page=100", "artifacts")
+        selection = latest_attempt_artifact(artifacts, run, "selection")
+        if selection is None:
+            return dict(result, kind="non_periodic_dispatch")
+        _, producer = successful_artifact_producer(api, run, selection[0], "select", jobs)
+        selected = api.artifact(selection[1]["id"], "selection.json")
+        if selected.get("scope") != "explicit-full":
+            raise ValueError("selection does not identify a complete full attempt")
+        if (selected.get("bootstrap_full") or selected.get("source_sha") != selected.get("tested_sha")
+                or selected.get("policy_sha") != run.get("head_sha")
+                or selected.get("execution_profile") not in {"periodic-full", "candidate-full"}):
+            raise ValueError("selection does not bind the trusted run and source")
+        if commit(selected.get("source_sha")) != run.get("head_sha"):
+            return dict(result, kind="candidate_dispatch")
+        result["full_started_at"] = (producer.get("started_at") or result["full_started_at"]
+                                     or run.get("run_started_at") or run["created_at"])
+        return _finalize_full_attempt(run, current, gates, artifacts, result)
     if admission_jobs:
         job = admission_jobs[0]
         if (run.get("status") == "completed" and job.get("status") == "completed"
@@ -849,17 +890,7 @@ def classify_periodic_attempt(api, run, valid_workflows, artifacts=None):
                 return dict(result, kind="control_failure")
             return dict(result, kind="observation")
         result["reserved_at"] = decision["observed_at"]
-    full_artifacts = [item for item in artifacts
-                      if item.get("name") == f"ci-full-result-{run['id']}-{run['run_attempt']}"]
-    result["successful"] = (run.get("status") == "completed" and run.get("conclusion") == "success"
-                             and len(gates) == 1 and gates[0].get("status") == "completed"
-                             and gates[0].get("conclusion") == "success"
-                             and len(full_artifacts) == 1 and not full_artifacts[0].get("expired"))
-    if len(full_artifacts) == 1 and not full_artifacts[0].get("expired"):
-        result["full_artifact_id"] = full_artifacts[0].get("id")
-    if run.get("status") == "completed" and not result["successful"]:
-        result["failure_kind"] = _classify_failure_kind(run, current)
-    return result
+    return _finalize_full_attempt(run, current, gates, artifacts, result)
 
 
 def periodic_history(api, now, *, current_run=None, for_admission=False, valid_workflows: dict[str, int] | None = None):
@@ -878,11 +909,10 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
     if current_run is not None:
         trusted_schedule(current_run, valid_workflows)
     recent = now - timedelta(days=2)
-    query = {"event": "schedule", "branch": "main", "per_page": 100,
-             "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    oldest = now - timedelta(days=37)
     by_id = {}
     def merge(run):
-        trusted_schedule(run, valid_workflows)
+        trusted_periodic_run(run, valid_workflows)
         previous = by_id.get(run["id"])
         identity = ("head_sha", "run_attempt", "created_at", "workflow_id", "path", "head_branch", "event")
         if previous and (any(previous.get(key) != run.get(key) for key in identity)
@@ -892,34 +922,38 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
             raise ValueError("Actions attempt changed during periodic history collection")
         by_id[run["id"]] = run
     for workflow_id in valid_workflows.values():
-        runs = api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs")
-        for run in runs:
-            merge(run)
-        end = recent
-        oldest = now - timedelta(days=37)
-        while end > oldest:
-            begin = max(oldest, end - timedelta(days=2))
-            older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
-                               (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
-                if attempt_clock(run) >= recent:
-                    merge(run)
-            end = begin
-        # The window must not hide a still queued/active full that exceeds its budget.
-        for status in sorted(ACTIVE_STATUSES):
-            active_query = dict(event="schedule", branch="main", per_page=100, status=status)
-            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
+        for event in ("schedule", "workflow_dispatch"):
+            query = {"event": event, "branch": "main", "per_page": 100,
+                     "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs"):
                 merge(run)
-    observed, classified, completed = [], {}, []
+            end = recent
+            while end > oldest:
+                begin = max(oldest, end - timedelta(days=2))
+                older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
+                                   (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
+                    if attempt_clock(run) >= recent:
+                        merge(run)
+                end = begin
+            # The window must not hide a still queued/active full that exceeds its budget.
+            for status in sorted(ACTIVE_STATUSES):
+                active_query = dict(event=event, branch="main", per_page=100, status=status)
+                for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
+                    merge(run)
+    non_periodic_kinds = {"candidate_dispatch", "non_periodic_dispatch"}
+    ordered_runs, classified, completed = [], {}, []
     for run in sorted(by_id.values(), key=lambda item: (attempt_clock(item), item["id"]), reverse=True):
-        trusted_schedule(run, valid_workflows)
+        trusted_periodic_run(run, valid_workflows)
         if current_run is not None and run["id"] == current_run["id"]:
             continue
         if timestamp(run["created_at"]) > now:
             raise ValueError("periodic history contains a future run")
-        observed.append(run)
+        ordered_runs.append(run)
         if run["status"] != "completed":
-            classified[run["id"]] = classify_periodic_attempt(api, run, valid_workflows)
+            item = classify_periodic_attempt(api, run, valid_workflows)
+            if item["kind"] not in non_periodic_kinds:
+                classified[run["id"]] = item
         else:
             completed.append(run)
     if for_admission and any(item["kind"] == "full" for item in classified.values()):
@@ -931,7 +965,8 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
             batch = completed[index:index + 4]
             items = list(reader.map(lambda run: classify_periodic_attempt(api, run, valid_workflows), batch))
             for run, item in zip(batch, items):
-                classified[run["id"]] = item
+                if item["kind"] not in non_periodic_kinds:
+                    classified[run["id"]] = item
             full = [value for value in classified.values() if value["kind"] == "full"]
             anchor = max((full_anchor(value) for value in full), default=None)
             if for_admission:
@@ -951,6 +986,8 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
             remaining = completed[index + len(batch):]
             if enough and (not remaining or attempt_clock(remaining[0]) <= anchor):
                 break
+    observed = [run for run in ordered_runs
+                if run.get("event") == "schedule" or classified.get(run["id"], {}).get("kind") == "full"]
     if any(item["decision"] and timestamp(item["decision"]["observed_at"]) > now
            for item in classified.values()):
         raise ValueError("periodic decision is in the future")
@@ -1196,7 +1233,12 @@ def _has_fresh_same_sha_observation(latest, now, start_gap, freshness_seconds, s
 
 def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=None, control_failures=(),
            same_sha_observations=(), freshness_seconds=SAME_SHA_FRESHNESS_SECONDS):
-    scheduled = [run for run in runs if run.get("event") == "schedule" and run.get("head_branch") == "main"]
+    scheduled = [
+        run for run in runs
+        if run.get("head_branch") == "main"
+        and (run.get("event") == "schedule"
+             or (run.get("event") == "workflow_dispatch" and run.get("_trusted_main_full") is True))
+    ]
     started_runs = [run for run in scheduled if run.get("_full_started_at", run["created_at"]) is not None]
     if not started_runs:
         raise ValueError("no scheduled full run; health is unknown")
@@ -1261,7 +1303,9 @@ def health(runs, now, start_gap=5 * 3600, run_budget=4 * 3600, *, observations=N
 def periodic_health(api, now):
     history, observations, _ = periodic_history(api, now)
     full = [dict(item["run"], _full_started_at=item["full_started_at"], _reserved_at=item["reserved_at"],
-                 _full_success=item["successful"]) for item in history if item["kind"] == "full"]
+                 _full_success=item["successful"],
+                 _trusted_main_full=(item["run"].get("event") == "workflow_dispatch"))
+            for item in history if item["kind"] == "full"]
     failures = [item["run"] for item in history if item["kind"] == "control_failure"]
     same_sha_observations = [
         item for item in history
