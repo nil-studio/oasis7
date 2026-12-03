@@ -183,6 +183,8 @@ DistFS workflow 显式通过 `OASIS7_CI_DISTFS_PLAN_FILE` 传递完整 selection
 
 证明仅覆盖可解析到实际 lib/bin 根的生产 item，以及完整函数/impl 和语句祖先门控均在同一 tuple 为真的语句；测试、未知 cfg/属性、宏输入、未知所有权或未选根保守拒绝。编译不等于执行测试，原整包测试、case 集合、receipt、超时预算与受众范围不变。
 
+独立 `net` 组既有默认特性 `cargo clippy -p oasis7_net --lib` 与完整 `cargo test -p oasis7_net --lib` 可共同证明普通函数尾部的精确 `#[cfg(test)]` / `#[cfg(not(test))]` 直接互补表达式：须在真实库根的静态可达路径及两个实际 tuple 下核实全部外层门控，并确认无嵌套属性、宏或测试所有权变化。此类生产门控变更仍保留实际完整组及既有生产 cfg 保守扩测；未登记的执行组、未知 predicate、不可达/不透明挂载或其他无法证明的组合继续拒绝，不能仅凭 `scope=full` 放行。
+
 普通包可声明有界、唯一排序的 `snapshot_assembly_features` 以装配真实默认 snapshot 宿主，禁止测试 tier。读取计划 descriptor 只做类型与合同检查，不能要求消费者具备源码 checkout；只有真正选中该 snapshot producer 时才核实际 Cargo feature 声明。新增元数据不自行产生编译证明，必须由实际构建及产物校验消费。
 
 ### 快速基础检查与编译范围

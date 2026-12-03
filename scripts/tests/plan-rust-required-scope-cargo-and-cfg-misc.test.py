@@ -173,6 +173,66 @@ class ScaleRiskPlans(unittest.TestCase):
             self.assertNotIn('ordinary_risk_targets', selected)
 
 
+class NativeLibraryComplementCfg(_ScopeFixtureBase):
+    ROOT = 'crates/oasis7_net/src/lib.rs'
+    LEAF = 'crates/oasis7_net/src/libp2p_net/wire_byte_window.rs'
+    BEFORE = ('struct Window { value: u64 }\n'
+              'impl Window { fn value(&self) -> u64 { self.value } }\n'
+              '#[test] fn existing() {}\n')
+    AFTER = ('struct Window { value: u64 }\n'
+             'impl Window { fn value(&self) -> u64 {\n'
+             '    #[cfg(test)] { self.value }\n'
+             '    #[cfg(not(test))] { 61 }\n'
+             '} }\n#[test] fn existing() {}\n')
+
+    def fixture(self, after, root_gate='#[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))] ',
+                compile_group=True):
+        config = self.fast_config()
+        config['groups'].append('net')
+        config['resources']['net'] = []
+        config['package_groups']['oasis7_net'] = ['net']
+        config['native_default_test_packages'] = ['oasis7_net'] if compile_group else []
+        self.write('crates/oasis7_net/Cargo.toml',
+                   '[package]\nname="oasis7_net"\nversion="0.1.0"\n'
+                   '[features]\ndefault=["libp2p"]\nlibp2p=[]\n')
+        self.write(self.ROOT, root_gate + 'mod libp2p_net;\n')
+        self.write('crates/oasis7_net/src/libp2p_net/mod.rs', 'mod wire_byte_window;\n')
+        self.write(self.LEAF, self.BEFORE)
+        base = self.commit()
+        self.write(self.LEAF, after)
+        return config, base, self.commit()
+
+    def test_native_library_complement_keeps_complete_group(self):
+        trusted_config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertEqual(selector._group_libraries(trusted_config).get('net'), 'oasis7_net')
+        config, base, head = self.fixture(self.AFTER)
+        plan = selector.select(config, base, head, profile='pr-fast')
+        self.assertIn('net', plan['groups'], plan['reasons'])
+        self.assertNotIn('ordinary_fast_targets', plan)
+        self.assertTrue(any('production cfg changed' in reason for reason in plan['reasons']),
+                        plan['reasons'])
+
+    def test_complement_requires_real_group(self):
+        config, base, head = self.fixture(self.AFTER, compile_group=False)
+        with self.assertRaises(selector.TestPolicyError):
+            selector.select(config, base, head, profile='pr-fast')
+
+    def test_complement_rejects_hidden_and_unknown_gates(self):
+        for after, root_gate in (
+            (self.AFTER.replace('impl Window', '#[cfg(test)] impl Window'), ''),
+            (self.AFTER.replace('fn value(&self)', '#[cfg(unknown)] fn value(&self)'), ''),
+            (self.AFTER.replace('#[cfg(test)] { self.value }', ''), ''),
+            (self.AFTER.replace('{ 61 }', '{ #[cfg(unknown)] 61 }'), ''),
+            (self.AFTER, '#[cfg(test)] '),
+            (self.AFTER.replace('cfg(not(test))', 'cfg(all(not(test), feature = "not_declared"))'), ''),
+            (self.AFTER.replace('#[test] fn existing()', '#[cfg(feature = "not_declared")] #[test] fn existing()'), ''),
+        ):
+            with self.subTest(after=after, root_gate=root_gate):
+                config, base, head = self.fixture(after, root_gate)
+                with self.assertRaises(selector.TestPolicyError):
+                    selector.select(config, base, head, profile='pr-fast')
+
+
 class LocalStatementCfgOwners(unittest.TestCase):
     PATH = 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/qa_conformance/application_stream_boundaries.rs'
     BEFORE = ('#[test] fn existing() {}\n'
