@@ -3,7 +3,9 @@ use super::super::{
     WorldEventBody, WorldEventId,
 };
 use super::World;
-use std::collections::{BTreeSet, VecDeque};
+use super::control_prepare::{HotControlProjection, PreparedControlDelta};
+use super::transition::RootInstallContext;
+use std::collections::BTreeSet;
 
 struct PreparedNoStateEventBatch {
     events: Vec<WorldEvent>,
@@ -79,8 +81,7 @@ impl World {
             });
         }
 
-        let (pending_effects, pending_effects_evicted) =
-            self.prepare_pending_effect_queue(intent.clone())?;
+        let control = self.prepare_pending_effect_queue(intent.clone())?;
         let prepared = self.prepare_no_state_event_batch(vec![
             WorldEventBody::PolicyDecisionRecorded(policy_record),
             WorldEventBody::EffectQueued(intent),
@@ -91,19 +92,15 @@ impl World {
             });
         }
 
-        self.next_intent_id = next_intent_id;
-        self.next_intent_id_era = next_intent_id_era;
-        self.pending_effects = pending_effects;
-        self.runtime_backpressure_stats.pending_effects_evicted = self
-            .runtime_backpressure_stats
-            .pending_effects_evicted
-            .saturating_add(pending_effects_evicted);
         let effect_event_id = prepared
             .events
             .last()
             .map(|event| event.id)
             .expect("effect publication batch contains policy and effect events");
         self.install_prepared_no_state_event_batch(prepared)?;
+        self.next_intent_id = next_intent_id;
+        self.next_intent_id_era = next_intent_id_era;
+        RootInstallContext::new(self).install_control(control);
         Ok(effect_event_id)
     }
 
@@ -137,49 +134,24 @@ impl World {
             });
         }
 
-        self.next_intent_id = next_intent_id;
-        self.next_intent_id_era = next_intent_id_era;
         let event_id = prepared
             .events
             .first()
             .map(|event| event.id)
             .expect("policy disposition batch contains one event");
         self.install_prepared_no_state_event_batch(prepared)?;
+        self.next_intent_id = next_intent_id;
+        self.next_intent_id_era = next_intent_id_era;
         Ok(event_id)
     }
 
     pub(super) fn prepare_pending_effect_queue(
         &self,
         intent: EffectIntent,
-    ) -> Result<(VecDeque<EffectIntent>, u64), WorldError> {
-        let max_len = self.runtime_memory_limits.max_pending_effects.max(1);
-        if self.pending_effects.len() >= max_len
-            && !self.pending_effects.iter().any(|pending| {
-                !self
-                    .capability_effect_receipt_links
-                    .contains_key(&pending.identity_key())
-            })
-        {
-            return Err(WorldError::CapabilityAuthorizationDenied {
-                reason: "effect queue is full of authorization-linked intents".to_string(),
-            });
-        }
-
-        let mut pending_effects = self.pending_effects.clone();
-        pending_effects.push_back(intent);
-        let mut evicted = 0_u64;
-        while pending_effects.len() > max_len {
-            let Some(eviction_index) = pending_effects.iter().position(|pending| {
-                !self
-                    .capability_effect_receipt_links
-                    .contains_key(&pending.identity_key())
-            }) else {
-                break;
-            };
-            let _ = pending_effects.remove(eviction_index);
-            evicted = evicted.saturating_add(1);
-        }
-        Ok((pending_effects, evicted))
+    ) -> Result<PreparedControlDelta, WorldError> {
+        let mut control = HotControlProjection::new(self);
+        control.push_effect(intent)?;
+        Ok(control.finish())
     }
 
     fn prepare_no_state_event_batch(

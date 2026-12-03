@@ -17,7 +17,7 @@ fn context() -> TaskContextIdentityV1 {
         "context_commitment":format!("blake3:{}","22".repeat(32)),"provider_invocation_commitment":format!("blake3:{}","33".repeat(32)),
         "valid_until_tick":"16"})).unwrap()
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn fixture() -> (Client, PathBuf, WorldServicePayloadV1) {
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).unwrap();
@@ -94,7 +94,7 @@ fn expired_retirement_requires_strict_expiry_and_current_complete_active_fence()
     assert!(validate_expired_retirement(&stopped, Some(&stopped.fence), 17).is_err());
 }
 #[test]
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
     for outcome in [
         IntentOutcome::Unknown,
@@ -141,7 +141,7 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
     }
 }
 #[test]
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn competing_original_action_blocks_retirement_without_network_or_new_outcome() {
     let (client, root, payload) = fixture();
     let WorldServicePayloadV1::Scheduler(prefix) = payload else {
@@ -219,7 +219,7 @@ fn competing_original_action_blocks_retirement_without_network_or_new_outcome() 
 }
 
 #[test]
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn existing_outcome_cannot_be_replaced_with_a_different_reason() {
     let (client, root, payload) = fixture();
     let WorldServicePayloadV1::Scheduler(prefix) = payload else {
@@ -261,7 +261,7 @@ fn existing_outcome_cannot_be_replaced_with_a_different_reason() {
 }
 
 #[test]
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome() {
     for field in [
         "owner_generation",
@@ -320,7 +320,7 @@ fn operation_storage_obeys_the_existing_platform_contract() {
             .as_nanos()
     ));
     assert!(!root.exists());
-    if cfg!(unix) {
+    if cfg!(any(unix, windows)) {
         let store = crate::operation_store::OperationStore::open(&root, [17; 32]).unwrap();
         drop(store);
         let reopened =

@@ -17,8 +17,8 @@ impl ControlPageData {
 }
 /// Selected original byte integrity only; not decoded Action, authorization or a commit.
 pub struct ControlRecordDataCompletion {
-    bytes: u64,
-    hash: [u8; 32],
+    pub(super) bytes: u64,
+    pub(super) hash: [u8; 32],
 }
 impl ControlRecordDataCompletion {
     pub fn byte_len(&self) -> u64 {
@@ -67,7 +67,7 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '
         })
     }
 }
-fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
+pub(super) fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
     source: &R,
     key: &[u8],
@@ -93,7 +93,7 @@ fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     }
     result.map_err(ControlPageError::State)
 }
-fn root<R: ValueNodeReader, C: FnMut() -> bool>(
+pub(super) fn root<R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
     id: &[u8; 32],
     ctx: &mut ControlPageContext<'_, C>,
@@ -109,7 +109,7 @@ fn root<R: ValueNodeReader, C: FnMut() -> bool>(
         .load_root(id)?,
     )
 }
-fn range<R: ValueNodeReader, C: FnMut() -> bool>(
+pub(super) fn range<R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
     root: &ValueRootV1,
     start: u64,
@@ -283,4 +283,26 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             })
         })
     }
+}
+
+pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    before: StateRootV1,
+    writes: Vec<oasis7_formal_protocol::incremental_state::StateWriteV1>,
+    pending: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<oasis7_formal_protocol::incremental_state::StateDeltaV1> {
+    let metered = Metered {
+        source,
+        io: RefCell::new(&mut *ctx.io),
+        cancelled: &ctx.cancelled,
+        error: RefCell::new(None),
+    };
+    let result = oasis7_formal_protocol::incremental_state::StateDeltaV1::build(
+        before, writes, &metered, pending,
+    );
+    if let Some(error) = metered.error.into_inner() {
+        return Err(error);
+    }
+    result.map_err(ControlPageError::State)
 }

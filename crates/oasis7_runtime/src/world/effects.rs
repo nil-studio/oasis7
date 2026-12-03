@@ -1,6 +1,8 @@
 use super::super::util::sha256_hex;
+use super::control_prepare::{HotControlProjection, PreparedControlDelta};
+use super::transition::RootInstallContext;
 use serde_json::Value as JsonValue;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 use super::super::capability_authorization::CapabilityAuthorizationAuditReceipt;
 use super::super::{
@@ -10,11 +12,9 @@ use super::super::{
 use super::World;
 
 struct PreparedReceiptIngestion {
-    authorization_receipt_update: Option<CapabilityAuthorizationAuditReceipt>,
-    authorization_link_removed: Option<String>,
+    authorization_receipts: Option<BTreeMap<String, CapabilityAuthorizationAuditReceipt>>,
     capability_authorization_root: Option<String>,
-    pending_effects: VecDeque<EffectIntent>,
-    inflight_effects: BTreeMap<String, EffectIntent>,
+    control: PreparedControlDelta,
     events: Vec<WorldEvent>,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
@@ -29,17 +29,7 @@ impl World {
     // ---------------------------------------------------------------------
 
     pub fn take_next_effect(&mut self) -> Option<EffectIntent> {
-        if self.inflight_effect_capacity_reached() {
-            self.record_inflight_effect_dispatch_blocked();
-            return None;
-        }
-        let key = self.pending_effects.front()?.identity_key();
-        if self.inflight_effects.contains_key(&key) {
-            return None;
-        }
-        let intent = self.pending_effects.pop_front()?;
-        self.inflight_effects.insert(key, intent.clone());
-        Some(intent)
+        self.dispatch_control_effect_hot()
     }
 
     pub fn emit_effect(
@@ -223,10 +213,17 @@ impl World {
             None
         };
 
-        let mut pending_effects = self.pending_effects.clone();
-        let mut inflight_effects = self.inflight_effects.clone();
-        let _ = inflight_effects.remove(&identity_key);
-        pending_effects.retain(|intent| intent.identity_key() != identity_key);
+        let mut control = HotControlProjection::new(self);
+        control.remove_effect(&identity_key);
+        if let Some(identity) = &authorization_link_removed {
+            control.remove_link(identity);
+        }
+        let control = control.finish();
+        let authorization_receipts = authorization_receipt_update.map(|audit| {
+            let mut receipts = self.capability_authorization_receipts.clone();
+            receipts.insert(audit.receipt_id.clone(), audit);
+            receipts
+        });
 
         let mut events = Vec::with_capacity(2);
         let mut next_event_id = self.next_event_id;
@@ -299,11 +296,9 @@ impl World {
         )?;
 
         Ok(PreparedReceiptIngestion {
-            authorization_receipt_update,
-            authorization_link_removed,
+            authorization_receipts,
             capability_authorization_root,
-            pending_effects,
-            inflight_effects,
+            control,
             events,
             next_event_id,
             next_event_id_era,
@@ -367,18 +362,13 @@ impl World {
         prepared: PreparedReceiptIngestion,
     ) -> Result<WorldEventId, WorldError> {
         self.install_prepared_tick_consensus_record(prepared.consensus_record)?;
-        if let Some(audit) = prepared.authorization_receipt_update {
-            self.capability_authorization_receipts
-                .insert(audit.receipt_id.clone(), audit);
-        }
-        if let Some(intent_id) = prepared.authorization_link_removed {
-            self.capability_effect_receipt_links.remove(&intent_id);
+        if let Some(receipts) = prepared.authorization_receipts {
+            self.capability_authorization_receipts = receipts;
         }
         if let Some(root) = prepared.capability_authorization_root {
             self.capability_authorization_root = root;
         }
-        self.pending_effects = prepared.pending_effects;
-        self.inflight_effects = prepared.inflight_effects;
+        RootInstallContext::new(self).install_control(prepared.control);
         self.next_event_id = prepared.next_event_id;
         self.next_event_id_era = prepared.next_event_id_era;
         self.journal.events = prepared.journal_events;

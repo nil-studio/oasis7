@@ -534,7 +534,7 @@ class Contracts(unittest.TestCase):
             workflow,
         )
         self.assertIsNotNone(digest)
-        namespace = 'ci-rust-build-' + digest.group(1)
+        namespace = 'ci-rust-build-components-' + digest.group(1)
         build_job = re.search(
             r'^  build-components:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)',
             workflow.split('\njobs:\n', 1)[1],

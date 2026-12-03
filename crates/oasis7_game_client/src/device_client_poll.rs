@@ -190,6 +190,6 @@ impl Client {
         })
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "device_client_poll_tests.rs"]
 mod tests;

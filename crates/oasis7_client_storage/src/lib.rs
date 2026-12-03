@@ -4,5 +4,8 @@
 pub mod identity_store;
 pub mod operation_store;
 pub mod private_key_file;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod private_storage;
+
+#[cfg(all(test, any(unix, windows)))]
+mod test_children;

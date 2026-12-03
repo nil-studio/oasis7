@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use crate::operation_store::OperationStore;
 use serde_json::json;
 fn view(id: &str, seq: u64) -> VerifiedTaskWorldView {
@@ -18,7 +18,7 @@ fn view(id: &str, seq: u64) -> VerifiedTaskWorldView {
     VerifiedTaskWorldView::new(response, &request).unwrap()
 }
 #[test]
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts() {
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "oasis7-feedback-{}-{}",
@@ -196,9 +196,16 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
             .is_err()
     );
     std::fs::remove_file(&path).unwrap();
-    std::fs::write(&path, bytes).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let directory = oasis7_client_storage::private_storage::open_root(&root).unwrap();
+    assert!(
+        oasis7_client_storage::private_storage::publish_immutable(
+            &directory,
+            path.file_name().unwrap().to_str().unwrap(),
+            &bytes,
+        )
+        .unwrap()
+    );
+    drop(directory);
     assert_eq!(
         restored
             .recover_caller_persisted_feedback_ack("f1")
