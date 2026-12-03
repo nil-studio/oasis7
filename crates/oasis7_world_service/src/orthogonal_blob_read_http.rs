@@ -1,0 +1,405 @@
+//! Authenticated CAS GET transport; stream metadata is provisional until EOF.
+use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld};
+use oasis7_cas::verified_retention::RetentionError;
+use oasis7_client_api::{
+    orthogonal_blob_read::ExpectedReadMetadata,
+    orthogonal_control::{BlobReadRequest, blob_read_path},
+};
+use oasis7_proto::{memory_budget::MemoryReservation, orthogonal_intent::SessionDelegationCert};
+use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    io::{self, Read, Write},
+    net::{Shutdown, TcpStream},
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
+
+const HEADER_LIMIT: usize = 16384;
+const HEADER_CHARGE: usize = 24 * 1024;
+/// Same-parent startup admission for configuration and eight complete header/wait slots.
+pub const HTTP_ADMISSION_BYTES: usize = 8192 + 8 * HEADER_CHARGE + 16 * 4096;
+type Result<T> = std::result::Result<T, u16>;
+fn storage(error: BlobError) -> u16 {
+    match error {
+        BlobError::Authority(_) => 403,
+        BlobError::Retention(RetentionError::Backpressure) => 429,
+        BlobError::Retention(RetentionError::MissingBlob) => 422,
+        _ => 503,
+    }
+}
+struct Timed<'a> {
+    socket: &'a mut TcpStream,
+    deadline: Instant,
+}
+impl Timed<'_> {
+    fn remaining(&self) -> io::Result<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(left)
+    }
+}
+impl Read for Timed<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        self.socket.read(bytes)
+    }
+}
+impl Write for Timed<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.socket.set_write_timeout(Some(self.remaining()?))?;
+        self.socket.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.socket.flush()
+    }
+}
+struct Admission<'a> {
+    count: &'a AtomicUsize,
+}
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        self.count.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+struct Request {
+    path: String,
+    raw: Vec<u8>,
+    certificate: Vec<u8>,
+    options: bool,
+}
+fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
+    if value.len() > limit * 2 {
+        return Err(413);
+    }
+    if !value.len().is_multiple_of(2)
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(400);
+    }
+    hex::decode(value).map_err(|_| 400_u16)
+}
+fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Result<Request> {
+    let mut bytes = Vec::with_capacity(HEADER_LIMIT);
+    while !bytes.ends_with(b"\r\n\r\n") {
+        if bytes.len() == HEADER_LIMIT {
+            return Err(413);
+        }
+        let mut byte = [0];
+        input.read_exact(&mut byte).map_err(|e| {
+            if matches!(
+                e.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) {
+                408_u16
+            } else {
+                400_u16
+            }
+        })?;
+        bytes.push(byte[0]);
+    }
+    let text = std::str::from_utf8(&bytes[..bytes.len() - 4]).map_err(|_| 400_u16)?;
+    let mut origin = None;
+    for line in text.split("\r\n").skip(1) {
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("origin")
+        {
+            if name != name.trim() || origin.is_some() {
+                return Err(400);
+            }
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            if !origins.iter().any(|allowed| allowed == value) {
+                return Err(403);
+            }
+            origin = Some(value);
+        }
+    }
+    if let Some(origin) = origin {
+        *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+    }
+    let mut lines = text.split("\r\n");
+    let mut first = lines.next().ok_or(400_u16)?.split(' ');
+    let method = first.next().ok_or(400_u16)?;
+    let path = first.next().ok_or(400_u16)?;
+    if first.next() != Some("HTTP/1.1") || first.next().is_some() {
+        return Err(400);
+    }
+    let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
+    if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+        return Err(404);
+    }
+    let options = method == "OPTIONS";
+    if method != "GET" && !options {
+        return Err(405);
+    }
+    let known = [
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "content-encoding",
+        "origin",
+        "x-oasis7-signed-request",
+        "x-oasis7-session-certificate",
+        "x-oasis7-upload-token",
+        "access-control-request-method",
+        "access-control-request-headers",
+    ];
+    let mut fields = HashMap::new();
+    for line in lines {
+        let (name, value) = line.split_once(':').ok_or(400_u16)?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+            || !value.bytes().all(|b| (32..=126).contains(&b))
+        {
+            return Err(400);
+        }
+        if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
+            && fields
+                .insert(*name, value.strip_prefix(' ').unwrap_or(value))
+                .is_some()
+        {
+            return Err(400);
+        }
+    }
+    if fields.get("host").is_none_or(|v| v.is_empty())
+        || fields.contains_key("transfer-encoding")
+        || fields.contains_key("x-oasis7-upload-token")
+        || fields.get("content-length").is_some_and(|v| *v != "0")
+        || fields
+            .get("content-encoding")
+            .is_some_and(|v| *v != "identity")
+    {
+        return Err(400);
+    }
+    if options {
+        if fields.get("access-control-request-method") != Some(&"GET") {
+            return Err(400);
+        }
+        if let Some(headers) = fields.get("access-control-request-headers") {
+            for field in headers.split(',').map(str::trim) {
+                if !["x-oasis7-signed-request", "x-oasis7-session-certificate"]
+                    .iter()
+                    .any(|known| field.eq_ignore_ascii_case(known))
+                {
+                    return Err(400);
+                }
+            }
+        }
+    }
+    let raw = fields
+        .get("x-oasis7-signed-request")
+        .map(|v| lower_hex(v, 4096))
+        .transpose()?
+        .unwrap_or_default();
+    let certificate = fields
+        .get("x-oasis7-session-certificate")
+        .map(|v| lower_hex(v, 256))
+        .transpose()?
+        .unwrap_or_default();
+    if !options && (raw.is_empty() || SessionDelegationCert::decode(&certificate).is_err()) {
+        return Err(400);
+    }
+    Ok(Request {
+        path: path.into(),
+        raw,
+        certificate,
+        options,
+    })
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClosedRead {
+    request: BlobReadRequest,
+    subject_public_key: String,
+    signature_hex: String,
+}
+fn trusted_origin(value: &str) -> bool {
+    if value.len() > 512 || !value.bytes().all(|b| (33..=126).contains(&b)) {
+        return false;
+    }
+    let Some((scheme, authority)) = value.split_once("://") else {
+        return false;
+    };
+    if authority.is_empty() || authority.contains(['/', '?', '#', '@']) {
+        return false;
+    }
+    scheme == "https"
+        || (scheme == "http"
+            && authority
+                .parse::<std::net::SocketAddr>()
+                .or_else(|_| format!("{authority}:80").parse())
+                .is_ok_and(|a| a.ip().is_loopback()))
+}
+
+pub struct BlobReadHttp<'a, C> {
+    provider: &'a BlobProvider,
+    current: &'a C,
+    signer: &'a ed25519_dalek::SigningKey,
+    key: String,
+    origins: Vec<String>,
+    timeout: Duration,
+    headers: AtomicUsize,
+    _memory: MemoryReservation,
+}
+impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
+    pub fn new(
+        provider: &'a BlobProvider,
+        current: &'a C,
+        signer: &'a ed25519_dalek::SigningKey,
+        key: String,
+        origins: Vec<String>,
+        timeout: Duration,
+    ) -> std::result::Result<Self, String> {
+        let memory = provider
+            .reserve_transport(HTTP_ADMISSION_BYTES)
+            .map_err(|_| "HTTP admission budget")?;
+        let configuration = origins.iter().fold(
+            key.capacity()
+                .saturating_add(
+                    origins
+                        .capacity()
+                        .saturating_mul(std::mem::size_of::<String>()),
+                )
+                .saturating_add(std::mem::size_of::<Self>()),
+            |n, s| n.saturating_add(s.capacity()),
+        );
+        if key != hex::encode(signer.verifying_key().to_bytes())
+            || configuration > 8192
+            || origins.len() > 8
+            || timeout.is_zero()
+            || timeout > Duration::from_secs(120)
+            || origins.iter().any(|v| !trusted_origin(v))
+        {
+            return Err("invalid download HTTP configuration".into());
+        }
+        Ok(Self {
+            provider,
+            current,
+            signer,
+            key,
+            origins,
+            timeout,
+            headers: AtomicUsize::new(0),
+            _memory: memory,
+        })
+    }
+    fn admit(&self) -> Result<Admission<'_>> {
+        self.headers
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < 8).then_some(n + 1)
+            })
+            .map_err(|_| 429_u16)?;
+        Ok(Admission {
+            count: &self.headers,
+        })
+    }
+    pub fn serve_connection(&self, socket: &mut TcpStream) -> io::Result<()> {
+        let result = (|| {
+            socket.set_nonblocking(false)?;
+            let mut timed = Timed {
+                socket,
+                deadline: Instant::now() + self.timeout,
+            };
+            let mut started = false;
+            let mut cors = String::new();
+            let result = self.serve(&mut timed, &mut started, &mut cors);
+            if let Err(status) = result
+                && !started
+            {
+                write!(
+                    timed,
+                    "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                    if status == 429 {
+                        "Retry-After: 1\r\n"
+                    } else {
+                        ""
+                    }
+                )?;
+            }
+            Ok(())
+        })();
+        let closed = socket.shutdown(Shutdown::Both);
+        result.and(closed)
+    }
+
+    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+        let admission = self.admit()?;
+        let request = request(output, &self.origins, cors)?;
+        output.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
+        let extra = output.socket.peek(&mut [0]);
+        output.socket.set_nonblocking(false).map_err(|_| 503_u16)?;
+        match extra {
+            Ok(n) if n > 0 => return Err(400),
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(400),
+            _ => (),
+        }
+        if request.options {
+            *started = true;
+            write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
+            return Ok(());
+        }
+        // Validate the closed fixed-size shape before the existing authority's
+        // generic JSON pass, avoiding a large attacker-selected Value tree.
+        let shape: ClosedRead = serde_json::from_slice(&request.raw).map_err(|_| 400_u16)?;
+        if shape.subject_public_key.len() != 64
+            || shape.signature_hex.len() != 128
+            || shape.request.byte_len == 0
+            || request.path != blob_read_path(&shape.request.cid)
+        {
+            return Err(400);
+        }
+        drop(shape);
+        let (token, world, tick) = self
+            .current
+            .with_current(|a| {
+                Ok((
+                    a.authorize_blob_read(&request.raw, &request.certificate)
+                        .map_err(BlobError::Authority)?,
+                    a.identity().clone(),
+                    a.tick(),
+                ))
+            })
+            .map_err(storage)?;
+        let expected = ExpectedReadMetadata::new(
+            &world,
+            &self.key,
+            &request.raw,
+            token.request().cid,
+            token.request().byte_len,
+        )
+        .map_err(|_| 503_u16)?;
+        let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
+        let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
+        drop(secret);
+        let mut metadata = Some(hex::encode(metadata));
+        drop(expected);
+        drop(request);
+        let mut admission = Some(admission);
+        self.provider.read_transport(self.current, &token, |part| {
+            let Some(bytes) = part else {
+                drop(metadata.take());
+                drop(admission.take());
+                *cors = String::new();
+                if !*started { return Err(io::ErrorKind::InvalidData.into()); }
+                return output.write_all(b"0\r\n\r\n");
+            };
+            if bytes.is_empty() { return Ok(()); }
+            // The real provider has now acquired its slot and full workspace.
+            drop(admission.take());
+            if let Some(metadata) = metadata.take() {
+                *started = true;
+                write!(output, "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")?;
+            }
+            write!(output, "{:x}\r\n", bytes.len())?;
+            output.write_all(bytes)?;
+            output.write_all(b"\r\n")
+        }).map_err(storage)?;
+        Ok(())
+    }
+}

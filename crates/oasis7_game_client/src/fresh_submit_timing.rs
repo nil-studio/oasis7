@@ -10,7 +10,6 @@
 //! Missing/truncated traces do not prove that no request or world effect occurred.
 //! Recording has bounded in-memory overhead; final output is best-effort and may
 //! fail. This is diagnostic evidence, not authority or a deadline replacement.
-#![cfg_attr(not(unix), allow(dead_code))]
 // Used by hosted-custody targets and unit tests when default features are enabled (#7609).
 #![allow(dead_code)]
 use serde::Serialize;

@@ -41,6 +41,9 @@ impl Storage {
         Self::with_fixture(Fixture::new())
     }
     fn with_fixture(fixture: Fixture) -> Self {
+        Self::with_extra(fixture, 0)
+    }
+    fn with_extra(fixture: Fixture, extra: usize) -> Self {
         let path = std::env::temp_dir().join(format!(
             "o7-transfer-{}",
             hex::encode({
@@ -51,7 +54,7 @@ impl Storage {
         ));
         let store = LocalCasStore::new(&path);
         let budget = MemoryBudget::new(
-            INDEX_BYTES + 8 * 1024 * 1024 + 14 * 1024 * 1024,
+            INDEX_BYTES + 8 * 1024 * 1024 + 14 * 1024 * 1024 + extra,
             14 * 1024 * 1024,
         )
         .unwrap();
@@ -425,3 +428,6 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     ));
     assert_eq!(f.provider.expire(2399).unwrap(), 0);
 }
+
+#[path = "orthogonal_blob_read_http_tests.rs"]
+mod http;
