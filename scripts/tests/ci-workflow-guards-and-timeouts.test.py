@@ -822,7 +822,7 @@ class WindowsWalContract(unittest.TestCase):
         good = {'select': {'outputs': {'run_windows_wal': 'false', 'windows_wal_package': self.package,
                 'run_windows_cas': 'true', 'windows_cas_package': self.cas, 'tested_sha': 'a' * 40}},
                 'windows-local-wal': {'result': 'success', 'outputs': {
-                    'cas-tested-sha': 'a' * 40, 'cas-cases': '20', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
+                    'cas-tested-sha': 'a' * 40, 'cas-cases': '31', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
         self.gate(json.loads(json.dumps(good)), 'false', 'true')
         for damage in range(14):
             needs = json.loads(json.dumps(good))
@@ -852,6 +852,11 @@ class WindowsWalContract(unittest.TestCase):
             with self.subTest(damage=damage), self.assertRaises((ValueError, KeyError)):
                 self.gate(needs, 'false', 'true')
         both = json.loads(json.dumps(good))
+        for count in range(20, 31):
+            needs = json.loads(json.dumps(good))
+            needs['windows-local-wal']['outputs']['cas-cases'] = str(count)
+            with self.subTest(stale_inventory=count), self.assertRaises(ValueError):
+                self.gate(needs, 'false', 'true')
         both['select']['outputs']['run_windows_wal'] = 'true'
         with self.assertRaises(ValueError):
             self.gate(json.loads(json.dumps(both)), 'true', 'true')

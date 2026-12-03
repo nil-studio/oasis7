@@ -4185,7 +4185,7 @@ jobs:
               if (outputs.get('cas-tested-sha') != needs['select']['outputs']['tested_sha']
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('cas-tested-sha', ''))
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
-                      or int(outputs['cas-cases']) < 20):
+                      or int(outputs['cas-cases']) < 31):
                   raise ValueError('Windows CAS missing exact SHA or complete real cases')
           # windows-wal-gate-end
           # windows-client-gate/v1
