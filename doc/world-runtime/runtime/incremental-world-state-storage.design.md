@@ -301,7 +301,7 @@ Trace refs: O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；承接 [REQ-LWS-008](.
 
 应用计费不等于 RSS。allocator retained/fragmentation、线程栈、WASM/模块缓存和映射分别归因，尚未受该预算覆盖的部分给出独立上界或隔离策略。status 报告 hot/total history、index/cache/reader-held bytes、各类 reservation 与峰值、changed nodes/bytes、cold read/decode、backlog 和 unknown 数量；指标采集自身有界，不为打印统计遍历全历史。
 
-**Stage S1 持久化屏障与预算对齐**：`CheckpointWorker` 必须在完成 CAS 快照块落盘、冷归档段写入、`ArchiveManifest` 与 `LATEST_CHECKPOINT` 原子替换及父目录 `fsync` 后，方可 `unlink` 本地已封存 `wal_*.seg`；单权威宿主稳态内存硬上限对齐 `<= 512 MiB` RSS。跨独立故障域的多副本复制归入 Stage S2 共识层（见 [BFT 排序与 KMS 设计](../bft-sequencer-and-kms.design.md)）。
+**Stage S1 持久化屏障与预算对齐**：`CheckpointWorker` 必须在完成 CAS 快照块落盘、冷归档段写入、`ArchiveManifest` 与 `LATEST_CHECKPOINT` 原子替换及父目录 `fsync` 后，方可 `unlink` 本地已封存 `wal_*.seg`；单权威宿主稳态内存硬上限对齐 `<= 512 MiB` RSS。跨独立故障域的多副本复制归入 Stage S2 共识层（见 [BFT 排序与 KMS 设计](../../p2p/bft-sequencer-and-kms.design.md)）。
 
 ## 9. 质量与容量
 
