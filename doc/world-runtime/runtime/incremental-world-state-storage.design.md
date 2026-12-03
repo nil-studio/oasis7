@@ -427,3 +427,13 @@ LWS1A 的 full-capture 是有限组件操作，不是生产每Tick全量重写�
 覆盖当前页之前必须核对该稳定地址的存在性与已验证旧head范围一致；范围内缺页或新增长地址已被head范围外key占用均拒绝，不能通过完整输入静默修复已知元数据缺口。尾删同样逐页要求原地址存在；不扫描历史或据此授予整World有效性。
 
 ControlPageContext任一Err、取消或panic（包括入口与最后检查）都使同一context不可复用，剩余额度不退回、不重置。Capture的每次交易state read在调用前从同一IO额度保守预扣32字节key digest固定256位路径的最多257节点、每节点STATE_MAX_PAGE_BYTES；依据StateRootV1::get→Updater::lookup的0..=256遍历与StateCodec公开最大页长，缓存命中也不返还，实际读取可少于额度。页/尾/head写均先有同key read entry，后续txn.write的read_inner命中该entry不再physical read；查询前后检查取消。此额度覆盖本组件capture/读取实际执行的IO，不替外部调用者的交易seal或其他贡献方声称完整World预算。
+
+### LWS1B1 稳定slot原件队列与隔离bootstrap
+
+#8245/#8246承接完整B1；新增明确v2 schema，不改v1读取。Queue head固定version/family、front/tail、live record/page计数及独立单调page/record序列；页含prev/next逻辑地址、32位live mask与最多32行(slot、record sequence、offset、len、原hash)。删除保留其他slot，不按队列rank重排后缀；locator绑定父RootSet、page/slot、record sequence/hash，同TX删后插入相同bytes也不能复活旧locator。分配序列不取自ActionId，溢出写前拒绝。当前页全为RootSet直接Value-root叶，逻辑links不藏第二组ValueRoot CID；原件仍在该页同一Value DAG bstr，metadata继承8192B闭合硬界与精确范围校验。
+
+Append/front-pop/任意locator删除只修改目标页、必要邻居与head；连续操作读取同TX前缀，原件流拷保原bytes且核hash。Raw range拷贝先从同一全局IO额度保守预付其覆盖chunk数乘(depth+1)的节点/最大字节界，writer与有限私有读子额度并用，子额度不重置、不返还全局额度；新原件仍用现ABI两遍流式。错误/取消/panic毒化整个TX和context。SnapshotView可流读live页，metadata链迭代只有完整计数/order/link闭合才返回DATA完成，所选原件仍需各自完整range校验；不授WorldReady。
+
+大集合bootstrap仅在隔离candidate namespace中按有限页批次调用现StateDeltaV1::build和真实state/value writer，同一预算/取消跨批累计。候选保原World identity/genesis/height/time，不以私有partial-seal伪造业务Tick；完整head与所有页完成后才返回DATA RootSet，失败不返回可采用部分结果。父namespace须为空，v1持久数据保留读取而不隐式迁移或覆盖。
+
+B2必须由同一World/control owner维护identity到全部locator及capability-link/eligible索引，原ActionID可roll era、identity不默认唯一；真实Runtime producer和prepared publication/step一起接线，准备阶段完成可能失败的IO/分配，install无IO只交换已备root。旧非fallible submit_action/take_next_effect保持纯hot路径，S1 cold读取走不暴露mutable legacy World的fallible准备入口；公共Snapshot Vec/Vec/BTreeMap与legacy commitment不改。真实WAL保留许可前不trim热历史，本B1不完成B2、mixed E/sole seal、Checkpoint或LWS1整体。
