@@ -737,6 +737,8 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；执行进度与交付
 | 操作 | Method/path与原件 | HTTP载体 |
 | --- | --- | --- |
 | Authority | `GET /v1/sessions/authority`；主密钥按原canonical CBOR域签署请求；载体为`SignedReadRequest<AuthorityRequest>`原JSON字节 | 唯一`X-Oasis7-Signed-Request`，值为原JSON字节的lower-hex；无证书、无query/body |
+| Delegate | `POST /v1/sessions/delegate`；`SessionDelegationCert::encode` 原 binary bytes，沿 L0 主密钥签名域 | `Content-Type: application/octet-stream`，单个精确 `Content-Length`、无 `Transfer-Encoding`，body ≤4096B，不再包装 JSON/hex |
+| Revoke | `POST /v1/sessions/revoke`；`SessionRevocation::encode` 原 binary bytes，沿 L0 撤销签名域 | 同 Delegate；不另造 JSON nonce 或第二签名域 |
 | Resume | `GET /v1/sessions/resume`；当前session按原canonical CBOR域签署请求；载体为`SignedReadRequest<ResumeRequest>`原JSON字节，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
 | Intent | `POST /v1/intents`；L0 `IntentEnvelope::encode`原binary bytes | `Content-Type: application/octet-stream`，body是原字节，不再包JSON/hex/base64；唯一证书header同上 |
 
@@ -783,3 +785,15 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。
 
 HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。
+
+#### Browser 委托会话生命周期
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；当前显式消费者由 #8249/#8251 承接，不替代默认 renderer、投影读取和 Host 的整体验收。
+
+浏览器会话先以主密钥签署 typed Authority 请求，严格核配置 world/genesis、固定服务公钥与 exact raw 请求绑定，再使用服务端给出的 registration epoch、revocation nonce 和 tick。WebCrypto 只签 Rust 按正式 DTO/L0 encoder 生成的预像；u64 仅用规范十进制字符串或 BigInt，不通过 JSON Value 改变 canonical CBOR 数值域。非可提取会话私钥、证书或撤销原件须在 IndexedDB 事务完成后才能发网络；事务中不等待密码学或 HTTP。
+
+Register 回执必须匹配原证书 actor 和 epoch。Revoke 回执必须匹配原 actor 与 revoked_epoch.checked_add(1)，MAX 拒绝；重复操作返回原持久结果 epoch，不能拿后来 authority 的当前 epoch 替代。两类服务签名都通过 ExpectedResponse 绑定 kind、完整 world/service 与 exact L0 原件。已过期证书不再授权 action，但主密钥仍可针对匹配的已存行提交撤销，不把 effective inactive 当作不存在。注册回执后仍核新 Authority 的证书 digest、session key、epoch 与 scope/quota，才交既有 durable sender 使用。
+
+会话记录按完整 Outbox partition 隔离，保存有界当前和待确认密钥/原件，并以事务修订号处理多标签竞争。网络或本地提交未知时保留同一原件重试；不替换未确认的注册/撤销，不因 ACK、rekey、watermark 或本地 close 裁剪旧 Intent。执行新 action 前先沿既有 sender 恢复原队列，缺旧 epoch 逐原件证明时保留并报告。close 只关闭本地对象，不能冒充服务端撤销或 closed-epoch 证明。
+
+公开入口保持 opt-in；旧默认 UI、legacy transport 和已有 sender 签名合同不切换。真实 Chrome 的 WebCrypto、IDB、HTTP 故障及原件恢复证明本消费者行为；session 到 master 受众的正式投影路由、真实 Host/closedEpoch、40–42 及默认 Continue/正式游戏 Skill 验收仍由后继实现与实测解除。

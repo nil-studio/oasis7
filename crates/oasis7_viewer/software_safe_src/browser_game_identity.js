@@ -45,7 +45,8 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB) {
       } catch { reject(new BrowserGameStorageError("indexeddb_transaction_failed")); }
     });
   };
-  return { get: (key) => transaction(key), update: (key, mutate) => transaction(key, mutate) };
+  return { get: (key) => transaction(key), update: (key, mutate) => transaction(key, mutate),
+    close() { const pending = opening; opening = undefined; pending?.then(db => db.close()).catch(() => {}); } };
 }
 
 export function browserIdentityScope(scope) {
@@ -68,44 +69,48 @@ export function createBrowserOwnerIdentity(options = {}) {
 function createSigningIdentityStore({ indexedDB, storage,
   cryptoImpl = globalThis.crypto } = {}, purpose, identityScope) {
   const database = storage ?? createBrowserGameDatabase(indexedDB);
-  async function validate(record, scopeKey) {
-    if (record?.schema !== 1 || record.scopeKey !== scopeKey
-      || !/^[0-9a-f]{64}$/.test(record.publicKeyHex)
-      || record.privateKey?.type !== "private" || record.privateKey.extractable !== false
-      || record.privateKey.algorithm?.name !== "Ed25519"
-      || record.privateKey.usages?.length !== 1 || record.privateKey.usages[0] !== "sign") {
-      gameStorageFail("executor_identity_corrupt");
-    }
-    // A persisted public/private pair must still correspond after reload.
-    try {
-      const publicBytes = Uint8Array.from(record.publicKeyHex.match(/../g), (part) => parseInt(part, 16));
-      const publicKey = await cryptoImpl.subtle.importKey("raw", publicBytes, "Ed25519", false, ["verify"]);
-      const challenge = new TextEncoder().encode(`oasis7/browser-${purpose}-storage/v1:${scopeKey}`);
-      const signature = await cryptoImpl.subtle.sign("Ed25519", record.privateKey, challenge);
-      if (!await cryptoImpl.subtle.verify("Ed25519", publicKey, signature, challenge)) gameStorageFail("executor_identity_corrupt");
-    } catch { gameStorageFail("executor_identity_corrupt"); }
-    return Object.freeze({ publicKeyHex: record.publicKeyHex,
-      async sign(bytes) {
-        if (!(bytes instanceof Uint8Array)) gameStorageFail("signing_bytes_invalid");
-        try { return new Uint8Array(await cryptoImpl.subtle.sign("Ed25519", record.privateKey, bytes)); }
-        catch { gameStorageFail("executor_signing_failed"); }
-      } });
-  }
   return {
     async getOrCreate(scope) {
       const scopeKey = identityScope(scope);
       if (!cryptoImpl?.subtle) gameStorageFail("webcrypto_unavailable");
       const key = `${purpose}:${scopeKey}`;
       const existing = await database.get(key);
-      if (existing !== undefined) return validate(existing, scopeKey);
-      let candidate;
-      try {
-        const pair = await cryptoImpl.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
-        candidate = { schema: 1, scopeKey, privateKey: pair.privateKey,
-          publicKeyHex: hex(new Uint8Array(await cryptoImpl.subtle.exportKey("raw", pair.publicKey))) };
-      } catch { gameStorageFail("executor_crypto_unsupported"); }
+      if (existing !== undefined) return validateBrowserSigningKey(existing, scopeKey, purpose, cryptoImpl);
+      const candidate = await createBrowserSigningKey(scopeKey, cryptoImpl);
       const winner = await database.update(key, (stored) => stored === undefined ? candidate : stored);
-      return validate(winner, scopeKey);
+      return validateBrowserSigningKey(winner, scopeKey, purpose, cryptoImpl);
     },
   };
+}
+
+export async function validateBrowserSigningKey(record, scopeKey, purpose, cryptoImpl = globalThis.crypto) {
+  if (record?.schema !== 1 || record.scopeKey !== scopeKey
+    || !/^[0-9a-f]{64}$/.test(record.publicKeyHex)
+    || record.privateKey?.type !== "private" || record.privateKey.extractable !== false
+    || record.privateKey.algorithm?.name !== "Ed25519"
+    || record.privateKey.usages?.length !== 1 || record.privateKey.usages[0] !== "sign") {
+    gameStorageFail("executor_identity_corrupt");
+  }
+  // A persisted public/private pair must still correspond after reload.
+  try {
+    const publicBytes = Uint8Array.from(record.publicKeyHex.match(/../g), (part) => parseInt(part, 16));
+    const publicKey = await cryptoImpl.subtle.importKey("raw", publicBytes, "Ed25519", false, ["verify"]);
+    const challenge = new TextEncoder().encode(`oasis7/browser-${purpose}-storage/v1:${scopeKey}`);
+    const signature = await cryptoImpl.subtle.sign("Ed25519", record.privateKey, challenge);
+    if (!await cryptoImpl.subtle.verify("Ed25519", publicKey, signature, challenge)) gameStorageFail("executor_identity_corrupt");
+  } catch { gameStorageFail("executor_identity_corrupt"); }
+  return Object.freeze({ publicKeyHex: record.publicKeyHex,
+    async sign(bytes) {
+      if (!(bytes instanceof Uint8Array)) gameStorageFail("signing_bytes_invalid");
+      try { return new Uint8Array(await cryptoImpl.subtle.sign("Ed25519", record.privateKey, bytes)); }
+      catch { gameStorageFail("executor_signing_failed"); }
+    } });
+}
+
+export async function createBrowserSigningKey(scopeKey, cryptoImpl = globalThis.crypto) {
+  try {
+    const pair = await cryptoImpl.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+    return { schema: 1, scopeKey, privateKey: pair.privateKey,
+      publicKeyHex: hex(new Uint8Array(await cryptoImpl.subtle.exportKey("raw", pair.publicKey))) };
+  } catch { gameStorageFail("executor_crypto_unsupported"); }
 }

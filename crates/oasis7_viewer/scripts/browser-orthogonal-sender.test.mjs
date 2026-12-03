@@ -43,7 +43,7 @@ before(async () => {
   const { createPrivateKey, createPublicKey } = await import("node:crypto");
   const key = createPrivateKey({ key: Buffer.from("302e020100300506032b657004220420" + "08".repeat(32), "hex"), format: "der", type: "pkcs8" });
   data.session = createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
-  const files = new Map(["orthogonal_browser_client.js", "orthogonal_browser_outbox.js", "browser_game_protocol.js", "browser_game_identity.js"].map(name => [name, resolve(root, "crates/oasis7_viewer/software_safe_src", name)]));
+  const files = new Map(["orthogonal_browser_client.js", "orthogonal_browser_control.js", "orthogonal_browser_outbox.js", "browser_game_protocol.js", "browser_game_identity.js"].map(name => [name, resolve(root, "crates/oasis7_viewer/software_safe_src", name)]));
   for (const name of ["oasis7_browser_game_client.js", "oasis7_browser_game_client_bg.wasm"]) files.set(name, join(wasm, name));
   server = createServer(async (request, response) => {
     try {
