@@ -1112,13 +1112,13 @@ class WindowsClientQualification(unittest.TestCase):
     def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
         from types import SimpleNamespace
         code = self.code('          # windows-client-gate/v1\n', '          # windows-client-gate-end')
-        cases = {package: {'count': 100, 'sha256': 'c' * 64} for package in self.packages}
+        cases = {package: {'count': 200, 'sha256': 'c' * 64} for package in self.packages}
         good = {'select': {'outputs': {'run_windows_client': 'true', 'tested_sha': 'a' * 40}},
                 'windows-client-libraries': {'result': 'success', 'outputs': {
                     'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
                 'unrelated-failure': {'result': 'failure'}}
         for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
-                       'zero', 'short-cli', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+                       'zero', 'short-cli', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
             needs = json.loads(json.dumps(good))
             report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
             if damage == 'route':
@@ -1137,6 +1137,8 @@ class WindowsClientQualification(unittest.TestCase):
                     'zero': 0, 'bool': True, 'digest': 'unknown'}[damage]
             elif damage == 'short-cli':
                 report[self.packages[2]]['count'] = 3
+            elif damage == 'short-game':
+                report[self.packages[1]]['count'] = 178
             elif damage in ('failure', 'skip', 'cancel'):
                 needs['windows-client-libraries']['result'] = {
                     'failure': 'failure', 'skip': 'skipped', 'cancel': 'cancelled'}[damage]
@@ -1207,12 +1209,14 @@ class WindowsClientQualification(unittest.TestCase):
             self.assertEqual(len(names), count)
             poll += names
         deadline += poll
+        build = 'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read'
+        deadline.append(build)
         cli_source = (ROOT / 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs').read_text()
         cli = re.findall(r'#\[test\]\s+fn (\w+)\(', cli_source)
         self.assertEqual(len(cli), 4)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'missing-poll', 'missing-cli', 'duplicate',
+            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'missing-poll', 'missing-build', 'missing-cli', 'duplicate',
                            'unexecuted', 'ignored', 'filtered', 'wrong-count'):
                 for package, original in zip(self.packages, (core, deadline, cli)):
                     names = list(original)
@@ -1224,6 +1228,8 @@ class WindowsClientQualification(unittest.TestCase):
                         names.remove(poll[0])
                     if damage == 'missing-cli' and package == self.packages[2]:
                         names.remove(cli[0])
+                    if damage == 'missing-build' and package == self.packages[1]:
+                        names.remove(build)
                     if damage == 'empty' or (damage == 'missing-core' and package == self.packages[0]) or (
                             damage == 'missing-deadline' and package == self.packages[1]):
                         names = names[:-1]

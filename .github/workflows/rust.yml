@@ -4095,6 +4095,8 @@ jobs:
               'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
               'operation_storage_obeys_the_existing_platform_contract'))
           required['oasis7_game_client'].add(
+              'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read')
+          required['oasis7_game_client'].add(
               'feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts')
           required['oasis7_game_client'].update('device_client::polling::tests::' + name for name in (
               'dropped_or_unavailable_original_lookup_recovers_without_resigning_or_resubmitting',
@@ -4412,7 +4414,7 @@ jobs:
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('tested-sha', ''))):
                   raise ValueError('Windows client missing exact tested SHA')
               cases = json.loads(outputs.get('cases', 'null'))
-              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client': 3, 'oasis7_client_cli': 4}
+              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client': 179, 'oasis7_client_cli': 4}
               if not isinstance(cases, dict) or set(cases) != set(minimums):
                   raise ValueError('Windows client library inventory differs')
               for package, minimum in minimums.items():
