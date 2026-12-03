@@ -361,6 +361,69 @@ class SameShaIdempotencyAndCircuitBreakerTests(unittest.TestCase):
         self.assertEqual(decision["reason"], "due")
         self.assertEqual(decision["active_full_run_ids"], [])
 
+    def test_older_manual_full_rerun_is_retained_for_failure_and_recovery(self):
+        self.api.runs = []
+        created = self.base_time - timedelta(days=3)
+        rerun_start = self.base_time + timedelta(hours=1)
+        manual = dict(
+            self.green, id=85, run_attempt=2, event="workflow_dispatch", head_branch="main", head_sha=A,
+            created_at=created.isoformat(), run_started_at=rerun_start.isoformat(),
+            updated_at=(rerun_start + timedelta(minutes=20)).isoformat(),
+            status="completed", conclusion="failure",
+        )
+        selection_payload = {
+            "scope": "explicit-full", "execution_profile": "candidate-full",
+            "source_sha": A, "tested_sha": A, "policy_sha": A,
+        }
+        self.api.runs.append(manual)
+        self.api.jobs[(85, 2)] = [
+            dict(name="select", status="completed", conclusion="success", run_attempt=2,
+                 started_at=rerun_start.isoformat(),
+                 completed_at=(rerun_start + timedelta(minutes=1)).isoformat()),
+            dict(name="explicit-full-gate", status="completed", conclusion="failure", run_attempt=2,
+                 steps=[{"name": "Validate all expected results", "conclusion": "failure"}]),
+        ]
+        self.api.artifacts[85] = [{"id": 8501, "name": "ci-selection-85-2", "expired": False}]
+        self.api.payloads[8501] = selection_payload
+
+        with self.assertRaisesRegex(ValueError, "latest scheduled full did not succeed"):
+            module.periodic_health(self.api, rerun_start + timedelta(minutes=30))
+        later = rerun_start + timedelta(hours=4)
+        self.clock_mock.now.return_value = later
+        tick = self.add_schedule_run(185, later, status="in_progress", conclusion=None)
+        failed_decision = module.admit_periodic(self.api, self.context(tick), later, digest="definition")
+        self.assertFalse(failed_decision["run_full"])
+        self.assertEqual(failed_decision["reason"], "deterministic_failure_circuit_break")
+        self.api.runs.remove(tick)
+
+        rerun_ok = rerun_start + timedelta(hours=2)
+        manual.update(run_attempt=3, run_started_at=rerun_ok.isoformat(),
+                      updated_at=(rerun_ok + timedelta(minutes=25)).isoformat(), conclusion="success")
+        manual_receipt = copy.deepcopy(self.receipt)
+        manual_receipt["context"].update(
+            run_id=85, run_attempt=3, event_name="workflow_dispatch", workflow_sha=A,
+            workflow_ref=f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main",
+        )
+        manual_receipt["plan"].update(
+            source_sha=A, tested_sha=A, policy_sha=A, execution_profile="candidate-full",
+        )
+        self.api.jobs[(85, 3)] = [
+            dict(name="select", status="completed", conclusion="success", run_attempt=3,
+                 started_at=rerun_ok.isoformat(),
+                 completed_at=(rerun_ok + timedelta(minutes=1)).isoformat()),
+            dict(name="explicit-full-gate", status="completed", conclusion="success", run_attempt=3),
+        ]
+        self.api.artifacts[85] = [
+            {"id": 8502, "name": "ci-selection-85-3", "expired": False},
+            {"id": 8503, "name": "ci-full-result-85-3", "expired": False},
+        ]
+        self.api.payloads[8502] = selection_payload
+        self.api.payloads[8503] = manual_receipt
+
+        recovered = module.periodic_health(self.api, rerun_ok + timedelta(minutes=30))
+        self.assertEqual(recovered["run_id"], 85)
+        self.assertEqual(recovered["last_successful_sha"], A)
+
 
 if __name__ == "__main__":
     unittest.main()

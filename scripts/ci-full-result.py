@@ -909,10 +909,7 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
     if current_run is not None:
         trusted_schedule(current_run, valid_workflows)
     recent = now - timedelta(days=2)
-    query = {"event": "schedule", "branch": "main", "per_page": 100,
-             "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
-    dispatch_query = {"event": "workflow_dispatch", "branch": "main", "per_page": 100,
-                      "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    oldest = now - timedelta(days=37)
     by_id = {}
     def merge(run):
         trusted_periodic_run(run, valid_workflows)
@@ -925,30 +922,25 @@ def periodic_history(api, now, *, current_run=None, for_admission=False, valid_w
             raise ValueError("Actions attempt changed during periodic history collection")
         by_id[run["id"]] = run
     for workflow_id in valid_workflows.values():
-        runs = api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs")
-        for run in runs:
-            merge(run)
-        end = recent
-        oldest = now - timedelta(days=37)
-        while end > oldest:
-            begin = max(oldest, end - timedelta(days=2))
-            older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
-                               (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
-                if attempt_clock(run) >= recent:
+        for event in ("schedule", "workflow_dispatch"):
+            query = {"event": event, "branch": "main", "per_page": 100,
+                     "created": ">=" + recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(query)}", "workflow_runs"):
+                merge(run)
+            end = recent
+            while end > oldest:
+                begin = max(oldest, end - timedelta(days=2))
+                older_query = dict(query, created=begin.strftime("%Y-%m-%dT%H:%M:%SZ") + ".." +
+                                   (end - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(older_query)}", "workflow_runs"):
+                    if attempt_clock(run) >= recent:
+                        merge(run)
+                end = begin
+            # The window must not hide a still queued/active full that exceeds its budget.
+            for status in sorted(ACTIVE_STATUSES):
+                active_query = dict(event=event, branch="main", per_page=100, status=status)
+                for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
                     merge(run)
-            end = begin
-        # The window must not hide a still queued/active full that exceeds its budget.
-        for status in sorted(ACTIVE_STATUSES):
-            active_query = dict(event="schedule", branch="main", per_page=100, status=status)
-            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_query)}", "workflow_runs"):
-                merge(run)
-        for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(dispatch_query)}", "workflow_runs"):
-            merge(run)
-        for status in sorted(ACTIVE_STATUSES):
-            active_dispatch = dict(event="workflow_dispatch", branch="main", per_page=100, status=status)
-            for run in api.pages(f"actions/workflows/{workflow_id}/runs?{urllib.parse.urlencode(active_dispatch)}", "workflow_runs"):
-                merge(run)
     non_periodic_kinds = {"candidate_dispatch", "non_periodic_dispatch"}
     ordered_runs, classified, completed = [], {}, []
     for run in sorted(by_id.values(), key=lambda item: (attempt_clock(item), item["id"]), reverse=True):
