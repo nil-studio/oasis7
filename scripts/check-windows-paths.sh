@@ -4,7 +4,17 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
-python3 - <<'PY'
+if [[ -x "$repo_root/scripts/find-python-with-module.sh" ]]; then
+  PYTHON_BIN="$("$repo_root/scripts/find-python-with-module.sh" tomllib)"
+elif [[ -n "${OASIS7_PYTHON_BIN:-}" ]]; then
+  PYTHON_BIN="$OASIS7_PYTHON_BIN"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+else
+  PYTHON_BIN="python"
+fi
+
+"$PYTHON_BIN" - <<'PY'
 from __future__ import annotations
 
 import os
@@ -99,3 +109,16 @@ if violations:
 
 print(f"ok: checked {len(paths)} {scope} paths for Windows checkout compatibility")
 PY
+
+if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" || -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
+  if [[ -z "${OASIS7_PRODUCT_DOC_BASE:-}" || -z "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
+    echo "error: OASIS7_PRODUCT_DOC_BASE and OASIS7_PRODUCT_DOC_HEAD must be supplied together" >&2
+    exit 2
+  fi
+  if [[ -f "$repo_root/scripts/check-governance-hygiene.py" ]]; then
+    "$PYTHON_BIN" "$repo_root/scripts/check-governance-hygiene.py" \
+      --repo-root "$repo_root" \
+      --base "$OASIS7_PRODUCT_DOC_BASE" \
+      --head "$OASIS7_PRODUCT_DOC_HEAD"
+  fi
+fi

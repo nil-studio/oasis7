@@ -46,32 +46,60 @@ class RustHygieneTests(unittest.TestCase):
     def test_allow_dead_code_requires_reason_comment_on_new_lines(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
             subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
             subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
             src = root / "crates/demo/src"
-            src.mkdir(parents=True)
+            (src / "sub").mkdir(parents=True)
             (src / "lib.rs").write_text("pub fn base() {}\n", encoding="utf-8")
+            (src / "legacy_untouched.rs").write_text("#[allow(dead_code)]\nfn legacy_ok() {}\n", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
-            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            fork_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
+            # Advance `main` by deleting `legacy_untouched.rs` to simulate a branch behind `main`
+            (src / "legacy_untouched.rs").unlink()
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "main-cleanup"], cwd=root, check=True)
+            advanced_main_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Switch to feature branch from `fork_sha` (behind `advanced_main_sha`)
+            subprocess.run(["git", "checkout", "-q", "-b", "feature", fork_sha], cwd=root, check=True)
+            (src / "sub/tests.rs").write_text("#[allow(dead_code)]\nfn test_helper() {}\n", encoding="utf-8")
             (src / "lib.rs").write_text(
                 "pub fn base() {}\n"
                 "// dark: #1234 pending integration\n"
                 "#[allow(dead_code)]\n"
                 "fn documented_dark() {}\n"
+                "#[allow(dead_code, reason = \"adapter: #5678\")]\n"
+                "fn documented_via_reason_attr() {}\n"
+                "// Prose warning: do not add #[allow(dead_code)] without an issue\n"
+                "#[cfg_attr(not(feature = \"full\"), allow(dead_code))]\n"
+                "fn conditional_feature_ok() {}\n"
                 "#[allow(dead_code)]\n"
-                "fn undocumented() {}\n",
+                "fn undocumented() {}\n"
+                "// temporary dead code without issue ref\n"
+                "#[allow(dead_code)]\n"
+                "fn missing_issue_number() {}\n"
+                "const DOC_URL: &str = \"https://example.com/#9999\";\n"
+                "#[allow(dead_code)]\n"
+                "fn url_in_string_is_not_a_comment() {}\n",
                 encoding="utf-8",
             )
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=root, check=True)
             head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
-            violations = rust_hygiene.check_allow_dead_code_comments(root, base_sha, head_sha)
-            self.assertEqual(len(violations), 1)
-            self.assertIn("crates/demo/src/lib.rs:5", violations[0])
+            violations = rust_hygiene.check_allow_dead_code_comments(root, advanced_main_sha, head_sha)
+            self.assertEqual(len(violations), 3)
+            self.assertIn("crates/demo/src/lib.rs:10 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE", violations[0])
+            self.assertIn("crates/demo/src/lib.rs:13 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE", violations[1])
+            self.assertIn("crates/demo/src/lib.rs:16 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE", violations[2])
+
+            rc_bad = rust_hygiene.main(["--repo-root", str(root), "--base", "deadbeef", "--head", head_sha])
+            self.assertEqual(rc_bad, 2)
+            rc_partial = rust_hygiene.main(["--repo-root", str(root), "--base", fork_sha])
+            self.assertEqual(rc_partial, 2)
 
 
 class ScopePathsTests(unittest.TestCase):
