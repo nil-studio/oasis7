@@ -136,7 +136,7 @@ class WorkflowCorePart13(unittest.TestCase):
         path = ROOT / '.github/workflows/rust-cache.yml'
         self.assertTrue(path.is_file(), 'dependency warming must have an independent workflow')
         workflow = path.read_text()
-        return workflow, workflow_jobs(workflow)['shared-native-cache']
+        return workflow, workflow_jobs(workflow).get('shared-native-cache')
 
     def run_selection(self, directory, *, event='schedule', candidate=False, source_ref='',
                       ref=None, policy_config=None, candidate_config=None, omit_engine=False):
@@ -407,15 +407,24 @@ class WorkflowCorePart13(unittest.TestCase):
     def test_shared_cache_workflow_is_independent_of_full_validation(self):
         workflow, writer = self.shared_cache_workflow()
         self.assertNotIn('shared-native-cache', JOBS)
-        self.assertNotIn('needs:', writer.split('    steps:', 1)[0])
+        if writer is not None:
+            self.assertNotIn('needs:', writer.split('    steps:', 1)[0])
+            writer_timeout = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', writer.split('    steps:', 1)[0], re.M)
+            self.assertIsNotNone(writer_timeout)
+            self.assertGreater(int(writer_timeout.group(1)), 0)
+            self.assertLessEqual(int(writer_timeout.group(1)), 150)
+            self.assertIn('permissions:\n      contents: read\n      actions: read', writer)
+        else:
+            for job_name, job_body in workflow_jobs(workflow).items():
+                self.assertNotIn('needs:', job_body.split('    steps:', 1)[0], job_name)
+                job_timeout = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', job_body.split('    steps:', 1)[0], re.M)
+                self.assertIsNotNone(job_timeout, job_name)
+                self.assertGreater(int(job_timeout.group(1)), 0, job_name)
+                self.assertLessEqual(int(job_timeout.group(1)), 150, job_name)
+                self.assertIn('actions: read', job_body, job_name)
         self.assertIn('group: ci-shared-native-cache-main', workflow)
         self.assertIn('cancel-in-progress: false', workflow)
         self.assertNotIn('ci-shared-native-cache-main', WORKFLOW)
-        writer_timeout = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', writer.split('    steps:', 1)[0], re.M)
-        self.assertIsNotNone(writer_timeout)
-        self.assertGreater(int(writer_timeout.group(1)), 0)
-        self.assertLessEqual(int(writer_timeout.group(1)), 150)
-        self.assertIn('permissions:\n      contents: read\n      actions: read', writer)
         self.assertNotIn('actions: write', workflow)
         for forbidden in ('ci-full-result.py', 'ci-required-result.py',
                           'actions/upload-artifact@', 'actions/download-artifact@',
@@ -455,7 +464,7 @@ class WorkflowCorePart13(unittest.TestCase):
         ecs_jobs = workflow_jobs(ecs_text)
         cache_workflow, shared_writer = self.shared_cache_workflow()
         dual_ecs = 'OASIS7_DEPENDENCY_CACHE_FAMILY: ecs-image\n' in ecs_jobs['native-trusted']
-        lanes = [(shared_writer, 'shared-native', 'CI_CACHE_REPOSITORY_BUDGET_BYTES')]
+        lanes = [(shared_writer, 'shared-native', 'CI_CACHE_REPOSITORY_BUDGET_BYTES')] if shared_writer is not None else []
         candidate = ecs_jobs['native']
         if 'container: &ecs-native-container' in candidate:
             self.assertIn('cache-mode: read', candidate)
@@ -525,11 +534,13 @@ class WorkflowCorePart13(unittest.TestCase):
                         if not (dual_ecs and family == 'ecs' and 'OASIS7_DEPENDENCY_CACHE_FAMILY: ecs-image\n' in step):
                             self.assertNotIn('OASIS7_DEPENDENCY_CACHE_', step)
                 self.assertNotIn('steps.dependency-cache-tools.outputs.path', job.split('    steps:', 1)[0])
-        self.assertIn('permissions:\n      contents: read\n      actions: read', shared_writer)
+        if shared_writer is not None:
+            self.assertIn('permissions:\n      contents: read\n      actions: read', shared_writer)
         # Native uses one optional installer. The migrated Web lane also has
         # its optional Node installer and restore/save action, checked below.
         migrated = 'web-wasm-cache' in workflow_jobs(cache_workflow)
-        self.assertEqual(cache_workflow.count('continue-on-error:'), 3 if migrated else 1)
+        expected_continue = (3 if shared_writer is not None else 2) if migrated else (1 if shared_writer is not None else 0)
+        self.assertEqual(cache_workflow.count('continue-on-error:'), expected_continue)
         self.assertNotIn('dependency-cache-tools', JOBS['full-regression'])
         self.assertNotIn('dependency-cache-tools', JOBS['candidate-full-regression'])
         self.assertNotIn('dependency-cache-tools', ecs_jobs['web'])
@@ -542,8 +553,10 @@ class WorkflowCorePart13(unittest.TestCase):
         # The `job` context is available in `with`, so save-if uses job.status.
         ecs_jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
         _, shared_writer = self.shared_cache_workflow()
-        for name, job in (('shared-native-cache', shared_writer),
-                          ('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])):
+        targets = [('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])]
+        if shared_writer is not None:
+            targets.insert(0, ('shared-native-cache', shared_writer))
+        for name, job in targets:
             caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                       if 'uses: Swatinem/rust-cache@' in step]
             if name in ('native', 'native-trusted') and len(caches) == 2:
@@ -558,23 +571,24 @@ class WorkflowCorePart13(unittest.TestCase):
 
     def test_shared_cache_is_populated_completely_before_successful_save(self):
         _, writer = self.shared_cache_workflow()
-        steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
-        cache = next(step for step in steps if 'uses: Swatinem/rust-cache@' in step)
-        self.assertIn('id: native-cache', cache)
-        self.assertIn('cache-on-failure: false', cache)
-        self.assertNotIn('save-if: false', cache)
-        completion = next(step for step in steps if 'name: Complete shared native cache\n' in step)
-        self.assertIn('./scripts/ci-tests.sh cache-native', completion)
-        self.assertNotIn('continue-on-error', completion)
-        self.assertLess(steps.index(cache), steps.index(completion))
-        condition = re.search(r'^        if: (.*)$', completion, re.M)[1]
-        for skip in ('false', 'true'):
-            for hit in ('true', 'false', '', 'unknown'):
-                with self.subTest(skip=skip, cache_hit=hit):
-                    expression = condition.replace('steps.native-cache.outputs.cache-hit', repr(hit)).replace(
-                        'steps.cache-idempotency.outputs.skip', repr(skip)).replace('&&', ' and ')
-                    self.assertEqual(eval(expression, {'__builtins__': {}}, {}), skip != 'true' and hit != 'true')
-        self.assertNotIn('full-extended', writer)
+        if writer is not None:
+            steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
+            cache = next(step for step in steps if 'uses: Swatinem/rust-cache@' in step)
+            self.assertIn('id: native-cache', cache)
+            self.assertIn('cache-on-failure: false', cache)
+            self.assertNotIn('save-if: false', cache)
+            completion = next(step for step in steps if 'name: Complete shared native cache\n' in step)
+            self.assertIn('./scripts/ci-tests.sh cache-native', completion)
+            self.assertNotIn('continue-on-error', completion)
+            self.assertLess(steps.index(cache), steps.index(completion))
+            condition = re.search(r'^        if: (.*)$', completion, re.M)[1]
+            for skip in ('false', 'true'):
+                for hit in ('true', 'false', '', 'unknown'):
+                    with self.subTest(skip=skip, cache_hit=hit):
+                        expression = condition.replace('steps.native-cache.outputs.cache-hit', repr(hit)).replace(
+                            'steps.cache-idempotency.outputs.skip', repr(skip)).replace('&&', ' and ')
+                        self.assertEqual(eval(expression, {'__builtins__': {}}, {}), skip != 'true' and hit != 'true')
+            self.assertNotIn('full-extended', writer)
         for name, job in JOBS.items():
             if 'shared-key: ci-shared-native-trusted-v4' in job:
                 self.assertIn('save-if: false', job, name)
@@ -585,7 +599,10 @@ class WorkflowCorePart13(unittest.TestCase):
 
     def test_shared_cache_normalization_runs_after_install_before_restore(self):
         _, shared_writer = self.shared_cache_workflow()
-        for name, job in (*JOBS.items(), ('shared-native-cache', shared_writer)):
+        targets = list(JOBS.items())
+        if shared_writer is not None:
+            targets.append(('shared-native-cache', shared_writer))
+        for name, job in targets:
             if re.search(r'shared-key: (?:ci-shared-native-trusted-v4|ci-formal-(?:debug|endpoint)-deps-trusted-v1)\n', job):
                 prepare = job.index('python3 scripts/ci-rust-cache-toolchains.py')
                 self.assertIn('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job, name)

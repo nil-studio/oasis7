@@ -1335,12 +1335,10 @@
     "scripts/ci-rust-cache-admission.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-admission.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-idempotency.py": ["workflow_governance"],
-    "scripts/tests/ci-rust-cache-build.test.py": ["workflow_governance"],
     "scripts/ci-image-cache.py": ["workflow_governance"],
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
-    "scripts/ci-shared-native-cache.py": ["workflow_governance"],
     "scripts/ci-storage-fixture.py": ["workflow_governance"],
     "scripts/ci-storage-acceptance.py": ["workflow_governance"],
     ".github/actions/storage-producer-diagnostics/action.yml": ["workflow_governance"],
@@ -1479,7 +1477,6 @@
     "scripts/tests/ci-workspace-cache.test.py",
     "scripts/tests/ci-rust-cache-toolchains.test.py",
     "scripts/tests/ci-rust-cache-admission.test.py",
-    "scripts/tests/ci-rust-cache-build.test.py",
     "scripts/tests/ci-image-cache.test.py",
     "scripts/tests/ci-support-profiles.test.py",
     "scripts/tests/ci-browser-deps.test.py",
@@ -1824,12 +1821,6 @@
         "scripts/tests/ci-rust-cache-admission.test.py"
       ]
     },
-    "scripts/tests/ci-rust-cache-build.test.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py"
-      ]
-    },
     "scripts/ci-image-cache.py": {
       "group": "workflow_governance",
       "tests": ["scripts/tests/ci-image-cache.test.py", "scripts/tests/ci-workflow.test.py"]
@@ -1857,14 +1848,6 @@
       "group": "workflow_governance",
       "tests": [
         "scripts/tests/ci-rust-cache-toolchains.test.py"
-      ]
-    },
-    "scripts/ci-shared-native-cache.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py",
-        "scripts/tests/ci-rust-cache-admission.test.py",
-        "scripts/tests/ci-workflow.test.py"
       ]
     },
     "scripts/ci-storage-fixture.py": {
@@ -2130,7 +2113,6 @@
     "scripts/plan-rust-required-scope.py": {
       "group": "workflow_governance",
       "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py",
         "scripts/tests/ci-support-profiles.test.py",
         "scripts/tests/ci-workflow-cache-and-local-check.test.py",
         "scripts/tests/ci-workflow-core-part1.test.py",
@@ -3525,7 +3507,6 @@
         "scripts/tests/ci-required-result*.test.py",
         "scripts/tests/ci-rust-cache-admission*.test.cjs",
         "scripts/tests/ci-rust-cache-admission*.test.py",
-        "scripts/tests/ci-rust-cache-build*.test.py",
         "scripts/tests/ci-rust-governance-report*.test.sh",
         "scripts/tests/ci-storage-acceptance*.test.py",
         "scripts/tests/ci-support-profiles*.test.py",

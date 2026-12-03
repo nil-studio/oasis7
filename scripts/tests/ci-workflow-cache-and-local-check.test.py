@@ -549,7 +549,7 @@ class RustCacheIdempotencyTests(unittest.TestCase):
         import re
         text = (ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8')
         jobs_section = text.split('\njobs:\n', 1)[1]
-        for job_name in ('shared-native-cache', 'rust-image-component-cache', 'web-wasm-cache'):
+        for job_name in ('rust-image-component-cache', 'web-wasm-cache'):
             match = re.search(rf'^  {re.escape(job_name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)', jobs_section, re.M | re.S)
             self.assertIsNotNone(match, job_name)
             job = match.group(1)
