@@ -183,6 +183,8 @@ pub trait RuntimeEngine {
 
 物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
 
+Unix IWS的文件安全/namespace操作由无内部依赖的`oasis7_private_fs`叶子实现，物理页/pack/object/reclaim仍沿Distfs原预算、取消、hash和发布顺序实际消费；UID/022、nofollow、路径别名、多链接、目录fsync与错误分类保持。此机械归位不改变PageReclaimReport，不表示Windows IWS已支持；Windows私有权限和真实namespace完成回执由后继完整后端另验。
+
 Stage S1 的 `commit_tick` 是 WAL 连续提交序号，与 `WorldTime` 模拟时间分离；注册、撤销、有效动作和过期墓碑均占用该序号。实际 World 适配器必须借用既有唯一写入者，在同一 prepared transaction 中准备业务原事件、授权/额度投影、回执和双根；日志同步成功后只安装已验证候选。不得以第二个 World、仅 counter 的夹具或 `WorldTime` 强转代替该驱动。注册会话要求原主密钥属于当前正式 participant 或 canonical Agent owner，不能仅因证书自签有效就授予世界权限；动作仍按真实受控 Agent 校验当前 owner，首次 Claim 的 claimer 与 target 必须分别解释。注册/撤销原件作为 capability 授权事件参与既有 root 和同源 prepare/replay，过期墓碑保持零业务事件、零费用、业务 state root 不变。恢复入口同时获得明确的 Intent/Register/Revoke kind、原签名字节、原事件与原回执，先校验操作域、原件与事件绑定及 `commit_tick`，再重算双根并安装；不得把签名字节仅作旁存。CAS 恢复引用来自已验证业务事件及 checkpoint root，不能扫描所有原意图的 blob_refs：合法过期原件可引用根本不存在的对象。
 
 World 的会话权威视图从当前注册表读取原证书、epoch、key、scope 和累计额度，读水位使用 Host 提交序号。实际 E 在持有唯一写入者时，以即将提交的序号和真实准备结果的费用重查有效期、scope、额度及注册证书摘要；网关上一个读水位的成功不代替提交时校验。即使意图自身已过期并准备零副作用墓碑，证书也必须在本次提交时仍有效，不能以 no-op 延长过期会话。该委托校验不替代原意图验签、当前 Agent owner 校验或业务可执行性判断。
