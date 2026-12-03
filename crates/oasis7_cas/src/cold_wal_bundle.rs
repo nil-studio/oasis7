@@ -160,10 +160,11 @@ pub fn stream_cold_wal_bundle<T>(
         return Err(invalid("archive requires BLAKE3 CAS").into());
     }
     let cid = hex::encode(bundle.cid);
-    let file = crate::store::open_existing_blob(&store.blob_path(&cid)?)?
-        .ok_or_else(|| WorldError::BlobNotFound {
+    let file = crate::store::open_existing_blob(&store.blob_path(&cid)?)?.ok_or_else(|| {
+        WorldError::BlobNotFound {
             content_hash: cid.clone(),
-        })?;
+        }
+    })?;
     let original_hash = hex::encode(bundle.original.hash);
     // Reuse the exact existing verified codec for the logical compressed
     // bundle and for its original bytes (O7CBLOB1 framing supplied in memory).
