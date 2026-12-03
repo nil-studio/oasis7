@@ -137,7 +137,6 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
         );
         server.join().unwrap();
         drop(client);
-        drop(client);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -216,7 +215,6 @@ fn competing_original_action_blocks_retirement_without_network_or_new_outcome() 
         serde_json::to_value(original).unwrap()
     );
     drop(client);
-    drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -258,7 +256,6 @@ fn existing_outcome_cannot_be_replaced_with_a_different_reason() {
             .unwrap()
             .is_none()
     );
-    drop(client);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -307,7 +304,6 @@ fn lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creatin
             original
         );
         server.join().unwrap();
-        drop(client);
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
     }
