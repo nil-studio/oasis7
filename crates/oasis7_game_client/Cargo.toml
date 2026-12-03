@@ -73,3 +73,7 @@ path = "tests/dev_test_cli.rs"
 [[test]]
 name = "catalog_and_identity_cli"
 path = "tests/catalog_and_identity_cli.rs"
+
+[dev-dependencies]
+rcgen = "0.13.2"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
