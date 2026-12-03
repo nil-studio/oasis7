@@ -86,10 +86,7 @@ fn response(
         (Some(v), None)
             if v.parse::<usize>()
                 .ok()
-                .is_some_and(|n| n <= MAX_DATA_REPLY && n.to_string() == v) =>
-        {
-            ()
-        }
+                .is_some_and(|n| n <= MAX_DATA_REPLY && n.to_string() == v) => {}
         (None, Some("chunked")) => (),
         _ => return Err("storage response framing".into()),
     }
