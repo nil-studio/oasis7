@@ -94,3 +94,5 @@ mod orthogonal_auth_tests;
 pub mod orthogonal_blob;
 
 pub mod orthogonal_blob_read_http;
+
+pub mod orthogonal_blob_data_http;
