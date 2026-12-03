@@ -130,7 +130,7 @@ fn fixture(budget: u64) -> Fixture {
     let skill = artifact(root.join("skill"), b"private test Skill", 0o600);
     // Compile a synthetic child, never a shell or real identity/runtime endpoint.
     let src = root.join("helper.rs");
-    std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert!(std::env::var("BROKER_TEST_SECRET").is_err());let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
+    std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert!(std::env::var("BROKER_TEST_SECRET").is_err());let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{std::thread::sleep(std::time::Duration::from_millis(600));print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
     let binary = root.join("helper");
     let mut rustc = Command::new("rustc");
     // Direct rustc does not consume Cargo's target linker configuration itself.
@@ -301,26 +301,48 @@ fn broker_rejects_owner_raw_options_hash_changes_aliases_and_unsupported_profile
 }
 #[test]
 fn broker_timeout_and_output_bounds_are_charged() {
-    let mut f = fixture(2);
-    f.c.timeout_ms = 500;
+    let mut timeout = fixture(1);
+    timeout.c.timeout_ms = 500;
     assert!(
-        execute(&f.c, b"private-unlock-test", &q("A", "timeout", "industry"))
-            .unwrap_err()
-            .contains("timeout")
+        execute(
+            &timeout.c,
+            b"private-unlock-test",
+            &q("A", "timeout", "industry")
+        )
+        .unwrap_err()
+        .contains("timeout")
     );
     assert!(
         execute(
-            &f.c,
+            &timeout.c,
             b"private-unlock-test",
-            &q("A", "output", "capabilities")
+            &q("A", "later", "describe")
         )
         .unwrap_err()
-        .contains("bound")
+        .contains("budget")
     );
-    assert!(
-        execute(&f.c, b"private-unlock-test", &q("A", "later", "describe"))
+    // The short timeout scenario must not decide the independent output-bound
+    // oracle. Each immutable profile remains bound to its own durable counter.
+    let output = fixture(2);
+    for id in ["output", "output-repeat"] {
+        assert!(
+            execute(
+                &output.c,
+                b"private-unlock-test",
+                &q("A", id, "capabilities")
+            )
             .unwrap_err()
-            .contains("budget")
+            .contains("bound")
+        );
+    }
+    assert!(
+        execute(
+            &output.c,
+            b"private-unlock-test",
+            &q("A", "later", "describe")
+        )
+        .unwrap_err()
+        .contains("budget")
     );
 }
 #[test]

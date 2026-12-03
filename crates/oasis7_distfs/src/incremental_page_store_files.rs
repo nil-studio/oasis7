@@ -1,14 +1,10 @@
 use super::*;
 use std::{
-    fs::OpenOptions,
     io::{Read, Seek, SeekFrom, Write},
     sync::atomic::AtomicU64,
 };
 static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<()> {
-    oasis7_private_fs::metadata(metadata, directory).map_err(Into::into)
-}
 pub(super) fn directory(path: &Path) -> Result<()> {
     oasis7_private_fs::directory(path).map_err(Into::into)
 }
@@ -20,7 +16,7 @@ pub(super) fn create_directory(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn options() -> Result<OpenOptions> {
+pub(super) fn options() -> Result<oasis7_private_fs::PrivateOpenOptions> {
     oasis7_private_fs::file_options().map_err(Into::into)
 }
 pub(super) fn open_regular(path: &Path) -> Result<File> {
@@ -152,14 +148,7 @@ pub(super) fn validate_lease(root: &Path, file: &File) -> Result<()> {
     oasis7_private_fs::validate_empty_file(&root.join("lease"), file).map_err(Into::into)
 }
 pub(super) fn exists(path: &Path) -> Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(value) => {
-            metadata(&value, false)?;
-            Ok(true)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    oasis7_private_fs::exists(path).map_err(Into::into)
 }
 pub(super) fn read(
     path: &Path,
