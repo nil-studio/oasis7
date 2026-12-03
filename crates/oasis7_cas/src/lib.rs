@@ -581,6 +581,8 @@ mod restore_verified;
 #[cfg(test)]
 mod segmentation_tests;
 
+pub mod archive_manifest;
 pub mod bao_stream;
+pub mod cold_wal_bundle;
 
 pub mod verified_retention;
