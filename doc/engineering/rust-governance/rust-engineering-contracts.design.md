@@ -481,3 +481,10 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 设计借鉴 [openai/codex@d6817454d76885e9d0e118bbf82e507aed6f715a](https://github.com/openai/codex/tree/d6817454d76885e9d0e118bbf82e507aed6f715a) 的 [workspace 共性](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/codex-rs/Cargo.toml)、[manifest 检查](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/.github/scripts/verify_cargo_workspace_manifests.py)、[TUI/Core 边界检查](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/.github/scripts/verify_tui_core_boundary.py) 和 [app-server-protocol](https://github.com/openai/codex/tree/d6817454d76885e9d0e118bbf82e507aed6f715a/codex-rs/app-server-protocol) 的协议产物实践。采纳的是共性配置、可执行边界与可重现产物的方法；具体依赖、profile、版本、测试和合入条件以上述 oasis7 主责合同为准。
 
 模块内部和协议增量参考 [Macro 固定版本的 Rust 边界规则](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/.agents/rules/rust/architecture.md)、[上游错误分类](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/crates/upstream_error/src/lib.rs)和[真实协议类型导出](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/crates/agent_runtime_protocol/src/bin/export_types.rs)。其部分规则仅为 warning；本设计借鉴有界检查和唯一类型输入，不照搬 HTTP 状态、目录模板、ast-grep 或 Specta 依赖，也不由外部规则存在推断本仓已启用。
+
+
+## Workspace 编译 Feature 事实盘点（#8242）
+
+`python3 scripts/cargo-dev-architecture.py --feature-inventory` 通过 locked、offline、no-deps Cargo metadata 输出 workspace member 的规范化 Feature 声明、传播 token 与内部 path dependency 的 optional/default-features/显式 features 事实，包含 tools 成员、target/normal/dev/build 和继承后的依赖别名。事实以包名和相对 manifest 路径标识，不以目录绝对路径或 crate 同名猜测内部依赖。
+
+`--compare-feature-inventory <baseline.json>` 对比独立选择的基线，输出精确新增和移除；新增返回非零，移除不会授权其他新增。此阶段仅提供诊断与后续门禁的事实比较基础，不是可信例外审批或 required gate。后续切片须将基线和例外绑定可信 policy_sha、验证跨版本退役及输入准入后才能宣称棘轮生效。Cargo metadata 声明图不是实际编译 Unit 图；不以该清单证明运行/测试覆盖等价。
