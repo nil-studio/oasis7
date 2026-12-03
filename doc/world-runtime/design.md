@@ -717,6 +717,8 @@ GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID
 
 #### Native SDK、CLI 与 HTTP 载体合同
 
+客户端现Unix私有文件操作独立放在`private_storage_unix`，由原`private_storage`路径直接供IdentityStore、OperationStore、NativeOutbox和SDK消费；精确0600/0700、当前UID、单链接、逐祖先nofollow、目录sync与原锁/发布生命周期保持。共享AEAD、密钥marker、有界记录及错误语义只保留一份，原测试归属不变；该兼容隔离不启用Windows，也不将IWS的UID/022策略替代客户端秘密读取权限。
+
 Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#7864第13/21片）完整Native SDK先落地，14/21实际CLI Adapter消费，15/21真实HTTP服务端必须实现同一载体检查；客户端TCP fixture不证明Host/WAL或服务端已接线。
 
 | 操作 | Method/path与原件 | HTTP载体 |
