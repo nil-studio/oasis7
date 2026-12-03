@@ -115,20 +115,39 @@ jobs:
           command -v mktemp rm
       - id: scope
         name: Plan builtin wasm scope
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || '') }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
-          base_ref=""
-          head_ref="${GITHUB_SHA}"
+          set -euo pipefail
+          base_ref="${BASE_SHA}"
+          head_ref="${HEAD_SHA:-${GITHUB_SHA}}"
           case "${GITHUB_EVENT_NAME}" in
-            pull_request)
-              base_ref="${{ github.event.pull_request.base.sha }}"
-              head_ref="${{ github.event.pull_request.head.sha }}"
+            pull_request|push)
+              trusted_ref="${base_ref}"
               ;;
-            push)
-              base_ref="${{ github.event.before }}"
+            workflow_dispatch)
+              trusted_ref="${WORKFLOW_SHA:-${GITHUB_SHA}}"
+              ;;
+            *)
+              echo "::error::Unsupported event for wasm determinism scope planner: ${GITHUB_EVENT_NAME}"
+              exit 1
               ;;
           esac
+          if [[ -z "${trusted_ref}" ]]; then
+            echo "::error::Missing trusted ref for wasm determinism scope planner"
+            exit 1
+          fi
+          git cat-file -e "${trusted_ref}^{commit}"
+          git cat-file -e "${trusted_ref}:scripts/plan-wasm-determinism-scope.sh"
+          repo_git_dir="$(git rev-parse --absolute-git-dir)"
+          trusted_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/wasm-scope-planner.XXXXXX")"
+          trap 'rm -rf "$trusted_dir"' EXIT
+          trusted_planner="${trusted_dir}/plan-wasm-determinism-scope.sh"
+          git show "${trusted_ref}:scripts/plan-wasm-determinism-scope.sh" > "$trusted_planner"
 
-          ./scripts/plan-wasm-determinism-scope.sh \
+          GIT_DIR="${repo_git_dir}" bash "$trusted_planner" \
             --event-name "${GITHUB_EVENT_NAME}" \
             --base-ref "${base_ref}" \
             --head-ref "${head_ref}" \
@@ -166,7 +185,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:32f8b8cc2b07729362df6f1bceba09ff4ac1659e4932e41d88a06b3bc5d8d427
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
       options: --user 0:0 --init
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
