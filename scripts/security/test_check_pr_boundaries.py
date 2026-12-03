@@ -31,7 +31,7 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.write("crates/oasis7_runtime/src/lib.rs", "pub fn runtime_v1() {}\n")
         self.write(
             "fixtures/staged_template.rs",
-            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(180)) + "\n",
+            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(330)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "initial main")
@@ -255,12 +255,12 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertNotEqual(ring_local.returncode, 0)
         self.assertIn("Architecture ring jump too wide: L1 -> L3 (span 2 > 1)", ring_local.stderr)
 
-        # Case 4b: Cutover > 150 lines rejected
+        # Case 4b: Cutover > 300 lines rejected
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/oversized-cutover")
         self.write(
             "crates/oasis7_runtime/src/cutover.rs",
-            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(155)) + "\n",
+            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(305)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "feat: oversized cutover")
@@ -272,9 +272,9 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(cutover_res.returncode, 0)
-        self.assertIn("exceeds 'Cutover' cap (150)", cutover_res.stderr)
+        self.assertIn("exceeds 'Cutover' cap (300)", cutover_res.stderr)
 
-        # Case 4c: Moving 180-line file out of excluded fixtures/* into crates/* must count full 180 lines
+        # Case 4c: Moving 330-line file out of excluded fixtures/* into crates/* must count full 330 lines
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/fixture-to-crate-move")
         self.git("mv", "fixtures/staged_template.rs", "crates/oasis7_runtime/src/from_fixture.rs")
@@ -286,8 +286,8 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(fixture_mv_res.returncode, 0)
-        self.assertIn("Effective Churn : 180 lines", fixture_mv_res.stdout)
-        self.assertIn("exceeds 'Cutover' cap (150)", fixture_mv_res.stderr)
+        self.assertIn("Effective Churn : 330 lines", fixture_mv_res.stdout)
+        self.assertIn("exceeds 'Cutover' cap (300)", fixture_mv_res.stderr)
 
         # Case 4d: five crates pass, six fail even within one ring.
         self.git("checkout", "main")
@@ -311,6 +311,36 @@ class PrBoundaryGateTests(unittest.TestCase):
         crates_res = self.run_gate("--slice", "Dark")
         self.assertNotEqual(crates_res.returncode, 0)
         self.assertIn("Touched 6 workspace crates (limit: 5)", crates_res.stderr)
+
+    def test_default_slice_churn_caps_pass_at_limit_and_fail_one_line_over(self) -> None:
+        for slice_type, cap in (
+            ("Dark", 2000),
+            ("Adapter", 1500),
+            ("Cutover", 300),
+            ("Bugfix", 1000),
+            ("Docs", 2400),
+            ("Chore", 2400),
+        ):
+            with self.subTest(slice_type=slice_type):
+                self.git("checkout", "main")
+                self.git("checkout", "-b", f"task/churn-{slice_type.lower()}")
+                path = "doc/churn.md" if slice_type == "Docs" else "scripts/churn.txt"
+                content = "".join(f"line {i}\n" for i in range(cap))
+                self.write(path, content)
+                self.git("add", ".")
+                self.git("commit", "-m", "add exact churn limit")
+                at_cap = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                self.assertEqual(at_cap.returncode, 0, at_cap.stdout + at_cap.stderr)
+                self.assertIn(f"Effective Churn : {cap} lines", at_cap.stdout)
+                self.assertIn(f"limit <= {cap})", at_cap.stdout)
+
+                self.write(path, content + "one line over\n")
+                self.git("add", ".")
+                self.git("commit", "-m", "exceed churn limit by one")
+                above_cap = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                self.assertNotEqual(above_cap.returncode, 0)
+                self.assertIn(f"Effective Churn : {cap + 1} lines", above_cap.stdout)
+                self.assertIn(f"exceeds '{slice_type}' cap ({cap})", above_cap.stderr)
 
     def test_5_override_label_and_dependabot_exemptions_and_staleness_breaker(self) -> None:
         self.git("checkout", "-b", "task/override-exempt")
