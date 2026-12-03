@@ -5,18 +5,18 @@
 
 ## 14. 部署、配置和安全基线
 ### 14.1 配置合同
-以下是当前候选的配置合同；身份配置经类型化解析和启动校验，SMTP adapter 可选，存储失败不得自动降级。更详细的操作命令与实证仍以同版本部署/测试记录为准。
+以下是当前候选的配置合同（对应 `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/config.rs` 及 `config_tests.rs`）；身份配置经类型化解析和启动校验，SMTP adapter 可选，存储失败不得自动降级。更详细的操作命令与实证仍以同版本部署/测试记录为准。
 | 配置示意 | 默认 / 必要条件 | 影响范围 |
 | --- | --- | --- |
-| `OASIS7_HOSTED_IDENTITY_V2_ENABLED` | 显式 `1` 开启；未开启保留旧部署入口 | 开启后拒绝旧账号和玩家发行/续期/释放接口 |
+| `OASIS7_HOSTED_IDENTITY_V2_ENABLED` | 显式 `1` 开启；一旦检测到 v2 状态、无法确认 v2 状态或仍存在 v2 表绑定，即使未开启也拒绝启动降级回旧入口 | 开启后拒绝旧账号和玩家发行/续期/释放接口；关闭新注册不等同于切回旧身份，不得通过删状态强行降级 |
 | `OASIS7_HOSTED_IDENTITY_SERVICE_ID` | hosted 写入时必填，与 store 元数据一致 | 身份 namespace，不随节点重启变化 |
 | `OASIS7_HOSTED_IDENTITY_ENVIRONMENT` | 显式 dev/staging/production | 环境隔离 |
-| `OASIS7_HOSTED_WEBAUTHN_RP_ID` | 开放 Passkey 前必填 | 不能从请求 Host 推导 |
-| `OASIS7_HOSTED_WEBAUTHN_ORIGINS` | 精确 HTTPS origins；本地开发特例显式隔离 | CORS/Origin/RP 配置 |
-| `OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED` | 初始 false，验收后启用 | 新账号创建；不影响既有登录 |
+| `OASIS7_HOSTED_WEBAUTHN_RP_ID` | 现行 v2 启动即必填（非仅开放 Passkey 前） | 不能从请求 Host 推导 |
+| `OASIS7_HOSTED_WEBAUTHN_ORIGINS` | 现行 v2 启动即必填精确 HTTPS origins；本地开发特例显式隔离 | CORS/Origin/RP 配置 |
+| `OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED` | 初始 false，验收后启用 | 新账号创建；关闭仅停新注册，不影响既有登录且不触发切回旧身份 |
 | `OASIS7_HOSTED_EMAIL_ENABLED` | 未配置 SMTP 时 false | 邮箱发码与普通邮箱登录 |
 | `OASIS7_HOSTED_EMAIL_RECOVERY_ENABLED` | 依赖邮箱与完整恢复能力 | 新恢复申请/完成的局部开关 |
-| `OASIS7_HOSTED_NATIVE_KEY_ENABLED` | P0 固定 false | P1 入口，不能靠配置绕过平台验收 |
+| `OASIS7_HOSTED_NATIVE_KEY_ENABLED` | P0 不支持，固定 false（置 true 启动拒绝） | P1 入口，不能靠配置绕过平台验收 |
 | `OASIS7_HOSTED_IDENTITY_SQLITE_PATH` | file v2 必填 | 新 SQLite，不覆盖旧 JSON |
 | `OASIS7_HOSTED_IDENTITY_TABLE_V2` | Tablestore v2 明确表名 | 禁止失败后自动回旧表 |
 | `OASIS7_HOSTED_IDENTITY_SESSION_KEY` / `OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH` | 独立 32 字节 secret 的 hex / 必填有效 epoch | cookie 摘要与实例恢复屏障；不能因重启无意更换 |
