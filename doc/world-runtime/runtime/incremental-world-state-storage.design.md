@@ -412,3 +412,12 @@ WASM/Runtime/外部效果 owner 共同确认 scheduler、allocator、授权/去�
 ### 12.3 逐领域字段与结构闭包明细
 
 原 §12.3 至末尾的逐领域字段键、类型化点读与结构闭包明细已按 #6507 拆分至同目录分册 [`incremental-world-state-storage-field-closures.md`](incremental-world-state-storage-field-closures.md)，不改变既有契约与验证边界。
+
+
+### Stage S1 固定控制页数据组件（LWS1A）
+
+`oasis7_world_state::control_page_cbor`只拥有现有`ActionEnvelope`和`EffectIntent`的原件数据页。每页固定最多32条、保输入队列顺序，不从Action ID推断allocator；family分别归Scheduler/Effects namespace。当前head与family/page ordinal采用稳定地址，RootSet版本区分旧新snapshot，不为每代保留新key；替换复用地址，收缩仅按已验证旧head删除当前尾页。未知旧head不得当空队列；显式bootstrap仅允许父namespace为空。写入、head发布和尾删属于同一`ExecutionTransaction::contribute`，失败毒化整个未发布事务，临时对象不构成提交。
+
+页面为完整Canonical CBOR数组`[metadata_byte_len, closed_metadata, original_bytes_bstr]`。metadata固定版本/family/page与最多32行(slot、payload相对offset、u64 len、原件BLAKE3)，独立8192B上界来自固定字段布局；拒绝重复/未知、float、indefinite、非最短头、缺行/重复槽、offset缺口及不精确总长。payload起点由实际canonical uint/bstr头长度与metadata长度计算，不固定假设偏移。原件先按现ABI直接借用序列化计数/hash，再流入同一Value树的bstr；两遍扣同一连续work/取消，不创建整原件Vec。合法原件可跨任意多个Value节点，逻辑控制内容不截为物理CAS256KiB；集合可跨多页，资源不足保原操作和根并明确受限。原件自身的合法JSON浮点按既有原bytes保真，不从不解释的bytes授执行权。
+
+SnapshotView读真实RootSet叶与Value root，验证header/metadata及其地址和完整长度；选择原件按range输出provisional bytes，完整CID/len/hash及最后取消通过才返回Data completion。Ordinary、同pool、持续IO与内存收费先于相关IO；所有持有者Drop释放本组件reservation。Snapshot仅保留同一Value DAG，无额外隐式原件根；这不等于内嵌业务CID闭包或完整checkpoint/GC许可。返回值不是授权、Executed或WorldReady。Runtime实际字段/窗口消费、mixed prefix/sole seal、签名与durable后nofail install、真实Host/Checkpoint继续由LWS1B及#7865/#7990承担；本组件不完成LWS1整体。
