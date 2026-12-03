@@ -216,6 +216,16 @@ pub fn security() {
             .open("secret")
             .is_err()
     );
+    let mut replacement = create(&dir, "replacement", FileRole::Data);
+    replacement.write_all(b"do-not-heal").unwrap();
+    assert!(dir.replace(&mut replacement, Path::new("secret")).is_err());
+    replacement.sync_all().unwrap();
+    assert!(file.security_facts().is_err());
+    assert_eq!(
+        fs::read(root.0.join("replacement")).unwrap(),
+        b"do-not-heal"
+    );
+    drop(replacement);
     // Restore with the same real current SID so cleanup does not depend on a foreign grant.
     crate::windows_security::Sid::current()
         .unwrap()
