@@ -1,3 +1,6 @@
+//! Explicit Windows private namespace capabilities for local process-crash safety.
+//! Legacy top-level APIs remain unchanged. Files and directory ancestors are
+//! retained together; no raw owned handle or file conversion is exposed.
 use crate::windows_security::{FOREIGN_MODIFY, Sid, invalid};
 use std::{
     ffi::OsString,
