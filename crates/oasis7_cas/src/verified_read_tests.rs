@@ -42,6 +42,25 @@ fn wire(asset: &BlobRef, frames: &[Vec<u8>]) -> Vec<u8> {
     }
     bytes
 }
+fn reparse_fixture(fixture: &Fixture, path: &std::path::Path) {
+    let mut command = std::process::Command::new(if cfg!(windows) { "cmd" } else { "ln" });
+    if cfg!(windows) {
+        // A real directory junction does not require file-symlink privileges.
+        let target = fixture.store.root().join("read-reparse-target");
+        std::fs::create_dir(&target).unwrap();
+        command.args(["/C", "mklink", "/J"]).arg(path).arg(target);
+    } else {
+        // Preserve the original Unix dangling file symlink.
+        command.arg("-s").arg("absent").arg(path);
+    }
+    assert!(
+        command
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+}
 
 #[test]
 fn raw_and_compressed_reads_verify_the_complete_object_without_a_result_vec() {
@@ -223,7 +242,7 @@ fn damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins() {
             }
             4 => {
                 std::fs::remove_file(&path).unwrap();
-                std::os::unix::fs::symlink("absent", &path).unwrap();
+                reparse_fixture(&f, &path);
             }
             5 => {
                 let mut encoded = wire(&asset, &[frame(DATA, 16)]);

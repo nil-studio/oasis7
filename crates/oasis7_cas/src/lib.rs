@@ -30,6 +30,8 @@ mod compressed_range_cache;
 mod manifest;
 mod pin_store;
 mod retention;
+#[cfg(windows)]
+mod windows_local;
 pub use retention::CasRetentionGuard;
 #[cfg(test)]
 mod retention_tests;
@@ -493,6 +495,17 @@ fn unique_atomic_temp_path(path: &Path) -> PathBuf {
     path.with_extension(format!("tmp-{pid}-{nanos}-{sequence}"))
 }
 
+fn remove_local_file(path: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        windows_local::remove(path.as_ref())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(path)
+    }
+}
+
 fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), WorldError> {
     write_file_atomic(path, |file| file.write_all(bytes))
 }
@@ -508,6 +521,8 @@ fn write_file_atomic_with_temp(
     mut temporary: impl FnMut() -> PathBuf,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<(), WorldError> {
+    #[cfg(windows)]
+    windows_local::validate_path(path)?;
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -532,6 +547,9 @@ fn write_file_atomic_with_temp(
             write(&mut file)?;
             file.sync_all()?;
             drop(file);
+            #[cfg(windows)]
+            windows_local::publish(&tmp, path)?;
+            #[cfg(not(windows))]
             fs::rename(&tmp, path)?;
             // A successful rename alone does not persist the directory entry.
             #[cfg(unix)]

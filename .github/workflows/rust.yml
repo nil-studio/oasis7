@@ -3864,10 +3864,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           args=(-p "$CAS_PACKAGE" --no-default-features --locked)
-          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --list > "$RUNNER_TEMP/cas-codec-list.txt"
-          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-codec-test.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib -- --list > "$RUNNER_TEMP/cas-codec-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-codec-test.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --list > "$RUNNER_TEMP/cas-scope-list.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-scope-test.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test bao_stream_tests -- --list > "$RUNNER_TEMP/cas-bao-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test bao_stream_tests -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-bao-test.txt"
           env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --lib --tests --no-deps -- -D warnings
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CAS_CASES'
@@ -3875,7 +3877,7 @@ jobs:
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           total = 0
-          for suite, minimum in (('codec', 7), ('scope', 1)):
+          for suite, minimum in (('codec', 21), ('scope', 1), ('bao', 9)):
               names = re.findall(r'^(\S+): test$', (temp / f'cas-{suite}-list.txt').read_text(), re.M)
               if len(names) < minimum or len(names) != len(set(names)):
                   raise ValueError('Windows CAS inventory is missing or duplicated')
@@ -3885,7 +3887,21 @@ jobs:
                           'rejects_truncation_and_wrong_hash',
                           'actual_read_decoder_and_output_fit_the_complete_online_stream_budget',
                           'actual_put_decoder_fits_complete_online_stream_budget',
-                          'recovery_decoder_and_concurrent_index_fit_reserved_workspace') if suite == 'codec' else ('public_scope_platform_contract',)
+                          'recovery_decoder_and_concurrent_index_fit_reserved_workspace',
+                          'windows_cas_killed_publisher_recovers_ack_ttl_and_real_read_lease_gc',
+                          'windows_cas_known_owner_binding_and_manifest_damage_never_heal',
+                          'windows_cas_unknown_manifest_publish_keeps_pins_and_namespace_failures_do_not_ack',
+                          'raw_and_compressed_reads_verify_the_complete_object_without_a_result_vec',
+                          'the_real_io_lease_blocks_retirement_and_gc_through_the_callback',
+                          'invalid_missing_expired_and_budget_rejections_never_call_the_consumer',
+                          'socket_failure_is_retryable_but_unknown_scope_outcome_cannot_mint_a_receipt',
+                          'damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins',
+                          'typed_window_limit_keeps_explicit_serial_preparation_available',
+                          'sixteen_actual_read_and_upload_phases_share_exactly_eight_mib',
+                          'caller_lease_protects_the_completion_tail_after_workspace_release',
+                          'borrowed_reader_rejects_nonmembers_and_retains_retryable_failed_reads',
+                          'sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases',
+                          'retained_lease_cannot_restart_io_after_scope_requires_recovery') if suite == 'codec' else (('public_scope_platform_contract',) if suite == 'scope' else ())
               if any(not any(name.split('::')[-1] == suffix for name in names) for suffix in required):
                   raise ValueError('Windows CAS required budget/platform cases are absent')
               log = (temp / f'cas-{suite}-test.txt').read_text()
@@ -4236,7 +4252,7 @@ jobs:
               if (outputs.get('cas-tested-sha') != needs['select']['outputs']['tested_sha']
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('cas-tested-sha', ''))
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
-                      or int(outputs['cas-cases']) < 8):
+                      or int(outputs['cas-cases']) < 31):
                   raise ValueError('Windows CAS missing exact SHA or complete real cases')
           # windows-wal-gate-end
           # windows-client-gate/v1

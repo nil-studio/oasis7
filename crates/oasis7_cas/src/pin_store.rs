@@ -230,7 +230,7 @@ impl LocalCasStore {
         check_public_pin_scope(scope)?;
         let _retention = self.lock_retention()?;
         let path = self.pin_scope_shard_path(scope, shard)?;
-        match fs::remove_file(path) {
+        match crate::remove_local_file(path) {
             Ok(()) => Ok(true),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(err) => Err(err.into()),
