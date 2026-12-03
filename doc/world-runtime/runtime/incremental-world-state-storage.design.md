@@ -430,7 +430,7 @@ ControlPageContext任一Err、取消或panic（包括入口与最后检查）都
 
 ### LWS1B1 稳定slot原件队列与隔离bootstrap
 
-#8245/#8246承接完整B1；新增明确v2 schema，不改v1读取。Queue head固定version/family、front/tail、live record/page计数及独立单调page/record序列；页含prev/next逻辑地址、32位live mask与最多32行(slot、record sequence、offset、len、原hash)。删除保留其他slot，不按队列rank重排后缀；locator绑定父RootSet、page/slot、record sequence/hash，同TX删后插入相同bytes也不能复活旧locator。分配序列不取自ActionId，溢出写前拒绝。当前页全为RootSet直接Value-root叶，逻辑links不藏第二组ValueRoot CID；原件仍在该页同一Value DAG bstr，metadata继承8192B闭合硬界与精确范围校验。
+#8245/#8246承接完整B1；新增明确v2 schema，不改v1读取。Queue head固定version/family、front/tail、live record/page计数及独立单调page/record序列；页含prev/next逻辑地址、32位live mask与最多32行(slot、record sequence、offset、len、原hash)。删除保留其他slot，不按队列rank重排后缀；head保存首次空队列创建时由父RootSet digest与family派生的稳定出生域；locator绑定该域、page/slot、record sequence/hash，后续提交不改出生域，避免大索引全量重写；Page/Cursor另绑定精确Snapshot RootSet，同TX删后插入相同bytes也不能复活旧locator。分配序列不取自ActionId，溢出写前拒绝。当前页全为RootSet直接Value-root叶，逻辑links不藏第二组ValueRoot CID；原件仍在该页同一Value DAG bstr，metadata继承8192B闭合硬界与精确范围校验。
 
 Append/front-pop/任意locator删除只修改目标页、必要邻居与head；连续操作读取同TX前缀，原件流拷保原bytes且核hash。Raw range拷贝先从同一全局IO额度保守预付其覆盖chunk数乘(depth+1)的节点/最大字节界，writer与有限私有读子额度并用，子额度不重置、不返还全局额度；新原件仍用现ABI两遍流式。错误/取消/panic毒化整个TX和context。SnapshotView可流读live页，metadata链迭代只有完整计数/order/link闭合才返回DATA完成，所选原件仍需各自完整range校验；不授WorldReady。
 
