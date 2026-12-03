@@ -361,12 +361,15 @@ class WorkflowCorePart11(unittest.TestCase):
             self.assertIn(downstream_marker, gate)
         self.assertGreaterEqual(gate.count(draft_step_guard), 6)
         self.assertIn(draft_step_guard, JOBS['select'])
-        # Reused selector anchors must carry their own guard: Draft has no selection.json.
-        for anchor in ('select-windows-wal', 'select-windows-client'):
-            with self.subTest(anchor=anchor):
-                self.assertIn(f'- *{anchor}', gate)
-                step = JOBS['select'].split(f'- &{anchor}\n', 1)[1].split('\n      - ', 1)[0]
-                self.assertIn(draft_step_guard, step)
+        # JOBS expands step aliases; check the actual executable steps in both jobs.
+        for job_name in ('select', 'required-gate'):
+            steps = re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[job_name], re.M | re.S)
+            for name in ('Select Windows Runtime and CAS contracts independently',
+                         'Select Windows client libraries independently'):
+                with self.subTest(job=job_name, step=name):
+                    matches = [step for step in steps if f'name: {name}\n' in step]
+                    self.assertEqual(len(matches), 1)
+                    self.assertIn(draft_step_guard, matches[0])
 
         select_job = JOBS['select']
         self.assertIn('permissions:\n      contents: read\n      actions: read', select_job)
