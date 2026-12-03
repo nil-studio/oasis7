@@ -4,19 +4,51 @@ use zeroize::Zeroizing;
 
 const MAX_PRIVATE_GOAL_FILE_BYTES: usize = 32 * 1024;
 
+#[cfg(unix)]
 #[path = "private_storage_unix.rs"]
-mod unix;
-use cap_std::fs::Dir;
+mod platform;
+#[cfg(windows)]
+#[path = "private_storage_windows.rs"]
+mod platform;
+#[cfg(unix)]
+pub type Directory = cap_std::fs::Dir;
+#[cfg(windows)]
+pub type Directory = oasis7_private_fs::windows::PrivateDirectory;
+#[cfg(unix)]
+pub type RecordLock = std::fs::File;
+#[cfg(windows)]
+pub type RecordLock = oasis7_private_fs::windows::PrivateFile;
+use Directory as Dir;
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
     aead::{Aead, KeyInit, Payload},
 };
-use std::path::Component;
-use unix::sync;
-pub use unix::{
+#[cfg(windows)]
+use platform::finish_publication;
+#[cfg(all(test, target_os = "linux"))]
+use platform::sync;
+#[cfg(unix)]
+use platform::sync as finish_publication;
+pub use platform::{
     lock_record, open_root, private_directory, publish_immutable, read_private,
     replace_bounded_record,
 };
+
+#[cfg(test)]
+pub(crate) use platform::tests::{RecordBlocker, symlink};
+
+#[cfg(test)]
+mod platform_contract_tests {
+    #[test]
+    fn real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing() {
+        super::platform::tests::secret_policy();
+    }
+    #[test]
+    fn real_marker_links_aliases_and_missing_state_never_create_a_new_namespace() {
+        super::platform::tests::namespace();
+    }
+}
+use std::path::Component;
 
 fn validate_record_name(name: &str) -> Result<(), String> {
     let mut components = Path::new(name).components();
@@ -61,9 +93,9 @@ pub fn verify_key(dir: &Dir, key: &[u8; 32]) -> Result<(), String> {
 
 fn verify_key_durable(dir: &Dir, key: &[u8; 32]) -> Result<(), String> {
     verify_key(dir, key)?;
-    // A racing initializer may have linked and removed its temporary without
-    // yet syncing the directory. Every successful open completes publication.
-    sync(dir)
+    // Finish the platform's publication confirmation for a racing initializer:
+    // directory fsync on Unix, retained ProcessCrash namespace on Windows.
+    finish_publication(dir)
 }
 
 // Prepared operations use their own envelope/domain, while sharing exactly
@@ -149,7 +181,7 @@ pub fn read_bounded_record(
     validate_record_name(name)?;
     private_directory(dir)?;
     verify_key(dir, key)?;
-    match dir.symlink_metadata(name) {
+    match dir.symlink_metadata(Path::new(name)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io_error(error)),
         Ok(_) => (),
@@ -168,16 +200,16 @@ pub fn read_bounded_record(
         )
         .map(Zeroizing::new)
         .map_err(|_| "private prepared goal authentication failed")?;
-    // A retry may observe the concurrent publisher after linking, before its
-    // directory fsync. Every successful read completes durable publication.
-    sync(dir)?;
+    // Unix readers finish a racing publisher's directory fsync. Windows
+    // revalidates its explicitly narrower ProcessCrash namespace profile.
+    finish_publication(dir)?;
     Ok(Some(plaintext))
 }
 
 /// A marker-less nonempty namespace is never repaired or re-keyed. This includes
 /// interrupted initialization temporaries: operator inspection is required.
 pub fn initialize_key(dir: &Dir, key: &[u8; 32]) -> Result<(), String> {
-    match dir.symlink_metadata(KEY_MARKER) {
+    match dir.symlink_metadata(Path::new(KEY_MARKER)) {
         Ok(_) => return verify_key_durable(dir, key),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(io_error(e)),

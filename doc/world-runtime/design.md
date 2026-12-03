@@ -783,3 +783,20 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。
 
 HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。
+
+
+#### Windows Native SDK 的私有持久消费者
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；#8202/#8120消费真实Windows私有文件能力，资格#8122与Unix隔离#8177不构成该后端已交付证明。
+
+ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle、不复制ACL算法或AEAD状态机。客户端秘密策略要求foreign_allow=0、all_deny=0，并按对象及实际操作核owner的有效rights，正确映射generic权限；不得把IWS允许宽读的策略或原始mask非零当作客户端权限合格。
+
+目录祖先、命名/held的24B身份、当前SID/protected DACL、single-link、no-reparse与ADS边界必须共同成立。Data能力允许同父替换所需delete，Lease能力保持NoDELETE；锁必须覆盖完整读取→Core变更→AEAD原子替换/flush，unknown结果poison该实例，缺失或坏记录不得静默重建。
+
+发布消费同父能力完成替换，保原文件绑定与错误证据；ProcessCrash只承诺受信本地文件系统的进程故障恢复，不冒称目录fsync、突然掉电或网络共享盘持久保证。所有能力必须先drop再清理目录，测试父进程有界等待并回收真实子进程。
+
+完整OperationStore→NativeOutbox→public Native SDK直接借入调用者现有内存密钥和signer，只有原件持久成功后才发送；重开逐raw proof恢复，ACK无proof不裁剪，未知状态保原seq/epoch/cert/bytes。Windows必须恢复原Native7、SDK6、Device4共17项，另加feedback银行；这些仅为历史子集，另须恢复直接借入内存signer与OperationStore的poll9、lifecycle5、stale-rejection5共19项，并全部纳入强制minimum，以真实Windows完整清单、逐case结果和严格lint核销，不能靠过滤或Unix通过代签。
+
+原trusted/dev_test工具中5个Unix IPC方法与corrupt-cache的signer_file夹具继续归对应后继；本片不启用这些入口，若最终Windows发行承诺包含它们，仍须完成真实生产与故障验收，不以public orthogonal SDK支持推定已交付。
+
+IdentityStore、私钥文件loader与实际CLI继续保持原Unix/Unsupported边界；C阶段须在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。

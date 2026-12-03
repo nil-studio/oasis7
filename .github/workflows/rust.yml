@@ -4028,6 +4028,61 @@ jobs:
                   'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
                   'manual_clock_is_scoped_restored_and_only_shared_explicitly')},
           }
+          required['oasis7_client_storage'].update(
+              'operation_store::orthogonal_outbox::tests::native::' + name for name in (
+                  'native_restart_and_per_original_proofs_preserve_unproven_forty_one',
+                  'bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch',
+                  'concurrent_signed_conflicts_emit_only_the_atomic_winner',
+                  'missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_files',
+                  'processes_share_the_same_sequence_lock',
+                  'missing_lock_and_linked_records_are_never_adopted',
+                  'duplicate_original_persists_the_latest_verified_tick_before_new_admission',
+                  'killed_transaction_reopens_only_originals_that_reached_durable_storage',
+                  'denied_record_replacement_poison_preserves_original_bytes_until_reopen'))
+          required['oasis7_client_storage'].update({
+              'operation_store::tests::client_original_operation_survives_restart_conflict_and_corruption',
+              'private_storage::platform_contract_tests::real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing',
+              'private_storage::platform_contract_tests::real_marker_links_aliases_and_missing_state_never_create_a_new_namespace',
+              'private_storage::name_tests::records_are_single_relative_names',
+              'private_storage::record_tests::encrypted_records_preserve_namespace_key_and_authenticated_context',
+          })
+          required['oasis7_game_client'].update('orthogonal_native_client::tests::' + name for name in (
+              'actual_sdk_persists_before_http_ack_does_not_trim_and_recovery_keeps_original_41',
+              'wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet',
+              'missing_existing_state_is_not_recreated_and_never_reaches_the_transport',
+              'a_valid_service_signature_over_another_intent_digest_is_not_an_ack',
+              'rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it',
+              'numeric_loopback_origin_matrix_rejects_domains_and_public_addresses'))
+          required['oasis7_game_client'].update('device_client::outcomes::tests::' + name for name in (
+              'unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome',
+              'competing_original_action_blocks_retirement_without_network_or_new_outcome',
+              'existing_outcome_cannot_be_replaced_with_a_different_reason',
+              'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
+              'operation_storage_obeys_the_existing_platform_contract'))
+          required['oasis7_game_client'].add(
+              'feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts')
+          required['oasis7_game_client'].update('device_client::polling::tests::' + name for name in (
+              'dropped_or_unavailable_original_lookup_recovers_without_resigning_or_resubmitting',
+              'untrusted_original_lookup_fails_immediately_and_preserves_typed_assurance',
+              'shared_cooldown_is_respected_before_querying_the_exact_original_again',
+              'repeated_cooldown_cannot_extend_the_existing_eight_second_query_window',
+              'retry_policy_is_limited_to_transport_cooldown_and_http_503',
+              'restarted_cached_original_retries_transient_queries_without_submit_or_new_identity',
+              'query_only_original_assurance_failure_stops_without_submission',
+              'tool_deadline_prevents_late_submit_and_prepare',
+              'tool_polling_never_starts_a_retry_after_deadline'))
+          required['oasis7_game_client'].update('device_client::polling::tests::lifecycle::' + name for name in (
+              'lifecycle_separates_committed_prefix_action_and_no_effect_termination_without_submit',
+              'lifecycle_preserves_all_verified_dispositions_and_unknown_history_is_not_rejected',
+              'lifecycle_conflicts_wrong_lane_bad_signature_and_correlation_never_produce_confirmed_facts',
+              'lifecycle_missing_and_conflicting_originals_never_query_or_write',
+              'lifecycle_rejects_original_signature_tampering_and_opaque_cache_corruption_before_io'))
+          required['oasis7_game_client'].update('device_client::stale_rejection::tests::' + name for name in (
+              'signed_terminal_original_and_typed_scoped_stale_feedback_allow_new_decision',
+              'missing_history_wrong_call_identity_and_other_rejection_never_authorize_redecision',
+              'wrong_subject_digest_lineage_fence_and_service_fail_closed',
+              'nonterminal_and_noncanonical_outcomes_cannot_select_feedback',
+              'committed_receipt_json_flags_and_ambiguous_feedback_do_not_trigger_redecision'))
           report = {}
           for package, minimum in required.items():
               names = re.findall(r'^(\S+): test$', (temp / f'{package}-list.txt').read_text(), re.M)

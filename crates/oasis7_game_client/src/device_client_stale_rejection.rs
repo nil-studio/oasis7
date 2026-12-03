@@ -92,6 +92,6 @@ impl Client {
         Ok(found)
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "device_client_stale_rejection_tests.rs"]
 mod tests;
