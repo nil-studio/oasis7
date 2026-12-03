@@ -447,7 +447,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?
             {
                 TransportAdmission::Existing(()) => claim.finish(Phase::Completed)?,
-                TransportAdmission::Upload(permit) => {
+                TransportAdmission::Upload(permit, tick) => {
                     claim.publish(permit)?;
                     drop(admission.take());
                     self.reply(
@@ -455,10 +455,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                         started,
                         cors,
                         &expected,
-                        self.get
-                            .current
-                            .with_current(|a| Ok(a.tick()))
-                            .map_err(read::storage)?,
+                        tick,
                         StorageResult::Upload(ticket),
                     )
                     .map_err(|_| 408_u16)?;

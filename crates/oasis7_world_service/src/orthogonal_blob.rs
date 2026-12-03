@@ -93,7 +93,7 @@ pub struct UploadPermit {
 }
 pub(crate) enum TransportAdmission<T> {
     Existing(T),
-    Upload(UploadPermit),
+    Upload(UploadPermit, u64),
 }
 pub struct BlobUpload<'a> {
     provider: &'a BlobProvider,
@@ -211,7 +211,10 @@ impl BlobProvider {
             None => self.transfers.acquire()?,
         });
         match self.presign_reserved(current, request, &mut reserved)? {
-            BlobAdmission::Upload(permit) => Ok(TransportAdmission::Upload(permit)),
+            BlobAdmission::Upload(permit) => {
+                let tick = current.with_current(|a| self.check(a, &permit.request))?;
+                Ok(TransportAdmission::Upload(permit, tick))
+            }
             BlobAdmission::Existing(stored) => {
                 let _slot = reserved;
                 self.storage_ack(current, stored, reply)
@@ -248,8 +251,18 @@ impl BlobProvider {
         })
         .map_err(|_| RetentionError::Invalid)?;
         let _lease = self.scope.lease_assets(&refs, tick)?;
-        current.with_current(|a| self.check(a, &stored.0))?;
-        reply(&stored, tick).map_err(stream)
+        let latest = current.with_current(|a| self.check(a, &stored.0))?;
+        if !self
+            .scope
+            .renew_existing(request.cid, request.byte_len, latest)?
+        {
+            return Err(BlobError::AdmissionExpired);
+        }
+        let stable = current.with_current(|a| self.check(a, &stored.0))?;
+        if stable != latest {
+            return Err(BlobError::AdmissionExpired);
+        }
+        reply(&stored, stable).map_err(stream)
     }
     pub fn start_upload(
         &self,

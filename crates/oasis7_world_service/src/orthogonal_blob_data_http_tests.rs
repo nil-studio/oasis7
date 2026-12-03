@@ -557,3 +557,128 @@ fn data_http_existing_ack_holds_real_lease_and_rechecks_revocation_at_tail() {
         assert_eq!(f.provider.expire(1000).unwrap(), 1);
     }
 }
+
+fn changing_tail(
+    f: &Storage,
+    signer: &SigningKey,
+    data: &[u8],
+    existing: bool,
+    change: (u64, bool, usize),
+) -> (PresignRequest, Vec<u8>, Vec<u8>) {
+    let (tick, revoke, at) = change;
+    struct Change<'a> {
+        f: &'a Storage,
+        calls: std::sync::atomic::AtomicUsize,
+        at: usize,
+        tick: u64,
+        revoke: bool,
+    }
+    impl CurrentWorld for Change<'_> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            if self.calls.fetch_add(1, Ordering::AcqRel) == self.at {
+                if self.revoke {
+                    self.f.revoke();
+                } else {
+                    self.f.current.tick.store(self.tick, Ordering::Release);
+                }
+            }
+            self.f.current.with_current(read)
+        }
+    }
+    if existing {
+        f.upload(data);
+    }
+    let (req, raw, cert) = request(f, data, 1);
+    let current = Change {
+        f,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        at,
+        tick,
+        revoke,
+    };
+    let http = BlobDataHttp::new(
+        &f.provider,
+        &current,
+        signer,
+        hex::encode(signer.verifying_key().to_bytes()),
+        vec!["https://viewer.example".into()],
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let response = exchange(&http, &presign(&raw, &cert));
+    (req, raw, response)
+}
+#[test]
+fn data_http_existing_ack_uses_final_authorized_tick_and_renews_that_six_hundred_window() {
+    let f = Storage::with_extra(
+        Fixture::with_expiry(SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ, 10000),
+        HTTP_DATA_ADMISSION_BYTES,
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let (req, raw, response) = changing_tail(&f, &signer, &vec![61; 1024], true, (90, false, 3));
+    assert_eq!(
+        verify(&f, &signer, &raw, req.clone(), None, &response),
+        StorageResult::AlreadyPresent
+    );
+    let n = response.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
+    let checked = ExpectedStorageReply::new(
+        f.provider.identity().clone(),
+        hex::encode(signer.verifying_key().to_bytes()),
+        &raw,
+        req,
+        None,
+    )
+    .unwrap()
+    .verify(&response[n..])
+    .unwrap();
+    assert_eq!(checked.payload().current_tick.get(), 90);
+    assert_eq!(f.provider.expire(650).unwrap(), 0);
+    assert_eq!(f.provider.expire(690).unwrap(), 0);
+    assert_eq!(f.provider.expire(691).unwrap(), 1);
+}
+#[test]
+fn data_http_expiry_between_tail_world_reads_never_acknowledges_dead_asset() {
+    let f = Storage::with_extra(
+        Fixture::with_expiry(SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ, 10000),
+        HTTP_DATA_ADMISSION_BYTES,
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let (_, _, response) = changing_tail(&f, &signer, &vec![62; 1024], true, (650, false, 3));
+    assert!(
+        response.starts_with(b"HTTP/1.1 503 "),
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+}
+#[test]
+fn data_http_upload_ticket_last_world_read_revalidates_revocation_not_only_tick() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let (_, _, response) = changing_tail(&f, &signer, &vec![63; 1024], false, (3, true, 3));
+    assert!(
+        response.starts_with(b"HTTP/1.1 403 "),
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+}
+
+#[test]
+fn data_http_world_change_across_renew_io_requires_stable_final_authorization() {
+    for revoke in [false, true] {
+        let f = Storage::with_extra(
+            Fixture::with_expiry(SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ, 10000),
+            HTTP_DATA_ADMISSION_BYTES,
+        );
+        let signer = SigningKey::from_bytes(&[31; 32]);
+        let (_, _, response) = changing_tail(&f, &signer, &vec![64; 1024], true, (90, revoke, 4));
+        let status = if revoke { 403 } else { 503 };
+        assert!(
+            response.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+            "{}",
+            String::from_utf8_lossy(&response)
+        );
+    }
+}
