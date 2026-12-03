@@ -166,7 +166,7 @@ def workspace_support_image_matrix(job):
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
+        r"'ghcr\.io/nil-studio/oasis7/(ci-rust-(?:build|package-runtime))@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
         return None
@@ -196,7 +196,7 @@ def workspace_support_image_matrix(job):
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': 'ci-rust-build-' + container[2]}
+            'image': f'{container[2]}-{container[3]}'}
     if container[1]:
         keys['signer-image'] = 'ci-rust-build-' + container[1]
     assert len(caches) == len(keys)
@@ -587,8 +587,8 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 continue
             reader = readers[name]
             expected_image_re = (
-                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}'
-                if profile == 'viewer'
+                r'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64}' if profile == 'viewer'
+                else r'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:[0-9a-f]{64}' if profile == 'support'
                 else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:wasm-)?build@sha256:[0-9a-f]{64}'
             )
             assert re.fullmatch(expected_image_re, row['image'])
@@ -2164,49 +2164,36 @@ class WorkerToolCache(unittest.TestCase):
                 self.assertIn('workspace_support_signer_only=' + str(expected).lower(), output.read_text())
 
     def test_image_support_exact_readonly_worker_tool_reader(self):
-        job = JOBS['workspace-support-other']
-        steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-        selected = [step for step in steps if ('Identify pinned image Worker build tool' in step
-                    or 'id: worker-image-cache' in step
-                    or 'Prepare verified image Worker build tool' in step)]
-        self.assertEqual(len(selected), 3)
-        identity, restore, verify = selected
-        self.assertIn("if: matrix.execution == 'image'", identity)
-        for text in ('selection.json', 'workspace_support_profile_version',
-                     'oasis7_dev_test_worker', 'helper.is_symlink()',
-                     'os.execv(sys.executable'):
-            self.assertIn(text, identity)
-        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
-        expected_key = ('worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-image-meta.outputs.definition_sha }}')
-        if 'worker-build-cache' in cache_jobs:
-            writer = portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker')
-            worker_tool_cache_writer(writer)
-            expected_key = re.search(r'^          key: (worker-build-cli-v1-.*)$', writer, re.M)[1].replace('steps.worker-meta.outputs', 'steps.worker-image-meta.outputs')
-        self.assertIn(expected_key, restore)
-        self.assertIn('steps.worker-image-meta.outputs.root', restore)
-        self.assertNotIn('restore-keys:', restore)
-        self.assertNotIn('actions/cache/save@', job)
-        self.assertNotIn('GH_TOKEN:', job)
-        for step in selected:
-            self.assertNotIn('continue-on-error:', step)
-        for step in (restore, verify):
-            expr = re.search(r'^        if: (.*)$', step, re.M)[1]
+        for wf_path in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+            wf_text = (ROOT / wf_path).read_text()
+            self.assertNotIn('worker-build-cli-v1', wf_text)
+            job = workflow_jobs(wf_text)['workspace-support-other']
+            steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
+            selected = [step for step in steps if 'Verify preinstalled image Worker build tool' in step]
+            self.assertEqual(len(selected), 1)
+            verify = selected[0]
+            self.assertIn('id: worker-image-meta', verify)
+            self.assertIn("if: matrix.execution == 'image'", verify)
+            self.assertIn('timeout-minutes: 2', verify)
+            for text in ('selection.json', 'workspace_support_profile_version',
+                         'oasis7_dev_test_worker', '/opt/oasis7-worker',
+                         'helper.is_symlink()', "'check', '--root', root"):
+                self.assertIn(text, verify)
+            self.assertNotIn('actions/cache/save@', job)
+            self.assertNotIn('GH_TOKEN:', job)
+            self.assertNotIn('continue-on-error:', verify)
+            expr = re.search(r'^        if: (.*)$', verify, re.M)[1]
             for mode in ('host', 'image'):
-                for root in ('', '/fixture/tool'):
-                    values = {'matrix.execution': mode, 'steps.worker-image-meta.outputs.root': root}
-                    self.assertEqual(effective_job_condition(expr, values, ['success']),
-                                     mode == 'image' and bool(root))
-                    self.assertFalse(effective_job_condition(expr, values, ['failure']))
-        self.assertIn('python3 scripts/ci-worker-build.py check', verify)
-        self.assertIn('python3 scripts/ci-worker-build.py ensure', verify)
-        self.assertIn('check --root "$WORKER_TOOL_ROOT"', verify)
-        self.assertIn('ensure --root "$WORKER_TOOL_ROOT"', verify)
-        self.assertIn('WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}', verify)
-        self.assertIn('timeout-minutes: 11', verify)
-        execute = workflow_step_script(job, 'Execute selected group')
-        self.assertIn('export PATH="$WORKER_TOOL_ROOT/bin:$PATH"', execute)
-        self.assertLess(job.index('Prepare verified image Worker build tool'),
-                        job.index('Execute selected group'))
+                values = {'matrix.execution': mode}
+                self.assertEqual(effective_job_condition(expr, values, ['success']), mode == 'image')
+                self.assertFalse(effective_job_condition(expr, values, ['failure']))
+            self.assertIn('WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.root }}', job)
+            execute = workflow_step_script(job, 'Execute selected group')
+            self.assertIn('export PATH="$WORKER_TOOL_ROOT/bin:$PATH"', execute)
+            self.assertLess(job.index('Verify preinstalled image Worker build tool'),
+                            job.index('Identify pinned image Worker wasm-bindgen'))
+            self.assertLess(job.index('Verify preinstalled image Worker build tool'),
+                            job.index('Execute selected group'))
 
     def test_exact_readers_and_sole_trusted_writer(self):
         cache_workflow = (ROOT / '.github/workflows/rust-cache.yml').read_text()
@@ -2243,39 +2230,29 @@ class WorkerToolCache(unittest.TestCase):
                 '          restore-keys: worker-build-cli-\n          key: worker-build-cli-v1-', 1))
 
     def test_prepare_hit_miss_and_real_failure_propagation(self):
-        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())
-        targets = ([('writer', portable_cache_host_layout(cache_jobs['worker-build-cache'], 'worker'),
-                     'name: Prepare verified Worker build tool')] if 'worker-build-cache' in cache_jobs else [])
-        if 'workspace-support-legacy' in JOBS:
-            targets.append(('legacy', JOBS['workspace-support-legacy'], 'name: Prepare verified Worker build tool'))
-        targets.append(('image', JOBS['workspace-support-other'], 'name: Prepare verified image Worker build tool'))
-        for name, job, step_name in targets:
-            step = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-                        if step_name in step)
-            self.assertIn('timeout-minutes: 11', step)
-            script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-            for hit, command in [('true', 'check'), ('false', 'ensure'), ('', 'ensure')]:
-                for code in (0, 19):
-                    with self.subTest(job=name, hit=hit, code=code), tempfile.TemporaryDirectory() as temporary:
-                        root = Path(temporary).resolve()
-                        archive = root / 'archive'
-                        archive.mkdir()
-                        isolated = script.replace('restored=/.cache/oasis7/worker-build/0.7.5',
-                                                  'restored="$FIXTURE_ARCHIVE_ROOT"')
-                        stub = """python3() {
-                          if [[ "$1" == scripts/ci-worker-build.py && "$2" != metadata ]]; then
-                            printf 'called:%s\\n' "$*"
-                            return "$CODE"
-                          fi
-                          command python3 "$@"
-                        };
-"""
-                        result = subprocess.run(['bash', '-euo', 'pipefail', '-c', stub + isolated + '\necho reached-build'],
-                            env=dict(os.environ, TOOL_CACHE_HIT=hit, CODE=str(code), XDG_CACHE_HOME=str(root / 'cache'),
-                                     FIXTURE_ARCHIVE_ROOT=str(archive), WORKER_TOOL_ROOT=str(archive)), text=True, capture_output=True)
-                        self.assertEqual(result.returncode, code, result.stderr)
-                        self.assertIn('called:scripts/ci-worker-build.py ' + command, result.stdout)
-                        self.assertEqual('reached-build' in result.stdout, code == 0)
+        script = workflow_step_script(JOBS['workspace-support-other'],
+                                      'Verify preinstalled image Worker build tool')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            tool_root = root / 'opt-worker'
+            (tool_root / 'bin').mkdir(parents=True)
+            binary = tool_root / 'bin/worker-build'
+            binary.write_text('#!/bin/bash\necho 0.7.5\n')
+            binary.chmod(0o755)
+            (root / 'selection.json').write_text('{"scope":"full"}')
+            output = root / 'output'
+            env = dict(os.environ, RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output),
+                       OASIS7_IMAGE_WORKER_ROOT=str(tool_root))
+            ok = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
+                                cwd=ROOT, env=env, text=True, capture_output=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(output.read_text(), f'root={tool_root}\n')
+            output.unlink()
+            binary.write_text('#!/bin/bash\necho 0.9.9\n')
+            bad = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
+                                 cwd=ROOT, env=env, text=True, capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse(output.exists())
 
 class PriorityRunnerRoutingContractTests(unittest.TestCase):
     def test_ci_priority_label_routes_same_repo_pr_required_jobs_only(self):

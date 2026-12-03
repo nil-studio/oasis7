@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::task_factory_quote::{
     TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteDeniedV1, TaskFactoryQuoteRequestV1,

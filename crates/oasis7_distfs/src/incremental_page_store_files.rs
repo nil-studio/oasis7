@@ -1,61 +1,26 @@
 use super::*;
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::{
-    fs::OpenOptions,
     io::{Read, Seek, SeekFrom, Write},
     sync::atomic::AtomicU64,
 };
 static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<()> {
-    if if directory {
-        !metadata.is_dir()
-    } else {
-        !metadata.is_file()
-    } {
-        return Err(PageStoreError::Corrupt("physical path type"));
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: geteuid has no caller preconditions.
-        if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o022 != 0 {
-            return Err(PageStoreError::Corrupt("physical path owner/write mode"));
-        }
-    }
-    Ok(())
-}
 pub(super) fn directory(path: &Path) -> Result<()> {
-    metadata(&fs::symlink_metadata(path)?, true)
+    oasis7_private_fs::directory(path).map_err(Into::into)
 }
 pub(super) fn create_directory(path: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    builder.mode(0o700);
-    builder.create(path)?;
+    oasis7_private_fs::create_directory(path)?;
     sync(path)?;
     if let Some(parent) = path.parent() {
         sync(parent)?;
     }
     Ok(())
 }
-fn options() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    #[cfg(unix)]
-    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    options
+pub(super) fn options() -> Result<oasis7_private_fs::PrivateOpenOptions> {
+    oasis7_private_fs::file_options().map_err(Into::into)
 }
 pub(super) fn open_regular(path: &Path) -> Result<File> {
-    let before = fs::symlink_metadata(path)?;
-    metadata(&before, false)?;
-    let file = options().read(true).open(path)?;
-    let after = file.metadata()?;
-    metadata(&after, false)?;
-    #[cfg(unix)]
-    if before.dev() != after.dev() || before.ino() != after.ino() {
-        return Err(PageStoreError::Corrupt("physical path changed"));
-    }
-    Ok(file)
+    oasis7_private_fs::open_regular(path).map_err(Into::into)
 }
 pub(super) fn sync_metered(
     path: &Path,
@@ -67,19 +32,7 @@ pub(super) fn sync_metered(
     sync(path)
 }
 pub(super) fn sync(path: &Path) -> Result<()> {
-    let before = fs::symlink_metadata(path)?;
-    // System ancestors need not be owned by the store. Their directory fsync
-    // is still required when creating a fresh child, with O_NOFOLLOW.
-    let file = options().read(true).open(path)?;
-    let after = file.metadata()?;
-    if before.is_dir() != after.is_dir() || before.file_type().is_symlink() {
-        return Err(PageStoreError::Corrupt("physical sync path"));
-    }
-    #[cfg(unix)]
-    if before.dev() != after.dev() || before.ino() != after.ino() {
-        return Err(PageStoreError::Corrupt("physical sync identity"));
-    }
-    file.sync_all()?;
+    let _file = oasis7_private_fs::sync(path)?;
     #[cfg(test)]
     FAIL_AFTER_SYNC.with(|slot| -> Result<()> {
         let mut slot = slot.borrow_mut();
@@ -136,7 +89,7 @@ pub(super) fn create_store(root: &Path) -> Result<()> {
         create_directory(&root.join(name))?;
     }
     for (name, bytes) in [("lease", &b""[..]), ("format", FORMAT)] {
-        let mut file = options()
+        let mut file = options()?
             .write(true)
             .create_new(true)
             .open(root.join(name))?;
@@ -192,29 +145,10 @@ pub(super) fn open_store(root: &Path) -> Result<File> {
     Ok(file)
 }
 pub(super) fn validate_lease(root: &Path, file: &File) -> Result<()> {
-    let current = fs::symlink_metadata(root.join("lease"))?;
-    metadata(&current, false)?;
-    if current.len() != 0 {
-        return Err(PageStoreError::Corrupt("physical lease payload"));
-    }
-    #[cfg(unix)]
-    {
-        let opened = file.metadata()?;
-        if current.dev() != opened.dev() || current.ino() != opened.ino() || current.nlink() != 1 {
-            return Err(PageStoreError::Corrupt("physical lease identity"));
-        }
-    }
-    Ok(())
+    oasis7_private_fs::validate_empty_file(&root.join("lease"), file).map_err(Into::into)
 }
 pub(super) fn exists(path: &Path) -> Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(value) => {
-            metadata(&value, false)?;
-            Ok(true)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    oasis7_private_fs::exists(path).map_err(Into::into)
 }
 pub(super) fn read(
     path: &Path,
@@ -336,7 +270,7 @@ pub(super) fn new_stage(root: &Path) -> Result<(PathBuf, File)> {
         let path = root
             .join("staging")
             .join(format!("{}-{sequence}", std::process::id()));
-        match options()
+        match options()?
             .read(true)
             .write(true)
             .create_new(true)

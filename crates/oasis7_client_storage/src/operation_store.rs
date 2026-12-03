@@ -158,7 +158,7 @@ pub fn read_client_state_with<Payload: serde::de::DeserializeOwned>(
     }
     #[cfg(not(unix))]
     {
-        let _ = (kind, operation);
+        let _ = (key, kind, operation, &validate);
         Err("private client operation storage unsupported".into())
     }
 }

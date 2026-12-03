@@ -1,0 +1,82 @@
+[
+  [
+    "GET ",
+    "POST ",
+    405
+  ],
+  [
+    " HTTP/1.1",
+    "?bad HTTP/1.1",
+    404
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nHost: duplicate",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nContent-Length: 1",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nTransfer-Encoding: chunked",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nContent-Encoding: gzip",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nX-Oasis7-Upload-Token: x",
+    400
+  ],
+  [
+    "X-Oasis7-Signed-Request: ",
+    "X-Oasis7-Signed-Request: ff",
+    400
+  ],
+  [
+    "X-Oasis7-Session-Certificate: ",
+    "X-Oasis7-Session-Certificate: ff",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nContent-Length: 0\r\nContent-Length: 0",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nX-Oasis7-Signed-Request: 00",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nX-Oasis7-Session-Certificate: 00",
+    400
+  ],
+  [
+    "Host: localhost",
+    "Host: localhost\r\nHost : localhost",
+    400
+  ],
+  [
+    "\r\n\r\n",
+    "\r\n\r\nx",
+    400
+  ],
+  [
+    "\r\n\r\n",
+    "\r\n\r\nGET /v1/blobs/0000000000000000000000000000000000000000000000000000000000000000 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    400
+  ]
+]

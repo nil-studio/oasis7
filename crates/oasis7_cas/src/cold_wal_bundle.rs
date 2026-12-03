@@ -1,0 +1,294 @@
+//! Local sealed WAL compression and verified CAS publication. The caller owns
+//! validation of WAL framing, scope, sealed status, roots and retirement.
+use crate::{
+    HashAlgorithm, LocalCasStore, WorldError,
+    archive_manifest::{ArchiveBundleV1, MAX_COLD_BUNDLE_BYTES, MAX_RAW_WAL_BYTES, WalOriginalV1},
+    bao_stream::{BAO_CHUNK_BYTES, BaoVerifiedStreamWriter, leaf_hash, parent_hash},
+    decode_local_blob_with,
+};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Cursor, Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const WINDOW_LOG: u32 = 23;
+type ProofTree = Vec<Vec<[u8; 32]>>;
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+struct Scratch(PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The source must already be authenticated as a sealed WAL segment by the
+/// caller. This copies exactly the declared original, never removes it, and
+/// returns only after the compressed CID is durably published and pinned.
+pub fn seal_wal_segment_to_cas(
+    store: &LocalCasStore,
+    scope: &str,
+    original: WalOriginalV1,
+    mut source: impl Read,
+) -> Result<ArchiveBundleV1, WorldError> {
+    if !cfg!(unix)
+        || store.hash_algorithm() != HashAlgorithm::Blake3
+        || original.byte_len == 0
+        || original.byte_len > MAX_RAW_WAL_BYTES
+    {
+        return Err(invalid("unsupported archive store or original bound").into());
+    }
+    crate::pin_store::check_public_pin_scope(scope)?;
+    store.ensure_dirs()?;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let prefix = format!(".cold-wal-{}-{sequence}", std::process::id());
+    let path = store.root().join(format!("{prefix}.zst"));
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    let _scratch = Scratch(path);
+    let mut buffer = vec![0; BAO_CHUNK_BYTES];
+    let mut original_hash = blake3::Hasher::new();
+    let mut remaining = original.byte_len as usize;
+    let mut encoder = zstd::stream::Encoder::new(&mut file, 3)?;
+    encoder.window_log(WINDOW_LOG)?;
+    while remaining > 0 {
+        let length = remaining.min(buffer.len());
+        source.read_exact(&mut buffer[..length])?;
+        original_hash.update(&buffer[..length]);
+        encoder.write_all(&buffer[..length])?;
+        remaining -= length;
+    }
+    if source.read(&mut [0])? != 0 || original_hash.finalize().as_bytes() != &original.hash {
+        return Err(invalid("sealed WAL original identity mismatch").into());
+    }
+    encoder.finish()?;
+
+    let compressed_len = u32::try_from(file.metadata()?.len())
+        .map_err(|_| invalid("cold bundle length overflow"))?;
+    if compressed_len == 0 || compressed_len > MAX_COLD_BUNDLE_BYTES {
+        return Err(invalid("cold bundle exceeds bound").into());
+    }
+    let (cid, tree) = proof_tree(&mut file, compressed_len, &mut buffer)?;
+    let root = tree.last().unwrap()[0];
+    let mut writer = BaoVerifiedStreamWriter::new(
+        store.root().join(format!("{prefix}.verified")),
+        cid,
+        root,
+        u64::from(compressed_len),
+    )?;
+    file.seek(SeekFrom::Start(0))?;
+    let mut remaining = compressed_len as usize;
+    let mut index = 0usize;
+    while remaining > 0 {
+        let length = remaining.min(buffer.len());
+        file.read_exact(&mut buffer[..length])?;
+        let mut siblings = Vec::with_capacity(tree.len() - 1);
+        let mut node = index;
+        for level in tree.iter().take(tree.len() - 1) {
+            siblings.push(level[node ^ 1]);
+            node >>= 1;
+        }
+        writer.push_chunk(&buffer[..length], &siblings)?;
+        remaining -= length;
+        index += 1;
+    }
+    let published = writer.publish(store, scope)?;
+    Ok(ArchiveBundleV1 {
+        cid: published.cid(),
+        compressed_len: published.byte_len(),
+        original,
+    })
+}
+
+/// Retain only bounded chunk hashes, not the compressed segment. The padding
+/// is private to this publication proof; the independent BLAKE3 CID is the
+/// persistent identity, not this temporary proof tree.
+fn proof_tree(
+    file: &mut File,
+    length: u32,
+    buffer: &mut [u8],
+) -> io::Result<([u8; 32], ProofTree)> {
+    file.seek(SeekFrom::Start(0))?;
+    let chunks = (length as usize).div_ceil(buffer.len());
+    let mut leaves = Vec::with_capacity(chunks.next_power_of_two());
+    let mut hash = blake3::Hasher::new();
+    let mut remaining = length as usize;
+    while remaining > 0 {
+        let size = remaining.min(buffer.len());
+        file.read_exact(&mut buffer[..size])?;
+        hash.update(&buffer[..size]);
+        leaves.push(leaf_hash(leaves.len() as u64, &buffer[..size]));
+        remaining -= size;
+    }
+    leaves.resize(chunks.next_power_of_two(), [0; 32]);
+    let mut tree = vec![leaves];
+    while tree.last().unwrap().len() > 1 {
+        let parent = tree
+            .last()
+            .unwrap()
+            .chunks_exact(2)
+            .map(|pair| parent_hash(pair[0], pair[1]))
+            .collect();
+        tree.push(parent);
+    }
+    Ok((*hash.finalize().as_bytes(), tree))
+}
+
+/// Both the compressed CAS CID and the original WAL bytes must verify before
+/// returning the consumer's provisional result. The consumer must exhaust the
+/// reader and must not publish externally visible effects before success.
+/// Each zstd decoder is configured for an at-most 8 MiB history window.
+pub fn stream_cold_wal_bundle<T>(
+    store: &LocalCasStore,
+    bundle: ArchiveBundleV1,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<T, WorldError> {
+    bundle.validate()?;
+    if store.hash_algorithm() != HashAlgorithm::Blake3 {
+        return Err(invalid("archive requires BLAKE3 CAS").into());
+    }
+    let cid = hex::encode(bundle.cid);
+    let file = crate::store::open_existing_blob(&store.blob_path(&cid)?)?.ok_or_else(|| {
+        WorldError::BlobNotFound {
+            content_hash: cid.clone(),
+        }
+    })?;
+    let original_hash = hex::encode(bundle.original.hash);
+    // Reuse the exact existing verified codec for the logical compressed
+    // bundle and for its original bytes (O7CBLOB1 framing supplied in memory).
+    let mut header = [0u8; 80];
+    header[..8].copy_from_slice(b"O7CBLOB1");
+    header[8..16].copy_from_slice(&u64::from(bundle.original.byte_len).to_le_bytes());
+    header[16..].copy_from_slice(original_hash.as_bytes());
+    let (value, receipt) = decode_local_blob_with(
+        HashAlgorithm::Blake3,
+        &cid,
+        file,
+        bundle.compressed_len as usize,
+        Some(WINDOW_LOG),
+        |reader| {
+            let (value, receipt) = decode_local_blob_with(
+                HashAlgorithm::Blake3,
+                &original_hash,
+                Cursor::new(header).chain(reader),
+                bundle.original.byte_len as usize,
+                Some(WINDOW_LOG),
+                consume,
+            )
+            .map_err(|error| io::Error::other(format!("{error:?}")))?;
+            if receipt.decoded_bytes != bundle.original.byte_len as usize {
+                return Err(invalid("cold WAL original length mismatch"));
+            }
+            Ok(value)
+        },
+    )?;
+    if receipt.decoded_bytes != bundle.compressed_len as usize {
+        return Err(invalid("cold bundle compressed length mismatch").into());
+    }
+    Ok(value)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn store() -> LocalCasStore {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        LocalCasStore::new(std::env::temp_dir().join(format!(
+            "o7-cold-wal-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+
+    fn original(bytes: &[u8]) -> WalOriginalV1 {
+        WalOriginalV1 {
+            byte_len: bytes.len() as u32,
+            hash: *blake3::hash(bytes).as_bytes(),
+        }
+    }
+
+    #[test]
+    fn cold_bundle_roundtrip_pin_retry_and_physical_corruption() {
+        let store = store();
+        // Incompressible data exercises multiple chunks and odd-tree padding.
+        let mut state = 17u64;
+        let bytes: Vec<u8> = (0..BAO_CHUNK_BYTES * 2 + 73)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        let bundle =
+            seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
+        assert_eq!(
+            seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap(),
+            bundle
+        );
+        assert!(bundle.compressed_len as usize > BAO_CHUNK_BYTES * 2);
+        let cid = hex::encode(bundle.cid);
+        assert!(store.is_effectively_pinned(&cid).unwrap());
+        store.prune_orphan_blobs().unwrap();
+        let reopened = LocalCasStore::new(store.root());
+        let restored = stream_cold_wal_bundle(&reopened, bundle, |reader| {
+            let mut out = Vec::new();
+            reader.read_to_end(&mut out)?;
+            Ok(out)
+        })
+        .unwrap();
+        assert_eq!(restored, bytes);
+        assert!(stream_cold_wal_bundle(&reopened, bundle, |_| Ok(())).is_err());
+        let mut wrong = bundle;
+        wrong.original.hash[0] ^= 1;
+        assert!(
+            stream_cold_wal_bundle(&reopened, wrong, |r| io::copy(r, &mut io::sink())).is_err()
+        );
+        let path = store.blob_path(&cid).unwrap();
+        let mut corrupt = fs::read(&path).unwrap();
+        corrupt[0] ^= 1;
+        fs::write(path, corrupt).unwrap();
+        assert!(
+            stream_cold_wal_bundle(&reopened, bundle, |r| io::copy(r, &mut io::sink())).is_err()
+        );
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+
+    #[test]
+    fn compressible_source_and_invalid_original_bounds() {
+        let store = store();
+        let bytes = vec![7; 1024 * 1024];
+        let mut wrong = original(&bytes);
+        wrong.hash[0] ^= 1;
+        assert!(seal_wal_segment_to_cas(&store, "archive", wrong, bytes.as_slice()).is_err());
+        assert!(seal_wal_segment_to_cas(&store, "archive", original(&bytes), &bytes[..9]).is_err());
+        let mut wrong = original(&bytes);
+        wrong.byte_len -= 1;
+        assert!(seal_wal_segment_to_cas(&store, "archive", wrong, bytes.as_slice()).is_err());
+        wrong.byte_len = MAX_RAW_WAL_BYTES + 1;
+        assert!(seal_wal_segment_to_cas(&store, "archive", wrong, bytes.as_slice()).is_err());
+        assert!(store.list_effective_pins().unwrap().is_empty());
+        let bundle =
+            seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
+        assert!(bundle.compressed_len < 4096);
+        assert_eq!(
+            stream_cold_wal_bundle(&store, bundle, |reader| io::copy(reader, &mut io::sink()))
+                .unwrap(),
+            bytes.len() as u64
+        );
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+}

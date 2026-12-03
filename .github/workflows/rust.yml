@@ -3002,7 +3002,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2' || '' }}
+      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
       options: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && '--user 1001:1001' || matrix.execution == 'signer-image' && '--user 1001:1001' || '' }}
       credentials:
         username: ${{ github.actor }}
@@ -3122,7 +3122,7 @@ jobs:
         if: matrix.execution == 'image'
         with:
           save-if: false
-          shared-key: ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2
+          shared-key: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3134,55 +3134,34 @@ jobs:
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
-      - name: Identify pinned image Worker build tool
+      - name: Verify preinstalled image Worker build tool
         id: worker-image-meta
         if: matrix.execution == 'image'
         shell: bash
+        timeout-minutes: 2
         run: |
           python3 - "$RUNNER_TEMP/selection.json" <<'PY'
-          import json, os, sys
+          import json, os, subprocess, sys
           from pathlib import Path
           plan = json.loads(Path(sys.argv[1]).read_text())
           if not (plan.get('scope') == 'full' or 'workspace_support_profile_version' not in plan
                   or 'oasis7_dev_test_worker' in plan.get('workspace_support_profiles', [])):
               raise SystemExit(0)
+          root = os.environ.get('OASIS7_IMAGE_WORKER_ROOT', '/opt/oasis7-worker')
           helper = Path('scripts/ci-worker-build.py')
-          if not helper.exists() and not helper.is_symlink():
-              print('Historical source has no Worker cache helper; retaining the original verifier.')
-              raise SystemExit(0)
-          if helper.is_symlink() or not helper.is_file() or not helper.stat().st_size:
+          if helper.is_symlink() or (helper.exists() and (not helper.is_file() or not helper.stat().st_size)):
               raise SystemExit('Worker cache helper must be a nonempty regular file.')
-          # actions/cache stores names relative to the trusted host checkout.
-          if os.environ['GITHUB_WORKSPACE'] != '/__w/oasis7/oasis7':
-              raise SystemExit('Unexpected image workspace for the trusted Worker archive layout.')
-          archive_root = '/home/runner/.cache/oasis7/worker-build/0.7.5'
-          writer_workspace = '/home/runner/work/oasis7/oasis7'
-          restored_root = os.path.normpath(os.path.join(os.environ['GITHUB_WORKSPACE'],
-              os.path.relpath(archive_root, writer_workspace)))
+          if helper.exists():
+              subprocess.run([sys.executable, str(helper), 'check', '--root', root], check=True)
+          else:
+              binary = Path(root) / 'bin/worker-build'
+              if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+                  raise SystemExit('Preinstalled Worker build tool must be an executable regular file.')
+              if subprocess.check_output([str(binary), '--version'], text=True).strip() != '0.7.5':
+                  raise SystemExit('Preinstalled Worker build tool version must be 0.7.5.')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'restored_root={restored_root}\n')
-          os.execv(sys.executable, [sys.executable, str(helper), 'metadata', '--root', '/home/runner/.cache/oasis7/worker-build/0.7.5', '--github-output', os.environ['GITHUB_OUTPUT']])
+              output.write(f'root={root}\n')
           PY
-      - name: Restore exact image Worker build tool
-        id: worker-image-cache
-        if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.worker-image-meta.outputs.root }}
-          key: worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-image-meta.outputs.definition_sha }}
-      - name: Prepare verified image Worker build tool
-        if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
-        shell: bash
-        timeout-minutes: 11
-        env:
-          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}
-          TOOL_CACHE_HIT: ${{ steps.worker-image-cache.outputs.cache-hit }}
-        run: |
-          if [[ "$TOOL_CACHE_HIT" == true ]]; then
-            python3 scripts/ci-worker-build.py check --root "$WORKER_TOOL_ROOT"
-          else
-            python3 scripts/ci-worker-build.py ensure --root "$WORKER_TOOL_ROOT"
-          fi
       - name: Identify pinned image Worker wasm-bindgen
         id: worker-bindgen-meta
         if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
@@ -3241,7 +3220,7 @@ jobs:
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           SUPPORT_PARTITION: other
           SUPPORT_EXECUTION: ${{ matrix.execution }}
-          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}
+          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.root }}
           WORKER_WASM_BINDGEN_BIN: ${{ steps.worker-bindgen.outputs.bin }}
         run: |
           source scripts/ci-tests.sh

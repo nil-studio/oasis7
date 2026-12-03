@@ -1,3 +1,6 @@
+#[path = "incremental_private_fs_contract_tests.rs"]
+mod private_fs_contract_tests;
+
 #[path = "incremental_buffered_page_writer_tests.rs"]
 mod buffered_writer_tests;
 
