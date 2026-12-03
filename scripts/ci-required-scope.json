@@ -3845,7 +3845,8 @@
         "scripts/submit-module-release-attestation.sh",
         "scripts/tests/network-tier-manifest-v2*.test.py",
         "scripts/tests/provider-parity-p0-runtime-perf*.test.sh",
-        "scripts/tests/public-testnet-release-train-drill*.test.sh"
+        "scripts/tests/public-testnet-release-train-drill*.test.sh",
+        "scripts/tests/oasis7-node-wasm-metrics-monitor.test.py"
       ],
       "groups": [
         "operational_contracts"

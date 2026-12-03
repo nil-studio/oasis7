@@ -53,7 +53,7 @@
 ## 4. 单 Runner 4 核有界并发 vs 物理挂钟窗口串行红线
 
 1. **Shell 与 Python 契约工作池（`#6295`、`#6321`、`#6606`）**：
-   - `scripts/ci-tests.sh` 的 `run_parallel_contract_commands` 与 `scripts/ci-python-control-contracts.py` 的 `run_contract_batch` 默认取 `min(4, cpu_count)` 有界并发，按耗时降序优先提交重套件（单文件巨型套件补充按 `case.id()` 排序切分的确定性 `--shard INDEX/TOTAL`，如 `scripts/p2p-public-testnet-full-network-clean-room-adapter.test.py --shard 0/4 .. 3/4`）；
+   - `scripts/ci-tests.sh` 的 `run_parallel_contract_commands` 与 `scripts/ci-python-control-contracts.py` 的 `run_contract_batch` 默认取 `min(4, cpu_count)` 有界并发，按耗时降序优先提交重套件（单文件巨型套件补充按 `case.id()` 排序切分的确定性 `--shard INDEX/TOTAL`，如 `scripts/tests/p2p-public-testnet-full-network-clean-room-adapter.test.py --shard 0/4 .. 3/4`）；
    - 每个 worker 使用独立临时目录，按任务序号缓冲并加锁原子刷出 `stdout`/`stderr` 防止并发日志交错，任一任务失败立即停领新任务并精确透传首个非零退出码；
    - **本地检查兼容硬约束**：当 `OASIS7_LOCAL_CHECK=1` 时必须强制回退单流串行（`max_jobs=1`），兼容 `check-local.py` 的逐命令证据采集契约，同时提供 `OASIS7_*_JOBS=1` 串行排障开关。
 2. **前端 Vitest 双池分流与受控浏览器非阻塞并发（`#6697` `viewer-js-required` `10m08s -> 7m29s`）**：
@@ -92,13 +92,13 @@ python3 scripts/plan-rust-required-scope.py --profile pr-fast --base-ref origin/
 
 # 2. Python 契约提速/并行化：核对 test_inventory 用例数与身份零变化 + 本地串行兼容回归
 python3 scripts/ci-python-control-contracts.py local-governance
-python3 scripts/ci-local-check.test.py
+python3 scripts/tests/ci-local-check.test.py
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 
 # 3. 刷新 ordinary_harness_costs 时校验分片成本表契约
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
 TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py -k harness
-TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-formal-process.test.py TargetedArtifactPartitions
+TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-formal-process.test.py TargetedArtifactPartitions
 
 # 4. 切片边界与快速基线检查
 ./scripts/check-pr-boundaries.sh --slice Chore --allowed-crates <crate_or_none>

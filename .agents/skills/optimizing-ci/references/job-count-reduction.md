@@ -18,11 +18,11 @@
 | --- | --- | --- |
 | `scripts/ci-required-scope.json` | 声明路径规则（`rules`）、受控控制路径（`scoped_control_paths`）、合并宿主映射（`group_jobs`）及各项 `*_version` 能力开关 | `scripts/tests/plan-rust-required-scope.test.py` |
 | `scripts/plan-rust-required-scope.py` | 计算受影响包/组、校验配置 schema、判定候选源码是否支持对应版本能力（`tested_source_supports_capability`），不满足安全条件时 fail-closed 回退 `scope=full` | `scripts/tests/plan-rust-required-scope.test.py` |
-| `scripts/ci-contract-jobs.py` | 生成并校验 `.github/workflows/rust.yml` 中的托管合约 job 区块及版本跳过条件（`--write` / `--check`） | `scripts/ci-contract-jobs.test.py` |
-| `.github/workflows/rust.yml` | 定义 `select`、合并宿主 job、条件跳过（`if:`）、产物传递与 `required-gate` / `explicit-full-gate` 依赖图 | `scripts/tests/ci-workflow.test.py`、`scripts/resolve-product-doc-ci-range.test.py` |
-| `scripts/ci-required-result.py` | 在 `required-gate` 中根据 `plan` 与 `*_version` 将逻辑检查组映射到实际必须成功的宿主 job 或直接分片 | `scripts/ci-required-result.test.py` |
-| `scripts/ci-full-result.py` | 校验全量门禁收据与工作流定义摘要（`definition_digest`），升级任何 `*_version` 时必须同步允许集合 | `scripts/ci-full-result.test.py` |
-| `scripts/ci-custody-platform.py` | Custody 拆片打包、不可变测试清单导出（`export-inventory`）与零检出完整性验证（`validate --context-file`） | `scripts/ci-custody-platform.test.py` |
+| `scripts/ci-contract-jobs.py` | 生成并校验 `.github/workflows/rust.yml` 中的托管合约 job 区块及版本跳过条件（`--write` / `--check`） | `scripts/tests/ci-contract-jobs.test.py` |
+| `.github/workflows/rust.yml` | 定义 `select`、合并宿主 job、条件跳过（`if:`）、产物传递与 `required-gate` / `explicit-full-gate` 依赖图 | `scripts/tests/ci-workflow.test.py`、`scripts/tests/resolve-product-doc-ci-range.test.py` |
+| `scripts/ci-required-result.py` | 在 `required-gate` 中根据 `plan` 与 `*_version` 将逻辑检查组映射到实际必须成功的宿主 job 或直接分片 | `scripts/tests/ci-required-result.test.py` |
+| `scripts/ci-full-result.py` | 校验全量门禁收据与工作流定义摘要（`definition_digest`），升级任何 `*_version` 时必须同步允许集合 | `scripts/tests/ci-full-result.test.py` |
+| `scripts/ci-custody-platform.py`（已退役） | 历史 Custody 拆片打包、不可变测试清单导出与零检出完整性验证 | 已随 custody Worker 下线退役，不再作为现行测试入口 |
 | `scripts/ci-python-control-contracts.py` | 在 `workflow-governance` 中总控 `ci-authority` 受信测试：`EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅跑 `FIXED_TESTS` 红线子集并在候选侧跑完整新套件；其余契约套件在无全量策略迁移（`boundaries` 含 `ci-required-scope.json` / `ci-python-control-contracts.py`）时跑 `policy_sha` 全集，`FIXED_TESTS` 始终在受信侧强制执行且禁删改签名 | `scripts/tests/ci-python-control-contracts.test.py` |
 
 ## 3. 四大验证有效的缩减模式
@@ -78,13 +78,12 @@
 # 1. 同步并检查托管合约 job 区块
 python3 scripts/ci-contract-jobs.py --write
 python3 scripts/ci-contract-jobs.py --check
-python3 scripts/ci-contract-jobs.test.py
+python3 scripts/tests/ci-contract-jobs.test.py
 
-# 2. 校验门禁结果映射、custody 零检出上下文与产品文档范围不变量
-python3 scripts/ci-required-result.test.py
-python3 scripts/ci-full-result.test.py
-python3 scripts/ci-custody-platform.test.py
-python3 scripts/resolve-product-doc-ci-range.test.py RangeTests.test_workflow_wiring_is_baseline_only_and_cannot_override_exports
+# 2. 校验门禁结果映射与产品文档范围不变量
+python3 scripts/tests/ci-required-result.test.py
+python3 scripts/tests/ci-full-result.test.py
+python3 scripts/tests/resolve-product-doc-ci-range.test.py RangeTests.test_workflow_wiring_is_baseline_only_and_cannot_override_exports
 
 # 3. 完整工作流图、范围规划回归与跨版本 policy_sha 校验（详见 on-demand-scope-and-preflight.md §4）
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
@@ -94,7 +93,7 @@ python3 scripts/ci-python-control-contracts.py local-governance
 
 # 4. 同步修改 doc/testing/ci/*.md 设计文档时执行文档治理与追溯检查（需 markdown-it-py==3.0.0）
 ./scripts/doc-governance-check.sh
-python3 scripts/system-design-traceability-check.test.py
+python3 scripts/tests/system-design-traceability-check.test.py
 
 # 5. PR 切片边界与本地快速基线
 ./scripts/check-pr-boundaries.sh --slice Chore --allowed-crates none
@@ -103,9 +102,9 @@ python3 scripts/check-local.py --profile quick --base-ref origin/main
 
 提交前逐项核对 11 个高频陷阱：
 1. **宿主容器环境与 UID**：迁入 `ci-rust-build` 容器（`--user 1001:1001`）或其他宿主 job 时，核对 Python 3.12、`markdown-it-py` venv、`jq`、`ruby`、`rustc`/`cargo`/`clippy` 与 `safe.directory` 是否齐全。
-2. **`baseline` 步级环境变量禁令**：`scripts/resolve-product-doc-ci-range.test.py` 禁止 `baseline` 内任何步骤声明 `OASIS7_PRODUCT_DOC_BASE:` 或 `OASIS7_PRODUCT_DOC_HEAD:` 覆盖前序步骤写入的 `$GITHUB_ENV`。
+2. **`baseline` 步级环境变量禁令**：`scripts/tests/resolve-product-doc-ci-range.test.py` 禁止 `baseline` 内任何步骤声明 `OASIS7_PRODUCT_DOC_BASE:` 或 `OASIS7_PRODUCT_DOC_HEAD:` 覆盖前序步骤写入的 `$GITHUB_ENV`。
 3. **Rust 缓存配对 `if:` 不变量**：`scripts/tests/ci-workflow.test.py` 强制要求同一 job 内 `Stabilize Rust cache toolchains` 与 `Swatinem/rust-cache` 的 `if:` 表达式完全相同。
-4. **旁路工作流静态解析测试**：修改 `.github/workflows/codeql.yml` 等旁路工作流前，先检索对应测试（如 `scripts/security/codeql-rust-coverage.test.py` 对 `paths-ignore:` 的切分假设）。
+4. **旁路工作流静态解析测试**：修改 `.github/workflows/codeql.yml` 等旁路工作流前，先检索对应测试（如 `scripts/security/codeql-workflow.test.py`）。
 5. **负向突变单测替换范围**：在 `ci-workflow.test.py` 构造突变用例时，注意同一表达式可能在 job 级与多个 step 级同时出现，避免 `.replace(..., 1)` 只改第一处而漏测。
 6. **版本上限与旧基线模拟测试同步**：递增 `*_version` 后，同步更新 `plan-rust-required-scope.test.py` 的非法版本负向断言、旧基线回退测试（一并 `pop` 新增能力键）及 `ci-workflow.test.py` 的 `validate_candidate_graph`。
 7. **`rust.yml` 双投影字段列表同步**：向 `selection.json` 新增工作流消费字段时，必须同时更新 `select` 的 `workflow-plan` 与门禁共用的 `&validate-complete-selection` 两处 `fields` 投影及多键同现校验，并在 `ci-workflow.test.py` 的 `test_large_workflow_projection_preserves_fields_and_binds_complete_file_and_identity` 登记该 `fromJSON(needs.select.outputs.plan).<key>`。

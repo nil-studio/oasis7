@@ -33,7 +33,7 @@
 - **PR 取消与失败占比变化**：核对 PR `cancelled` 与 `failure` 耗时占 PR 总算力的比例是否实质下降（实测 PR 取消浪费从 `2,765 min/天` / `12.1%` 降至折合 `~511 min/天` / `4.0%`，降幅 **-81.5%**）。
 - **相关契约单测**：
   ```bash
-  python3 scripts/ci-full-result.test.py
+  python3 scripts/tests/ci-full-result.test.py
   TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py PriorityRunnerRoutingContractTests
   ```
 
