@@ -83,7 +83,7 @@ Runtime 的源码编译通过 API 的 `ModuleSourceCompiler` 过程内能力注�
 
 链节点进程组合由 `oasis7_chain_runtime` crate 拥有。同 package library 的 `execution_config` 拥有纯 release policy 与 retention profile 解释，binary 组装显式 `ExecutionDriverConfig` 后交给 execution driver，后者不读取进程根级 policy helper。执行桥和进程安全适配继续位于 binary。世界执行归 `oasis7_runtime`，授权投影构造归 `oasis7_world_service`，跨实现与进程适配留在 `oasis7`。纯投影承诺、规范编码和包含证明由 `oasis7_domain_types::formal_projection` 提供，并经 `oasis7_client_api::formal_projection` 兼容导出；世界适配函数 `world_service::formal_projection::commitments_for_world` 只枚举当前合法 audience、生成已提交投影并调用共享算法。客户端协议层不得反向依赖世界或节点；编码、hash domain、Merkle 结构和预算保持同一协议。
 
-本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。Stage S1 单权威宿主的端点持久化与崩溃恢复由 oasis7_runtime（CommandWal + DedupSlot64 + SnapshotView / oasis7_cas）闭环负责；Stage S2 多验证者共识复制与 KMS 签名由 L4 共识宿主（见 bft-sequencer-and-kms.design.md）承载，不再耦合旧 oasis7_distfs / oasis7_node，进程入口消费这些接口，不形成第二套存储或恢复实现。
+本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。Stage S1 单权威宿主的端点持久化与崩溃恢复由 oasis7_runtime（CommandWal + DedupSlot64 + SnapshotView / oasis7_cas）闭环负责；Stage S2 多验证者共识复制与 KMS 签名由 L4 共识宿主（见 ../p2p/bft-sequencer-and-kms.design.md）承载，不再耦合旧 oasis7_distfs / oasis7_node，进程入口消费这些接口，不形成第二套存储或恢复实现。
 
 Node snapshot 与目录存储观测到奖励运行时输入的宿主适配由实际消费它的 `oasis7_chain_runtime` reward host 拥有；core 不通过该适配依赖 Node。恢复宿主的 `BusinessIndexNodeReader` 直接消费 Formal Protocol 合同，DistFS 只保留 core 测试所需依赖。真实 Node 消费者 Chain/Viewer 直接转发 `oasis7_node/libp2p`，不经 core 传播网络 feature；这些消费者自身的 Node/DistFS 依赖仍会使其随节点实现变化而重编。
 
