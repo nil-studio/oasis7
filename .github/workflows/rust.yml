@@ -609,6 +609,12 @@ jobs:
             else
               printf '# unavailable\n' > "$RUNNER_TEMP/changed-files.txt"
             fi
+            if [[ -f "$RUNNER_TEMP/selection.json" ]]; then
+              rm -rf "$RUNNER_TEMP/ci-selection"
+              mkdir -p "$RUNNER_TEMP/ci-selection"
+              cp "$RUNNER_TEMP/selection.json" "$RUNNER_TEMP/ci-selection/selection.json"
+              cp "$RUNNER_TEMP/changed-files.txt" "$RUNNER_TEMP/ci-selection/changed-files.txt"
+            fi
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -619,9 +625,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.selection-artifacts.outputs.selection_artifact }}
-          path: |
-            ${{ runner.temp }}/selection.json
-            ${{ runner.temp }}/changed-files.txt
+          path: ${{ runner.temp }}/ci-selection
           if-no-files-found: error
           retention-days: 30
       - &select-windows-wal

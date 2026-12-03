@@ -754,6 +754,46 @@ class WindowsWalContract(unittest.TestCase):
         self.assertTrue(self.select(plan([self.package]), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan([self.package]), changed_files=[]))
 
+    def test_selection_artifact_stages_single_directory_without_multiline_path(self):
+        select_job = workflow_jobs(self.raw)['select']
+        upload_block = select_job.split(
+            'name: ${{ steps.selection-artifacts.outputs.selection_artifact }}\n', 1
+        )[1].split('      - ', 1)[0]
+        self.assertIn('path: ${{ runner.temp }}/ci-selection\n', upload_block)
+        self.assertNotIn('path: |', upload_block)
+        self.assertIn('if-no-files-found: error', upload_block)
+
+        step = select_job.split('      - id: selection-artifacts\n', 1)[1].split('      - uses:', 1)[0]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'github_output'
+            # Without selection.json, ci-selection staging dir is not created (upload-artifact fails closed)
+            res = subprocess.run(
+                ['bash', '-euo', 'pipefail', '-c', script],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_RUN_ID': '42',
+                     'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output)},
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((root / 'ci-selection').exists())
+
+            # With selection.json present, both selection.json and changed-files.txt are staged in ci-selection/
+            plan_payload = '{"scope":"targeted"}\n'
+            (root / 'selection.json').write_text(plan_payload)
+            res = subprocess.run(
+                ['bash', '-euo', 'pipefail', '-c', script],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_RUN_ID': '42',
+                     'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output)},
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            staged = root / 'ci-selection'
+            self.assertEqual((staged / 'selection.json').read_text(), plan_payload)
+            self.assertEqual((staged / 'changed-files.txt').read_text(), '# unavailable\n')
+            self.assertEqual((root / 'changed-files.txt').read_text(), '# unavailable\n')
+            self.assertEqual((root / 'selection.json').read_text(), plan_payload)
+
     def gate(self, needs, selected='true', cas_selected='false'):
         from types import SimpleNamespace
         code = self.code('          # windows-wal-gate/v1\n', '          # windows-wal-gate-end')
