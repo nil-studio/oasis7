@@ -4,6 +4,7 @@
 - Owner role：`runtime_engineer`；共同审读：Runtime、DistFS/P2P、WASM、`blockchain_ops_engineer`、`qa_engineer`。
 - 适用范围：显式选择新状态承诺与存储格式的新建世界，从其创世被接受后保留完整历史。
 - 固定源码基线：`112a627e889cb0601ed368b2c0be204e39e7554a`，2026-10-28；源码事实与目标分列于 §3。
+- Stage S1 架构校准（2026-12-02）：对齐 [世界运行时总设计](../design.md) 热/温/冷三层分离基线——在线热态收敛于 SnapshotView 结构共享，温态提交与崩溃恢复统一归口 oasis7_runtime（CommandWal + DedupSlot64 + LATEST_CHECKPOINT），冷态无损历史由 CheckpointWorker 将封存日志段经 zstd 压缩归档至 oasis7_cas（ArchiveManifest）；Stage S1 不再耦合旧 oasis7_distfs / oasis7_chain_runtime / oasis7_node。
 - 上游：[完整历史产品要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#lws-requirements)；相关设计：[既有物理存储优化](formal-world-storage-efficiency.design.md#des-lws-002)、[Runtime 提交与恢复](../design.md#runtime-authority-commit-recovery-target)。
 - 问题来源：[#5196](https://github.com/nil-studio/oasis7/issues/5196) 的全量 checkpoint 累积，以及 [#5197](https://github.com/nil-studio/oasis7/issues/5197) 的历史物化、事务深拷贝与全量编码。本设计不等于这些运行世界已修复。
 
@@ -61,7 +62,9 @@ Runtime 拥有确定性执行和完整 write-set；WASM/模块 owner 定义控�
 | roots 与回收 | replication orphan sweep 保护平面的 file index、effective pins、legacy cold refs | typed root 图保护树页、历史、工件、控制状态及活动操作 | 现有 sweep 不能直接覆盖新对象图 | [cas_retention](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_node/src/replication/cas_retention.rs) |
 | 新状态承诺与事务 | 本设计的新根集、write-set 和 commit catalog 尚未实现 | 新创世明确版本，提交与恢复使用相同根集 | 全部新格式行为、兼容拒绝和规模证据待实现 | Runtime / P2P / QA |
 
+
 ## 4. 边界与结构
+**Stage S1 热/温/冷职责收口**：（1）**热态（`oasis7_world_state`）** 仅维护当前有效世界状态与受控热窗口，通过 `Arc` 页/桶与 `incremental_field_overlay` 结构共享保障 `SnapshotView` 克隆 `< 1 ms`、常驻进程 RSS `<= 512 MiB`；（2）**温态（`oasis7_runtime`）** 通过 `32 B "O7WL"` 帧 `CommandWal` 组提交 `fdatasync`、固定 `16 MiB`（`262,144 × 64 B DedupSlot64`）幂等表与原子 `LATEST_CHECKPOINT` 闭环承载崩溃恢复，移除 `oasis7_distfs`、`oasis7_chain_runtime` 与 `oasis7_node` 在 Stage S1 端点恢复中的职责；（3）**冷态（`oasis7_cas`）** 由后台 `CheckpointWorker` 将已封存的 `CommandWal` / `DomainEvent` 段经 `zstd` 压缩写入内容寻址冷包并更新 `ArchiveManifest (tick_range, start_root, end_root, bundle_cid)`，随后淘汰本地旧 WAL 段。
 
 | 组件 | 拥有的内容 | 允许的职责 | 权限边界 |
 | --- | --- | --- | --- |
@@ -109,6 +112,8 @@ Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-46fb6d36-e9c9-4
 页面、历史段和大工件通过有界读取接口访问。大 value/artifact 使用带有序长度索引的 chunk 树，逻辑 offset 定位到交叠块，不从起点重解前缀。受信任对象根及路径证明可以认证新格式范围；只有传输 checksum 的分片仍须在接收端完成其逻辑对象/根验证，二者不能混称。缺页、损坏、预算不足、取消和权限失效分别可判定。
 
 恢复后必须与不中断执行的对照分支接受相同合法新输入，核对新请求身份、分配序列、费用/结算、模块唤醒与实际工作结果。当前 root 相同、历史可读或所有新请求都被拒绝，均不足以证明恢复可继续工作。
+
+**Stage S1 恢复与冷史按需回放路径**：在线崩溃恢复仅需从 `oasis7_cas` 加载 `LATEST_CHECKPOINT`（`256 KiB` 分块共享快照）并顺序重放尾部未归档 `CommandWal` 帧；针对已离开热窗口的历史区间读取与审计回放，按 `ArchiveManifest` 定位最近前缀 CAS 快照与对应冷归档段按需流式重放，不将冷历史重新装入在线执行工作集。
 
 ## 6. 接口与数据合同
 
@@ -191,6 +196,8 @@ reducer、授权、调度和模块输出通过同一事务的细粒度读写接�
 pending ledger 至少区分 intent durable、DispatchedOrUnknown、result durable、已被获准提交消费及明确拒绝/取消处置，并独立登记保护根。世界事务未接受不抹除真实外部效果；超时、断连或响应丢失只按原身份查询或使用原结果，provider 无法核对时保留 blocked/unknown。没有外部幂等条件时不承诺物理恰好一次。较早形成的 RootSet 只绑定原 operation/attempt 和内容 refs，最终 commit ID/证明关联遵守 §6.1 的独立账本规则。
 
 提交后的派发、未知或 receipt 事实先追加到该独立幂等 ledger，再作为原 effect identity 的输入由后继事务纳入 effects 根和原结果历史；不原地修改已接受对象，也不自行取得提交权。查询区分已提交 effects 与待确认投递事实。未消费或未解决义务保持根保护，世界 overlay 丢弃、读者超时和缓存淘汰均不解除它们。
+
+**待执行动作与运行控制根编码收敛（Stage S1）**：取消为全部 92 类待执行动作逐一拆写专用 `ObjectStore` 叶子编解码器与状态内双份历史的过渡要求。高频热实体页继续采用 `Arc` 结构共享；低频待执行控制、治理与挂起动作统一在共享控制页内采用确定性 Canonical CBOR 整页编码，已完结历史随封存 WAL/事件段转入 `oasis7_cas` 冷归档，不再常驻 `WorldState`。
 
 ### 6.3 跨组件接口
 
@@ -293,6 +300,8 @@ Trace refs: O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；承接 [REQ-LWS-008](.
 取消在有界工作边界释放未发布 buffer/普通 read lease，保留原 operation、固定根和已验证进度；下次重新核验授权及根后续做，不切换成 latest。派发或发布已开始的 unknown、未解决 obligation 和维护 source/target 保护根不因取消消失，可转成小型持久引用。错误说明限制维度、完成范围与当前提交判定，不能将受限解释成历史不存在。
 
 应用计费不等于 RSS。allocator retained/fragmentation、线程栈、WASM/模块缓存和映射分别归因，尚未受该预算覆盖的部分给出独立上界或隔离策略。status 报告 hot/total history、index/cache/reader-held bytes、各类 reservation 与峰值、changed nodes/bytes、cold read/decode、backlog 和 unknown 数量；指标采集自身有界，不为打印统计遍历全历史。
+
+**Stage S1 持久化屏障与预算对齐**：`CheckpointWorker` 必须在完成 CAS 快照块落盘、冷归档段写入、`ArchiveManifest` 与 `LATEST_CHECKPOINT` 原子替换及父目录 `fsync` 后，方可 `unlink` 本地已封存 `wal_*.seg`；单权威宿主稳态内存硬上限对齐 `<= 512 MiB` RSS。跨独立故障域的多副本复制归入 Stage S2 共识层（见 [BFT 排序与 KMS 设计](../bft-sequencer-and-kms.design.md)）。
 
 ## 9. 质量与容量
 
