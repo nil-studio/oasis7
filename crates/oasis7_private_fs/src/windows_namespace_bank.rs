@@ -79,6 +79,41 @@ pub fn namespace() {
     dir.remove_file(Path::new("published")).unwrap();
     assert!(!dir.exists(Path::new("published")).unwrap());
     drop(stage);
+    // Replacement must work while callers and the backend's validator still
+    // hold DELETE-sharing Data handles to the existing target. MoveFileEx's
+    // ordinary replacement failed here even though absent-target rename passed.
+    let name = "existing-旧-🦀";
+    let mut previous = create(&dir, name, FileRole::Data);
+    previous.write_all(b"original inode").unwrap();
+    previous.sync_all().unwrap();
+    let original_identity = previous.security_facts().unwrap().identity;
+    let mut replacement = create(&dir, "replacement", FileRole::Data);
+    replacement.write_all(b"new inode").unwrap();
+    let replacement_identity = replacement.security_facts().unwrap().identity;
+    assert_ne!(original_identity, replacement_identity);
+    dir.replace(&mut replacement, Path::new(name)).unwrap();
+    previous.rewind().unwrap();
+    let mut original_bytes = Vec::new();
+    previous.read_to_end(&mut original_bytes).unwrap();
+    assert_eq!(original_bytes, b"original inode");
+    let mut current = dir.options(FileRole::Data).read(true).open(name).unwrap();
+    assert_eq!(
+        current.security_facts().unwrap().identity,
+        replacement_identity
+    );
+    let mut current_bytes = Vec::new();
+    current.read_to_end(&mut current_bytes).unwrap();
+    assert_eq!(current_bytes, b"new inode");
+    assert_eq!(
+        replacement.security_facts().unwrap().identity,
+        replacement_identity
+    );
+    // Reading a held inode is allowed; old name-bound capabilities must not
+    // attest the replacement's identity or flush it as the old named object.
+    assert!(previous.security_facts().is_err());
+    assert!(previous.sync_all().is_err());
+    drop((previous, current, replacement));
+    dir.remove_file(Path::new(name)).unwrap();
     let files: Vec<_> = (0..16)
         .map(|n| create(&dir, &format!("slot{n}"), FileRole::Data))
         .collect();

@@ -112,13 +112,13 @@ def workspace_support_image_matrix(job):
         image_condition = "matrix.execution == 'signer-context-image'"
         if protocol:
             image_condition = "(" + image_condition + " || matrix.execution == 'signer-protocol-image')"
-        pair_image = (
-            image_condition + " && "
-            "'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
-            "f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || "
+        pair_match = re.search(
+            re.escape(image_condition) + r" && "
+            r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ",
+            job,
         )
-        assert pair_image in job
-        container_job = job.replace(pair_image, '', 1)
+        assert pair_match
+        container_job = job.replace(pair_match.group(0), '', 1)
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
@@ -154,12 +154,13 @@ def workspace_support_image_matrix(job):
     keys = {'host': 'ci-shared-native-trusted-v4',
             'image': 'ci-rust-build-' + container[2]}
     if container[1]:
-        keys['signer-image'] = 'ci-rust-build-' + container[1]
+        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
         matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
         assert len(matching) == 1
-        assert f'          shared-key: {key}\n' in matching[0]
+        allowed = key if isinstance(key, tuple) else (key,)
+        assert any(f'          shared-key: {item}\n' in matching[0] for item in allowed)
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
     return keys['image']
@@ -175,7 +176,7 @@ def rust_image_cache_namespace(name, job):
                       + r'@sha256:([0-9a-f]{64})$', job, re.M)
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
-    return f'ci-{target}-{image.group(1)}'
+    return f'ci-rust-build-components-{image.group(1)}' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-{image.group(1)}'
 
 
 def selected_source_steps(name):

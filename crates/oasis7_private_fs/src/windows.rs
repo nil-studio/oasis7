@@ -19,9 +19,12 @@ use std::{
     },
 };
 use windows_sys::Win32::{
-    Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+    Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE},
     Storage::FileSystem::*,
     System::SystemServices::FILE_PERSISTENT_ACLS,
+    System::WindowsProgramming::{
+        FILE_RENAME_FLAG_POSIX_SEMANTICS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS,
+    },
 };
 
 // Includes 16 bounded owned path/parent sets, one serialized 128KiB SD,
@@ -29,6 +32,34 @@ use windows_sys::Win32::{
 pub const NAMESPACE_BYTES: usize = 1 << 20;
 pub const MAX_COMPONENTS: usize = 64;
 const MAX_OPEN_FILES: usize = 16;
+
+// FILE_RENAME_INFO's variable UTF16 tail, bounded by the same limit as wide().
+// Keep the official header layout without an unaligned byte buffer or pointers
+// into a one-element flexible-array field.
+#[repr(C)]
+struct RenameInfo {
+    flags: u32,
+    root: HANDLE,
+    name_bytes: u32,
+    name: [u16; 4097],
+}
+const _: () = {
+    assert!(
+        std::mem::offset_of!(RenameInfo, flags)
+            == std::mem::offset_of!(FILE_RENAME_INFO, Anonymous)
+    );
+    assert!(
+        std::mem::offset_of!(RenameInfo, root)
+            == std::mem::offset_of!(FILE_RENAME_INFO, RootDirectory)
+    );
+    assert!(
+        std::mem::offset_of!(RenameInfo, name_bytes)
+            == std::mem::offset_of!(FILE_RENAME_INFO, FileNameLength)
+    );
+    assert!(
+        std::mem::offset_of!(RenameInfo, name) == std::mem::offset_of!(FILE_RENAME_INFO, FileName)
+    );
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileRole {
@@ -496,24 +527,63 @@ impl PrivateDirectory {
             return Err(invalid());
         }
         let parents = self.parents(&target)?;
-        let _previous = match self.named_handle(&target) {
+        let previous = match self.named_handle(&target) {
             Ok(file) if file.metadata()?.is_file() => Some(file),
             Ok(_) => return Err(invalid()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
         source.file.sync_all()?;
-        let expected = facts(&source.file)?.0;
-        let before = wide(&source.path)?;
+        let expected = self.facts(&source.file)?.identity;
+        // Data handles share DELETE but need not request DELETE for ordinary IO.
+        // Reopen only this operation's source and bind its complete identity to
+        // the existing held capability before using the handle-based rename.
+        let rename = fs::OpenOptions::new()
+            .access_mode(DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&source.path)?;
+        if self.facts(&rename)?.identity != expected {
+            return Err(invalid());
+        }
         let after = wide(&target)?;
+        let mut info = RenameInfo {
+            flags: FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS,
+            root: ptr::null_mut(),
+            name_bytes: u32::try_from((after.len() - 1) * std::mem::size_of::<u16>())
+                .map_err(|_| invalid())?,
+            name: [0; 4097],
+        };
+        info.name[..after.len()].copy_from_slice(&after);
         source.failed.store(true, Ordering::Release);
-        // SAFETY: both bounded UTF16 names and all ancestor guards remain live.
-        // COPY_ALLOWED is deliberately absent: this is a namespace transaction.
+        // Keep NoDELETE leases authoritative even with POSIX replacement:
+        // require real DELETE access to the old target while it is still named.
+        // Retain both the security-validation and deletion-access handles.
+        let _target_delete = if let Some(previous) = &previous {
+            let file = fs::OpenOptions::new()
+                .access_mode(DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(&target)?;
+            if self.facts(&file)?.identity != facts(previous)?.0 {
+                return Err(invalid());
+            }
+            Some(file)
+        } else {
+            None
+        };
+        // SAFETY: the repr(C) header offsets are checked above; the whole fixed
+        // buffer and its exact bounded UTF16 name stay live. The noninheritable
+        // DELETE-capable handle names the verified source. POSIX replacement
+        // permits the validated old Data handles to stay open; no copy fallback
+        // or readonly-attribute override is allowed. This is process-crash
+        // namespace publication, not an OS-crash/directory-fsync guarantee.
         if unsafe {
-            MoveFileExW(
-                before.as_ptr(),
-                after.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            SetFileInformationByHandle(
+                rename.as_raw_handle(),
+                FileRenameInfoEx,
+                ptr::from_ref(&info).cast(),
+                u32::try_from(std::mem::size_of::<RenameInfo>()).map_err(|_| invalid())?,
             )
         } == 0
         {

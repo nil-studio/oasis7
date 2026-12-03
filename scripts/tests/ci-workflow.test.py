@@ -217,7 +217,7 @@ def rust_image_cache_namespace(name, job):
                       + r'@sha256:([0-9a-f]{64})$', job, re.M)
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
-    return f'ci-{target}-{image.group(1)}'
+    return f'ci-rust-build-components-{image.group(1)}' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-{image.group(1)}'
 
 
 def selected_source_steps(name):
@@ -1036,8 +1036,8 @@ class Workflow(unittest.TestCase):
         families = ast.literal_eval(next(node.value for node in source.body
             if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
                 and target.id == 'FAMILIES' for target in node.targets)))
-        expected_profiles = {'native', 'node', 'net', 'tooling'}
-        image_families = {'rust-image-components', 'rust-image-net', 'rust-image-tooling'}
+        expected_profiles = {'native', 'net'}
+        image_families = {'rust-image-components', 'rust-image-net'}
         if 'rust-image-launcher' in families and 'launcher-web' in JOBS:
             expected_profiles.add('launcher')
             image_families.add('rust-image-launcher')
@@ -1077,11 +1077,11 @@ class Workflow(unittest.TestCase):
             with self.subTest(change=changed), self.assertRaises(AssertionError):
                 component_image_cache_writer(changed, families, planner=planner)
         row_mutations = (
-            ('profile: node', 'profile: native', '"profile":"node"', '"profile":"native"',
-             '"profile": "node"', '"profile": "native"'),
-            ('mold-dir: oasis7-node-mold', 'mold-dir: oasis7-other-mold',
-             '"mold-dir":"oasis7-node-mold"', '"mold-dir":"oasis7-other-mold"',
-             '"mold-dir": "oasis7-node-mold"', '"mold-dir": "oasis7-other-mold"'),
+            ('profile: net', 'profile: native', '"profile":"net"', '"profile":"native"',
+             '"profile": "net"', '"profile": "native"'),
+            ('mold-dir: oasis7-net-mold', 'mold-dir: oasis7-other-mold',
+             '"mold-dir":"oasis7-net-mold"', '"mold-dir":"oasis7-other-mold"',
+             '"mold-dir": "oasis7-net-mold"', '"mold-dir": "oasis7-other-mold"'),
             ('options: --user 1001:1001', "options: ''",
              '"options":"--user 1001:1001"', '"options":""',
              '"options": "--user 1001:1001"', '"options": ""'),
@@ -1101,7 +1101,7 @@ class Workflow(unittest.TestCase):
         for family in sorted(image_families):
             with self.subTest(missing=family), self.assertRaises(AssertionError):
                 component_image_cache_writer(job, {key: value for key, value in families.items() if key != family}, planner=planner)
-        changed_reader = dict(JOBS, node=JOBS['node'].replace('oasis7-node-mold', 'different-node-mold'))
+        changed_reader = dict(JOBS, net=JOBS['net'].replace('oasis7-net-mold', 'different-net-mold'))
         with self.assertRaises(AssertionError):
             component_image_cache_writer(job, families, changed_reader, planner=planner)
 

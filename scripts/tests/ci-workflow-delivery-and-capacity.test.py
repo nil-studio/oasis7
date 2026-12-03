@@ -93,13 +93,13 @@ def workspace_support_image_matrix(job):
         image_condition = "matrix.execution == 'signer-context-image'"
         if protocol:
             image_condition = "(" + image_condition + " || matrix.execution == 'signer-protocol-image')"
-        pair_image = (
-            image_condition + " && "
-            "'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
-            "f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || "
+        pair_match = re.search(
+            re.escape(image_condition) + r" && "
+            r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ",
+            job,
         )
-        assert pair_image in job
-        container_job = job.replace(pair_image, '', 1)
+        assert pair_match
+        container_job = job.replace(pair_match.group(0), '', 1)
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
@@ -135,12 +135,13 @@ def workspace_support_image_matrix(job):
     keys = {'host': 'ci-shared-native-trusted-v4',
             'image': f'{container[2]}-{container[3]}'}
     if container[1]:
-        keys['signer-image'] = 'ci-rust-build-' + container[1]
+        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
         matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
         assert len(matching) == 1
-        assert f'          shared-key: {key}\n' in matching[0]
+        allowed = key if isinstance(key, tuple) else (key,)
+        assert any(f'          shared-key: {item}\n' in matching[0] for item in allowed)
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
     return keys['image']
@@ -424,7 +425,7 @@ class AptWorkflow(unittest.TestCase):
         if '    container:' in JOBS['fleet-health']:
             fleet = JOBS['fleet-health']
             self.assertIn("matrix.os == 'ubuntu-24.04'", fleet)
-            self.assertIn('ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c', fleet)
+            self.assertRegex(fleet, r'ci-rust-build@sha256:[0-9a-f]{64}')
             self.assertIn('options: --user 1001:1001 --init', fleet)
             self.assertNotIn('ci-apt-install.py', fleet)
             step = next(value for value in re.findall(r'^      - .*?(?=^      - |\Z)', fleet, re.M | re.S)

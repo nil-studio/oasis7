@@ -53,7 +53,7 @@ env:
   OASIS7_WASM_BUILD_STD: '1'
   OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
   SOURCE_SHA: ${{ github.sha }}
-  STORAGE_BUILD_IMAGE: &storage-build-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+  STORAGE_BUILD_IMAGE: &storage-build-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
   STORAGE_ARTIFACT_CHECKOUT: /__w/oasis7/oasis7
   ImageOS: ubuntu24
   OASIS7_STORAGE_MAX_LOGICAL_BYTES: '4294967296'
@@ -206,7 +206,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
