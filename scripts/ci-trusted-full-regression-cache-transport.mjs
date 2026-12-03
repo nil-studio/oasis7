@@ -105,7 +105,7 @@ export function resolveCandidateSource(sourceRef, workspace, environment) {
 
 export function verifyCandidateReadAuthority(environment, identity, operation, dispatchInputs, role) {
   const sha = environment.GITHUB_SHA || '';
-  if (operation !== 'restore' || !['wasm-bindgen', 'trunk'].includes(role) ||
+  if (operation !== 'restore' || role !== 'wasm-bindgen' ||
       environment.GITHUB_ACTIONS !== 'true' || environment.GITHUB_REPOSITORY !== repository ||
       environment.GITHUB_REF !== mainRef ||
       environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust-full.yml@${mainRef}` ||

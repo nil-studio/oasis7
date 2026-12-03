@@ -4264,15 +4264,9 @@ jobs:
           test "$("$bindgen_bin" --version)" = "wasm-bindgen $WASM_BINDGEN_LOCK_VERSION"
           printf 'WASM_BINDGEN_BIN=%s\n' "$bindgen_bin" >> "$GITHUB_ENV"
       - name: Cache pinned Trunk release archive
-        uses: ./.github/actions/full-regression-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          authority: candidate-read
-          source-sha: ${{ needs.select.outputs.source_sha }}
-          operation: restore
-          role: trunk
-          raw-path: runner-temp:ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
-          trunk-version: ${{ env.TRUNK_VERSION }}
-          installer-digest: ${{ hashFiles('scripts/install-ci-trunk.sh') }}
+          path: ${{ runner.temp }}/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz
           key: trunk-archive-${{ runner.os }}-${{ runner.arch }}-${{ env.TRUNK_VERSION }}-${{ hashFiles('scripts/install-ci-trunk.sh') }}
       - name: Install verified pinned Trunk
         shell: bash

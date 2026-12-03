@@ -36,7 +36,7 @@ test('candidate cache identity is read-only and separate from the main writer', 
   const source = 'c'.repeat(40);
   const identity = {head:source, selectedSource:source, resolvedSource:source, platform:'linux', uid:1001, gid:1001};
   const dispatch = {run_mode:'full', source_ref:'refs/tags/candidate'};
-  for (const role of ['wasm-bindgen', 'trunk']) {
+  for (const role of ['wasm-bindgen']) {
     verifyCandidateReadAuthority(env, identity, 'restore', dispatch, role);
     assert.throws(() => verifyCandidateReadAuthority(env, identity, 'save', dispatch, role));
   }
@@ -47,29 +47,29 @@ test('candidate cache identity is read-only and separate from the main writer', 
     ['GITHUB_RUN_ID','0'], ['GITHUB_RUN_ATTEMPT',''], ['GITHUB_EVENT_NAME','schedule'],
     ['RUNNER_ENVIRONMENT','self-hosted'], ['RUNNER_OS','Windows'], ['RUNNER_ARCH','ARM64'],
     ['ACTIONS_CACHE_SERVICE_V2','false'], ['ACTIONS_CACHE_MODE','write'],
-  ]) assert.throws(() => verifyCandidateReadAuthority({...env,[key]:value}, identity, 'restore', dispatch, 'trunk'),key);
+  ]) assert.throws(() => verifyCandidateReadAuthority({...env,[key]:value}, identity, 'restore', dispatch, 'wasm-bindgen'),key);
   for (const change of [
     {head:sha}, {selectedSource:sha}, {resolvedSource:sha}, {head:'main'},
     {platform:'darwin'}, {uid:0}, {gid:0},
-  ]) assert.throws(() => verifyCandidateReadAuthority(env, {...identity,...change}, 'restore', dispatch, 'trunk'));
+  ]) assert.throws(() => verifyCandidateReadAuthority(env, {...identity,...change}, 'restore', dispatch, 'wasm-bindgen'));
   for (const inputs of [undefined, {}, {...dispatch,run_mode:'fast'}, {...dispatch,source_ref:''}]) {
-    assert.throws(() => verifyCandidateReadAuthority(env, identity, 'restore', inputs, 'trunk'));
+    assert.throws(() => verifyCandidateReadAuthority(env, identity, 'restore', inputs, 'wasm-bindgen'));
   }
-  for (const role of ['npm','sentinel','unknown']) {
+  for (const role of ['npm','trunk','sentinel','unknown']) {
     assert.throws(() => verifyCandidateReadAuthority(env, identity, 'restore', dispatch, role));
   }
   assert.throws(() => verifyFullCacheAuthority(env, identity, 'restore', dispatch));
-  assert.throws(() => verifyCandidateReadAuthority(env, {...identity,head:sha,selectedSource:sha,resolvedSource:sha}, 'restore', dispatch, 'trunk'));
+  assert.throws(() => verifyCandidateReadAuthority(env, {...identity,head:sha,selectedSource:sha,resolvedSource:sha}, 'restore', dispatch, 'wasm-bindgen'));
 });
 
 test('the actual candidate workflow restores finite roles with explicit archive geometry', async () => {
   const workflow = await fs.readFile(new URL('../../.github/workflows/rust-full.yml', import.meta.url), 'utf8');
   const candidate = workflow.split('\n  candidate-full-regression:\n')[1].split('\n  full-gate:\n')[0];
   assert.match(candidate, /cache-mode: read/);
-  assert.equal((candidate.match(/authority: candidate-read/g) || []).length,2);
-  for (const role of ['wasm-bindgen','trunk']) assert.match(candidate,new RegExp(`role: ${role}`));
-  assert.doesNotMatch(candidate, /uses: actions\/cache\//);
-  assert.match(candidate, /raw-path: runner-temp:ci-tools\/trunk-x86_64-unknown-linux-gnu.tar.gz/);
+  assert.equal((candidate.match(/authority: candidate-read/g) || []).length,1);
+  for (const role of ['wasm-bindgen']) assert.match(candidate,new RegExp(`role: ${role}`));
+  assert.match(candidate, /uses: actions\/cache\/restore@/);
+  assert.match(candidate, /path: \$\{\{ runner.temp \}\}\/ci-tools\/trunk-x86_64-unknown-linux-gnu.tar.gz/);
   assert.match(candidate, /test -x "\$bindgen_bin"/);
   assert.match(candidate, /wasm-bindgen \$WASM_BINDGEN_LOCK_VERSION/);
   const action = await fs.readFile(new URL('../../.github/actions/full-regression-cache/run.mjs', import.meta.url), 'utf8');

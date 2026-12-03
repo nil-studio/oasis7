@@ -95,6 +95,16 @@ test('real SDK tar resolves each member from the legacy root with explicit cwd',
         assert.equal(await fs.readFile(path.join(misplaced,'payload'),'utf8'),role);
         await fs.rm(misplaced,{recursive:true});
       }
+      if (role === 'trunk') {
+        const sharedTemp = temporary + '/home/runner/work/_temp';
+        const mappedTemp = temporary + '/__w/_temp';
+        await fs.symlink(sharedTemp,mappedTemp);
+        process.env.GITHUB_WORKSPACE = mapped;
+        await tar.extractTar(path.join(archive,utils.getCacheFileName(layout.compression)),layout.compression);
+        assert.equal(await fs.readFile(payload,'utf8'),role);
+        await fs.rm(root);
+        await fs.unlink(mappedTemp);
+      }
       process.env.GITHUB_WORKSPACE = workspace;
       await tar.extractTar(path.join(archive, utils.getCacheFileName(layout.compression)), layout.compression);
       assert.equal(await fs.readFile(payload, 'utf8'), role);
