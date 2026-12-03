@@ -1,4 +1,6 @@
 //! Native local ProcessCrash namespace operations; no directory-sync emulation.
+//! Serialize replace through identity/flush within this process; public CAS
+//! mutations additionally hold their existing cross-process retention guard.
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -15,6 +17,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, GetFileInformationByHandleEx, MOVEFILE_REPLACE_EXISTING,
     MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
+static PUBLICATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn invalid() -> io::Error {
     io::Error::other("RecoveryRequired: Windows CAS namespace identity")
 }
@@ -134,6 +137,7 @@ pub(super) fn confirm_namespace(parent: &Path, path: &Path) -> io::Result<()> {
     file.sync_all()
 }
 pub(super) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
+    let _publication = PUBLICATION.lock().map_err(|_| invalid())?;
     validate_path(destination)?;
     let parent = source.parent().ok_or_else(invalid)?;
     if destination.parent() != Some(parent) {
