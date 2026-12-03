@@ -99,6 +99,13 @@ pub struct BlobUpload<'a> {
     _workspace: MemoryReservation,
 }
 impl BlobProvider {
+    pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
+        self.transfers
+            .0
+            .budget
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .map_err(|_| RetentionError::Backpressure.into())
+    }
     pub fn create_new(
         store: LocalCasStore,
         transfers: TransferPool,

@@ -740,3 +740,15 @@ BrowserGameClient负责typed AuthorityRequest/ResumeRequest和L0 Intent的签前
 HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadRequest完整原JSON字节的lowerhex header≤8192，证书独立固定L0原件header，应用构造的请求行与header预算≤16384；浏览器附加的Origin/User-Agent等字段不可由JS完整枚举，真实入站总头限额仍由服务端硬性执行，不把应用预算冒称实际所有头的精确总量。expected response绑定完整World/genesis、预期服务key、route和exact原请求bytes。Browser fetch使用`redirect:error`、`credentials:omit`、显式操作deadline/AbortSignal及有界读取响应（控制JSON≤64KiB，超限立即中止）；浏览器可能受系统代理和自动内容解码控制，不能声称Native noProxy或禁止透明解压。客户端不接收重定向后的替代服务身份。
 
 真实HTTP服务端15/21仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
+
+#### CAS下载HTTP消费者
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；#8133/#8129首先交付完整GET socket消费者，消费已合WorldAuthority/AuthorizedBlobRead及同一BlobProvider，不启用POST/presign/upload；后继完整上传独立消费同一入口合同。唯一World、Host durable tick、ledger和默认listener装配义务不变。
+
+入站总头16384B，signed原件4096B/hex8192B与固定证书沿正式载体；最多8个独立header admission，每个预留同provider父Ordinary 24KiB覆盖真实header capacity、解码副本/证书、有限字段表与错误/签名准备，配置另以同父8KiB startup额度保留。header不取得transfer槽；仅当完整closed typed BlobReadRequest预检和真实当前权限通过后准备signed metadata，释放入站header/原件及其reservation，再由provider取得原唯一16共享槽/512KiB完整工作区。不能以泛型Value先解析未知巨大数组后才按DTO拒绝；预检不代替原权威strict签名和current session校验。结构化元数据同样直接closed typed反序列化，拒outer/inner World未知与重复字段，绑定完整tuple/wire/service、CID/长度、route及exact raw请求摘要。
+
+配置只接受显式HTTPS origin或数字loopback HTTP origin；CORS仅GET和两个签名/证书header，无凭据/任意反射。OPTIONS不进入World/CAS，未启用的POST与upload token不能借GET通道。单个绝对deadline在每次socket read/write前重核，错误页不回显签名或证书，允许origin下的错误也保留CORS。pipeline/body或重复/歧义载体拒绝且关闭连接。
+
+元数据只声明provisional streaming状态，不授下载完成证明。provider借出<=64KiB的片段必须同步写socket，禁止复制到无费用队列；完整lease/槽/工作区持续到EOF/CID/长度与末次当前授权。只有opaque read receipt返回后才能写最终0chunk；空provisional片段不发送0chunk，任何后段内容/授权/存储/socket错误只断连接，不在已经开始的200流后补错误页或终止符。签名配置必须在任何响应bytes前完成核验。元数据JSON/hex只活到首次响应header写完，并在流中及时释放，全部与native工作区共同计入单流峰值。
+
+验收使用真实注册World、LocalCasStore及分片TCP：strict metadata/载体/CORS，header配额先于World/CAS、16读与真实upload许可混用/同父预算峰值、EOF后授权失效无终止符、断线/slowloris/超时释放lease后GC。未合入、未实际运行或仅库/fixture不计默认Host/renderer/发行包、40/41/42、Continue性能或正式玩法验收。

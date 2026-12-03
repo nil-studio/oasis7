@@ -77,4 +77,5 @@ pub mod safe_alternative;
 
 pub mod consensus_action_wire;
 
+pub mod orthogonal_blob_read;
 pub mod orthogonal_control;
