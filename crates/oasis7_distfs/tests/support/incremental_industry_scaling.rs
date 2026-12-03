@@ -55,7 +55,7 @@ pub(super) fn fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors() {
             (text_bytes, tags, prepare_seed(&source))
         })
         .collect();
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in fixture::industry_compressions() {
         let mut observed = Vec::new();
         for (text_bytes, tags, snapshot) in &prepared {
             let text_bytes = *text_bytes;

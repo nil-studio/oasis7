@@ -15,6 +15,21 @@ use libp2p::{
 };
 use std::time::Duration;
 
+const FULL_QUIC_WINDOW_SECS: u64 = 60;
+const FAST_QUIC_WINDOW_SECS: u64 = 2;
+
+fn quic_window_secs_for_profile(profile: Option<&str>) -> u64 {
+    match profile.map(str::trim) {
+        Some("pr-fast" | "main-fast") => FAST_QUIC_WINDOW_SECS,
+        _ => FULL_QUIC_WINDOW_SECS,
+    }
+}
+
+fn active_quic_window_secs() -> u64 {
+    let profile = std::env::var("OASIS7_CI_PROFILE").ok();
+    quic_window_secs_for_profile(profile.as_deref())
+}
+
 async fn quic_muxers() -> (quic::Connection, quic::Connection) {
     let server_key = Keypair::generate_ed25519();
     let client_key = Keypair::generate_ed25519();
@@ -135,22 +150,26 @@ fn quic_muxer_shares_directional_and_total_byte_budget_across_streams() {
 
 #[test]
 fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() {
+    let window_secs = active_quic_window_secs();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
-            tokio::time::timeout(Duration::from_secs(70), async {
+            tokio::time::timeout(Duration::from_secs(window_secs + 10), async {
                 let (mut server, client) = quic_muxers().await;
                 // Unlike the fast boundary tests, this uses the real monotonic
-                // clock and an untouched, empty production window. The remote
-                // stream independently witnesses the bytes it receives.
+                // clock and an untouched, empty window. The remote stream
+                // independently witnesses the bytes it receives.
                 let window = Arc::new(
-                    WireByteWindow::new(WireByteLimits {
-                        inbound: 8,
-                        outbound: 4,
-                        total: 4,
-                    })
+                    WireByteWindow::with_window_secs(
+                        WireByteLimits {
+                            inbound: 8,
+                            outbound: 4,
+                            total: 4,
+                        },
+                        window_secs,
+                    )
                     .unwrap(),
                 );
                 let mut client = InstrumentedStreamMuxer::new(
@@ -185,18 +204,21 @@ fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() 
                 assert_eq!(stream.write(&[]).await.unwrap(), 0);
 
                 assert_eq!(
-                    tokio::time::timeout(Duration::from_secs(63), stream.write(b"next"))
-                        .await
-                        .expect("natural window did not wake a valid fresh write")
-                        .unwrap(),
+                    tokio::time::timeout(
+                        Duration::from_secs(window_secs + 3),
+                        stream.write(b"next"),
+                    )
+                    .await
+                    .expect("natural window did not wake a valid fresh write")
+                    .unwrap(),
                     4
                 );
                 assert!(
-                    before_first_write.elapsed() >= Duration::from_secs(60),
+                    before_first_write.elapsed() >= Duration::from_secs(window_secs),
                     "the same real connection obtained replacement quota too early"
                 );
                 assert!(
-                    first_write_done.elapsed() <= Duration::from_secs(63),
+                    first_write_done.elapsed() <= Duration::from_secs(window_secs + 3),
                     "natural bucket expiry added more than the bounded scheduling margin"
                 );
                 remote.read_exact(&mut received).await.unwrap();
@@ -207,8 +229,41 @@ fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() 
                 assert_eq!(renewed.reserved_bytes.total, 0);
             })
             .await
-            .expect("real 60-second QUIC window fixture timed out");
+            .unwrap_or_else(|_| panic!("real {window_secs}-second QUIC window fixture timed out"));
         });
+}
+
+#[test]
+fn ci_profile_selects_short_or_full_quic_window() {
+    assert_eq!(
+        quic_window_secs_for_profile(Some("pr-fast")),
+        FAST_QUIC_WINDOW_SECS
+    );
+    assert_eq!(
+        quic_window_secs_for_profile(Some("main-fast")),
+        FAST_QUIC_WINDOW_SECS
+    );
+    assert_eq!(
+        quic_window_secs_for_profile(Some(" pr-fast ")),
+        FAST_QUIC_WINDOW_SECS
+    );
+    assert_eq!(
+        quic_window_secs_for_profile(Some("periodic-full")),
+        FULL_QUIC_WINDOW_SECS
+    );
+    assert_eq!(
+        quic_window_secs_for_profile(Some("candidate-full")),
+        FULL_QUIC_WINDOW_SECS
+    );
+    assert_eq!(quic_window_secs_for_profile(None), FULL_QUIC_WINDOW_SECS);
+    assert_eq!(
+        quic_window_secs_for_profile(Some("")),
+        FULL_QUIC_WINDOW_SECS
+    );
+    assert_eq!(
+        quic_window_secs_for_profile(Some("other")),
+        FULL_QUIC_WINDOW_SECS
+    );
 }
 
 #[test]

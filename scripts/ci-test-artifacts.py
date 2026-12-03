@@ -757,10 +757,9 @@ def validate_ordinary_partitions(plan):
                 or plan.get('ordinary_artifact_partition_version') != 2
                 or plan.get('ordinary_artifact_delivery_version') != 2
                 or 'ordinary_harness_costs' not in plan
-                or plan.get('scope') != 'targeted'
+                or plan.get('scope') not in ('targeted', 'full')
                 or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
                 or type(plan.get('test_policy_changed')) is not bool
-                or _ordinary_runtime_full_requires_host_docker(plan)
                 or not _ordinary_packages_support_universal_v2(plan)):
             raise ValueError('invalid ordinary universal sharding capability')
         universal_v2 = True
@@ -803,7 +802,6 @@ def validate_ordinary_partitions(plan):
                         plan.get('scope') == 'full' and plan.get('ordinary_artifact_delivery_version') == 2))
                     or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
                     or (plan.get('test_policy_changed') is not False and not universal_v2)
-                    or _ordinary_runtime_full_requires_host_docker(plan)
                     or 'ordinary_fast_targets' in plan or 'ordinary_full_fast_targets' in plan
                     or not isinstance(plan.get('oasis7_required_packages'), list)
                     or (not _UNIVERSAL_V2_ANCHORS.intersection(plan.get('oasis7_required_packages', [])) and not universal_v2)))):
@@ -1039,6 +1037,49 @@ def required_wasm_packages(plan=None):
     return selected
 
 
+def _workspace_package_dirs():
+    workspace = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']
+    excluded = {directory for pattern in workspace.get('exclude', []) for directory in ROOT.glob(pattern)}
+    dirs = {}
+    for member in workspace['members']:
+        for directory in ROOT.glob(member):
+            if directory not in excluded and (directory / 'Cargo.toml').is_file():
+                manifest = tomllib.loads((directory / 'Cargo.toml').read_text())
+                rel = directory.relative_to(ROOT).as_posix()
+                dirs['' if rel == '.' else rel] = manifest['package']['name']
+    return dirs
+
+
+def _policy_expanded_packages(plan, pkg_dirs=None):
+    selected = fast_plan(plan)
+    if selected is None or not selected.get('test_policy_changed', False):
+        return frozenset()
+    policy_paths = selected.get('test_policy_paths')
+    if not isinstance(policy_paths, list) or not policy_paths:
+        return None
+    dirs = _workspace_package_dirs() if pkg_dirs is None else pkg_dirs
+    ordered = sorted(dirs.items(), key=lambda item: len(item[0]), reverse=True)
+    owners = set()
+    for path in policy_paths:
+        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path:
+            return None
+        if any(part in ('', '.', '..') for part in path.split('/')):
+            return None
+        matched = None
+        for rel_dir, pkg in ordered:
+            if rel_dir:
+                if path == rel_dir or path.startswith(rel_dir + '/'):
+                    matched = pkg
+                    break
+            elif path.startswith(('src/', 'tests/', 'examples/', 'benches/')):
+                matched = pkg
+                break
+        if matched is None:
+            return None
+        owners.add(matched)
+    return frozenset(owners)
+
+
 def workspace_package_manifests():
     workspace = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']
     excluded = {directory for pattern in workspace.get('exclude', []) for directory in ROOT.glob(pattern)}
@@ -1080,17 +1121,18 @@ def support_declared_features(package, extra, wasm_sets):
 def package_features(packages, plan=None, *, include_full=False):
     """Activate only features actually owned by a selected Cargo package."""
     manifests = workspace_package_manifests()
-    expanded = include_full or (fast_plan(plan) is not None and plan.get('test_policy_changed', False))
+    expanded_pkgs = None if include_full else _policy_expanded_packages(plan)
     features = []
     for package in packages:
         if package not in manifests:
             raise ValueError('selected package has no workspace manifest: ' + package)
         available = manifests[package].get('features', {})
+        pkg_expanded = expanded_pkgs is None or package in expanded_pkgs
         # An edited full=>required feature edge cannot silently drop the
         # existing required integration tests during a policy transition.
-        tiers = ('test_tier_required', 'test_tier_full') if expanded else ('test_tier_required',)
+        tiers = ('test_tier_required', 'test_tier_full') if pkg_expanded else ('test_tier_required',)
         features.extend(package + '/' + tier for tier in tiers if tier in available)
-        if expanded:
+        if pkg_expanded:
             features.extend(package + '/' + feature for feature in ('wasmtime', 'viewer_live_integration') if feature in available)
     return features
 
@@ -1242,9 +1284,12 @@ def ordinary_risk_targets(plan=None):
 
 def ordinary_risk_supplements(plan=None):
     targets = ordinary_risk_targets(plan)
-    # Policy migration already requests both tiers on the generic producer.
-    # Its actual full feature and minimum cases are still verified below.
-    return [] if plan is not None and plan.get('test_policy_changed') else targets
+    if not targets or plan is None or not plan.get('test_policy_changed'):
+        return targets
+    expanded_pkgs = _policy_expanded_packages(plan)
+    if expanded_pkgs is None:
+        return []
+    return [target for target in targets if target['package'] not in expanded_pkgs]
 
 
 def required_native_commands(plan=None):
@@ -1605,19 +1650,21 @@ def validate_ordinary_selection(manifest):
         return
     binaries = [entry for entry in manifest['binaries'].values() if entry.get('ordinary')]
     if risk:
-        if plan.get('test_policy_changed'):
-            for target in risk:
-                matches = [binary for binary in binaries if binary.get('variant') == 'required'
-                           and (binary['package'], binary['target_kind'], binary['target']) ==
-                               (target['package'], [target['target_kind']], target['target_name'])]
-                if (len(matches) != 1 or not matches[0].get('test')
-                        or matches[0].get('default_features') is not True
-                        or 'test_tier_full' not in matches[0].get('features', ())
-                        or target['package'] + '/test_tier_full' not in matches[0].get('requested_features', ())
-                        or not set(target['cases']) <= (set(matches[0]['tests']) - set(matches[0]['ignored_tests']))):
-                    raise ValueError('expanded required artifact lacks full risk contract')
-        else:
-            validate_target_inventory(risk, [binary for binary in binaries
+        supplements_risk = ordinary_risk_supplements(plan)
+        supplement_ids = {(t['package'], t['target_kind'], t['target_name']) for t in supplements_risk}
+        expanded_risk = [t for t in risk if (t['package'], t['target_kind'], t['target_name']) not in supplement_ids]
+        for target in expanded_risk:
+            matches = [binary for binary in binaries if binary.get('variant') == 'required'
+                       and (binary['package'], binary['target_kind'], binary['target']) ==
+                           (target['package'], [target['target_kind']], target['target_name'])]
+            if (len(matches) != 1 or not matches[0].get('test')
+                    or matches[0].get('default_features') is not True
+                    or 'test_tier_full' not in matches[0].get('features', ())
+                    or target['package'] + '/test_tier_full' not in matches[0].get('requested_features', ())
+                    or not set(target['cases']) <= (set(matches[0]['tests']) - set(matches[0]['ignored_tests']))):
+                raise ValueError('expanded required artifact lacks full risk contract')
+        if supplements_risk:
+            validate_target_inventory(supplements_risk, [binary for binary in binaries
                                       if binary.get('variant', '').startswith('required-risk-')])
             # Full supplements cannot stand in for the original required build.
             binaries = [binary for binary in binaries if not binary.get('variant', '').startswith('required-risk-')]
