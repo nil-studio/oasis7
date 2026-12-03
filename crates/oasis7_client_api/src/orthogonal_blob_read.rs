@@ -136,7 +136,7 @@ impl ExpectedReadMetadata {
             return Err("download metadata binding bounds".into());
         }
         world.validate().map_err(|e| e.to_string())?;
-        let public: [u8; 32] = hex::decode(&key)
+        let public: [u8; 32] = hex::decode(key)
             .map_err(|_| "service key")?
             .try_into()
             .map_err(|_| "service key")?;

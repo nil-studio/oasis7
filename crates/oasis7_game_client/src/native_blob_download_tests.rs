@@ -261,7 +261,7 @@ fn late_framing_hash_length_timeout_and_sink_failures_never_complete() {
 fn invalid_local_inputs_do_not_contact_the_endpoint() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    for case in 0..18 {
+    for case in 0..19 {
         let mut f = Fixture::new(format!("http://{}/", listener.local_addr().unwrap()));
         match case {
             0 => f.config.endpoint = "http://example.invalid/".into(),
@@ -278,6 +278,7 @@ fn invalid_local_inputs_do_not_contact_the_endpoint() {
             15 => f.config.world.genesis_digest = "g".repeat(513),
             16 => f.config.service_public_key = "a".repeat(65),
             17 => f.request.nonce = 0.into(),
+            18 => *f.certificate.last_mut().unwrap() ^= 1,
             6 => f.request.actor_pubkey[0] ^= 1,
             7 => f.config.service_public_key = "00".repeat(32),
             8 => f.certificate[0] ^= 1,
