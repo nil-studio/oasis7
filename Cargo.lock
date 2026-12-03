@@ -5829,12 +5829,14 @@ dependencies = [
  "libc",
  "oasis7_agent_api",
  "oasis7_client_api",
+ "oasis7_private_fs",
  "oasis7_proto",
  "oasis7_secure_envelope",
  "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
  "serde_json",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

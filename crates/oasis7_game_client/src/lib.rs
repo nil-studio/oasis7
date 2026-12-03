@@ -692,7 +692,7 @@ mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer_web_bridge;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod orthogonal_native_client;
 
 #[cfg(unix)]

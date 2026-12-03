@@ -104,7 +104,7 @@ impl<'a> NativeOutbox<'a> {
         handle.persist(&state)?;
         Ok(handle)
     }
-    fn lock(&self) -> Result<std::fs::File> {
+    fn lock(&self) -> Result<private_storage::RecordLock> {
         let (mut lock, created) = private_storage::lock_record(
             &self.store.directory,
             &self.store.key,

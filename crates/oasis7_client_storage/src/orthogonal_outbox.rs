@@ -419,8 +419,8 @@ impl OutboxState {
 #[path = "orthogonal_outbox_tests.rs"]
 mod tests;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "orthogonal_outbox_native.rs"]
 mod native;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use native::{DurablePacket, NativeOutbox};

@@ -1044,12 +1044,33 @@ class WindowsClientQualification(unittest.TestCase):
             'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
             'manual_clock_is_scoped_restored_and_only_shared_explicitly')]
         self.assertEqual(len(core), 10)
+        native_source = (ROOT / 'crates/oasis7_client_storage/src/orthogonal_outbox_native_tests.rs').read_text()
+        native = ['operation_store::orthogonal_outbox::tests::native::' + name
+                  for name in re.findall(r'#\[test\]\s+fn (\w+)\(', native_source)]
+        core += native + ['operation_store::tests::client_original_operation_survives_restart_conflict_and_corruption']
+        secret_source = (ROOT / 'crates/oasis7_client_storage/src/private_storage_windows_tests.rs').read_text()
+        core += ['private_storage::platform::tests::' + name
+                 for name in re.findall(r'#\[test\]\s+fn (\w+)\(', secret_source)]
+        sdk_source = (ROOT / 'crates/oasis7_game_client/src/orthogonal_native_client_tests.rs').read_text()
+        sdk = ['orthogonal_native_client::tests::' + name
+               for name in re.findall(r'#\[test\]\s+fn (\w+)\(', sdk_source)]
+        deadline += sdk + ['device_client::outcomes::tests::' + name for name in (
+            'unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome',
+            'competing_original_action_blocks_retirement_without_network_or_new_outcome',
+            'existing_outcome_cannot_be_replaced_with_a_different_reason',
+            'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
+            'operation_storage_obeys_the_existing_platform_contract')]
+        deadline += ['feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts']
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'duplicate',
+            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'duplicate',
                            'unexecuted', 'ignored', 'filtered', 'wrong-count'):
                 for package, original in zip(self.packages, (core, deadline)):
                     names = list(original)
+                    if damage == 'missing-native' and package == self.packages[0]:
+                        names.remove(native[0])
+                    if damage == 'missing-sdk' and package == self.packages[1]:
+                        names.remove(sdk[0])
                     if damage == 'empty' or (damage == 'missing-core' and package == self.packages[0]) or (
                             damage == 'missing-deadline' and package == self.packages[1]):
                         names = names[:-1]

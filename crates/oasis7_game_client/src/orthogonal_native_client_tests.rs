@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 // Public SDK/files/TCP tests; actual CLI subprocess coverage remains in the Adapter successor.
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
@@ -274,7 +274,7 @@ impl Fixture {
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        std::fs::remove_dir_all(&self.root).unwrap();
     }
 }
 fn check<T: Serialize + DeserializeOwned>(path: &str, raw: &[u8], seed: u8) -> T {
