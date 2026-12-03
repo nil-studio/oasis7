@@ -243,6 +243,8 @@ rg -n "conflicting attestation already exists|attestation threshold not met|atte
 - `.tmp/p2p_longrun/<timestamp>/`
 - `.tmp/s10_game_longrun/<timestamp>/`
 
+单次试玩（L4A/L4B）、长跑或性能回归产生的大体量原始日志、评测 JSON、录屏与截图批次保留在上述本地未跟踪输出目录或外部归档存储中，按[长期文档与过程记录的归属](../../engineering/workflow/source-of-truth.md#information-record-placement)不并入 `doc/` 规范正文；主仓或关联 Task/PR 仅记录受测构建/Commit OID、产物 SHA256、独立判定结论及可取回的归档定位符（需长期审计保留的基线证据不得仅依赖短期过期的临时 CI Artifact 链接）。
+
 <a id="test-result-record"></a>
 <a id="release-evidence-section-18"></a>
 ### 结果记录模板

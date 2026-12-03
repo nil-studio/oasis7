@@ -26,6 +26,9 @@
 
 *(注：独立小修补与纯文档/维护可分别使用 `[Slice: Bugfix]` `<= 400` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 1200` 行。`Docs` 禁止修改 `crates/*`；`Chore` 适用于不改变产品业务语义的机械或工具维护，如测试/样式文件切分、工具配置和格式化。不得将新业务/宿主实现或跨层入口切换伪装为 `Chore` 规避串行切片。)*
 
+<a id="transitional-code-and-cutover-retirement"></a>
+**过渡实现标记与 `Cutover` 退役收口：** 先行合入的 `[Slice: Dark]` 未接线实现、`[Slice: Adapter]` 过渡兼容分支，以及非测试源码中新增的 `#[allow(dead_code)]`，须在同行或紧邻前一行注释中关联承接后续接线/拆除的 `#<issue>`（例如 `// dark: #7863`），以便在关联 Issue 关闭后识别滞留代码；不另设多字段注释语法、固定日历到期挂红或第四种切片类型。`[Slice: Cutover]` 切换生效时，收口义务同步涵盖已替代的旧代码开关/桥接、过期的活跃文档口径、废弃配置项以及仅验证旧兼容路径的临时测试；若完整拆除超出单片 `150` 行或 `3` 个 Crate 上限，须在同一父/子任务计划内紧接安排按 `L3 -> L2 -> L1 -> L0` 自顶向下（先拆调用方、后拆下层定义）的清理切片闭环，不让过渡层长期滞留。
+
 ## 3. L0–L3 架构环隔离与白名单红线（Architecture Ring & Whitelist Limits）
 
 PR 爆炸半径按 `crates/*` 划分为四个相邻架构环（Cargo 细粒度单向依赖与禁止边仍由 [Rust 工程契约方向矩阵](../rust-governance/rust-engineering-contracts.design.md#boundary-matrix)与 `scripts/cargo-dev-architecture.json` 裁定）：
