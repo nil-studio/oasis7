@@ -57,7 +57,7 @@ fn require_platform() -> Result<()> {
         Err(Error::Unsupported)
     }
 }
-pub fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<()> {
+fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<()> {
     require_platform()?;
     if if directory {
         !metadata.is_dir()
@@ -93,8 +93,36 @@ pub fn create_directory(path: &Path) -> Result<()> {
     builder.create(path)?;
     Ok(())
 }
-/// Creation flags only. The caller still owns the File, lock and publication.
-pub fn file_options() -> Result<OpenOptions> {
+/// Private creation capability. The caller owns the File, lock and publication.
+pub struct PrivateOpenOptions {
+    inner: OpenOptions,
+}
+impl PrivateOpenOptions {
+    pub fn read(&mut self, value: bool) -> &mut Self {
+        self.inner.read(value);
+        self
+    }
+    pub fn write(&mut self, value: bool) -> &mut Self {
+        self.inner.write(value);
+        self
+    }
+    pub fn create_new(&mut self, value: bool) -> &mut Self {
+        self.inner.create_new(value);
+        self
+    }
+    pub fn create(&mut self, value: bool) -> &mut Self {
+        self.inner.create(value);
+        self
+    }
+    pub fn truncate(&mut self, value: bool) -> &mut Self {
+        self.inner.truncate(value);
+        self
+    }
+    pub fn open(&self, path: impl AsRef<Path>) -> io::Result<File> {
+        self.inner.open(path)
+    }
+}
+pub fn file_options() -> Result<PrivateOpenOptions> {
     require_platform()?;
     let options = OpenOptions::new();
     #[cfg(unix)]
@@ -103,7 +131,19 @@ pub fn file_options() -> Result<OpenOptions> {
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
         options
     };
-    Ok(options)
+    Ok(PrivateOpenOptions { inner: options })
+}
+/// Admit an existing private regular name without requiring payload read access.
+pub fn exists(path: &Path) -> Result<bool> {
+    require_platform()?;
+    match fs::symlink_metadata(path) {
+        Ok(value) => {
+            metadata(&value, false)?;
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 pub fn open_regular(path: &Path) -> Result<File> {
     require_platform()?;

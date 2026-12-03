@@ -217,7 +217,7 @@ flowchart TB
 
 ### Unix 私有文件叶子
 
-`oasis7_private_fs` 是无内部workspace依赖的带I/O L0叶子，当前仅承接现Unix IWS真实使用的私有路径类型/current UID/禁止022写权限、0600/0700创建、nofollow和named/held身份、文件/目录fsync及固定空lease身份校验。实际消费者为Distfs物理页、pack、原件对象和保守回收；数据hash、逻辑权限、PageIoBudget、取消、publication顺序、共享锁持有与故障注入仍由IWS维护。错误按类别映射回原PageStoreError，保原Unix路径别名、多hardlink及持久化语义，不改变格式或回执。本次机械提取不启Windows，不预设客户端confidentiality政策；客户端现cap-std、精确0600/0700和单链接合同继续留其owner。后继Windows必须实现真实SID/DACL、完整身份/namespace与原生故障后才由真实消费者显式启用，不能把Unsupported或cross-check当支持。
+`oasis7_private_fs` 是无内部workspace依赖的带I/O L0叶子，当前仅承接现Unix IWS真实使用的私有路径类型/current UID/禁止022写权限、0600/0700创建、nofollow和named/held身份、文件/目录fsync及固定空lease身份校验。实际消费者为Distfs物理页、pack、原件对象和保守回收；数据hash、逻辑权限、PageIoBudget、取消、publication顺序、共享锁持有与故障注入仍由IWS维护。错误按类别映射回原PageStoreError，保原Unix路径别名、多hardlink及持久化语义，不改变格式或回执。本次机械提取不启Windows，不预设客户端confidentiality政策；客户端现cap-std、精确0600/0700和单链接合同继续留其owner。后继Windows必须实现真实SID/DACL、完整身份/namespace与原生故障后才由真实消费者显式启用，不能把Unsupported或cross-check当支持。 私有创建通过叶子自有打开能力表达现有read/write/create_new/create+truncate(false)，IWS的store、staging及retirement实际消费，不向调用方泄漏平台OpenOptions。存在性入口携原路径：Unix保持symlink_metadata后type/currentUID/022校验，合法000或write-only owner文件无需read-open；未来Windows才由其真实句柄/READ_CONTROL核SID/DACL，不能反向缩窄Unix合同。兼容迁移不启Windows IWS，独立平台门槛和原错误/IO/故障hooks不变。
 
 配套的长期净室与模块演进约束（其中 `crates/oasis7` 伞包退役与 `L0`–`L4` 禁止边门禁已随 `#6025` / `#6152` / `#7440` 落地）：
 
