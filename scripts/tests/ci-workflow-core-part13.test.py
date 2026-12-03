@@ -782,6 +782,7 @@ run_rust_baseline
         script = script[:client.start()] + script[client.end():]
         from types import SimpleNamespace
         package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', RAW_WORKFLOW)[1]
+        private_fs_package = re.search(r'PRIVATE_FS_PACKAGE: ([a-z0-9_]+)', RAW_WORKFLOW)[1]
         for selected, status, accepted in (('true', 'success', True), ('false', 'skipped', True),
                                           ('true', 'failure', False), ('true', 'cancelled', False),
                                           ('true', 'skipped', False), ('false', 'success', False)):
@@ -789,9 +790,9 @@ run_rust_baseline
                 with self.subTest(selected=selected, status=status, damage=damage):
                     needs = {'select': {'outputs': {'run_windows_wal': selected,
                              'windows_wal_package': package, 'tested_sha': 'b' * 40,
-                             'run_windows_cas': 'false', 'windows_cas_package': 'oasis7_cas'}},
+                             'run_windows_cas': 'false', 'windows_cas_package': 'oasis7_cas', 'run_windows_private_fs': 'false', 'windows_private_fs_package': private_fs_package}},
                              'windows-local-wal': {'result': status, 'outputs': {'tested-sha': 'b' * 40, 'cases': '6',
-                             'runtime-result': 'success', 'cas-result': 'skipped'}},
+                             'runtime-result': 'success', 'cas-result': 'skipped', 'private-fs-result': 'skipped'}},
                              'unrelated': {'result': 'failure'}}
                     if damage in ('route', 'package'):
                         needs['select']['outputs']['run_windows_wal' if damage == 'route' else 'windows_wal_package'] = 'wrong'
@@ -800,7 +801,7 @@ run_rust_baseline
                     elif damage == 'missing':
                         del needs['windows-local-wal']
                     namespace = dict(needs=needs, re=re, os=SimpleNamespace(environ={'WAL_SELECTED': selected, 'WAL_PACKAGE': package,
-                        'CAS_SELECTED': 'false', 'CAS_PACKAGE': 'oasis7_cas'}))
+                        'CAS_SELECTED': 'false', 'CAS_PACKAGE': 'oasis7_cas', 'PRIVATE_FS_SELECTED': 'false', 'PRIVATE_FS_PACKAGE': private_fs_package}))
                     if accepted and damage is None:
                         exec(prefix, namespace)
                         self.assertEqual(set(needs), {'select', 'unrelated'})

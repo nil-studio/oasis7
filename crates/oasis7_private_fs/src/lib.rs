@@ -196,3 +196,22 @@ pub fn validate_empty_file(path: &Path, _file: &File) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+mod windows_security;
+
+#[cfg(test)]
+mod namespace_tests;
+
+#[cfg(windows)]
+#[path = "windows_namespace_bank.rs"]
+mod namespace_bank;
+#[cfg(unix)]
+#[path = "unix_namespace_bank.rs"]
+mod namespace_bank;
+
+#[cfg(not(any(unix, windows)))]
+#[path = "unsupported_namespace_bank.rs"]
+mod namespace_bank;

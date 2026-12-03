@@ -255,7 +255,7 @@ def windows_gate_dependencies(jobs, gate):
         wal_gate = section('windows-wal-gate')
         if (not re.search(r'^    needs: \[select, fast-preflight\]$', native, re.M)
                 or not re.search(r'^    runs-on: windows-2022$', native, re.M)
-                or "always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true')" not in native
+                or "always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')" not in native
                 or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
                 or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
             raise ValueError('Windows qualification requires the actual native consumer')
