@@ -139,6 +139,8 @@ jobs:
       run_windows_client: ${{ steps.windows-client.outputs.selected }}
       run_windows_cas: ${{ steps.windows-wal.outputs.cas-selected }}
       windows_cas_package: ${{ steps.windows-wal.outputs.cas-package }}
+      run_windows_private_fs: ${{ steps.windows-wal.outputs.private-fs-selected }}
+      windows_private_fs_package: ${{ steps.windows-wal.outputs.private-fs-package }}
       run_formal_process: ${{ steps.formal-select.outputs.run_formal_process }}
       run_oasis7_required: ${{ steps.select.outputs.run_oasis7_required }}
       run_consensus: ${{ steps.select.outputs.run_consensus }}
@@ -635,6 +637,7 @@ jobs:
         env:
           WAL_PACKAGE: oasis7_runtime
           CAS_PACKAGE: oasis7_cas
+          PRIVATE_FS_PACKAGE: oasis7_private_fs
         run: |
           python3 - <<'PY_WINDOWS_WAL'
           # windows-wal-select/v2
@@ -649,7 +652,7 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE')):
+          if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE', 'PRIVATE_FS_PACKAGE')):
               raise ValueError('missing native qualification package')
           wal_in_packages = os.environ['WAL_PACKAGE'] in packages if known else True
           def wal_path_relevant(path):
@@ -676,6 +679,8 @@ jobs:
               out.write('selected=' + str(selected).lower() + '\npackage=' + os.environ['WAL_PACKAGE'] + '\n')
               out.write('cas-selected=' + str(not known or os.environ['CAS_PACKAGE'] in packages).lower()
                         + '\ncas-package=' + os.environ['CAS_PACKAGE'] + '\n')
+              out.write('private-fs-selected=' + str(not known or os.environ['PRIVATE_FS_PACKAGE'] in packages).lower()
+                        + '\nprivate-fs-package=' + os.environ['PRIVATE_FS_PACKAGE'] + '\n')
           PY_WINDOWS_WAL
       - &select-windows-client
         name: Select Windows client libraries independently
@@ -3792,7 +3797,7 @@ jobs:
   windows-local-wal:
     name: Windows Runtime and CAS qualification
     needs: [select, fast-preflight]
-    if: always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true')
+    if: always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -3807,9 +3812,13 @@ jobs:
       cas-result: ${{ steps.cas-qualify.outcome }}
       cas-tested-sha: ${{ steps.cas-qualify.outputs.tested-sha }}
       cas-cases: ${{ steps.cas-qualify.outputs.cases }}
+      private-fs-result: ${{ steps.private-fs-qualify.outcome }}
+      private-fs-tested-sha: ${{ steps.private-fs-qualify.outputs.tested-sha }}
+      private-fs-cases: ${{ steps.private-fs-qualify.outputs.cases }}
     env:
       WAL_PACKAGE: ${{ needs.select.outputs.windows_wal_package }}
       CAS_PACKAGE: ${{ needs.select.outputs.windows_cas_package }}
+      PRIVATE_FS_PACKAGE: ${{ needs.select.outputs.windows_private_fs_package }}
       TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
       CARGO_TERM_COLOR: never
     steps:
@@ -3914,6 +3923,38 @@ jobs:
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + str(total) + '\n')
           PY_WINDOWS_CAS_CASES
+
+      - name: Execute complete private namespace contracts on Windows
+        if: needs.select.outputs.run_windows_private_fs == 'true'
+        id: private-fs-qualify
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          args=(-p "$PRIVATE_FS_PACKAGE" --lib --locked)
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/private-fs-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/private-fs-test.txt"
+          env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          python3 - <<'PY_WINDOWS_PRIVATE_FS_CASES'
+          import os, re
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          names = re.findall(r'^(\S+): test$', (temp / 'private-fs-list.txt').read_text(), re.M)
+          parents = ('private_namespace_identity_publication_and_resource_bounds',
+                     'private_namespace_security_facts_and_acl_damage_fail_closed',
+                     'private_namespace_process_crash_restart_and_no_inheritance')
+          if len(names) < 6 or len(names) != len(set(names)) or any(
+                  not any(name.split('::')[-1] == parent for name in names) for parent in parents):
+              raise ValueError('Windows private namespace parent inventory is incomplete')
+          log = (temp / 'private-fs-test.txt').read_text()
+          if any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in names):
+              raise ValueError('Windows private namespace cases did not all execute')
+          results = re.findall(r'test result: ok\. ([0-9]+) passed; 0 failed;', log)
+          if len(results) != 1 or int(results[0]) != len(names):
+              raise ValueError('Windows private namespace result is empty or inconsistent')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + results[0] + '\n')
+          PY_WINDOWS_PRIVATE_FS_CASES
 
   windows-client-libraries:
     name: Windows client library qualification
@@ -4213,6 +4254,8 @@ jobs:
           CLIENT_SELECTED: ${{ steps.windows-client.outputs.selected }}
           CAS_SELECTED: ${{ steps.windows-wal.outputs.cas-selected }}
           CAS_PACKAGE: ${{ steps.windows-wal.outputs.cas-package }}
+          PRIVATE_FS_SELECTED: ${{ steps.windows-wal.outputs.private-fs-selected }}
+          PRIVATE_FS_PACKAGE: ${{ steps.windows-wal.outputs.private-fs-package }}
         run: |
           env -u PYTHONPATH python3 -P - <<'PY'
           import hashlib, json, os, re
@@ -4232,13 +4275,18 @@ jobs:
               raise ValueError('Windows CAS route disagrees with independently checked plan')
           if needs['select']['outputs'].get('windows_cas_package') != os.environ['CAS_PACKAGE']:
               raise ValueError('Windows CAS package route differs')
-          selected_native = selected_wal == 'true' or selected_cas == 'true'
+          selected_private_fs = os.environ['PRIVATE_FS_SELECTED']
+          if selected_private_fs not in ('true', 'false') or needs['select']['outputs'].get('run_windows_private_fs') != selected_private_fs:
+              raise ValueError('Windows private namespace route differs from independent selection')
+          if needs['select']['outputs'].get('windows_private_fs_package') != os.environ['PRIVATE_FS_PACKAGE']:
+              raise ValueError('Windows private namespace package route differs')
+          selected_native = selected_wal == 'true' or selected_cas == 'true' or selected_private_fs == 'true'
           wal = needs.pop('windows-local-wal')
           if wal.get('result') != ('success' if selected_native else 'skipped'):
               raise ValueError('Windows WAL did not return its exact selected result')
           outputs = wal.get('outputs', {})
           if selected_native:
-              for flag, outcome, prefix in ((selected_wal, 'runtime-result', ''), (selected_cas, 'cas-result', 'cas-')):
+              for flag, outcome, prefix in ((selected_wal, 'runtime-result', ''), (selected_cas, 'cas-result', 'cas-'), (selected_private_fs, 'private-fs-result', 'private-fs-')):
                   if outputs.get(outcome) != ('success' if flag == 'true' else 'skipped'):
                       raise ValueError('Windows library step result differs from its selection')
                   if flag == 'false' and any(outputs.get(prefix + field) not in (None, '') for field in ('tested-sha', 'cases')):
@@ -4254,6 +4302,12 @@ jobs:
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
                       or int(outputs['cas-cases']) < 31):
                   raise ValueError('Windows CAS missing exact SHA or complete real cases')
+          if selected_private_fs == 'true':
+              if (outputs.get('private-fs-tested-sha') != needs['select']['outputs']['tested_sha']
+                      or not re.fullmatch('[0-9a-f]{40}', outputs.get('private-fs-tested-sha', ''))
+                      or not re.fullmatch('[1-9][0-9]*', outputs.get('private-fs-cases', ''))
+                      or int(outputs['private-fs-cases']) < 6):
+                  raise ValueError('Windows private namespace missing exact SHA or full real cases')
           # windows-wal-gate-end
           # windows-client-gate/v1
           client_selected = os.environ['CLIENT_SELECTED']

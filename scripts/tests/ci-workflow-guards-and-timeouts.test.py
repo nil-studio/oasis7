@@ -697,11 +697,12 @@ class WindowsWalContract(unittest.TestCase):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
         self.package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
         self.cas = re.search(r'CAS_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
+        self.private_fs = re.search(r'PRIVATE_FS_PACKAGE: ([a-z0-9_]+)', self.raw)[1]
 
     def code(self, marker, end):
         return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
 
-    def select(self, plan, cas=False, changed_files=None):
+    def select(self, plan, cas=False, private_fs=False, changed_files=None):
         code = self.code("python3 - <<'PY_WINDOWS_WAL'\n", '          PY_WINDOWS_WAL')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -711,14 +712,14 @@ class WindowsWalContract(unittest.TestCase):
             output = root / 'output'
             subprocess.run([sys.executable, '-c', code], check=True, env={
                 **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
-                'WAL_PACKAGE': self.package, 'CAS_PACKAGE': self.cas,
+                'WAL_PACKAGE': self.package, 'CAS_PACKAGE': self.cas, 'PRIVATE_FS_PACKAGE': self.private_fs,
             })
             outputs = dict(line.split('=', 1) for line in output.read_text().splitlines())
-            self.assertEqual(set(outputs), {'selected', 'package', 'cas-selected', 'cas-package'})
+            self.assertEqual(set(outputs), {'selected', 'package', 'cas-selected', 'cas-package', 'private-fs-selected', 'private-fs-package'})
             self.assertEqual(outputs['cas-package'], self.cas)
             self.assertEqual(outputs['package'], self.package)
             self.assertIn(outputs['selected'], ('true', 'false'))
-            return outputs['cas-selected' if cas else 'selected'] == 'true'
+            return outputs['private-fs-selected' if private_fs else 'cas-selected' if cas else 'selected'] == 'true'
 
     def test_selection_is_conservative_and_does_not_rely_on_new_policy_fields(self):
         def plan(packages, profile='pr-fast'):
@@ -794,20 +795,21 @@ class WindowsWalContract(unittest.TestCase):
             self.assertEqual((root / 'changed-files.txt').read_text(), '# unavailable\n')
             self.assertEqual((root / 'selection.json').read_text(), plan_payload)
 
-    def gate(self, needs, selected='true', cas_selected='false'):
+    def gate(self, needs, selected='true', cas_selected='false', private_fs_selected='false'):
         from types import SimpleNamespace
         code = self.code('          # windows-wal-gate/v1\n', '          # windows-wal-gate-end')
         exec(code, dict(needs=needs, re=re, os=SimpleNamespace(environ={
             'WAL_SELECTED': selected, 'WAL_PACKAGE': self.package,
             'CAS_SELECTED': cas_selected, 'CAS_PACKAGE': self.cas,
+            'PRIVATE_FS_SELECTED': private_fs_selected, 'PRIVATE_FS_PACKAGE': self.private_fs,
         })))
 
     def test_gate_rejects_wrong_result_identity_empty_cases_and_missing_job(self):
         good = {'select': {'outputs': {'run_windows_wal': 'true',
                 'windows_wal_package': self.package, 'tested_sha': 'a' * 40,
-                'run_windows_cas': 'false', 'windows_cas_package': self.cas}},
+                'run_windows_cas': 'false', 'windows_cas_package': self.cas, 'run_windows_private_fs': 'false', 'windows_private_fs_package': self.private_fs}},
                 'windows-local-wal': {'result': 'success', 'outputs': {
-                    'tested-sha': 'a' * 40, 'cases': '4', 'runtime-result': 'success', 'cas-result': 'skipped'}},
+                    'tested-sha': 'a' * 40, 'cases': '4', 'runtime-result': 'success', 'cas-result': 'skipped', 'private-fs-result': 'skipped'}},
                 'unrelated-failure': {'result': 'failure'}}
         remaining = json.loads(json.dumps(good))
         self.gate(remaining)
@@ -850,7 +852,7 @@ class WindowsWalContract(unittest.TestCase):
         evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
         values = {'needs.select.result': 'success', 'needs.fast-preflight.result': 'success',
                   'needs.select.outputs.run_windows_wal': 'true',
-                  'needs.select.outputs.run_windows_cas': 'false'}
+                  'needs.select.outputs.run_windows_cas': 'false', 'needs.select.outputs.run_windows_private_fs': 'false'}
         self.assertTrue(evaluate(condition, values, ['skipped', 'success']))
         self.assertTrue(evaluate(condition, dict(values, **{'needs.fast-preflight.result': 'skipped'}), ['skipped', 'success']))
         for override, cancelled in (({'needs.select.result': 'failure'}, False),
@@ -859,7 +861,7 @@ class WindowsWalContract(unittest.TestCase):
             self.assertFalse(evaluate(condition, dict(values, **override), ['skipped', 'success'], cancelled=cancelled))
         legacy = condition.removeprefix('always() && !cancelled() && ')
         self.assertFalse(evaluate(legacy, values, ['skipped', 'success']))
-        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 4)
+        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 6)
         self.assertIn("if: needs.select.outputs.run_windows_wal == 'true'", native)
         self.assertIn("if: needs.select.outputs.run_windows_cas == 'true'", native)
         self.assertTrue(evaluate(condition, dict(values, **{'needs.select.outputs.run_windows_wal': 'false',
@@ -874,7 +876,7 @@ class WindowsWalContract(unittest.TestCase):
             for job_name in ('net', 'distfs'):
                 self.assertIn('OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}',
                               wf_jobs[job_name], f'{wf_name}:{job_name} must plumb OASIS7_CI_PROFILE')
-        cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1]
+        cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1].split('      - name: Execute complete private namespace', 1)[0]
         self.assertEqual(cas_step.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('args=(-p "$CAS_PACKAGE" --no-default-features --locked)', cas_step)
         for command in ('--lib -- --list', '--lib -- --test-threads=1',
@@ -912,6 +914,61 @@ class WindowsWalContract(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
+    def test_private_namespace_selection_and_gate_require_its_own_receipt(self):
+        plan = dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=[self.private_fs]))
+        self.assertTrue(self.select(plan, private_fs=True))
+        self.assertFalse(self.select(plan))
+        self.assertFalse(self.select(plan, cas=True))
+        for value in ({}, [], dict(scope='full'), dict(scope='explicit-full')):
+            self.assertTrue(self.select(value, private_fs=True))
+        good = {'select': {'outputs': {'run_windows_wal': 'false', 'windows_wal_package': self.package,
+                'run_windows_cas': 'false', 'windows_cas_package': self.cas,
+                'run_windows_private_fs': 'true', 'windows_private_fs_package': self.private_fs, 'tested_sha': 'a' * 40}},
+                'windows-local-wal': {'result': 'success', 'outputs': {'runtime-result': 'skipped',
+                    'cas-result': 'skipped', 'private-fs-result': 'success', 'private-fs-tested-sha': 'a' * 40, 'private-fs-cases': '6'}}}
+        self.gate(json.loads(json.dumps(good)), 'false', 'false', 'true')
+        for damage in range(12):
+            value = json.loads(json.dumps(good)); outputs = value['windows-local-wal']['outputs']
+            if damage < 3:
+                value['windows-local-wal']['result'] = ('failure', 'skipped', 'cancelled')[damage]
+            elif damage == 3:
+                outputs['private-fs-tested-sha'] = 'c' * 40
+            elif damage in (4, 5, 6):
+                outputs['private-fs-cases'] = ('0', '5', '06')[damage - 4]
+            elif damage == 7:
+                outputs['private-fs-result'] = 'skipped'
+            elif damage == 8:
+                value['select']['outputs']['windows_private_fs_package'] = self.cas
+            elif damage == 9:
+                value['select']['outputs'].pop('run_windows_private_fs')
+            elif damage == 10:
+                outputs['private-fs-tested-sha'] = '0'
+            else:
+                outputs['cases'] = '100'
+            with self.subTest(damage=damage), self.assertRaises((ValueError, KeyError)):
+                self.gate(value, 'false', 'false', 'true')
+
+    def test_private_namespace_qualifier_requires_all_three_real_parents(self):
+        code = self.code("python3 - <<'PY_WINDOWS_PRIVATE_FS_CASES'\n", '          PY_WINDOWS_PRIVATE_FS_CASES')
+        methods = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_private_fs/src/namespace_tests.rs').read_text())
+        names = ['namespace_tests::' + name for name in methods] + ['tests::legacy_a', 'tests::legacy_b']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(root / 'output'), TESTED_SHA='a' * 40)
+            for damage in range(7):
+                inventory = names.copy()
+                log = ''.join('test ' + name + ' ... ok\n' for name in names) + 'test result: ok. 6 passed; 0 failed;\n'
+                if damage == 1: inventory = []
+                elif damage == 2: inventory[0] = 'unrelated'
+                elif damage == 3: inventory[-1] = inventory[0]
+                elif damage == 4: log = log.replace(' ... ok', ' ... ignored', 1)
+                elif damage == 5: log = log.replace('6 passed', '0 passed')
+                elif damage == 6: log += 'test result: ok. 6 passed; 0 failed;\n'
+                (root / 'private-fs-list.txt').write_text(''.join(name + ': test\n' for name in inventory))
+                (root / 'private-fs-test.txt').write_text(log)
+                result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
+
     def test_cas_selection_and_gate_cannot_be_satisfied_by_runtime(self):
         def plan(packages):
             return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
@@ -922,9 +979,9 @@ class WindowsWalContract(unittest.TestCase):
         for value in ({}, [], dict(scope='full'), plan([self.cas, self.cas]), plan([True])):
             self.assertTrue(self.select(value, True))
         good = {'select': {'outputs': {'run_windows_wal': 'false', 'windows_wal_package': self.package,
-                'run_windows_cas': 'true', 'windows_cas_package': self.cas, 'tested_sha': 'a' * 40}},
+                'run_windows_cas': 'true', 'windows_cas_package': self.cas, 'run_windows_private_fs': 'false', 'windows_private_fs_package': self.private_fs, 'tested_sha': 'a' * 40}},
                 'windows-local-wal': {'result': 'success', 'outputs': {
-                    'cas-tested-sha': 'a' * 40, 'cas-cases': '31', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
+                    'cas-tested-sha': 'a' * 40, 'cas-cases': '31', 'runtime-result': 'skipped', 'cas-result': 'success', 'private-fs-result': 'skipped'}}}
         self.gate(json.loads(json.dumps(good)), 'false', 'true')
         for damage in range(14):
             needs = json.loads(json.dumps(good))

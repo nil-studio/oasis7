@@ -3,7 +3,7 @@ enum Input<'a> {
     Actions(&'a VecDeque<ActionEnvelope>),
     Effects(&'a VecDeque<EffectIntent>),
 }
-enum Record<'a> {
+pub(super) enum Record<'a> {
     Action(&'a ActionEnvelope),
     Effect(&'a EffectIntent),
 }
@@ -41,7 +41,7 @@ impl From<io::Error> for ControlPageError {
         Self::Value(ValueTreeError::Io(e))
     }
 }
-fn finished(
+pub(super) fn finished(
     result: Result<()>,
     finish: std::result::Result<ValueRootV1, ValueTreeError>,
 ) -> Result<[u8; 32]> {
@@ -60,7 +60,7 @@ fn finished(
         }
     }
 }
-fn small<T: Serialize, W: ValueNodeWriter, C: FnMut() -> bool>(
+pub(super) fn small<T: Serialize, W: ValueNodeWriter, C: FnMut() -> bool>(
     value: &T,
     sink: &mut W,
     ctx: &mut ControlPageContext<'_, C>,
@@ -176,7 +176,7 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
 }
 // StateRootV1::get traverses 0..=256 for a 32-byte digest; StateCodec
 // bounds each physical request by STATE_MAX_PAGE_BYTES. Prepay cached reads too.
-fn state_read<M: MerkleNodeReader, C: FnMut() -> bool>(
+pub(super) fn state_read<M: MerkleNodeReader, C: FnMut() -> bool>(
     txn: &mut ExecutionTransaction<'_, M>,
     namespace: StateNamespaceV1,
     key: &[u8],
