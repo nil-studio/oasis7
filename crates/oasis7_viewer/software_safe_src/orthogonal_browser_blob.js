@@ -33,7 +33,7 @@ function operation(config) {
     async wait(start) {
       check(); let rejectAbort;
       try {
-        const result = await Promise.race([Promise.resolve().then(start), new Promise((_, reject) => { rejectAbort = () => reject(new Error("blob deadline or cancellation; no completion")); abort.signal.addEventListener("abort", rejectAbort, { once: true }); })]);
+        const result = await Promise.race([Promise.resolve().then(() => { check(); return start(); }), new Promise((_, reject) => { rejectAbort = () => reject(new Error("blob deadline or cancellation; no completion")); abort.signal.addEventListener("abort", rejectAbort, { once: true }); })]);
         check(); return result;
       } finally { abort.signal.removeEventListener("abort", rejectAbort); }
     },
@@ -74,7 +74,7 @@ async function jsonReply(response, op) {
   } finally { void reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} }
 }
 function freeze(value) { if (value && typeof value === "object") { for (const child of Object.values(value)) freeze(child); Object.freeze(value); } return value; }
-function success(metadata) { const result = freeze({ metadata, storageOnly: true }); verified.add(result); return result; }
+function success(metadata, op) { const result = freeze({ metadata, storageOnly: true }); op.check(); verified.add(result); return result; }
 export function isBrowserVerifiedBlob(value) { return verified.has(value); }
 /** A File/Blob is read in two bounded passes; only the <=16384-leaf/32768-node tree survives preparation. */
 export async function prepareBrowserBlobSource(config, file, kind = 2) {
@@ -98,7 +98,7 @@ export async function prepareBrowserBlobSource(config, file, kind = 2) {
         return { bytes, proof: hasher.proof(index) };
       },
       close() { if (!closed) { closed = true; hasher.free(); } },
-    }); retained = true; return source;
+    }); op.check(); retained = true; return source;
   } finally { if (!retained) hasher?.free(); protocol?.free(); op.close(); }
 }
 /** Public opt-in stream. Source read/close promises must terminate; failed/unknown storage never installs. */
@@ -113,7 +113,7 @@ export async function uploadBrowserBlob(config, session, source) {
     const metadata = JSON.parse(metadataJson), raw = await sign(state, session, op), began = performance.now();
     let response = await op.wait(() => fetch(config.endpoint + "/v1/blobs/presign", { method: "POST", body: raw, headers: new Headers([...headers(config), ["content-type", "application/json"]]), signal: op.signal, redirect: "error", credentials: "omit", cache: "no-store" }));
     const phase = state.verify_presign(await jsonReply(response, op)); op.check();
-    if (phase === "already_present") return success(JSON.parse(state.result_json()));
+    if (phase === "already_present") return success(JSON.parse(state.result_json()), op);
     op.shorten(began + state.lifetime_ms());
     const chunks = Math.ceil(metadata.byte_len / CHUNK); let index = 0, bodyComplete = false;
     const body = new ReadableStream({
@@ -133,7 +133,7 @@ export async function uploadBrowserBlob(config, session, source) {
     const uploadHeaders = headers(config, raw, state.upload_token()); uploadHeaders.set("content-type", "application/octet-stream");
     response = await op.wait(() => fetch(config.endpoint + "/v1/blobs/upload", { method: "POST", headers: uploadHeaders, body, duplex: "half", signal: op.signal, redirect: "error", credentials: "omit", cache: "no-store" }));
     const reply = await jsonReply(response, op); if (!bodyComplete) throw new Error("upload body incomplete");
-    state.verify_stored(reply); op.check(); return success(JSON.parse(state.result_json()));
+    state.verify_stored(reply); op.check(); return success(JSON.parse(state.result_json()), op);
   } finally { op.close(); state?.free(); protocol?.free(); try { void Promise.resolve(source?.close?.()).catch(() => {}); } catch {} }
 }
 function nonce() { for (let i = 0; i < 8; i++) { const n = new DataView(crypto.getRandomValues(new Uint8Array(8)).buffer).getBigUint64(0, true); if (n) return n.toString(); } throw new Error("nonce entropy"); }
@@ -158,6 +158,6 @@ export async function downloadBrowserBlob(config, session, cid, byteLength, deli
       } else if (!done) throw new Error("read made no progress");
       if (done) break;
     }
-    op.check(); const result = JSON.parse(state.finish_read()); op.check(); return success(result);
+    op.check(); const result = JSON.parse(state.finish_read()); op.check(); return success(result, op);
   } finally { op.close(); if (reader) { void reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} } state?.free(); protocol?.free(); }
 }

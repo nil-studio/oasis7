@@ -221,3 +221,30 @@ test("u32 object overflow is rejected before source reads or network", { timeout
   });
   assert.equal(result, 2); assert.equal(stats.paths.length, before);
 });
+
+test("absolute deadline includes source and verified result construction", { timeout: 15000 }, async () => {
+  await page.evaluate(async () => blobTest.upload(await blobTest.prepare()));
+  const results = [];
+  for (const phase of ["storage", "source"]) {
+    const result = await page.evaluate(async phase => {
+      const real = phase === "storage" ? await blobTest.prepare() : null;
+      const freeze = Object.freeze, descriptor = Object.getOwnPropertyDescriptor(performance, "now"), now = performance.now.bind(performance);
+      let entered = false, rejected = false, elapsed = 0;
+      Object.defineProperty(performance, "now", { configurable: true, value: () => now() + elapsed });
+      Object.freeze = value => {
+        if (phase === "storage" ? value?.storageOnly === true : typeof value?.metadataJson === "string") { entered = true; elapsed = 6000; }
+        return freeze(value);
+      };
+      try {
+        const config = { ...blobTest.config, timeoutMs: 5000 };
+        const value = phase === "storage" ? await blobTest.api.uploadBrowserBlob(config, blobTest.session, real)
+          : await blobTest.api.prepareBrowserBlobSource(config, document.querySelector("#file").files[0]);
+        value.close?.();
+      } catch (error) { rejected = /deadline/.test(String(error)); }
+      finally { Object.freeze = freeze; if (descriptor) Object.defineProperty(performance, "now", descriptor); else delete performance.now; }
+      return { entered, rejected };
+    }, phase);
+    results.push({ phase, ...result });
+  }
+  assert.deepEqual(results, ["storage", "source"].map(phase => ({ phase, entered: true, rejected: true })));
+});

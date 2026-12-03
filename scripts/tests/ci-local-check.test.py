@@ -1070,7 +1070,7 @@ if role=='node' and '--test' in args:
  if any(arg.endswith('browser-orthogonal-outbox.test.mjs') for arg in args):
   assert (root/'target/build.complete').exists() and (root/'target/sender.complete').exists()
   assert any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in args)
-  assert any(arg.endswith('browser-orthogonal-blob.test.mjs') for arg in args) and (root/'target/blob.complete').exists();tap(26);sys.exit(0)
+  assert any(arg.endswith('browser-orthogonal-blob.test.mjs') for arg in args) and (root/'target/blob.complete').exists();tap(27);sys.exit(0)
  tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
  assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
@@ -1169,7 +1169,7 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         browser = next(command for command in result['groups'][0]['commands']
                        if any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in command['argv']))
         counts = (browser['tests_expected'], browser['tests_executed'], browser['business_tests_executed'])
-        self.assertEqual(counts, (26, 26, 0))
+        self.assertEqual(counts, (27, 27, 0))
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
         for group in result['groups']:
