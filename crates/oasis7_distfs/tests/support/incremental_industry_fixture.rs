@@ -1,4 +1,4 @@
-use oasis7_distfs::incremental_page_store::PageIoBudget;
+use oasis7_distfs::incremental_page_store::{PageCompression, PageIoBudget};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
@@ -35,4 +35,18 @@ pub(crate) fn physical() -> PageIoBudget {
         writes_remaining: 100_000,
         write_bytes_remaining: 256 << 20,
     }
+}
+
+pub(crate) fn industry_compressions_for_profile(
+    profile: Option<&str>,
+) -> &'static [PageCompression] {
+    match profile.map(str::trim) {
+        Some("pr-fast" | "main-fast") => &[PageCompression::Raw],
+        _ => &[PageCompression::Raw, PageCompression::Zstd],
+    }
+}
+
+pub(crate) fn industry_compressions() -> &'static [PageCompression] {
+    let profile = std::env::var("OASIS7_CI_PROFILE").ok();
+    industry_compressions_for_profile(profile.as_deref())
 }
