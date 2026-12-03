@@ -185,12 +185,12 @@
       <section class="section" data-reveal>
         <h2>技术底座为什么这样搭</h2>
         <p class="section-intro">
-          `oasis7` 当前的高层架构大致是 `LLM Agents -> WASM Modules -> World Runtime -> Consensus Layer -> Distributed Storage & Networking`。
+          `oasis7` 的高层架构由 `LLM Agents -> World Runtime`（按需挂接可选 `WASM Modules`）与底层权威层构成：Stage S1 采用受控单权威持久提交与存储，未来 Stage S2 / M5 演进至多验证人 BFT 共识层与分布式存储/网络（以下为源码与设计说明，不作为线上部署证据）。
         </p>
         <div class="grid cards-2">
           <article class="card">
             <h3>设计意图</h3>
-            <p>LLM 提供决策和解释空间，WASM 承接可部署、可审计、可升级的高阶逻辑，Runtime 负责规则验证和状态推进，共识层负责多节点可验证性。</p>
+            <p>LLM 提供决策和解释空间，可选 WASM 模块承接可部署、可审计、可升级的高阶扩展逻辑，Runtime 负责规则验证和状态推进；Stage S1 由受控单权威保障持久回执，未来 M5 共识层负责多节点拜占庭可验证性。</p>
           </article>
           <article class="card">
             <h3>代价与取舍</h3>
