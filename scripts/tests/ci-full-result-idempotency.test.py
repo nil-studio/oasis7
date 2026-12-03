@@ -255,6 +255,112 @@ class SameShaIdempotencyAndCircuitBreakerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.validate_admission(broken, tick, self.api.repository, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
 
+    def test_trusted_main_workflow_dispatch_restores_health_and_feeds_same_sha_idempotency(self):
+        self.api.runs = []
+        dispatch_time = self.base_time + timedelta(hours=1)
+        manual = dict(
+            self.green, id=77, event="workflow_dispatch", head_branch="main", head_sha=A,
+            created_at=dispatch_time.isoformat(), run_started_at=dispatch_time.isoformat(),
+            updated_at=(dispatch_time + timedelta(minutes=25)).isoformat(),
+            status="completed", conclusion="success",
+        )
+        manual_receipt = copy.deepcopy(self.receipt)
+        manual_receipt["context"].update(
+            run_id=77, run_attempt=1, event_name="workflow_dispatch", workflow_sha=A,
+            workflow_ref=f"nil-studio/oasis7/{module.FULL_WORKFLOW}@refs/heads/main",
+        )
+        manual_receipt["plan"].update(
+            source_sha=A, tested_sha=A, policy_sha=A, execution_profile="candidate-full",
+        )
+        selection_payload = {
+            "scope": "explicit-full", "execution_profile": "candidate-full",
+            "source_sha": A, "tested_sha": A, "policy_sha": A,
+        }
+        self.api.runs.append(manual)
+        self.api.jobs[(77, 1)] = [
+            dict(name="select", status="completed", conclusion="success", run_attempt=1,
+                 started_at=dispatch_time.isoformat(),
+                 completed_at=(dispatch_time + timedelta(minutes=1)).isoformat()),
+            dict(name="explicit-full-gate", status="completed", conclusion="success", run_attempt=1),
+        ]
+        self.api.artifacts[77] = [
+            {"id": 7701, "name": "ci-selection-77-1", "expired": False},
+            {"id": 7702, "name": "ci-full-result-77-1", "expired": False},
+        ]
+        self.api.payloads[7701] = selection_payload
+        self.api.payloads[7702] = manual_receipt
+
+        report = module.periodic_health(self.api, dispatch_time + timedelta(minutes=30))
+        self.assertEqual(report["run_id"], 77)
+        self.assertEqual(report["last_successful_sha"], A)
+        self.assertEqual(report["latest_observation"]["run_id"], 77)
+
+        later = dispatch_time + timedelta(hours=6)
+        self.clock_mock.now.return_value = later
+        tick = self.add_schedule_run(177, later, status="in_progress", conclusion=None)
+        decision = module.admit_periodic(self.api, self.context(tick), later, digest="definition")
+        self.assertFalse(decision["run_full"])
+        self.assertEqual(decision["reason"], "same_sha_verified")
+        self.assertEqual(decision["previous_full"]["id"], 77)
+
+    def test_candidate_or_unselected_workflow_dispatch_never_pollutes_main_health_or_admission(self):
+        # Direct health() calls reject unverified workflow_dispatch records.
+        raw_dispatch = dict(
+            id=81, event="workflow_dispatch", head_branch="main", head_sha=A,
+            created_at=self.base_time.isoformat(), status="completed", conclusion="success",
+        )
+        with self.assertRaisesRegex(ValueError, "no scheduled full run"):
+            module.health([raw_dispatch], self.base_time + timedelta(minutes=10))
+
+        # Candidate source_ref failure, active candidate dispatch, and pre-selection failure
+        # must not poison green main health or block periodic admission.
+        cand_time = self.base_time + timedelta(minutes=20)
+        cand_failed = dict(
+            self.green, id=82, event="workflow_dispatch", head_branch="main", head_sha=A,
+            created_at=cand_time.isoformat(), run_started_at=cand_time.isoformat(),
+            updated_at=(cand_time + timedelta(minutes=15)).isoformat(),
+            status="completed", conclusion="failure",
+        )
+        self.api.runs.append(cand_failed)
+        self.api.jobs[(82, 1)] = [
+            dict(name="select", status="completed", conclusion="success", run_attempt=1,
+                 started_at=cand_time.isoformat(),
+                 completed_at=(cand_time + timedelta(minutes=1)).isoformat()),
+            dict(name="explicit-full-gate", status="completed", conclusion="skipped", run_attempt=1),
+        ]
+        self.api.artifacts[82] = [{"id": 8201, "name": "ci-selection-82-1", "expired": False}]
+        self.api.payloads[8201] = {
+            "scope": "explicit-full", "execution_profile": "candidate-full",
+            "source_sha": B, "tested_sha": B, "policy_sha": A,
+        }
+
+        unselected_active = dict(
+            self.green, id=83, event="workflow_dispatch", head_branch="main", head_sha=A,
+            created_at=(cand_time + timedelta(minutes=5)).isoformat(),
+            run_started_at=(cand_time + timedelta(minutes=5)).isoformat(),
+            updated_at=(cand_time + timedelta(minutes=6)).isoformat(),
+            status="in_progress", conclusion=None,
+        )
+        self.api.runs.append(unselected_active)
+        self.api.jobs[(83, 1)] = [
+            dict(name="select", status="in_progress", conclusion=None, run_attempt=1,
+                 started_at=(cand_time + timedelta(minutes=5)).isoformat()),
+        ]
+        self.api.artifacts[83] = []
+
+        report = module.periodic_health(self.api, self.base_time + timedelta(hours=1))
+        self.assertEqual(report["run_id"], 40)
+        self.assertEqual(report["latest_observation"]["run_id"], 40)
+        self.assertEqual(report["last_successful_sha"], A)
+
+        due_time = self.base_time + timedelta(hours=5)
+        self.clock_mock.now.return_value = due_time
+        tick = self.add_schedule_run(184, due_time, head_sha=B, status="in_progress", conclusion=None)
+        decision = module.admit_periodic(self.api, self.context(tick), due_time, digest="definition")
+        self.assertTrue(decision["run_full"])
+        self.assertEqual(decision["reason"], "due")
+        self.assertEqual(decision["active_full_run_ids"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
