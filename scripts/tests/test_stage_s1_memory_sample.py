@@ -1,6 +1,10 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+import contextlib
+import io
+import json
 
 SPEC = importlib.util.spec_from_file_location(
     "memory_sample", Path(__file__).resolve().parents[1] / "stage_s1_memory_sample.py")
@@ -9,6 +13,33 @@ SPEC.loader.exec_module(MODULE)
 
 
 class MemorySampleTests(unittest.TestCase):
+    def test_stream_records_intervals(self):
+        output = io.StringIO()
+        observations = [{"start_time_ticks": 7, "monotonic_start_ns": stamp}
+                        for stamp in (100, 250)]
+        with patch("sys.argv", ["sample", "--pid", "12", "--samples", "2"]), \
+                patch.object(MODULE, "sample", side_effect=observations), \
+                patch.object(MODULE.time, "sleep") as sleep, \
+                contextlib.redirect_stdout(output):
+            MODULE.main()
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([row["actual_interval_ns"] for row in rows], [None, 150])
+        self.assertEqual([row["sample_index"] for row in rows], [0, 1])
+        sleep.assert_called_once_with(0.1)
+
+    def test_reused_pid_stops_without_emitting_replacement(self):
+        output = io.StringIO()
+        observations = [{"start_time_ticks": start, "monotonic_start_ns": 100}
+                        for start in (7, 8)]
+        with patch("sys.argv", ["sample", "--pid", "12", "--samples", "2"]), \
+                patch.object(MODULE, "sample", side_effect=observations), \
+                patch.object(MODULE.time, "sleep"), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as failure:
+                MODULE.main()
+        self.assertEqual(failure.exception.code, 1)
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+
     def test_page_conversion_and_distinct_lifetime_peak(self):
         result = MODULE.parse_memory("100 4 0 0 0 0 0", "VmRSS: 16 kB\nVmHWM: 24 kB", 4096)
         self.assertEqual(result, {"rss_bytes": 16384, "status_rss_bytes": 16384,

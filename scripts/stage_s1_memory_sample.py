@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
-"""Strict Linux process memory observation; not an MVP acceptance verdict."""
+"""Strict Linux process memory observation; not an MVP acceptance verdict.
+
+Usage: python3 scripts/stage_s1_memory_sample.py --pid PID --samples 10000 \
+    --interval-ms 100 > memory.jsonl
+
+Attach to a dedicated Linux workload process. Each flushed JSONL row contains
+current statm RSS, independently read status VmRSS, lifetime VmHWM, process start
+ticks and monotonic read boundaries. Reads are not atomic; RSS values can differ.
+Actual intervals include read/output overhead and scheduler delays. Short peaks
+between samples may be missed; VmHWM covers the process lifetime, including time
+before attachment. Heap usage is unavailable. Missing process/fields, invalid
+units, overflow or process replacement terminate with nonzero exit; existing
+rows remain partial evidence, never a successful complete run. Observe each
+worker separately; this tool does not discover or aggregate child processes.
+World tick/checkpoint, disk retention, executable/configuration hashes and
+measurement phase metadata must be collected by the workload harness (#8021).
+"""
 
 import argparse
 import json
