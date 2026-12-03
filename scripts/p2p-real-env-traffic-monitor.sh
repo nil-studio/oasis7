@@ -344,7 +344,11 @@ summary_script="$repo_root/scripts/traffic-monitor-summary.py"
 scope_args=()
 for argument in "${original_args[@]+"${original_args[@]}"}"; do scope_args+=("--scope-arg=$argument"); done
 reservation=$(python3 "$attempt_helper" begin --collector traffic --out-dir "$out_root" ${scope_args[@]+"${scope_args[@]}"})
-IFS=$'\t' read -r sequence attempt_id run_dir < <(jq -r '[.sequence, .attempt_id, .run_dir] | @tsv' <<<"$reservation")
+{
+  IFS= read -r -d '' sequence
+  IFS= read -r -d '' attempt_id
+  IFS= read -r -d '' run_dir
+} < <(jq -j 'def req(k): if (type == "object" and has(k)) then .[k] else error("missing " + k) end; (req("sequence") | tostring), "\u0000", (req("attempt_id") | tostring), "\u0000", (req("run_dir") | tostring), "\u0000"' <<<"$reservation")
 run_id="$sequence-$attempt_id"
 run_samples_ndjson="$run_dir/samples.ndjson"
 run_summary_json="$run_dir/report/latest_summary.json"
