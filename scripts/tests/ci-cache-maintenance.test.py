@@ -436,12 +436,10 @@ class DependencyRetentionTests(unittest.TestCase):
 
     def test_component_image_namespaces_cannot_replace_other_images_linkers_or_versions(self):
         namespaces = (
-            'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c',
             'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
-            'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f',
+            'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
             'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6',
-            'ci-rust-build-cdc889675ddb97eb24bb13bf1f49722efb4750d2a01094b8676996c4f95f46c6',
-            'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc',
+            'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf',
         )
         for namespace in namespaces:
             with self.subTest(namespace=namespace):
@@ -657,9 +655,33 @@ class RetiredNamespaceTests(unittest.TestCase):
         'release-packages-web-wasm-trusted-v2': 'release-packages-web-wasm-trusted-v3',
         'oasis7-ecs-native-linux-packaging-v1': 'oasis7-ecs-native-linux-ecs-v2',
         'oasis7-ecs-native-linux-ecs-v1': 'oasis7-ecs-native-linux-ecs-v2',
+        'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c':
+            'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+        'ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3':
+            maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2':
+            maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ci-rust-build-cdc889675ddb97eb24bb13bf1f49722efb4750d2a01094b8676996c4f95f46c6':
+            maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc':
+            maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f':
+            'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
+            'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'hosted-login-linux-x86-64-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb':
+            'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
+            'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
+            'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
+            'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
     }
 
     def test_only_enumerated_namespaces_retire_after_their_replacement_exists(self):
+        self.assertTrue(set(maintenance.DEPENDENCY_PLATFORMS).isdisjoint(maintenance.RETIRED_NAMESPACES))
+        self.assertLessEqual(set(maintenance.RETIRED_NAMESPACES.values()), set(maintenance.DEPENDENCY_PLATFORMS))
         for old, new in self.migrations.items():
             with self.subTest(old=old):
                 entries = [rust_cache(1, old), rust_cache(2, new), cache(3)]

@@ -51,7 +51,7 @@ jobs:
       actions: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -90,7 +90,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ecs-web-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
+          shared-key: ecs-web-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           save-if: false
           cache-on-failure: false
@@ -119,7 +119,7 @@ jobs:
       actions: read
       packages: read
     container: &ecs-native-container
-      image: &ecs-native-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      image: &ecs-native-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -130,7 +130,7 @@ jobs:
     env: &ecs-native-image-environment
       # The workspace cache hashes the complete Rust configuration, including this digest.
       RUST_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
-      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
     steps: &native-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
