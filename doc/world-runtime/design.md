@@ -777,6 +777,6 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 
 请求头总16KiB，原签名JSON≤4096/hex≤8192，证书使用唯一L0原件；所有已用载体在归一化前拒重复和歧义。presign只读有限原JSON body，upload则必须在header阶段完成当前授权、票据归属与精确Content-Length校验并独占原permit后才读帧/取得workspace。Native HTTP1.1已知CL属于本服务当前能力；Web duplex/HTTP2、代理chunked及真实gateway仍须后继验证，不以CORS预检通过代流式上传已支持。
 
-运输history按固定容量保存generation、actor/epoch/nonce及exact原件digest。活票据期间同nonce异原件409，满429且不逐出有效历史；同原件重用原期限，失败或完成也保留至截止。截止或进程重启后旧token无效，history不是永久nonce权威；Completed不能直接重签旧Stored，重复presign必须当前授权、真实CAS续租/导入或重新上传资格。票据期限与资产600Host-tick TTL分离。
+运输history按固定容量保存generation、actor/epoch/nonce及exact原件digest。活票据期间同nonce异原件409，满429且不逐出有效历史；同原件重用原ticket与原期限，失败或完成也保留至截止；lifetime_ms是首次签发最大窗，重放剩余期可能更短，服务端原absolute截止优先，客户端新调用的本机deadline不构成续票。截止或进程重启后旧token无效，history不是永久nonce权威；Completed不能直接重签旧Stored，重复presign必须当前授权、真实CAS续租/导入或重新上传资格。票据期限与资产600Host-tick TTL分离。
 
 帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。

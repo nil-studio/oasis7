@@ -202,9 +202,14 @@ impl BlobProvider {
         &self,
         current: &impl CurrentWorld,
         request: AuthorizedBlob,
+        prior: Option<UploadPermit>,
         reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
     ) -> Result<TransportAdmission<T>> {
-        let mut reserved = Some(self.transfers.acquire()?);
+        let mut reserved = Some(match prior {
+            Some(permit) if Arc::ptr_eq(&permit.owner, &self.owner) => permit._slot,
+            Some(_) => return Err(RetentionError::Invalid.into()),
+            None => self.transfers.acquire()?,
+        });
         match self.presign_reserved(current, request, &mut reserved)? {
             BlobAdmission::Upload(permit) => Ok(TransportAdmission::Upload(permit)),
             BlobAdmission::Existing(stored) => {

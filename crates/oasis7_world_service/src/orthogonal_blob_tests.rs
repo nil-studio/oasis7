@@ -431,3 +431,6 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
 
 #[path = "orthogonal_blob_read_http_tests.rs"]
 mod http;
+
+#[path = "orthogonal_blob_data_http_tests.rs"]
+mod data_http;

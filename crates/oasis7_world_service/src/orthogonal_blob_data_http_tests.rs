@@ -1,0 +1,451 @@
+use super::*;
+use crate::orthogonal_blob_data_http::{BlobDataHttp, HTTP_DATA_ADMISSION_BYTES};
+use oasis7_client_api::orthogonal_blob_upload::{
+    ExpectedStorageReply, StorageResult, UPLOAD_PATH, UploadTicket,
+};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    time::Duration,
+};
+fn service<'a>(
+    f: &'a Storage,
+    signer: &'a SigningKey,
+    timeout: Duration,
+) -> BlobDataHttp<'a, Current> {
+    BlobDataHttp::new(
+        &f.provider,
+        &f.current,
+        signer,
+        hex::encode(signer.verifying_key().to_bytes()),
+        vec!["https://viewer.example".into()],
+        timeout,
+    )
+    .unwrap()
+}
+fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Vec<u8>) {
+    let fixture = f.current.fixture.lock().unwrap();
+    let mut request = fixture.request();
+    request.cid = *blake3::hash(data).as_bytes();
+    request.byte_len = data.len() as u32;
+    request.proof_root = leaf_hash(0, data);
+    request.nonce = nonce.into();
+    let original = raw(PRESIGN_PATH, &request, 8);
+    (request, original, fixture.cert.encode().to_vec())
+}
+fn exchange<C: CurrentWorld + Sync>(server: &BlobDataHttp<'_, C>, request: &[u8]) -> Vec<u8> {
+    std::thread::scope(|scope| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let worker = scope.spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            server.serve_connection(&mut peer)
+        });
+        socket.write_all(request).unwrap();
+        let mut bytes = Vec::new();
+        socket.read_to_end(&mut bytes).unwrap();
+        let _ = worker.join().unwrap();
+        bytes
+    })
+}
+fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
+    let mut bytes = format!("POST {PRESIGN_PATH} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n", raw.len(), hex::encode(cert)).into_bytes();
+    bytes.extend(raw);
+    bytes
+}
+fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
+    let mut bytes = format!("POST {UPLOAD_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Upload-Token: {}.{}\r\n\r\n", data.len()+8, hex::encode(raw),hex::encode(cert),hex::encode(ticket.generation),hex::encode(ticket.token)).into_bytes();
+    bytes.extend(0_u32.to_le_bytes());
+    bytes.extend((data.len() as u32).to_le_bytes());
+    bytes.extend(data);
+    bytes
+}
+fn verify(
+    f: &Storage,
+    signer: &SigningKey,
+    raw: &[u8],
+    request: PresignRequest,
+    ticket: Option<UploadTicket>,
+    bytes: &[u8],
+) -> StorageResult {
+    assert!(
+        bytes.starts_with(b"HTTP/1.1 200 "),
+        "{}",
+        String::from_utf8_lossy(bytes)
+    );
+    let n = bytes.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
+    let expected = ExpectedStorageReply::new(
+        f.provider.identity().clone(),
+        hex::encode(signer.verifying_key().to_bytes()),
+        raw,
+        request,
+        ticket,
+    )
+    .unwrap();
+    expected
+        .verify(&bytes[n..])
+        .unwrap()
+        .payload()
+        .result
+        .clone()
+}
+#[test]
+fn data_http_signed_ticket_upload_stored_and_existing_share_actual_storage() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let baseline = f.budget.used();
+    let data = vec![7; 65536];
+    let (req, raw, cert) = request(&f, &data, 1);
+    let first = exchange(&http, &presign(&raw, &cert));
+    let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req.clone(), None, &first) else {
+        panic!()
+    };
+    let repeated = exchange(&http, &presign(&raw, &cert));
+    assert_eq!(
+        verify(&f, &signer, &raw, req.clone(), None, &repeated),
+        StorageResult::Upload(ticket.clone())
+    );
+    let stored = exchange(&http, &upload(&raw, &cert, &ticket, &data));
+    assert_eq!(
+        verify(
+            &f,
+            &signer,
+            &raw,
+            req.clone(),
+            Some(ticket.clone()),
+            &stored
+        ),
+        StorageResult::Stored(ticket.clone())
+    );
+    assert_eq!(f.budget.used(), baseline);
+    let existing = exchange(&http, &presign(&raw, &cert));
+    assert_eq!(
+        verify(&f, &signer, &raw, req.clone(), None, &existing),
+        StorageResult::AlreadyPresent
+    );
+    assert!(exchange(&http, &upload(&raw, &cert, &ticket, &data)).starts_with(b"HTTP/1.1 409 "));
+    f.provider
+        .read(&f.current, &f.read_token(&data), |bytes| {
+            assert_eq!(bytes, data);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(f.budget.used(), baseline);
+}
+#[test]
+fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_millis(100));
+    let data = vec![8; 1024];
+    let (req, raw, cert) = request(&f, &data, 1);
+    let StorageResult::Upload(old) = verify(
+        &f,
+        &signer,
+        &raw,
+        req.clone(),
+        None,
+        &exchange(&http, &presign(&raw, &cert)),
+    ) else {
+        panic!()
+    };
+    let (_, other, _) = request(&f, &vec![9; 1024], 1);
+    assert!(exchange(&http, &presign(&other, &cert)).starts_with(b"HTTP/1.1 409 "));
+    std::thread::sleep(Duration::from_millis(130));
+    let StorageResult::Upload(new) = verify(
+        &f,
+        &signer,
+        &raw,
+        req.clone(),
+        None,
+        &exchange(&http, &presign(&raw, &cert)),
+    ) else {
+        panic!()
+    };
+    assert_ne!(old.token, new.token);
+    assert!(exchange(&http, &upload(&raw, &cert, &old, &data)).starts_with(b"HTTP/1.1 403 "));
+    assert_eq!(
+        verify(
+            &f,
+            &signer,
+            &raw,
+            req.clone(),
+            Some(new.clone()),
+            &exchange(&http, &upload(&raw, &cert, &new, &data))
+        ),
+        StorageResult::Stored(new)
+    );
+    assert_eq!(f.provider.expire(1000).unwrap(), 1);
+    f.store.prune_orphan_blobs().unwrap();
+    let StorageResult::Upload(_) = verify(
+        &f,
+        &signer,
+        &raw,
+        req,
+        None,
+        &exchange(&http, &presign(&raw, &cert)),
+    ) else {
+        panic!("collected asset must require a new transfer")
+    };
+}
+
+#[test]
+fn data_http_headers_cors_proofs_and_disconnect_never_publish_success() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(1));
+    let data = vec![21; 1024];
+    let (req, raw, cert) = request(&f, &data, 1);
+    let proper = presign(&raw, &cert);
+    for (name,wire,status) in [
+        ("duplicate",String::from_utf8(proper.clone()).unwrap().replace("Content-Type: application/json", "Content-Type: application/json\r\nContent-Length: 1").into_bytes(),400),
+        ("transfer",String::from_utf8(proper.clone()).unwrap().replace("Content-Type: application/json", "Content-Type: application/json\r\nTransfer-Encoding: chunked").into_bytes(),400),
+        ("origin",String::from_utf8(proper.clone()).unwrap().replace("https://viewer.example", "https://evil.example").into_bytes(),403),
+        ("large", format!("POST {PRESIGN_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4097\r\nContent-Type: application/json\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",hex::encode(&cert)).into_bytes(),413),
+    ] {
+        let response=exchange(&http,&wire);
+        assert!(response.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),"{name}: {}",String::from_utf8_lossy(&response));
+    }
+    let options = format!(
+        "OPTIONS {UPLOAD_PATH} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type,x-oasis7-signed-request,x-oasis7-session-certificate,x-oasis7-upload-token\r\n\r\n"
+    );
+    let response = exchange(&http, options.as_bytes());
+    assert!(response.starts_with(b"HTTP/1.1 204 "));
+    assert!(
+        String::from_utf8(response)
+            .unwrap()
+            .contains("Access-Control-Allow-Origin: https://viewer.example")
+    );
+    let StorageResult::Upload(ticket) =
+        verify(&f, &signer, &raw, req, None, &exchange(&http, &proper))
+    else {
+        panic!()
+    };
+    let mut damaged = upload(&raw, &cert, &ticket, &data);
+    *damaged.last_mut().unwrap() ^= 1;
+    assert!(exchange(&http, &damaged).starts_with(b"HTTP/1.1 503 "));
+    assert!(
+        f.provider
+            .read(&f.current, &f.read_token(&data), |_| panic!())
+            .is_err()
+    );
+    let (_, next, cert) = request(&f, &data, 2);
+    let StorageResult::Upload(ticket) = verify(
+        &f,
+        &signer,
+        &next,
+        request(&f, &data, 2).0,
+        None,
+        &exchange(&http, &presign(&next, &cert)),
+    ) else {
+        panic!()
+    };
+    let frame = upload(&next, &cert, &ticket, &data);
+    std::thread::scope(|scope| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let borrowed = &http;
+        let server = scope.spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            borrowed.serve_connection(&mut socket)
+        });
+        peer.write_all(&frame[..frame.len() - 3]).unwrap();
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut reply = Vec::new();
+        peer.read_to_end(&mut reply).unwrap();
+        assert!(!reply.starts_with(b"HTTP/1.1 200 "));
+        let _ = server.join().unwrap();
+    });
+}
+#[test]
+fn data_http_pending_uploads_share_the_get_sixteen_slots_and_lazy_expiry() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let data = vec![31; 1024];
+    f.upload(&data);
+    for nonce in 1..=16 {
+        let bytes = vec![nonce as u8; 1024];
+        let (req, raw, cert) = request(&f, &bytes, nonce);
+        assert!(matches!(
+            verify(
+                &f,
+                &signer,
+                &raw,
+                req,
+                None,
+                &exchange(&http, &presign(&raw, &cert))
+            ),
+            StorageResult::Upload(_)
+        ));
+    }
+    // Even AlreadyPresent is a real transfer and cannot bypass the shared slot cap.
+    let (_, raw, cert) = request(&f, &data, 30);
+    assert!(exchange(&http, &presign(&raw, &cert)).starts_with(b"HTTP/1.1 429 "));
+    let fixture = f.current.fixture.lock().unwrap();
+    let read_request = BlobReadRequest {
+        world_wire_id: fixture.cert.world_id,
+        actor_pubkey: fixture.cert.actor_id,
+        session_epoch: 0,
+        nonce: 1.into(),
+        cid: *blake3::hash(&data).as_bytes(),
+        byte_len: data.len() as u32,
+    };
+    let path = blob_read_path(&read_request.cid);
+    let original = raw_read(&path, &read_request);
+    let read = format!(
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
+        hex::encode(original),
+        hex::encode(fixture.cert.encode())
+    );
+    drop(fixture);
+    assert!(exchange(&http, read.as_bytes()).starts_with(b"HTTP/1.1 429 "));
+    drop(http);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+fn raw_read(path: &str, request: &BlobReadRequest) -> Vec<u8> {
+    super::raw(path, request, 8)
+}
+
+#[test]
+fn data_http_completed_history_capacity_and_revocation_never_evict_live_authority() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let data = vec![29; 1024];
+    f.upload(&data);
+    for nonce in 1..=64 {
+        let (req, raw, cert) = request(&f, &data, nonce);
+        assert_eq!(
+            verify(
+                &f,
+                &signer,
+                &raw,
+                req,
+                None,
+                &exchange(&http, &presign(&raw, &cert))
+            ),
+            StorageResult::AlreadyPresent
+        );
+    }
+    let (_, raw, cert) = request(&f, &data, 65);
+    assert!(exchange(&http, &presign(&raw, &cert)).starts_with(b"HTTP/1.1 429 "));
+    let (req, raw, cert) = request(&f, &data, 1);
+    assert_eq!(
+        verify(
+            &f,
+            &signer,
+            &raw,
+            req,
+            None,
+            &exchange(&http, &presign(&raw, &cert))
+        ),
+        StorageResult::AlreadyPresent
+    );
+    f.revoke();
+    assert!(exchange(&http, &presign(&raw, &cert)).starts_with(b"HTTP/1.1 403 "));
+}
+#[test]
+fn data_http_header_eight_capacity_is_one_owner_for_all_methods() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let baseline = f.budget.used();
+    std::thread::scope(|scope| {
+        let mut peers = Vec::new();
+        let mut workers = Vec::new();
+        for _ in 0..8 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            peer.write_all(b"POST /v1/blobs/presign HTTP/1.1\r\n")
+                .unwrap();
+            let http = &http;
+            workers.push(scope.spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                http.serve_connection(&mut socket)
+            }));
+            peers.push(peer);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while f.budget.used() != baseline + 8 * 24 * 1024 {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(exchange(&http, b"").starts_with(b"HTTP/1.1 429 "));
+        drop(peers);
+        for worker in workers {
+            let _ = worker.join().unwrap();
+        }
+    });
+    assert_eq!(f.budget.used(), baseline);
+}
+#[test]
+fn production_native_upload_consumes_real_shared_http_and_cas() {
+    use oasis7_game_client::native_blob_upload::{UploadConfig, UploadSource, upload_blob};
+    struct Source(std::io::Cursor<Vec<u8>>);
+    impl Read for Source {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(out)
+        }
+    }
+    impl UploadSource for Source {
+        fn proof(&mut self, index: u32) -> std::io::Result<Vec<[u8; 32]>> {
+            assert_eq!(index, 0);
+            Ok(vec![])
+        }
+    }
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(5));
+    let data = vec![41; 65536];
+    let (req, _, cert) = request(&f, &data, 1);
+    std::thread::scope(|scope| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = UploadConfig {
+            endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            world: f.provider.identity().clone(),
+            service_public_key: hex::encode(signer.verifying_key().to_bytes()),
+            timeout: Duration::from_secs(5),
+        };
+        let borrowed = &http;
+        let worker = scope.spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(8);
+            for _ in 0..2 {
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(std::time::Instant::now() < deadline);
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Err(e) => panic!("{e}"),
+                    }
+                };
+                borrowed.serve_connection(&mut socket).unwrap();
+            }
+        });
+        let stored = upload_blob(
+            &config,
+            req,
+            &cert,
+            &SigningKey::from_bytes(&[8; 32]),
+            Source(std::io::Cursor::new(data.clone())),
+        )
+        .unwrap();
+        assert!(matches!(stored.reply().result, StorageResult::Stored(_)));
+        worker.join().unwrap();
+    });
+    assert!(
+        f.provider
+            .read(&f.current, &f.read_token(&data), |bytes| {
+                assert_eq!(bytes, data);
+                Ok(())
+            })
+            .is_ok()
+    );
+}
