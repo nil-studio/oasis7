@@ -2,7 +2,10 @@
 //! exactly one zero-cost canonical MoveAgent, never a path or timed promise.
 use super::*;
 use crate::cognition_recovery::cognition_digest_v1;
-use crate::service_admission::{SignedReadRequest, safe_alternative::{validate_owner, validate_owner_with_revocation_state}};
+use crate::service_admission::{
+    SignedReadRequest,
+    safe_alternative::{validate_owner, validate_owner_with_revocation_state},
+};
 use crate::{Action, CausedBy, DomainEvent, WorldEventBody};
 use oasis7_client_api::safe_alternative::{
     SafeAlternativeCommandV1, SafeAlternativeOperationV1 as Op,
@@ -66,8 +69,20 @@ impl World {
             .cloned()
             .ok_or("outcome_unknown".into())
     }
-    pub(super) fn project_safe_alternative(&self, signed: &SignedReadRequest<SafeAlternativeCommandV1>) -> Result<(String, Value), String> { self.project_safe_alternative_with_revocation_state(&self.capability_revocation_state, signed) }
-    pub(super) fn project_safe_alternative_with_revocation_state(&self, rev: &crate::capability_authorization::CapabilityRevocationState, signed: &SignedReadRequest<SafeAlternativeCommandV1>) -> Result<(String, Value), String> {
+    pub(super) fn project_safe_alternative(
+        &self,
+        signed: &SignedReadRequest<SafeAlternativeCommandV1>,
+    ) -> Result<(String, Value), String> {
+        self.project_safe_alternative_with_revocation_state(
+            &self.capability_revocation_state,
+            signed,
+        )
+    }
+    pub(super) fn project_safe_alternative_with_revocation_state(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        signed: &SignedReadRequest<SafeAlternativeCommandV1>,
+    ) -> Result<(String, Value), String> {
         validate_owner_with_revocation_state(self, rev, signed)?;
         let command = &signed.request;
         let key = lineage_key(command);
@@ -84,9 +99,14 @@ impl World {
         }
 
         match &command.operation {
-            Op::Propose { .. } => {
-                self.project_safe_alternative_proposal(rev, signed, key, previous, now, &command_digest)
-            }
+            Op::Propose { .. } => self.project_safe_alternative_proposal(
+                rev,
+                signed,
+                key,
+                previous,
+                now,
+                &command_digest,
+            ),
             _ => self.project_safe_alternative_existing_operation(
                 signed,
                 key,
@@ -125,8 +145,7 @@ impl World {
             }
             return Ok((key, old.clone()));
         }
-        if rev.safe_alternatives.len() >= MAX_SAFE_ALTERNATIVE_LINEAGES
-        {
+        if rev.safe_alternatives.len() >= MAX_SAFE_ALTERNATIVE_LINEAGES {
             return Err("evaluation_unavailable".into());
         }
         if *valid_until_tick <= now {
@@ -526,43 +545,6 @@ impl World {
         }
         Ok(())
     }
-    pub(super) fn install_safe_alternative_queue(&mut self, previous: Option<&Value>, r: &Value) {
-        if !r["outcome"].is_null() {
-            if let Some(action_id) = r["authorization"]["action_id"].as_u64() {
-                self.pending_actions.retain(|a| a.id != action_id);
-            }
-            return;
-        }
-        if previous.is_some_and(|p| !p["authorization"]["execution_id"].is_null())
-            || r["authorization"]["action_id"].is_null()
-        {
-            return;
-        }
-        if let (Some(action_id), Some(agent_id)) = (
-            r["authorization"]["action_id"].as_u64(),
-            r["agent_id"].as_str(),
-        ) {
-            let to = serde_json::from_value(
-                r["candidates"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|v| v["candidate_id"] == r["confirmation"]["candidate_id"])
-                    .unwrap()["to"]
-                    .clone(),
-            )
-            .unwrap();
-            let allocated = self.allocate_next_action_id();
-            debug_assert_eq!(allocated, action_id);
-            self.submit_action_with_id(
-                action_id,
-                Action::MoveAgent {
-                    agent_id: agent_id.into(),
-                    to,
-                },
-            );
-        }
-    }
     pub(super) fn safe_alternative_action_guard(
         &self,
         envelope: &ActionEnvelope,
@@ -595,8 +577,26 @@ impl World {
         }
         Ok(())
     }
-    pub(super) fn safe_alternative_outcome_projection(&self, key: &str, action_id: u64, event_id: u64) -> Result<Value, WorldError> { self.safe_alternative_outcome_projection_with_revocation_state(&self.capability_revocation_state, key, action_id, event_id) }
-    pub(super) fn safe_alternative_outcome_projection_with_revocation_state(&self, rev: &crate::capability_authorization::CapabilityRevocationState, key: &str, action_id: u64, event_id: u64) -> Result<Value, WorldError> {
+    pub(super) fn safe_alternative_outcome_projection(
+        &self,
+        key: &str,
+        action_id: u64,
+        event_id: u64,
+    ) -> Result<Value, WorldError> {
+        self.safe_alternative_outcome_projection_with_revocation_state(
+            &self.capability_revocation_state,
+            key,
+            action_id,
+            event_id,
+        )
+    }
+    pub(super) fn safe_alternative_outcome_projection_with_revocation_state(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        key: &str,
+        action_id: u64,
+        event_id: u64,
+    ) -> Result<Value, WorldError> {
         let mut r = rev
             .safe_alternatives
             .get(key)

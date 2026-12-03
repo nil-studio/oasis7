@@ -13,14 +13,15 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::state::{CommandStateOverlay, WorldStateProjection};
 use super::super::capability_authorization::CapabilityInvocationContext;
+use super::super::state::{CommandStateOverlay, WorldStateProjection};
 use super::super::{
     CapabilityAuthorizationEvent, EffectIntent, EffectOrigin, ModuleManifest,
     ModuleRuntimeChargeEvent, PolicyDecisionRecord, WorldError, WorldEvent, WorldEventBody,
     WorldTime,
 };
 use super::World;
+use super::control_prepare::{HotControlProjection, PreparedControlDelta};
 use super::prepared_base_head::WorldPreparedBaseHead;
 use super::transition::{RootInstallContext, SubsystemDelta};
 use oasis7_agent_api::world_action::ResourceKind;
@@ -132,8 +133,7 @@ pub(crate) struct PreparedTrustedCommand {
     pub(super) module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     pub(super) agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
     pub(super) resource_updates: BTreeMap<ResourceKind, i64>,
-    pub(super) pending_effects: VecDeque<EffectIntent>,
-    pub(super) pending_effects_evicted: u64,
+    pub(super) control: PreparedControlDelta,
     pub(super) next_event_id: u64,
     pub(super) next_event_id_era: u64,
     pub(super) next_intent_id: u64,
@@ -156,8 +156,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
     resource_updates: BTreeMap<ResourceKind, i64>,
-    pending_effects: VecDeque<EffectIntent>,
-    pending_effects_evicted: u64,
+    control: HotControlProjection<'a>,
     next_event_id: u64,
     next_event_id_era: u64,
     next_intent_id: u64,
@@ -178,8 +177,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_visual_entities: base.state.module_visual_entities.clone(),
             agent_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
-            pending_effects: base.pending_effects.clone(),
-            pending_effects_evicted: 0,
+            control: HotControlProjection::new(base),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,
@@ -243,7 +241,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {
-        &self.pending_effects
+        self.control.effects()
     }
 
     pub(super) fn reserve_capability_budget(
@@ -515,8 +513,7 @@ impl<'a> TrustedCommandStage<'a> {
                 next_tick,
             }) => match next_tick {
                 Some(wake) => {
-                    self.module_tick_schedule
-                        .insert(instance_id.clone(), *wake);
+                    self.module_tick_schedule.insert(instance_id.clone(), *wake);
                 }
                 None => {
                     self.module_tick_schedule.remove(instance_id);
@@ -624,33 +621,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     fn push_pending_effect(&mut self, intent: EffectIntent) -> Result<(), WorldError> {
-        let max_len = self.base.runtime_memory_limits.max_pending_effects.max(1);
-        if self.pending_effects.len() >= max_len
-            && !self.pending_effects.iter().any(|pending| {
-                !self
-                    .base
-                    .capability_effect_receipt_links
-                    .contains_key(&pending.identity_key())
-            })
-        {
-            return Err(WorldError::CapabilityAuthorizationDenied {
-                reason: "effect queue is full of authorization-linked intents".to_string(),
-            });
-        }
-        self.pending_effects.push_back(intent);
-        while self.pending_effects.len() > max_len {
-            let Some(eviction_index) = self.pending_effects.iter().position(|pending| {
-                !self
-                    .base
-                    .capability_effect_receipt_links
-                    .contains_key(&pending.identity_key())
-            }) else {
-                break;
-            };
-            let _ = self.pending_effects.remove(eviction_index);
-            self.pending_effects_evicted = self.pending_effects_evicted.saturating_add(1);
-        }
-        Ok(())
+        self.control.push_effect(intent)
     }
 
     fn apply_module_runtime_charge(
@@ -765,8 +736,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_visual_entities: self.module_visual_entities,
             agent_updates: self.agent_updates,
             resource_updates: self.resource_updates,
-            pending_effects: self.pending_effects,
-            pending_effects_evicted: self.pending_effects_evicted,
+            control: self.control.finish(),
             next_event_id: self.next_event_id,
             next_event_id_era: self.next_event_id_era,
             next_intent_id: self.next_intent_id,
@@ -796,8 +766,7 @@ impl<'a> TrustedCommandStage<'a> {
                         module_visual_entities: self.module_visual_entities,
                         agent_updates: self.agent_updates,
                         resource_updates: self.resource_updates,
-                        pending_effects: self.pending_effects,
-                        pending_effects_evicted: self.pending_effects_evicted,
+                        control: self.control.finish(),
                         next_event_id: self.next_event_id,
                         next_event_id_era: self.next_event_id_era,
                         next_intent_id: self.next_intent_id,
@@ -896,8 +865,11 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
 impl PreparedTrustedCommand {
     pub(super) fn with_capability_authorization_projection(
         mut self,
-        projection: PreparedCapabilityAuthorizationProjection,
+        mut projection: PreparedCapabilityAuthorizationProjection,
     ) -> Self {
+        self.control.replace_links(std::mem::take(
+            &mut projection.capability_effect_receipt_links,
+        ));
         self.capability_authorization = Some(projection);
         self
     }
@@ -916,7 +888,7 @@ impl PreparedTrustedCommand {
         for (kind, amount) in self.resource_updates {
             world.state.resources.insert(kind, amount);
         }
-        world.pending_effects = self.pending_effects;
+        RootInstallContext::new(world).install_control(self.control);
         world.next_event_id = self.next_event_id;
         world.next_event_id_era = self.next_event_id_era;
         world.next_intent_id = self.next_intent_id;
@@ -933,10 +905,6 @@ impl PreparedTrustedCommand {
                 sample.duration,
             );
         }
-        world.runtime_backpressure_stats.pending_effects_evicted = world
-            .runtime_backpressure_stats
-            .pending_effects_evicted
-            .saturating_add(self.pending_effects_evicted);
         world.runtime_backpressure_stats.journal_events_evicted = world
             .runtime_backpressure_stats
             .journal_events_evicted
@@ -946,7 +914,6 @@ impl PreparedTrustedCommand {
             world.capability_nonce_records = projection.capability_nonce_records;
             world.capability_authorization_receipts = projection.capability_authorization_receipts;
             world.capability_budget_accounts = projection.capability_budget_accounts;
-            world.capability_effect_receipt_links = projection.capability_effect_receipt_links;
             if let Some(contexts) = projection.capability_invocation_contexts {
                 world.capability_invocation_contexts = contexts;
             }

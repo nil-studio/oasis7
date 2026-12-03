@@ -5,7 +5,7 @@ use crate::{
     CapabilityAuthorizationEvent, EffectIntent, EffectReceipt, Manifest, ManifestUpdate,
     ModuleEvent, ModuleRegistry,
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "prepared_state_delta.rs"]
 mod prepared_state_delta;
@@ -422,12 +422,10 @@ impl World {
         &self,
         intent: &EffectIntent,
     ) -> Result<PreparedEventStateDelta, WorldError> {
-        let (pending_effects, pending_effects_evicted) =
-            self.prepare_pending_effect_queue(intent.clone())?;
+        let control = self.prepare_pending_effect_queue(intent.clone())?;
         Ok(PreparedEventStateDelta::EffectQueued {
             intent_id: intent.identity_key(),
-            pending_effects,
-            pending_effects_evicted,
+            control,
         })
     }
 
@@ -436,21 +434,15 @@ impl World {
         receipt: &EffectReceipt,
     ) -> Result<PreparedEventStateDelta, WorldError> {
         let identity_key = self.effect_receipt_key(receipt)?;
-        let mut pending_effects = self.pending_effects.clone();
-        let mut inflight_effects = self.inflight_effects.clone();
-        let mut removed = inflight_effects.remove(&identity_key).is_some();
-        let before = pending_effects.len();
-        pending_effects.retain(|intent| intent.identity_key() != identity_key);
-        removed |= before != pending_effects.len();
-        if !removed {
+        let mut control = super::super::control_prepare::HotControlProjection::new(self);
+        if !control.remove_effect(&identity_key) {
             return Err(WorldError::ReceiptUnknownIntent {
                 intent_id: receipt.intent_id.clone(),
             });
         }
         Ok(PreparedEventStateDelta::ReceiptAppended {
             intent_id: identity_key,
-            pending_effects,
-            inflight_effects,
+            control: control.finish(),
         })
     }
 

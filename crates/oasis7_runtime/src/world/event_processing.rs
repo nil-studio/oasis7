@@ -1013,7 +1013,11 @@ impl World {
             WorldEventBody::Domain(event) => {
                 let committed_receipt_event_id =
                     self.validate_agent_intent_receipt_reference(event, envelope_event_seq)?;
-                if let DomainEvent::ModuleTickScheduleUpdated { instance_id, next_tick } = event {
+                if let DomainEvent::ModuleTickScheduleUpdated {
+                    instance_id,
+                    next_tick,
+                } = event
+                {
                     self.apply_module_tick_schedule_update(instance_id, *next_tick);
                     self.state.time = time;
                     return Ok(());
@@ -1061,17 +1065,7 @@ impl World {
             }
             WorldEventBody::ReceiptAppended(receipt) => {
                 let identity_key = self.effect_receipt_key(receipt)?;
-                let mut removed = false;
-                if self.inflight_effects.remove(&identity_key).is_some() {
-                    removed = true;
-                }
-                let before = self.pending_effects.len();
-                self.pending_effects
-                    .retain(|intent| intent.identity_key() != identity_key);
-                if before != self.pending_effects.len() {
-                    removed = true;
-                }
-                if !removed {
+                if !self.remove_control_effect_hot(&identity_key) {
                     return Err(WorldError::ReceiptUnknownIntent {
                         intent_id: receipt.intent_id.clone(),
                     });

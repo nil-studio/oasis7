@@ -1,4 +1,6 @@
 use super::World;
+use super::control_prepare::HotControlProjection;
+use super::transition::RootInstallContext;
 use crate::cognition_recovery::cognition_digest_v1;
 use crate::service_admission::{
     AgentSignerDelegationChangeV1, CognitionIntentV1, SignedReadRequest, agent_authority,
@@ -24,11 +26,20 @@ pub(super) fn apply_service_authorization_event(
         }
         Event::SafeAlternativeCommandRecorded { signed } => {
             let (key, record) = world.project_safe_alternative(signed).map_err(deny)?;
-            let old = world
+            let mut control = HotControlProjection::new(world);
+            control.prepare_safe_alternative(
+                world
+                    .capability_revocation_state
+                    .safe_alternatives
+                    .get(&key),
+                &record,
+            )?;
+            let control = control.finish();
+            world
                 .capability_revocation_state
                 .safe_alternatives
-                .insert(key, record.clone());
-            world.install_safe_alternative_queue(old.as_ref(), &record);
+                .insert(key, record);
+            RootInstallContext::new(world).install_control(control);
         }
         Event::SafeAlternativeOutcomeRecorded {
             key,
@@ -36,11 +47,14 @@ pub(super) fn apply_service_authorization_event(
             event_id,
         } => {
             let record = world.safe_alternative_outcome_projection(key, *action_id, *event_id)?;
+            let mut control = HotControlProjection::new(world);
+            control.prepare_safe_alternative(None, &record)?;
+            let control = control.finish();
             world
                 .capability_revocation_state
                 .safe_alternatives
-                .insert(key.clone(), record.clone());
-            world.install_safe_alternative_queue(None, &record);
+                .insert(key.clone(), record);
+            RootInstallContext::new(world).install_control(control);
         }
         Event::TaskTerminalRecordedV2 { record } => {
             let mut projection = world.capability_revocation_state.clone();
@@ -49,8 +63,11 @@ pub(super) fn apply_service_authorization_event(
         }
         Event::WorldServiceIntentRecorded { key, record } => {
             crate::service_admission::correlation::validate_result(key, record).map_err(deny)?;
-            super::participant::validate_service_receipt(&world.capability_revocation_state,record)?;
-            crate::service_admission::starter::validate_result(world,record).map_err(deny)?;
+            super::participant::validate_service_receipt(
+                &world.capability_revocation_state,
+                record,
+            )?;
+            crate::service_admission::starter::validate_result(world, record).map_err(deny)?;
             if world
                 .capability_revocation_state
                 .world_service_results
