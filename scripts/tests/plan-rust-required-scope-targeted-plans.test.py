@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -406,6 +407,78 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 selector.validate_config(self.config | {'ordinary_harness_costs': profile | change})
 
+    def test_repo_ordinary_harness_costs_have_no_dead_targets_and_cover_heavy_integrations(self):
+        repo_root = HERE.parent
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        selector.validate_ordinary_harness_costs(config['ordinary_harness_costs'])
+        capabilities = config['package_capabilities']
+        root_manifest = tomllib.loads((repo_root / 'Cargo.toml').read_text())
+        workspace_targets = set()
+        for member in root_manifest.get('workspace', {}).get('members', []):
+            member_dir = repo_root / member
+            manifest = tomllib.loads((member_dir / 'Cargo.toml').read_text())
+            pkg_meta = manifest.get('package', {})
+            pkg_name = pkg_meta.get('name')
+            if not pkg_name:
+                continue
+            default_lib_name = pkg_name.replace('-', '_')
+            lib_section = manifest.get('lib')
+            if isinstance(lib_section, dict):
+                workspace_targets.add((pkg_name, 'lib', lib_section.get('name', default_lib_name)))
+            elif (member_dir / 'src' / 'lib.rs').exists():
+                workspace_targets.add((pkg_name, 'lib', default_lib_name))
+            declared_bins = set()
+            for bin_section in manifest.get('bin', []):
+                if isinstance(bin_section, dict) and bin_section.get('name'):
+                    workspace_targets.add((pkg_name, 'bin', bin_section['name']))
+                    declared_bins.add(bin_section['name'])
+            if pkg_meta.get('autobins', True):
+                if (member_dir / 'src' / 'main.rs').exists() and pkg_name not in declared_bins:
+                    workspace_targets.add((pkg_name, 'bin', pkg_name))
+                bin_dir = member_dir / 'src' / 'bin'
+                if bin_dir.is_dir():
+                    for entry in bin_dir.iterdir():
+                        if entry.is_file() and entry.suffix == '.rs':
+                            workspace_targets.add((pkg_name, 'bin', entry.stem))
+                        elif entry.is_dir() and (entry / 'main.rs').exists():
+                            workspace_targets.add((pkg_name, 'bin', entry.name))
+            for test_section in manifest.get('test', []):
+                if isinstance(test_section, dict) and test_section.get('name'):
+                    workspace_targets.add((pkg_name, 'test', test_section['name']))
+            if pkg_meta.get('autotests', True):
+                tests_dir = member_dir / 'tests'
+                if tests_dir.is_dir():
+                    for entry in tests_dir.iterdir():
+                        if entry.is_file() and entry.suffix == '.rs':
+                            workspace_targets.add((pkg_name, 'test', entry.stem))
+                        elif entry.is_dir() and (entry / 'main.rs').exists():
+                            workspace_targets.add((pkg_name, 'test', entry.name))
+
+        harnesses = config['ordinary_harness_costs']['harnesses']
+        non_ordinary = [
+            row['package']
+            for row in harnesses
+            if not capabilities.get(row['package'], {}).get('ordinary_package', False)
+        ]
+        self.assertEqual(non_ordinary, [], f'non-ordinary packages in ordinary_harness_costs: {non_ordinary}')
+        dead = [
+            (row['package'], row['target_kind'], row['target_name'])
+            for row in harnesses
+            if (row['package'], row['target_kind'], row['target_name']) not in workspace_targets
+        ]
+        self.assertEqual(dead, [], f'dead ordinary_harness_costs entries: {dead}')
+        covered = {(row['package'], row['target_kind'], row['target_name'], row['variant']) for row in harnesses}
+        for required_heavy in (
+            ('oasis7_runtime', 'test', 'incremental_main_token_policy_records', 'required'),
+            ('oasis7_runtime', 'test', 'incremental_diplomacy_records', 'required'),
+            ('oasis7_world_state', 'test', 'incremental_world_suite', 'required'),
+            ('oasis7_node', 'lib', 'oasis7_node', 'required'),
+            ('oasis7_world_state', 'test', 'crisis_current', 'required'),
+            ('oasis7_consensus', 'lib', 'oasis7_consensus', 'required'),
+            ('oasis7_chain_runtime', 'lib', 'oasis7_chain_runtime', 'viewer-snapshot-tests'),
+        ):
+            self.assertIn(required_heavy, covered)
+
     def test_old_baseline_cannot_be_enrolled_by_candidate_configuration(self):
         self.write(self.source, 'pub fn target_cut() -> u64 { 2 }\n')
         head = self.commit()
@@ -560,7 +633,8 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         for packages, expected_partitions in (
                 (['oasis7_runtime'], ['controls', 'native-0', 'native-1', 'native-2', 'native-3']),
                 (['oasis7_world_state'], ['controls', 'native-0', 'native-1', 'native-2', 'native-3']),
-                (['oasis7_game_client'], ['controls', 'native-0', 'native-1']),
+                (['oasis7_game_client'], ['controls', 'native-0', 'native-1', 'native-2', 'native-3']),
+                (['oasis7_ops_tools'], ['controls', 'native-0', 'native-1']),
         ):
             selected = original | {'oasis7_required_packages': packages}
             selector.complete_ordinary_partitions(self.config, selected)
