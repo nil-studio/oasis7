@@ -1,5 +1,5 @@
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
-const CHUNK = 262144, MAX_BLOB = 8 * 1024 * 1024;
+const CHUNK = 262144, MAX_BLOB = 0xffffffff;
 const verified = new WeakSet();
 const hex = bytes => Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
 function unhex(value, max) {
@@ -76,7 +76,7 @@ async function jsonReply(response, op) {
 function freeze(value) { if (value && typeof value === "object") { for (const child of Object.values(value)) freeze(child); Object.freeze(value); } return value; }
 function success(metadata) { const result = freeze({ metadata, storageOnly: true }); verified.add(result); return result; }
 export function isBrowserVerifiedBlob(value) { return verified.has(value); }
-/** A File/Blob is read in two bounded passes; only the <=32-leaf tree survives preparation. */
+/** A File/Blob is read in two bounded passes; only the <=16384-leaf/32768-node tree survives preparation. */
 export async function prepareBrowserBlobSource(config, file, kind = 2) {
   config = configuration(config);
   const op = operation(config); let protocol, hasher, retained = false;

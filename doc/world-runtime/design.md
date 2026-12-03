@@ -787,9 +787,11 @@ HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 Wo
 
 #### 浏览器流式数据消费者与网关资格
 
+对象长度沿用正式非零u32域，上限4294967295B，不将服务端8MiB并发workspace误作对象总长。客户端最多16384个256KiB叶和32768个32B树节点；准备末段叶与树短暂并存不超过约1.5MiB，随后释放叶，仅保留约1MiB树与增量hash。这些数值仅计叶/树结构，另有JS↔WASM chunk/frame与浏览器网络内部内存，不代表完整应用峰值；上传/下载始终逐块，不缓存整个对象。
+
 Browser 数据客户端复用 `BrowserOrthogonalSigner` 的唯一已校验分区/证书输入，在 WASM 内按正式 `PresignRequest`、`BlobReadRequest` 生成原 numeric-CBOR 签名前像并核外部 WebCrypto 签名；私钥不进入 WASM。signed Data/metadata 复用 ClientAPI 的 strict、封闭解析与独立完整 World/service/route/exact raw/CID/len/kind/root/ticket 绑定，不把 JS JSON Value 另签一套协议。新的可选 API 不替代 durable Intent/Outbox，也不把存储结果当安装或业务提交。
 
-上传使用真实 `ReadableStream` 请求体和 `duplex:half`，不人为设置浏览器禁止的 Content-Length，也不在失败时退回整对象 Blob/ArrayBuffer。文件准备阶段逐块读取≤256KiB并只保留≤32个叶hash与增量CID；发送阶段逐块校验原proof/root，末帧须等源EOF及完整CID一致才交网络。请求流完全结束与 strict Stored 两者成立才返回本地不可伪造的成功对象；AlreadyPresent只在其 strict响应通过后返回，不为它读取上传源。GET用 BYOB 有界≤64KiB缓冲、metadata先验与增量CID/精确len，回调是临时借用且结果仍 provisional，只有网络完整EOF后可发布；deadline、取消、坏尾或sink失败均无成功对象。应用内存随单块和有界叶表增长，不随完整对象累计；浏览器实现的网络/TLS内部缓存不由 JS 精确计量，不能借此签服务端512KiB预算。
+上传使用真实 `ReadableStream` 请求体和 `duplex:half`，不人为设置浏览器禁止的 Content-Length，也不在失败时退回整对象 Blob/ArrayBuffer。文件准备阶段逐块读取≤256KiB，按上述有界叶/树容量维护增量CID；发送阶段逐块校验原proof/root，末帧须等源EOF及完整CID一致才交网络。请求流完全结束与 strict Stored 两者成立才返回本地不可伪造的成功对象；AlreadyPresent只在其 strict响应通过后返回，不为它读取上传源。GET用 BYOB 有界≤64KiB缓冲、metadata先验与增量CID/精确len，回调是临时借用且结果仍 provisional，只有网络完整EOF后可发布；deadline、取消、坏尾或sink失败均无成功对象。应用内存随单块和有界叶表增长，不随完整对象累计；浏览器实现的网络/TLS内部缓存不由 JS 精确计量，不能借此签服务端512KiB预算。
 
 生产端真实 Fetch 流必须走受信 HTTPS/H2或H3，HTTP1已知CL只是Native路径；测试以外部Chrome实际ALPN h2、跨chunk大对象、跨源CORS和实际BlobDataHttp/LocalCAS闭环。薄测试网关只作H2到已知CL协议适配，按背压转发、精确计数并保留最后一字节至H2 END_STREAM，防断流时下游提前认可EOF；fixture自签TLS信任设置、Node heap/HPACK/window均不构成production资格。生产gateway另须与同一8header/16slot/8MiB owner完成实际TLS/HPACK/codec峰值与Ordinary计费证明；外部proxy、第二池或裸MemoryReservation不能免除配额。完整控制Host/WAL/closedEpoch、默认renderer和Continue验收仍由原父项承接。
 

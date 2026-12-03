@@ -45,7 +45,7 @@ async function proxy(input, output) {
   else if (input.method === "POST" && path === "/v1/blobs/upload") {
     const raw = forwarded["x-oasis7-signed-request"]; assert.ok(typeof raw === "string" && raw.length <= 8192 && /^[0-9a-f]+$/.test(raw));
     const data = JSON.parse(Buffer.from(raw, "hex").toString()).request, chunks = Math.ceil(data.byte_len / 262144);
-    assert.ok(Number.isInteger(data.byte_len) && data.byte_len > 0 && data.byte_len <= 8388608);
+    assert.ok(Number.isInteger(data.byte_len) && data.byte_len > 0 && data.byte_len <= 0xffffffff);
     length = data.byte_len + chunks * (8 + Math.ceil(Math.log2(chunks)) * 32);
     if (mode === "badtoken") forwarded["x-oasis7-upload-token"] = forwarded["x-oasis7-upload-token"].replace(/.$/, c => c === "0" ? "1" : "0");
   }
@@ -140,7 +140,7 @@ beforeEach(async () => {
     child.once("exit", code => { clearTimeout(timer); no(new Error(`fixture exited ${code}: ${errors}`)); });
     child.stdout.on("data", chunk => { bytes += chunk; if (bytes.length > 8192) { no(new Error("fixture stdout bound")); return; } const n = bytes.indexOf("\n"); if (n >= 0) { clearTimeout(timer); try { ok(JSON.parse(bytes.slice(0, n))); } catch (error) { no(error); } } });
   });
-  child.stdin.end(JSON.stringify({ root: fixtureRoot, origin: pageOrigin, size: 8388608, seed: 42 })); fixture = await ready;
+  child.stdin.end(JSON.stringify({ root: fixtureRoot, origin: pageOrigin, size: 8650753, seed: 42 })); fixture = await ready;
   await page.goto(pageOrigin); await page.setInputFiles("#file", fixture.path);
   await page.evaluate(async ({ fixture, endpoint }) => {
     const api = await import("/src/orthogonal_browser_blob.js"), decode = hex => Uint8Array.from(hex.match(/../g), x => parseInt(x, 16));
@@ -166,9 +166,9 @@ afterEach(async () => {
   await rm(fixtureRoot, { recursive: true, force: true });
 });
 after(async () => { await browser?.close(); for (const session of sessions) session.destroy(); await Promise.all([pageServer, gateway, h1Server].filter(Boolean).map(server => new Promise(ok => server.close(ok)))); if (temporary) await rm(temporary, { recursive: true, force: true }); });
-test("real H2 cross-origin 8MiB upload and bounded BYOB GET reach actual CAS", { timeout: 30000 }, async () => {
+test("real H2 cross-origin >8MiB upload and bounded BYOB GET reach actual CAS", { timeout: 30000 }, async () => {
   const result = await page.evaluate(async () => { const source = await blobTest.prepare(); const metadata = JSON.parse(source.metadataJson); const upload = await blobTest.upload(source); let total = 0, maximum = 0; const download = await blobTest.download(bytes => { total += bytes.length; maximum = Math.max(maximum, bytes.length); }); return { total, maximum, cid: metadata.cid, stored: upload.metadata.result.kind, uploadVerified: blobTest.api.isBrowserVerifiedBlob(upload), readVerified: blobTest.api.isBrowserVerifiedBlob(download), forged: blobTest.api.isBrowserVerifiedBlob({ metadata: download.metadata }), frozen: Object.isFrozen(download.metadata.cid) }; });
-  assert.equal(result.total, 8388608); assert.ok(result.maximum <= 65536); assert.equal(result.stored, "stored"); assert.ok(result.uploadVerified && result.readVerified && result.frozen); assert.equal(result.forged, false);
+  assert.equal(result.total, 8650753); assert.ok(result.maximum <= 65536); assert.equal(result.stored, "stored"); assert.ok(result.uploadVerified && result.readVerified && result.frozen); assert.equal(result.forged, false);
   assert.equal(Buffer.from(result.cid).toString("hex"), fixture.cid); assert.deepEqual([...stats.protocols], ["2.0"]); assert.ok(stats.maxForwardChunk <= 65536); assert.ok(stats.paths.some(path => path.startsWith("/v1/blobs/")));
 });
 for (const bad of ["signature", "world", "unknown", "oversize", "contenttype"]) test(`strict ${bad} rejects a final AlreadyPresent carrier without fallback masking`, { timeout: 30000 }, async () => {
@@ -204,4 +204,18 @@ test("Chrome rejects a duplex request over HTTP1 without a whole-body fallback",
     }) }); return false; } catch (error) { return error instanceof TypeError; }
   }, h1Origin);
   assert.equal(result, true); assert.equal(h1Posts, 0);
+});
+
+test("u32 object overflow is rejected before source reads or network", { timeout: 10000 }, async () => {
+  const before = stats.paths.length;
+  const result = await page.evaluate(async () => {
+    const oversized = new class extends Blob { get size() { return 0x100000000; } }();
+    let rejected = 0;
+    for (const work of [() => blobTest.api.prepareBrowserBlobSource(blobTest.config, oversized),
+      () => blobTest.api.downloadBrowserBlob(blobTest.config, blobTest.session, blobTest.fixture.cid, 0x100000000, () => {})]) {
+      try { await work(); } catch { rejected++; }
+    }
+    return rejected;
+  });
+  assert.equal(result, 2); assert.equal(stats.paths.length, before);
 });

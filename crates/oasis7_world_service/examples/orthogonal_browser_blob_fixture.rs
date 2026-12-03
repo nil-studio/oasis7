@@ -108,7 +108,7 @@ fn main() {
         .unwrap();
     assert!(input.len() <= 4096);
     let config: Config = serde_json::from_str(&input).unwrap();
-    assert!((1..=8 * 1024 * 1024).contains(&config.size));
+    assert!((1..=16 * 1024 * 1024).contains(&config.size));
     let path = config.root.join("source.bin");
     let mut file = std::fs::OpenOptions::new()
         .write(true)

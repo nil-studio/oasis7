@@ -12,7 +12,6 @@ use oasis7_proto::orthogonal_intent::{SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 type Result<T> = std::result::Result<T, String>;
-const MAX_BLOB: u32 = 8 * 1024 * 1024;
 fn error(_: impl std::fmt::Display) -> JsValue {
     JsValue::from_str("blob_transport_invalid")
 }
@@ -24,7 +23,7 @@ fn decimal(value: &str) -> Result<u64> {
     Ok(number)
 }
 fn length(value: u32) -> Result<()> {
-    if value == 0 || value > MAX_BLOB {
+    if value == 0 {
         Err("blob bound".into())
     } else {
         Ok(())
@@ -93,7 +92,8 @@ impl BrowserOrthogonalSigner {
             kind,
             seen: 0,
             hash: blake3::Hasher::new(),
-            leaves: Vec::with_capacity(32),
+            leaves: Vec::new(),
+            tree: None,
         })
     }
     /// # Errors
@@ -202,9 +202,10 @@ pub struct BrowserBlobSource {
     seen: usize,
     hash: blake3::Hasher,
     leaves: Vec<[u8; 32]>,
+    tree: Option<Vec<[u8; 32]>>,
 }
 impl BrowserBlobSource {
-    fn tree(&self) -> Result<Vec<[u8; 32]>> {
+    fn build_tree(&self) -> Result<Vec<[u8; 32]>> {
         if self.seen != self.length as usize {
             return Err("source incomplete".into());
         }
@@ -232,12 +233,19 @@ impl BrowserBlobSource {
         ));
         self.hash.update(bytes);
         self.seen += bytes.len();
+        if self.seen == self.length as usize {
+            self.tree = Some(self.build_tree().map_err(error)?);
+            self.leaves = Vec::new();
+        }
         Ok(())
     }
     /// # Errors
     /// The complete source must have been hashed before metadata can be signed.
     pub fn metadata(&self) -> std::result::Result<String, JsValue> {
-        let tree = self.tree().map_err(error)?;
+        let tree = self
+            .tree
+            .as_deref()
+            .ok_or_else(|| error("source incomplete"))?;
         serde_json::to_string(&Metadata {
             cid: *self.hash.finalize().as_bytes(),
             byte_len: self.length,
@@ -249,13 +257,20 @@ impl BrowserBlobSource {
     /// # Errors
     /// Proofs are available only for actual chunks of the completed source.
     pub fn proof(&self, index: u32) -> std::result::Result<Vec<u8>, JsValue> {
-        let tree = self.tree().map_err(error)?;
+        let tree = self
+            .tree
+            .as_deref()
+            .ok_or_else(|| error("source incomplete"))?;
         let width = tree.len() / 2;
-        if index as usize >= self.leaves.len() {
+        if index
+            >= self
+                .length
+                .div_ceil(u32::try_from(CHUNK_BYTES).map_err(|_| error("chunk bound"))?)
+        {
             return Err(error("proof index"));
         }
         let mut at = width + index as usize;
-        let mut proof = Vec::with_capacity(160);
+        let mut proof = Vec::with_capacity(448);
         while at > 1 {
             proof.extend_from_slice(&tree[at ^ 1]);
             at /= 2;
@@ -631,7 +646,8 @@ mod tests {
         source.push_hash(&vec![2; CHUNK_BYTES]).unwrap();
         source.push_hash(&[3; 7]).unwrap();
         let metadata: Metadata = serde_json::from_str(&source.metadata().unwrap()).unwrap();
-        assert_eq!(source.leaves.len(), 3);
+        assert!(source.leaves.is_empty());
+        assert_eq!(source.tree.as_ref().unwrap().len(), 8);
         for (index, data) in [vec![1; CHUNK_BYTES], vec![2; CHUNK_BYTES], vec![3; 7]]
             .iter()
             .enumerate()
@@ -652,5 +668,18 @@ mod tests {
             assert_eq!(node, metadata.proof_root);
         }
         assert!(decimal("18446744073709551616").is_err());
+    }
+    #[test]
+    fn full_u32_length_has_a_bounded_tree_without_allocating_the_object() {
+        assert!(length(u32::MAX).is_ok());
+        assert!(length(0).is_err());
+        let source = signer().blob_source(u32::MAX, 2).unwrap();
+        assert_eq!(source.length, u32::MAX);
+        assert!(source.leaves.is_empty() && source.tree.is_none());
+        let leaves = u32::MAX.div_ceil(u32::try_from(CHUNK_BYTES).unwrap());
+        assert_eq!(leaves, 16384);
+        assert_eq!(leaves.next_power_of_two() * 2, 32768);
+        let read = signer().read_blob(&"ab".repeat(32), u32::MAX, "1").unwrap();
+        assert_eq!(read.request.byte_len, u32::MAX);
     }
 }
