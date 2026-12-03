@@ -2510,6 +2510,7 @@
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_game_client": [
+      "fixtures/orthogonal-blob-download/**",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_dev_test_worker": [
@@ -3653,13 +3654,14 @@
     },
     {
       "match": [
+        "fixtures/orthogonal-blob-download/**",
         "fixtures/orthogonal-control/**"
       ],
       "groups": [
         "workspace_support",
         "viewer_js_required"
       ],
-      "reason": "orthogonal_control_conformance_fixtures"
+      "reason": "orthogonal_signed_transport_conformance_fixtures"
     },
     {
       "match": [
