@@ -1707,6 +1707,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertIn('save-if: false\n', job)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                     continue
+                if name == 'windows-local-wal':
+                    self.assertIn('shared-key: ci-rust-windows-local-wal-v1\n', job, name); continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
                 if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):

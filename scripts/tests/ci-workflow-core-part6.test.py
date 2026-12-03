@@ -265,7 +265,7 @@ class WorkflowCorePart6(unittest.TestCase):
                 self.assertIn(name, JOBS)
                 job = JOBS[name]
                 dependencies = re.search(r'    needs: (.*)', job).group(1)
-                expected = '[select, cache-bootstrap-maintenance]' if name.endswith('-trusted') else 'select'
+                expected = '[select, cache-bootstrap-maintenance]' if name.endswith('-trusted') else '[select, fast-preflight]'
                 self.assertEqual(dependencies, expected)
                 self.assertIn('ref: ${{ needs.select.outputs.tested_sha }}', selected_source_steps(name))
                 self.assertIn('name: ${{ needs.select.outputs.selection_artifact }}', job)
@@ -279,7 +279,8 @@ class WorkflowCorePart6(unittest.TestCase):
         for name in ('formal-test-build', 'formal-test-build-trusted'):
             job = JOBS[name]
             dependencies = re.search(r'    needs: \[(.*)\]', job).group(1).split(', ')
-            self.assertEqual(set(dependencies), {'select', *producers})
+            expected_deps = {'select', *producers} if name.endswith('-trusted') else {'select', 'fast-preflight', *producers}
+            self.assertEqual(set(dependencies), expected_deps)
             self.assertEqual(len(dependencies), len(set(dependencies)))
             self.assertIn('cache-mode: read', job)
             self.assertNotIn('actions/cache/', job)
@@ -371,6 +372,7 @@ class WorkflowCorePart6(unittest.TestCase):
             values = {
                 'always()': True, 'cancelled()': cancelled,
                 'needs.select.result': 'success',
+                'needs.fast-preflight.result': 'skipped' if trusted else 'success',
                 'needs.select.outputs.run_formal_process': 'true',
                 'needs.select.outputs.trusted_source': str(trusted).lower(),
                 'fromJSON(needs.select.outputs.plan).execution_profile': 'periodic-full' if trusted else 'pr-fast',

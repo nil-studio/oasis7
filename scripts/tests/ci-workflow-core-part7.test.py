@@ -198,6 +198,7 @@ class WorkflowCorePart7(unittest.TestCase):
                     for installation, result in itertools.product(('success', 'failure', 'skipped'),
                                                                   ('success', 'failure', 'cancelled')):
                         values = {'always()': True, 'cancelled()': False, 'needs.select.result': 'success',
+                            'needs.fast-preflight.result': 'skipped',
                             'needs.select.outputs.run_formal_process': 'true',
                             'needs.select.outputs.trusted_source': str(source).lower(),
                             'fromJSON(needs.select.outputs.plan).execution_profile': profile,
