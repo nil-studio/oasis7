@@ -633,6 +633,128 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
 
 
+
+FEATURE_INVENTORY_REVISION = 1
+FEATURE_FACT_LENGTHS = {
+    'feature': 4, 'feature-token': 5,
+    'internal-optional': 8, 'internal-no-default': 8,
+    'internal-dependency-feature': 9,
+}
+
+
+def _feature_facts(document):
+    """Validate exact facts; there is no glob or implicit exception matching."""
+    if (not isinstance(document, dict)
+            or set(document) != {'revision', 'facts'}
+            or type(document['revision']) is not int
+            or document['revision'] != FEATURE_INVENTORY_REVISION
+            or not isinstance(document['facts'], list)):
+        raise InspectionError('invalid feature inventory document')
+    facts = set()
+    for row in document['facts']:
+        if (not isinstance(row, list) or not row
+                or any(not isinstance(value, str) or not value or value == '*'
+                       for value in row)
+                or FEATURE_FACT_LENGTHS.get(row[0]) != len(row)):
+            raise InspectionError('invalid exact feature inventory fact')
+        fact = tuple(row)
+        if fact in facts:
+            raise InspectionError('duplicate feature inventory fact')
+        facts.add(fact)
+    return facts
+
+
+def feature_inventory(root, metadata):
+    """Project Cargo's normalized declarations, not a resolved compilation graph.
+
+    Record only effective member declarations and internal path dependency
+    restrictions. Package IDs contain checkout-specific paths; use the member
+    name and relative manifest instead, so equivalent checkouts compare.
+    Cargo metadata expands workspace inheritance, aliases and implicit features.
+    """
+    root = root.resolve()
+    member_ids = metadata['workspace_members']
+    packages = metadata['packages']
+    if (not isinstance(member_ids, list) or not member_ids
+            or any(not isinstance(value, str) for value in member_ids)
+            or len(set(member_ids)) != len(member_ids)):
+        raise InspectionError('invalid workspace member inventory')
+    members = [p for p in packages if p['id'] in set(member_ids)]
+    if (len(members) != len(member_ids)
+            or {p['id'] for p in members} != set(member_ids)):
+        raise InspectionError('missing or ambiguous workspace member identity')
+    by_dir = {}
+    identities = {}
+    for package in members:
+        manifest = Path(package['manifest_path']).resolve()
+        if manifest.name != 'Cargo.toml' or not manifest.is_relative_to(root):
+            raise InspectionError('workspace member manifest outside checkout')
+        identity = (package['name'], manifest.relative_to(root).as_posix())
+        if manifest.parent in by_dir or identity in identities.values():
+            raise InspectionError('ambiguous workspace member manifest')
+        identities[package['id']] = identity
+        by_dir[manifest.parent] = identity
+
+    facts = set()
+    for package in members:
+        owner = identities[package['id']]
+        for name, tokens in package['features'].items():
+            if (not isinstance(tokens, list)
+                    or any(not isinstance(token, str) or not token for token in tokens)):
+                raise InspectionError('invalid Cargo feature declaration')
+            facts.add(('feature', *owner, name))
+            facts.update(('feature-token', *owner, name, token) for token in tokens)
+        for dep in package['dependencies']:
+            # Name alone cannot distinguish a registry package from a member.
+            # Cargo reports the actual path after resolving workspace=true.
+            path = dep.get('path')
+            if path is None:
+                continue
+            dependency = by_dir.get(Path(path).resolve())
+            if dependency is None:
+                continue  # an excluded/non-member path dependency
+            if dep['name'] != dependency[0]:
+                raise InspectionError('internal dependency path/name mismatch')
+            kind = KINDS.get(dep['kind'])
+            if (kind is None or type(dep['optional']) is not bool
+                    or type(dep['uses_default_features']) is not bool
+                    or not isinstance(dep['features'], list)
+                    or any(not isinstance(token, str) or not token for token in dep['features'])):
+                raise InspectionError('invalid normalized internal dependency')
+            target = dep['target'] if dep['target'] is not None else '<unconditional>'
+            edge = (*owner, *dependency, kind, target, dep.get('rename') or dep['name'])
+            if dep['optional']:
+                facts.add(('internal-optional', *edge))
+            if not dep['uses_default_features']:
+                facts.add(('internal-no-default', *edge))
+            facts.update(('internal-dependency-feature', *edge, token)
+                         for token in dep['features'])
+    document = {'revision': FEATURE_INVENTORY_REVISION,
+                'facts': [list(row) for row in sorted(facts)]}
+    _feature_facts(document)
+    return document
+
+
+def compare_feature_inventories(baseline, candidate):
+    """Compute exact additions/removals; removals never authorize additions.
+
+    The caller must provide a trusted, separately selected baseline. This
+    diagnostic helper does not grant authorization or read candidate approvals.
+    The future gate must bind its baseline to the trusted policy SHA.
+    """
+    old = _feature_facts(baseline)
+    new = _feature_facts(candidate)
+    return {'revision': FEATURE_INVENTORY_REVISION,
+            'added': [list(row) for row in sorted(new - old)],
+            'removed': [list(row) for row in sorted(old - new)]}
+
+
+def inspect_feature_inventory(root):
+    command = ['cargo', 'metadata', '--offline', '--locked', '--no-deps',
+               '--format-version', '1']
+    return feature_inventory(root, json.loads(run(root, command)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1])
@@ -642,8 +764,24 @@ def main():
     plans = parser.add_mutually_exclusive_group()
     plans.add_argument('--plan', help='JSON plan from trusted BASE selector; absent/old plan builds full matrix')
     plans.add_argument('--plan-file', type=Path, help='complete trusted selection JSON file')
+    feature_modes = parser.add_mutually_exclusive_group()
+    feature_modes.add_argument('--feature-inventory', action='store_true',
+                               help='diagnostic: print normalized workspace feature facts')
+    feature_modes.add_argument('--compare-feature-inventory', type=Path,
+                               help='diagnostic: compare with a separately selected baseline JSON')
     args = parser.parse_args()
     try:
+        if args.feature_inventory or args.compare_feature_inventory is not None:
+            if args.plan is not None or args.plan_file is not None or args.profile or args.graphs_only:
+                raise InspectionError('feature inventory mode cannot inspect architecture profiles')
+            candidate = inspect_feature_inventory(args.repo_root.resolve())
+            if args.feature_inventory:
+                print(json.dumps(candidate, indent=2))
+                return 0
+            baseline = json.loads(args.compare_feature_inventory.read_text(encoding='utf-8'))
+            delta = compare_feature_inventories(baseline, candidate)
+            print(json.dumps(delta, indent=2))
+            return int(bool(delta['added']))
         config = json.loads(args.rules.read_text(encoding='utf-8'))
         plan = (json.loads(args.plan_file.read_text(encoding='utf-8')) if args.plan_file is not None
                 else json.loads(args.plan) if args.plan is not None else None)
