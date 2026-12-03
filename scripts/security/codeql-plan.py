@@ -85,7 +85,7 @@ RUST_TEST_FIXTURE_PATH_RE = re.compile(
     r'src/(?:[A-Za-z0-9_.-]+/)*(?:fixtures|test_data|test_fixtures|serialization_fixtures))/'
     r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$'
 )
-RUST_TEST_FIXTURE_SUFFIXES = ('.json', '.cbor', '.zst', '.signing')
+RUST_TEST_FIXTURE_SUFFIXES = ('.json', '.cbor', '.zst', '.signing', '.bin')
 
 STATIC_ASSET_PREFIXES = (
     'doc/',

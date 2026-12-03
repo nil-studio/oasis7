@@ -46,7 +46,7 @@
    - 如 `ci-required-scope.json` 为 `scripts/{governance,ops,packaging,viewer}/**` 预登记职责组映射，新脚本归入对应受管子目录即可自动命中路由；同时保持 `scripts/` 根目录未登记文件与顶层未知目录继续抛 `UnknownInputsError`，不覆盖任何 `CONTROL` 路径。
 3. **跨语言敏感规划器使用“结构化排他守卫”（以 `scripts/security/codeql-plan.py` 为例）**：
    - 静态测试夹具不能无条件按 `**/fixtures/**` 全仓放行（避免漏扫 JS/TS `workerd` 或 Python 共享夹具），但可通过可静态证明的排他/消费者并集条件自动归类：
-     1. **纯 Rust 夹具排他准入**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且后缀属于 `('.json', '.cbor', '.zst', '.signing')`、存在 `crates/<crate>/Cargo.toml`、crate 子树不含 `package.json`/`wrangler.toml` 且无 JS/TS/Python 源码引用文件名时直接归入 `rust-repo`；
+     1. **纯 Rust 夹具排他准入**：匹配 `crates/<crate>/(fixtures|testdata|tests/fixtures|src/**/{fixtures,test_data,test_fixtures,serialization_fixtures})/**` 且后缀属于 `('.json', '.cbor', '.zst', '.signing', '.bin')`、存在 `crates/<crate>/Cargo.toml`、crate 子树不含 `package.json`/`wrangler.toml` 且无 JS/TS/Python 源码引用文件名时直接归入 `rust-repo`；
      2. **混合包、根 `fixtures/` 与 `scripts/tests/fixtures/` 保守并集**：`oasis7_agent_api` 等混合包及根 `fixtures/**` 按跨语言引用并入对应 `python-repo` / `javascript-repo`；`scripts/tests/fixtures/**` 结构化夹具并入 `python-repo` + `actions-repo`；
      3. **清单绑定 `[patch]` 补丁包固定元数据**：仅对 `base`/`head` 根 `Cargo.toml` `[patch.*]` 绑定的 `vendor/<dir>/` 开放根级 `Cargo.toml.orig`/`.gitignore`/`LICENSE*`、`upstream-source-sha256.json`/`local-patch-sha256.json` 及 `include_str!`/`include_bytes!` 嵌入 `.txt` 向量路由，孤立 `vendor/` 目录、未知邻近文件与符号链接继续 **fail-closed**。
 
