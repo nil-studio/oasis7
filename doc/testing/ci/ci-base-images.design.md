@@ -258,9 +258,9 @@ miss。原 finite portable-cache adapter 的四角色不包含 Cargo target。
 恢复后的原门禁及历史host fallback；短fixture或sharedcache exacthit导致的
 save跳过不得冒签新增上传。正式发布后的新命名空间首次miss如实报告。
 
-本批消费固定正式 `ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59`，
-镜像源 d5319297d754a9c7d4de347a2ce8e1a20ba43591、可信发布
-45965554793/release-web140396891588已成功，2m48/10m。源码兼容同时
+本批消费固定正式 `ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5`，
+镜像源 0549bd1d6e256c57104149948864748d940428d3、可信发布
+47029261641/release-web143992047258已成功，2m48/10m。源码兼容同时
 核 executing workflow 与目标tag的完整Docker/build/package清单、browser
 Chrome/字体/apt/DNS/npm材料与编译器三项env；不信
 候选自报兼容。SOURCEPLAN JSON及原资格核验保持，路由bool单独输出。
