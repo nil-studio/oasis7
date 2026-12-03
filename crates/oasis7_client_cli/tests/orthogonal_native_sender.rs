@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 // Real CLI/files/TCP consumer tests; signed replies are fixtures, not a Host implementation.
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output, Stdio},
     sync::{
@@ -23,6 +22,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[path = "orthogonal_native_sender/platform.rs"]
+mod platform;
 struct Fixture {
     root: PathBuf,
     endpoint: String,
@@ -48,11 +49,10 @@ impl Fixture {
             .canonicalize()
             .unwrap()
             .join(format!("native-sender-{}", hex::encode(random)));
-        std::fs::create_dir(&root).unwrap();
+        platform::create_root(&root);
         for (name, seed) in [("master", 7), ("session", 8)] {
             let p = root.join(name);
-            std::fs::write(&p, [seed; 32]).unwrap();
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            platform::write_key(&p, &[seed; 32]);
         }
         let mut cert = SessionDelegationCert {
             world_id: world_wire_id("world", "genesis"),
@@ -469,13 +469,11 @@ fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
     assert!(!duplicate.status.success());
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate orthogonal"));
     let master = f.root.join("master");
-    for mode in [0o644, 0o660] {
-        std::fs::set_permissions(&master, std::fs::Permissions::from_mode(mode)).unwrap();
+    platform::bad_permissions(&master, || {
         assert!(!run_cli(&job.to_string()).status.success());
-    }
-    std::fs::set_permissions(&master, std::fs::Permissions::from_mode(0o600)).unwrap();
+    });
     let alias = f.root.join("alias");
-    std::os::unix::fs::symlink(&master, &alias).unwrap();
+    platform::symlink(&master, &alias);
     let mut linked = job.clone();
     linked["master_key_file"] = json!(alias);
     assert!(!run_cli(&linked.to_string()).status.success());
@@ -483,8 +481,16 @@ fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
     std::fs::hard_link(&master, &alias).unwrap();
     assert!(!run_cli(&job.to_string()).status.success());
     std::fs::remove_file(&alias).unwrap();
-    std::fs::write(&master, [7; 31]).unwrap();
-    assert!(!run_cli(&job.to_string()).status.success());
+    for length in [0, 31, 33] {
+        std::fs::write(&master, vec![7; length]).unwrap();
+        assert!(!run_cli(&job.to_string()).status.success());
+    }
+    for path in [f.root.join("missing/key"), f.root.join("master:ads")] {
+        let mut invalid = job.clone();
+        invalid["master_key_file"] = json!(path);
+        assert!(!run_cli(&invalid.to_string()).status.success());
+    }
+    assert!(!f.root.join("missing").exists());
     assert!(!f.root.join("state").exists());
     assert_eq!(
         listener.accept().unwrap_err().kind(),

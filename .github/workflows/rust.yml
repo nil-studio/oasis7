@@ -698,7 +698,7 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client'}.intersection(packages))
+          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli'}.intersection(packages))
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\n')
           PY_WINDOWS_CLIENT_SELECT
@@ -3989,8 +3989,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
-          for package in oasis7_client_storage oasis7_game_client; do
+          for package in oasis7_client_storage oasis7_game_client oasis7_client_cli; do
             args=(-p "$package" --lib --locked)
+            if [ "$package" = oasis7_client_cli ]; then
+              args=(-p "$package" --test orthogonal_native_sender --locked)
+            fi
             env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/$package-list.txt"
             # windows-client-capture/v1
             exec {diagnostics}> >(tee "$RUNNER_TEMP/$package-stderr.txt" >&2)
@@ -4003,7 +4006,11 @@ jobs:
               exit "$status"
             fi
             # windows-client-capture-end
-            env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
+            strict=("${args[@]}" --tests)
+            if [ "$package" = oasis7_client_cli ]; then
+              strict=("${args[@]}" --bin oasis7_pure_api_client)
+            fi
+            env -u RUSTC_WRAPPER cargo clippy "${strict[@]}" --no-deps -- -D warnings
           done
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CLIENT_CASES'
@@ -4027,7 +4034,17 @@ jobs:
               'oasis7_game_client': {'request_deadline::tests::' + name for name in (
                   'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
                   'manual_clock_is_scoped_restored_and_only_shared_explicitly')},
+              'oasis7_client_cli': {
+                  'actual_cli_persists_before_http_ack_does_not_trim_and_recovery_keeps_original_41',
+                  'wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet',
+                  'missing_existing_state_is_not_recreated_and_never_reaches_the_transport',
+                  'strict_cli_json_and_private_key_failures_never_create_state_or_reach_http',
+              },
           }
+          required['oasis7_client_storage'].update({
+              'private_key_file::tests::exact_private_key_read_rejects_missing_lengths_and_links_without_creating_paths',
+              'private_storage::platform::tests::windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliases',
+          })
           required['oasis7_client_storage'].update(
               'operation_store::orthogonal_outbox::tests::native::' + name for name in (
                   'native_restart_and_per_original_proofs_preserve_unproven_forty_one',
@@ -4377,7 +4394,7 @@ jobs:
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('tested-sha', ''))):
                   raise ValueError('Windows client missing exact tested SHA')
               cases = json.loads(outputs.get('cases', 'null'))
-              minimums = {'oasis7_client_storage': 10, 'oasis7_game_client': 3}
+              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client': 3, 'oasis7_client_cli': 4}
               if not isinstance(cases, dict) or set(cases) != set(minimums):
                   raise ValueError('Windows client library inventory differs')
               for package, minimum in minimums.items():

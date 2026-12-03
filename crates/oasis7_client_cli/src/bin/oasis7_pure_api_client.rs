@@ -66,7 +66,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Command::Orthogonal { request_json } => {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             {
                 print_json(
                     &oasis7_game_client::orthogonal_native_cli::run_native_intent_cli(
@@ -74,7 +74,7 @@ fn run() -> Result<(), String> {
                     )?,
                 )
             }
-            #[cfg(not(unix))]
+            #[cfg(not(any(unix, windows)))]
             {
                 let _ = request_json;
                 Err("native durable intents unsupported on this platform".into())

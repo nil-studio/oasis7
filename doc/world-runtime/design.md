@@ -799,4 +799,9 @@ ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle�
 
 原trusted/dev_test工具中5个Unix IPC方法与corrupt-cache的signer_file夹具继续归对应后继；本片不启用这些入口，若最终Windows发行承诺包含它们，仍须完成真实生产与故障验收，不以public orthogonal SDK支持推定已交付。
 
-IdentityStore、私钥文件loader与实际CLI继续保持原Unix/Unsupported边界；C阶段须在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
+本SDK阶段未启用IdentityStore、私钥文件loader与实际CLI；C阶段在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
+
+#### Windows正式Native CLI安全密钥消费
+
+正式`orthogonal --request-json`入口在Windows消费同一Native SDK，仍先严格解析16KiB闭JSON，再从调用者指定的既有绝对私有目录读取master/session原密钥；不创建缺失钱包目录，不创建或修复文件ACL。读取复用PrivateDirectory/PrivateFile及ClientStorage严格secret策略：当前owner完整适用权限、无foreign allow/deny、单链接、无reparse/ADS与held/named身份前后核对。真实文件内容直接进入`Zeroizing<[u8;32]>`，精确EOF的额外字节缓冲同样清零；大小、权限或身份变化的错误路径不返回密钥。
+Unix既有owner/0600/nofollow/O_NONBLOCK原实现保持；IdentityStore/vault与旧Unix IPC未因此获得Windows支持。只有持久Outbox完成后才发原件，ACK不裁剪，恢复仍须逐raw proof，旧41/未知结果保留。Windows真实CLI子进程银行须保原父30秒限、stdout/stderr持续有界drain及完整TCP/缺失状态/坏响应/安全文件拒绝矩阵；资格与SDK银行不代签CLI。ProcessCrash沿现平台库合同，不声称目录掉电fsync或Host业务效果。
