@@ -37,6 +37,7 @@ struct Probe {
     times: Arc<Mutex<Vec<Instant>>>,
     stop: Arc<AtomicBool>,
     task: Option<thread::JoinHandle<()>>,
+    _cleanup: crate::test_directory::DirectoryCleanup,
 }
 fn read_request(stream: &mut TcpStream) -> (String, Vec<u8>) {
     // Accepted sockets can inherit the nonblocking listener mode on macOS.
@@ -117,9 +118,9 @@ impl Probe {
                 .unwrap()
                 .as_nanos()
         ));
-        std::fs::create_dir(&root).unwrap();
         #[cfg(unix)]
         {
+            std::fs::create_dir(&root).unwrap();
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
@@ -302,6 +303,7 @@ impl Probe {
                 }
             }
         });
+        let cleanup = crate::test_directory::DirectoryCleanup(root.clone());
         Self {
             #[cfg(unix)]
             context,
@@ -315,6 +317,7 @@ impl Probe {
             times,
             stop,
             task: Some(task),
+            _cleanup: cleanup,
         }
     }
 }
@@ -324,7 +327,6 @@ impl Drop for Probe {
         if let Some(task) = self.task.take() {
             task.join().unwrap();
         }
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 #[test]

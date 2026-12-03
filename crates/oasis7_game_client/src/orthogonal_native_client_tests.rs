@@ -27,6 +27,7 @@ struct Fixture {
     cert: SessionDelegationCert,
     tick: AtomicU64,
     originals: Mutex<Vec<Vec<u8>>>,
+    _cleanup: crate::test_directory::DirectoryCleanup,
 }
 fn key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
@@ -47,6 +48,7 @@ impl Fixture {
             .unwrap()
             .join(format!("native-sender-{}", hex::encode(random)));
         std::fs::create_dir(&root).unwrap();
+        let cleanup = crate::test_directory::DirectoryCleanup(root.clone());
         let mut cert = SessionDelegationCert {
             world_id: world_wire_id("world", "genesis"),
             actor_id: key(7).verifying_key().to_bytes(),
@@ -66,6 +68,7 @@ impl Fixture {
                 cert,
                 tick: AtomicU64::new(100),
                 originals: Mutex::new(Vec::new()),
+                _cleanup: cleanup,
             }),
             listener,
         )
@@ -270,11 +273,6 @@ impl Fixture {
             receipt_hash: [5; 32],
             outcome_code: 0,
         }
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.root).unwrap();
     }
 }
 fn check<T: Serialize + DeserializeOwned>(path: &str, raw: &[u8], seed: u8) -> T {

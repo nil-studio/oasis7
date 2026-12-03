@@ -562,6 +562,9 @@ pub mod device_client;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, any(unix, windows)))]
+mod test_directory;
+
 mod feedback;
 #[cfg(test)]
 mod transport_error_tests;

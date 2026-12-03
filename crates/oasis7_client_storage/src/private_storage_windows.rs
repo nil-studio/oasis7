@@ -11,7 +11,8 @@ use std::{
 use windows_sys::Win32::{
     Security::{GENERIC_MAPPING, MapGenericMask},
     Storage::FileSystem::{
-        FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+        FILE_ALL_ACCESS, FILE_DELETE_CHILD, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
+        FILE_GENERIC_WRITE,
     },
 };
 
@@ -25,8 +26,13 @@ fn secret(facts: SecurityFacts, directory: bool) -> Result<(), String> {
     };
     // SAFETY: both pointers refer to live, initialized stack values.
     unsafe { MapGenericMask(&mut rights, &mapping) };
-    let required =
-        FILE_GENERIC_READ | FILE_GENERIC_WRITE | if directory { FILE_GENERIC_EXECUTE } else { 0 };
+    let required = FILE_GENERIC_READ
+        | FILE_GENERIC_WRITE
+        | if directory {
+            FILE_GENERIC_EXECUTE | FILE_DELETE_CHILD
+        } else {
+            0
+        };
     if facts.foreign_allow_mask != 0
         || facts.all_deny_mask != 0
         || facts.links != 1
@@ -200,6 +206,5 @@ pub fn replace_bounded_record(
     result
 }
 
-#[cfg(test)]
 #[path = "private_storage_windows_tests.rs"]
-mod tests;
+pub(crate) mod tests;

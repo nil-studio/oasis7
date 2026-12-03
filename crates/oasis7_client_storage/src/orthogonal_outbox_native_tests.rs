@@ -1,6 +1,6 @@
 use super::*;
-use crate::operation_store::OperationStore;
 use crate::test_children::Children;
+use crate::{operation_store::OperationStore, private_storage};
 use std::{process::Stdio, time::Duration};
 fn root() -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -359,10 +359,8 @@ fn duplicate_original_persists_the_latest_verified_tick_before_new_admission() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(windows)]
 #[test]
-fn windows_denied_record_replacement_poison_preserves_original_bytes_until_reopen() {
-    use oasis7_private_fs::windows::{FileRole, PrivateDirectory};
+fn denied_record_replacement_poison_preserves_original_bytes_until_reopen() {
     let root = root();
     let store = OperationStore::open(&root, [1; 32]).unwrap();
     let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
@@ -370,18 +368,21 @@ fn windows_denied_record_replacement_poison_preserves_original_bytes_until_reope
     native.enqueue(&authority(0), &cert(0), &first).unwrap();
     let path = record_path(&root);
     let before = std::fs::read(&path).unwrap();
-    let directory = PrivateDirectory::open(&root).unwrap();
-    let blocker = directory
-        .options(FileRole::Lease)
-        .read(true)
-        .open(path.file_name().unwrap())
-        .unwrap();
     let second = raw(0, 2, 0);
-    assert!(native.enqueue(&authority(0), &cert(0), &second).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let mut blocker = None;
+    assert!(
+        native
+            .transact(|state| {
+                let candidate = state.insert(&authority(0), &cert(0), &second)?;
+                blocker = Some(private_storage::RecordBlocker::new(&root, &path));
+                Ok(candidate)
+            })
+            .is_err()
+    );
+    assert_eq!(blocker.as_ref().unwrap().original(), before);
     assert!(native.pending().is_err());
     drop(blocker);
-    drop(directory);
+    assert!(native.pending().is_err());
     let reopened = store.open_outbox(part()).unwrap();
     assert_eq!(reopened.pending().unwrap()[0].original(), first);
     assert_eq!(reopened.next_sequence(0).unwrap(), Some(2));

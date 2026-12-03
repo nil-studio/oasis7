@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use crate::operation_store::OperationStore;
 use std::{fs, os::windows::ffi::OsStrExt};
@@ -81,8 +83,7 @@ fn acl(path: &Path, sddl: &str) {
     }
 }
 
-#[test]
-fn real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing() {
+pub(crate) fn secret_policy() {
     let root = Root::new();
     drop(OperationStore::open(&root.0, [1; 32]).unwrap());
     let sid = owner(&root.0);
@@ -119,6 +120,16 @@ fn real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing
             drop(OperationStore::open_existing(&root.0, [1; 32]).unwrap());
         }
     }
+    acl(&root.0, &format!("D:P(A;;FRFWFX;;;{sid})"));
+    let directory = Directory::open(&root.0).unwrap();
+    assert_eq!(
+        directory.security_facts().unwrap().current_owner_allow_mask & FILE_DELETE_CHILD,
+        0
+    );
+    drop(directory);
+    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    acl(&root.0, &format!("D:P(A;;FA;;;{sid})"));
+    assert_eq!(fs::read(&marker).unwrap(), original);
     acl(&marker, &format!("D:P(D;;SD;;;WD)(A;;FA;;;{sid})"));
     assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
     acl(&marker, &format!("D:P(A;;FA;;;{sid})"));
@@ -156,8 +167,7 @@ fn real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing
     drop(directory);
 }
 
-#[test]
-fn real_marker_links_aliases_and_missing_state_never_create_a_new_namespace() {
+pub(crate) fn namespace() {
     let root = Root::new();
     assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
     assert!(!root.0.exists());
@@ -192,4 +202,28 @@ fn real_marker_links_aliases_and_missing_state_never_create_a_new_namespace() {
     fs::write(root.0.join("orphan"), b"must not adopt").unwrap();
     assert!(OperationStore::open(&root.0, [1; 32]).is_err());
     assert_eq!(fs::read(root.0.join("orphan")).unwrap(), b"must not adopt");
+}
+
+pub(crate) struct RecordBlocker {
+    _directory: Directory,
+    _file: PrivateFile,
+    path: std::path::PathBuf,
+}
+impl RecordBlocker {
+    pub(crate) fn new(root: &Path, path: &Path) -> Self {
+        let directory = Directory::open(root).unwrap();
+        let file = directory
+            .options(FileRole::Lease)
+            .read(true)
+            .open(path.file_name().unwrap())
+            .unwrap();
+        Self {
+            _directory: directory,
+            _file: file,
+            path: path.into(),
+        }
+    }
+    pub(crate) fn original(&self) -> Vec<u8> {
+        fs::read(&self.path).unwrap()
+    }
 }
