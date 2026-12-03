@@ -846,6 +846,23 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         self.assertIs(plan['test_policy_changed'], False)
         self.assertTrue(plan.get('ordinary_fast_targets'))
         self.assertTrue(any('production cfg changed' in r for r in plan['reasons']))
+        # Probe 1A: unchanged test_tier_full body edit + production cfg must still trigger policy fallback.
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[cfg(feature = "test_tier_full")] #[test] fn full_only() { assert_eq!(1, 1); }\n')
+        base_1a = self.commit()
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[cfg(feature = "test_tier_full")] #[test] fn full_only() { assert_eq!(1, 2); }\n#[cfg(target_os = "windows")] pub fn win() {}\n')
+        plan_1a = selector.select(fast_cfg, base_1a, self.commit(), profile='pr-fast')
+        self.assertIs(plan_1a['test_policy_changed'], True)
+        self.assertFalse(plan_1a.get('ordinary_fast_targets'))
+        # Probe 1E: case_prefixes non-prefixed test body edit + production cfg must still trigger policy fallback.
+        filtered_cfg = copy.deepcopy(fast_cfg)
+        filtered_cfg['ordinary_fast_targets'][rt_key].update(
+            case_prefixes=['scoped::'], cases=['scoped::case_a'])
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[test] fn unrelated_prefix() { assert_eq!(1, 1); }\n')
+        base_1e = self.commit()
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[test] fn unrelated_prefix() { assert_eq!(1, 2); }\n#[cfg(target_os = "windows")] pub fn win() {}\n')
+        plan_1e = selector.select(filtered_cfg, base_1e, self.commit(), profile='pr-fast')
+        self.assertIs(plan_1e['test_policy_changed'], True)
+        self.assertFalse(plan_1e.get('ordinary_fast_targets'))
 
     def test_architecture_artifact_build_policy_v4_covers_portable_wasm_and_extended_consumers(self):
         self.write('crates/oasis7_viewer_runtime/Cargo.toml',

@@ -5093,7 +5093,16 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # Unchanged full/WASM gates still matter when the enclosed body changes.
         # Attribute diffs alone cannot prove that a narrower driver runs it.
         if narrow_unavailable is not None and path in (narrow_features_by_path or {}):
-            gates = {attribute for attribute, _ in after_attrs if attribute[0] in ('cfg', 'cfg_attr')}
+            gates = {
+                attribute
+                for attribute, owner in after_attrs
+                if attribute[0] in ('cfg', 'cfg_attr')
+                and not (
+                    (attribute, owner) in (after_attrs - before_attrs)
+                    and not test_related((attribute, owner), test_owners, path)
+                    and 'feature' not in attribute
+                )
+            }
             if source_targets:
                 feature_sets = [selected_target_features(target) for target in source_targets
                                 if selected_inherited_context(path, target)]
@@ -5916,13 +5925,15 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-        if plan.get('test_policy_changed') is True:
+        if plan.get('test_policy_changed') is False:
+            policy_needs_docker_fixture = False
+        elif plan.get('test_policy_changed') is True:
             owners = (policy_owner_packages if policy_owner_packages is not None
                       else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
             policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
             policy_needs_docker_fixture = bool((builtin_owners | preview_owners) & policy_pkgs)
         else:
-            policy_needs_docker_fixture = False
+            policy_needs_docker_fixture = True
         risk_needs_docker_fixture = (
             risk_targets is not None and (
                 not isinstance(risk_targets, list)
@@ -6253,12 +6264,10 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             plan['workspace_support_profiles'] = sorted(sup_pkgs)
             plan['reasons'].extend('production cfg changed; conservative platform coverage: ' + path
                                    for path in sorted(production_cfg_paths))
-    effective_narrow_unavailable = (narrow_unavailable - production_cfg_paths
-                                    if scoped_production_cfg else narrow_unavailable)
-    if effective_narrow_unavailable and native_fast_candidate is not None:
+    if narrow_unavailable and native_fast_candidate is not None:
         plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
-                               for path in sorted(effective_narrow_unavailable))
-        policy_paths = sorted(set(policy_paths) | effective_narrow_unavailable)
+                               for path in sorted(narrow_unavailable))
+        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     if conservative:
         exceptions.append('shared control or uncertain impact; original necessary groups retained')
     if policy_paths:
