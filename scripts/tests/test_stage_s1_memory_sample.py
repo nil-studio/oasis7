@@ -5,6 +5,8 @@ from unittest.mock import patch
 import contextlib
 import io
 import json
+import os
+import sys
 
 SPEC = importlib.util.spec_from_file_location(
     "memory_sample", Path(__file__).resolve().parents[1] / "stage_s1_memory_sample.py")
@@ -13,6 +15,16 @@ SPEC.loader.exec_module(MODULE)
 
 
 class MemorySampleTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux procfs")
+    def test_live_linux_process(self):
+        first = MODULE.sample(os.getpid())
+        second = MODULE.sample(os.getpid())
+        self.assertEqual(first["start_time_ticks"], second["start_time_ticks"])
+        self.assertGreater(first["rss_bytes"], 0)
+        self.assertGreater(first["status_rss_bytes"], 0)
+        self.assertGreater(first["lifetime_hwm_bytes"], 0)
+        self.assertLessEqual(first["monotonic_end_ns"], second["monotonic_start_ns"])
+
     def test_stream_records_intervals(self):
         output = io.StringIO()
         observations = [{"start_time_ticks": 7, "monotonic_start_ns": stamp}
