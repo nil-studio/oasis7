@@ -128,6 +128,7 @@ jobs:
       ordinary_candidate_image: ${{ steps.workflow-plan.outputs.ordinary_candidate_image }}
       ordinary_build_image: ${{ steps.workflow-plan.outputs.ordinary_build_image }}
       ordinary_host_docker_partitions: ${{ steps.workflow-plan.outputs.ordinary_host_docker_partitions || '["native-0","native-1","native-2","native-3"]' }}
+      ordinary_deferred_wasm_fixtures: ${{ steps.workflow-plan.outputs.ordinary_deferred_wasm_fixtures || '[]' }}
       fleet_health_oses: ${{ steps.workflow-plan.outputs.fleet_health_oses }}
       command_center_package: ${{ steps.select.outputs.command_center_package || 'true' }}
       run_baseline: ${{ steps.select.outputs.run_baseline }}
@@ -487,6 +488,11 @@ jobs:
                       [] if ordinary_candidate_image else ['native-0', 'native-1', 'native-2', 'native-3']
                   )
               output.write('ordinary_host_docker_partitions=' + json.dumps(ordinary_host_docker_partitions, separators=(',', ':')) + '\n')
+              if isinstance(contract, dict) and isinstance(contract.get('deferred_host_docker_wasm_fixtures'), list):
+                  ordinary_deferred_wasm_fixtures = contract['deferred_host_docker_wasm_fixtures']
+              else:
+                  ordinary_deferred_wasm_fixtures = []
+              output.write('ordinary_deferred_wasm_fixtures=' + json.dumps(ordinary_deferred_wasm_fixtures, separators=(',', ':')) + '\n')
               raw_fleet_oses = plan.get('fleet_health_oses')
               if (type(plan.get('fleet_health_subcontracts_version')) is int
                       and plan['fleet_health_subcontracts_version'] == 1
@@ -1348,6 +1354,7 @@ jobs:
       ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
       plan: ${{ needs.select.outputs.plan }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      defer_host_docker_wasm_fixtures: ${{ needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
 
   oasis7-test-build-trusted:
     cache-mode: write
@@ -1384,6 +1391,7 @@ jobs:
       ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
       plan: ${{ needs.select.outputs.plan }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      defer_host_docker_wasm_fixtures: ${{ needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
 
   formal-debug-build:
     cache-mode: read
@@ -2276,6 +2284,11 @@ jobs:
         with:
           name: native-tests-${{ matrix.partition }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.oasis7-test-build-candidate.result == 'success' && needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
+        with:
+          name: ordinary-wasm-fixtures-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives
       - name: Unpack exact ordinary consumption closure
         if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
         shell: bash
@@ -2283,11 +2296,16 @@ jobs:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           ORDINARY_PARTITION: ${{ matrix.partition }}
+          DEFERRED_WASM_FIXTURES: ${{ needs.oasis7-test-build-candidate.result == 'success' && needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
         run: |
+          extra_unpack_args=()
+          if [[ "${DEFERRED_WASM_FIXTURES:-false}" == true ]]; then
+            extra_unpack_args=(--wasm-fixtures-archive "$RUNNER_TEMP/ordinary-archives/ordinary-wasm-fixtures.tar.gz")
+          fi
           python3 scripts/ci-test-artifacts.py unpack-ordinary --plan "$RUNNER_TEMP/selection.json" \
             --common-archive "$RUNNER_TEMP/ordinary-archives/common.tar.gz" \
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
-            --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests"
+            --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests" "${extra_unpack_args[@]}"
       - name: Execute selected group
         shell: bash
         env:

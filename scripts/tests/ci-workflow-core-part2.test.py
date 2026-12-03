@@ -634,6 +634,64 @@ class WorkflowCorePart2(unittest.TestCase):
             projected = project_selection(root, old)
             self.assertNotEqual(invoke(projected | {field: 1}).returncode, 0)
 
+    def test_deferred_host_docker_wasm_fixtures_workflow_wiring_and_isolation(self):
+        reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        self.assertIn('defer_host_docker_wasm_fixtures:', reusable)
+        self.assertIn('--defer-host-docker-wasm-fixtures', JOBS['oasis7-test-build-candidate'])
+        self.assertIn('OASIS7_FORBID_ORDINARY_DOCKER_WASM=1', JOBS['oasis7-test-build-candidate'])
+        self.assertIn('ordinary_deferred_wasm_fixtures:', JOBS['select'])
+        raw_rust_yml = (ROOT / '.github/workflows/rust.yml').read_text()
+        self.assertIn(
+            "defer_host_docker_wasm_fixtures: ${{ needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}",
+            raw_rust_yml,
+        )
+        self.assertIn('name: ordinary-wasm-fixtures-${{ github.sha }}', JOBS['oasis7-required'])
+        self.assertIn('--wasm-fixtures-archive "$RUNNER_TEMP/ordinary-archives/ordinary-wasm-fixtures.tar.gz"',
+                      JOBS['oasis7-required'])
+        # Verify the parallel bare-metal fixture job inside _reusable-rust-ordinary-builds.yml.
+        fixture_match = re.search(
+            r'^  oasis7-wasm-fixtures-candidate:\n(.*?)(?=^  oasis7-test-build-trusted:|\Z)',
+            reusable, re.M | re.S,
+        )
+        self.assertIsNotNone(fixture_match, 'missing oasis7-wasm-fixtures-candidate job')
+        fixture_job = fixture_match.group(0)
+        self.assertIn("if: ${{ inputs.role == 'candidate' && inputs.defer_host_docker_wasm_fixtures == 'true' }}", fixture_job)
+        self.assertIn('runs-on: ubuntu-24.04', fixture_job)
+        self.assertIn('timeout-minutes: 20', fixture_job)
+        self.assertIn('persist-credentials: false', fixture_job)
+        self.assertIn('build-ordinary-wasm-fixtures', fixture_job)
+        self.assertIn('name: ordinary-wasm-fixtures-${{ github.sha }}', fixture_job)
+        for forbidden in ('container:', 'rustup', 'ci-apt-install', 'Swatinem/rust-cache',
+                          'oasis7-priority-linux', 'authority_artifact', 'secrets.', 'GH_TOKEN:'):
+            self.assertNotIn(forbidden, fixture_job)
+        # Verify select projection exports ordinary_deferred_wasm_fixtures cleanly.
+        projection_script = workflow_step_script(JOBS['select'], 'Publish workflow scheduling projection')
+        with tempfile.TemporaryDirectory() as proj_tmp:
+            proj_root = Path(proj_tmp)
+            proj_out = proj_root / 'github-output.txt'
+            base_plan = {
+                'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+                'test_policy_changed': True, 'groups': ['oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime'],
+                'workspace_support_profiles': [], 'ordinary_partitions': ['native-0'],
+                'ordinary_execution_contract': {
+                    'candidate_container_eligible': False,
+                    'build_container_eligible': True,
+                    'host_docker_partitions': ['native-0'],
+                    'deferred_host_docker_wasm_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
+                },
+            }
+            (proj_root / 'selection.json').write_text(json.dumps(base_plan))
+            subprocess.run(
+                ['bash', '--noprofile', '--norc', '-euo', 'pipefail', '-c', projection_script],
+                env=dict(os.environ, RUNNER_TEMP=proj_tmp, GITHUB_OUTPUT=str(proj_out)),
+                check=True,
+            )
+            self.assertIn(
+                'ordinary_deferred_wasm_fixtures=["builtin_test_modules","provider_preview_wasm"]\n',
+                proj_out.read_text(),
+            )
+
 
 if __name__ == '__main__':
     unittest.main()
