@@ -30,8 +30,57 @@ fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
         {
             return Err("unsupported conditional attribute".into());
         }
-        if !a.path().is_ident("serde") {
+        if a.path().is_ident("derive") {
+            let derives = a
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                )
+                .map_err(|e| e.to_string())?;
+            for path in derives {
+                if ![
+                    "Debug",
+                    "Clone",
+                    "Copy",
+                    "PartialEq",
+                    "Eq",
+                    "PartialOrd",
+                    "Ord",
+                    "Hash",
+                    "Default",
+                    "Serialize",
+                    "Deserialize",
+                ]
+                .iter()
+                .any(|name| path.is_ident(name))
+                {
+                    return Err(format!("unreviewed derive {}", path.to_token_stream()));
+                }
+            }
             continue;
+        }
+        if !a.path().is_ident("serde") {
+            if [
+                "cfg_attr",
+                "doc",
+                "allow",
+                "warn",
+                "deny",
+                "forbid",
+                "expect",
+                "default",
+                "repr",
+                "must_use",
+                "non_exhaustive",
+            ]
+            .iter()
+            .any(|name| a.path().is_ident(name))
+            {
+                continue;
+            }
+            return Err(format!(
+                "unreviewed procedural attribute {}",
+                a.path().to_token_stream()
+            ));
         }
         a.parse_nested_meta(|m| {
             let key = m
@@ -696,6 +745,11 @@ impl Model {
             let a = attrs(d.attributes())?;
             if n != "GeoPos" && !Self::derived(d, "Deserialize") {
                 return Err(format!("unreviewed manual Deserialize {n}"));
+            }
+            if !["Action", "MaterialLedgerId"].contains(&n.as_str())
+                && !Self::derived(d, "Serialize")
+            {
+                return Err(format!("unreviewed manual Serialize {n}"));
             }
             if self.manual_drop.contains(&n) {
                 return Err(format!("unreviewed Drop {n}"));

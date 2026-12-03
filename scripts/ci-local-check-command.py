@@ -27,7 +27,7 @@ def viewer_fixture_command(command, group):
 def action_seed_fixture_command(command, group):
     if group != 'workspace_support':
         return False
-    if len(command) == 1 and command[0].endswith('/scripts/tests/action-reader-json-features.test.py'):
+    if len(command) == 1 and command[0].endswith('/tools/action_seed_codegen/check-json-features.py'):
         return True
     return (command[:4] == ['env', '-u', 'RUSTC_WRAPPER', 'cargo']
             and any(command[i:i + 2] == ['-p', 'action_seed_codegen']

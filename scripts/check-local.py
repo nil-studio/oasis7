@@ -654,7 +654,7 @@ def support_complete(commands, profiles, root=None):
     feature_driver = None
     for index, item in enumerate(commands):
         command = item['argv']
-        if root is not None and command == [str(root / 'scripts/tests/action-reader-json-features.test.py')]:
+        if root is not None and command == [str(root / 'tools/action_seed_codegen/check-json-features.py')]:
             if ('action_seed_codegen' not in profiles or feature_driver is not None
                     or item.get('status') != 'passed'
                     or type(item.get('tests_expected')) is not int or item['tests_expected'] != 5

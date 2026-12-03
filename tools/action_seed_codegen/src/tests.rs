@@ -92,6 +92,7 @@ fn reviewed_custom_semantics_change_even_if_serde_attributes_do_not() {
         "GeoPos.into_i64",
         "GovernanceAuthorizationV1.unique_signatures",
         "GameplayContract.Default",
+        "ModuleSchemaDeclarations.is_empty",
     ] {
         let mut changed = m.clone();
         changed
@@ -127,5 +128,33 @@ fn primitive_and_json_aliases_are_read_from_the_original_ast_and_unknown_changes
             collect_aliases(&items.items, &mut Vec::new()).is_err(),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn every_custom_serializer_and_procedural_declaration_requires_review() {
+    let mut m = model();
+    let (_, Decl::Struct(s)) = m.types.get_mut("Observation").unwrap() else {
+        panic!()
+    };
+    s.attrs.retain(|a| !a.path().is_ident("derive"));
+    s.attrs
+        .push(syn::parse_quote!(#[derive(Debug, Clone, PartialEq, Deserialize)]));
+    assert!(
+        m.generate()
+            .unwrap_err()
+            .contains("manual Serialize Observation")
+    );
+    for attr in [
+        syn::parse_quote!(#[allocating_transform]),
+        syn::parse_quote!(#[derive(AllocatingDrop)]),
+        syn::parse_quote!(#[unknown::allow(dead_code)]),
+    ] {
+        let mut m = model();
+        let (_, Decl::Struct(s)) = m.types.get_mut("Observation").unwrap() else {
+            panic!()
+        };
+        s.attrs.push(attr);
+        assert!(m.generate().is_err());
     }
 }

@@ -2505,7 +2505,7 @@
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
       "tools/action_seed_codegen/**",
-      "scripts/tests/action-reader-json-features.test.py"
+      "tools/action_seed_codegen/check-json-features.py"
     ],
     "oasis7_client_api": [
       "fixtures/orthogonal-control/**"

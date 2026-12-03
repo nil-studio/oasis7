@@ -795,7 +795,7 @@ class ActionReaderSupportEvidence(unittest.TestCase):
         cargo = [dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', kind,
                            '-p', 'action_seed_codegen', '--all-targets', '--locked'])
                  for kind in ('test', 'clippy')]
-        driver = dict(argv=[str(root / 'scripts/tests/action-reader-json-features.test.py')],
+        driver = dict(argv=[str(root / 'tools/action_seed_codegen/check-json-features.py')],
                       status='passed', tests_expected=5, tests_executed=5,
                       business_tests_executed=0)
         self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
@@ -808,7 +808,7 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                                                     ['action_seed_codegen'], root))
 
     def test_feature_driver_counts_are_fixture_evidence_not_business_cases(self):
-        argv = ['/reviewed/worktree/scripts/tests/action-reader-json-features.test.py']
+        argv = ['/reviewed/worktree/tools/action_seed_codegen/check-json-features.py']
         output = '\n'.join(json.dumps(dict(expected_count=1, passed=True, count_ok=True))
                            for _ in range(5))
         record = command.evidence(argv, output, 0, 'workspace_support')
@@ -914,7 +914,7 @@ fi
         self.assertEqual(len(result['groups'][0]['commands']), 3)
 
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
-        driver = 'scripts/tests/action-reader-json-features.test.py'
+        driver = 'tools/action_seed_codegen/check-json-features.py'
         missing = self.result(('action_seed_codegen',))
         with self.assertRaises(entry.Failed):
             self.execute(missing)

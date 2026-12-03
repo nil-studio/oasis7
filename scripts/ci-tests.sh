@@ -722,7 +722,7 @@ run_oasis7_workspace_support_crate_tests() {
   run_cargo test -p oasis7_secure_envelope -p oasis7_context --all-targets --locked
   run_cargo test -p action_seed_codegen --all-targets --locked
   run_cargo_clippy -p action_seed_codegen --all-targets --locked
-  run "$driver_dir/tests/action-reader-json-features.test.py"
+  run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
   run_cargo test -p oasis7_private_fs --all-targets --locked
   run_cargo_clippy -p oasis7_private_fs --all-targets --locked
   run_cargo test -p oasis7_local_signer --test context_cli --locked
@@ -930,7 +930,7 @@ PY
       action_seed_codegen)
         run_cargo test -p "$profile" --all-targets --locked
         run_cargo_clippy -p "$profile" --all-targets --locked
-        run "$driver_dir/tests/action-reader-json-features.test.py"
+        run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
         complete_targets=true
         ;;
       oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets
