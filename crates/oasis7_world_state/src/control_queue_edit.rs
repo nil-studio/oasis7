@@ -89,10 +89,10 @@ pub fn edit_control_queue<
                 let mut tail =
                     h.3.map(|id| page(tx, source, f, id, &prior, ctx))
                         .transpose()?;
-                if let Some(p) = &tail {
-                    if p.meta.next.is_some() {
-                        return Err(bad("queue tail next"));
-                    }
+                if let Some(p) = &tail
+                    && p.meta.next.is_some()
+                {
+                    return Err(bad("queue tail next"));
                 }
                 let slot = tail
                     .as_ref()
