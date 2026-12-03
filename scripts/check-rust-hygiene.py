@@ -242,7 +242,31 @@ def is_test_source_path(rel_path: str) -> bool:
     return False
 
 
+ISSUE_REF_RE = re.compile(r"(?<![A-Za-z0-9_])#\d+\b")
+
+
+class RustHygieneError(RuntimeError):
+    """Raised when git diff or repository inputs cannot be evaluated."""
+
+
+def _comment_has_issue_ref(line_text: str) -> bool:
+    idx = line_text.find("//")
+    if idx < 0:
+        return False
+    return bool(ISSUE_REF_RE.search(line_text[idx:]))
+
+
 def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> list[str]:
+    for rev in (base, head):
+        verify = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if verify.returncode != 0:
+            raise RustHygieneError(f"invalid git revision `{rev}`: {verify.stderr.strip()}")
+
     cmd = [
         "git",
         "-C",
@@ -258,7 +282,7 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if result.returncode != 0:
-        return [f"git diff failed ({result.returncode}): {result.stderr.strip()}"]
+        raise RustHygieneError(f"git diff failed ({result.returncode}): {result.stderr.strip()}")
 
     violations: list[str] = []
     current_file: str | None = None
@@ -281,11 +305,11 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
         if raw_line.startswith("+") and not raw_line.startswith("+++"):
             text = raw_line[1:]
             if ALLOW_DEAD_CODE_RE.search(text):
-                if not LINE_COMMENT_RE.search(text) and not LINE_COMMENT_RE.search(prev_line_text):
+                if not (_comment_has_issue_ref(text) or _comment_has_issue_ref(prev_line_text)):
                     violations.append(
-                        f"{current_file}:{current_line_no}: newly added allow(dead_code) "
-                        "requires an explanatory comment on the same or preceding line "
-                        "(e.g. `// dark: #<issue>`)"
+                        f"{current_file}:{current_line_no} | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE | "
+                        "Add an explanatory comment referencing `#<issue>` on the same or preceding line "
+                        "(e.g. `// dark: #7863`)."
                     )
             prev_line_text = text
             current_line_no += 1
@@ -302,18 +326,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head", default=None, help="Optional git head ref for diff checks")
     args = parser.parse_args(argv)
 
+    if bool(args.base) != bool(args.head):
+        print("check-rust-hygiene: ERROR: --base and --head must be supplied together", file=sys.stderr)
+        return 2
+
     repo_root = Path(args.repo_root).resolve()
+    if not repo_root.is_dir():
+        print(f"check-rust-hygiene: ERROR: repository root does not exist: {repo_root}", file=sys.stderr)
+        return 2
+
     orphans = check_orphan_rust_files(repo_root)
     violations: list[str] = []
     if args.base and args.head:
-        violations = check_allow_dead_code_comments(repo_root, args.base, args.head)
+        try:
+            violations = check_allow_dead_code_comments(repo_root, args.base, args.head)
+        except RustHygieneError as exc:
+            print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
+            return 2
 
     if orphans:
         print("check-rust-hygiene: FAIL: orphaned Rust source file(s) not reachable from any crate target:", file=sys.stderr)
         for path in orphans:
-            print(f"  - {path}", file=sys.stderr)
+            print(f"  - {path}:1 | RUST_ORPHAN_SOURCE_FILE | Mount via `mod` / `include!` or delete unused source file.", file=sys.stderr)
     if violations:
-        print("check-rust-hygiene: FAIL: uncommented allow(dead_code) addition(s):", file=sys.stderr)
+        print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) missing `#<issue>` comment:", file=sys.stderr)
         for item in violations:
             print(f"  - {item}", file=sys.stderr)
     if orphans or violations:

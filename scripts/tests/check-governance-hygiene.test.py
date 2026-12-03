@@ -52,6 +52,7 @@ class RustHygieneTests(unittest.TestCase):
             src = root / "crates/demo/src"
             src.mkdir(parents=True)
             (src / "lib.rs").write_text("pub fn base() {}\n", encoding="utf-8")
+            (src / "legacy_untouched.rs").write_text("#[allow(dead_code)]\nfn legacy_ok() {}\n", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
             base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -62,7 +63,10 @@ class RustHygieneTests(unittest.TestCase):
                 "#[allow(dead_code)]\n"
                 "fn documented_dark() {}\n"
                 "#[allow(dead_code)]\n"
-                "fn undocumented() {}\n",
+                "fn undocumented() {}\n"
+                "// temporary dead code without issue ref\n"
+                "#[allow(dead_code)]\n"
+                "fn missing_issue_number() {}\n",
                 encoding="utf-8",
             )
             subprocess.run(["git", "add", "."], cwd=root, check=True)
@@ -70,8 +74,14 @@ class RustHygieneTests(unittest.TestCase):
             head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
             violations = rust_hygiene.check_allow_dead_code_comments(root, base_sha, head_sha)
-            self.assertEqual(len(violations), 1)
-            self.assertIn("crates/demo/src/lib.rs:5", violations[0])
+            self.assertEqual(len(violations), 2)
+            self.assertIn("crates/demo/src/lib.rs:5 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE", violations[0])
+            self.assertIn("crates/demo/src/lib.rs:8 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE", violations[1])
+
+            rc_bad = rust_hygiene.main(["--repo-root", str(root), "--base", "deadbeef", "--head", head_sha])
+            self.assertEqual(rc_bad, 2)
+            rc_partial = rust_hygiene.main(["--repo-root", str(root), "--base", base_sha])
+            self.assertEqual(rc_partial, 2)
 
 
 class ScopePathsTests(unittest.TestCase):

@@ -99,3 +99,10 @@ if violations:
 
 print(f"ok: checked {len(paths)} {scope} paths for Windows checkout compatibility")
 PY
+
+if [[ -f "$repo_root/scripts/check-governance-hygiene.py" && -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
+  python3 "$repo_root/scripts/check-governance-hygiene.py" \
+    --repo-root "$repo_root" \
+    --base "$OASIS7_PRODUCT_DOC_BASE" \
+    --head "$OASIS7_PRODUCT_DOC_HEAD"
+fi
