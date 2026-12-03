@@ -7,12 +7,15 @@ Each real GET fixture must match exactly one operation by path, declare its actu
 status, and validate against that status schema, including errors. Contract-only
 mutations remove 400, change path/method, substitute an error schema, and introduce
 an ambiguous path while keeping handler inputs unchanged.
-The fixture authority is the Rust handler test in `oasis7_viewer_runtime`; this
-consumer does not generate fixtures from the schema. Its independent negative
-values test canonical and exact u64 bounds, known nested task fields, positive
-integer narrowing, nullable/omitted fixed commits, and request/response unknown
-field policies. Opaque proof bytes remain outside this consumer; the Rust parser,
-signing and handler tests cover duplicate keys, authentication and rejections.
+The fixture authority is the Rust handler test in `oasis7_game_client`
+(`crates/oasis7_game_client/src/game_read_api_protocol_fixtures_tests.rs`); this
+independent TypeScript consumer does not generate fixtures from the schema, and
+fixture conformance does not certify live deployment or the full Game API. Its
+independent negative values test canonical and exact u64 bounds, known nested
+task fields, positive integer narrowing, nullable/omitted fixed commits, and
+request/response unknown field policies. Opaque proof bytes remain outside this
+consumer; the Rust parser, signing and handler tests cover duplicate keys,
+authentication and rejections.
 
 From this directory, run `npm ci --ignore-scripts`, then `npm test`. Set `PYTHON`
 to the profile's locked Python interpreter when `python3` is a different version.
