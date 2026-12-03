@@ -357,3 +357,192 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
     assert_eq!(scope.state.lock().unwrap().publications, 0);
     f.alive();
 }
+
+fn leased<'a>(scope: &'a VerifiedAssetScope, asset: BlobRef) -> AssetLease<'a> {
+    let mut refs = BlobRefList::default();
+    refs.push(asset).unwrap();
+    scope.lease_assets(&refs, 0).unwrap()
+}
+
+#[test]
+fn caller_lease_protects_the_completion_tail_after_workspace_release() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let asset = install(&f, &scope, DATA);
+    let mut lease = leased(&scope, asset);
+    let tail_charge = f.budget.used();
+    let receipt = lease
+        .stream_verified_asset(&asset, |bytes| {
+            assert_eq!(bytes, DATA);
+            assert_eq!(f.budget.used(), INDEX_BYTES + 512 * 1024);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        (receipt.cid(), receipt.byte_len()),
+        (asset.cid, asset.byte_len)
+    );
+    assert_eq!(f.budget.used(), tail_charge);
+    assert_eq!(scope.state.lock().unwrap().publications, 0);
+    assert_eq!(scope.expire(601), Err(Error::Backpressure));
+    assert_eq!(
+        scope.reconcile(
+            RetentionCheckpoint {
+                commit_tick: 1,
+                root_digest: [7; 32],
+            },
+            std::iter::empty(),
+            601
+        ),
+        Err(Error::Backpressure)
+    );
+    f.alive();
+    drop(lease);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    assert_eq!(scope.expire(601).unwrap(), 1);
+    f.store.prune_orphan_blobs().unwrap();
+    assert!(!f.store.blob_path(&hex::encode(asset.cid)).unwrap().exists());
+}
+
+#[test]
+fn borrowed_reader_rejects_nonmembers_and_retains_retryable_failed_reads() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let asset = install(&f, &scope, DATA);
+    let mut lease = leased(&scope, asset);
+    let charge = f.budget.used();
+    for bad in [
+        BlobRef {
+            cid: [9; 32],
+            ..asset
+        },
+        BlobRef {
+            byte_len: asset.byte_len + 1,
+            ..asset
+        },
+        BlobRef {
+            byte_len: 0,
+            ..asset
+        },
+        BlobRef {
+            kind: BlobKind::WasmModule,
+            ..asset
+        },
+    ] {
+        assert!(matches!(
+            lease.stream_verified_asset(&bad, |_| panic!("not leased")),
+            Err(Error::Invalid)
+        ));
+        assert_eq!(f.budget.used(), charge);
+        assert!(
+            scope.lock().is_ok(),
+            "wrong reference must not touch corrupt/missing storage"
+        );
+    }
+    assert!(
+        lease
+            .stream_verified_asset(&asset, |_| Err(std::io::ErrorKind::BrokenPipe.into()))
+            .is_err()
+    );
+    assert_eq!(f.budget.used(), charge);
+    assert_eq!(scope.expire(601), Err(Error::Backpressure));
+    let mut bytes = 0;
+    assert!(
+        lease
+            .stream_verified_asset(&asset, |part| {
+                bytes += part.len();
+                Ok(())
+            })
+            .is_ok()
+    );
+    assert_eq!(bytes, DATA.len());
+    f.alive();
+    drop(lease);
+    assert_eq!(scope.expire(601).unwrap(), 1);
+    f.store.prune_orphan_blobs().unwrap();
+    assert!(!f.store.blob_path(&hex::encode(asset.cid)).unwrap().exists());
+}
+
+#[test]
+fn sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases() {
+    let mut f = Fixture::new();
+    f.budget = MemoryBudget::new(INDEX_BYTES + (8 << 20), 0).unwrap();
+    let scope = f.create().unwrap();
+    f.publish(&scope, 0);
+    let (ready, received) = std::sync::mpsc::sync_channel(32);
+    let gates = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+    let hold = |stage| {
+        ready.send(stage).unwrap();
+        let (released, _) = gates
+            .1
+            .wait_timeout_while(
+                gates.0.lock().unwrap(),
+                std::time::Duration::from_secs(30),
+                |released| *released < stage,
+            )
+            .unwrap();
+        assert!(*released >= stage, "bounded caller-owned stream release");
+    };
+    std::thread::scope(|threads| {
+        for _ in 0..16 {
+            let (scope, hold) = (&scope, &hold);
+            threads.spawn(move || {
+                let asset = reference(DATA);
+                let mut lease = leased(scope, asset);
+                lease
+                    .stream_verified_asset(&asset, |_| {
+                        hold(1);
+                        Ok(())
+                    })
+                    .unwrap();
+                hold(2);
+                drop(lease);
+            });
+        }
+        for stage in [1, 2] {
+            for _ in 0..16 {
+                assert_eq!(
+                    received
+                        .recv_timeout(std::time::Duration::from_secs(30))
+                        .unwrap(),
+                    stage
+                );
+            }
+            assert_eq!(
+                f.budget.used(),
+                if stage == 1 {
+                    INDEX_BYTES + (8 << 20)
+                } else {
+                    INDEX_BYTES + 16 * (std::mem::size_of::<AssetLease<'_>>() + 64)
+                }
+            );
+            assert_eq!(scope.state.lock().unwrap().leases, 16);
+            assert_eq!(scope.state.lock().unwrap().publications, 0);
+            assert_eq!(scope.expire(601), Err(Error::Backpressure));
+            f.alive();
+            *gates.0.lock().unwrap() = stage;
+            gates.1.notify_all();
+        }
+    });
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    assert_eq!(scope.state.lock().unwrap().leases, 0);
+}
+
+#[test]
+fn retained_lease_cannot_restart_io_after_scope_requires_recovery() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let asset = install(&f, &scope, DATA);
+    let mut lease = leased(&scope, asset);
+    let charge = f.budget.used();
+    scope.require_recovery();
+    assert!(matches!(
+        lease.stream_verified_asset(&asset, |_| panic!("poisoned owner")),
+        Err(Error::RecoveryRequired)
+    ));
+    assert_eq!(f.budget.used(), charge);
+    drop(lease);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    f.alive();
+    assert_eq!(scope.expire(601), Err(Error::RecoveryRequired));
+}

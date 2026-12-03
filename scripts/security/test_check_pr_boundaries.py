@@ -31,7 +31,7 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.write("crates/oasis7_runtime/src/lib.rs", "pub fn runtime_v1() {}\n")
         self.write(
             "fixtures/staged_template.rs",
-            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(180)) + "\n",
+            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(330)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "initial main")
@@ -72,7 +72,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_CRATES",
             "MAX_RING_SPAN",
             "WARN_BEHIND_COMMITS",
-            "MAX_BEHIND_COMMITS",
+            "STRONG_WARN_BEHIND_COMMITS",
             "MAX_LOC_DARK",
             "MAX_LOC_ADAPTER",
             "MAX_LOC_CUTOVER",
@@ -255,12 +255,12 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertNotEqual(ring_local.returncode, 0)
         self.assertIn("Architecture ring jump too wide: L1 -> L3 (span 2 > 1)", ring_local.stderr)
 
-        # Case 4b: Cutover > 150 lines rejected
+        # Case 4b: Cutover > 300 lines rejected
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/oversized-cutover")
         self.write(
             "crates/oasis7_runtime/src/cutover.rs",
-            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(155)) + "\n",
+            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(305)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "feat: oversized cutover")
@@ -272,9 +272,9 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(cutover_res.returncode, 0)
-        self.assertIn("exceeds 'Cutover' cap (150)", cutover_res.stderr)
+        self.assertIn("exceeds 'Cutover' cap (300)", cutover_res.stderr)
 
-        # Case 4c: Moving 180-line file out of excluded fixtures/* into crates/* must count full 180 lines
+        # Case 4c: Moving 330-line file out of excluded fixtures/* into crates/* must count full 330 lines
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/fixture-to-crate-move")
         self.git("mv", "fixtures/staged_template.rs", "crates/oasis7_runtime/src/from_fixture.rs")
@@ -286,19 +286,61 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(fixture_mv_res.returncode, 0)
-        self.assertIn("Effective Churn : 180 lines", fixture_mv_res.stdout)
-        self.assertIn("exceeds 'Cutover' cap (150)", fixture_mv_res.stderr)
+        self.assertIn("Effective Churn : 330 lines", fixture_mv_res.stdout)
+        self.assertIn("exceeds 'Cutover' cap (300)", fixture_mv_res.stderr)
 
-        # Case 4d: > 3 crates rejected even within adjacent rings
+        # Case 4d: five crates pass, six fail even within one ring.
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/too-many-crates")
-        for crate in ("oasis7_proto", "oasis7_node", "oasis7_net", "oasis7_consensus"):
+        allowed = ("oasis7_proto", "oasis7_node", "oasis7_net", "oasis7_consensus", "oasis7_cas")
+        for crate in allowed:
             self.write(f"crates/{crate}/src/extra.rs", "pub const X: u8 = 1;\n")
         self.git("add", ".")
-        self.git("commit", "-m", "feat: touch 4 crates")
+        self.git("commit", "-m", "feat: touch five crates")
+        at_cap = self.run_gate("--slice", "Dark", "--allowed-crates", ",".join(allowed))
+        self.assertEqual(at_cap.returncode, 0, at_cap.stdout + at_cap.stderr)
+        self.assertIn("Touched Crates  : 5 (limit <= 5)", at_cap.stdout)
+
+        extra = "oasis7_context"
+        self.write(f"crates/{extra}/src/extra.rs", "pub const X: u8 = 1;\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: touch six crates")
+        declared = self.run_gate("--slice", "Dark", "--allowed-crates", ",".join((*allowed, extra)))
+        self.assertNotEqual(declared.returncode, 0)
+        self.assertIn("Declared Allowed-Crates lists 6 crates (limit: 5)", declared.stderr)
         crates_res = self.run_gate("--slice", "Dark")
         self.assertNotEqual(crates_res.returncode, 0)
-        self.assertIn("Touched 4 workspace crates (limit: 3)", crates_res.stderr)
+        self.assertIn("Touched 6 workspace crates (limit: 5)", crates_res.stderr)
+
+    def test_default_slice_churn_caps_pass_at_limit_and_fail_one_line_over(self) -> None:
+        for slice_type, cap in (
+            ("Dark", 2000),
+            ("Adapter", 1500),
+            ("Cutover", 300),
+            ("Bugfix", 1000),
+            ("Docs", 2400),
+            ("Chore", 2400),
+        ):
+            with self.subTest(slice_type=slice_type):
+                self.git("checkout", "main")
+                self.git("checkout", "-b", f"task/churn-{slice_type.lower()}")
+                path = "doc/churn.md" if slice_type == "Docs" else "scripts/churn.txt"
+                content = "".join(f"line {i}\n" for i in range(cap))
+                self.write(path, content)
+                self.git("add", ".")
+                self.git("commit", "-m", "add exact churn limit")
+                at_cap = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                self.assertEqual(at_cap.returncode, 0, at_cap.stdout + at_cap.stderr)
+                self.assertIn(f"Effective Churn : {cap} lines", at_cap.stdout)
+                self.assertIn(f"limit <= {cap})", at_cap.stdout)
+
+                self.write(path, content + "one line over\n")
+                self.git("add", ".")
+                self.git("commit", "-m", "exceed churn limit by one")
+                above_cap = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                self.assertNotEqual(above_cap.returncode, 0)
+                self.assertIn(f"Effective Churn : {cap + 1} lines", above_cap.stdout)
+                self.assertIn(f"exceeds '{slice_type}' cap ({cap})", above_cap.stderr)
 
     def test_5_override_label_and_dependabot_exemptions_and_staleness_breaker(self) -> None:
         self.git("checkout", "-b", "task/override-exempt")
@@ -331,23 +373,39 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertEqual(bot_res.returncode, 0, bot_res.stdout + bot_res.stderr)
         self.assertIn("dependabot[bot]", bot_res.stdout)
 
-        # Staleness circuit-breaker when behind main > MAX_BEHIND_COMMITS
+        # A valid branch remains admissible at both drift warning thresholds.
         self.git("checkout", "main")
-        for idx in range(5):
-            self.write("README.md", f"# Advance {idx}\n")
-            self.git("add", "README.md")
-            self.git("commit", "-m", f"main advance {idx}")
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.git("checkout", "task/override-exempt")
-        stale = self.run_gate(
-            "--slice",
-            "Dark",
-            "--allowed-crates",
-            "oasis7_proto",
-            env_overrides={"MAX_BEHIND_COMMITS": "3"},
-        )
-        self.assertNotEqual(stale.returncode, 0)
-        self.assertIn("commits behind origin/main (limit: 3)", stale.stderr)
+        self.git("checkout", "-b", "task/stale-valid")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v3() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "valid isolated change")
+        self.git("checkout", "main")
+        previous = 0
+        for behind, warning in (
+            (60, None),
+            (61, "[WARN] Branch is 61 commits behind"),
+            (150, "[WARN] Branch is 150 commits behind"),
+            (151, "[WARN] High branch drift: 151 commits behind"),
+        ):
+            with self.subTest(behind=behind):
+                for idx in range(previous, behind):
+                    self.git("commit", "--allow-empty", "-m", f"main advance {idx}")
+                previous = behind
+                self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+                self.git("checkout", "task/stale-valid")
+                stale = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_proto")
+                self.assertEqual(stale.returncode, 0, stale.stdout + stale.stderr)
+                self.assertIn(f"Commits Behind  : {behind}", stale.stdout)
+                if warning is None:
+                    self.assertNotIn("[WARN]", stale.stdout)
+                else:
+                    self.assertIn(warning, stale.stdout)
+                if behind == 151:
+                    # Drift warnings must not bypass an actual scope violation.
+                    invalid = self.run_gate("--slice", "Dark", "--allowed-crates", "none")
+                    self.assertNotEqual(invalid.returncode, 0)
+                    self.assertIn("Scope Drift Detected!", invalid.stderr)
+                self.git("checkout", "main")
 
     def test_workflow_contract_pins_actions_and_avoids_script_injection(self) -> None:
         self.assertTrue(SCRIPT.is_file() and os.access(SCRIPT, os.X_OK))

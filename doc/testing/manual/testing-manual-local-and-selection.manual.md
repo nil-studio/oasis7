@@ -166,7 +166,7 @@ CI 分层口径：ordinary PR 以 impact-scoped `required-gate` 作为 premerge 
 - **Zero-Diff Contract Draft PR（空壳契约态）：** 仅由 `./scripts/check-pr-boundaries.sh` / `.github/workflows/pr-boundary-gate.yml` 校验 `Slice-Type` 与 `Allowed-Crates` 边界元数据契约，自动跳过重型编译与测试。
 - **`[Slice: Dark]`：** 必须跑通 `./scripts/check-pr-boundaries.sh`、受影响 Crate 的 `./scripts/cargo-dev.sh check`（正式验收用 `env -u RUSTC_WRAPPER cargo check`）与新增模块单元测试，以及 CI 选中的 `required-gate` 最小集；未挂载活跃入口时无需启动完整本地 Viewer / LLM 栈。
 - **`[Slice: Adapter]`：** 必须跑通 `./scripts/check-pr-boundaries.sh`、投影/服务/客户端 API 契约转换测试与相关 Fixture 回归。
-- **`[Slice: Cutover]`：** 必须跑通 `./scripts/check-pr-boundaries.sh`，并按实际接线功能影响面执行完整的运行时状态机回归、持久化测试、Viewer/浏览器闭环（S6）或端到端链路验证；命中 Agent 游戏功能时按开发规范 §3.1 执行独立实玩自测。
+- **`[Slice: Cutover]`：** 必须跑通 `./scripts/check-pr-boundaries.sh`，并按实际接线功能影响面执行完整的运行时状态机回归、持久化测试、Viewer/浏览器闭环（S6）或端到端链路验证，同步清理仅保护已退役旧兼容分支的临时测试；命中 Agent 游戏功能时按开发规范 §3.1 执行独立实玩自测。
 - **`[Slice: Bugfix]` / `[Slice: Docs]` / `[Slice: Chore]`：** 先通过 `./scripts/check-pr-boundaries.sh`，再按上方触发矩阵执行对应缺陷回归、文档治理检查（`./scripts/doc-governance-check.sh`）或脚本/CI 契约测试。
 
 <a id="regression-oracle"></a>
@@ -178,6 +178,7 @@ CI 分层口径：ordinary PR 以 impact-scoped `required-gate` 作为 premerge 
 - 最小纵向闭环要经过本次真正要验证的接线、状态持久化或授权边界。mock 可以隔离不可控外部依赖，但不能替代正在验证的边界；只有 fixture/mock 的结果不宣称真实服务、网络或 Runtime 已通过。
 - 按受影响行为复用或补充能区分正确与错误实现的正/负例。例如 cognition committed、业务 receipt rejected 时，断言候选已提交与业务已拒绝、未成功分别成立；仅断言 HTTP 200 或 committed 应不足以判成功。对原 world/request/适用 fence 做不匹配变体，核对相关校验拒绝及合同规定的无副作用结果。
 - 行为稳定时，不让测试绑定无关内部拆分；重构后应继续由同一公共行为断言保护。已有用例能检出缺陷就复用，不为方法补一套同义测试。
+- <a id="test-value-and-retirement"></a>**测试有效性与退役边界：** 新增或保留的测试须断言具体状态转移、业务不变量或错误类别，避免无断言空跑、孤立 `.is_ok()` / `.is_some()` 表面断言，以及违反证据分层将直接改内存的夹具标称 `L4B / self_playtest`。评审与清理时区分两类序列化测试：`oasis7_proto`、`oasis7_viewer_codec` 及冷归档等跨进程/跨版本线协议向后兼容往返测试属于必要的兼容合同保护；未自定义实现的纯内存 `Clone` / `Debug` 编译器样板测试无需重复堆砌。安全边界、共识、跨会话恢复与历史事故回归不得仅凭低频触发删除；定向变异（如 `cargo-mutants`）与慢测消融作为只读诊断参考，不设全仓变异分数硬门槛。
 
 <a id="shared-interface-conformance"></a>
 ### 接口共用契约验证：ModelProvider 首个试点

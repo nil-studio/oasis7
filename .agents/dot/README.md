@@ -12,10 +12,11 @@
 | [AUTONOMY.md](AUTONOMY.md) | 用户授权、外部任务、隐私和规则修改边界 |
 | [WORKFLOW.md](WORKFLOW.md) | 读取上下文、分析、实施协作、核实与交付的方法 |
 | [REPORTING.md](REPORTING.md) | 面向用户的进度、评审和交付表达 |
-| [SCHEDULE.md](SCHEDULE.md) | 每日开放 Issue 全量复核、CI 回顾、Rust CodeQL 告警分诊与修复跟进；每 20 分钟增量 Issue 整理与 Sites 内容 review |
+| [SCHEDULE.md](SCHEDULE.md) | 每日开放 Issue 全量复核、CI 回顾、Rust CodeQL 告警分诊与修复跟进；每周工程资产熵审抽样；每 20 分钟增量 Issue 整理与 Sites 内容 review |
 | [HEARTBEAT.md](HEARTBEAT.md) | 每 20 分钟检查到期项、去重派工及收取结果的方法 |
 | [CI 回顾任务](tasks/ci-duration-review.md) | 检查前一日 CI 耗时，对卡点创建或关联 Issue |
 | [Rust CodeQL 告警处置](tasks/codeql-alert-triage.md) | 分诊日频主干告警，交接确认问题的修复并跟进 PR、CI 与后续扫描确认 |
+| [周度工程资产熵审](tasks/engineering-asset-review.md) | 每周低频抽样及重大切流后按需核查文档漂移、死代码/过渡残留、测试价值与过程噪音，经反证去重后归并有界 Issue |
 | [开放 Issue 全量复核](tasks/issue-triage.md#daily-open-issue-review) | 每日盘点所有开放项，核对交付与验收，提供建议但不写 GitHub |
 | [增量 Issue 整理](tasks/issue-triage.md) | 每 20 分钟处理五类 Issue 的增量分类、转换、完成核验、去重及归并；不自动开发 |
 | [旧缺陷整理兼容跳转](tasks/defect-triage.md) | 已并入增量 Issue 整理的兼容跳转说明，承接旧实例迁移边界 |
