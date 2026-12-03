@@ -10,7 +10,9 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_world_state::incremental_cognition_history::{
-    CognitionHistoryOriginalProducerV1, CognitionHistoryOriginalSinkV1, CognitionHistoryViewV1,
+    CognitionHistoryDerivedRefsV2, CognitionHistoryOriginalProducerV1,
+    CognitionHistoryOriginalSinkV1, CognitionHistorySourceSummaryV3, CognitionHistoryViewV1,
+    cognition_history_view_v3_bytes,
 };
 
 /// The caller owns continuous physical/logical IO and the store cancellation
@@ -86,6 +88,45 @@ pub fn persist_cognition_history_view_result_v2(
     )?;
     publish_manifest_bytes(bytes.as_slice(), objects, io, &mut cancelled)
 }
+/// Explicit candidate-only V3 Result; dependencies are not source proof.
+pub struct CognitionHistoryV3Input<'a> {
+    pub view: &'a CognitionHistoryViewV1,
+    pub derived: &'a CognitionHistoryDerivedRefsV2,
+    pub source: &'a CognitionHistorySourceSummaryV3,
+}
+
+pub fn persist_cognition_history_view_result_v3(
+    after: &RootSetV1,
+    input: CognitionHistoryV3Input<'_>,
+    memory: &MemoryBudget,
+    objects: &IncrementalObjectStore<'_>,
+    io: &mut ObjectIo<'_>,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<ExecutionFactRefV1, ValueTreeError> {
+    if cancelled() {
+        return Err(ValueTreeError::Cancelled);
+    }
+    if io.class != MemoryClass::Ordinary
+        || !objects.uses_budget(memory)
+        || after
+            .digest()
+            .map_err(|_| ValueTreeError::Invalid("Cognition manifest after RootSet"))?
+            != input.view.roots
+    {
+        return Err(ValueTreeError::Invalid(
+            "Cognition v3 manifest pool/class/roots",
+        ));
+    }
+    let bytes = cognition_history_view_v3_bytes(
+        input.view,
+        input.derived,
+        input.source,
+        memory,
+        &mut cancelled,
+    )?;
+    publish_manifest_bytes(bytes.as_slice(), objects, io, &mut cancelled)
+}
+
 fn publish_manifest_bytes(
     bytes: &[u8],
     objects: &IncrementalObjectStore<'_>,

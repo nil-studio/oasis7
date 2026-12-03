@@ -258,3 +258,10 @@ pub use manifest_v2::*;
 #[path = "incremental_cognition_history_head_cache_store.rs"]
 mod head_cache_store;
 pub use head_cache_store::*;
+
+#[path = "incremental_cognition_history_source_summary_v3.rs"]
+mod source_summary_v3;
+pub use source_summary_v3::*;
+#[path = "incremental_cognition_history_manifest_v3.rs"]
+mod manifest_v3;
+pub use manifest_v3::*;

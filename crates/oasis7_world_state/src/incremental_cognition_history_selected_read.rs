@@ -90,6 +90,11 @@ where
         {
             return Err(ValueTreeError::Invalid("Cognition selected Result identity").into());
         }
+        // Legacy accepted recovery cannot omit V3 source dependencies, even
+        // when a V1/V2 Result also occurs in the signed body.
+        if probe.prefix[..probe.copied].starts_with(COGNITION_HISTORY_VIEW_V3_MAGIC) {
+            return Err(ValueTreeError::Invalid("Cognition V3 source closure not verified").into());
+        }
         if !(probe.prefix[..probe.copied].starts_with(COGNITION_HISTORY_VIEW_MAGIC)
             || probe.prefix[..probe.copied].starts_with(COGNITION_HISTORY_VIEW_V2_MAGIC))
         {

@@ -40,9 +40,14 @@ pub struct CognitionHistorySelectionRequestV1<'a> {
 pub struct CheckedCognitionHistoryViewV1 {
     manifest: ReservedValue<CognitionHistoryViewV1>,
     derived: Option<CognitionHistoryDerivedRefsV2>,
+    source_v3: Option<ReservedValue<Box<CognitionHistorySourceSummaryV3>>>,
     occurrence: ReservedValue<CheckedCandidateFactOccurrenceV1>,
 }
 impl CheckedCognitionHistoryViewV1 {
+    /// Candidate metadata only; the referenced source must still be verified.
+    pub fn source_v3(&self) -> Option<&ReservedValue<Box<CognitionHistorySourceSummaryV3>>> {
+        self.source_v3.as_ref()
+    }
     pub fn derived(&self) -> Option<&CognitionHistoryDerivedRefsV2> {
         self.derived.as_ref()
     }
@@ -146,6 +151,9 @@ pub fn promote_cognition_history_view_v1(
     if !checked.uses_budget(memory) || !checked.manifest.uses_budget(memory) {
         return Err(ValueTreeError::Invalid("Cognition History promotion pool").into());
     }
+    if checked.source_v3.is_some() {
+        return Err(ValueTreeError::Invalid("Cognition V3 source closure not verified").into());
+    }
     let occurrence =
         promote_candidate_fact_v1(&checked.occurrence, accepted, memory, &mut cancelled)
             .map_err(CognitionHistorySelectionErrorV1::Formal)?;
@@ -213,7 +221,7 @@ pub fn check_candidate_cognition_history_view_v1<O: OriginalObjectStreamReader>(
                 ))?;
         let limit = budget.max_fact_bytes.min(budget.original_bytes_remaining);
         let mut probe = Probe {
-            prefix: [0; COGNITION_HISTORY_VIEW_V2_BYTES],
+            prefix: [0; COGNITION_HISTORY_VIEW_V3_BYTES],
             copied: 0,
             bytes: 0,
             hash: blake3::Hasher::new(),
@@ -237,7 +245,8 @@ pub fn check_candidate_cognition_history_view_v1<O: OriginalObjectStreamReader>(
         }
         if probe.copied < COGNITION_HISTORY_VIEW_MAGIC.len()
             || !(probe.prefix.starts_with(COGNITION_HISTORY_VIEW_MAGIC)
-                || probe.prefix.starts_with(COGNITION_HISTORY_VIEW_V2_MAGIC))
+                || probe.prefix.starts_with(COGNITION_HISTORY_VIEW_V2_MAGIC)
+                || probe.prefix.starts_with(COGNITION_HISTORY_VIEW_V3_MAGIC))
         {
             continue;
         }
@@ -246,12 +255,12 @@ pub fn check_candidate_cognition_history_view_v1<O: OriginalObjectStreamReader>(
                 ValueTreeError::Invalid("duplicate Cognition History view manifest").into(),
             );
         }
-        if observed > COGNITION_HISTORY_VIEW_V2_BYTES as u64 {
+        if observed > COGNITION_HISTORY_VIEW_V3_BYTES as u64 {
             return Err(
                 ValueTreeError::Invalid("Cognition History manifest original length").into(),
             );
         }
-        let (manifest, derived) = super::manifest_v2::decode_profile(
+        let (manifest, derived, source_v3) = super::manifest_v3::decode_profile_with_source_v3(
             &probe.prefix[..observed as usize],
             memory,
             MemoryClass::Ordinary,
@@ -284,6 +293,7 @@ pub fn check_candidate_cognition_history_view_v1<O: OriginalObjectStreamReader>(
         selected = Some(CheckedCognitionHistoryViewV1 {
             manifest,
             derived,
+            source_v3,
             occurrence,
         });
     }
@@ -295,7 +305,7 @@ pub fn check_candidate_cognition_history_view_v1<O: OriginalObjectStreamReader>(
     ))?))
 }
 struct Probe<'a, C> {
-    prefix: [u8; COGNITION_HISTORY_VIEW_V2_BYTES],
+    prefix: [u8; COGNITION_HISTORY_VIEW_V3_BYTES],
     copied: usize,
     bytes: u64,
     hash: blake3::Hasher,
@@ -379,7 +389,7 @@ mod tests {
         };
         let mut remaining = 64 << 20;
         let mut probe = Probe {
-            prefix: [0; COGNITION_HISTORY_VIEW_V2_BYTES],
+            prefix: [0; COGNITION_HISTORY_VIEW_V3_BYTES],
             copied: 0,
             bytes: 0,
             hash: blake3::Hasher::new(),

@@ -2,7 +2,10 @@
 //! typed empty reference here; this fixture does not grant HistoryReady.
 use super::signed::{core_budget, facts, put};
 use super::*;
-use oasis7_chain_runtime::incremental_cognition_history_store::persist_cognition_history_view_result_v2;
+use oasis7_chain_runtime::incremental_cognition_history_store::{
+    CognitionHistoryV3Input, persist_cognition_history_view_result_v2,
+    persist_cognition_history_view_result_v3,
+};
 use oasis7_formal_protocol::{
     controlled_authority::{
         formal::{
@@ -28,13 +31,17 @@ fn work() -> CognitionHeadHashWorkV1 {
 }
 #[test]
 fn accepted_v2_retains_cache_references_through_cold_normal_continuation() {
-    signed_v2(false);
+    signed_view(false, false);
 }
 #[test]
 fn unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle() {
-    signed_v2(true);
+    signed_view(true, false);
 }
-fn signed_v2(adversarial: bool) {
+#[test]
+fn signed_v3_physical_result_is_candidate_only() {
+    signed_view(false, true);
+}
+fn signed_view(adversarial: bool, v3: bool) {
     for compression in [PageCompression::Raw, PageCompression::Zstd] {
         let directory = Directory::new();
         let path = directory.0.join("v2");
@@ -90,16 +97,40 @@ fn signed_v2(adversarial: bool) {
                     .unwrap(),
                 ),
             };
-            let fact = persist_cognition_history_view_result_v2(
-                &s.roots,
-                &view,
-                &refs,
-                &memory,
-                &objects,
-                &mut io,
-                || false,
-            )
+            let source = CognitionHistorySourceSummaryV3 {
+                mode: CognitionHistorySourceModeV3::Bootstrap,
+                // This fixture binds the exact claimed summary, not its semantic proof.
+                cache_state_digests: [Some([3; 32]), None, None],
+                last: [None, None, None],
+                lifecycle_keys: 0,
+                lifecycle_journal_records: 0,
+            };
+            let fact = if v3 {
+                persist_cognition_history_view_result_v3(
+                    &s.roots,
+                    CognitionHistoryV3Input {
+                        view: &view,
+                        derived: &refs,
+                        source: &source,
+                    },
+                    &memory,
+                    &objects,
+                    &mut io,
+                    || false,
+                )
+            } else {
+                persist_cognition_history_view_result_v2(
+                    &s.roots,
+                    &view,
+                    &refs,
+                    &memory,
+                    &objects,
+                    &mut io,
+                    || false,
+                )
+            }
             .unwrap();
+            let fact_id = fact.id;
             let mut genesis = s.history.facts.facts.clone();
             genesis.push(fact);
             let history = HeaderPreparation {
@@ -210,6 +241,24 @@ fn signed_v2(adversarial: bool) {
             .unwrap();
             let accepted =
                 formal::verify_formal_qualified(&proof, &s.authority, None, None).unwrap();
+            if v3 {
+                assert_eq!(checked.manifest(), &view);
+                assert_eq!(checked.derived(), Some(&refs));
+                assert_eq!(&***checked.source_v3().unwrap(), &source);
+                assert_eq!(checked.occurrence().location().original, fact_id);
+                assert_eq!(
+                    checked.occurrence().original_bytes(),
+                    COGNITION_HISTORY_VIEW_V3_BYTES as u64
+                );
+                assert!(matches!(
+                    promote_cognition_history_view_v1(&checked, &accepted, &memory, || false),
+                    Err(CognitionHistorySelectionErrorV1::Value(ValueTreeError::Invalid(
+                        "Cognition V3 source closure not verified"
+                    )))
+                ));
+                continue;
+            }
+            assert!(checked.source_v3().is_none());
             let selected =
                 promote_cognition_history_view_v1(&checked, &accepted, &memory, || false).unwrap();
             assert_eq!(selected.derived(), Some(&refs));
