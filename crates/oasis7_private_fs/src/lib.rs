@@ -205,13 +205,13 @@ mod windows_security;
 #[cfg(test)]
 mod namespace_tests;
 
-#[cfg(all(test, windows))]
+#[cfg(windows)]
 #[path = "windows_namespace_bank.rs"]
 mod namespace_bank;
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 #[path = "unix_namespace_bank.rs"]
 mod namespace_bank;
 
-#[cfg(all(test, not(any(unix, windows))))]
+#[cfg(not(any(unix, windows)))]
 #[path = "unsupported_namespace_bank.rs"]
 mod namespace_bank;

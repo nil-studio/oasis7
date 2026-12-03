@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use crate::namespace_tests::Root;
 use std::{
     fs,

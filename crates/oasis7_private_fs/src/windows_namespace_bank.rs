@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use crate::namespace_tests::Root;
 use crate::windows::{FileRole, PrivateDirectory};
 use std::{fs, path::PathBuf};

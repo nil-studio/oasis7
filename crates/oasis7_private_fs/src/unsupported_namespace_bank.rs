@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 fn unsupported() {
     let root = crate::namespace_tests::Root::new();
     assert!(matches!(
