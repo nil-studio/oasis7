@@ -163,6 +163,8 @@ impl State {
 pub(super) struct WireByteWindow {
     origin: Instant,
     limits: WireByteLimits,
+    #[cfg(test)]
+    bucket_retention_secs: u64,
     state: Mutex<State>,
     settled: Arc<Notify>,
     diagnostics: Arc<BudgetDiagnostics>,
@@ -176,6 +178,22 @@ impl WireByteWindow {
     #[cfg(test)]
     pub(super) fn new(limits: WireByteLimits) -> io::Result<Self> {
         Self::with_diagnostics(limits, Arc::default())
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_window_secs(limits: WireByteLimits, window_secs: u64) -> io::Result<Self> {
+        let retention_secs = window_secs
+            .checked_add(1)
+            .filter(|&secs| (2..=BUCKET_RETENTION_SECS).contains(&secs))
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid test substream window duration",
+                )
+            })?;
+        let mut window = Self::new(limits)?;
+        window.bucket_retention_secs = retention_secs;
+        Ok(window)
     }
 
     #[cfg(test)]
@@ -216,6 +234,8 @@ impl WireByteWindow {
         Ok(Self {
             origin: Instant::now(),
             limits,
+            #[cfg(test)]
+            bucket_retention_secs: BUCKET_RETENTION_SECS,
             state: Mutex::new(State::default()),
             settled: Arc::new(Notify::new()),
             diagnostics,
@@ -249,12 +269,23 @@ impl WireByteWindow {
             .rejected(limit, state.buckets.front().map(|bucket| bucket.expires));
     }
 
+    fn bucket_retention_secs(&self) -> u64 {
+        #[cfg(test)]
+        {
+            self.bucket_retention_secs
+        }
+        #[cfg(not(test))]
+        {
+            BUCKET_RETENTION_SECS
+        }
+    }
+
     fn bucket_expiry(&self, now: Instant) -> io::Result<Instant> {
         let seconds = now
             .checked_duration_since(self.origin)
             .ok_or_else(invalid)?
             .as_secs()
-            .checked_add(BUCKET_RETENTION_SECS)
+            .checked_add(self.bucket_retention_secs())
             .ok_or_else(invalid)?;
         self.origin
             .checked_add(Duration::from_secs(seconds))
@@ -778,5 +809,25 @@ mod tests {
                 assert_eq!(state.used[0].actual, 0);
                 assert_eq!(state.used[1].actual, 4);
             });
+    }
+
+    #[test]
+    fn with_window_secs_validates_retention_bounds() {
+        assert_eq!(
+            WireByteWindow::with_window_secs(limits(), 0)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            WireByteWindow::with_window_secs(limits(), 61)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let fast = WireByteWindow::with_window_secs(limits(), 2).unwrap();
+        assert_eq!(fast.bucket_retention_secs(), 3);
+        let full = WireByteWindow::with_window_secs(limits(), 60).unwrap();
+        assert_eq!(full.bucket_retention_secs(), 61);
     }
 }
