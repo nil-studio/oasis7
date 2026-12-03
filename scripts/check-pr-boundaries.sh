@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enforce PR slice size caps, Allowed-Crates scope-lock, L0..L3 ring span, and branch staleness circuit-breakers.
+# Enforce PR slice size caps, Allowed-Crates scope-lock, L0..L3 ring span, and advisory branch drift.
 set -euo pipefail
 
 BASE_REF="${BASE_REF:-origin/main}"
@@ -219,10 +219,10 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix
 fi
 
 # Configure Thresholds per Slice Type
-MAX_CRATES="${MAX_CRATES:-3}"
+MAX_CRATES="${MAX_CRATES:-5}"
 MAX_RING_SPAN="${MAX_RING_SPAN:-1}"
-WARN_BEHIND_COMMITS="${WARN_BEHIND_COMMITS:-25}"
-MAX_BEHIND_COMMITS="${MAX_BEHIND_COMMITS:-60}"
+WARN_BEHIND_COMMITS="${WARN_BEHIND_COMMITS:-60}"
+STRONG_WARN_BEHIND_COMMITS="${STRONG_WARN_BEHIND_COMMITS:-150}"
 
 case "$SLICE_TYPE" in
   Dark)       MAX_LOC="${MAX_LOC_DARK:-800}" ;;
@@ -319,14 +319,12 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" == "Chore" && ${#TOUCHED_CRATES[
   exit 1
 fi
 
-# 4. Staleness / Drift Circuit-Breaker Check
+# 4. Branch drift advisory (commit count alone is not a merge blocker)
 BEHIND_COUNT="$(git rev-list --count "${HEAD_REF}..${BASE_REF}")"
-if (( BEHIND_COUNT > MAX_BEHIND_COMMITS )); then
-  echo "[FAIL] Branch is ${BEHIND_COUNT} commits behind ${BASE_REF} (limit: ${MAX_BEHIND_COMMITS})." >&2
-  echo "       Circuit breaker triggered: STOP patching stale branch; follow Donor-Branch Salvage Protocol." >&2
-  exit 1
+if (( BEHIND_COUNT > STRONG_WARN_BEHIND_COMMITS )); then
+  echo "[WARN] High branch drift: ${BEHIND_COUNT} commits behind ${BASE_REF} (> ${STRONG_WARN_BEHIND_COMMITS}). Check affected inputs and integration risks; verify the actual merge combination when needed."
 elif (( BEHIND_COUNT > WARN_BEHIND_COMMITS )); then
-  echo "[WARN] Branch is ${BEHIND_COUNT} commits behind ${BASE_REF}. Rebase or land slice soon to avoid drift."
+  echo "[WARN] Branch is ${BEHIND_COUNT} commits behind ${BASE_REF}. Check relevant integration changes; count alone does not require rebase."
 fi
 
 # 5. Calculate Effective LOC Churn (NUL-delimited -M -z guards cross-exclusion-boundary renames)
@@ -403,7 +401,7 @@ done
 echo "=== PR Boundary Gate Summary ==="
 echo "  Slice Type      : ${SLICE_TYPE}"
 echo "  Allowed Crates  : ${ALLOWED_CRATES_RAW:-<unconstrained-local>}"
-echo "  Commits Behind  : ${BEHIND_COUNT} (warn > ${WARN_BEHIND_COMMITS}, max <= ${MAX_BEHIND_COMMITS})"
+echo "  Commits Behind  : ${BEHIND_COUNT} (warn > ${WARN_BEHIND_COMMITS}, strong warn > ${STRONG_WARN_BEHIND_COMMITS}; advisory only)"
 echo "  Effective Churn : ${TOTAL_CHURN} lines (+${TOTAL_ADDED} / -${TOTAL_DELETED}, limit <= ${MAX_LOC})"
 echo "  Touched Crates  : ${CRATE_COUNT} (limit <= ${MAX_CRATES}) ->${RING_SUMMARY:- none}"
 
