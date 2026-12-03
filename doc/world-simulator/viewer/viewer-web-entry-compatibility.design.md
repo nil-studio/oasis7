@@ -86,7 +86,7 @@ finalize、dist copy 与 stale-dist fallback 应从调用方已选类型的源�
 
 L4 的默认 release/UI、实际 session 登录和结果判定由 [testing 设计](../../testing/design.md#l4-toolchain-design) 承接。该固定基线已有编译期 API 隔离，但 L4B runner 的默认构建/观测及 Hosted 前置尚未闭合；本次修正文档不代表其实现或真实浏览器验收已完成。
 
-当前静态源码可确认 Vite/finalize 分离 release 与 visual-test 输出，`legacy_core.js` 的 `installTestApi` / `isTestApiEnabled` 同时守护编译开关和 opt-in。已有 copy helper 以 canonical root 与 dist aliases 为输入，agent-browser stale fallback 优先调用 `build-viewer-software-safe.sh`，无该 wrapper 时调用 `build:software-safe`；它们不是已完成四格 profile-aware 管道的证据。跨类型不污染是验收目标，仍需 L4-C05 实物矩阵；保留 #4438 的 runner/Hosted 未闭合项。
+当前静态源码可确认 Vite/finalize 分离 release 与 visual-test 输出，`legacy_core.js` 的 `installTestApi` / `isTestApiEnabled` 同时守护编译开关和 opt-in。已有 copy helper 以 canonical root 与 dist aliases 为输入，agent-browser stale fallback 优先调用 `build-viewer-software-safe.sh`，无该 wrapper 时调用 `build:software-safe`；它们不是已完成四格 profile-aware 管道的证据。跨类型不污染是验收目标，仍需 L4-C05 实物矩阵；同一会话真实 Hosted 登录、L4B runner 驱动、兼容路径与测试 API 隔离仍属未闭合验收项（原跟踪单 #4438 已按 `not_planned` 关闭，#4641 仅承接文档，未宣告实现或测试完成）。
 
 <a id="4-关键约束"></a>
 ## 4. 风险与关键约束

@@ -230,6 +230,8 @@ v1为genesis→全量WAL保留profile：create_genesis仅显式新建，existing
 
 Windows原生Runtime qualification由主Rust workflow消费既有StageS1 codec、dedup与Unsupported failclosed用例，并核对实际tested SHA、非零逐case执行和strict结果。select与gate各自从受信architecture包表/full重算选择；字段缺失或非法保守选择，selected必须success、未选仅skip。只有核过该独立job后才从旧结果校验输入中精确剥离它，其余job/extras规则不放松。当前qualification不表示Windows WAL后端已支持；后端完整实现后，同一job须执行实际Windows kill/restart、文件身份与恢复fault bank，并确认至少三个真实父故障case全部执行，不借旧codec结果代签。Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
 
+Windows客户端库另用独立的Windows2022 qualification：完整发现并执行ClientStorage与GameClient的当前库用例，保ClientStorage十个portable Outbox用例和GameClient三个deadline用例作为非零基线，执行strict检查并记录逐包清单摘要、精确计数及tested SHA。select与required各自按可信architecture包集合独立重算，缺失或未知字段保守选；只在选中job成功、两包清单/计数/SHA均有效后剥离该job，其余结果校验不变。现有NativeOutbox七项与SDK六项仍Unix gated，OperationStore/private_key_file在Windows仍Unsupported；本资格入口不表示Windows持久后端、CLI、Host或Continue已交付，后继实际平台实现必须在同入口验证完整原bank与新增Windows故障。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c。
+
 
 #### Windows本地进程故障后端
 

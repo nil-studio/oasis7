@@ -40,7 +40,7 @@
 <a id="action-result-continuity"></a>
 ## 读回与转账结果连续性
 
-本节细化[专业合同](game-client-launcher-cross-surface-action-parity.prd.md)中的失败可见和[当前 action](game-client-launcher-cross-surface-action-parity.prd.md#transfer-current-action)，用于 [#4406 C3 与转账窗口子包](https://github.com/eng-cc/oasis7/issues/4406) 的实现与独立验收。它不增加 runtime 动作、经济规则或跨会话持久化。
+本节细化[专业合同](game-client-launcher-cross-surface-action-parity.prd.md)中的失败可见和[当前 action](game-client-launcher-cross-surface-action-parity.prd.md#transfer-current-action)，作为现行设计规范入口（原进度单 [#4406](https://github.com/nil-studio/oasis7/issues/4406) 已按 `not_planned` 停止跟踪，[#4645](https://github.com/nil-studio/oasis7/issues/4645) 仅承接设计，不构成实现或验收完成证明）。它不增加 runtime 动作、经济规则或跨会话持久化；下文 LLM Reload 结果归属与转账追踪原子切换仍属欠缺实际验证证据的规范要求。
 
 ### LLM Reload 的结果归属
 

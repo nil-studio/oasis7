@@ -46,17 +46,17 @@
   - `load_event_ms`
   - `interaction_p95_ms`
 
-### 可选交互指标的缺样本语义
+### 可选交互指标的缺样本与采样语义
 
-以下为 [#3425 D-G4](https://github.com/eng-cc/oasis7/issues/3425)（原 [#4429](https://github.com/eng-cc/oasis7/issues/4429)）的待实现验收合同；本节补齐不代表实现修复或回归验收已完成。`summarizeViewerPerformance → evaluateViewerPerformance → buildViewerPerformanceMarkdown` 必须保留同一语义，不能在数值转换时把缺失值 `null` 变成 `0`。
+本节规范源自历史跟踪 [#3425](https://github.com/nil-studio/oasis7/issues/3425) / [#4429](https://github.com/nil-studio/oasis7/issues/4429)。当前 `crates/oasis7_viewer/scripts/viewer-performance-probe.mjs` 已采集浏览器可信 Enter→DOM/两帧交互样本，`crates/oasis7_viewer/software_safe_src/performance_metrics.test.js` 区分无样本时 `interaction_p95_ms` gate 保持 `skip` 与样本数门禁 `fail`；该浏览器端指标不升格为 Runtime/网络性能或正式 P6 证据。`summarizeViewerPerformance → evaluateViewerPerformance → buildViewerPerformanceMarkdown` 必须保留同一语义，不能在数值转换时把缺失值 `null` 变成 `0`。
 
 | 原始 `interactionLatencies` | `metrics.interactionSamples` / `metrics.interactionP95Ms` | `interaction_p95_ms` gate 的 `actual` / `status` | Markdown 判读 |
 | --- | --- | --- | --- |
-| 缺失或 `[]` | `0` / `null` | `null` / `skip` | 指标和 gate actual 显示未采样或缺值占位，gate 保留 `skip`，不得显示为 `0 ms` 或该项 `pass` |
+| 缺失或 `[]` | `0` / `null` | `null` / `skip` | 指标和 gate actual 显示未采样或缺值占位，p95 gate 保留 `skip`（与样本数门禁 `fail` 区分），不得显示为 `0 ms` 或该项 `pass` |
 | 有效 `[0]` | `1` / `0` | `0` / 按既有阈值判定 | 显示有效 `0 ms` 与相应判定，不得当作缺样本 |
 | 有效非空样本且 p95 超过既有阈值 | 实际样本数 / 实际 p95 | 实际 p95 / `fail` | 显示实际值与失败判定，不得跳过 |
 
-交互延迟仍是 optional 指标；该项 `skip` 本身不使整体报告 `fail`，整体 `pass` 也不能充当已采集交互性能的证据。其他 gate 继续按既有规则判定和聚合；CI 的 report-only 包装与 runtime/source/canvas/fallback、缺失或无效产物的处理保持[性能补测矩阵](performance-coverage-gap-matrix-2026-06-09.md)的现有边界。本合同不新增采样要求、阈值或 blocking gate。
+交互延迟在无样本时 p95 仍保持 `skip`（区别于样本数门禁失败）；该项 `skip` 本身不使整体报告 `fail`，整体 `pass` 也不能充当已采集交互性能或 Runtime/网络/P6 验收的证据。其他 gate 继续按既有规则判定和聚合；CI 的 report-only 包装与 runtime/source/canvas/fallback、缺失或无效产物的处理保持[性能补测矩阵](performance-coverage-gap-matrix-2026-06-09.md)的现有边界。本合同不新增阈值或 blocking gate。
 
 ## 里程碑
 - VCPH-1: 新增当前 `crates/oasis7_viewer` 可执行浏览器性能 probe。

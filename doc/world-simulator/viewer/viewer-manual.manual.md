@@ -176,19 +176,9 @@ known/stale、reconnecting、unknown、conflict、unavailable、control lost 要
 反馈；缺失或无权限时隐藏/脱敏/说明恢复，不用默认值或浏览器时间填空。以上是分阶段目标，
 不表示当前 Web 已完成这些改造或已获得发行放行。
 
-### World-native rollout（目标顺序）
+### Agent Context Lite 支持范围与权威投影
 
-1. **P0 Shell Lite**：收敛现有 fullscreen shell 的阅读顺序、单一 Next Move、轻量 Objective/
-   selected-agent context、Receipt anchor、collapsed Feed 和 edge navigation。
-2. **P1 Context + semantics**：在已有 projection 上组合按需 Inspector/Console，并补充实体/Intent/
-   Activity/关系/事件的 headed、键盘、CJK、空态和 fallback 证据。
-3. **Deferred / contract-gated**：全局资产框、完整 capability hotbar、新资源/ownership/
-   relationship/经济字段和新的取消/批准/重排动作，待产品、玩法、runtime、agent 的规则、
-   source、freshness、permission、idempotency 与 receipt 合同明确后再实现。
-
-### P1-A Agent Context Lite（源码与聚焦自动化已完成；headed 证据部分完成）
-
-P1-A 是当前 Viewer 的第一个 Agent-only context slice，不是通用多实体 Inspector。
+本手册仅记录当前受支持的展示范围、权威投影边界与操作说明（早期分阶段 rollout 历史出处见 #3597/#3608；未有产品/玩法/Runtime 合同的全局资产框、完整 capability hotbar 或新动作不属于当前受支持能力）。当前 Agent Context Lite 是面向单个选中 Agent 的上下文视图，而非通用多实体 Inspector：
 
 - 其固定组合是按需 Command/Inspector 中的 selected-Agent context。它把选中 Agent 的
   可读 identity/location、activity/state、Objective、已发布 Next Move、blocker、Player

@@ -2,6 +2,7 @@
 """Self-contained workflow guard and timeout contract tests."""
 from pathlib import Path
 import json
+import hashlib
 import os
 import sys
 import textwrap
@@ -908,6 +909,163 @@ class WindowsWalContract(unittest.TestCase):
                     (root / 'output').unlink()
                 else:
                     self.assertFalse((root / 'output').exists())
+
+class WindowsClientQualification(unittest.TestCase):
+    packages = ('oasis7_client_storage', 'oasis7_game_client')
+
+    def setUp(self):
+        self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
+
+    def code(self, marker, end):
+        return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
+
+    def test_selection_uses_complete_architecture_packages_and_fails_closed(self):
+        code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
+        def plan(packages):
+            return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
+        for value, expected in (({}, True), (dict(scope='full'), True), (plan(None), True),
+                                (plan([]), False), (plan(['other']), False),
+                                (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
+                                (plan(['x', 'x']), True), (plan([{}]), True),
+                                (plan([]) | {'architecture': {'version': True}}, True)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'selection.json').write_text(json.dumps(value))
+                output = root / 'output'
+                subprocess.run([sys.executable, '-c', code], check=True, env={
+                    **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output)})
+                result = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                self.assertEqual(result, {'selected': str(expected).lower()})
+
+    def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
+        from types import SimpleNamespace
+        code = self.code('          # windows-client-gate/v1\n', '          # windows-client-gate-end')
+        cases = {package: {'count': 10, 'sha256': 'c' * 64} for package in self.packages}
+        good = {'select': {'outputs': {'run_windows_client': 'true', 'tested_sha': 'a' * 40}},
+                'windows-client-libraries': {'result': 'success', 'outputs': {
+                    'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
+                'unrelated-failure': {'result': 'failure'}}
+        for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
+                       'zero', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+            needs = json.loads(json.dumps(good))
+            report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
+            if damage == 'route':
+                needs['select']['outputs']['run_windows_client'] = 'false'
+            elif damage == 'missing':
+                del needs['windows-client-libraries']
+            elif damage == 'sha':
+                needs['windows-client-libraries']['outputs']['tested-sha'] = 'b' * 40
+            elif damage in ('missing-package', 'extra-package'):
+                if damage == 'missing-package':
+                    del report[self.packages[1]]
+                else:
+                    report['other'] = {'count': 1, 'sha256': 'c' * 64}
+            elif damage in ('zero', 'bool', 'digest'):
+                report[self.packages[0]]['sha256' if damage == 'digest' else 'count'] = {
+                    'zero': 0, 'bool': True, 'digest': 'unknown'}[damage]
+            elif damage in ('failure', 'skip', 'cancel'):
+                needs['windows-client-libraries']['result'] = {
+                    'failure': 'failure', 'skip': 'skipped', 'cancel': 'cancelled'}[damage]
+            if 'windows-client-libraries' in needs:
+                needs['windows-client-libraries']['outputs']['cases'] = json.dumps(report)
+            namespace = dict(needs=needs, re=re, json=json,
+                             os=SimpleNamespace(environ={'CLIENT_SELECTED': 'true'}))
+            with self.subTest(damage=damage):
+                if damage is None:
+                    exec(code, namespace)
+                    self.assertEqual(set(needs), {'select', 'unrelated-failure'})
+                else:
+                    with self.assertRaises((ValueError, KeyError)):
+                        exec(code, namespace)
+        for status in ('skipped', 'success'):
+            needs = {'select': {'outputs': {'run_windows_client': 'false'}},
+                     'windows-client-libraries': {'result': status}}
+            namespace = dict(needs=needs, re=re, json=json,
+                             os=SimpleNamespace(environ={'CLIENT_SELECTED': 'false'}))
+            if status == 'skipped':
+                exec(code, namespace)
+                self.assertEqual(set(needs), {'select'})
+            else:
+                with self.assertRaises(ValueError):
+                    exec(code, namespace)
+
+    def test_exact_discovery_and_output_must_include_existing_core_and_deadline_cases(self):
+        code = self.code("python3 - <<'PY_WINDOWS_CLIENT_CASES'\n", '          PY_WINDOWS_CLIENT_CASES')
+        source = (ROOT / 'crates/oasis7_client_storage/src/orthogonal_outbox_tests.rs').read_text()
+        core = ['operation_store::orthogonal_outbox::tests::' + name
+                for name in re.findall(r'#\[test\]\s+fn (\w+)\(', source)]
+        deadline = ['request_deadline::tests::' + name for name in (
+            'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
+            'manual_clock_is_scoped_restored_and_only_shared_explicitly')]
+        self.assertEqual(len(core), 10)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'duplicate',
+                           'unexecuted', 'ignored', 'filtered', 'wrong-count'):
+                for package, original in zip(self.packages, (core, deadline)):
+                    names = list(original)
+                    if damage == 'empty' or (damage == 'missing-core' and package == self.packages[0]) or (
+                            damage == 'missing-deadline' and package == self.packages[1]):
+                        names = names[:-1]
+                        if damage == 'empty':
+                            names = []
+                    listed = names + names[:1] if damage == 'duplicate' else names
+                    (root / f'{package}-list.txt').write_text(''.join(n + ': test\n' for n in listed))
+                    log = ''.join('test ' + name + ' ... ok\n' for name in names)
+                    if damage == 'unexecuted' and names:
+                        log = log.replace(names[0] + ' ... ok', names[0] + ' ... FAILED')
+                    log += (f'test result: ok. {len(names) + (damage == "wrong-count")} passed; 0 failed; '
+                            f'{int(damage == "ignored")} ignored; 0 measured; {int(damage == "filtered")} filtered out;\n')
+                    (root / f'{package}-test.txt').write_text(log)
+                result = subprocess.run([sys.executable, '-c', code], env={
+                    **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(root / 'output'),
+                    'TESTED_SHA': 'a' * 40}, text=True, capture_output=True)
+                self.assertEqual(result.returncode == 0, damage is None, result.stderr)
+                if damage is None:
+                    outputs = dict(line.split('=', 1) for line in (root / 'output').read_text().splitlines())
+                    self.assertEqual(outputs['tested-sha'], 'a' * 40)
+                    report = json.loads(outputs['cases'])
+                    self.assertEqual(report, {package: {
+                        'count': len(names),
+                        'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
+                    } for package, names in zip(self.packages, (core, deadline))})
+
+    def test_job_uses_its_own_windows_route_and_complete_library_commands(self):
+        jobs = workflow_jobs(self.raw)
+        native = jobs['windows-client-libraries']
+        self.assertIn('runs-on: windows-2022', native)
+        self.assertIn("needs.select.outputs.run_windows_client == 'true'", native)
+        self.assertIn('always() && !cancelled()', native)
+        self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
+        self.assertIn('cargo test "${args[@]}" -- --list', native)
+        self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
+        self.assertIn('cargo clippy "${args[@]}" --tests --no-deps -- -D warnings', native)
+        self.assertIn('args=(-p "$package" --lib --locked)', native)
+        self.assertNotIn('stage_s1', native)
+        self.assertIn('windows-client-libraries', jobs['required-gate'].split('    steps:', 1)[0])
+
+    def test_real_test_command_preserves_stdout_cases_and_retains_stderr(self):
+        native = workflow_jobs(self.raw)['windows-client-libraries']
+        command = textwrap.dedent(native.split('# windows-client-capture/v1\n', 1)[1]
+                                  .split('# windows-client-capture-end', 1)[0])
+        for status in (0, 7):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                executable = root / 'cargo'
+                executable.write_text('#!/usr/bin/env bash\nprintf "test observed ... "\n'
+                                      'printf "timing-diagnostic\\n" >&2\nprintf "ok\\n"\n'
+                                      'exit "$TEST_STATUS"\n')
+                executable.chmod(0o700)
+                result = subprocess.run(['bash', '-euo', 'pipefail', '-c', 'args=(); ' + command],
+                    env={**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
+                         'RUNNER_TEMP': directory, 'package': 'oasis7_game_client',
+                         'TEST_STATUS': str(status)}, text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual((root / 'oasis7_game_client-test.txt').read_text(),
+                                 'test observed ... ok\n')
+                self.assertIn('timing-diagnostic',
+                              (root / 'oasis7_game_client-stderr.txt').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
