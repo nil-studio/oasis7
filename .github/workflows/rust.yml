@@ -3868,7 +3868,17 @@ jobs:
           for package in oasis7_client_storage oasis7_game_client; do
             args=(-p "$package" --lib --locked)
             env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/$package-list.txt"
-            env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/$package-test.txt"
+            # windows-client-capture/v1
+            exec {diagnostics}> >(tee "$RUNNER_TEMP/$package-stderr.txt" >&2)
+            diagnostics_pid=$!
+            status=0
+            env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --test-threads=1 2>&"$diagnostics" {diagnostics}>&- | tee "$RUNNER_TEMP/$package-test.txt" || status=$?
+            exec {diagnostics}>&-
+            wait "$diagnostics_pid"
+            if [ "$status" -ne 0 ]; then
+              exit "$status"
+            fi
+            # windows-client-capture-end
             env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
           done
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"

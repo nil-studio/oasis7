@@ -1033,6 +1033,28 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertNotIn('stage_s1', native)
         self.assertIn('windows-client-libraries', jobs['required-gate'].split('    steps:', 1)[0])
 
+    def test_real_test_command_preserves_stdout_cases_and_retains_stderr(self):
+        native = workflow_jobs(self.raw)['windows-client-libraries']
+        command = textwrap.dedent(native.split('# windows-client-capture/v1\n', 1)[1]
+                                  .split('# windows-client-capture-end', 1)[0])
+        for status in (0, 7):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                executable = root / 'cargo'
+                executable.write_text('#!/usr/bin/env bash\nprintf "test observed ... "\n'
+                                      'printf "timing-diagnostic\\n" >&2\nprintf "ok\\n"\n'
+                                      'exit "$TEST_STATUS"\n')
+                executable.chmod(0o700)
+                result = subprocess.run(['bash', '-euo', 'pipefail', '-c', 'args=(); ' + command],
+                    env={**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
+                         'RUNNER_TEMP': directory, 'package': 'oasis7_game_client',
+                         'TEST_STATUS': str(status)}, text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual((root / 'oasis7_game_client-test.txt').read_text(),
+                                 'test observed ... ok\n')
+                self.assertIn('timing-diagnostic',
+                              (root / 'oasis7_game_client-stderr.txt').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
