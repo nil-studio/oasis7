@@ -203,14 +203,29 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertFalse(admission.check_archive(self.archive, environment | change, self.api)['allowed'])
         mode.write_text(json.dumps({'inputs': {'run_mode': 'full'}}))
+        self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
+        mode.write_text(json.dumps({'inputs': {'run_mode': 'pr-fast'}}))
         self.assertFalse(admission.check_archive(self.archive, environment, self.api)['allowed'])
+        self.run['event'] = 'schedule'
+        scheduled = environment | {'GITHUB_EVENT_NAME': 'schedule'}
+        self.assertTrue(admission.check_archive(self.archive, scheduled, self.api)['allowed'])
+        self.assertFalse(admission.check_archive(self.archive, scheduled | {'GITHUB_EVENT_NAME': 'push'}, self.api)['allowed'])
 
     def test_component_image_writers_keep_main_source_namespace_and_capacity_boundaries(self):
+        self.assertNotIn('rust-image-tooling', admission.FAMILIES)
+        self.assertFalse(admission.check_archive(
+            self.archive,
+            self.environment | {
+                'OASIS7_DEPENDENCY_CACHE_FAMILY': 'rust-image-tooling',
+                'INPUT_SHARED-KEY': 'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc',
+                'GITHUB_JOB': 'rust-image-component-cache',
+            },
+            self.api,
+        )['allowed'])
         images = {
-            'rust-image-components': 'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f',
+            'rust-image-components': 'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
             'rust-image-net': 'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6',
             'rust-image-support': 'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf',
-            'rust-image-tooling': 'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -319,7 +334,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_component_image_writer_rejects_a_different_actual_checkout(self):
         family = 'rust-image-components'
-        namespace = 'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f'
+        namespace = 'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd'
         environment = self.environment | {'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
             'INPUT_SHARED-KEY': namespace, 'GITHUB_JOB': 'rust-image-component-cache'}
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])

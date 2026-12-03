@@ -224,3 +224,6 @@ pub fn replace_bounded_record(
     }
     result
 }
+
+#[path = "private_storage_unix_tests.rs"]
+pub(crate) mod tests;

@@ -13,16 +13,16 @@ use std::{
 
 type Nodes = BTreeMap<[u8; 32], Arc<ReservedValue<Vec<u8>>>>;
 #[derive(Clone)]
-struct Pages {
-    memory: MemoryBudget,
-    class: MemoryClass,
-    nodes: Arc<Mutex<Nodes>>,
-    reads: Arc<AtomicUsize>,
-    requested: Arc<AtomicUsize>,
+pub(super) struct Pages {
+    pub(super) memory: MemoryBudget,
+    pub(super) class: MemoryClass,
+    pub(super) nodes: Arc<Mutex<Nodes>>,
+    pub(super) reads: Arc<AtomicUsize>,
+    pub(super) requested: Arc<AtomicUsize>,
     _charge: Arc<MemoryReservation>,
 }
 impl Pages {
-    fn new(memory: &MemoryBudget) -> Self {
+    pub(super) fn new(memory: &MemoryBudget) -> Self {
         Self {
             memory: memory.clone(),
             class: MemoryClass::Ordinary,
@@ -76,7 +76,7 @@ impl ValueNodeReader for Pages {
         Ok(node)
     }
 }
-struct Node(Arc<ReservedValue<Vec<u8>>>);
+pub(super) struct Node(Arc<ReservedValue<Vec<u8>>>);
 impl AsRef<[u8]> for Node {
     fn as_ref(&self) -> &[u8] {
         &self.0
@@ -110,14 +110,14 @@ impl MerkleNodeReader for Pages {
             .transpose()
     }
 }
-fn io() -> ValueIoBudget {
+pub(super) fn io() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 1_000_000,
         read_bytes_remaining: 128 << 20,
         write_bytes_remaining: 128 << 20,
     }
 }
-fn work() -> CanonicalCborWorkV1 {
+pub(super) fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 10_000_000,
         bytes_remaining: 128 << 20,
@@ -126,7 +126,7 @@ fn work() -> CanonicalCborWorkV1 {
         max_key_bytes: 4096,
     }
 }
-fn effects(count: usize, size: usize) -> VecDeque<EffectIntent> {
+pub(super) fn effects(count: usize, size: usize) -> VecDeque<EffectIntent> {
     (0..count)
         .map(|n| EffectIntent {
             birth_era: Some(7),
@@ -138,7 +138,7 @@ fn effects(count: usize, size: usize) -> VecDeque<EffectIntent> {
         })
         .collect()
 }
-fn parent(roots: RootSetV1) -> ExecutionParent {
+pub(super) fn parent(roots: RootSetV1) -> ExecutionParent {
     ExecutionParent {
         roots,
         commit: [4; 32],
@@ -148,7 +148,7 @@ fn parent(roots: RootSetV1) -> ExecutionParent {
         },
     }
 }
-fn limits() -> TransactionLimits {
+pub(super) fn limits() -> TransactionLimits {
     TransactionLimits {
         max_reads: 128,
         max_writes: 64,

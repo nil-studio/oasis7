@@ -1,5 +1,7 @@
 use super::*;
-use crate::operation_store::OperationStore;
+use crate::test_children::Children;
+use crate::{operation_store::OperationStore, private_storage};
+use std::{process::Stdio, time::Duration};
 fn root() -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     std::env::temp_dir().canonicalize().unwrap().join(format!(
@@ -80,6 +82,7 @@ fn native_restart_and_per_original_proofs_preserve_unproven_forty_one() {
     let before = std::fs::read(record_path(&root)).unwrap();
     assert!(store.open_outbox(foreign).is_err());
     assert_eq!(std::fs::read(record_path(&root)).unwrap(), before);
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
@@ -122,6 +125,7 @@ fn bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_a
         store.open_outbox(part()).unwrap().pending().unwrap().len(),
         64
     );
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
@@ -149,6 +153,7 @@ fn concurrent_signed_conflicts_emit_only_the_atomic_winner() {
     bad[0] ^= 1;
     assert!(native.enqueue(&view, &certificate, &bad).is_err());
     assert!(native.enqueue(&view, &certificate, &vec![0; 4097]).is_err());
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
@@ -181,6 +186,7 @@ fn missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_f
             assert!(store.open_outbox(part()).is_err());
             assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
         }
+        drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -209,28 +215,99 @@ fn processes_share_the_same_sequence_lock() {
     let root = root();
     let store = OperationStore::open(&root, [1; 32]).unwrap();
     store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
-    let children: Vec<_> = [0, 512].into_iter().map(|size| {
-        std::process::Command::new(std::env::current_exe().unwrap())
+    let mut children = Children(Vec::new());
+    for size in [0, 512] {
+        children.0.push(std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "operation_store::orthogonal_outbox::tests::native::processes_share_the_same_sequence_lock"])
             .env(CHILD, &root).env("O7_OUTBOX_NATIVE_CHILD_SIZE", size.to_string())
-            .spawn().unwrap()
-    }).collect();
-    let mut statuses: Vec<_> = children
-        .into_iter()
-        .map(|mut child| child.wait().unwrap().code().unwrap())
-        .collect();
+            .stdout(Stdio::null()).stderr(Stdio::inherit())
+            .spawn().unwrap());
+    }
+    let mut statuses = children.results();
     statuses.sort_unstable();
     assert_eq!(statuses, [0, 3]);
     assert_eq!(
         store.open_outbox(part()).unwrap().pending().unwrap().len(),
         1
     );
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
+fn killed_transaction_reopens_only_originals_that_reached_durable_storage() {
+    const CHILD: &str = "O7_OUTBOX_CRASH_CHILD_ROOT";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let store = OperationStore::open_existing(std::path::Path::new(&root), [1; 32]).unwrap();
+        let native = store.open_outbox(part()).unwrap();
+        let pause = || {
+            use std::io::Write;
+            println!("outbox-transaction-ready");
+            std::io::stdout().flush().unwrap();
+            std::io::Read::read_exact(&mut std::io::stdin(), &mut [0]).unwrap();
+        };
+        if std::env::var("O7_OUTBOX_CRASH_PHASE").unwrap() == "before" {
+            native
+                .transact(|state| {
+                    let candidate = state.insert(&authority(0), &cert(0), &raw(0, 2, 0))?;
+                    pause();
+                    Ok(candidate)
+                })
+                .unwrap();
+        } else {
+            native
+                .enqueue(&authority(0), &cert(0), &raw(0, 2, 0))
+                .unwrap();
+            pause();
+        }
+        panic!("crash child was allowed to complete");
+    }
+    for phase in ["before", "after"] {
+        let root = root();
+        let store = OperationStore::open(&root, [1; 32]).unwrap();
+        let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+        let first = raw(0, 1, 0);
+        native.enqueue(&authority(0), &cert(0), &first).unwrap();
+        let mut children = Children(Vec::new());
+        children.0.push(std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "operation_store::orthogonal_outbox::tests::native::killed_transaction_reopens_only_originals_that_reached_durable_storage", "--nocapture"])
+            .env(CHILD, &root).env("O7_OUTBOX_CRASH_PHASE", phase)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
+            .spawn().unwrap());
+        let stdout = children.0[0].stdout.take().unwrap();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout).lines() {
+                if line.unwrap().ends_with("outbox-transaction-ready") {
+                    send.send(()).unwrap();
+                    break;
+                }
+            }
+        });
+        receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(children.0[0].try_wait().unwrap().is_none());
+        children.0[0].kill().unwrap();
+        assert_ne!(children.results(), [0]);
+        let recovered = store.open_outbox(part()).unwrap();
+        let pending = recovered.pending().unwrap();
+        assert_eq!(pending.len(), if phase == "before" { 1 } else { 2 });
+        assert_eq!(pending[0].original(), first);
+        if phase == "after" {
+            assert_eq!(pending[1].original(), raw(0, 2, 0));
+        }
+        assert_eq!(
+            recovered.next_sequence(0).unwrap(),
+            Some(pending.len() as u64 + 1)
+        );
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
 fn missing_lock_and_linked_records_are_never_adopted() {
-    use std::os::unix::fs::symlink;
+    use private_storage::symlink;
     for mode in 0..3 {
         let root = root();
         let store = OperationStore::open(&root, [1; 32]).unwrap();
@@ -247,6 +324,7 @@ fn missing_lock_and_linked_records_are_never_adopted() {
         assert!(native.pending().is_err());
         assert!(store.open_outbox(part()).is_err());
         assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
+        drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -274,5 +352,44 @@ fn duplicate_original_persists_the_latest_verified_tick_before_new_admission() {
     reopened
         .enqueue(&authority_for(&cert(0), 100), &cert(0), &raw(0, 2, 0))
         .unwrap();
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn denied_record_replacement_poison_preserves_original_bytes_until_reopen() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 0, &[])).unwrap();
+    let first = raw(0, 1, 0);
+    native.enqueue(&authority(0), &cert(0), &first).unwrap();
+    let path = record_path(&root);
+    let before = std::fs::read(&path).unwrap();
+    let second = raw(0, 2, 0);
+    let mut blocker = None;
+    assert!(
+        native
+            .transact(|state| {
+                let candidate = state.insert(&authority(0), &cert(0), &second)?;
+                blocker = Some(private_storage::RecordBlocker::new(&root, &path));
+                Ok(candidate)
+            })
+            .is_err()
+    );
+    assert_eq!(blocker.as_ref().unwrap().original(), before);
+    assert!(native.pending().is_err());
+    drop(blocker);
+    assert!(native.pending().is_err());
+    let reopened = store.open_outbox(part()).unwrap();
+    assert_eq!(reopened.pending().unwrap()[0].original(), first);
+    assert_eq!(reopened.next_sequence(0).unwrap(), Some(2));
+    assert_eq!(
+        reopened
+            .enqueue(&authority(0), &cert(0), &second)
+            .unwrap()
+            .original(),
+        second
+    );
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }

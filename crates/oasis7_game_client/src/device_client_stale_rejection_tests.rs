@@ -102,6 +102,7 @@ fn check(
     let public = authority::sign_read_request("key", (), &hex::encode([7; 32]))
         .unwrap()
         .subject_public_key;
+    let _cleanup = crate::test_directory::DirectoryCleanup(root.clone());
     let client = Client {
         authority_mode: None,
         remote: crate::WorldServiceTaskClient::new(config).unwrap(),

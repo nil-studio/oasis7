@@ -481,3 +481,10 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 设计借鉴 [openai/codex@d6817454d76885e9d0e118bbf82e507aed6f715a](https://github.com/openai/codex/tree/d6817454d76885e9d0e118bbf82e507aed6f715a) 的 [workspace 共性](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/codex-rs/Cargo.toml)、[manifest 检查](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/.github/scripts/verify_cargo_workspace_manifests.py)、[TUI/Core 边界检查](https://github.com/openai/codex/blob/d6817454d76885e9d0e118bbf82e507aed6f715a/.github/scripts/verify_tui_core_boundary.py) 和 [app-server-protocol](https://github.com/openai/codex/tree/d6817454d76885e9d0e118bbf82e507aed6f715a/codex-rs/app-server-protocol) 的协议产物实践。采纳的是共性配置、可执行边界与可重现产物的方法；具体依赖、profile、版本、测试和合入条件以上述 oasis7 主责合同为准。
 
 模块内部和协议增量参考 [Macro 固定版本的 Rust 边界规则](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/.agents/rules/rust/architecture.md)、[上游错误分类](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/crates/upstream_error/src/lib.rs)和[真实协议类型导出](https://github.com/macro-inc/macro/blob/7d9c4968f4dbf841b200f4eb958f4a0d276ba47c/crates/agent_runtime_protocol/src/bin/export_types.rs)。其部分规则仅为 warning；本设计借鉴有界检查和唯一类型输入，不照搬 HTTP 状态、目录模板、ast-grep 或 Specta 依赖，也不由外部规则存在推断本仓已启用。
+
+
+### 公共Windows私有namespace兼容边界
+
+`oasis7_private_fs::windows`完整提供创建时SID/protected DACL、held/named完整24B身份、祖先保活、有界资源及Data/Lease共享角色；文件不得裸逃逸。SecurityFacts为held安全描述符事实，客户端秘密政策由其真实消费者判定，未知ACE拒绝。namespace确认仅为local ProcessCrash，真实file flush不冒目录fsync。
+
+旧顶层API、Unix std File行为及Windows Unsupported不变。公共后端先供ClientStorage实际OS入口消费；IWS预算wrapper/工厂另交Adapter，再验Windows启用。存量RetainedPageSource兼容不证明默认Host依赖，#8146退役后当前Host/#8159消费另核。

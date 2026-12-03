@@ -350,3 +350,7 @@ mod tests {
         ws::verify_read_request(ControlKind::Resume.path(), &signed).unwrap();
     }
 }
+
+#[path = "orthogonal_session.rs"]
+mod session;
+pub use session::BrowserOrthogonalSession;

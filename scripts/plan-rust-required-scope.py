@@ -6027,35 +6027,57 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
         if plan.get('test_policy_changed') is False:
+            policy_needs_builtin = False
+            policy_needs_preview = False
             policy_needs_docker_fixture = False
         elif plan.get('test_policy_changed') is True:
             owners = (policy_owner_packages if policy_owner_packages is not None
                       else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
             policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
-            policy_needs_docker_fixture = bool((builtin_owners | preview_owners) & policy_pkgs)
+            policy_needs_builtin = bool(builtin_owners & policy_pkgs)
+            policy_needs_preview = bool(preview_owners & policy_pkgs)
+            policy_needs_docker_fixture = policy_needs_builtin or policy_needs_preview
         else:
+            policy_needs_builtin = True
+            policy_needs_preview = True
             policy_needs_docker_fixture = True
-        risk_needs_docker_fixture = (
-            risk_targets is not None and (
-                not isinstance(risk_targets, list)
-                or any(
-                    not isinstance(t, dict)
-                    or t.get('target_kind') != 'test'
-                    or t.get('package') in preview_owners
-                    for t in risk_targets
-                )
+        if risk_targets is None:
+            risk_needs_builtin = False
+            risk_needs_preview = False
+        elif not isinstance(risk_targets, list):
+            risk_needs_builtin = True
+            risk_needs_preview = True
+        else:
+            risk_needs_builtin = any(
+                not isinstance(t, dict) or t.get('target_kind') != 'test'
+                for t in risk_targets
             )
-        )
-        build_eligible = (
+            risk_needs_preview = any(
+                not isinstance(t, dict)
+                or t.get('target_kind') != 'test'
+                or t.get('package') in preview_owners
+                for t in risk_targets
+            )
+        risk_needs_docker_fixture = risk_needs_builtin or risk_needs_preview
+        base_fast_eligible = (
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
+        )
+        inline_build_eligible = (
+            base_fast_eligible
             and not policy_needs_docker_fixture
             and not risk_needs_docker_fixture
         )
-        engine_eligible = build_eligible and not host_docker_target
+        can_defer_docker_fixtures = (
+            base_fast_eligible
+            and plan.get('ordinary_execution') != 'inline'
+            and plan.get('ordinary_artifact_delivery_version') in (1, 2)
+        )
+        build_eligible = inline_build_eligible or can_defer_docker_fixtures
+        engine_eligible = inline_build_eligible and not host_docker_target
         if 'oasis7_required_packages' in config and set(engine.derive_ordinary_packages(caps)) != set(config['oasis7_required_packages']):
             raise ValueError('package_capabilities ordinary_package mismatch with oasis7_required_packages')
         if 'oasis7_required_wasm_packages' in config and set(engine.derive_required_wasm_packages(caps)) != set(config['oasis7_required_wasm_packages']):
@@ -6064,6 +6086,10 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         dedicated_inline = engine.derive_inline_dedicated_packages(caps)
         logical_aliases = engine.derive_logical_harness_aliases(caps)
     else:
+        policy_needs_builtin = False
+        policy_needs_preview = False
+        risk_needs_builtin = False
+        risk_needs_preview = False
         build_eligible = (
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
@@ -6073,6 +6099,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
         )
+        inline_build_eligible = build_eligible
         engine_eligible = build_eligible and not host_docker_target
         eff_caps = _effective_caps(config)
         sup_profiles = _support_profiles(config)
@@ -6122,6 +6149,15 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         fx for pkg in selected_ord
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
     }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full') or plan.get('test_policy_changed')) else []
+    if caps is not None and build_eligible and not inline_build_eligible:
+        needed_deferred = set()
+        if policy_needs_builtin or risk_needs_builtin:
+            needed_deferred.add('builtin_test_modules')
+        if policy_needs_preview or risk_needs_preview:
+            needed_deferred.add('provider_preview_wasm')
+        deferred_fixtures = sorted(needed_deferred & set(req_fixtures))
+    else:
+        deferred_fixtures = []
     delegated_clippy = (
         sorted(f'{p}:{k}:{n}' for p, k, n in distfs_clippy_targets(config))
         if plan.get('distfs_clippy_group') == 'rust_baseline' else []
@@ -6138,6 +6174,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         'partitions': partitions, 'logical_harness_aliases': logical_aliases,
         'required_wasm_packages': sorted(plan.get('oasis7_required_wasm_packages', ())),
         'required_host_docker_wasm_fixtures': req_fixtures,
+        'deferred_host_docker_wasm_fixtures': deferred_fixtures,
         'deferred_cases': dict(sorted((plan.get('formal_deferred_ordinary_cases') or {}).items())),
         'delegated_clippy': delegated_clippy,
     }

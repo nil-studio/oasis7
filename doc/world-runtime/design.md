@@ -737,6 +737,8 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；执行进度与交付
 | 操作 | Method/path与原件 | HTTP载体 |
 | --- | --- | --- |
 | Authority | `GET /v1/sessions/authority`；主密钥按原canonical CBOR域签署请求；载体为`SignedReadRequest<AuthorityRequest>`原JSON字节 | 唯一`X-Oasis7-Signed-Request`，值为原JSON字节的lower-hex；无证书、无query/body |
+| Delegate | `POST /v1/sessions/delegate`；`SessionDelegationCert::encode` 原 binary bytes，沿 L0 主密钥签名域 | `Content-Type: application/octet-stream`，单个精确 `Content-Length`、无 `Transfer-Encoding`，body ≤4096B，不再包装 JSON/hex |
+| Revoke | `POST /v1/sessions/revoke`；`SessionRevocation::encode` 原 binary bytes，沿 L0 撤销签名域 | 同 Delegate；不另造 JSON nonce 或第二签名域 |
 | Resume | `GET /v1/sessions/resume`；当前session按原canonical CBOR域签署请求；载体为`SignedReadRequest<ResumeRequest>`原JSON字节，requested epoch可为旧epoch | 同上签名header，另唯一`X-Oasis7-Session-Certificate`携带固定L0证书原binary bytes的lower-hex；无query/body |
 | Intent | `POST /v1/intents`；L0 `IntentEnvelope::encode`原binary bytes | `Content-Type: application/octet-stream`，body是原字节，不再包JSON/hex/base64；唯一证书header同上 |
 
@@ -784,6 +786,34 @@ Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-49
 
 HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。
 
+
+#### Windows Native SDK 的私有持久消费者
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；#8202/#8120消费真实Windows私有文件能力，资格#8122与Unix隔离#8177不构成该后端已交付证明。
+
+ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle、不复制ACL算法或AEAD状态机。客户端秘密策略要求foreign_allow=0、all_deny=0，并按对象及实际操作核owner的有效rights，正确映射generic权限；不得把IWS允许宽读的策略或原始mask非零当作客户端权限合格。
+
+目录祖先、命名/held的24B身份、当前SID/protected DACL、single-link、no-reparse与ADS边界必须共同成立。Data能力允许同父替换所需delete，Lease能力保持NoDELETE；锁必须覆盖完整读取→Core变更→AEAD原子替换/flush，unknown结果poison该实例，缺失或坏记录不得静默重建。
+
+发布消费同父能力完成替换，保原文件绑定与错误证据；ProcessCrash只承诺受信本地文件系统的进程故障恢复，不冒称目录fsync、突然掉电或网络共享盘持久保证。所有能力必须先drop再清理目录，测试父进程有界等待并回收真实子进程。
+
+完整OperationStore→NativeOutbox→public Native SDK直接借入调用者现有内存密钥和signer，只有原件持久成功后才发送；重开逐raw proof恢复，ACK无proof不裁剪，未知状态保原seq/epoch/cert/bytes。Windows必须恢复原Native7、SDK6、Device4共17项，另加feedback银行；这些仅为历史子集，另须恢复直接借入内存signer与OperationStore的poll9、lifecycle5、stale-rejection5共19项，并全部纳入强制minimum，以真实Windows完整清单、逐case结果和严格lint核销，不能靠过滤或Unix通过代签。
+
+原trusted/dev_test工具中5个Unix IPC方法与corrupt-cache的signer_file夹具继续归对应后继；本片不启用这些入口，若最终Windows发行承诺包含它们，仍须完成真实生产与故障验收，不以public orthogonal SDK支持推定已交付。
+
+IdentityStore、私钥文件loader与实际CLI继续保持原Unix/Unsupported边界；C阶段须在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
+
+#### Browser 委托会话生命周期
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；当前显式消费者由 #8249/#8251 承接，不替代默认 renderer、投影读取和 Host 的整体验收。
+
+浏览器会话先以主密钥签署 typed Authority 请求，严格核配置 world/genesis、固定服务公钥与 exact raw 请求绑定，再使用服务端给出的 registration epoch、revocation nonce 和 tick。WebCrypto 只签 Rust 按正式 DTO/L0 encoder 生成的预像；u64 仅用规范十进制字符串或 BigInt，不通过 JSON Value 改变 canonical CBOR 数值域。非可提取会话私钥、证书或撤销原件须在 IndexedDB strict 事务完成后才能发网络；每次写入显式请求 strict 并核对 tx.durability，不支持或回退必须拒绝，不将默认 relaxed 的 oncomplete 当作持久证明；事务中不等待密码学或 HTTP。
+
+Register 回执必须匹配原证书 actor 和 epoch。Revoke 回执必须匹配原 actor 与 revoked_epoch.checked_add(1)，MAX 拒绝；重复操作返回原持久结果 epoch，不能拿后来 authority 的当前 epoch 替代。两类服务签名都通过 ExpectedResponse 绑定 kind、完整 world/service 与 exact L0 原件。已过期证书不再授权 action，但主密钥仍可针对匹配的已存行提交撤销，不把 effective inactive 当作不存在。注册回执后仍核新 Authority 的证书 digest、session key、epoch 与 scope/quota，才交既有 durable sender 使用。
+
+会话记录按完整 Outbox partition 隔离，保存有界当前和待确认密钥/原件，并以事务修订号处理多标签竞争。网络或本地提交未知时保留同一原件重试；不替换未确认的注册/撤销，不因 ACK、rekey、watermark 或本地 close 裁剪旧 Intent。执行新 action 前先沿既有 sender 恢复原队列，缺旧 epoch 逐原件证明时保留并报告。close 只关闭本地对象，不能冒充服务端撤销或 closed-epoch 证明。
+
+公开入口保持 opt-in；旧默认 UI、legacy transport 和已有 sender 签名合同不切换。真实 Chrome 的 WebCrypto、IDB、HTTP 故障及原件恢复证明本消费者行为；session 到 master 受众的正式投影路由、真实 Host/closedEpoch、40–42 及默认 Continue/正式游戏 Skill 验收仍由后继实现与实测解除。
 
 #### 浏览器流式数据消费者与网关资格
 

@@ -6,8 +6,8 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub struct OperationStore {
-    #[cfg(unix)]
-    directory: cap_std::fs::Dir,
+    #[cfg(any(unix, windows))]
+    directory: crate::private_storage::Directory,
     key: Zeroizing<[u8; 32]>,
 }
 impl OperationStore {
@@ -21,7 +21,7 @@ impl OperationStore {
     }
     fn open_with_mode(root: &Path, key: [u8; 32], initialize: bool) -> Result<Self, String> {
         let key = Zeroizing::new(key);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             if !initialize
                 && !std::fs::symlink_metadata(root)
@@ -38,7 +38,7 @@ impl OperationStore {
             }
             Ok(Self { directory, key })
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (root, key, initialize);
             Err("private client operation storage unsupported".into())
@@ -52,7 +52,7 @@ impl OperationStore {
         validate: impl Fn(&ClientStateV1<T>, ClientStateKind) -> Result<(), String>,
     ) -> Result<Option<ClientStateV1<T>>, String> {
         read_client_state_with(
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             &self.directory,
             &self.key,
             ClientStateKind::FeedbackAcceptance,
@@ -69,7 +69,7 @@ impl OperationStore {
         validate: impl Fn(&ClientStateV1<T>, ClientStateKind) -> Result<(), String>,
     ) -> Result<ClientStateV1<T>, String> {
         put_client_state_with(
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             &self.directory,
             &self.key,
             ClientStateKind::FeedbackAcceptance,
@@ -84,7 +84,7 @@ impl OperationStore {
         operation: &str,
     ) -> Result<Option<ClientStateV1>, String> {
         read_client_state_with(
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             &self.directory,
             &self.key,
             kind,
@@ -99,7 +99,7 @@ impl OperationStore {
         record: &ClientStateV1,
     ) -> Result<ClientStateV1, String> {
         put_client_state_with(
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             &self.directory,
             &self.key,
             kind,
@@ -109,14 +109,14 @@ impl OperationStore {
         )
     }
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const DOMAIN: &str = "oasis7/private-task-client-state/v1";
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const MAGIC: &[u8; 8] = b"O7CLIENT";
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const MAXIMUM: usize = oasis7_agent_api::game::MAX_REQUEST_BYTES + 1024;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn client_state_name(
     key_bytes: &[u8; 32],
     kind: ClientStateKind,
@@ -134,13 +134,13 @@ pub fn client_state_name(
     Ok(format!("client-{}", blake3::keyed_hash(&key, &scope)))
 }
 pub fn read_client_state_with<Payload: serde::de::DeserializeOwned>(
-    #[cfg(unix)] directory: &cap_std::fs::Dir,
+    #[cfg(any(unix, windows))] directory: &crate::private_storage::Directory,
     key: &[u8; 32],
     kind: ClientStateKind,
     operation: &str,
     validate: impl Fn(&ClientStateV1<Payload>, ClientStateKind) -> Result<(), String>,
 ) -> Result<Option<ClientStateV1<Payload>>, String> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let name = client_state_name(key, kind, operation)?;
         let aad =
@@ -156,7 +156,7 @@ pub fn read_client_state_with<Payload: serde::de::DeserializeOwned>(
         validate(&record, kind)?;
         Ok(Some(record))
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (key, kind, operation, &validate);
         Err("private client operation storage unsupported".into())
@@ -165,7 +165,7 @@ pub fn read_client_state_with<Payload: serde::de::DeserializeOwned>(
 /// Returns the immutable winner. Callers check exact input compatibility;
 /// a concurrent first nonce is retained rather than silently replaced.
 pub fn put_client_state_with<Payload: Serialize + serde::de::DeserializeOwned>(
-    #[cfg(unix)] directory: &cap_std::fs::Dir,
+    #[cfg(any(unix, windows))] directory: &crate::private_storage::Directory,
     key: &[u8; 32],
     kind: ClientStateKind,
     operation: &str,
@@ -173,7 +173,7 @@ pub fn put_client_state_with<Payload: Serialize + serde::de::DeserializeOwned>(
     validate: impl Fn(&ClientStateV1<Payload>, ClientStateKind) -> Result<(), String>,
 ) -> Result<ClientStateV1<Payload>, String> {
     validate(record, kind)?;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let name = client_state_name(key, kind, operation)?;
         let aad =
@@ -187,14 +187,14 @@ pub fn put_client_state_with<Payload: Serialize + serde::de::DeserializeOwned>(
         read_client_state_with(directory, key, kind, operation, validate)?
             .ok_or_else(|| "client operation recovery required".into())
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (operation, key);
         Err("private client operation storage unsupported".into())
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
     use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1};

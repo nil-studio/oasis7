@@ -128,6 +128,7 @@ jobs:
       ordinary_candidate_image: ${{ steps.workflow-plan.outputs.ordinary_candidate_image }}
       ordinary_build_image: ${{ steps.workflow-plan.outputs.ordinary_build_image }}
       ordinary_host_docker_partitions: ${{ steps.workflow-plan.outputs.ordinary_host_docker_partitions || '["native-0","native-1","native-2","native-3"]' }}
+      ordinary_deferred_wasm_fixtures: ${{ steps.workflow-plan.outputs.ordinary_deferred_wasm_fixtures || '[]' }}
       fleet_health_oses: ${{ steps.workflow-plan.outputs.fleet_health_oses }}
       command_center_package: ${{ steps.select.outputs.command_center_package || 'true' }}
       run_baseline: ${{ steps.select.outputs.run_baseline }}
@@ -139,6 +140,8 @@ jobs:
       run_windows_client: ${{ steps.windows-client.outputs.selected }}
       run_windows_cas: ${{ steps.windows-wal.outputs.cas-selected }}
       windows_cas_package: ${{ steps.windows-wal.outputs.cas-package }}
+      run_windows_private_fs: ${{ steps.windows-wal.outputs.private-fs-selected }}
+      windows_private_fs_package: ${{ steps.windows-wal.outputs.private-fs-package }}
       run_formal_process: ${{ steps.formal-select.outputs.run_formal_process }}
       run_oasis7_required: ${{ steps.select.outputs.run_oasis7_required }}
       run_consensus: ${{ steps.select.outputs.run_consensus }}
@@ -485,6 +488,11 @@ jobs:
                       [] if ordinary_candidate_image else ['native-0', 'native-1', 'native-2', 'native-3']
                   )
               output.write('ordinary_host_docker_partitions=' + json.dumps(ordinary_host_docker_partitions, separators=(',', ':')) + '\n')
+              if isinstance(contract, dict) and isinstance(contract.get('deferred_host_docker_wasm_fixtures'), list):
+                  ordinary_deferred_wasm_fixtures = contract['deferred_host_docker_wasm_fixtures']
+              else:
+                  ordinary_deferred_wasm_fixtures = []
+              output.write('ordinary_deferred_wasm_fixtures=' + json.dumps(ordinary_deferred_wasm_fixtures, separators=(',', ':')) + '\n')
               raw_fleet_oses = plan.get('fleet_health_oses')
               if (type(plan.get('fleet_health_subcontracts_version')) is int
                       and plan['fleet_health_subcontracts_version'] == 1
@@ -635,6 +643,7 @@ jobs:
         env:
           WAL_PACKAGE: oasis7_runtime
           CAS_PACKAGE: oasis7_cas
+          PRIVATE_FS_PACKAGE: oasis7_private_fs
         run: |
           python3 - <<'PY_WINDOWS_WAL'
           # windows-wal-select/v2
@@ -649,7 +658,7 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE')):
+          if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE', 'PRIVATE_FS_PACKAGE')):
               raise ValueError('missing native qualification package')
           wal_in_packages = os.environ['WAL_PACKAGE'] in packages if known else True
           def wal_path_relevant(path):
@@ -676,6 +685,8 @@ jobs:
               out.write('selected=' + str(selected).lower() + '\npackage=' + os.environ['WAL_PACKAGE'] + '\n')
               out.write('cas-selected=' + str(not known or os.environ['CAS_PACKAGE'] in packages).lower()
                         + '\ncas-package=' + os.environ['CAS_PACKAGE'] + '\n')
+              out.write('private-fs-selected=' + str(not known or os.environ['PRIVATE_FS_PACKAGE'] in packages).lower()
+                        + '\nprivate-fs-package=' + os.environ['PRIVATE_FS_PACKAGE'] + '\n')
           PY_WINDOWS_WAL
       - &select-windows-client
         name: Select Windows client libraries independently
@@ -850,7 +861,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -1035,7 +1046,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1068,7 +1079,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1117,7 +1128,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -1187,7 +1198,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1343,6 +1354,7 @@ jobs:
       ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
       plan: ${{ needs.select.outputs.plan }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      defer_host_docker_wasm_fixtures: ${{ needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
 
   oasis7-test-build-trusted:
     cache-mode: write
@@ -1379,6 +1391,7 @@ jobs:
       ordinary_partitions: ${{ needs.select.outputs.ordinary_partitions }}
       plan: ${{ needs.select.outputs.plan }}
       selection_sha256: ${{ fromJSON(needs.select.outputs.plan).selection_sha256 }}
+      defer_host_docker_wasm_fixtures: ${{ needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
 
   formal-debug-build:
     cache-mode: read
@@ -1448,7 +1461,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-candidate-container
-      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1488,7 +1501,7 @@ jobs:
         if: env.FORMAL_CANDIDATE_IMAGE != ''
         run: |
           set -euo pipefail
-          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           case "$GITHUB_JOB" in
             formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
@@ -1572,7 +1585,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -1684,7 +1697,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-trusted-container
-      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1791,7 +1804,7 @@ jobs:
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -1813,7 +1826,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -2098,7 +2111,7 @@ jobs:
             fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
             contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || '' }}
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
       options: --user 1001:1001 --init
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
@@ -2271,6 +2284,11 @@ jobs:
         with:
           name: native-tests-${{ matrix.partition }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.oasis7-test-build-candidate.result == 'success' && needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
+        with:
+          name: ordinary-wasm-fixtures-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-archives
       - name: Unpack exact ordinary consumption closure
         if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
         shell: bash
@@ -2278,11 +2296,16 @@ jobs:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           ORDINARY_PARTITION: ${{ matrix.partition }}
+          DEFERRED_WASM_FIXTURES: ${{ needs.oasis7-test-build-candidate.result == 'success' && needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' && 'true' || 'false' }}
         run: |
+          extra_unpack_args=()
+          if [[ "${DEFERRED_WASM_FIXTURES:-false}" == true ]]; then
+            extra_unpack_args=(--wasm-fixtures-archive "$RUNNER_TEMP/ordinary-archives/ordinary-wasm-fixtures.tar.gz")
+          fi
           python3 scripts/ci-test-artifacts.py unpack-ordinary --plan "$RUNNER_TEMP/selection.json" \
             --common-archive "$RUNNER_TEMP/ordinary-archives/common.tar.gz" \
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
-            --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests"
+            --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests" "${extra_unpack_args[@]}"
       - name: Execute selected group
         shell: bash
         env:
@@ -2312,7 +2335,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -2321,14 +2344,14 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
-      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42' || '' }}
+      RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
+      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
     steps:
       - name: Verify candidate Formal container isolation
         if: env.FORMAL_CANDIDATE_IMAGE != ''
         run: |
           set -euo pipefail
-          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           case "$GITHUB_JOB" in
             formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
@@ -2510,7 +2533,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2560,7 +2583,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -2634,7 +2657,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       # Match the hosted runner owner of the workspace and temporary mounts.
       options: --user 1001:1001
       credentials:
@@ -2673,7 +2696,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3082,7 +3105,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
       options: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && '--user 1001:1001' || matrix.execution == 'signer-image' && '--user 1001:1001' || '' }}
       credentials:
         username: ${{ github.actor }}
@@ -3210,7 +3233,7 @@ jobs:
         if: matrix.execution == 'signer-image'
         with:
           save-if: false
-          shared-key: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3352,7 +3375,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       # Match the hosted runner owner of the workspace and temporary mounts.
       options: --user 1001:1001
       credentials:
@@ -3393,7 +3416,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3444,7 +3467,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 16
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -3627,7 +3650,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || '' }}
+      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
       options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
       credentials:
         username: ${{ github.actor }}
@@ -3792,7 +3815,7 @@ jobs:
   windows-local-wal:
     name: Windows Runtime and CAS qualification
     needs: [select, fast-preflight]
-    if: always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true')
+    if: always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -3807,9 +3830,13 @@ jobs:
       cas-result: ${{ steps.cas-qualify.outcome }}
       cas-tested-sha: ${{ steps.cas-qualify.outputs.tested-sha }}
       cas-cases: ${{ steps.cas-qualify.outputs.cases }}
+      private-fs-result: ${{ steps.private-fs-qualify.outcome }}
+      private-fs-tested-sha: ${{ steps.private-fs-qualify.outputs.tested-sha }}
+      private-fs-cases: ${{ steps.private-fs-qualify.outputs.cases }}
     env:
       WAL_PACKAGE: ${{ needs.select.outputs.windows_wal_package }}
       CAS_PACKAGE: ${{ needs.select.outputs.windows_cas_package }}
+      PRIVATE_FS_PACKAGE: ${{ needs.select.outputs.windows_private_fs_package }}
       TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
       CARGO_TERM_COLOR: never
     steps:
@@ -3915,6 +3942,38 @@ jobs:
               out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + str(total) + '\n')
           PY_WINDOWS_CAS_CASES
 
+      - name: Execute complete private namespace contracts on Windows
+        if: needs.select.outputs.run_windows_private_fs == 'true'
+        id: private-fs-qualify
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          args=(-p "$PRIVATE_FS_PACKAGE" --lib --locked)
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/private-fs-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/private-fs-test.txt"
+          env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          python3 - <<'PY_WINDOWS_PRIVATE_FS_CASES'
+          import os, re
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          names = re.findall(r'^(\S+): test$', (temp / 'private-fs-list.txt').read_text(), re.M)
+          parents = ('private_namespace_identity_publication_and_resource_bounds',
+                     'private_namespace_security_facts_and_acl_damage_fail_closed',
+                     'private_namespace_process_crash_restart_and_no_inheritance')
+          if len(names) < 6 or len(names) != len(set(names)) or any(
+                  not any(name.split('::')[-1] == parent for name in names) for parent in parents):
+              raise ValueError('Windows private namespace parent inventory is incomplete')
+          log = (temp / 'private-fs-test.txt').read_text()
+          if any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in names):
+              raise ValueError('Windows private namespace cases did not all execute')
+          results = re.findall(r'test result: ok\. ([0-9]+) passed; 0 failed;', log)
+          if len(results) != 1 or int(results[0]) != len(names):
+              raise ValueError('Windows private namespace result is empty or inconsistent')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + results[0] + '\n')
+          PY_WINDOWS_PRIVATE_FS_CASES
+
   windows-client-libraries:
     name: Windows client library qualification
     needs: select
@@ -3987,6 +4046,61 @@ jobs:
                   'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
                   'manual_clock_is_scoped_restored_and_only_shared_explicitly')},
           }
+          required['oasis7_client_storage'].update(
+              'operation_store::orthogonal_outbox::tests::native::' + name for name in (
+                  'native_restart_and_per_original_proofs_preserve_unproven_forty_one',
+                  'bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch',
+                  'concurrent_signed_conflicts_emit_only_the_atomic_winner',
+                  'missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_files',
+                  'processes_share_the_same_sequence_lock',
+                  'missing_lock_and_linked_records_are_never_adopted',
+                  'duplicate_original_persists_the_latest_verified_tick_before_new_admission',
+                  'killed_transaction_reopens_only_originals_that_reached_durable_storage',
+                  'denied_record_replacement_poison_preserves_original_bytes_until_reopen'))
+          required['oasis7_client_storage'].update({
+              'operation_store::tests::client_original_operation_survives_restart_conflict_and_corruption',
+              'private_storage::platform_contract_tests::real_secret_acl_rejects_foreign_read_and_missing_owner_rights_without_healing',
+              'private_storage::platform_contract_tests::real_marker_links_aliases_and_missing_state_never_create_a_new_namespace',
+              'private_storage::name_tests::records_are_single_relative_names',
+              'private_storage::record_tests::encrypted_records_preserve_namespace_key_and_authenticated_context',
+          })
+          required['oasis7_game_client'].update('orthogonal_native_client::tests::' + name for name in (
+              'actual_sdk_persists_before_http_ack_does_not_trim_and_recovery_keeps_original_41',
+              'wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet',
+              'missing_existing_state_is_not_recreated_and_never_reaches_the_transport',
+              'a_valid_service_signature_over_another_intent_digest_is_not_an_ack',
+              'rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it',
+              'numeric_loopback_origin_matrix_rejects_domains_and_public_addresses'))
+          required['oasis7_game_client'].update('device_client::outcomes::tests::' + name for name in (
+              'unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome',
+              'competing_original_action_blocks_retirement_without_network_or_new_outcome',
+              'existing_outcome_cannot_be_replaced_with_a_different_reason',
+              'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
+              'operation_storage_obeys_the_existing_platform_contract'))
+          required['oasis7_game_client'].add(
+              'feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts')
+          required['oasis7_game_client'].update('device_client::polling::tests::' + name for name in (
+              'dropped_or_unavailable_original_lookup_recovers_without_resigning_or_resubmitting',
+              'untrusted_original_lookup_fails_immediately_and_preserves_typed_assurance',
+              'shared_cooldown_is_respected_before_querying_the_exact_original_again',
+              'repeated_cooldown_cannot_extend_the_existing_eight_second_query_window',
+              'retry_policy_is_limited_to_transport_cooldown_and_http_503',
+              'restarted_cached_original_retries_transient_queries_without_submit_or_new_identity',
+              'query_only_original_assurance_failure_stops_without_submission',
+              'tool_deadline_prevents_late_submit_and_prepare',
+              'tool_polling_never_starts_a_retry_after_deadline'))
+          required['oasis7_game_client'].update('device_client::polling::tests::lifecycle::' + name for name in (
+              'lifecycle_separates_committed_prefix_action_and_no_effect_termination_without_submit',
+              'lifecycle_preserves_all_verified_dispositions_and_unknown_history_is_not_rejected',
+              'lifecycle_conflicts_wrong_lane_bad_signature_and_correlation_never_produce_confirmed_facts',
+              'lifecycle_missing_and_conflicting_originals_never_query_or_write',
+              'lifecycle_rejects_original_signature_tampering_and_opaque_cache_corruption_before_io'))
+          required['oasis7_game_client'].update('device_client::stale_rejection::tests::' + name for name in (
+              'signed_terminal_original_and_typed_scoped_stale_feedback_allow_new_decision',
+              'missing_history_wrong_call_identity_and_other_rejection_never_authorize_redecision',
+              'wrong_subject_digest_lineage_fence_and_service_fail_closed',
+              'nonterminal_and_noncanonical_outcomes_cannot_select_feedback',
+              'committed_receipt_json_flags_and_ambiguous_feedback_do_not_trigger_redecision'))
           report = {}
           for package, minimum in required.items():
               names = re.findall(r'^(\S+): test$', (temp / f'{package}-list.txt').read_text(), re.M)
@@ -4213,6 +4327,8 @@ jobs:
           CLIENT_SELECTED: ${{ steps.windows-client.outputs.selected }}
           CAS_SELECTED: ${{ steps.windows-wal.outputs.cas-selected }}
           CAS_PACKAGE: ${{ steps.windows-wal.outputs.cas-package }}
+          PRIVATE_FS_SELECTED: ${{ steps.windows-wal.outputs.private-fs-selected }}
+          PRIVATE_FS_PACKAGE: ${{ steps.windows-wal.outputs.private-fs-package }}
         run: |
           env -u PYTHONPATH python3 -P - <<'PY'
           import hashlib, json, os, re
@@ -4232,13 +4348,18 @@ jobs:
               raise ValueError('Windows CAS route disagrees with independently checked plan')
           if needs['select']['outputs'].get('windows_cas_package') != os.environ['CAS_PACKAGE']:
               raise ValueError('Windows CAS package route differs')
-          selected_native = selected_wal == 'true' or selected_cas == 'true'
+          selected_private_fs = os.environ['PRIVATE_FS_SELECTED']
+          if selected_private_fs not in ('true', 'false') or needs['select']['outputs'].get('run_windows_private_fs') != selected_private_fs:
+              raise ValueError('Windows private namespace route differs from independent selection')
+          if needs['select']['outputs'].get('windows_private_fs_package') != os.environ['PRIVATE_FS_PACKAGE']:
+              raise ValueError('Windows private namespace package route differs')
+          selected_native = selected_wal == 'true' or selected_cas == 'true' or selected_private_fs == 'true'
           wal = needs.pop('windows-local-wal')
           if wal.get('result') != ('success' if selected_native else 'skipped'):
               raise ValueError('Windows WAL did not return its exact selected result')
           outputs = wal.get('outputs', {})
           if selected_native:
-              for flag, outcome, prefix in ((selected_wal, 'runtime-result', ''), (selected_cas, 'cas-result', 'cas-')):
+              for flag, outcome, prefix in ((selected_wal, 'runtime-result', ''), (selected_cas, 'cas-result', 'cas-'), (selected_private_fs, 'private-fs-result', 'private-fs-')):
                   if outputs.get(outcome) != ('success' if flag == 'true' else 'skipped'):
                       raise ValueError('Windows library step result differs from its selection')
                   if flag == 'false' and any(outputs.get(prefix + field) not in (None, '') for field in ('tested-sha', 'cases')):
@@ -4254,6 +4375,12 @@ jobs:
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
                       or int(outputs['cas-cases']) < 31):
                   raise ValueError('Windows CAS missing exact SHA or complete real cases')
+          if selected_private_fs == 'true':
+              if (outputs.get('private-fs-tested-sha') != needs['select']['outputs']['tested_sha']
+                      or not re.fullmatch('[0-9a-f]{40}', outputs.get('private-fs-tested-sha', ''))
+                      or not re.fullmatch('[1-9][0-9]*', outputs.get('private-fs-cases', ''))
+                      or int(outputs['private-fs-cases']) < 6):
+                  raise ValueError('Windows private namespace missing exact SHA or full real cases')
           # windows-wal-gate-end
           # windows-client-gate/v1
           client_selected = os.environ['CLIENT_SELECTED']

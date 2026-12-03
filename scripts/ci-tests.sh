@@ -1535,9 +1535,9 @@ with tempfile.TemporaryDirectory(prefix='oasis7-viewer-checks-') as temporary:
 if not result['passed']:
     raise SystemExit(1)
 PY_VIEWER_PARALLEL
-  run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_browser_game_client --example orthogonal_browser_fixture
+  run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_browser_game_client --example orthogonal_browser_fixture --example orthogonal_session_fixture
   run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_world_service --no-default-features --example orthogonal_browser_blob_fixture
-  run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs
+  run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-session.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs
 }
 
 run_pixel_world_bridge_lib_tests() {
