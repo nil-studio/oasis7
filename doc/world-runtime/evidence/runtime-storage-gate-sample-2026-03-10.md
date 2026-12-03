@@ -4,12 +4,12 @@
 
 审计轮次: 4
 
-## Meta
+## Meta（冻结历史证据）
 - 样本 ID: `RT-STORAGE-GATE-SAMPLE-20260310-234544`
 - 日期: `2026-03-10`
 - 执行角色: `runtime_engineer`
 - 关联任务: `TASK-WORLD_RUNTIME-033 / T7.2`
-- 关联脚本: `scripts/oasis7-runtime-storage-gate.sh`
+- 关联脚本: `scripts/oasis7-runtime-storage-gate.sh`（历史脚本，已随 #7446 移除；本文件仅作为 2026-03-10 固定历史证据保留，不作为当前 `main` 可运行门禁或 Stage S1 验收）
 - 总结论: `pass_after_fix`
 
 ## 输入

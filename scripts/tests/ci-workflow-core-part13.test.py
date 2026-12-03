@@ -776,6 +776,9 @@ run_rust_baseline
         self.assertIsNotNone(native)
         prefix = native[1]
         script = script[:native.start()] + script[native.end():]
+        client = re.search(r'^# windows-client-gate/v1\n(.*?)^# windows-client-gate-end\n', script, re.M | re.S)
+        self.assertIsNotNone(client)
+        script = script[:client.start()] + script[client.end():]
         from types import SimpleNamespace
         package = re.search(r'WAL_PACKAGE: ([a-z0-9_]+)', RAW_WORKFLOW)[1]
         for selected, status, accepted in (('true', 'success', True), ('false', 'skipped', True),
@@ -808,6 +811,8 @@ run_rust_baseline
             if gate == 'required-gate':
                 self.assertEqual(expected.count(native[0]), 1)
                 expected = expected.replace(native[0], '', 1)
+                self.assertEqual(expected.count(client[0]), 1)
+                expected = expected.replace(client[0], '', 1)
             self.assertEqual(expected, script)
             self.assertIn('NEEDS: ${{ steps.rust-architecture-handoff.outputs.legacy-needs }}', JOBS[gate])
         with tempfile.TemporaryDirectory() as temporary:

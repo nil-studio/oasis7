@@ -33,41 +33,32 @@
 - 清洗执行保持有界。达到扫描上限时，未经保护的余下内容必须整体遮蔽或舍弃，不能原样写入报告。短配置值的替换不能逐字符损坏非敏感诊断或已有脱敏标记；对无法安全区分的片段保持保护，不用放出敏感值换取可读性。
 - 自动清洗保证只覆盖自动诊断；用户手工标题/描述、任意未知秘密格式不在保证内。不扩展为通用秘密发现、遥测或新的反馈协议。
 
-[#4406 F1、F2、F3a、F3b](https://github.com/eng-cc/oasis7/issues/4406) 的既有报告应逐项记录当前适用版本、独立回归结果或有依据的不适用结论。历史 unresolved 标志不证明今日仍有漏洞，历史通过也不代替各报告核对；不得把两项 F3 合并勾选。F4 的 allowlist、200 行上限、Ready 门控和各端传输行为独立保持。
+[#4406](https://github.com/nil-studio/oasis7/issues/4406)（及 [#4340](https://github.com/nil-studio/oasis7/issues/4340)）下的历史 F1–F5 项中，独立 native egui 反馈窗口与本地文件回落路径已随 #7419 移除，不再作为当前 `main` 实现或待恢复入口（不恢复 native 本地写入）。现行有效范围保留最小诊断披露、失败可见以及 Web 代理/链端提交通道；后端单测不代替真实用户验收。
 
 <a id="feedback-local-file-identity"></a>
-### 本地反馈文件不覆盖
+### 本地反馈文件不覆盖（历史 native 回落规范，已随 #7419 退役）
 
-native 本地保存成功后返回本次实际文件路径。固定时钟下连续写入同 kind、不同标题/描述的报告仍须得到不同路径，先前文件保持原内容且两份均可解析；预存同名文件和并发写入也不能截断既有反馈。仅提高时间戳精度不足以保证唯一性，writer 必须使用独占创建与有界冲突处理。
-
-写入失败只能显示失败，不得声称已保存完整反馈。清理仅限本次明确拥有的未完成文件，不删除已有报告或历史资源；不新增崩溃持久化 SLA。该要求承接 F5，仅适用于现有 native 本地回落，并保留 Ready、远端优先和全部诊断保护。
+本节原用于旧 egui native 客户端（`oasis7_client_launcher`）在 Ready 后远端失败时的本地文件回落（F5）；该 native 桌面客户端已随 #7419 移除，不再恢复本地文件写入。若未来重新引入本地文件回落表面，须重新核验独占创建、不覆盖既有反馈及失败不误报约束。
 
 ## 接口 / 数据
 
-- native 提交入口：`/v1/chain/feedback/submit`；成功结果可包含 `feedback_id` 与 `event_id`。
-- Web 提交入口：`/api/chain/feedback`，由 launcher 控制面代理上述 runtime 接口。
-- 本地回落包保留时间戳和类别的可识别性，以独占创建保证文件身份；承载 `kind`、`title`、`description`、`created_at`、最小 allowlist 的 `launcher_config` 与至多 200 行受保护的 `recent_logs`。
+- 链端提交入口：`/v1/chain/feedback/submit`；成功结果可包含 `feedback_id` 与 `event_id`。
+- 现行 Web 代理提交入口：`/api/chain/feedback`，由 `oasis7_launcher_backend` 控制面代理上述 runtime 接口。
+- 历史本地回落包结构（已退役，仅作历史参考）：原 native 路径承载 `kind`、`title`、`description`、`created_at`、最小 allowlist 的 `launcher_config` 与至多 200 行受保护的 `recent_logs`。
 
 ## 已知限制与不作出的承诺
 
-- native/Web 共享反馈语义目标，不等于共享相同存储能力：本地回落仅适用于 native 的 Ready 后远端失败，不能把链禁用或未就绪表述为已保存。
+- 现行 Web 代理不提供本地文件回落；链禁用、未就绪或代理失败必须如实展示失败状态，不得将 Web 失败误报为本地已保存。
 - 现有链状态门控可以阻止提交；本文不声称已实现“禁用 CTA 的就地修复/下一步引导”。该体验改进若要推进，必须另立有视觉交互与控制边界复核的专题。
-- 本文保留已迁移的入口和传输边界；上述诊断与文件身份条款补齐目标合同，不表示对应实现回归已经通过。
-
-## 里程碑
-
-- 已完成：native entry/window、Ready 后分布式优先提交与 Web 代理的已实现合同已收敛；三个 2026-03 源三件套已删除，Git 与 `.pm` task evidence 保留追溯。
-- 本轮：将上述已实现合同收敛为 stable authority，并更新默认路由。
-- 后续：任何禁用态修复 CTA、字段或协议扩展均须作为新的有界任务处理。
+- 最小披露与脱敏目标合同不因文档整合自动转为已验证通过；后端单测不能替代真实用户/浏览器验收。
 
 ## 风险
 
-- 链禁用或未就绪、代理失败或本地目录不可写会阻断相应提交路径；仅 native Ready 后远端失败可写本地包。结果必须保持可诊断，且不能误报为另一条路径已成功。
-- native/Web 存储能力不同；将 Web 失败误写为本地保存会造成不可恢复的用户误解。
-- 该文档整合只反映已核实行为；若实现变更未同步更新，会重新造成 authority 漂移。
+- 链禁用、未就绪或代理失败会阻断提交通道；结果必须保持可诊断，且不能误报成功或本地已保存。
+- 若实现变更未同步更新权威文档，会重新造成 authority 漂移。
 
 ## 验收与追溯
 
-- 确定性合同：`npm --prefix crates/oasis7_viewer run test:feedback-contract` 只覆盖 Viewer feedback mapping，不替代 launcher native/Web 闭环。
-- launcher 行为回归按受影响实现路径执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_client_launcher -- --nocapture`、`env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher -- --nocapture` 与 wasm check；可见变更另按 `testing-manual.md` S6 采集浏览器证据。
-- 迁移追溯：三个 2026-03 源三件套已删除；使用 Git 与 `.pm` task evidence。Web parity 的现有专业专题仍按其当前路径维护。
+- 确定性合同：`npm --prefix crates/oasis7_viewer run test:feedback-contract` 只覆盖 Viewer feedback mapping，不替代 launcher Web 代理/链端闭环或真实用户验收。
+- 现行后端回归按受影响实现路径执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher -- --nocapture`（旧 `oasis7_client_launcher` 命令已随 #7419 移除，不再作为当前 `main` 入口）；可见变更另按 `testing-manual.md` S6 采集浏览器证据。
+- 迁移追溯：三个 2026-03 源三件套已删除；使用 Git 与历史任务记录追溯。Web parity 的现有专业专题仍按其当前路径维护。

@@ -253,4 +253,4 @@ operation_digest = h_v1(
 
 ## 追溯
 
-当前实现入口包括 `crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_chain_runtime/src/server.rs`、`crates/oasis7_chain_runtime/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`，以及 `crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器入口为 `crates/oasis7_viewer/viewer.js`。操作入口见 `viewer-manual.manual.md`。
+当前实现入口包括 `crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_chain_runtime/src/server.rs`、`crates/oasis7_chain_runtime/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`，以及受版本管理的手写源码 `crates/oasis7_viewer/viewer.html`、`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器 canonical 入口位于构建输出目录 `crates/oasis7_viewer/dist/viewer.js`（或配置的输出根，兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）。操作入口见 `viewer-manual.manual.md`。

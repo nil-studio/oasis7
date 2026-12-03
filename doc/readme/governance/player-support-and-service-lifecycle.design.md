@@ -475,7 +475,7 @@ Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544、O7-REQ-6b906d19-8858-4
 
 本文 §7 是可编辑中文文案源，版本随 Git 提交定位；手册提供实填、检查、发布与交接方法。源文案由项目原有产品和专业合同派生，不引入第三方素材。无需独立导出文件；实际发布文字、渠道位置与使用的文案版本留在原 PR/Task 或发布记录。
 
-消费者是 README/官网帮助说明的维护者、Launcher 内容维护者、LiveOps 回帖与公告执行者、实际渠道管理者和具体服务提供者。当前源码入口分别为 `site/index.html`、`site/en/index.html`、`crates/oasis7_client_launcher/src/feedback_window.rs` 与 `feedback_window_web.rs`；本文未改动这些文件或平台设置，不能宣称玩家已经看到新说明。产品目标、数据路径或入口能力变化时，先更新原 authority，再修本文及手册，最后在获准的实际消费面同步并复核。
+消费者是 README/官网帮助说明的维护者、Launcher 内容维护者、LiveOps 回帖与公告执行者、实际渠道管理者和具体服务提供者。当前源码入口包括 `site/index.html`、`site/en/index.html` 与 `oasis7_launcher_backend` 现行 Web 代理反馈通道（旧 egui `crates/oasis7_client_launcher/src/feedback_window.rs` 与 `feedback_window_web.rs` 已随 #7419 移除，不再作为当前 `main` 消费面）；本文未改动这些文件或平台设置，不能宣称玩家已经看到新说明。产品目标、数据路径或入口能力变化时，先更新原 authority，再修本文及手册，最后在获准的实际消费面同步并复核。
 
 首次采用时制作一组覆盖入口结果、敏感误传和暂停/恢复/结束的代表性文案，按手册桌面演练；每次真实复用只复核变化的事实、入口和公开范围。CN/EN 配对公开面需逐项核对，不能只更新中文。自动 UI、传输或网络验证沿原专业方法，不以文字审校替代。
 

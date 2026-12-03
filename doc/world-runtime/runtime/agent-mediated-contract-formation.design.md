@@ -488,7 +488,7 @@ CF14 按实际 host 结构、上述内部 codec 与两层完整数组封装独�
 | --- | --- |
 | 必需主体/代表 | 1..32 principal；每组织批准 roster 1..16，最多512个签署证明；各 family 的更严初始/历史人数同时成立 |
 | 原义务/依赖 | 1..64 obligation slots；无环依赖边≤256；来源/资源/权利维度合计≤256；每个单位/hold的原领域上界另合取 |
-| 正文与证明 | immutable terms≤64KiB；确定双语 render bundle≤128KiB；全部接受证明canonical bytes≤128KiB；完整单命令≤256KiB。嵌套各自达上限也须满足总量，不截断 |
+| 正文与证明 | immutable terms≤64KiB；确定双语 render bundle≤128KiB；全部接受证明canonical bytes≤128KiB；完整单命令≤256KiB。嵌套各自达上限也须满足总量，不截断（注：此 64–256 KiB 为本领域/旧通道对象预算，**不是** Stage S1 公共签名意图 `IntentEnvelope` 准入上限——公共入口硬限 `≤ 4,096 B` 且最多 `8` 个 `BlobRef`，见 [正交协议设计](../design.md#des-runtime-orthogonal-wire-v2)；大于 `4 KiB` 的条款/渲染包/证明不得内联进公共意图，须走带外 `oasis7_cas` 引用路线，当前尚未映射到 Stage S1 公共 `IntentEnvelope` 入口的条目按未接通处理，不擅自截断附件或改变原原子性/验收） |
 | 协议存量/读取 | 每个创建 principal 同时未关闭提议≤64；单提议期限为接受的1..65,536 canonical ticks，历史去重另按存储保留；查询页≤50且绑定同一root；外来未接受提议不占被邀请者业务额度 |
 | 长期授权来源 | 不再转授；每原 grant/period 同时有效未闭合合同≤64，累计初次激活≤4,096；关闭不复用历史初次序号。扩大范围需真实新授权并保留旧负担，不能借换ID绕过 |
 | 单次证明/索引读取 | ≤512签名验证与当前身份解析、另≤256独立domain/source/usage-root索引查询；完整性必须由原有受保护索引/root证明。大集合先有界只读取原件，最终parent有变则重查，不把第一页当完整 |

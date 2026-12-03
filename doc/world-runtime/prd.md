@@ -19,10 +19,10 @@
 runtime 接受 [P2P 合同](../p2p/prd.md#p2p-authority-profiles) 已合法激活的 `controlled_single_authority`（Stage S1）或 `bft`（Stage S2）下的有序批次输入（`OrderedBatch`），复用同一确定性状态机、receipt 与 replay，不因底层定序器在本地单机 `flock`、云端单主单调 `leader_epoch` 租约与远期 M5 BFT 共识集群之间切换而分叉运行时内核或客户端协议。单权威正确性信任包含单一受信运营方崩溃恢复模型（Fail-Stop / Crash-Recovery）；BFT 继续要求每个活动验证者独立重执行和完整法定人数证书。`ExecutionReceipt` 不自行授予提交权，兼容 tick/threshold certificate 不得改名取得正式权威。
 
 执行候选与最终提交严格分离：
-- **Stage S1（受控单权威交付态，对应[顶层工作包 2–4](../core/prd.md#当前阶段收口优先级stage-closure-backlog)）**：单写者通过本地排他 `flock` 或云端协调层 `32 B` 单调 `leader_epoch` 租约（硬拒绝 `StaleEpoch` 旧写者）取得唯一追加权；当 Tick 的 `OrderedBatch` 追加写入顺序命令日志 `CommandWal` 并完成一次 Group Commit `fdatasync` 即构成确定性提交生效点，随后对外发布 `CommandReceipt` 与裁剪投影；后台异步 `CheckpointWorker` 基于 `O(1)` 只读 `SnapshotView` 将状态切面与 `DedupTable` 拆块写入内容寻址存储（`oasis7_cas`）并原子切换 `LATEST_CHECKPOINT`，不将 HSM、独立硬件时钟或单行巨型事务信封设为 Stage S1 准入条件。
+- **Stage S1（受控单权威交付态，对应[顶层工作包 2–4](../core/prd.md#当前阶段收口优先级stage-closure-backlog)）**：单写者通过本地排他 `flock`（同 inode guard）或云端协调层 `32 B` 单调 `leader_epoch` 租约（硬拒绝 `StaleEpoch` 旧写者）取得唯一追加权；健康路径下当 Tick 批次追加写入顺序命令日志 `CommandWal`（现行帧魔数 `O7W1`）并完成 Group Commit `fdatasync` 且通过安全发布守卫即构成确定性提交生效点，随后对外发布 `CommandReceipt` 与裁剪投影。锁释放异常或发布状态不明时，已同步的 tick 仍保留、不得回滚，亦不得向外部返回成功确认或在同一实例盲重试（须按未知/恢复路径处理，参见 `crates/oasis7_runtime/src/stage_s1/lock_release_tests.rs`）。后台异步 `CheckpointWorker` 基于 `O(1)` 只读 `SnapshotView` 将状态切面与 `DedupTable` 拆块写入内容寻址存储（`oasis7_cas`）并原子切换 `LATEST_CHECKPOINT`，不将 HSM、独立硬件时钟或单行巨型事务信封设为 Stage S1 准入条件。
 - **Stage S2（M5 多验证人 BFT 交接态，对应工作包 5）**：定序层切换为独立 `BftConsensusSequencer` 与远程硬件签名哨兵 `oasis7-kms`，在法定人数区块证书与状态根校验全部成立后推进提交。当前局部 prepared publication 仅证明子路径无中间态，不代替完整 `CommandWal` 提交闭环或跨故障域演练。
 
-结果未知时保留同一请求身份：断连/超时无法证明未提交，显示“提交状态未知、待核对”，服务端温数据幂等表 `DedupTable` 按 `(actor_id, session_epoch, client_seq)` 返回确定性原回执摘要，不重复扣费且不制造第二次世界效果；仅未完成 `fdatasync` 且从未对外签发回执的崩溃末尾残帧可在冷启动 `crc32c` 校验时安全截断。已知未生效 pending 在恢复后按有效权限、资源、manifest 重审；外部行为只沿既有提交后派发/幂等边界执行，replay 不重新调用 LLM 或重发副作用。
+结果未知时保留同一请求身份：断连/超时无法证明未提交，显示“提交状态未知、待核对”，服务端温数据幂等表 `DedupTable` 按 `(actor_id, session_epoch, client_seq)` 协助防重复执行，但表槽水位本身不替代完整原请求与原回执证明；仅满足完整守卫条件且经证明为未完成 `fdatasync`、从未对外签发回执的 EOF 尾部残帧可在冷启动校验时安全截断，任意非尾部损坏或已确认区异常必须故障拒绝（完整守卫见[设计文档](design.md#des-runtime-wal-cow-recovery-v2)），耐久退休清单与目录同步不是可选步骤。已知未生效 pending 在恢复后按有效权限、资源、manifest 重审；外部行为只沿既有提交后派发/幂等边界执行，replay 不重新调用 LLM 或重发副作用。
 
 恢复沿固定 `world_id`/`chain_id`/`genesis_hash`、合法 profile/epoch/manifest 激活链、`LATEST_CHECKPOINT`、连续 `CommandWal` 帧重放和 `state_root` 核对；详细窄缝契约与四步冷启动恢复状态机见[Runtime 系统设计](design.md#runtime-authority-commit-recovery-target)。先完成旧写者隔离与重放校验，全部服务闸门条件成立后才开放读写端口，不能回退已生效 epoch。
 
@@ -30,7 +30,7 @@ H/H+1 切换由 P2P 决定：H 的旧 profile 正式交接封板绑定最终 `(s
 
 ### 世界基础设施执行目标与当前差距
 
-- **模块身份与控制/数据面正交（目标）**：`world-runtime` 是世界基础设施的上层确定性执行层。实时控制面单条签名意图 `IntentEnvelope` 硬上限锁定 `≤ 4,096 B`；大于 `4 KiB` 的模块、蓝图、归档与快照一律先经带外 `oasis7_cas` 按 `256 KiB` 分块与 Bao 增量校验落盘，控制面仅传递定长 `32-byte BLAKE3 CID + byte_len`。工业设施、市场、gameplay module 与 Agent 行为是本层的执行负载，不定义本模块身份。
+- **模块身份与控制/数据面正交（目标）**：`world-runtime` 是世界基础设施的上层确定性执行层。实时控制面单条签名意图 `IntentEnvelope` 硬上限锁定 `≤ 4,096 B`；大于 `4 KiB` 的模块、蓝图、归档与快照一律先经带外 `oasis7_cas` 分块验证落盘（现行验证协议为 O7 chunk-proof v1，与远期 Bao 目标不互通），控制面仅传递定长 `32-byte BLAKE3 CID + byte_len`，且带外上传/续租成功不替代 Host 独立准入。工业设施、市场、gameplay module 与 Agent 行为是本层的执行负载，不定义本模块身份。
 - **定序与执行单向窄缝边界（目标）**：定序器到执行引擎采用纯确定性 `SequencerBackend` / `RuntimeEngine::apply_ordered_batch` 窄接口（[`design.md#des-runtime-sequencer-seam-v2`](design.md#des-runtime-sequencer-seam-v2)），内核严禁直接读取宿主机墙钟、随机数或耦合特定共识投票协议；in-process 与独立进程适配共享同一回放一致性契约。
 - **复制执行（BFT 目标）**：proposer 只提出轻量 `OrderedBatch` 候选。每个 active validator 从同一已提交 parent state 重新执行同一批次，并且只在 `state_root`、`receipts_root` 与候选一致时投票；任何不一致、缺 CAS 工件、超限或 fault 都不得被签名或提交。最终性证书、轮次锁定与远程签名哨兵由 `doc/p2p/` 拥有。
 - **升级与发布（目标）**：普通确定性 runtime 升级由治理最终确认的 content-addressed runtime manifest/version 在 committed height 激活；节点 release 仅预置兼容实现，不是激活权威。发布分类固定为四条 lane：rolling node software、governance-activated runtime manifest、independent client application、coordinated foundational protocol upgrade/fork。
@@ -39,11 +39,11 @@ H/H+1 切换由 P2P 决定：H 的旧 profile 正式交接封板绑定最终 `(s
 | 主题 | 当前能力事实 | 目标差距 |
 | --- | --- | --- |
 | 共识与定序窄缝 | 已有 ordered action/root、`NodeExecutionCommitContext/Result`、execution record 与 committed replay 的局部绑定。 | 尚未收敛至统一的 `SequencerBackend` / `OrderedBatch` 窄接口及 `LocalFlockSequencer` / `EpochFencedSequencer` / `BftConsensusSequencer` 无感切换闭环。 |
-| 控制面与 CAS 正交 | `oasis7_cas` 已承载本地 snapshot/journal 分段组装，部分历史准入链路仍存在大体积内联载荷包袱。 | 尚未全面强制控制面 `IntentEnvelope ≤ 4,096 B` 硬限额与带外 `256 KiB` Bao 流式预上传准入闭环。 |
+| 控制面与 CAS 正交 | `oasis7_cas` 与 `oasis7_world_service/src/orthogonal_blob.rs`（#8057/#8079）已承载本地分块验证、作用域/CID/长度核验下的续租与导入持久化，#8142/#8147 已交付显式 Native/HTTP 认证 GET。现行验证为 O7 chunk-proof v1（不等同于远期 Bao）。 | 尚未全面强制控制面 `IntentEnvelope ≤ 4,096 B` 硬限额、带外预上传与 Host 独立准入全链路闭环（#7864/#7963/#8129）。 |
 | 复制执行与 finality | 当前是 stake-weighted proposal/attestation threshold prototype；正常默认不自动替所有 validator 生成 vote。 | 尚未提供每个 validator 重执行后的 signed >2/3-stake commit certificate、prevote/precommit round、独立 `oasis7-kms` 远程签名隔离与 `H -> H+1` 交接实证。 |
 | runtime 升级 | 模块 registry/manifest/artifact hash、兼容检查、顺序 lifecycle event 与 replay 已有基础合同；governed proposal apply 已改为 borrowed-base typed prepared publication，register/upgrade/activate/deactivate 的 authority-drift 与 post-prepare 回归覆盖零中间态发布。 | 其他 lifecycle 入口、registry 与 instance state 的一致迁移、runtime manifest activation height、validator prefetch/readiness、持久化/replay、外部 effect 与 receipt/outbox 仍未收敛为端到端 transaction 合同。 |
-| 客户端隔离与会话恢复 | chain-linked consumers 已要求 committed-only visibility；但 `oasis7_viewer_runtime` 当前仍传递链接多个后端 crate。 | 尚未剥离客户端宿主的后端库耦合（切为本地独立子进程通信），尚未落地双层委托会话密钥、`< 1 MiB` 本地 Outbox 与 `< 50 ms` `GET /v1/sessions/resume` 对账闭环。 |
-| 存储与崩溃恢复 | checkpoint + canonical log + state-root comparison 是现有 runtime recovery contract。 | 尚未落地 `CommandWal`（`O7WL` 分段组提交）+ 内存 `DedupTable` + `SnapshotView` 异步 CoW 检查点及四步残尾自愈状态机（`< 200 ms` 冷启动恢复）。 |
+| 客户端隔离与会话恢复 | #8064/#8110 已将 `oasis7_viewer_runtime`（`src/client.rs`）收敛为薄客户端库，显式 native legacy Viewer Host 与 archive codec 已迁至 `oasis7_chain_runtime`（`--features legacy-viewer-host`）；chain-linked consumers 已要求 committed-only visibility。 | 现有 Cargo 闭包隔离检查不等于默认 Viewer 已切流（#7863/#7958/#7959）；默认客户端本地独立子进程通信、双层委托会话密钥、`< 1 MiB` 本地 Outbox 与 `GET /v1/sessions/resume` 实链路对账闭环仍待验收。 |
+| 存储与崩溃恢复 | checkpoint + canonical log + state-root comparison 是既有 runtime recovery contract；Stage S1 已落地 `CommandWal`（`O7W1` 帧魔数，#8159 历史标题仍沿用 `O7WL` 写法）、`DedupTable`（200,000 槽 / 16 MiB 预算）、Genesis-v1 及 #8157 冷 WAL 归档原语。 | 尚未完成已发布检查点/耐久退休、冷恢复 Host 接线及端到端验收（#7865/#8159）；既有 Chain Runtime 物理页租约适配与 S0/S2 兼容接口仍按各自范围保留。 |
 | 工业 operation identity | 当前 `ActionEnvelope.id` 是单次 action identity；部分异步过程把该 `ActionId` 复用为 `job_id`，`WorldEvent.caused_by` 只提供可选的 action/effect 审计原因。因此当前能追踪单个 action、job 与直接 cause，但不能表达跨 stage/join/bundle/branch/transit/buffer/terminal/window/checkpoint/receipt 的 immutable root、owning revision/segment、直接 parent/child role 或 terminal finality。 | 在 authoritative accepted outcome 边界原子签发一次 immutable root operation identity；atomic reject 且无 accepted intent 时不签发。所有 child effect/receipt 持久化 root、owning revision/segment 与直接 parent/child role，并在 first sink/credit/progress 前对缺失或冲突 identity fail closed；retry、recovery 与 replay 重读同一 identity 和 terminal disposition。 |
 
 Threat heatmap preparation is a pure runtime projection: `prepare_threat_heatmap(&self)` reads the immutable world view into a fresh `BTreeMap`, and `refresh_threat_heatmap()` installs it once. Its nonmutation/reuse behavior is a composability seam only; it does not claim root transaction atomicity or change product rule semantics.
@@ -194,6 +194,7 @@ complete recorded path from an earlier finalized checkpoint to the target.
 Due-record preflight errors retain the compatibility exception of recording
 metrics directly while leaving the schedule unchanged.
 
+<a id="kernelgoverned-physics-与-institution-module-边界"></a>
 ### Kernel、governed physics 与 institution module 边界
 
 本节把 issue #3370 的架构建议落为 world-runtime 的执行约束。它不定义产品规则、WASM wire ABI、Agent tool schema 或 p2p finality 算法；产品规则仍由产品/gameplay authority 拥有，ABI 细节由 [`wasm-interface.md`](wasm/wasm-interface.md) 拥有，finality 由 [`doc/p2p/`](../p2p/) 拥有。

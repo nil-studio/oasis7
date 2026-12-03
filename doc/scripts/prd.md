@@ -115,7 +115,7 @@
   - AC-16: `scripts/new-task-worktree.sh --json --init-docs` 必须输出机器可读 `doc_checks`；加 `--with-harness` 时，stdout 仍保持单个 JSON 对象，并附带 `harness` 摘要字段。
   - AC-18C: `scripts/pr-review-thread-closeout.sh` 默认按当前分支关联的 PR 查询线程；`--unresolved-only` 只筛选返回的线程列表。resolve 必须显式指定 PR，重复的 `--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥；核对线程属于目标 PR，执行后回读确认结果。
   - AC-18D: `scripts/pr-review-thread-closeout.sh --help` 说明查询和显式 resolve 参数。工具以 JSON 返回 `pr.number`、`pr.url`、`summary.total_threads`、`summary.unresolved_threads`、`threads` 和 `resolved_now` ID 数组；线程使用 `id`、`isResolved`、`isOutdated`、`path`、`line`，统计基于完整查询结果。线程结果不包含合入判断，当前字段和失败行为由 `scripts/pr-review-threads.py` 及其测试核验。
-  - AC-18I: 仓库必须提供轻量 Web/UI automation smoke `scripts/viewer-software-safe-step-regression-smoke.sh`；该脚本需在不启动完整 runtime 栈的前提下，通过临时 fixture 页面复用真 `agent-browser` 与 `scripts/viewer-software-safe-step-regression.sh`，并验证 `software-safe-step-summary.json` 与关键 state artifact 的最小契约。
+  - AC-18I（历史入口已随 #7446 移除）：原轻量免 Runtime tooling 预检 `scripts/viewer-software-safe-step-regression-smoke.sh` 已随 #7446 删除，不再作为当前可运行入口（该轻量夹具覆盖当前缺失；现存 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不作等价替代，但浏览器端回归、状态与产物契约要求仍保留）。
   - AC-20: `resource-cleanup-executor.py` 默认只读；只有身份、expected HEAD、已合入证明、资料与占用检查通过才可执行 worktree remove 和 ref CAS 删除；含子模块时仅按开发规范的显式有条件例外执行单次强制删除。阻挡或部分完成返回 1；参数错误返回 2。
   - AC-22: `--resume-setup` 只恢复同 common-dir、精确 path/branch 的注册独立 worktree；不更改 HEAD 或 dirty 文件，与 `--with-harness` 互斥。config 已有则保留；缺失发布不覆盖；不创建、替换或准备 Cargo target。
   - AC-23: 新增 `scripts/cargo-dev.sh`，为本地开发态 `cargo check/test/run/build` 提供本地 profile 与 sccache 入口，并默认使用 `env -u RUSTC_WRAPPER cargo ...`。
