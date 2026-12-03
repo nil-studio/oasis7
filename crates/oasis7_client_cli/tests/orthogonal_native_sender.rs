@@ -485,6 +485,7 @@ fn strict_cli_json_and_private_key_failures_never_create_state_or_reach_http() {
         std::fs::write(&master, vec![7; length]).unwrap();
         assert!(!run_cli(&job.to_string()).status.success());
     }
+    std::fs::write(&master, [7; 32]).unwrap();
     for path in [f.root.join("missing/key"), f.root.join("master:ads")] {
         let mut invalid = job.clone();
         invalid["master_key_file"] = json!(path);
