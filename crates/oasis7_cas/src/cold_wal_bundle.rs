@@ -14,6 +14,7 @@ use std::{
 };
 
 const WINDOW_LOG: u32 = 23;
+type ProofTree = Vec<Vec<[u8; 32]>>;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -118,7 +119,7 @@ fn proof_tree(
     file: &mut File,
     length: u32,
     buffer: &mut [u8],
-) -> io::Result<([u8; 32], Vec<Vec<[u8; 32]>>)> {
+) -> io::Result<([u8; 32], ProofTree)> {
     file.seek(SeekFrom::Start(0))?;
     let chunks = (length as usize).div_ceil(buffer.len());
     let mut leaves = Vec::with_capacity(chunks.next_power_of_two());
@@ -231,7 +232,8 @@ mod tests {
                 state as u8
             })
             .collect();
-        let bundle = seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
+        let bundle =
+            seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
         assert_eq!(
             seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap(),
             bundle
@@ -251,12 +253,16 @@ mod tests {
         assert!(stream_cold_wal_bundle(&reopened, bundle, |_| Ok(())).is_err());
         let mut wrong = bundle;
         wrong.original.hash[0] ^= 1;
-        assert!(stream_cold_wal_bundle(&reopened, wrong, |r| io::copy(r, &mut io::sink())).is_err());
+        assert!(
+            stream_cold_wal_bundle(&reopened, wrong, |r| io::copy(r, &mut io::sink())).is_err()
+        );
         let path = store.blob_path(&cid).unwrap();
         let mut corrupt = fs::read(&path).unwrap();
         corrupt[0] ^= 1;
         fs::write(path, corrupt).unwrap();
-        assert!(stream_cold_wal_bundle(&reopened, bundle, |r| io::copy(r, &mut io::sink())).is_err());
+        assert!(
+            stream_cold_wal_bundle(&reopened, bundle, |r| io::copy(r, &mut io::sink())).is_err()
+        );
         fs::remove_dir_all(store.root()).unwrap();
     }
 
@@ -274,10 +280,12 @@ mod tests {
         wrong.byte_len = MAX_RAW_WAL_BYTES + 1;
         assert!(seal_wal_segment_to_cas(&store, "archive", wrong, bytes.as_slice()).is_err());
         assert!(store.list_effective_pins().unwrap().is_empty());
-        let bundle = seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
+        let bundle =
+            seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
         assert!(bundle.compressed_len < 4096);
         assert_eq!(
-            stream_cold_wal_bundle(&store, bundle, |reader| io::copy(reader, &mut io::sink())).unwrap(),
+            stream_cold_wal_bundle(&store, bundle, |reader| io::copy(reader, &mut io::sink()))
+                .unwrap(),
             bytes.len() as u64
         );
         fs::remove_dir_all(store.root()).unwrap();

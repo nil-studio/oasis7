@@ -209,12 +209,19 @@ mod tests {
 
     #[test]
     fn contiguous_index_roundtrips_and_locates_inclusive_ranges() {
-        let segments = vec![segment(1, 5, 0, 1), segment(6, 9, 1, 2), segment(10, 12, 2, 3)];
+        let segments = vec![
+            segment(1, 5, 0, 1),
+            segment(6, 9, 1, 2),
+            segment(10, 12, 2, 3),
+        ];
         let manifest = ArchiveManifestV1::new([9; 32], [0; 32], segments.clone()).unwrap();
         let bytes = manifest.encode().unwrap();
         let restored = ArchiveManifestV1::decode(&bytes, 3).unwrap();
         assert_eq!(restored, manifest);
-        assert_eq!(restored.locate_tick_range(5, 10).unwrap(), &segments);
+        assert_eq!(
+            restored.locate_tick_range(5, 10).unwrap(),
+            segments.as_slice()
+        );
         assert_eq!(restored.locate_tick_range(6, 9).unwrap(), &segments[1..2]);
         assert!(restored.locate_tick_range(9, 13).is_err());
         assert!(restored.locate_tick_range(0, 1).is_err());
