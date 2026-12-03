@@ -1,0 +1,360 @@
+//! Opt-in pending-actions owner. This does not implement a World tick or ACK.
+use super::World;
+use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin, Snapshot};
+use oasis7_formal_protocol::{
+    incremental_execution::{
+        ExecutionError, ExecutionTransaction, PreparedGuard, RootSetV1, SealedExecutionBindingV1,
+    },
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::{
+    commitment_envelope::WorldCommitmentEnvelope, control_page_cbor::*, snapshot_view::SnapshotView,
+};
+use std::sync::Arc;
+#[derive(Debug)]
+pub enum PagedActionError {
+    Page(ControlPageError),
+    Execution(ExecutionError),
+    World(crate::WorldError),
+    Invalid(&'static str),
+}
+impl From<ControlPageError> for PagedActionError {
+    fn from(e: ControlPageError) -> Self {
+        Self::Page(e)
+    }
+}
+impl From<ExecutionError> for PagedActionError {
+    fn from(e: ExecutionError) -> Self {
+        Self::Execution(e)
+    }
+}
+impl From<crate::WorldError> for PagedActionError {
+    fn from(e: crate::WorldError) -> Self {
+        Self::World(e)
+    }
+}
+impl From<oasis7_proto::memory_budget::MemoryLimitExceeded> for PagedActionError {
+    fn from(e: oasis7_proto::memory_budget::MemoryLimitExceeded) -> Self {
+        Self::Execution(ExecutionError::Memory(e))
+    }
+}
+/// Sole World ownership; neither World references nor an into_inner escape exist.
+pub struct PagedActionWorld<R> {
+    world: Box<World>,
+    roots: Arc<RootSetV1>,
+    source: Arc<R>,
+    root_charge: Arc<MemoryReservation>,
+    memory: MemoryBudget,
+    _owner: MemoryReservation,
+}
+/// Complete legacy DTO, with admission retained only for the newly cold
+/// actions and all their children. Other Hot DTO allocations keep their old
+/// contract; this is intentionally not ReservedValue<Snapshot> or a process cap.
+pub struct PagedActionSnapshot {
+    snapshot: Snapshot,
+    _actions: MemoryReservation,
+}
+impl std::ops::Deref for PagedActionSnapshot {
+    type Target = Snapshot;
+    fn deref(&self) -> &Snapshot {
+        &self.snapshot
+    }
+}
+pub enum PagedActionRequest {
+    Submit(Action),
+    Governance(
+        Action,
+        oasis7_agent_api::world_action::GovernanceAuthorizationV1,
+    ),
+    Recipe(Action, CommittedRecipeOrigin),
+    ConsumeFront,
+    RemoveId(ActionId),
+}
+pub enum PagedActionOutcome {
+    Submitted(ActionId),
+    Consumed(ReservedValue<Option<ActionEnvelope>>),
+    Removed(u64),
+}
+pub struct PreparedPagedActions<'a, R> {
+    owner: &'a mut PagedActionWorld<R>,
+    guard: PreparedGuard,
+    metadata: ActionOwnerMetadata,
+    outcomes: Vec<PagedActionOutcome>,
+    _charge: MemoryReservation,
+}
+pub struct ReadyPagedActionInstall<'a, R> {
+    prepared: PreparedPagedActions<'a, R>,
+    roots: Arc<RootSetV1>,
+    root_charge: Arc<MemoryReservation>,
+}
+impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
+    /// The caller retains its original World on failure. No partial root escapes.
+    pub fn bootstrap<W: ValueNodeWriter, C: FnMut() -> bool>(
+        mut world: Box<World>,
+        roots: &RootSetV1,
+        source: Arc<R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, (Box<World>, PagedActionError)> {
+        let result = (|| {
+            let owner = ctx
+                .memory_budget()
+                .reserve(std::mem::size_of::<Self>(), MemoryClass::Ordinary)?;
+            let root_charge = ctx
+                .memory_budget()
+                .reserve(8192 + roots.world_id.len(), MemoryClass::Ordinary)?;
+            let metadata = ActionOwnerMetadata {
+                next_id: world.next_action_id,
+                era: world.next_action_id_era,
+                evicted: world.runtime_backpressure_stats.pending_actions_evicted,
+            };
+            let data = bootstrap_indexed_actions(
+                roots,
+                &world.pending_actions,
+                metadata,
+                &*source,
+                sink,
+                ctx,
+            )?;
+            Ok::<_, PagedActionError>((owner, Arc::new(root_charge), Arc::new((*data).clone())))
+        })();
+        match result {
+            Ok((owner, root_charge, roots)) => {
+                world.pending_actions.clear();
+                world.pending_actions.shrink_to_fit();
+                Ok(Self {
+                    world,
+                    roots,
+                    source,
+                    root_charge,
+                    memory: ctx.memory_budget().clone(),
+                    _owner: owner,
+                })
+            }
+            Err(e) => Err((world, e)),
+        }
+    }
+    pub fn roots(&self) -> &RootSetV1 {
+        &self.roots
+    }
+    /// No step/effect/mutable-World API is exposed on this opt-in type.
+    pub fn prepare<'a, W: ValueNodeWriter, C: FnMut() -> bool>(
+        &'a mut self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        requests: impl IntoIterator<Item = PagedActionRequest>,
+        max_record_output: usize,
+    ) -> Result<PreparedPagedActions<'a, R>, PagedActionError> {
+        let (metadata, outcomes, charge) = tx.contribute(|tx| {
+            if tx.parent_fence().parent_roots != self.roots.digest()?
+                || !tx.uses_budget(ctx.memory_budget())
+                || !self.memory.same_pool(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("paged action parent/pool"));
+            }
+            let charge = ctx.memory_budget().reserve(
+                64 * std::mem::size_of::<PagedActionOutcome>() + 4096,
+                MemoryClass::Ordinary,
+            )?;
+            let mut metadata = read_action_owner_metadata(tx, &*self.source, ctx)?;
+            if metadata != self.metadata() {
+                return Err(PagedActionError::Invalid("action allocator cache/root"));
+            }
+            let mut outcomes = Vec::with_capacity(64);
+            for request in requests {
+                if outcomes.len() == 64 {
+                    return Err(PagedActionError::Invalid("action batch hard cap"));
+                }
+                match request {
+                    PagedActionRequest::ConsumeFront => {
+                        let value =
+                            read_indexed_action_front(tx, &*self.source, ctx, max_record_output)?;
+                        edit_indexed_actions(
+                            tx,
+                            &*self.source,
+                            sink,
+                            ctx,
+                            IndexedActionEdit::PopFront,
+                            max_record_output,
+                        )?;
+                        outcomes.push(PagedActionOutcome::Consumed(value));
+                    }
+                    PagedActionRequest::RemoveId(id) => {
+                        let n = edit_indexed_actions(
+                            tx,
+                            &*self.source,
+                            sink,
+                            ctx,
+                            IndexedActionEdit::RemoveId(id),
+                            max_record_output,
+                        )?;
+                        outcomes.push(PagedActionOutcome::Removed(n));
+                    }
+                    submit => {
+                        let (action, authorization, origin) = match submit {
+                            PagedActionRequest::Submit(a) => (a, None, None),
+                            PagedActionRequest::Governance(a, g) => (a, Some(g), None),
+                            PagedActionRequest::Recipe(a, o) => {
+                                match &a {
+                                    Action::ScheduleRecipe {
+                                        requester_agent_id,
+                                        factory_id,
+                                        recipe_id,
+                                        ..
+                                    } if o.matches_recipe(
+                                        requester_agent_id,
+                                        factory_id,
+                                        recipe_id,
+                                    ) => {}
+                                    _ => {
+                                        return Err(PagedActionError::Invalid(
+                                            "committed recipe origin action mismatch",
+                                        ));
+                                    }
+                                }
+                                (a, None, Some(o))
+                            }
+                            _ => unreachable!(),
+                        };
+                        let (id, next, era) =
+                            World::preview_rolling_sequence_id(metadata.next_id, metadata.era);
+                        let original = ActionEnvelope {
+                            id,
+                            action,
+                            governance_authorization: authorization,
+                            committed_recipe_origin: origin,
+                        };
+                        edit_indexed_actions(
+                            tx,
+                            &*self.source,
+                            sink,
+                            ctx,
+                            IndexedActionEdit::Append(&original),
+                            max_record_output,
+                        )?;
+                        metadata.next_id = next;
+                        metadata.era = era;
+                        let maximum =
+                            self.world.runtime_memory_limits.max_pending_actions.max(1) as u64;
+                        while indexed_action_count(tx, &*self.source, ctx)? > maximum {
+                            edit_indexed_actions(
+                                tx,
+                                &*self.source,
+                                sink,
+                                ctx,
+                                IndexedActionEdit::PopFront,
+                                max_record_output,
+                            )?;
+                            metadata.evicted = metadata.evicted.saturating_add(1);
+                        }
+                        outcomes.push(PagedActionOutcome::Submitted(id));
+                    }
+                }
+            }
+            write_action_owner_metadata(tx, &*self.source, sink, ctx, metadata)?;
+            Ok::<_, PagedActionError>((metadata, outcomes, charge))
+        })?;
+        Ok(PreparedPagedActions {
+            owner: self,
+            guard: tx.guard(),
+            metadata,
+            outcomes,
+            _charge: charge,
+        })
+    }
+    fn metadata(&self) -> ActionOwnerMetadata {
+        ActionOwnerMetadata {
+            next_id: self.world.next_action_id,
+            era: self.world.next_action_id_era,
+            evicted: self
+                .world
+                .runtime_backpressure_stats
+                .pending_actions_evicted,
+        }
+    }
+    /// Complete old DTO. Cold action output is explicitly admitted; the remaining
+    /// legacy Hot Snapshot's allocations retain their existing separate contract.
+    pub fn snapshot<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+        max_action_output: usize,
+    ) -> Result<PagedActionSnapshot, PagedActionError> {
+        let charge = ctx
+            .memory_budget()
+            .reserve(max_action_output, MemoryClass::Ordinary)?;
+        let view = SnapshotView::new(Arc::clone(&self.roots), Arc::clone(&self.source))?;
+        let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
+        let mut snapshot = self.world.snapshot();
+        snapshot.pending_actions = (*actions).clone();
+        Ok(PagedActionSnapshot {
+            snapshot,
+            _actions: charge,
+        })
+    }
+    pub fn commitment_envelope_v2<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+        max_action_output: usize,
+    ) -> Result<WorldCommitmentEnvelope, PagedActionError> {
+        let snapshot = self.snapshot(ctx, max_action_output)?;
+        Ok(WorldCommitmentEnvelope::v2_from_snapshot(&snapshot)?)
+    }
+}
+impl<'a, R> PreparedPagedActions<'a, R> {
+    pub fn outcomes(&self) -> &[PagedActionOutcome] {
+        &self.outcomes
+    }
+    /// Actual seal identity, not accepted/durable permission or payload authentication.
+    pub fn qualify(
+        self,
+        binding: &SealedExecutionBindingV1,
+        after: &RootSetV1,
+    ) -> Result<ReadyPagedActionInstall<'a, R>, PagedActionError> {
+        binding.validate_source_guard(&self.guard, &self.owner.memory)?;
+        binding.validate_after_roots(after, &self.owner.memory)?;
+        let charge = self
+            .owner
+            .memory
+            .reserve(8192 + after.world_id.len(), MemoryClass::Ordinary)?;
+        let roots = Arc::new(after.clone());
+        Ok(ReadyPagedActionInstall {
+            prepared: self,
+            roots,
+            root_charge: Arc::new(charge),
+        })
+    }
+}
+impl<R> ReadyPagedActionInstall<'_, R> {
+    /// No IO, allocation, canonical decoding or post-sync fallible callback.
+    /// A real durable host must call this only after its own commit succeeds.
+    pub fn install(self) -> ReservedValue<Vec<PagedActionOutcome>> {
+        let Self {
+            prepared,
+            roots,
+            root_charge,
+        } = self;
+        let PreparedPagedActions {
+            owner,
+            metadata,
+            outcomes,
+            _charge,
+            ..
+        } = prepared;
+        owner.roots = roots;
+        owner.root_charge = root_charge;
+        owner.world.next_action_id = metadata.next_id;
+        owner.world.next_action_id_era = metadata.era;
+        owner
+            .world
+            .runtime_backpressure_stats
+            .pending_actions_evicted = metadata.evicted;
+        _charge.retain(outcomes)
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_actions_tests.rs"]
+mod tests;

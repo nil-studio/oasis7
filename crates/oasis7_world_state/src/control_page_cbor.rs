@@ -135,6 +135,9 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             _owner: owner,
         })
     }
+    pub fn memory_budget(&self) -> &MemoryBudget {
+        self.memory
+    }
     pub fn is_poisoned(&self) -> bool {
         self.poisoned || self.work.is_none()
     }
