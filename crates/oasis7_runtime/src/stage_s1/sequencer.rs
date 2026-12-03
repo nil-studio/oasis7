@@ -1,4 +1,7 @@
 //! Single-writer guards. The local lock is held through recovery and all writes.
+#[cfg(all(test, unix))]
+#[path = "lock_release_tests.rs"]
+mod lock_release_tests;
 use super::fence_identity::{Binding, coordinate};
 use std::{
     fs::{File, OpenOptions},
