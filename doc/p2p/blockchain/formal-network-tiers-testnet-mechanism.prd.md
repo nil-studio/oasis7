@@ -25,7 +25,7 @@ v2 在同一 manifest 增加 `release_policy.stage`、`world_policy.world_id/ret
 
 `AC-P2P-TIER-PLANNED-001`：Rust 与脚本使用同一正负 fixture 验证版本及组合；v1 结果保持兼容。v2 只接受 planned 且不得 `status=live`，生产结算与 mainnet/live claims 保持禁止。world_id 是计划的目标身份，须与 genesis_ref 中的 world_id、chain_id 对齐；genesis_ref 仍是工件引用，此校验不证明固定 genesis_hash、既有世界、独立副本或保留承诺已经成立。可复用[计划配置模板](../../testing/templates/network-tier-persistent-preview-planned.example.json)，其中引用的身份工件须由目标计划提供。
 
-`AC-P2P-TIER-PLANNED-002`：schema-valid 与 runtime-supported 分开。chain runtime 与 launcher 在任何导入/执行状态写入前拒绝 planned v2；readiness/exit review 即使旧 lanes 全 pass 也不能给出 ready/live。旧 BFT/threshold verifier 与 light-client 证据入口不得替 v2 controlled profile 放行。正式 active 的历史激活证明、提交日志和 fault-domain 条件由后续 [Issue #4363](https://github.com/eng-cc/oasis7/issues/4363) 实施，不由配置文件激活。
+`AC-P2P-TIER-PLANNED-002`：schema-valid 与 runtime-supported 分开。chain runtime 与 launcher 在任何导入/执行状态写入前拒绝 planned v2；readiness/exit review 即使旧 lanes 全 pass 也不能给出 ready/live。旧 BFT/threshold verifier 与 light-client 证据入口不得替 v2 controlled profile 放行。正式 active 的历史激活证明、提交日志与 fault-domain 条件以[P2P 权威配置合同](../prd.md#p2p-authority-profiles)与[受控接管设计](../design-authority-profiles-and-controlled-takeover.md)为准，不由配置文件激活（原跟踪单 [#4363](https://github.com/nil-studio/oasis7/issues/4363) 已按 `not_planned` 关闭，[#4636](https://github.com/nil-studio/oasis7/issues/4636) 仅承接规范，不表示非 v1 运行时实现、QA、发布限制或原验收已完成）。
 
 ## 1. Executive Summary
 - Problem Statement: oasis7 现在需要把“本地 / test / 正式”三套环境讲清楚；历史 `shared_devnet/staging/canary` 容易被误读成目标 test 环境，而 `mainnet` 又容易被误读成“等 mainnet gates 文档齐了就能直接上线”。

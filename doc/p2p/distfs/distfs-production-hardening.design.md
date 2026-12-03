@@ -38,7 +38,7 @@ runtime/P2P拥有机制；ops拥有同窗口部署事实；QA拥有组合证据�
 
 ## 4. 边界与结构
 
-DistFS拥有local index/CAS/audit/manifest/probe算法；chain-runtime拥有CLI/config/load/persist/worker/report；调用方拥有冲突/覆盖许可。probe本地self-test不验证remote provider；resilience拥有provider/maintenance，S9A/runbook拥有真实环境。
+`oasis7_cas` 拥有本地 CAS/index/manifest 原语（见 `crates/oasis7_cas/src/lib.rs`）；`oasis7_distfs` 保留兼容重导出与仍在用的分布式存储/审计能力；`oasis7_chain_runtime` 拥有 probe 装配、CLI/config/load/persist/worker/report；调用方拥有冲突/覆盖许可（不删除现存兼容 API 或测试）。probe 本地 self-test 不验证 remote provider；resilience 拥有 provider/maintenance，S9A/runbook 拥有真实环境。
 
 ### des-dh-index
 

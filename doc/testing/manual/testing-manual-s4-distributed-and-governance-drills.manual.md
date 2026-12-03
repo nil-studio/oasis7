@@ -183,9 +183,9 @@ env -u RUSTC_WRAPPER OASIS7_FORMAL_NODE_TEST_BIN="$PWD/target/debug/oasis7_chain
 
 Net 生产接口的调用方必须提供原 operation 的持久准入、预留、可信结算、活性检查和结束语义。当前 codec 的 EOF framing 不额外虚构长度前缀；受测 bytes 包含实际 `NetworkRequest`／`NetworkResponse` 的完整外层。HTTP adapter 仍只计签名 JSON 正文，两者是明确分开的版本映射。软件 Ledger adapter 不授予 BFT FullReadOnly，也不提供 protected 4 GiB no-refund reservation、minimum/get/adopt 权限或真实 checkpoint 安装；这些组合由对应 wire-3 消费者和受保护后端验收。
 
-#### 原 covered H 与首个 Local/Received 的独立归档验证
+#### 原 covered H 与首个 Local/Received 的独立归档验证（既有 `wire=3` 兼容回归）
 
-本入口承接 [wire-3 原私有候选保留合同](../../../doc/p2p/design.md#des-p2p-bft-header-node-v3)，使用显式准备、原 Fresh activation 和首个 Pending Reserve，不启用普通 Node 的 covered-source 签名。`bft-header node --config ABS --source-config ABS` 的源配置为 schema 1，要求独立固定的 `creation_identity` 与 `attestor`；准备模式 `--prepare-private-source` 可先输出供独立 provision 审查的 binding/marker，`--activate-private-source` 再通过已配置的原生 provider 保留原 activation。后续 `archive_directory` 必须是与 live CAS、records、replication 分离的已有私有目录。
+本入口用于既有 `wire=3` 代码路径与 [原私有候选保留合同](../../../doc/p2p/design.md#des-p2p-bft-header-node-v3) 的兼容拒绝/只读安全回归（不代表现行 M5 生产交付目标；M5 定序与 KMS 目标见 [`doc/p2p/bft-sequencer-and-kms.design.md`](../../../doc/p2p/bft-sequencer-and-kms.design.md) 与 #7866）。它使用显式准备、原 Fresh activation 和首个 Pending Reserve，不启用普通 Node 的 covered-source 签名。`bft-header node --config ABS --source-config ABS` 的源配置为 schema 1，要求独立固定的 `creation_identity` 与 `attestor`；准备模式 `--prepare-private-source` 可先输出供独立 provision 审查的 binding/marker，`--activate-private-source` 再通过已配置的原生 provider 保留原 activation。后续 `archive_directory` 必须是与 live CAS、records、replication 分离的已有私有目录。
 
 原 Local 使用 `--archive-first-private-source-input --actions ABS`；原 Received 使用 `--archive-first-received-private-source-input --package ABS`。Received 文件沿用 Node native private exchange 的 canonical package 编码和 66 MiB 上限。codec 不授予远程读取权限，已有文件也不证明来自获准 peer；实际 Runtime 必须从独立 qualified H 重现 header、execution commitment 和候选实际访问的精确依赖闭包后，才生成 schema-10 原件、原 publication metadata 与一次首价。此路径不能替代远端 private acquisition 的独立授权。归档报告包含 `source`、`candidate`、`original_source`、实际 roots 和原 reservation bytes。完整原源归档固定 H material、ledger Origin、schema-8 private Origin、原 activation capsule，以及最多 4096 节点／64 MiB 的完整 H 冷索引；未被候选访问的 H 分支由原源归档保全，不能填入 Received package 改变原闭包。本地目录 inode 只保留在原 Data 身份中，不授权独立归档目录。
 
@@ -200,7 +200,7 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_distfs --lib protected_bft_v3
 
 `covered_source_tests` 必须实际运行 Local 与 Received 两项。两项均在测试进程内经 `crate::identity_receipt::dispatch` 调用真实 CLI 路由，使用实际 Runtime、新建的独立 reader 对象及原生 provider TCP service；未启动外层 shipping 二进制或独立 provider 子进程。Received 的输入来自实际 Node retain/export。验收比较原执行与独立冷读的 semantic/result roots，分别移除和损坏 manifest、H、ledger/private Origin、capsule、冷依赖与 admission input，拒绝无权 reference、错误 attestor、过期 deadline、提前释放／并发占用 transport hold、改变首价以及不匹配的 covered checkpoint。冷 CLI 用不存在的 live 路径和实际无法解析的 `/dev/null/old-*` 路径仍须成功；后者明确覆盖 ENOTDIR，不冒充 PermissionDenied 实测。原 Reserve→WAL 失败后，关闭 reader 的再次恢复仍须完成同一原字节。普通 covered-source Node 签名和复制目录冒充原 namespace 继续拒绝。
 
-这些结果只覆盖原 H 到首个 Local/Received Pending 的软件消费链。完整 alternatives、Ready、唯一 Selection、Seal、跨段 carry 和 active successor 的 actual Runtime 消费仍是 #5516 后续义务；本节不把归档 helper、首价中预留 selection 字节或本地软件 backend 计为这些状态完成。测试 backend 是明确的软件事务替身，进程内对象重开与故障注入不证明 #5518 真实保护载体、不可导出密钥、反回滚或物理故障域验收。
+这些结果只覆盖原 H 到首个 Local/Received Pending 的软件消费链。完整 alternatives、Ready、唯一 Selection、Seal、跨段 carry 和 active successor 的 actual Runtime 消费均未由本节完成（原旧 wire-3 交付来源 #5516 与 #5518 均已按 `not_planned` 关闭，不再作为在途生产交付；本节不猜测未完义务的统一去向，也不触碰 #4975 执行）。测试 backend 是明确的软件事务替身，进程内对象重开与故障注入不证明真实保护载体、不可导出密钥、反回滚或物理故障域验收。
 
 #### 本地 CAS retention 与 GC 协调
 

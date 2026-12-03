@@ -40,7 +40,7 @@ net 拥有 transport/peer/DHT；consensus 拥有 proposer/attestation/action-roo
 
 `oasis7_distfs::controlled_authority` 的 local decision proof 使用独立 schema/domain 与 `local_durable_prerequisite` 范围，offline verifier 只验证该范围的身份、签名和链接。它不构成已激活 profile 的正式 CommitRef，既有 runtime、manifest startup、WorldService 与旧 finality verifier 不消费它作为 committed。独占锁及固定 epoch 只防同一受信存储路径的本地竞争，不具备跨主机 fencing；没有独立故障域完整持久确认时不得发布正式效果。
 
-恢复核对 trusted identity 与外部保留的最低 head anchor，重建日志/head/request index 并拒绝截断、签名或链接冲突；本地 snapshot 单独无法证明未被回滚，丢失外部 anchor 不自动降格为可信恢复。固定 epoch 不支持自行提升、signer 轮换或 H/H+1 激活。首次实现仅在支持文件和目录持久同步的 Unix 本地文件系统开放；Windows 或不支持目录同步的平台明确拒绝该新入口，既有 DistFS 路径不改变。回归入口为 `cargo test -p oasis7_distfs controlled_authority`，覆盖竞争写者、stale epoch/parent、相同请求与 payload 冲突、持久阶段故障与 proof 篡改；其运行结果由 [Issue #4363](https://github.com/eng-cc/oasis7/issues/4363) 对应候选维护。本切片不关闭跨故障域灾备、正式提交及消费者接线义务。
+恢复核对 trusted identity 与外部保留的最低 head anchor，重建日志/head/request index 并拒绝截断、签名或链接冲突；本地 snapshot 单独无法证明未被回滚，丢失外部 anchor 不自动降格为可信恢复。固定 epoch 不支持自行提升、signer 轮换或 H/H+1 激活。首次实现仅在支持文件和目录持久同步的 Unix 本地文件系统开放；Windows 或不支持目录同步的平台明确拒绝该新入口，既有 DistFS 路径不改变。回归入口为 `cargo test -p oasis7_distfs controlled_authority`，覆盖竞争写者、stale epoch/parent、相同请求与 payload 冲突、持久阶段故障与 proof 篡改（原跟踪单 [#4363](https://github.com/nil-studio/oasis7/issues/4363) 已按 `not_planned` 关闭，[#4636](https://github.com/nil-studio/oasis7/issues/4636) 仅承接规范，运行结果须绑定实际候选 PR/CI）。本切片不关闭跨故障域灾备、正式提交及消费者接线义务。
 
 #### des-p2p-replicated-durability-prerequisite
 
@@ -54,7 +54,7 @@ prepare、primary decision 与 replica decision 分别使用签名域。接收�
 
 恢复先验证 fixed trust、完整记录、签名/链接与外部最低 head anchor；anchor 区分不可撤回的决定与已有双端证据，不从 prepare 推导效果。primary decision/replica prepare 只能续办原决定；同位置分叉或材料冲突隔离停写。任一端丢失后，幸存端的完整合格证据可验证原记录；恢复写服务仍须重建缺失副本并重新满足双端条件。固定 epoch 不授权更换密钥/端点或人工接管，旧 signer 与实际最终存储访问控制仍需部署隔离合同。
 
-本切片仅支持可同步文件与目录的 Unix 受控文件路径，防同路径进程竞争；不防同权限恶意进程替换目录/锁 inode。回归入口为 `cargo test -p oasis7_distfs --lib replicated_protocol`，覆盖持久阶段崩溃/丢回复、同请求重试、parent 竞争、prepare-only、单端丢失、伪造回执与错误 anchor。候选及结果由 [Issue #4363](https://github.com/eng-cc/oasis7/issues/4363) 维护；实际独立故障域、存储防绕过、正式消费者接线与 epoch 恢复尚未完成。
+本切片仅支持可同步文件与目录的 Unix 受控文件路径，防同路径进程竞争；不防同权限恶意进程替换目录/锁 inode。回归入口为 `cargo test -p oasis7_distfs --lib replicated_protocol`，覆盖持久阶段崩溃/丢回复、同请求重试、parent 竞争、prepare-only、单端丢失、伪造回执与错误 anchor（原跟踪单 [#4363](https://github.com/nil-studio/oasis7/issues/4363) 已按 `not_planned` 关闭，[#4636](https://github.com/nil-studio/oasis7/issues/4636) 仅承接规范，运行结果须绑定实际候选 PR/CI）；实际独立故障域、存储防绕过、正式消费者接线与 epoch 恢复尚未完成。
 
 交接停写排空后，新集合同步 H−1；旧 authority 在 H 正式记录新集合/profile/epoch/H+1 边界及结果根。H 提交前可取消，提交后接续权不可撤回，入口/存储/signer/proof verifier 均拒绝 H+1 旧 profile；新集合启动失败保持停写。历史仍按各阶段合法 profile 验证。演练覆盖 H 已提交而 H+1 未提交时宕机/取消、重启拒绝旧 writer，以及无资产重发/断链/失效 pending 自动生效。该设计尚需协议、消费者与故障域实证，不是当前 readiness。
 
