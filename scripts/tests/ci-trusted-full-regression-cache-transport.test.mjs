@@ -129,6 +129,8 @@ test('workflow tools authorize a historical checkout independently of its old ac
       GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
     const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
+    assert.match(execFileSync('python3',[path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
+      {cwd:repositoryRoot,encoding:'utf8'}),/Archive inspection/);
     assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
     await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy);
     const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
