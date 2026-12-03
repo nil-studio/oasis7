@@ -1874,6 +1874,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('actions: read', admission)
         self.assertNotIn('write', admission)
         self.assertIn('ref: ${{ github.workflow_sha }}', admission)
+        trust = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
+        probe = 'git -C "$GITHUB_WORKSPACE" show "$GITHUB_WORKFLOW_SHA:.github/workflows/rust.yml" >/dev/null'
+        self.assertEqual(admission.count(trust), 1)
+        self.assertEqual(admission.count(probe), 1)
+        self.assertLess(admission.index('ref: ${{ github.workflow_sha }}'), admission.index(trust))
+        self.assertLess(admission.index(trust), admission.index(probe))
+        self.assertLess(admission.index(probe), admission.index('id: admit'))
         self.assertEqual(admission.count('GH_TOKEN: ${{ github.token }}'), 1)
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
         full_wf_jobs = full_jobs()
