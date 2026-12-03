@@ -6141,7 +6141,12 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
     else:
         art_partitions = []
     native_art_partitions = [p for p in art_partitions if p.startswith('native-')]
-    if not build_eligible:
+    # Stage 3 stays containerized via deferred WASM fixtures (build_eligible=True),
+    # while Stage 4 shards need host Docker whenever inline_build_eligible is False
+    # because sharded oasis7_runtime --lib test_tier_full tests materialize builtin
+    # WASM modules beyond the 5 prebuilt builtin_test_modules via
+    # build-builtin-wasm-modules.sh --mode canonical-docker.
+    if not inline_build_eligible:
         host_docker_partitions = native_art_partitions
     elif host_docker_target and native_art_partitions:
         host_docker_partitions = ['native-0' if 'native-0' in native_art_partitions else native_art_partitions[0]]
