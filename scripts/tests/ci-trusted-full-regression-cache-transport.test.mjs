@@ -139,11 +139,16 @@ test('workflow tools authorize a historical checkout independently of its old ac
     await fs.writeFile(path.join(cache,'payload'),'original');
     await sdk.tar.createTar(archive,[path.relative(sandbox,cache)],'zstd-without-long',sandbox);
     const packed = path.join(archive,sdk.utils.getCacheFileName('zstd-without-long'));
-    const inspected = JSON.parse(execFileSync('python3',[
+    const inspect = () => execFileSync('python3',[
       path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'inspect','wasm-bindgen',
       '--bindgen-version','0.2.130','--archive',packed,
-    ],{cwd:repositoryRoot,encoding:'utf8'}));
-    assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
+    ],{cwd:repositoryRoot,encoding:'utf8'});
+    if (process.platform === 'darwin' && (await fs.lstat('/home')).isSymbolicLink()) {
+      assert.throws(inspect,/archive destination uses a symlink/);
+    } else {
+      const inspected = JSON.parse(inspect());
+      assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
+    }
     await fs.rm(cache,{recursive:true});
     await sdk.tar.extractTar(packed,'zstd-without-long',sandbox);
     assert.equal(await fs.readFile(path.join(cache,'payload'),'utf8'),'original');
