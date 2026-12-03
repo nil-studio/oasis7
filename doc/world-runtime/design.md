@@ -758,3 +758,18 @@ BrowserGameClient负责typed AuthorityRequest/ResumeRequest和L0 Intent的签前
 HTTP沿前述正式载体：Intent原binary body≤4096，GET携SignedReadRequest完整原JSON字节的lowerhex header≤8192，证书独立固定L0原件header，应用构造的请求行与header预算≤16384；浏览器附加的Origin/User-Agent等字段不可由JS完整枚举，真实入站总头限额仍由服务端硬性执行，不把应用预算冒称实际所有头的精确总量。expected response绑定完整World/genesis、预期服务key、route和exact原请求bytes。Browser fetch使用`redirect:error`、`credentials:omit`、显式操作deadline/AbortSignal及有界读取响应（控制JSON≤64KiB，超限立即中止）；浏览器可能受系统代理和自动内容解码控制，不能声称Native noProxy或禁止透明解压。客户端不接收重定向后的替代服务身份。
 
 真实 HTTP 服务端仍须实现浏览器受控的CORS/preflight：明确允许的Origin、方法和两个自定义签名/证书header，执行实际总头限额、重复/非法载体与413检查；fixture的跨源响应不代签该生产能力。真实Chrome验收须涵盖IDB重开/跨Tab冲突、持久成功前不发送、网络unknown、有效签名但错误绑定、ACK无proof不清及旧原件恢复；签名HTTP fixture仍不证明Host WAL/current owner/费用/epoch提交复核、闭epoch原件账本或世界40/41/42结果。
+
+
+#### Windows Native SDK 的私有持久消费者
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；#8202/#8120消费真实Windows私有文件能力，资格#8122与Unix隔离#8177不构成该后端已交付证明。
+
+ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle、不复制ACL算法或AEAD状态机。客户端秘密策略要求foreign_allow=0、all_deny=0，并按对象及实际操作核owner的有效rights，正确映射generic权限；不得把IWS允许宽读的策略或原始mask非零当作客户端权限合格。
+
+目录祖先、命名/held的24B身份、当前SID/protected DACL、single-link、no-reparse与ADS边界必须共同成立。Data能力允许同父替换所需delete，Lease能力保持NoDELETE；锁必须覆盖完整读取→Core变更→AEAD原子替换/flush，unknown结果poison该实例，缺失或坏记录不得静默重建。
+
+发布消费同父能力完成替换，保原文件绑定与错误证据；ProcessCrash只承诺受信本地文件系统的进程故障恢复，不冒称目录fsync、突然掉电或网络共享盘持久保证。所有能力必须先drop再清理目录，测试父进程有界等待并回收真实子进程。
+
+完整OperationStore→NativeOutbox→public Native SDK直接借入调用者现有内存密钥和signer，只有原件持久成功后才发送；重开逐raw proof恢复，ACK无proof不裁剪，未知状态保原seq/epoch/cert/bytes。Windows必须恢复原Native7、SDK6、Device4及feedback完整消费者银行，并以真实Windows清单、逐case结果和严格lint核销，不能靠过滤或Unix通过代签。
+
+IdentityStore、私钥文件loader与实际CLI继续保持原Unix/Unsupported边界；C阶段须在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
