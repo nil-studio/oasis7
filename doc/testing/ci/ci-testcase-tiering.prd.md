@@ -82,7 +82,7 @@
 - Integration Points:
   - `scripts/ci-tests.sh`
   - `.github/workflows/rust.yml`
-  - `scripts/pre-commit.sh`
+  - `scripts/check-local.py`
   - Rust 测试 feature 标签：`test_tier_required`、`test_tier_full`
 - Edge Cases & Error Handling:
   - 标签覆盖不足：required 可能漏测关键路径，需根据缺陷复盘持续扩容。

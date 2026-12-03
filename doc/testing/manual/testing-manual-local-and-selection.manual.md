@@ -68,7 +68,7 @@ Viewer 两组要求已准备好的 npm 依赖、Rust/WASM target、匹配锁文�
 
 旧 `ci-local-check-plan.py --profile affected --dry-run` 继续提供干净提交的兼容规划，始终不执行检查；其原有参数与证明范围不变。
 
-`./scripts/fix-precommit.sh` 会执行 `cargo fmt --all`、`git add -u` 再运行 commit 诊断，是显式修改文件和 index 的修复动作，不能当作默认只读检查。
+显式格式化修改使用 `env -u RUSTC_WRAPPER cargo fmt --all`（旧包装 `scripts/fix-precommit.sh` 已随 `#7446` 移除），属于修改工作区文件的修复动作，不能当作默认只读检查。
 
 三个 profile 的完整合同见[共享设计](../../../doc/testing/ci/ci-tiered-execution.design.md#local-check-entry-design)。未适配的 full/组/平台仍沿 #5386 承接，当前分片不关闭整体任务。按包开发 wrapper 和原显式 tier 仍可按各自原合同使用，不能把绕开统一入口的运行记作它已完成的只读验收。
 
