@@ -111,17 +111,38 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                     self.assertFalse(contract['candidate_container_eligible'])
                     self.assertEqual(contract['build_container_eligible'], expected_build)
                     self.assertEqual(contract['host_docker_partitions'], expected_host)
-        for label, pkgs, policy_paths, expected_build, expected_deferred, expected_host in (
-            ('leaf', ['oasis7_world_state', 'oasis7_chain_runtime'],
-             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'], True, [], ['native-0']),
+        for label, pkgs, policy_paths, expected_build, expected_candidate, expected_deferred, expected_host in (
+            ('leaf-with-chain', ['oasis7_world_state', 'oasis7_chain_runtime'],
+             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
+             True, False, ['provider_preview_wasm'], ['native-0']),
             ('runtime-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
-             ['crates/oasis7_runtime/src/lib.rs'], True, ['builtin_test_modules'], ['native-0']),
+             ['crates/oasis7_runtime/src/lib.rs'],
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
             ('chain-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
-             ['crates/oasis7_chain_runtime/src/lib.rs'], True, ['provider_preview_wasm'], ['native-0']),
+             ['crates/oasis7_chain_runtime/src/lib.rs'],
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+            ('pr-8247-l2-chain-and-world-state', ['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_world_state'],
+             ['crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs',
+              'crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+            ('transitive-world-service-only-runtime', ['oasis7_runtime', 'oasis7_world_service'],
+             ['crates/oasis7_world_service/src/lib.rs'],
+             True, False, ['builtin_test_modules'], []),
+            ('transitive-client-cli-with-both', ['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_client_cli'],
+             ['crates/oasis7_client_cli/src/lib.rs'],
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+            ('targeted-no-fixture-owner-world-state', ['oasis7_world_state'],
+             ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
+             True, True, [], []),
+            ('targeted-no-fixture-owner-net', ['oasis7_net'],
+             ['crates/oasis7_net/src/lib.rs'],
+             True, True, [], []),
             ('unmapped-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
-             ['scripts/ci-required-scope.json'], True, ['provider_preview_wasm'], ['native-0']),
+             ['scripts/ci-required-scope.json'],
+             True, False, ['provider_preview_wasm'], ['native-0']),
             ('empty-fail-closed', ['oasis7_runtime', 'oasis7_chain_runtime'],
-             [], True, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             [],
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
         ):
             with self.subTest(case=label):
                 contract = self.contract(
@@ -130,8 +151,23 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                     test_policy_paths=policy_paths,
                 )
                 self.assertEqual(contract['build_container_eligible'], expected_build)
+                self.assertEqual(contract['candidate_container_eligible'], expected_candidate)
                 self.assertEqual(contract['deferred_host_docker_wasm_fixtures'], expected_deferred)
                 self.assertEqual(contract['host_docker_partitions'], expected_host)
+        full_8247 = self.contract(
+            scope='full',
+            oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_world_state'],
+            test_policy_changed=True,
+            test_policy_paths=[
+                'crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs',
+                'crates/oasis7_world_state/tests/pr_fast_reducers.rs',
+            ],
+        )
+        self.assertTrue(full_8247['build_container_eligible'])
+        self.assertFalse(full_8247['candidate_container_eligible'])
+        self.assertEqual(full_8247['deferred_host_docker_wasm_fixtures'],
+                         ['builtin_test_modules', 'provider_preview_wasm'])
+        self.assertEqual(full_8247['host_docker_partitions'], ['native-0'])
         for profile in ('periodic-full', 'candidate-full'):
             with self.subTest(profile=profile):
                 contract = self.contract(execution_profile=profile, scope='full', test_policy_changed=True)
