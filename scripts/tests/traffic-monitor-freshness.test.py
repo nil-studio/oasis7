@@ -191,10 +191,9 @@ class FreshnessTests(unittest.TestCase):
 
     def test_collectors_record_invalid_http_success_and_completion_per_node(self):
         scripts = Path(__file__).resolve().parents[1]
-        with _temp_dir() as directory:
+        with _temp_dir() as directory, tempfile.TemporaryDirectory() as bin_dir:
             root = Path(directory).resolve()
-            binaries = root / 'bin'
-            binaries.mkdir()
+            binaries = Path(bin_dir).resolve()
             stubs = {
                 'curl': '#!/bin/sh\nprintf "%s\n" "${MOCK_STATUS:-not-json}"\n',
                 'ssh': '#!/bin/sh\ncase "$*" in *"curl -fsS"*) printf \'%s\\n\' "$MOCK_STATUS";; *) printf \'%s\\n\' \'{"available":false}\';; esac\n',
@@ -249,10 +248,9 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(all(row['status_observed_at_unix_ms'] == 123 for row in rows))
 
     def test_wrapper_historical_replay_never_collects_or_changes_history(self):
-        with _temp_dir() as directory:
+        with _temp_dir() as directory, tempfile.TemporaryDirectory() as bin_dir:
             root = Path(directory).resolve()
-            binaries = root / 'bin'
-            binaries.mkdir()
+            binaries = Path(bin_dir).resolve()
             for name in ['curl', 'ssh']:
                 target = binaries / name
                 target.write_text('#!/bin/sh\necho unexpected-network >&2\nexit 91\n')
