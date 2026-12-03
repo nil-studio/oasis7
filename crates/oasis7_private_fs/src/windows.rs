@@ -496,6 +496,12 @@ impl PrivateDirectory {
             return Err(invalid());
         }
         let parents = self.parents(&target)?;
+        let _previous = match self.named_handle(&target) {
+            Ok(file) if file.metadata()?.is_file() => Some(file),
+            Ok(_) => return Err(invalid()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
         source.file.sync_all()?;
         let expected = facts(&source.file)?.0;
         let before = wide(&source.path)?;

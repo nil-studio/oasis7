@@ -105,8 +105,20 @@ pub fn namespace() {
     pending.write_all(b"keep-on-error").unwrap();
     assert!(dir.replace(&mut pending, Path::new("occupied")).is_err());
     assert_eq!(fs::read(root.0.join("pending")).unwrap(), b"keep-on-error");
-    assert!(pending.sync_all().is_err());
+    pending.sync_all().unwrap();
     drop(pending);
+    let blocked = create(&dir, "blocked", FileRole::Lease);
+    let mut attempted = create(&dir, "attempted", FileRole::Data);
+    attempted.write_all(b"retain-after-flush").unwrap();
+    assert!(dir.replace(&mut attempted, Path::new("blocked")).is_err());
+    assert_eq!(
+        fs::read(root.0.join("attempted")).unwrap(),
+        b"retain-after-flush"
+    );
+    assert_eq!(fs::read(root.0.join("blocked")).unwrap(), b"");
+    assert!(attempted.sync_all().is_err());
+    drop(attempted);
+    drop(blocked);
     let alias = Root::new();
     assert!(
         Command::new("cmd")
