@@ -790,7 +790,7 @@ HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 Wo
 
 Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；当前显式消费者由 #8249/#8251 承接，不替代默认 renderer、投影读取和 Host 的整体验收。
 
-浏览器会话先以主密钥签署 typed Authority 请求，严格核配置 world/genesis、固定服务公钥与 exact raw 请求绑定，再使用服务端给出的 registration epoch、revocation nonce 和 tick。WebCrypto 只签 Rust 按正式 DTO/L0 encoder 生成的预像；u64 仅用规范十进制字符串或 BigInt，不通过 JSON Value 改变 canonical CBOR 数值域。非可提取会话私钥、证书或撤销原件须在 IndexedDB 事务完成后才能发网络；事务中不等待密码学或 HTTP。
+浏览器会话先以主密钥签署 typed Authority 请求，严格核配置 world/genesis、固定服务公钥与 exact raw 请求绑定，再使用服务端给出的 registration epoch、revocation nonce 和 tick。WebCrypto 只签 Rust 按正式 DTO/L0 encoder 生成的预像；u64 仅用规范十进制字符串或 BigInt，不通过 JSON Value 改变 canonical CBOR 数值域。非可提取会话私钥、证书或撤销原件须在 IndexedDB strict 事务完成后才能发网络；每次写入显式请求 strict 并核对 tx.durability，不支持或回退必须拒绝，不将默认 relaxed 的 oncomplete 当作持久证明；事务中不等待密码学或 HTTP。
 
 Register 回执必须匹配原证书 actor 和 epoch。Revoke 回执必须匹配原 actor 与 revoked_epoch.checked_add(1)，MAX 拒绝；重复操作返回原持久结果 epoch，不能拿后来 authority 的当前 epoch 替代。两类服务签名都通过 ExpectedResponse 绑定 kind、完整 world/service 与 exact L0 原件。已过期证书不再授权 action，但主密钥仍可针对匹配的已存行提交撤销，不把 effective inactive 当作不存在。注册回执后仍核新 Authority 的证书 digest、session key、epoch 与 scope/quota，才交既有 durable sender 使用。
 

@@ -29,11 +29,51 @@ async function boot(createNew = true) {
       sign: async bytes => new Uint8Array(await crypto.subtle.sign("Ed25519", privateKey, bytes)) };
     const { loadBrowserGameProtocol } = await import("/src/browser_game_protocol.js");
     const canonical = (await loadBrowserGameProtocol()).OutboxState.canonical_partition(JSON.stringify(partition));
+    globalThis.sessionCommits = []; globalThis.strictRequests = 0;
+    const makeDatabase = (mode = "strict") => ({ open(...args) {
+      const request = indexedDB.open(...args);
+      request.addEventListener("success", () => {
+        const database = request.result, transaction = database.transaction.bind(database);
+        database.transaction = (stores, access, settings) => {
+          if (access === "readwrite") {
+            if (settings?.durability !== "strict") throw new Error("strict durability was not requested");
+            globalThis.strictRequests++;
+          }
+          const tx = transaction(stores, access, access === "readwrite" && mode === "relaxed" ? { durability: "relaxed" } : settings);
+          if (access === "readwrite") {
+            const objectStore = tx.objectStore.bind(tx); let original;
+            tx.objectStore = name => {
+              const store = objectStore(name), put = store.put.bind(store);
+              store.put = (value, key) => {
+                if (value.pending) original = Array.from(value.pending.original, b => b.toString(16).padStart(2, "0")).join("");
+                return put(value, key);
+              };
+              return store;
+            };
+            tx.addEventListener("complete", () => { if (original) globalThis.sessionCommits.push(original); });
+            if (mode === "abort") tx.abort();
+          }
+          return tx;
+        };
+      });
+      return request;
+    } });
+    const realFetch = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = (url, init) => {
+      if (["/delegate", "/revoke"].some(suffix => String(url).endsWith(suffix))) {
+        const raw = Array.from(init.body, b => b.toString(16).padStart(2, "0")).join("");
+        if (!globalThis.sessionCommits.includes(raw)) throw new Error("POST preceded actual strict oncomplete");
+      }
+      return realFetch(url, init);
+    };
     const db = identity.createBrowserGameDatabase(), config = { endpoint: location.origin, partitionJson: canonical, timeoutMs: 5000 };
     const storeKey = `orthogonal-session:${canonical}`;
-    const options = { createNew, storage: db };
+    // A completed readonly reload is the committed baseline for exact retries.
+    const persisted = await db.get(storeKey);
+    if (persisted?.pending) globalThis.sessionCommits.push(Array.from(persisted.pending.original, b => b.toString(16).padStart(2, "0")).join(""));
+    const options = { createNew, indexedDB: makeDatabase() };
     const open = (changes = {}, extra = {}) => openBrowserDelegatedSession({ ...config, ...changes }, master, { ...options, ...extra });
-    globalThis.s = { master, config, db, storeKey, open, session: await open(),
+    globalThis.s = { master, config, db, storeKey, open, makeDatabase, session: await open(),
       register: { lifetimeTicks: "1000", scopeMask: "1", maxQuotaSpend: "10000" },
       action: { action_id: "move", target_agent_id: "agent", actor_agent_id: null, player_id: "p", public_key: null, auth: null } };
   }, { partition, createNew });
@@ -153,9 +193,9 @@ test("malformed, tampered and oversized replies never activate a session", { tim
   }
 });
 test("failed real IDB transaction cannot emit a delegate", { timeout: 10000 }, async () => {
-  await assert.rejects(page.evaluate(async () => { const bad = await s.open({}, { storage: { get: k => s.db.get(k),
-    update: (k, mutate) => s.db.update(k, value => { mutate(value); throw new Error("abort actual transaction"); }) } });
-    await bad.register(s.register); }));
+  await assert.rejects(page.evaluate(async () => {
+    const bad = await s.open({}, { indexedDB: s.makeDatabase("abort") }); await bad.register(s.register);
+  }));
   assert.deepEqual(requests, ["authority"]);
 });
 test("absolute deadline and close during signing retain originals and stop later network", { timeout: 10000 }, async () => {
@@ -168,7 +208,7 @@ test("absolute deadline and close during signing retain originals and stop later
   await assert.rejects(page.evaluate(async () => { const { openBrowserDelegatedSession } = await import("/src/orthogonal_browser_session.js");
     let entered; const ready = new Promise(ok => entered = ok); let release;
     const delay = new Promise(ok => release = ok), owner = { ...s.master, sign: async raw => { entered(); await delay; return s.master.sign(raw); } };
-    const p = await openBrowserDelegatedSession(s.config, owner, { storage: s.db });
+    const p = await openBrowserDelegatedSession(s.config, owner, { indexedDB: s.makeDatabase() });
     const work = p.recover(); await ready; p.close(); release(); await work;
   }));
   assert.equal(requests.length, before);
@@ -183,8 +223,8 @@ test("multitab revision conflicts prevent a losing key from becoming sendable", 
       }
       return s.master.sign(raw);
     } };
-    const left = await openBrowserDelegatedSession(s.config, owner, { storage: s.db });
-    const right = await openBrowserDelegatedSession(s.config, owner, { storage: s.db });
+    const left = await openBrowserDelegatedSession(s.config, owner, { indexedDB: s.makeDatabase() });
+    const right = await openBrowserDelegatedSession(s.config, owner, { indexedDB: s.makeDatabase() });
     return Promise.allSettled([left.register(s.register), right.register(s.register)]).then(rows => rows.map(v => v.status));
   });
   assert.ok(result.includes("fulfilled")); assert.ok(result.includes("rejected"));
@@ -258,4 +298,28 @@ test("expired effective authority forbids action while master revocation still m
   assert.equal(requests.filter(v => v === "intent").length, before);
   assert.equal((await page.evaluate(() => s.session.revoke())).revoked, true);
   assert.equal((await page.evaluate(() => s.session.recover())).registered, false);
+});
+
+test("real relaxed durability fallback is rejected before a delegate can leave", { timeout: 10000 }, async () => {
+  await assert.rejects(page.evaluate(async () => {
+    const fallback = await s.open({}, { indexedDB: s.makeDatabase("relaxed") }); await fallback.register(s.register);
+  }));
+  assert.deepEqual(requests, ["authority"]);
+  assert.equal(await page.evaluate(async () => (await s.db.get(s.storeKey)).pending), null);
+  assert.ok(await page.evaluate(() => globalThis.strictRequests) > 0);
+});
+test("existing owner and executor identity APIs retain their key scopes and signatures", { timeout: 10000 }, async () => {
+  const result = await page.evaluate(async () => {
+    const { createBrowserOwnerIdentity, createBrowserExecutorIdentity } = await import("/src/browser_game_identity.js");
+    const scope = { worldId: "legacy", genesisDigest: "genesis", accountId: "account", agentId: "agent-a" };
+    const owner = await createBrowserOwnerIdentity().getOrCreate(scope);
+    const reopened = await createBrowserOwnerIdentity().getOrCreate({ ...scope, agentId: "agent-b" });
+    const executorA = await createBrowserExecutorIdentity().getOrCreate(scope);
+    const executorB = await createBrowserExecutorIdentity().getOrCreate({ ...scope, agentId: "agent-b" });
+    const bytes = new TextEncoder().encode("legacy identity compatibility");
+    const publicKey = await crypto.subtle.importKey("raw", Uint8Array.from(owner.publicKeyHex.match(/../g), s => parseInt(s, 16)), "Ed25519", false, ["verify"]);
+    return { stable: owner.publicKeyHex === reopened.publicKeyHex, separate: executorA.publicKeyHex !== executorB.publicKeyHex,
+      verified: await crypto.subtle.verify("Ed25519", publicKey, await owner.sign(bytes), bytes) };
+  });
+  assert.deepEqual(result, { stable: true, separate: true, verified: true }); assert.deepEqual(requests, []);
 });

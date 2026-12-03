@@ -35,14 +35,15 @@ function validate(record, partition) {
 export async function openBrowserDelegatedSession(config, master, options = {}) {
   const endpoint = browserControlOrigin(config.endpoint), timeout = config.timeoutMs ?? 1500;
   if (!Number.isInteger(timeout) || timeout < 100 || timeout > 30000
-    || typeof master?.sign !== "function" || (options.createNew !== undefined && typeof options.createNew !== "boolean")) fail("session configuration");
+    || typeof master?.sign !== "function" || (options.createNew !== undefined && typeof options.createNew !== "boolean")
+    || Object.keys(options).some(name => !["createNew", "indexedDB"].includes(name))) fail("session configuration");
   const { bounded } = createBrowserControlOperation(endpoint, timeout);
   const protocol = await bounded(loadBrowserGameProtocol);
   if (typeof protocol.OrthogonalSession !== "function") fail("session protocol unavailable");
   const partition = protocol.OutboxState.canonical_partition(config.partitionJson);
   const part = JSON.parse(partition);
   if (master.publicKeyHex !== hex(part.actor)) fail("session master mismatch");
-  const db = options.storage ?? createBrowserGameDatabase(options.indexedDB);
+  const db = createBrowserGameDatabase(options.indexedDB, { strict: true });
   const storageKey = `orthogonal-session:${partition}`;
   let record;
   try {
@@ -53,7 +54,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
         ? { schema: 1, partition, revision: 0, lastTick: "0", outboxInitialized: false, current: null, pending: null } : value));
     }
     validate(record, partition);
-  } catch (error) { if (!options.storage) db.close(); throw error; }
+  } catch (error) { db.close(); throw error; }
   let closed = false, busy = false;
   async function operation(work) {
     if (closed || busy) fail("session closed or busy");
@@ -190,6 +191,6 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
       await finishPending(ctx, before);
       return { revoked: true, originalsRetained: true };
     }); },
-    close() { closed = true; if (!options.storage) db.close(); },
+    close() { closed = true; db.close(); },
   });
 }

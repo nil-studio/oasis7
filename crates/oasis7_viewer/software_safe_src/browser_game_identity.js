@@ -5,7 +5,7 @@ export const gameStorageFail = (code) => { throw new BrowserGameStorageError(cod
 
 // A transaction only runs synchronous local mutations. No network or crypto await
 // is allowed inside it; IDB commit must succeed before its result is published.
-export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB) {
+export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB, { strict = false } = {}) {
   let opening;
   const open = () => {
     if (!indexedDB?.open) return Promise.reject(new BrowserGameStorageError("indexeddb_unavailable"));
@@ -30,7 +30,12 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB) {
     return new Promise((resolve, reject) => {
       let tx; let result; let failure;
       try {
-        tx = db.transaction("records", mutate ? "readwrite" : "readonly");
+        const mode = mutate ? "readwrite" : "readonly";
+        tx = strict && mutate ? db.transaction("records", mode, { durability: "strict" }) : db.transaction("records", mode);
+        if (strict && mutate && tx.durability !== "strict") {
+          tx.abort();
+          throw new BrowserGameStorageError("indexeddb_strict_unavailable");
+        }
         const store = tx.objectStore("records");
         const request = store.get(key);
         request.onsuccess = () => {
@@ -42,7 +47,7 @@ export function createBrowserGameDatabase(indexedDB = globalThis.indexedDB) {
         tx.oncomplete = () => resolve(result);
         tx.onabort = tx.onerror = () => reject(failure instanceof BrowserGameStorageError
           ? failure : new BrowserGameStorageError("indexeddb_transaction_failed"));
-      } catch { reject(new BrowserGameStorageError("indexeddb_transaction_failed")); }
+      } catch (error) { reject(error instanceof BrowserGameStorageError ? error : new BrowserGameStorageError("indexeddb_transaction_failed")); }
     });
   };
   return { get: (key) => transaction(key), update: (key, mutate) => transaction(key, mutate),
