@@ -201,8 +201,8 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 
 现有定位：`modules_permissions.rs` 的 live tick 用例、
 `module_tick_routing_transaction_regressions.rs` 的局部原子性及 T snapshot round-trip；
-它们尚未承接上述完整矩阵。新 fixture 与结果由实际实现任务落到相应测试入口，
-未执行前不得据此宣称 J2 已修复、governed recovery 已通过或整体 capability 升级。
+此外，对照早期 `27db6f` 基线，#7245 已在 `crates/oasis7_runtime/src/world/snapshot.rs` 合入普通非空 C→T 的 wake/clear、篡改拒绝与继续调用用例（脚本化沙盒，其候选 Runtime job 与 `required-gate` 均通过，未读取逐用例日志）。
+该已合入子项仅覆盖调度记录/重放这一局部范围，不勾销指标重建、真实 WASM、治理签名回滚、独立环境、IWS Host 或上述完整 TICK-JOURNAL-01..05 矩阵验收。
 
 <a id="integration-governance-api"></a>
 ### 当前入口、失败与兼容

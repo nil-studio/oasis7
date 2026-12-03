@@ -166,9 +166,9 @@
 | --- | --- | --- |
 | core | 全局设计总览、跨模块治理基线 | `doc/core/*` |
 | engineering | 工程规范、文件约束、质量门禁 | `doc/engineering/*`, `scripts/*`, CI workflows |
-| game | 玩法循环、治理/经济/战争规则设计 | `doc/game/*`, `crates/oasis7` (gameplay相关) |
-| world-runtime | 世界内核、事件溯源、WASM执行与治理 | `doc/world-runtime/*`, `crates/oasis7`, `crates/oasis7_wasm_*` |
-| world-simulator | 场景系统、Viewer/Launcher、LLM交互链路 | `doc/world-simulator/*`, `crates/oasis7_viewer`, `crates/oasis7_client_launcher` |
+| game | 玩法循环、治理/经济/战争规则设计 | `doc/game/*`, `crates/oasis7_world_state`, `crates/oasis7_runtime`（gameplay 相关；原聚合包 `crates/oasis7` 已拆解） |
+| world-runtime | 世界内核、事件溯源、WASM执行与治理 | `doc/world-runtime/*`, `crates/oasis7_runtime`, `crates/oasis7_world_state`, `crates/oasis7_runtime_host`, `crates/oasis7_world_service`, `crates/oasis7_wasm_*` |
+| world-simulator | 场景系统、Viewer/Launcher、LLM交互链路 | `doc/world-simulator/*`, `crates/oasis7_simulator`, `crates/oasis7_viewer`, `crates/oasis7_viewer_runtime`, `crates/oasis7_launcher_backend`（原 `crates/oasis7_client_launcher` 已由 #7419 移除） |
 | p2p | 网络、共识、DistFS、多节点运行 | `doc/p2p/*`, `crates/oasis7_net`, `crates/oasis7_consensus`, `crates/oasis7_distfs`, `crates/oasis7_node` |
 | headless-runtime | 无界面运行链路、鉴权、长稳运维能力 | `doc/headless-runtime/*`, `crates/oasis7_chain_runtime/src/bin/*`, `crates/oasis7_ops_tools/src/bin/*` |
 | testing | 分层测试体系与发布门禁 | `doc/testing/*`, `testing-manual.md`, `scripts/ci-tests.sh` |

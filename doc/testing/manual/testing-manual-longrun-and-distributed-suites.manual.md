@@ -6,17 +6,16 @@
 ### S6.5：Chain Runtime Storage Profile / Gate 技术核验
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib node_runtime_execution_driver_uses_storage_profile_checkpoint_interval -- --nocapture
-./scripts/oasis7-runtime-storage-gate.sh --status-json <status.json> --expected-profile release_default --min-checkpoint-count 1 --max-orphan-blob-count 0 --require-no-degraded
 OASIS7_CHAIN_STORAGE_PROFILE=release_default bash -x <bundle>/run-game.sh --help
 OASIS7_CHAIN_STORAGE_PROFILE=soak_forensics bash -x <bundle>/run-web-launcher.sh --help
 OASIS7_CHAIN_STORAGE_PROFILE=dev_local bash -x <bundle>/run-chain-runtime.sh --help
 ```
 - 说明：
-  - 用于 `TASK-WORLD_RUNTIME-033` 的 storage profile / storage gate / bundle wrapper 一致性核验；
+  - 用于 `TASK-WORLD_RUNTIME-033` 的 storage profile / bundle wrapper 一致性核验；原 `scripts/oasis7-runtime-storage-gate.sh` 已由 #7446 移除，不再作为现行可执行命令，当前覆盖仅计入实际可运行且同义的检查，缺失项标为待验证（保留原目录/GC/状态及恢复要求，不新设门禁）；
   - 若验证真实 `release_default` cadence，优先对比 `<64` 与 `>=64` 两个采样点，确认 `full_log_only -> checkpoint_plus_log` 切换；
   - 若验证 bundle 入口，只需保留 `bash -x` trace 作为“wrapper 实际注入了正确 profile 参数”的证据；
-  - 参考证据：
-    - `doc/world-runtime/evidence/runtime-storage-gate-sample-2026-03-10.md`
+  - 历史参考证据（固定版本历史样本，不代签当前候选）：
+    - `doc/world-runtime/evidence/runtime-storage-gate-sample-2026-03-10.md`（对应已移除 `oasis7-runtime-storage-gate.sh` 的历史样本）
     - `doc/world-runtime/evidence/runtime-sidecar-orphan-gc-failsafe-2026-03-11.md`
     - `doc/world-runtime/evidence/runtime-launcher-profile-consistency-2026-03-11.md`
 
@@ -83,7 +82,7 @@ npm --prefix crates/oasis7_viewer run build:viewer:visual-test
 
 <a id="longrun-distributed-suite-4"></a>
 ### S9：P2P/存储/共识在线长跑技术套件
-- 当前状态（2026-02-28）：`scripts/p2p-longrun-soak.sh` 已恢复为可执行脚本，底座为多进程 `oasis7_chain_runtime`。
+- 历史恢复记录（2026-02-28）：`scripts/p2p-longrun-soak.sh` 已恢复为可执行脚本，底座为多进程 `oasis7_chain_runtime`（下文 2026-02-28 的 300s 基线样本仅供历史追溯，不作现行发布证据）。
 - 时间语义说明：PoS 出块/提案节拍由 `--pos-slot-duration-ms` 与 `--pos-ticks-per-slot` 锚定；`--node-tick-ms` 仅表示 worker 轮询/回退间隔。
 - 建议命令（smoke）：
 ```bash
@@ -252,11 +251,11 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_distfs --lib
   - `degradation_class`: `none / sentry_loss / relay_exhaustion / degraded_latency_loss / restart_pause_disconnect / bootstrap_poisoning`。
   - `claim_boundary`: `required_exact / full_proxy / physical_nat_pending / shared_window_partial / public_testnet_blocked_or_ready`。
   - 这些字段属于 QA evidence taxonomy；canonical reachability/path label 必须来自 runtime peer reachability contract 或现有 `TransportPath` projection，matrix 脚本不得反向定义 runtime truth。
-- 当前 full-tier 基线（2026-04-07 latest）：
-  - latest full summary: `.tmp/p2p_mixed_topology_validation/20260407-120951-full/summary.json`
+- 历史冻结的 full-tier 基线结果（2026-04-07，见 `doc/testing/evidence/p2p-mixed-topology-validation-matrix-2026-04-07.md`；不构成当天之外的现行 readiness，NAT/Sentry 实验欠项与重跑方法见下文）：
+  - 当日矩阵摘要（7 项 `exact` 通过、2 项 `proxy` 失败；原始运行目录 `.tmp/p2p_mixed_topology_validation/20260407-120951-full/summary.json`）
   - `required_exact_ready=true`
   - `full_proxy_ready=false`
-  - latest failure signatures:
+  - 当日失败签名：
     - `sentry_loss_proxy_longrun`: `consensus_hash_divergence`, `committed_height_not_monotonic nodes=sequencer`, `known_peer_heads_zero_samples`, `http_failure_samples`
     - `mixed_topology_release_proxy`: `consensus_hash_divergence`, `committed_height_not_monotonic nodes=sequencer`, `known_peer_heads_zero_samples`, `http_failure_samples`
 - 历史 real-env 基线（2026-04-08 incident chain terminal state；不是 current readiness authority）：
@@ -426,17 +425,15 @@ git diff --check
   - 覆盖用户从默认推荐切到高级设置覆盖，再回退到自动模式的往返路径，并验证审计证据持续可读。
   - 覆盖多节点混合场景中，非公网节点、公网入口节点与 relay/sentry 语义的映射一致性，避免 UI 用户模式与底层 role policy 脱节。
   - 若复用 network-rehearsal / mixed-topology lane 作为 full-tier 证据，summary 中必须单独标注哪些 case 验证的是用户模式推荐，哪些 case 验证的是底层 reachability 真值。
-- `P2PARCH-9` executable full-tier 基线（2026-04-07）：
+- `P2PARCH-9` 现行后端可运行入口（原 2026-04-07 基线中的 egui `oasis7_client_launcher` native/wasm 命令已随 #7419 移除，不再作为现行 S9C 门禁）：
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_client_launcher -- --nocapture
-env -u RUSTC_WRAPPER cargo check -p oasis7_client_launcher --target wasm32-unknown-unknown
 ```
-- 当前 full-tier 对账重点：
+- 当前 full-tier 对账重点（链端验签或后端代理夹具不代替当前客户端 UI、公网或重启验收）：
   - `oasis7_web_launcher` 必须把 `/v1/chain/status` 内的 P2P recommendation/evidence 正确代理到 `/api/state`
-  - `oasis7_client_launcher` 必须正确渲染 requested/recommended/applied user mode、底层 `deployment_mode/node_role_claim` 与 rationale
+  - 现行前端表面若展示用户模式，必须正确反映 requested/recommended/applied user mode、底层 `deployment_mode/node_role_claim` 与 rationale（原 egui `oasis7_client_launcher` 渲染用例已随 #7419 退役，当前前端 UI 覆盖需单独实测，未覆盖项标为待验证）
   - `public_entry` 在 launcher 配置层必须要求显式确认；未确认时 `public_entry` 启动路径必须被拒绝
-  - `auto_join -> recommended public_entry -> reject -> keep non-entry mode` 与 `auto_join -> accept public_entry -> restart apply` 这两条 UX 路径必须至少有单测或自动化闭环覆盖
+  - `auto_join -> recommended public_entry -> reject -> keep non-entry mode` 与 `auto_join -> accept public_entry -> restart apply` 这两条路径的拒绝与恢复要求继续保留，需按现行前端/后端入口取得实际验收证据
 - 证据要求：
   - docs-only 阶段至少留下 `rg` 命中结果与文档门禁通过记录。
   - 实现阶段至少留下模式推荐结果、触发确认的风险提示文本、用户接受/拒绝后的最终模式，以及对应的检测依据摘要。

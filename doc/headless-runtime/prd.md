@@ -22,11 +22,6 @@
 - 追踪主键: `PRD-NONVIEWER-xxx`
 - 测试与发布参考: `testing-manual.md`
 
-## 里程碑
-- M1 (2026-03-03): 完成模块设计 PRD 主体重写与任务改造。
-- M2: 补齐模块设计验收清单与关键指标。
-- M3: 建立 PRD-ID -> Task -> Test 的长期追踪闭环。
-
 ## 风险
 - 模块边界演进快，文档同步可能滞后。
 - 指标口径不稳定会降低验收一致性。
@@ -79,14 +74,13 @@
 ## 4. Technical Specifications
 - Architecture Overview: headless-runtime 作为无界面运行链路，连接 runtime/p2p 能力，支持生产运维，强调协议一致性与可恢复性。
 - Integration Points:
-  - `crates/oasis7_proto/src/viewer.rs` 的 `PlayerAuthProof` 与受保护请求字段。
-  - `crates/oasis7_client_api/src/viewer_auth.rs`、simulator live auth 路由与 `WorldModel.player_auth_last_nonce`。
+  - 旧 Viewer 兼容认证通道：`crates/oasis7_proto/src/viewer.rs` 的 `PlayerAuthProof`、`crates/oasis7_chain_runtime/src/viewer/auth.rs`、`crates/oasis7_client_api/src/viewer_auth.rs`、simulator live auth 路由与 `WorldModel.player_auth_last_nonce`（仍用于现有兼容入口，不得删除防重放约束）。
+  - Stage S1 公共意图认证与准入：新 Stage S1 消费者转由主责 Runtime / World Service 合同定义，见 `crates/oasis7_world_service/src/orthogonal_auth.rs` 与 `doc/world-runtime/design.md`（不据此宣称新入口已默认切流）。
   - `doc/world-runtime/runtime/runtime-storage-footprint-governance.prd.md` 的 checkpoint、replay、retention 与 GC 合同。
   - `testing-manual.md`
-- Auth and replay contract:
-  - 签名负载必须版本化、规范化，并绑定动作类型、关键业务字段、`player_id`、`public_key` 与 nonce；proof 与请求字段不一致、签名篡改或缺失 proof 必须显式拒绝。
-  - 每个 player 的 nonce 必须严格单调递增；服务端在业务授权与业务逻辑之前完成 proof 校验并消费 nonce，重复 nonce 显式返回 replay rejection。
-  - 已接受 nonce 随 snapshot 持久化并在恢复后继续生效，防重放不能因重启或 replay 静默回退。
+- Auth and replay contract（分路径适用）:
+  - **旧 Viewer 兼容路径（`PlayerAuthProof`）**：签名负载必须版本化、规范化，并绑定动作类型、关键业务字段、`player_id`、`public_key` 与每玩家严格单调递增 nonce；proof 与请求字段不一致、签名篡改或缺失 proof 必须显式拒绝；服务端在业务授权与业务逻辑之前完成 proof 校验并消费 nonce，重复 nonce 显式返回 replay rejection。已接受 nonce 随 snapshot 持久化并在恢复后继续生效，防重放不能因重启或 replay 静默回退；但据 `crates/oasis7_chain_runtime/src/host/execution_bridge/tests/qa_conformance/legacy_nonce.rs`，已消费 nonce 若缺少原操作结果索引，其业务结果仍为 `Unknown`——快照持久化 nonce 不是原业务结果的证明，不能触发自动重发或伪造确认。
+  - **Stage S1 正交意图路径（`orthogonal_auth.rs`）**：分别绑定已注册 `world_id`、`session_epoch`、独立认证 nonce 与意图幂等序号 `client_seq`，以对应 Runtime / World Service 主责规范为准，不与旧 Viewer `player_auth_last_nonce` 混称同一通用合同。
 - Long-run retention contract:
   - pending actions、动态 peer、committed batches 与热日志必须有明确容量、TTL 或热窗口边界；达到边界时保留可诊断计数与拒绝、跳过或淘汰原因。
   - 冷数据使用内容寻址 blob 与小型 refs/index 保持可追溯性；headless 层不承诺单机冷数据永久可得，复制、checkpoint、retained-height replay 与 GC 服从 world-runtime storage authority。

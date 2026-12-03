@@ -185,12 +185,12 @@
       <section class="section" data-reveal>
         <h2>Why the technical base looks like this</h2>
         <p class="section-intro">
-          The current high-level shape is `LLM Agents -> WASM Modules -> World Runtime -> Consensus Layer -> Distributed Storage & Networking`.
+          The high-level shape connects `LLM Agents -> World Runtime` (with optional `WASM Modules` attached as needed) over a staged authority layer: Stage S1 uses controlled single-authority durable commits and storage, while future Stage S2 / M5 extends to multi-validator BFT consensus and distributed storage/networking (source/design framing only, not live deployment evidence).
         </p>
         <div class="grid cards-2">
           <article class="card">
             <h3>Design intent</h3>
-            <p>LLMs handle decision and interpretation space, WASM carries deployable and auditable higher-level logic, runtime validates rules, and consensus keeps state multi-node verifiable.</p>
+            <p>LLMs handle decision and interpretation space, optional WASM modules carry deployable and auditable higher-level extensions, and runtime validates rules; Stage S1 relies on controlled single-authority durability, while future M5 consensus adds multi-node Byzantine verifiability.</p>
           </article>
           <article class="card">
             <h3>Cost and tradeoff</h3>

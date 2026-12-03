@@ -86,8 +86,7 @@ chaos 以及 feedback 流量探针。
 
 - M1：S9 profile、topology、metrics、artifacts 与 gate 形成稳定合同。
 - M2：固定/持续 chaos、seed replay 与 recovery-window 证据形成稳定合同。
-- M3：feedback traffic probe 与 DistFS/runtime 专业 authority 完成边界接线。
-- M4：dated 源专题语义回填、活跃引用修复并删除。
+- M3：feedback traffic probe 与 DistFS/runtime 专业 authority 完成边界接线（原日期化源专题迁并已由 #2678 完成，见原 Task 记录）。
 
 ## 风险
 

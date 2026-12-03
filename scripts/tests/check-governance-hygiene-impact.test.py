@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check-governance-hygiene-impact.py (#8192)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+
+
+def _load_impact_module():
+    spec = importlib.util.spec_from_file_location(
+        "check_governance_hygiene_impact",
+        SCRIPTS_DIR / "check-governance-hygiene-impact.py",
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+impact = _load_impact_module()
+
+
+def _init_git_repo(root: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+
+
+def _commit_all(root: Path, msg: str) -> str:
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", msg], cwd=root, check=True)
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+class SemanticImpactAndDocPathsTests(unittest.TestCase):
+    def test_explicit_doc_paths_detects_missing_and_ignores_placeholders_and_archives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_demo"]\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src").mkdir(parents=True)
+            (root / "crates/oasis7_demo/Cargo.toml").write_text('[package]\nname = "oasis7_demo"\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src/lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+            (root / "scripts").mkdir()
+            (root / "scripts/live.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+
+            # Active doc with 1 valid path, placeholders, retired note, and 2 real broken refs
+            (root / "doc/guide").mkdir(parents=True)
+            (root / "doc/guide/README.md").write_text(
+                "# Guide\n"
+                "- Valid: `crates/oasis7_demo/src/lib.rs` and `./scripts/live.sh`\n"
+                "- Placeholder skipped: `scripts/<task>.sh` and `crates/oasis7_*`\n"
+                "- Retired history note skipped: 已退役旧包 `crates/oasis7_old_umbrella`\n"
+                "- Missing script: `scripts/vanished-helper.py`\n"
+                "- Missing package: `cargo test -p oasis7_ghost_pkg`\n",
+                encoding="utf-8",
+            )
+            # Archive and devlog docs should never be flagged
+            (root / "doc/devlog").mkdir(parents=True)
+            (root / "doc/devlog/2026-01-01.md").write_text("`scripts/deleted_long_ago.sh`\n", encoding="utf-8")
+            (root / "doc/guide/evidence").mkdir(parents=True)
+            (root / "doc/guide/evidence/run.md").write_text("`crates/deleted_in_evidence`\n", encoding="utf-8")
+            _commit_all(root, "initial")
+
+            findings = impact.check_explicit_doc_paths(
+                root,
+                ["doc/guide/README.md", "doc/devlog/2026-01-01.md", "doc/guide/evidence/run.md"],
+            )
+            by_rule = {(f["rule_id"], f["target"]) for f in findings}
+            self.assertEqual(
+                by_rule,
+                {
+                    ("DOC_MISSING_REPO_PATH", "scripts/vanished-helper.py"),
+                    ("DOC_MISSING_WORKSPACE_PACKAGE", "oasis7_ghost_pkg"),
+                },
+            )
+            formatted = impact.format_finding_line(findings[0])
+            self.assertRegex(formatted, r"^doc/guide/README\.md:\d+ \| DOC_MISSING_")
+
+    def test_semantic_drift_detects_valid_link_stale_consumers_and_ignores_untouched_unrelated_docs(self) -> None:
+        trace_id = "O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_demo"]\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src").mkdir(parents=True)
+            (root / "crates/oasis7_demo/tests").mkdir(parents=True)
+            (root / "crates/oasis7_demo/Cargo.toml").write_text('[package]\nname = "oasis7_demo"\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src/lib.rs").write_text("pub fn verify_session() -> bool { true }\n", encoding="utf-8")
+            (root / "crates/oasis7_demo/tests/contract.rs").write_text("#[test] fn smoke() {}\n", encoding="utf-8")
+            (root / "scripts").mkdir()
+            (root / "scripts/obsolete.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+
+            (root / "doc/runtime").mkdir(parents=True)
+            (root / "doc/viewer").mkdir(parents=True)
+            (root / "doc/unrelated").mkdir(parents=True)
+            (root / "doc/devlog").mkdir(parents=True)
+
+            (root / "doc/runtime/design.md").write_text(
+                f"# Runtime Design\n\nTrace ID: {trace_id}\n\nDefines `verify_session`.\n",
+                encoding="utf-8",
+            )
+            # Consumer doc whose link to ../runtime/design.md stays valid, AND shares Trace ID + crate surface
+            (root / "doc/viewer/manual.md").write_text(
+                f"# Viewer Manual\n\nTrace refs: {trace_id}\n"
+                "See [Runtime Design](../runtime/design.md). Uses `crates/oasis7_demo` (`verify_session`) and `scripts/obsolete.sh`.\n",
+                encoding="utf-8",
+            )
+            (root / "doc/unrelated/README.md").write_text("# Unrelated Module\nNo shared links or crates.\n", encoding="utf-8")
+            (root / "doc/devlog/2026-02-01.md").write_text(
+                f"Historical note {trace_id} [Runtime](../runtime/design.md) `scripts/obsolete.sh`\n",
+                encoding="utf-8",
+            )
+            base_sha = _commit_all(root, "base")
+
+            # Modify upstream design + crate public fn, delete scripts/obsolete.sh, leave doc/viewer/manual.md untouched!
+            (root / "doc/runtime/design.md").write_text(
+                f"# Runtime Design\n\nTrace ID: {trace_id}\n\n`verify_session` now requires an epoch token.\n",
+                encoding="utf-8",
+            )
+            (root / "crates/oasis7_demo/src/lib.rs").write_text(
+                "pub fn verify_session(epoch: u64) -> bool { epoch > 0 }\n",
+                encoding="utf-8",
+            )
+            (root / "scripts/obsolete.sh").unlink()
+            head_sha = _commit_all(root, "head")
+
+            report = impact.analyze_semantic_impact(root, base_sha, head_sha)
+            det_del = report["deterministic_findings"]["active_docs_referencing_deleted_paths"]
+            self.assertEqual(det_del, [{"certainty": "deterministic", "deleted_paths": ["scripts/obsolete.sh"], "document": "doc/viewer/manual.md"}])
+
+            cand = report["semantic_drift_candidates"]
+            self.assertEqual([c["document"] for c in cand["trace_id_consumers"]], ["doc/viewer/manual.md"])
+            self.assertEqual([c["document"] for c in cand["reverse_link_doc_consumers"]], ["doc/viewer/manual.md"])
+            self.assertEqual([c["document"] for c in cand["crate_surface_doc_consumers"]], ["doc/viewer/manual.md"])
+            self.assertIn("oasis7_demo::verify_session", cand["crate_surface_doc_consumers"][0]["matched_public_symbols"])
+            self.assertEqual(cand["crate_test_consumers"], [{"crate": "oasis7_demo", "integration_tests": ["crates/oasis7_demo/tests/contract.rs"]}])
+            self.assertTrue(len(report["unknown_coverage"]) >= 3)
+
+    def test_invalid_git_revision_or_missing_repo_fails_explicitly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text("[workspace]\nmembers = []\n", encoding="utf-8")
+            _commit_all(root, "init")
+
+            rc = impact.main(["--repo-root", str(root), "--base", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "--head", "HEAD"])
+            self.assertEqual(rc, 2)
+
+            rc_missing = impact.main(["--repo-root", str(root / "nonexistent"), "--base", "HEAD", "--head", "HEAD"])
+            self.assertEqual(rc_missing, 2)
+
+    def test_cli_json_and_strict_doc_paths_exit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text("[workspace]\nmembers = []\n", encoding="utf-8")
+            (root / "doc").mkdir()
+            (root / "doc/README.md").write_text("# Docs\n", encoding="utf-8")
+            base_sha = _commit_all(root, "base")
+
+            (root / "doc/README.md").write_text("# Docs\nBroken ref: `scripts/missing_cli_tool.py`\n", encoding="utf-8")
+            head_sha = _commit_all(root, "head")
+
+            # Non-strict mode exits 0 (advisory/report mode)
+            self.assertEqual(
+                impact.main(["--repo-root", str(root), "--base", base_sha, "--head", head_sha, "--check-doc-paths-only"]),
+                0,
+            )
+            # Strict mode exits 1 on deterministic broken explicit path
+            self.assertEqual(
+                impact.main(["--repo-root", str(root), "--base", base_sha, "--head", head_sha, "--check-doc-paths-only", "--strict"]),
+                1,
+            )
+
+    def test_diff_added_mode_ignores_untouched_legacy_lines_and_accepts_workflows_and_build_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_viewer"]\n', encoding="utf-8")
+            (root / "crates/oasis7_viewer/src").mkdir(parents=True)
+            (root / "crates/oasis7_viewer/Cargo.toml").write_text('[package]\nname = "oasis7_viewer"\n', encoding="utf-8")
+            (root / "crates/oasis7_viewer/src/lib.rs").write_text("", encoding="utf-8")
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/rust.yml").write_text("name: Rust\n", encoding="utf-8")
+            (root / "doc").mkdir()
+            (root / "doc/README.md").write_text(
+                "# Legacy Doc\n"
+                "Old untouched line: `scripts/legacy_uncleaned_from_2025.sh`\n",
+                encoding="utf-8",
+            )
+            base_sha = _commit_all(root, "base")
+
+            # Add valid `.github/workflows/rust.yml` and build output `crates/oasis7_viewer/dist/viewer.js`
+            (root / "doc/README.md").write_text(
+                "# Legacy Doc\n"
+                "Old untouched line: `scripts/legacy_uncleaned_from_2025.sh`\n"
+                "New valid refs: `.github/workflows/rust.yml` and `crates/oasis7_viewer/dist/viewer.js`\n",
+                encoding="utf-8",
+            )
+            head_sha = _commit_all(root, "head")
+
+            self.assertEqual(impact.check_diff_added_doc_paths(root, base_sha, head_sha), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

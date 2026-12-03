@@ -3,17 +3,17 @@
 本分册承接[仓库级测试手册](../../../testing-manual.md)的实现分布、CI 实施与验收章节；以下命令及反引号中的仓库路径均相对仓库根目录。仅迁移操作方法与原有证据边界，不新增运行结论。
 
 <a id="ci-manual-section-1"></a>
-## 当前实现分布（2026-02-18 基线）
+## 实现分布（2026-02-18 历史基线与现行拆包映射）
 
 <a id="ci-manual-section-2"></a>
 ### 应用主链（world + runtime + simulator + viewer 协议）
-- 核心 crate：`crates/oasis7`
+- 历史聚合 crate：`crates/oasis7`（2026-02-18 基线已拆解为各独立分包，现行本地命令不再使用 `cargo test -p oasis7`）
 - 主要测试分布：
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
-  - 模拟器：`crates/oasis7/src/simulator/tests/*.rs`
-  - LLM 行为：`crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs`
+  - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
+  - LLM 行为：`crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`（原 `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs` 历史路径已迁出）
   - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
-  - 端到端集成：`crates/oasis7/tests/*.rs`
+  - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` / `plan-rust-required-scope.py` 选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
 
 <a id="ci-manual-section-3"></a>
 ### Pixel World Bridge（Bevy + wasm）
@@ -160,7 +160,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
   - 已补齐 `oasis7` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
-  - `cargo test -p oasis7 -p oasis7_chain_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`
+  - 历史基线命令曾写为 `cargo test -p oasis7 -p oasis7_chain_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`；主包拆解后现行全量执行不再直接指向 `cargo test -p oasis7`，而由 `./scripts/ci-tests.sh full` 按实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）调度执行（不改变既有 CI 路由）。
   - `cargo test -p oasis7_node --lib`
   - `cargo test -p oasis7_net --lib`（默认启用 `libp2p` 和 `self_tests`）；vendor 和 WASM 检查保留各自入口。
   - `./scripts/llm-baseline-fixture-smoke.sh`

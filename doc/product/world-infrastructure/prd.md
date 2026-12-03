@@ -157,7 +157,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 <a id="sc-infra-001"></a>
 ### SC-1：成功标准与状态
 
-- SC-1：唯一世界按合法激活的 profile 验证提交证明。首次开放的 `controlled_single_authority` 必须证明单故障域恢复不丢已确认效果、唯一追加权与幂等；后续 `bft` 必须形成受治理验证者集合的 deterministic BFT certificate 并通过 H/H+1 交接。错误签名、profile、epoch、parent 或适用阈值/集合/round 均不能推进历史。
+- SC-1：唯一世界按合法激活的 profile 验证提交证明。`controlled_single_authority` 按适用阶段区分：Stage S1 需证明本地持久存储完好时的重启恢复不丢已确认效果、唯一追加权与幂等；旧受保护 P/R 双端合同及任何对外宣称独立故障域保障的部署仍须提供真实独立故障域恢复、旧写者隔离与备份证据，不因 Stage S1 收口而撤销；后续 Stage S2 / M5 `bft` 必须形成受治理验证者集合的 deterministic BFT certificate 并通过 H/H+1 交接。错误签名、profile、epoch、parent 或适用阈值/集合/round 均不能推进历史。
 
 - Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。
 - 引用定位与组合边界：O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39（[REQ-DCS-001](distributed-consensus-and-state-availability.prd.md#req-dcs-001)）；O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46（[REQ-DCS-004](distributed-consensus-and-state-availability.prd.md#req-dcs-004)）。组合范围仍以本 SC 原文为准，不能由一项叶子完成代表全部义务。
@@ -247,7 +247,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计依据：[Runtime 持久原件与当前重审](../../world-runtime/design.md#runtime-pending-design)、[Runtime 领域关系与原子胜者](../../world-runtime/design.md#runtime-lineage-design)、[API 逐项处置/关系](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)和 [Viewer 原成员显示](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)共同承接本 SC 的游戏/Agent/入口结果链；[原决定接收](../../world-runtime/design.md#runtime-controlled-candidate-recovery-receiver)继续区分未知、固定 continuation 与已知无效果。无效果决定不造成功 receipt，原请求和替代分别可读，受限关系按当前权限处理。
 - 设计依赖：Runtime 分别使用既有 [SR2 持久准入](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)与 [SR2 关系/原子发表](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)合同；产品接收不新建字段或改写原 authority。
 - 设计验证方法：[GWSC PL01–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)将原件持久前后、当前重审/有效正例、双序与同块仲裁、全部已知/迟到成员、独立并发和 [IR01–06 消费者](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)连到同 source/base/tree/world/window；本 SC 原 `test_tier_required` 和各叶子/full 义务保留，局部绿色不代签根组合。
-- 本次设计核对：2026-11-06；输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 与本次桥接设计；仅接收完整目标与方法，不刷新原实现/运行证据或 2026-10-15 的历史设计复核。
+- 固定设计核对出处：#5492（2026-11-06，输入基线 `4c80cd131adb1b3a37323a42bad847c2d7836ce2`）；仅确认设计接收与验证方法，方法未运行，不刷新原实现/运行证据或 2026-10-15 的历史设计复核。
 - 实现状态：部分实现
 - 实现与验证依据：Agent chat 持久状态、显式替代关联、精确 replay 与 provider 回应不自动变成世界效果已有局部实现/回归定义。 [crates/oasis7/src/runtime/world/agent_intent.rs L382-L580](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L580)。测试定义：[crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs L110-L605](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs#L110-L605)。[相关历史交付/跟踪 #3612](https://github.com/nil-studio/oasis7/pull/3612)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
 - 核对日期与基线：2026-10-17；需求与实现源码 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；GitHub 固定源码审读，未运行业务、部署或真人验收；入口、原验收条件与测试层级保持本条原文。

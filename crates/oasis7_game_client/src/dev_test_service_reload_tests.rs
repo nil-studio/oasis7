@@ -237,3 +237,93 @@ fn policy_refresh_runs_under_the_usage_lock_and_observes_revocation() {
     });
     assert_eq!(fixture.used(), 1);
 }
+
+#[test]
+fn complete_request_reloads_after_atomic_configuration_replacement() {
+    use std::{
+        cell::Cell,
+        io::{Read, Write},
+        net::Shutdown,
+        os::unix::{fs::MetadataExt, net::UnixStream},
+    };
+    for scenario in ["limit", "revoked", "invalid"] {
+        let fixture = Fixture::new();
+        assert_eq!(fixture.call(Instant::now(), 100).status, "ok");
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let request = serde_json::to_vec(&Request {
+            profile: PROFILE.into(),
+            audience: AUDIENCE.into(),
+            credential: "x".repeat(32),
+            method: "capabilities".into(),
+        })
+        .unwrap();
+        let (opened, opened_rx) = std::sync::mpsc::channel();
+        let (published, published_rx) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let server = &mut server;
+            let fixture = &fixture;
+            let worker = scope.spawn(move || {
+                let first = Cell::new(true);
+                handle_reloading_connection(
+                    &fixture.initial,
+                    &|| {
+                        if first.replace(false) {
+                            let snapshot =
+                                read_private_cli_config(fixture.path().to_str().unwrap());
+                            let old = fs::File::open(fixture.path()).unwrap();
+                            opened.send(()).unwrap();
+                            published_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+                            assert_eq!(old.metadata().unwrap().nlink(), 0);
+                            // The real private reader rejects this same open→metadata boundary.
+                            return if scenario == "limit" {
+                                Err("private config required".into())
+                            } else {
+                                snapshot
+                            };
+                        }
+                        read_private_cli_config(fixture.path().to_str().unwrap())
+                    },
+                    server,
+                )
+                .unwrap();
+            });
+            opened_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            let mut current = fixture.initial.clone();
+            current.max_calls = 1;
+            current.credentials[0].revoked = scenario == "revoked";
+            let next = fixture.root.join("next-config");
+            fs::write(
+                &next,
+                if scenario == "invalid" {
+                    b"invalid".to_vec()
+                } else {
+                    serde_json::to_vec(&current).unwrap()
+                },
+            )
+            .unwrap();
+            fs::set_permissions(&next, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::rename(next, fixture.path()).unwrap();
+            published.send(()).unwrap();
+            client.write_all(&request).unwrap();
+            client.shutdown(Shutdown::Write).unwrap();
+            worker.join().unwrap();
+        });
+        drop(server);
+        let mut raw = Vec::new();
+        client.read_to_end(&mut raw).unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(
+            result["status"],
+            match scenario {
+                "limit" => "call_limit_exhausted",
+                "revoked" => "unauthorized",
+                _ => "service_configuration_unavailable",
+            },
+            "{scenario}"
+        );
+        assert_eq!(fixture.used(), 1);
+    }
+}

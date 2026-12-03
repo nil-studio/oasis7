@@ -23,12 +23,12 @@
 
 本手册 `passed` 只表示该固定场景的预期满足；`failed` 表示结果违反合同；`blocked` 表示条件尚不能判定；`not_run` 表示未执行。它们是验证记录用语，不替代原运行时的 committed/unknown、服务资格或业务结果。required 局部、full 真实集成、独立故障域及平台耐久性分别记录，不相互代签。
 
-按本次实际启用子集选择场景：S0–S3 物理优化可独立验收/部署，S4 完整 delta 和 S5 Merkle v2 可分别后置。物理阶段仍须证明原材料恢复后的新工作连续；非空 delta 与 v2 未启用时独立标未验证，不用完整 T snapshot 或 v1 成功代签，也不将它们作为物理优化的前置条件。
+按本次实际启用子集选择场景：本手册的 S0–S5 为既有正式兼容存储切片（不是产品 Stage S1/S2 阶段），其验收与 #7865/#8159 承接的 Stage S1 `CommandWal`/CAS 持久回执及冷恢复验收严格分开、互不代签。S0–S3 物理优化可独立验收/部署，S4 完整 delta 和 S5 Merkle v2 可分别后置。物理阶段仍须证明原材料恢复后的新工作连续；非空 delta 与 v2 未启用时独立标未验证，不用完整 T snapshot 或 v1 成功代签，也不将它们作为物理优化的前置条件。
 
 <a id="lws-manual-ci"></a>
 ### 1.1 手动存储专项 CI
 
-仓库 Actions 的 **Storage Acceptance**（[workflow](../../../.github/workflows/storage-acceptance.yml)）只有 `workflow_dispatch` 入口，不改变普通 PR 的 required checks、生产权限或部署。选择待测分支后固定该次 `github.sha`；producer 构建一次 native executables，消费者核对同 run 的 source、二进制 hash、实际测试清单与依赖闭包。无生产凭据，不接入现有世界。
+仓库 Actions 的 **Storage Acceptance**（[workflow](../../../.github/workflows/storage-acceptance.yml)）只有 `workflow_dispatch` 入口，不改变普通 PR 的 required checks、生产权限或部署。选择待测分支后固定该次 `github.sha`；producer 构建一次 native executables，消费者核对同 run 的 source、二进制 hash、实际测试清单与依赖闭包。无生产凭据，不接入现有世界。workflow 中的诊断探针仅用于排障观测，不产出验收 summary。
 
 存储专项 producer 的 native dev/test 产物固定 `opt-level=2`，同时保留 `debug-assertions=true` 与 `overflow-checks=true`；endpoint 继续使用既有 release/opt-level=3 合同。producer 与 consumer 均核对 Cargo 实际报告的 profile，普通 formal/PR 构建不改变。构建优化不放宽测试工作负载、逻辑/磁盘/时间预算或完整报告要求；不同构建 profile 的测量分别记录，不能直接拼成优化前后性能收益。
 
@@ -51,7 +51,7 @@ gh workflow run storage-acceptance.yml --repo nil-studio/oasis7 --ref main \
 
 full-node 清点可通过 dispatch `inventory_entry_limit` 或 Python 入口 `--inventory-entry-limit` 固定每次扫描的路径上限，默认 5,000,000，合法范围 1..10,000,000；Rust fixture 对应 `OASIS7_STORAGE_INVENTORY_ENTRY_LIMIT`。只有 full-node 用例接收该环境配置，summary 和四次清点报告记录并核对实际值。total、domain、category 共享 `OASIS7_STORAGE_MAX_SECONDS` 冻结的整场绝对截止，遍历不会延长截止；同步文件系统调用不能中途抢占，晚返判 incomplete。预算耗尽保留 partial 并失败。10,000,000 只限定本轮资源风险，不能保证任何所选长跑完成；新预算需在新 run 开始前固定，不把既有失败改判成功。
 
-固定预算：矩阵最多并行 3 组；普通消费者最长 150 分钟；可选容量 job 最长 360 分钟，内部执行预算 18,000 秒、外层 case 截止 19,000 秒。默认消费者及 10 高度校准的容量源语料每域逻辑上限仍为 4GiB；仅可选 `capacity-long` job（1,000/10,000 高度）覆盖为每域 16GiB（17,179,869,184 bytes），不改变正式 writer 的 full-node job 或通用默认值。shadow 每步默认 64MiB，保留产品 1GiB 单步硬限制；磁盘可用空间下限仍为 3GiB。逻辑上限不是磁盘预留，fixture、原始表示、优化表示和元数据的实际占用可能先触达磁盘预算；必须核对该次 CI 主机的真实可用资源，不能从 runner 标签推定足够。16GiB 仍可能不足以完成 10,000 高度，1k/10k 也不保证在 hosted runner 的 6 小时内完成；任何预算耗尽必须保留 partial 进度并使本次失败，不能把较小高度结果改为目标规模通过。
+固定预算：矩阵最多并行 3 组；普通消费者最长 **130 分钟**（见 `.github/workflows/storage-acceptance.yml`）；可选容量 job 最长 360 分钟，内部执行预算 18,000 秒、外层 case 截止 19,000 秒。默认消费者及 10 高度校准的容量源语料每域逻辑上限仍为 4GiB；仅可选 `capacity-long` job（1,000/10,000 高度）覆盖为每域 16GiB（17,179,869,184 bytes），不改变正式 writer 的 full-node job 或通用默认值。shadow 每步默认 64MiB，保留产品 1GiB 单步硬限制；磁盘可用空间下限仍为 3GiB。逻辑上限不是磁盘预留，fixture、原始表示、优化表示和元数据的实际占用可能先触达磁盘预算；必须核对该次 CI 主机的真实可用资源，不能从 runner 标签推定足够。16GiB 仍可能不足以完成 10,000 高度，1k/10k 也不保证在 hosted runner 的 6 小时内完成；任何预算耗尽必须保留 partial 进度并使本次失败，不能把较小高度结果改为目标规模通过。
 
 受保护进程 fixture 的正常停止沿用正式 pending 合同：保留同一 runtime/stop worker，在一次固定总截止内继续等待，停止完成前不释放所有权或重开。C02、C06、survivor 与长历史的正常停止总预算为 120 秒，每次等待最多 10 秒；effect 场景保留 30 秒总预算，已有整场景截止的 healthy fixture 继续受原截止约束。只继续等待准确的 stop-pending 状态，其他错误或总截止耗尽仍失败；这些验收等待界不是产品停止时延 SLO。
 

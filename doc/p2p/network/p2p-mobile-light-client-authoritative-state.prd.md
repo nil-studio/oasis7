@@ -3,15 +3,16 @@
 - 对应设计文档: `doc/p2p/network/p2p-mobile-light-client-authoritative-state.design.md`
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 
-## 目标与 authority
+## 目标与 authority（适用阶段边界）
 
-本三件套是移动轻客户端的当前专业 authority：客户端仅提交签名 intent 并消费权威 delta；权威执行批次以 `state_root`/`data_root` 承诺，并以 challenge、reorg recovery 与 session-key 生命周期约束可见状态。
+本三件套定义**移动端轻客户端的旧/目标专业 profile**：客户端仅提交签名 intent 并消费权威 delta；权威执行批次以 `state_root`/`data_root` 承诺，并以 challenge、reorg recovery 与 session-key 生命周期约束可见状态。它与 Stage S1 公共控制面正交协议（`crates/oasis7_proto/src/orthogonal_intent.rs`，使用 `(world_id, actor_id, session_epoch, client_seq)` 幂等键与有界 `≤ 4,096 B` 签名写入）分别归属不同阶段：本专题的 `batch/challenge/reorg` DTO 及有效挑战、恢复义务不得因 Stage S1 收口而删除，亦不得由 Stage S1 的局部能力推定公开移动端发行或 M5 共识资格已满足。
 
 它收敛 2026-03-06 日期型三件套的稳定语义。旧文件已退役；完成记录从 Git 与 GitHub task evidence 追溯，不得以历史完成叙述推导当前部署、QA 放行、公开可用性、finality 或 release 结论。
 
-## 专业合同
+<a id="专业合同"></a>
+## 专业合同（移动旧/目标 profile）
 
-- 客户端只发送 `intent(player_id, session_pubkey, tick, seq, action, payload_hash, sig)`，不上传权威位置、血量或世界状态，也不承担本地权威模拟。`(player_id, agent_id, seq)` 的同载荷重试可返回幂等 ACK；同序号不同载荷必须拒绝，且 `seq` 与签名 nonce 一致。
+- 客户端只发送 `intent(player_id, session_pubkey, tick, seq, action, payload_hash, sig)`，不上传权威位置、血量或世界状态，也不承担本地权威模拟。`(player_id, agent_id, seq)` 的同载荷重试可返回幂等 ACK；同序号不同载荷必须拒绝，且 `seq` 与签名 nonce 一致（注：Stage S1 公共意图另按 `world/actor/session_epoch/client_seq` 归属，不与本 profile 混用）。
 - 权威批次至少绑定 `batch_id/state_root/data_root`。缺字段、格式非法或与本地批次根不一致时，批次不得被确认。权威 delta 使用 `from_tick/to_tick/batch_id/patches/state_root/authority_sig`，只接受受信权威签名与单调 tick 范围。
 - 批次状态为 `pending -> confirmed -> final`：`pending` 尚未达到 confirm 条件；`confirmed` 已达到确认条件且未被 challenge 阻断；只有达到 final 条件且挑战窗口关闭时才可标为 `final`。非 `final` 数据不得驱动资产结算或排行；链重组是唯一允许撤回已见状态的恢复路径。
 - challenge 使用 `challenge_id/batch_id/recomputed_state_root/recomputed_data_root/slash_record`。窗口内的有效 challenge 进入 `challenged -> resolved`；根不一致必须阻断 `final` 并留下仲裁/处罚记录，根一致不得处罚。重复 challenge 或 resolve 必须幂等拒绝。
@@ -20,7 +21,7 @@
 
 ## 接口 / 数据
 
-本专题的稳定接口为签名 intent、权威 batch/delta、challenge/resolve、snapshot recovery 与 session revoke/rotate；字段、状态转换和权限边界以“专业合同”所列为准。具体 wire encoding、runtime handler 与客户端投影仍由各自专业 authority 维护。
+本专题的稳定接口为移动旧/目标 profile 下的签名 intent、权威 batch/delta、challenge/resolve、snapshot recovery 与 session revoke/rotate；字段、状态转换和权限边界以“专业合同”所列为准。具体 wire encoding、Stage S1 公共协议、runtime handler 与客户端投影仍由各自专业 authority 维护。
 
 ## 里程碑
 

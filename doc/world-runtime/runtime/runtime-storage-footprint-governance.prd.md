@@ -254,11 +254,11 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 - STORAGE-AC-1：bytes_by_dir 保留各目录递归值；total_bytes 按实际目录集合的并集去重，默认嵌套、外置 override 和同目录多字段均只计一次。缺少路径关系的旧字段必须给不可确定/不完整诊断，不能硬编码忽略子目录或把未知当 0。
 - STORAGE-AC-2：只有明确 `last_gc_result=failed` 产生 storage_gc_failed/critical。success、not_run、not_available、unknown 和缺字段分别保留含义；非失败不伪造失败，也不自动证明健康。degraded_reason/orphan 的独立异常不得丢失。
 - STORAGE-AC-3：worker、status 与持久 JSON 对 effective interval 使用同一实际配置；必要时区分 requested/default/effective，不能把声明值当实际调度。首次采集、门槛和慢采集不重叠分别验证，degraded 通知独立更新。
-- STORAGE-AC-4：独立 `oasis7-runtime-storage-gate.sh` 普通评估先保存完整 JSON/Markdown，再令 PASS=0、FAIL 非零；终端展示状态和报告路径。无效输入/读取/写报告失败仍非零，不能由最后一次 echo 掩盖，也不能吞异常以制造报告。
-- STORAGE-AC-5：dry-run 只预览配置，不读 status 源、不发请求、不运行评估或 GC。省略 expected-profile 及三个合法 profile 均能输出类型正确的 JSON 与完整 Markdown；预览成功不表示存储通过。
+- STORAGE-AC-4（原独立脚本已随 #7446 移除）：原独立 `oasis7-runtime-storage-gate.sh` 命令已于 #7446 删除，不再作为当前 `main` 可运行入口（对应历史样本见固定证据 `doc/world-runtime/evidence/runtime-storage-gate-sample-2026-03-10.md`）。后续若恢复或提供等价评估入口，仍须先保存完整 JSON/Markdown 再令 PASS=0、FAIL 非零，且无效输入/读写失败非零退出；当前缺失独立 gate 覆盖标为待验证，不新设门禁。
+- STORAGE-AC-5：dry-run 只预览配置，不读 status 源、不发请求、不运行评估或 GC。省略 expected-profile 及三个合法 profile 均能输出类型正确的 JSON 与完整 Markdown；预览成功不表示存储通过（原脚本已随 #7446 移除，现行仅按实际可运行且同义检查核验）。
 
 验收覆盖嵌套并集、GC 六类状态、30000/15000/5000ms 实际配置、profile/checkpoint/orphan/degraded/GC
-各负例与健康正例；普通 Gate 和 dry-run 分别记录进程退出码、JSON、Markdown 与 stderr。
+各负例与健康正例；目录/GC/状态及恢复要求保持不变，缺失等价可运行检查时标为待验证，不以历史样本代签。
 观测报告、独立 CLI gate 与真实 release gate 接线不是同一个验收，不能用其中一项通过代替另一项。
 
 ## 5. Risks & Roadmap
