@@ -208,6 +208,10 @@ mod namespace_tests;
 #[cfg(all(test, windows))]
 #[path = "windows_namespace_bank.rs"]
 mod namespace_bank;
-#[cfg(all(test, not(windows)))]
+#[cfg(all(test, unix))]
 #[path = "unix_namespace_bank.rs"]
+mod namespace_bank;
+
+#[cfg(all(test, not(any(unix, windows))))]
+#[path = "unsupported_namespace_bank.rs"]
 mod namespace_bank;

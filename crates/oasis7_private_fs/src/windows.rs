@@ -697,6 +697,11 @@ impl PrivateFile {
         self.named()?;
         self.file.set_len(size)
     }
+    /// Acquire the actual file lock while retaining its directory capability.
+    pub fn lock(&self) -> io::Result<()> {
+        self.usable()?;
+        self.file.lock()
+    }
     pub fn try_lock(&self) -> Result<(), fs::TryLockError> {
         self.usable().map_err(fs::TryLockError::Error)?;
         self.file.try_lock()
