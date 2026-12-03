@@ -9,9 +9,6 @@ mod incremental_world_balances;
 #[path = "suites/incremental_authorization_mapsets.rs"]
 mod incremental_authorization_mapsets;
 #[cfg(feature = "test_tier_full")]
-#[path = "suites/incremental_world_rule_supply_pages.rs"]
-mod incremental_world_rule_supply_pages;
-#[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_delivery_cursor.rs"]
 mod incremental_delivery_cursor;
 #[cfg(feature = "test_tier_full")]
@@ -68,6 +65,9 @@ mod incremental_world_rule_supply_failures;
 #[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_world_rule_supply_genesis.rs"]
 mod incremental_world_rule_supply_genesis;
+#[cfg(feature = "test_tier_full")]
+#[path = "suites/incremental_world_rule_supply_pages.rs"]
+mod incremental_world_rule_supply_pages;
 #[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_world_text_maps.rs"]
 mod incremental_world_text_maps;
