@@ -136,7 +136,8 @@ test('workflow tools authorize a historical checkout independently of its old ac
       GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
     const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
-    assert.match(execFileSync('python3',[path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
+    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned);
+    assert.match(execFileSync('/usr/bin/python3',['-s',path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
       {cwd:repositoryRoot,encoding:'utf8'}),/Archive inspection/);
     const sdk = await import(pathToFileURL(path.join(directory,'vendor/actions-cache-explicit-context/index.mjs')));
     const sandbox = path.join(root,'home/runner/work/oasis7/oasis7');
@@ -146,21 +147,32 @@ test('workflow tools authorize a historical checkout independently of its old ac
     await fs.writeFile(path.join(cache,'payload'),'original');
     await sdk.tar.createTar(archive,[path.relative(sandbox,cache)],'zstd-without-long',sandbox);
     const packed = path.join(archive,sdk.utils.getCacheFileName('zstd-without-long'));
-    const inspect = () => execFileSync('python3',[
-      path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'inspect','wasm-bindgen',
-      '--bindgen-version','0.2.130','--archive',packed,
-    ],{cwd:repositoryRoot,encoding:'utf8'});
-    if (process.platform === 'darwin' && (await fs.lstat('/home')).isSymbolicLink()) {
-      assert.throws(inspect,/archive destination uses a symlink/);
-    } else {
-      const inspected = JSON.parse(inspect());
-      assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
-    }
+    const marker = path.join(root,'user-site-ran');
+    const inspectorEnv = {PATH:process.env.PATH,HOME:path.join(root,'user-home')};
+    const site = execFileSync('/usr/bin/python3',['-s','-c','import site; print(site.getusersitepackages())'],{env:inspectorEnv,encoding:'utf8'}).trim();
+    assert.ok(site.startsWith(inspectorEnv.HOME + path.sep));
+    await fs.mkdir(site,{recursive:true});
+    await fs.writeFile(path.join(site,'usercustomize.py'),`import pathlib; pathlib.Path(${JSON.stringify(marker)}).write_text('ran')\n`);
+    const bindHelper = text => new Function('execFileSync','inspectorRoot','metadata','workspace',
+      'return (' + text.slice(text.indexOf('function helper('),text.indexOf('async function save(')).trim() + ')')(
+      execFileSync,directory,{bindgenLockVersion:'0.2.130'},repositoryRoot);
+    const checkInspect = async helper => {
+      const inspect = () => helper('inspect','wasm-bindgen',['--archive',packed],inspectorEnv,70_000);
+      if (process.platform === 'darwin' && (await fs.lstat('/home')).isSymbolicLink()) {
+        assert.throws(inspect,/archive destination uses a symlink/);
+      } else {
+        const inspected = inspect();
+        assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
+      }
+    };
+    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','f0e455ccdc1695715c0f5446eb0cff04e48d6198:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
+    assert.equal(await fs.readFile(marker,'utf8'),'ran'); await fs.unlink(marker);
+    await checkInspect(bindHelper(await fs.readFile(path.join(directory,'.github/actions/full-regression-cache/run.mjs'),'utf8')));
+    await assert.rejects(fs.stat(marker),{code:'ENOENT'});
     await fs.rm(cache,{recursive:true});
     await sdk.tar.extractTar(packed,'zstd-without-long',sandbox);
     assert.equal(await fs.readFile(path.join(cache,'payload'),'utf8'),'original');
     assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
-    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned);
     const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
       resolvedSource:tools.resolveCandidateSource(source,repositoryRoot,poisoned),platform:'linux',uid:1001,gid:1001};
     const environment = {GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'nil-studio/oasis7',

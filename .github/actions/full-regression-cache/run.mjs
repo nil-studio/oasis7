@@ -39,7 +39,7 @@ async function dispatchInputs() {
 }
 
 function helper(operation, role, extra, env, timeout) {
-  const command = [`${inspectorRoot}/scripts/ci-trusted-full-regression-cache.py`, operation, role, ...extra];
+  const command = ['-s', `${inspectorRoot}/scripts/ci-trusted-full-regression-cache.py`, operation, role, ...extra];
   if (role === 'wasm-bindgen') command.push('--bindgen-version', metadata.bindgenLockVersion);
   return JSON.parse(execFileSync('/usr/bin/python3', command, {
     cwd:workspace, env, timeout, encoding:'utf8', maxBuffer:64 * 1024,
