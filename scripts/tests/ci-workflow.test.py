@@ -196,12 +196,12 @@ def workspace_support_image_matrix(job):
     keys = {'host': 'ci-shared-native-trusted-v4',
             'image': f'{container[2]}-{container[3]}'}
     if container[1]:
-        keys['signer-image'] = 'ci-rust-build-' + container[1]
+        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
         matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
         assert len(matching) == 1
-        assert f'          shared-key: {key}\n' in matching[0]
+        assert any(f'          shared-key: {k}\n' in matching[0] for k in (key if isinstance(key, tuple) else (key,)))
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
     return keys['image']
@@ -495,6 +495,20 @@ def browser_archive_cache_writer(job):
     return admissions
 
 
+def job_if_truth_table(job):
+    header = job.split('    steps:', 1)[0]
+    matches = re.findall(r'^    if:[ \t]*(?:[>|]-?[ \t]*\n((?:      .+\n?)+)|([^\n]+))$', header, re.M)
+    assert len(matches) == 1, 'job requires a single top-level if: guard'
+    expr = ' '.join((matches[0][0] or matches[0][1]).split()).replace('&&', ' and ').replace('||', ' or ')
+    def run(e, r, m, d):
+        p = expr
+        for k, v in (('github.event_name', e), ('github.ref', r), ('github.workflow_sha', 'a' if m else 'b'), ('github.sha', 'a'), ('inputs.run_mode', d)):
+            p = p.replace(k, repr(v))
+        return bool(eval(p, {'__builtins__': {}}, {}))
+    return {(e, r, m, d): run(e, r, m, d) for e in ('schedule', 'workflow_dispatch', 'push', 'pull_request', 'workflow_run')
+            for r in ('refs/heads/main', 'refs/heads/topic', 'refs/pull/1/merge', 'refs/tags/v1') for m in (False, True) for d in ('full', 'image-native', 'image-support', '')}
+
+
 def image_cache_admission_layout(job, cache, save_condition):
     """Recognize the complete before/after layouts during container rollout."""
     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
@@ -582,7 +596,8 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 else r'ghcr.io/nil-studio/oasis7/ci-rust-(?:wasm-)?build@sha256:[0-9a-f]{64}'
             )
             assert re.fullmatch(expected_image_re, row['image'])
-            assert row['namespace'] == row['image'].rsplit('/', 1)[1].replace('@sha256:', '-')
+            base_ns = row['image'].rsplit('/', 1)[1].replace('@sha256:', '-')
+            assert row['namespace'] in ((base_ns, base_ns.replace('ci-rust-build-', 'ci-rust-build-components-', 1)) if family == 'rust-image-components' else (base_ns,))
             if name in ('viewer-js-required', 'viewer-performance-report'):
                 assert ("needs.select.outputs.viewer_image_compatible == 'true' && '"
                         + row['image'] + "' || ''") in reader
@@ -712,15 +727,15 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         image_namespace = 'ci-rust-build-' + digest[1]
         assert families.get('rust-image-native') == (image_namespace, '.github/workflows/rust-cache.yml', image_writer)
         assert 'shared-key: ' + image_namespace + '\n' in job
-        assert "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha" in job
-        assert ("github.event_name == 'workflow_dispatch' && inputs.run_mode == 'image-native'" in job or all(
-            tok in job for tok in ("github.event_name == 'schedule'", "github.event_name == 'workflow_dispatch'",
-                                   "inputs.run_mode == 'full'", "inputs.run_mode == 'image-native'")))
+        table = job_if_truth_table(job)
+        dispatch_only = {k: k[1] == 'refs/heads/main' and k[2] and k[0] == 'workflow_dispatch' and k[3] == 'image-native' for k in table}
+        sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] == 'schedule' or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
+        assert table in (dispatch_only, sched_dispatch), 'rust-image-native-cache if: must match trusted main policy'
         assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: rust-image-native\n' in job
         caches = rust_cache_steps(job)
         assert len(caches) == 1
         base_save = "job.status == 'success' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha"
-        image_cache_admission_layout(job, caches[0], (base_save + " && inputs.run_mode == 'image-native'", base_save))
+        image_cache_admission_layout(job, caches[0], base_save + " && inputs.run_mode == 'image-native'" if table == dispatch_only else base_save)
         tool_jobs.add(image_writer)
     else:
         assert 'rust-image-native' not in families
@@ -1614,23 +1629,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('cache-mode: write', writer)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', writer)
         self.assertNotIn('test "$ACTIONS_CACHE_MODE"', writer)
-        header = writer.split('    runs-on:', 1)[0]
-        expression = ' '.join(header.split('    if:', 1)[1].strip().removeprefix('>-').split())
-        for event in ('schedule', 'workflow_dispatch', 'push', 'pull_request', 'workflow_run'):
-            for ref in ('refs/heads/main', 'refs/heads/topic', 'refs/pull/1/merge', 'refs/tags/v1'):
-                for matching in (False, True):
-                    for mode in ('full', 'image-native', ''):
-                        values = {'github.event_name': event, 'github.ref': ref,
-                                  'github.workflow_sha': 'a' if matching else 'b',
-                                  'github.sha': 'a', 'inputs.run_mode': mode}
-                        predicate = expression
-                        for token, value in values.items():
-                            predicate = predicate.replace(token, repr(value))
-                        predicate = predicate.replace('&&', ' and ').replace('||', ' or ')
-                        with self.subTest(event=event, ref=ref, matching=matching, mode=mode):
-                            self.assertEqual(eval(predicate, {'__builtins__': {}}, {}),
-                                ref == 'refs/heads/main' and matching
-                                and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
+        for (event, ref, matching, mode), actual in job_if_truth_table(writer).items():
+            with self.subTest(event=event, ref=ref, matching=matching, mode=mode):
+                self.assertEqual(actual, ref == 'refs/heads/main' and matching and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
 
     def test_shared_cache_checkout_verifies_actual_current_main_source(self):
         cache_workflow, writer = self.shared_cache_workflow()
