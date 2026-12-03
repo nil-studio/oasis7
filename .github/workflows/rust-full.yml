@@ -4236,10 +4236,22 @@ jobs:
       - name: Export workflow-owned candidate cache tools
         run: |
           /usr/bin/python3 -I - <<'PY_CACHE_POLICY'
-          import os, pathlib, re, subprocess, tempfile
+          import os, pathlib, re, subprocess
           policy = os.environ['GITHUB_WORKFLOW_SHA']
           assert re.fullmatch(r'[a-f0-9]{40}', policy)
-          root = pathlib.Path(tempfile.mkdtemp(prefix='candidate-cache-policy-', dir=os.environ['RUNNER_TEMP']))
+          workspace = pathlib.Path.cwd()
+          ancestor = pathlib.Path(workspace.anchor)
+          for part in workspace.parts[1:]:
+              ancestor /= part
+              assert ancestor.is_dir() and not ancestor.is_symlink()
+          target = workspace / 'target'
+          try:
+              target.mkdir(mode=0o700)
+          except FileExistsError:
+              assert target.is_dir() and not target.is_symlink()
+          root = target / 'ci-candidate-cache-policy'
+          root.mkdir(mode=0o700)
+          assert not root.is_symlink()
           names = [
               '.github/actions/full-regression-cache/run.mjs',
               'scripts/ci-trusted-full-regression-cache-roles.mjs',
@@ -4263,6 +4275,8 @@ jobs:
               target.parent.mkdir(parents=True, exist_ok=True)
               with target.open('xb') as stream:
                   stream.write(data)
+          with (root / 'action.yml').open('x') as stream:
+              stream.write('name: Workflow-owned candidate cache restore\ndescription: Read-only policy consumer\nruns:\n  using: node24\n  main: .github/actions/full-regression-cache/run.mjs\n')
           with open(os.environ['GITHUB_ENV'], 'a') as stream:
               stream.write(f'OASIS7_CANDIDATE_CACHE_POLICY_ROOT={root}\n')
           PY_CACHE_POLICY
@@ -4280,7 +4294,7 @@ jobs:
           INPUT_BINDGEN-VERSION: ${{ steps.bindgen-meta.outputs.version }}
           INPUT_BINDGEN-HELPERS-DIGEST: ${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
           INPUT_KEY: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.bindgen-meta.outputs.version }}-${{ hashFiles('scripts/ensure-wasm-bindgen-cli.sh', 'scripts/wasm-bindgen-cli-common.sh') }}
-        run: /opt/oasis7-node22/bin/node "$OASIS7_CANDIDATE_CACHE_POLICY_ROOT/.github/actions/full-regression-cache/run.mjs"
+        uses: ./target/ci-candidate-cache-policy
       - name: Prepare exact wasm-bindgen tool directory
         id: prepare-bindgen
         shell: bash
