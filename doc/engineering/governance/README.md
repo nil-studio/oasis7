@@ -40,12 +40,12 @@
 ./scripts/ci-tests.sh required
 ```
 
-按需只读资产反熵诊断（不作为 PR 阻断硬门禁，输出候选后须按反证核验再归并有界 Issue）：
+按需只读资产反熵诊断（不作为 PR 阻断硬门禁，输出候选后须按反证核验再归并有界 Issue；其中 `reachability` / `test-audit` 随同批 PR `#8229` / `#8234` 落地后可用）：
 
 ```bash
 python3 ./scripts/check-governance-hygiene-impact.py --base origin/main --head HEAD
-python3 ./scripts/check-governance-hygiene-reachability.py --with-cargo-machete --with-viewer-knip
-python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
+[[ ! -f ./scripts/check-governance-hygiene-reachability.py ]] || python3 ./scripts/check-governance-hygiene-reachability.py --with-cargo-machete --with-viewer-knip
+[[ ! -f ./scripts/check-governance-hygiene-test-audit.py ]] || python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
 ```
 
 ### 分类规则

@@ -3,13 +3,13 @@
 
 Enforces strictly the two baseline single-tree diff rules (paired with
 `check-rust-hygiene.py` in `rust_baseline` for the 3-rule V2 gate):
-1. Active `.md` newly added lines (`+` in `git diff base..head`) must not
-   introduce broken backticked explicit repo paths (`crates/*`, `scripts/*`,
-   `tools/*`, `.github/workflows/*.yml`) or missing `cargo ... -p <pkg>`
-   workspace packages (delegated to `check-governance-hygiene-impact.py`).
-2. Newly added or modified files (`--diff-filter=AM` in `base..head`, plus
-   local staged/untracked additions when `OASIS7_LOCAL_CHECK=1`) must not
-   commit runtime scratch artifacts:
+1. Active `.md` newly added lines (`+` in `git diff merge_base..head`, or
+   against the live worktree when `OASIS7_LOCAL_CHECK=1`) must not introduce
+   broken backticked explicit repo paths (`crates/*`, `scripts/*`, `tools/*`,
+   `.github/workflows/*.yml`) or missing `cargo ... -p <pkg>` workspace packages.
+2. Newly added, copied, renamed, or modified files (`--diff-filter=ACMR
+   --no-renames -z` from `merge_base..head`, plus local staged/untracked
+   additions when `OASIS7_LOCAL_CHECK=1`) must not commit runtime scratch files:
    - `.pm/**` transient runtime receipts/tasks/scratch (preserving `.pm/README.md`
      and `.pm/.gitignore` maintenance edits; historical tracked files remain
      untouched when unmodified),
@@ -19,7 +19,8 @@ Enforces strictly the two baseline single-tree diff rules (paired with
    - unmanaged `*.log` files (excluding `third_party/` and `vendor/`).
 
 All findings follow `path:line | rule_id | single-step fix`. Invalid Git
-revisions or unreadable repository inputs exit with code `2` (never silent green).
+revisions, unrelated histories, or unreadable repository inputs exit with code
+`2` (never silent green).
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ def _load_impact_module(scripts_dir: Path):
     return mod
 
 
-def _verify_commit_ref(repo_root: Path, rev: str) -> None:
+def _verify_commit_ref(repo_root: Path, rev: str) -> str:
     res = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
         capture_output=True,
@@ -64,18 +65,35 @@ def _verify_commit_ref(repo_root: Path, rev: str) -> None:
     )
     if res.returncode != 0:
         raise GovernanceHygieneError(f"Invalid git revision `{rev}`: {res.stderr.strip()}")
+    return res.stdout.strip()
+
+
+def _resolve_merge_base(repo_root: Path, base: str, head: str) -> str:
+    _verify_commit_ref(repo_root, base)
+    _verify_commit_ref(repo_root, head)
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), "merge-base", base, head],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        raise GovernanceHygieneError(
+            f"Unable to resolve merge-base between `{base}` and `{head}`: {res.stderr.strip()}"
+        )
+    return res.stdout.strip()
 
 
 def classify_runtime_scratch_path(rel_path: str) -> str | None:
     """Return single-step fix message if `rel_path` is a forbidden runtime scratch file."""
-    norm = rel_path.strip().replace("\\", "/").removeprefix("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./")
     if not norm or norm.startswith(("third_party/", "vendor/")):
         return None
     parts = norm.split("/")
     name = parts[-1]
 
     if norm.startswith(".pm/"):
-        if norm in ALLOWED_PM_MAINTENANCE_PATHS or "archive" in parts or "evidence" in parts:
+        if norm in ALLOWED_PM_MAINTENANCE_PATHS:
             return None
         return "Remove `.pm/` runtime receipt/task scratch from commit (retired PM runtime state must not enter Git)."
 
@@ -93,6 +111,22 @@ def classify_runtime_scratch_path(rel_path: str) -> str | None:
     return None
 
 
+def _run_nul_paths(repo_root: Path, args: list[str]) -> set[str]:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        err_txt = res.stderr.decode("utf-8", errors="replace").strip()
+        raise GovernanceHygieneError(f"git {' '.join(args[:3])} failed ({res.returncode}): {err_txt}")
+    return {
+        entry.decode("utf-8", errors="surrogateescape")
+        for entry in res.stdout.split(b"\0")
+        if entry
+    }
+
+
 def check_diff_runtime_scratch_files(
     repo_root: Path,
     base: str,
@@ -100,42 +134,31 @@ def check_diff_runtime_scratch_files(
     *,
     include_local_worktree: bool = False,
 ) -> list[dict[str, Any]]:
-    _verify_commit_ref(repo_root, base)
-    _verify_commit_ref(repo_root, head)
+    merge_base = _resolve_merge_base(repo_root, base, head)
 
-    res = subprocess.run(
+    candidate_paths = _run_nul_paths(
+        repo_root,
         [
-            "git",
-            "-C",
-            str(repo_root),
             "diff",
             "--name-only",
-            "--diff-filter=AM",
-            "--no-color",
-            base,
+            "--diff-filter=ACMR",
+            "--no-renames",
+            "-z",
+            merge_base,
             head,
+            "--",
         ],
-        capture_output=True,
-        text=True,
-        check=False,
     )
-    if res.returncode != 0:
-        raise GovernanceHygieneError(f"git diff failed ({res.returncode}): {res.stderr.strip()}")
-
-    candidate_paths = {ln.strip() for ln in res.stdout.splitlines() if ln.strip()}
 
     if include_local_worktree:
-        for extra_cmd in (
-            ["git", "-C", str(repo_root), "diff", "--cached", "--name-only", "--diff-filter=AM"],
-            ["git", "-C", str(repo_root), "diff", "--name-only", "--diff-filter=AM"],
-            ["git", "-C", str(repo_root), "ls-files", "--others", "--exclude-standard"],
+        for extra_args in (
+            ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "--no-renames", "-z", "--"],
+            ["diff", "--name-only", "--diff-filter=ACMR", "--no-renames", "-z", "--"],
+            ["ls-files", "--others", "--exclude-standard", "-z"],
         ):
-            extra = subprocess.run(extra_cmd, capture_output=True, text=True, check=False)
-            if extra.returncode != 0:
-                raise GovernanceHygieneError(
-                    f"git worktree inspection failed ({extra.returncode}): {extra.stderr.strip()}"
-                )
-            candidate_paths.update(ln.strip() for ln in extra.stdout.splitlines() if ln.strip())
+            candidate_paths.update(_run_nul_paths(repo_root, extra_args))
+        # Exclude paths deleted in worktree so staged-then-deleted local scratch doesn't misfire
+        candidate_paths = {rel for rel in candidate_paths if (repo_root / rel).exists() or (repo_root / rel).is_symlink()}
 
     findings: list[dict[str, Any]] = []
     for rel in sorted(candidate_paths):
@@ -164,13 +187,17 @@ def run_incremental_hygiene_checks(
         raise GovernanceHygieneError(f"Repository root does not exist: {repo_root}")
 
     t0 = time.monotonic()
-    _verify_commit_ref(repo_root, base)
-    _verify_commit_ref(repo_root, head)
+    _resolve_merge_base(repo_root, base, head)
 
     scripts_dir = Path(__file__).resolve().parent
     impact_mod = _load_impact_module(scripts_dir)
     try:
-        doc_findings = impact_mod.check_diff_added_doc_paths(repo_root, base, head)
+        doc_findings = impact_mod.check_diff_added_doc_paths(
+            repo_root,
+            base,
+            head,
+            include_local_worktree=include_local_worktree,
+        )
     except Exception as exc:  # noqa: BLE001
         raise GovernanceHygieneError(str(exc)) from exc
 

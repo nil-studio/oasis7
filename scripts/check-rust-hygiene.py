@@ -237,7 +237,9 @@ def is_test_source_path(rel_path: str) -> bool:
     name = Path(rel_path).name
     if "tests" in parts or "benches" in parts or "examples" in parts:
         return True
-    if name.endswith(("_tests.rs", "_test.rs")) or name.startswith("tests_"):
+    if name in ("tests.rs", "test.rs", "test_support.rs"):
+        return True
+    if name.endswith(("_tests.rs", "_test.rs", "_test_support.rs", "_test_stub.rs")) or name.startswith("tests_"):
         return True
     return False
 
@@ -249,11 +251,31 @@ class RustHygieneError(RuntimeError):
     """Raised when git diff or repository inputs cannot be evaluated."""
 
 
-def _comment_has_issue_ref(line_text: str) -> bool:
-    idx = line_text.find("//")
-    if idx < 0:
-        return False
-    return bool(ISSUE_REF_RE.search(line_text[idx:]))
+def _split_rust_code_and_comment(line_text: str) -> tuple[str, str]:
+    """Split line at the first `//` outside string literals so URLs or comment prose don't misfire."""
+    in_str = False
+    escape = False
+    i = 0
+    n = len(line_text)
+    while i < n:
+        ch = line_text[i]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line_text[i + 1] == "/":
+            return line_text[:i], line_text[i:]
+        i += 1
+    return line_text, ""
 
 
 def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> list[str]:
@@ -267,14 +289,29 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
         if verify.returncode != 0:
             raise RustHygieneError(f"invalid git revision `{rev}`: {verify.stderr.strip()}")
 
+    mb = subprocess.run(
+        ["git", "-C", str(repo_root), "merge-base", base, head],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mb.returncode != 0 or not mb.stdout.strip():
+        raise RustHygieneError(
+            f"unable to resolve merge-base between `{base}` and `{head}`: {mb.stderr.strip()}"
+        )
+    merge_base = mb.stdout.strip()
+
     cmd = [
         "git",
         "-C",
         str(repo_root),
+        "-c",
+        "core.quotePath=false",
         "diff",
         "--unified=1",
+        "--diff-filter=ACMR",
         "--no-color",
-        base,
+        merge_base,
         head,
         "--",
         ":(glob)crates/*/src/**/*.rs",
@@ -286,35 +323,47 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
 
     violations: list[str] = []
     current_file: str | None = None
-    prev_line_text = ""
+    prev_comment_text = ""
     current_line_no = 0
     hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
     for raw_line in result.stdout.splitlines():
+        if raw_line.startswith("diff --git ") or raw_line == "+++ /dev/null":
+            current_file = None
+            prev_comment_text = ""
+            continue
         if raw_line.startswith("+++ b/"):
             current_file = raw_line[6:]
-            prev_line_text = ""
+            prev_comment_text = ""
             continue
         if raw_line.startswith("@@"):
             m = hunk_re.match(raw_line)
             current_line_no = int(m.group(1)) if m else 0
-            prev_line_text = ""
+            prev_comment_text = ""
             continue
         if current_file is None or is_test_source_path(current_file):
             continue
         if raw_line.startswith("+") and not raw_line.startswith("+++"):
             text = raw_line[1:]
-            if ALLOW_DEAD_CODE_RE.search(text):
-                if not (_comment_has_issue_ref(text) or _comment_has_issue_ref(prev_line_text)):
+            code_part, comment_part = _split_rust_code_and_comment(text)
+            m_attr = ALLOW_DEAD_CODE_RE.search(code_part)
+            if m_attr:
+                attr_text = m_attr.group(0)
+                has_issue = (
+                    bool(ISSUE_REF_RE.search(comment_part))
+                    or bool(ISSUE_REF_RE.search(prev_comment_text))
+                    or bool(ISSUE_REF_RE.search(attr_text))
+                )
+                if not has_issue:
                     violations.append(
                         f"{current_file}:{current_line_no} | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE | "
                         "Add an explanatory comment referencing `#<issue>` on the same or preceding line "
                         "(e.g. `// dark: #7863`)."
                     )
-            prev_line_text = text
+            prev_comment_text = comment_part
             current_line_no += 1
         elif raw_line.startswith(" "):
-            prev_line_text = raw_line[1:]
+            _, prev_comment_text = _split_rust_code_and_comment(raw_line[1:])
             current_line_no += 1
     return violations
 
