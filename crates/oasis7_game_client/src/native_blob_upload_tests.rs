@@ -102,12 +102,12 @@ fn expected(raw: &[u8], r: &PresignRequest, t: Option<UploadTicket>) -> Expected
     )
     .unwrap()
 }
-fn read_request(stream: &mut TcpStream) -> (String, Vec<(String, String)>, Vec<u8>) {
+fn read_request(stream: &mut TcpStream) -> io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
     let mut h = Vec::new();
     while !h.ends_with(b"\r\n\r\n") {
         assert!(h.len() < 16384);
         let mut b = [0];
-        stream.read_exact(&mut b).unwrap();
+        stream.read_exact(&mut b)?;
         h.push(b[0]);
     }
     let text = String::from_utf8(h).unwrap();
@@ -133,20 +133,47 @@ fn read_request(stream: &mut TcpStream) -> (String, Vec<(String, String)>, Vec<u
         .parse()
         .unwrap();
     let mut body = vec![0; len];
-    stream.read_exact(&mut body).unwrap();
-    (path, headers, body)
+    stream.read_exact(&mut body)?;
+    Ok((path, headers, body))
 }
-fn send(stream: &mut TcpStream, body: &[u8]) {
-    write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).unwrap();
+fn send(stream: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
     for part in body.chunks(37) {
-        if stream.write_all(part).is_err() {
-            break;
+        stream.write_all(part)?;
+    }
+    Ok(())
+}
+struct Server {
+    finished: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+impl Server {
+    fn join(mut self, case: u8) {
+        self.finished.store(true, Ordering::Release);
+        self.thread
+            .take()
+            .unwrap()
+            .join()
+            .unwrap_or_else(|error| panic!("upload fixture case {case}: {error:?}"));
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.finished.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
         }
     }
 }
 // Test service signs fixture storage assertions; it is not a Host or real CAS installation.
-fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
+fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> Server {
+    let finished = Arc::new(AtomicBool::new(false));
+    let stopped = finished.clone();
+    let thread = thread::spawn(move || {
         listener.set_nonblocking(true).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let accept = || {
@@ -156,18 +183,34 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
                         s.set_nonblocking(false).unwrap();
                         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                         s.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
-                        return s;
+                        return Some(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline);
+                        if case == 5 && stopped.load(Ordering::Acquire) {
+                            return None;
+                        }
+                        assert!(Instant::now() < deadline, "upload fixture case {case}");
                         thread::sleep(Duration::from_millis(2));
                     }
                     Err(e) => panic!("{e}"),
                 }
             }
         };
-        let mut socket = accept();
-        let (path, headers, raw) = read_request(&mut socket);
+        let Some(mut socket) = accept() else { return };
+        let (path, headers, raw) = match read_request(&mut socket) {
+            Ok(request) => request,
+            Err(error) if case == 5 => {
+                assert!(matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                ));
+                return;
+            }
+            Err(error) => panic!("upload fixture case {case}: {error}"),
+        };
         assert_eq!(path, PRESIGN_PATH);
         assert_eq!(
             headers
@@ -188,6 +231,15 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
         .unwrap();
         if case == 5 {
             thread::sleep(Duration::from_millis(150));
+            let signed = expected(&raw, &request, None)
+                .sign(
+                    100,
+                    StorageResult::AlreadyPresent,
+                    &hex::encode(key(9).to_bytes()),
+                )
+                .unwrap();
+            // A client ignoring the deadline receives valid success, not a disconnect.
+            let _ = send(&mut socket, &serde_json::to_vec(&signed).unwrap());
             return;
         }
         if case == 11 {
@@ -201,7 +253,7 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
                 )
                 .unwrap();
             thread::sleep(Duration::from_millis(10));
-            send(&mut socket, &serde_json::to_vec(&signed).unwrap());
+            send(&mut socket, &serde_json::to_vec(&signed).unwrap()).unwrap();
             return;
         }
         if case >= 6 {
@@ -259,13 +311,13 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
         if case == 3 {
             signed.payload.request.cid = [3; 32];
         }
-        send(&mut socket, &serde_json::to_vec(&signed).unwrap());
+        send(&mut socket, &serde_json::to_vec(&signed).unwrap()).unwrap();
         drop(socket);
         if case == 1 || case == 3 {
             return;
         }
-        let mut socket = accept();
-        let (path, headers, body) = read_request(&mut socket);
+        let mut socket = accept().expect("upload phase requires a real request");
+        let (path, headers, body) = read_request(&mut socket).unwrap();
         assert_eq!(path, UPLOAD_PATH);
         assert_eq!(
             headers
@@ -315,10 +367,21 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
         if case == 2 {
             signed.signature_hex = "00".repeat(64);
         }
-        send(&mut socket, &serde_json::to_vec(&signed).unwrap());
-    })
+        send(&mut socket, &serde_json::to_vec(&signed).unwrap()).unwrap();
+    });
+    Server {
+        finished,
+        thread: Some(thread),
+    }
 }
 fn network(case: u8, two: bool) -> bool {
+    network_with_timeout(
+        case,
+        two,
+        Duration::from_millis(if case == 5 { 50 } else { 5000 }),
+    )
+}
+fn network_with_timeout(case: u8, two: bool, timeout: Duration) -> bool {
     let (r, cert, mut source) = fixture(two);
     if case == 1 {
         source.proofs.clear();
@@ -328,11 +391,11 @@ fn network(case: u8, two: bool) -> bool {
         endpoint: format!("http://{}", listener.local_addr().unwrap()),
         world: world(),
         service_public_key: hex::encode(key(9).verifying_key().to_bytes()),
-        timeout: Duration::from_millis(if case == 5 { 50 } else { 5000 }),
+        timeout,
     };
     let server = serve(listener, r.clone(), case);
     let result = upload_blob(&config, r, &cert, &key(8), source);
-    server.join().unwrap();
+    server.join(case);
     if case == 11 {
         assert_eq!(
             result.as_ref().err().map(String::as_str),
@@ -364,6 +427,60 @@ fn native_upload_bad_presign_and_bad_stored_never_succeed() {
 fn native_upload_disconnect_and_absolute_deadline_remain_unknown() {
     assert!(!network(4, true));
     assert!(!network(5, false));
+}
+#[test]
+fn native_upload_deadline_before_connect_does_not_require_a_server_request() {
+    assert!(!network_with_timeout(5, false, Duration::from_nanos(1)));
+}
+#[test]
+fn native_upload_valid_late_tcp_response_cannot_complete_after_absolute_deadline() {
+    let (request, cert, _) = fixture(false);
+    let raw = serde_json::to_vec(
+        &sign_read_request(PRESIGN_PATH, &request, &hex::encode(key(8).to_bytes())).unwrap(),
+    )
+    .unwrap();
+    let expected = expected(&raw, &request, None);
+    let client = crate::formal_read_http_client(Duration::from_secs(5)).unwrap();
+    for expired in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}{PRESIGN_PATH}", listener.local_addr().unwrap());
+        let server = serve(listener, request.clone(), 5);
+        let deadline = Instant::now() + Duration::from_millis(if expired { 50 } else { 5000 });
+        let late = client
+            .post(url)
+            .header("x-oasis7-session-certificate", hex::encode(&cert))
+            .body(raw.clone())
+            .send()
+            .unwrap();
+        let result = response(late, &expected, deadline);
+        if expired {
+            assert_eq!(result.err().as_deref(), Some("upload deadline"));
+        } else {
+            assert!(matches!(
+                result.unwrap().payload().result,
+                StorageResult::AlreadyPresent
+            ));
+        }
+        server.join(5);
+    }
+}
+#[test]
+fn native_upload_deadline_fixture_reaps_partial_header_and_body_cancellation() {
+    for partial in [
+        b"POST /v1/blobs/presign HTTP/1.1\r\nContent-Len".as_slice(),
+        b"POST /v1/blobs/presign HTTP/1.1\r\nContent-Length: 20\r\n\r\n{",
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let server = serve(listener, fixture(false).0, 5);
+        socket.write_all(partial).unwrap();
+        socket.shutdown(std::net::Shutdown::Write).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+        server.join(5);
+    }
 }
 #[test]
 fn native_upload_source_proof_cid_length_and_tail_are_checked() {
