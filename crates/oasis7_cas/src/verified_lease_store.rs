@@ -1,6 +1,8 @@
 //! Bounded crash-persistent staging leases, private to one locked world owner.
+#[cfg(unix)]
+use super::OpenOptions;
 use super::{BlobDescriptor, Entries, RetentionCheckpoint};
-use super::{OpenOptions, RetentionError, storage};
+use super::{RetentionError, storage};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},

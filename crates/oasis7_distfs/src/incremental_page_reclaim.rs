@@ -136,13 +136,8 @@ fn retirement(
     // A crash during initialization leaves a recognized prefix at this exact
     // fixed pathname. Puts fence on existence, not on successfully decoding it.
     io.write(INTENT.len())?;
-    let mut options = fs::OpenOptions::new();
+    let mut options = files::options()?;
     options.write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
     #[cfg(all(test, unix))]
     if FAIL_RETIRE_OPEN.with(|flag| flag.replace(false)) {
         return Err(io::Error::from_raw_os_error(libc::ENOSPC).into());

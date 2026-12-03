@@ -135,6 +135,8 @@ jobs:
       run_rust_architecture: ${{ steps.select.outputs.run_rust_architecture }}
       run_windows_wal: ${{ steps.windows-wal.outputs.selected }}
       windows_wal_package: ${{ steps.windows-wal.outputs.package }}
+      run_windows_cas: ${{ steps.windows-wal.outputs.cas-selected }}
+      windows_cas_package: ${{ steps.windows-wal.outputs.cas-package }}
       run_formal_process: ${{ steps.formal-select.outputs.run_formal_process }}
       run_oasis7_required: ${{ steps.select.outputs.run_oasis7_required }}
       run_consensus: ${{ steps.select.outputs.run_consensus }}
@@ -596,11 +598,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - &select-windows-wal
-        name: Select Windows local WAL contract independently
+        name: Select Windows Runtime and CAS contracts independently
         id: windows-wal
         if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
           WAL_PACKAGE: oasis7_runtime
+          CAS_PACKAGE: oasis7_cas
         run: |
           python3 - <<'PY_WINDOWS_WAL'
           # windows-wal-select/v1
@@ -614,11 +617,13 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          if not os.environ.get('WAL_PACKAGE'):
-              raise ValueError('missing native WAL package')
+          if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE')):
+              raise ValueError('missing native qualification package')
           selected = not known or os.environ['WAL_PACKAGE'] in packages
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\npackage=' + os.environ['WAL_PACKAGE'] + '\n')
+              out.write('cas-selected=' + str(not known or os.environ['CAS_PACKAGE'] in packages).lower()
+                        + '\ncas-package=' + os.environ['CAS_PACKAGE'] + '\n')
           PY_WINDOWS_WAL
       - &engineering-job-observation
         name: Record engineering job observation
@@ -2997,7 +3002,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2' || '' }}
+      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
       options: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && '--user 1001:1001' || matrix.execution == 'signer-image' && '--user 1001:1001' || '' }}
       credentials:
         username: ${{ github.actor }}
@@ -3117,7 +3122,7 @@ jobs:
         if: matrix.execution == 'image'
         with:
           save-if: false
-          shared-key: ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2
+          shared-key: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3129,55 +3134,34 @@ jobs:
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
-      - name: Identify pinned image Worker build tool
+      - name: Verify preinstalled image Worker build tool
         id: worker-image-meta
         if: matrix.execution == 'image'
         shell: bash
+        timeout-minutes: 2
         run: |
           python3 - "$RUNNER_TEMP/selection.json" <<'PY'
-          import json, os, sys
+          import json, os, subprocess, sys
           from pathlib import Path
           plan = json.loads(Path(sys.argv[1]).read_text())
           if not (plan.get('scope') == 'full' or 'workspace_support_profile_version' not in plan
                   or 'oasis7_dev_test_worker' in plan.get('workspace_support_profiles', [])):
               raise SystemExit(0)
+          root = os.environ.get('OASIS7_IMAGE_WORKER_ROOT', '/opt/oasis7-worker')
           helper = Path('scripts/ci-worker-build.py')
-          if not helper.exists() and not helper.is_symlink():
-              print('Historical source has no Worker cache helper; retaining the original verifier.')
-              raise SystemExit(0)
-          if helper.is_symlink() or not helper.is_file() or not helper.stat().st_size:
+          if helper.is_symlink() or (helper.exists() and (not helper.is_file() or not helper.stat().st_size)):
               raise SystemExit('Worker cache helper must be a nonempty regular file.')
-          # actions/cache stores names relative to the trusted host checkout.
-          if os.environ['GITHUB_WORKSPACE'] != '/__w/oasis7/oasis7':
-              raise SystemExit('Unexpected image workspace for the trusted Worker archive layout.')
-          archive_root = '/home/runner/.cache/oasis7/worker-build/0.7.5'
-          writer_workspace = '/home/runner/work/oasis7/oasis7'
-          restored_root = os.path.normpath(os.path.join(os.environ['GITHUB_WORKSPACE'],
-              os.path.relpath(archive_root, writer_workspace)))
+          if helper.exists():
+              subprocess.run([sys.executable, str(helper), 'check', '--root', root], check=True)
+          else:
+              binary = Path(root) / 'bin/worker-build'
+              if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+                  raise SystemExit('Preinstalled Worker build tool must be an executable regular file.')
+              if subprocess.check_output([str(binary), '--version'], text=True).strip() != '0.7.5':
+                  raise SystemExit('Preinstalled Worker build tool version must be 0.7.5.')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'restored_root={restored_root}\n')
-          os.execv(sys.executable, [sys.executable, str(helper), 'metadata', '--root', '/home/runner/.cache/oasis7/worker-build/0.7.5', '--github-output', os.environ['GITHUB_OUTPUT']])
+              output.write(f'root={root}\n')
           PY
-      - name: Restore exact image Worker build tool
-        id: worker-image-cache
-        if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.worker-image-meta.outputs.root }}
-          key: worker-build-cli-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_TOOLCHAIN }}-0.7.5-${{ steps.worker-image-meta.outputs.definition_sha }}
-      - name: Prepare verified image Worker build tool
-        if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
-        shell: bash
-        timeout-minutes: 11
-        env:
-          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}
-          TOOL_CACHE_HIT: ${{ steps.worker-image-cache.outputs.cache-hit }}
-        run: |
-          if [[ "$TOOL_CACHE_HIT" == true ]]; then
-            python3 scripts/ci-worker-build.py check --root "$WORKER_TOOL_ROOT"
-          else
-            python3 scripts/ci-worker-build.py ensure --root "$WORKER_TOOL_ROOT"
-          fi
       - name: Identify pinned image Worker wasm-bindgen
         id: worker-bindgen-meta
         if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
@@ -3236,7 +3220,7 @@ jobs:
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           SUPPORT_PARTITION: other
           SUPPORT_EXECUTION: ${{ matrix.execution }}
-          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}
+          WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.root }}
           WORKER_WASM_BINDGEN_BIN: ${{ steps.worker-bindgen.outputs.bin }}
         run: |
           source scripts/ci-tests.sh
@@ -3725,9 +3709,9 @@ jobs:
         run: python3 ./scripts/tests/resource-cleanup-executor.test.py --host-smoke
 
   windows-local-wal:
-    name: Windows Runtime qualification
+    name: Windows Runtime and CAS qualification
     needs: select
-    if: always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_wal == 'true'
+    if: always() && !cancelled() && needs.select.result == 'success' && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true')
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -3738,8 +3722,13 @@ jobs:
     outputs:
       tested-sha: ${{ steps.qualify.outputs.tested-sha }}
       cases: ${{ steps.qualify.outputs.cases }}
+      runtime-result: ${{ steps.qualify.outcome }}
+      cas-result: ${{ steps.cas-qualify.outcome }}
+      cas-tested-sha: ${{ steps.cas-qualify.outputs.tested-sha }}
+      cas-cases: ${{ steps.cas-qualify.outputs.cases }}
     env:
       WAL_PACKAGE: ${{ needs.select.outputs.windows_wal_package }}
+      CAS_PACKAGE: ${{ needs.select.outputs.windows_cas_package }}
       TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
       CARGO_BUILD_JOBS: 2
       CARGO_TERM_COLOR: never
@@ -3751,6 +3740,7 @@ jobs:
       - name: Install pinned native toolchain
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy && rustup default "$RUST_TOOLCHAIN"
       - name: Execute existing Runtime contracts on Windows
+        if: needs.select.outputs.run_windows_wal == 'true'
         id: qualify
         run: |
           set -euo pipefail
@@ -3779,6 +3769,48 @@ jobs:
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + results[0] + '\n')
           PY_WINDOWS_CASES
+
+      - name: Execute existing CAS contracts on Windows
+        if: needs.select.outputs.run_windows_cas == 'true'
+        id: cas-qualify
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          args=(-p "$CAS_PACKAGE" --no-default-features --locked)
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --list > "$RUNNER_TEMP/cas-codec-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --lib local_blob_codec -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-codec-test.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --list > "$RUNNER_TEMP/cas-scope-list.txt"
+          env -u RUSTC_WRAPPER cargo test "${args[@]}" --test verified_scope_platform_contract -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cas-scope-test.txt"
+          env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --lib --tests --no-deps -- -D warnings
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          python3 - <<'PY_WINDOWS_CAS_CASES'
+          import os, re
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          total = 0
+          for suite, minimum in (('codec', 7), ('scope', 1)):
+              names = re.findall(r'^(\S+): test$', (temp / f'cas-{suite}-list.txt').read_text(), re.M)
+              if len(names) < minimum or len(names) != len(set(names)):
+                  raise ValueError('Windows CAS inventory is missing or duplicated')
+              required = ('provisional_consumer_result_requires_eof_hash_and_unignored_io',
+                          'bounded_consumer_preserves_legacy_level3_and_enforces_window_limit',
+                          'verifies_raw_and_compressed_and_enforces_exact_budget',
+                          'rejects_truncation_and_wrong_hash',
+                          'actual_read_decoder_and_output_fit_the_complete_online_stream_budget',
+                          'actual_put_decoder_fits_complete_online_stream_budget',
+                          'recovery_decoder_and_concurrent_index_fit_reserved_workspace') if suite == 'codec' else ('public_scope_platform_contract',)
+              if any(not any(name.split('::')[-1] == suffix for name in names) for suffix in required):
+                  raise ValueError('Windows CAS required budget/platform cases are absent')
+              log = (temp / f'cas-{suite}-test.txt').read_text()
+              if any(not re.search(r'^test ' + re.escape(name) + r' \.\.\. ok$', log, re.M) for name in names):
+                  raise ValueError('Windows CAS cases did not all execute')
+              results = re.findall(r'test result: ok\. ([0-9]+) passed; 0 failed;', log)
+              if len(results) != 1 or int(results[0]) != len(names):
+                  raise ValueError('Windows CAS result is empty or inconsistent')
+              total += len(names)
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              out.write('tested-sha=' + os.environ['TESTED_SHA'] + '\ncases=' + str(total) + '\n')
+          PY_WINDOWS_CAS_CASES
 
   required-gate:
     name: ${{ (github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository)) && 'required-gate-label-noop' || 'required-gate' }}
@@ -3976,6 +4008,8 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           WAL_SELECTED: ${{ steps.windows-wal.outputs.selected }}
           WAL_PACKAGE: ${{ steps.windows-wal.outputs.package }}
+          CAS_SELECTED: ${{ steps.windows-wal.outputs.cas-selected }}
+          CAS_PACKAGE: ${{ steps.windows-wal.outputs.cas-package }}
         run: |
           env -u PYTHONPATH python3 -P - <<'PY'
           import hashlib, json, os, re
@@ -3990,15 +4024,33 @@ jobs:
               raise ValueError('Windows WAL route disagrees with independently checked plan')
           if needs['select']['outputs'].get('windows_wal_package') != os.environ['WAL_PACKAGE']:
               raise ValueError('Windows WAL package route differs')
+          selected_cas = os.environ['CAS_SELECTED']
+          if selected_cas not in ('true', 'false') or needs['select']['outputs'].get('run_windows_cas') != selected_cas:
+              raise ValueError('Windows CAS route disagrees with independently checked plan')
+          if needs['select']['outputs'].get('windows_cas_package') != os.environ['CAS_PACKAGE']:
+              raise ValueError('Windows CAS package route differs')
+          selected_native = selected_wal == 'true' or selected_cas == 'true'
           wal = needs.pop('windows-local-wal')
-          if wal.get('result') != ('success' if selected_wal == 'true' else 'skipped'):
+          if wal.get('result') != ('success' if selected_native else 'skipped'):
               raise ValueError('Windows WAL did not return its exact selected result')
+          outputs = wal.get('outputs', {})
+          if selected_native:
+              for flag, outcome, prefix in ((selected_wal, 'runtime-result', ''), (selected_cas, 'cas-result', 'cas-')):
+                  if outputs.get(outcome) != ('success' if flag == 'true' else 'skipped'):
+                      raise ValueError('Windows library step result differs from its selection')
+                  if flag == 'false' and any(outputs.get(prefix + field) not in (None, '') for field in ('tested-sha', 'cases')):
+                      raise ValueError('Unselected Windows library returned a receipt')
           if selected_wal == 'true':
-              outputs = wal.get('outputs', {})
               if (outputs.get('tested-sha') != needs['select']['outputs']['tested_sha']
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('tested-sha', ''))
                       or not re.fullmatch('[1-9][0-9]*', outputs.get('cases', ''))):
                   raise ValueError('Windows WAL missing exact tested SHA or nonzero real cases')
+          if selected_cas == 'true':
+              if (outputs.get('cas-tested-sha') != needs['select']['outputs']['tested_sha']
+                      or not re.fullmatch('[0-9a-f]{40}', outputs.get('cas-tested-sha', ''))
+                      or not re.fullmatch('[1-9][0-9]*', outputs.get('cas-cases', ''))
+                      or int(outputs['cas-cases']) < 8):
+                  raise ValueError('Windows CAS missing exact SHA or complete real cases')
           # windows-wal-gate-end
           architecture = needs.pop('rust-architecture')
           baseline = needs['rust-baseline']

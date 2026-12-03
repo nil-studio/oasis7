@@ -2288,6 +2288,7 @@
     "oasis7_node": {"ordinary_package": true},
     "oasis7_observability": {"ordinary_package": true},
     "oasis7_ops_tools": {"ordinary_package": true},
+    "oasis7_private_fs": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_private_fs", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_proto": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_proto", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_protocol_tools": {"ordinary_package": true},
     "oasis7_provider_local_bridge": {"ordinary_package": true},
