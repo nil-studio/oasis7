@@ -1,5 +1,6 @@
 import {lstat} from 'node:fs/promises';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {fullRegressionCacheLayout} from './ci-trusted-full-regression-cache-roles.mjs';
 
 const repository = 'nil-studio/oasis7';
@@ -87,6 +88,41 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
       !(environment.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
         dispatchInputs?.run_mode === 'full')) {
     throw new Error('full cache transport requires the current main full run');
+  }
+}
+
+export function resolveCandidateSource(sourceRef, workspace, environment) {
+  if (typeof sourceRef !== 'string' || !sourceRef.trim()) throw new Error('candidate cache requires a source reference');
+  const result = spawnSync('git', [
+    '-c', `safe.directory=${workspace}`, '-C', workspace,
+    'rev-parse', '--verify', '--end-of-options', `${sourceRef}^{commit}`,
+  ], {env:environment, encoding:'utf8', timeout:10_000, maxBuffer:1024});
+  if (result.error || result.status !== 0 || result.stderr.trim()) {
+    throw new Error('candidate cache source reference is missing or ambiguous');
+  }
+  return result.stdout.trim();
+}
+
+export function verifyCandidateReadAuthority(environment, identity, operation, dispatchInputs, role) {
+  const sha = environment.GITHUB_SHA || '';
+  if (operation !== 'restore' || !['wasm-bindgen', 'trunk'].includes(role) ||
+      environment.GITHUB_ACTIONS !== 'true' || environment.GITHUB_REPOSITORY !== repository ||
+      environment.GITHUB_REF !== mainRef ||
+      environment.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/rust-full.yml@${mainRef}` ||
+      environment.GITHUB_JOB !== 'candidate-full-regression' ||
+      !commit.test(sha) || sha !== environment.GITHUB_WORKFLOW_SHA ||
+      !commit.test(identity.head || '') || identity.head !== identity.selectedSource ||
+      identity.head !== identity.resolvedSource || identity.head === sha ||
+      !positiveId.test(environment.GITHUB_RUN_ID || '') ||
+      !positiveId.test(environment.GITHUB_RUN_ATTEMPT || '') ||
+      environment.GITHUB_EVENT_NAME !== 'workflow_dispatch' || dispatchInputs?.run_mode !== 'full' ||
+      typeof dispatchInputs.source_ref !== 'string' || !dispatchInputs.source_ref.trim() ||
+      environment.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+      environment.RUNNER_OS !== 'Linux' || environment.RUNNER_ARCH !== 'X64' ||
+      identity.platform !== 'linux' || identity.uid !== 1001 || identity.gid !== 1001 ||
+      !['true', 'True'].includes(environment.ACTIONS_CACHE_SERVICE_V2) ||
+      environment.ACTIONS_CACHE_MODE !== 'read') {
+    throw new Error('candidate full cache transport requires the exact read-only dispatched source');
   }
 }
 

@@ -398,7 +398,14 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertIn('candidate-full-regression-builtins', candidate)
         self.assertIn('OASIS7_FULL_PROVIDER_CANDIDATE=1', candidate)
         self.assertIn('ci-trusted-full-builtins.py consume --candidate', candidate)
-        self.assertNotIn('full-regression-cache', candidate)
+        candidate_steps = re.findall(r'^      - .*?(?=^      - |\Z)', candidate, re.M | re.S)
+        candidate_cache = [step for step in candidate_steps if 'uses: ./.github/actions/full-regression-cache' in step]
+        self.assertEqual([(re.search(r'operation: (.+)', step)[1], re.search(r'role: (.+)', step)[1])
+                          for step in candidate_cache], [('restore', 'wasm-bindgen'), ('restore', 'trunk')])
+        for step in candidate_cache:
+            self.assertIn('authority: candidate-read', step)
+            self.assertIn('source-sha: ${{ needs.select.outputs.source_sha }}', step)
+        self.assertNotIn('operation: save', candidate)
         self.assertNotIn('cache-mode: write', candidate)
         if 'candidate-full-regression-provider' in JOBS:
             cand_provider = JOBS['candidate-full-regression-provider']

@@ -9,6 +9,8 @@ import {
   shouldSaveFullCache,
   verifiedNpmLockDigest,
   verifyFullCacheAuthority,
+  verifyCandidateReadAuthority,
+  resolveCandidateSource,
   verifyFullCacheGeometry,
 } from '../../../scripts/ci-trusted-full-regression-cache-transport.mjs';
 
@@ -75,10 +77,20 @@ async function main() {
   const actual = execFileSync('git', ['-c', `safe.directory=${workspace}`, '-C', workspace, 'rev-parse', 'HEAD'], {
     env:inspectorEnvironment, encoding:'utf8', timeout:10_000, maxBuffer:1024,
   }).trim();
-  verifyFullCacheAuthority(environment, {
+  const identity = {
     head:actual, selectedSource:core.getInput('source-sha', {required:true}),
     platform:process.platform, uid:process.getuid(), gid:process.getgid(),
-  }, operation, await dispatchInputs());
+  };
+  const inputs = await dispatchInputs();
+  const authority = core.getInput('authority') || 'main';
+  if (authority === 'candidate-read') {
+    identity.resolvedSource = resolveCandidateSource(inputs?.source_ref, workspace, inspectorEnvironment);
+    verifyCandidateReadAuthority(environment, identity, operation, inputs, role);
+  } else if (authority === 'main') {
+    verifyFullCacheAuthority(environment, identity, operation, inputs);
+  } else {
+    throw new Error('unknown full cache authority');
+  }
   await verifyFullCacheGeometry(environment, layout);
   const expectedAction = await lstat(`${workspace}/.github/actions/full-regression-cache/run.mjs`);
   const runningAction = await lstat(fileURLToPath(import.meta.url));
@@ -96,7 +108,7 @@ async function main() {
     const hit = await restoreFullCache(sdk, role, metadata, archive => {
       helper('inspect', role, ['--archive', archive], inspectorEnvironment, 70_000);
     });
-    if (!hit && ['npm', 'trunk'].includes(role) && environment.ACTIONS_CACHE_MODE === 'write') {
+    if (authority === 'main' && !hit && ['npm', 'trunk'].includes(role) && environment.ACTIONS_CACHE_MODE === 'write') {
       core.saveState('trusted-full-cache-post', 'true');
     }
     core.setOutput('cache-hit', String(hit));
