@@ -21,15 +21,21 @@ export const candidatePolicyFiles = [
   'scripts/ci_process_runner.py',
 ];
 
-export async function verifyCandidatePolicyTools(directory, repositoryRoot, policySha) {
+export function cacheGitEnvironment(environment) {
+  return Object.fromEntries(['PATH','LANG','LC_ALL','HOME','TMPDIR']
+    .filter(key => environment[key]).map(key => [key,environment[key]]));
+}
+
+export async function verifyCandidatePolicyTools(directory, repositoryRoot, policySha, environment = process.env) {
   if (!commit.test(policySha || '')) throw new Error('invalid cache workflow revision');
   for (const name of candidatePolicyFiles) {
     const filename = path.join(directory,name);
     const info = await physicalPath(filename);
     if (!info.isFile() || info.nlink !== 1 || info.size > 8 * 1024 * 1024) throw new Error('invalid cache policy tool');
-    const expected = execFileSync('git', [
+    const expected = execFileSync('/usr/bin/git', [
+      '--no-replace-objects', '--no-pager',
       '-c', `safe.directory=${repositoryRoot}`, '-C', repositoryRoot, 'show', `${policySha}:${name}`,
-    ], {timeout:10_000,maxBuffer:8 * 1024 * 1024});
+    ], {env:cacheGitEnvironment(environment),timeout:10_000,maxBuffer:8 * 1024 * 1024});
     if (!(await readFile(filename)).equals(expected)) throw new Error('cache tool differs from workflow policy');
   }
 }
@@ -117,10 +123,11 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
 export function resolveCandidateSource(sourceRef, workspace, environment) {
   if (typeof sourceRef !== 'string' || !sourceRef.trim()) throw new Error('candidate cache requires a source reference');
   const resolve = ref => {
-    const result = spawnSync('git', [
+    const result = spawnSync('/usr/bin/git', [
+      '--no-replace-objects', '--no-pager',
       '-c', `safe.directory=${workspace}`, '-C', workspace,
       'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`,
-    ], {env:environment, encoding:'utf8', timeout:10_000, maxBuffer:1024});
+    ], {env:cacheGitEnvironment(environment), encoding:'utf8', timeout:10_000, maxBuffer:1024});
     if (result.error) throw result.error;
     return result.status === 0 && !result.stderr.trim() ? result.stdout.trim() : null;
   };

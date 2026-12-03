@@ -4250,13 +4250,14 @@ jobs:
               'scripts/ci-tool-cache.py',
               'scripts/ci_process_runner.py',
           ]
+          git_environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'HOME', 'TMPDIR') if key in os.environ}
           for name in names:
-              command = ['git', '-c', 'safe.directory=/home/runner/work/oasis7/oasis7']
-              entry = subprocess.check_output(command + ['ls-tree', policy, '--', name], text=True, timeout=10)
+              command = ['/usr/bin/git', '--no-replace-objects', '--no-pager', '-c', 'safe.directory=/home/runner/work/oasis7/oasis7']
+              entry = subprocess.check_output(command + ['ls-tree', policy, '--', name], env=git_environment, text=True, timeout=10)
               assert entry.startswith(('100644 blob ', '100755 blob '))
-              size = int(subprocess.check_output(command + ['cat-file', '-s', f'{policy}:{name}'], timeout=10))
+              size = int(subprocess.check_output(command + ['cat-file', '-s', f'{policy}:{name}'], env=git_environment, timeout=10))
               assert 0 < size <= 8 * 1024 * 1024
-              data = subprocess.check_output(command + ['show', f'{policy}:{name}'], timeout=10)
+              data = subprocess.check_output(command + ['show', f'{policy}:{name}'], env=git_environment, timeout=10)
               assert len(data) == size
               target = root / name
               target.parent.mkdir(parents=True, exist_ok=True)

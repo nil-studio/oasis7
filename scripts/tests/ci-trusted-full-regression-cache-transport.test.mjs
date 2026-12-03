@@ -121,11 +121,18 @@ test('workflow tools authorize a historical checkout independently of its old ac
     git('add','.'); commit('historical candidate'); const source = git('rev-parse','HEAD');
     for (const name of candidatePolicyFiles) await fs.copyFile(path.join(current,name),path.join(repositoryRoot,name));
     commit('workflow policy'); const policy = git('rev-parse','HEAD'); git('checkout','--quiet',source);
+    git('replace',policy,source);
+    assert.equal(git('show',`${policy}:.github/actions/full-regression-cache/run.mjs`),
+      git('show',`${source}:.github/actions/full-regression-cache/run.mjs`));
+    const fakeBin = path.join(root,'fake-bin'); await fs.mkdir(fakeBin);
+    await fs.writeFile(path.join(fakeBin,'git'),'#!/bin/sh\nexit 77\n',{mode:0o755});
+    const poisoned = {...process.env,PATH:`${fakeBin}:${process.env.PATH}`,
+      GIT_DIR:path.join(root,'missing-git'),GIT_WORK_TREE:path.join(root,'missing-tree'),GIT_CONFIG_COUNT:'1'};
     const workflow = await fs.readFile(path.join(current,'.github/workflows/rust-full.yml'),'utf8');
     const script = workflow.split("python3 - <<'PY_CACHE_POLICY'\n")[1].split('\n          PY_CACHE_POLICY')[0]
       .split('\n').map(line => line.slice(10)).join('\n');
     const output = path.join(root,'environment');
-    execFileSync('python3',['-c',script],{cwd:repositoryRoot,env:{...process.env,
+    execFileSync('python3',['-c',script],{cwd:repositoryRoot,env:{...poisoned,
       GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
     const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
@@ -153,9 +160,9 @@ test('workflow tools authorize a historical checkout independently of its old ac
     await sdk.tar.extractTar(packed,'zstd-without-long',sandbox);
     assert.equal(await fs.readFile(path.join(cache,'payload'),'utf8'),'original');
     assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
-    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy);
+    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned);
     const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
-      resolvedSource:tools.resolveCandidateSource(source,repositoryRoot,process.env),platform:'linux',uid:1001,gid:1001};
+      resolvedSource:tools.resolveCandidateSource(source,repositoryRoot,poisoned),platform:'linux',uid:1001,gid:1001};
     const environment = {GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'nil-studio/oasis7',
       GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
       GITHUB_SHA:policy,GITHUB_WORKFLOW_SHA:policy,GITHUB_JOB:'candidate-full-regression',
@@ -172,6 +179,8 @@ test('workflow tools authorize a historical checkout independently of its old ac
     await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),/differs/);
     await fs.unlink(dependency);
     await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),{code:'ENOENT'});
+    for (const name of candidatePolicyFiles) await fs.copyFile(path.join(repositoryRoot,name),path.join(directory,name));
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy,poisoned),/differs/);
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 

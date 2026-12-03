@@ -12,6 +12,7 @@ import {
   verifyCandidateReadAuthority,
   resolveCandidateSource,
   verifyCandidatePolicyTools,
+  cacheGitEnvironment,
   verifyFullCacheGeometry,
 } from '../../../scripts/ci-trusted-full-regression-cache-transport.mjs';
 
@@ -19,9 +20,7 @@ const workspace = '/home/runner/work/oasis7/oasis7';
 const toolRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/,'');
 let inspectorRoot = workspace;
 const environment = process.env;
-const inspectorEnvironment = Object.fromEntries(
-  ['PATH', 'LANG', 'LC_ALL', 'HOME', 'TMPDIR'].filter(key => environment[key]).map(key => [key, environment[key]]),
-);
+const inspectorEnvironment = cacheGitEnvironment(environment);
 const metadata = {
   actualKey: core.getInput('key'),
   setupNodeLockDigest: core.getInput('lock-digest'),
@@ -77,7 +76,7 @@ async function main() {
   const post = core.getState('trusted-full-cache-post') === 'true';
   const operation = post ? 'save' : core.getInput('operation');
   const layout = fullRegressionCacheLayout(role, metadata);
-  const actual = execFileSync('git', ['-c', `safe.directory=${workspace}`, '-C', workspace, 'rev-parse', 'HEAD'], {
+  const actual = execFileSync('/usr/bin/git', ['--no-replace-objects', '--no-pager', '-c', `safe.directory=${workspace}`, '-C', workspace, 'rev-parse', 'HEAD'], {
     env:inspectorEnvironment, encoding:'utf8', timeout:10_000, maxBuffer:1024,
   }).trim();
   const identity = {
