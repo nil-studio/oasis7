@@ -252,9 +252,9 @@ fn signed_view(adversarial: bool, v3: bool) {
                 );
                 assert!(matches!(
                     promote_cognition_history_view_v1(&checked, &accepted, &memory, || false),
-                    Err(CognitionHistorySelectionErrorV1::Value(ValueTreeError::Invalid(
-                        "Cognition V3 source closure not verified"
-                    )))
+                    Err(CognitionHistorySelectionErrorV1::Value(
+                        ValueTreeError::Invalid("Cognition V3 source closure not verified")
+                    ))
                 ));
                 let legacy = recover_selected_cognition_history_view_v1(
                     &FactRequestV1 {
@@ -275,9 +275,9 @@ fn signed_view(adversarial: bool, v3: bool) {
                 );
                 assert!(matches!(
                     legacy,
-                    Err(CognitionHistorySelectionErrorV1::Value(ValueTreeError::Invalid(
-                        "Cognition V3 source closure not verified"
-                    )))
+                    Err(CognitionHistorySelectionErrorV1::Value(
+                        ValueTreeError::Invalid("Cognition V3 source closure not verified")
+                    ))
                 ));
                 continue;
             }
