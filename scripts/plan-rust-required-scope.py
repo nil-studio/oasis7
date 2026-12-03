@@ -6301,12 +6301,13 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
             default_production_proof_paths=default_production_proof_paths,
-            # The trusted net dispatcher always runs both default-feature lib
-            # Clippy and the complete lib tests. Other groups need their own
-            # actual execution contract before using the complementary proof.
-            default_lib_compile_packages=({'oasis7_net'}
-                if 'net' in chosen and 'oasis7_net' in config.get('native_default_test_packages', ())
-                and 'net' in config['package_groups'].get('oasis7_net', ()) else ()))
+            # Only registered independent groups with complete default lib
+            # tests AND production Clippy supply this proof.
+            default_lib_compile_packages={
+                package for group, package in group_libs.items()
+                if group in chosen and group in config['package_groups'].get(package, ())
+                and package in config.get('native_default_test_packages', ())
+            })
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:

@@ -203,6 +203,8 @@ class NativeLibraryComplementCfg(_ScopeFixtureBase):
         return config, base, self.commit()
 
     def test_native_library_complement_keeps_complete_group(self):
+        trusted_config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertEqual(selector._group_libraries(trusted_config).get('net'), 'oasis7_net')
         config, base, head = self.fixture(self.AFTER)
         plan = selector.select(config, base, head, profile='pr-fast')
         self.assertIn('net', plan['groups'], plan['reasons'])
@@ -222,7 +224,8 @@ class NativeLibraryComplementCfg(_ScopeFixtureBase):
             (self.AFTER.replace('#[cfg(test)] { self.value }', ''), ''),
             (self.AFTER.replace('{ 61 }', '{ #[cfg(unknown)] 61 }'), ''),
             (self.AFTER, '#[cfg(test)] '),
-            (self.AFTER.replace('cfg(not(test))', 'cfg(feature = "not_declared")'), ''),
+            (self.AFTER.replace('cfg(not(test))', 'cfg(all(not(test), feature = "not_declared"))'), ''),
+            (self.AFTER.replace('#[test] fn existing()', '#[cfg(feature = "not_declared")] #[test] fn existing()'), ''),
         ):
             with self.subTest(after=after, root_gate=root_gate):
                 config, base, head = self.fixture(after, root_gate)
