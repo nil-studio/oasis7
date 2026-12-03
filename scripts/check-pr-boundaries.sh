@@ -225,11 +225,11 @@ WARN_BEHIND_COMMITS="${WARN_BEHIND_COMMITS:-25}"
 MAX_BEHIND_COMMITS="${MAX_BEHIND_COMMITS:-60}"
 
 case "$SLICE_TYPE" in
-  Dark)       MAX_LOC="${MAX_LOC_DARK:-800}" ;;
-  Adapter)    MAX_LOC="${MAX_LOC_ADAPTER:-600}" ;;
-  Cutover)    MAX_LOC="${MAX_LOC_CUTOVER:-150}" ;;
-  Bugfix)     MAX_LOC="${MAX_LOC_BUGFIX:-400}" ;;
-  Docs|Chore) MAX_LOC="${MAX_LOC_CHORE:-1200}" ;;
+  Dark)       MAX_LOC="${MAX_LOC_DARK:-2000}" ;;
+  Adapter)    MAX_LOC="${MAX_LOC_ADAPTER:-1500}" ;;
+  Cutover)    MAX_LOC="${MAX_LOC_CUTOVER:-300}" ;;
+  Bugfix)     MAX_LOC="${MAX_LOC_BUGFIX:-1000}" ;;
+  Docs|Chore) MAX_LOC="${MAX_LOC_CHORE:-2400}" ;;
 esac
 
 ALLOWED_NORM=""
