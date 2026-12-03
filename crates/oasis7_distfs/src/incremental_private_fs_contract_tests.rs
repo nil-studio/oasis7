@@ -89,3 +89,34 @@ fn empty_lease_validation_keeps_the_original_handle_and_single_link_rules() {
     ));
     held.unlock().unwrap();
 }
+
+#[test]
+fn existence_keeps_unreadable_owner_names_and_original_error_classes() {
+    let fixture = Fixture::new();
+    let root = fixture.store();
+    files::create_directory(&root).unwrap();
+    let path = root.join("retirement-or-recipe");
+    assert!(!files::exists(&path).unwrap());
+    fs::write(&path, b"original").unwrap();
+    for mode in [0o200, 0o000] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        assert!(files::exists(&path).unwrap());
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let alias = root.join("alias");
+    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    for invalid in [&alias, &root] {
+        assert!(matches!(
+            files::exists(invalid),
+            Err(PageStoreError::Corrupt("physical path type"))
+        ));
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o622)).unwrap();
+    assert!(matches!(
+        files::exists(&path),
+        Err(PageStoreError::Corrupt("physical path owner/write mode"))
+    ));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert!(!files::exists(&root.join("absent/child")).unwrap());
+}
