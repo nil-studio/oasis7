@@ -858,6 +858,265 @@ class BuildAndBundles(unittest.TestCase):
             for other in ('native-1', 'native-2', 'native-3'):
                 self.assertNotIn('iws-legacy', by_owner[other])
 
+    def test_deferred_host_docker_wasm_fixtures_round_trip_and_fail_closed_guards(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tested = 'a' * 40
+            source = 'b' * 40
+            tree_sha = 'c' * 64
+            owners = ['native-0', 'native-1', 'native-2', 'native-3']
+            plan = {
+                'fast_plan_version': 1,
+                'execution_profile': 'pr-fast',
+                'scope': 'targeted',
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime'],
+                'test_policy_changed': True,
+                'source_sha': source,
+                'tested_sha': tested,
+                'ordinary_artifact_partition_version': 2,
+                'ordinary_artifact_delivery_version': 2,
+                'ordinary_universal_sharding_version': 1,
+                'ordinary_harness_costs': json.loads((artifacts.ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_harness_costs'],
+                'ordinary_controls_in_rust_baseline_version': 1,
+                'ordinary_clippy_group': 'rust_baseline',
+                'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': owners,
+                'architecture': {'version': 1, 'base': 'd' * 40, 'source': source, 'tested': tested},
+                'ordinary_execution_contract': {
+                    'version': 1,
+                    'mode': 'artifact-v2',
+                    'supports_universal_v2': True,
+                    'candidate_container_eligible': False,
+                    'build_container_eligible': True,
+                    'host_docker_partitions': ['native-0'],
+                    'selected_packages': ['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime'],
+                    'artifact_partitions': owners,
+                    'partitions': owners,
+                    'logical_harness_aliases': {'oasis7_chain_runtime': 'runtime-tests'},
+                    'required_wasm_packages': [],
+                    'required_host_docker_wasm_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
+                    'deferred_host_docker_wasm_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
+                    'delegated_clippy': [],
+                    'deferred_cases': {},
+                },
+            }
+            # Contract validation rejects bad deferred_host_docker_wasm_fixtures shapes.
+            for bad_val in ('builtin_test_modules', ['unknown_fx'], ['builtin_test_modules', 'builtin_test_modules']):
+                bad_plan = {**plan, 'ordinary_execution_contract': {
+                    **plan['ordinary_execution_contract'], 'deferred_host_docker_wasm_fixtures': bad_val,
+                }}
+                with self.assertRaises(ValueError):
+                    artifacts.resolve_ordinary_execution_contract(bad_plan)
+            # Deferred fixtures must be a subset of required_host_docker_wasm_fixtures.
+            subset_bad = {**plan, 'ordinary_execution_contract': {
+                **plan['ordinary_execution_contract'],
+                'required_host_docker_wasm_fixtures': ['provider_preview_wasm'],
+                'deferred_host_docker_wasm_fixtures': ['builtin_test_modules'],
+            }}
+            with self.assertRaises(ValueError):
+                artifacts.resolve_ordinary_execution_contract(subset_bad)
+
+            # build_ordinary_wasm_fixtures refuses OASIS7_FORBID_ORDINARY_DOCKER_WASM=1.
+            with patch.dict(os.environ, {'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1'}, clear=False):
+                with self.assertRaisesRegex(ValueError, 'OASIS7_FORBID_ORDINARY_DOCKER_WASM'):
+                    artifacts.build_ordinary_wasm_fixtures(plan, root / 'forbidden.tar.gz')
+            # build_ordinary_wasm_fixtures refuses empty deferred list.
+            empty_plan = {**plan, 'ordinary_execution_contract': {
+                **plan['ordinary_execution_contract'], 'deferred_host_docker_wasm_fixtures': [],
+            }}
+            with patch.dict(os.environ, {'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '0', 'SOURCE_SHA': source}, clear=False), \
+                 patch.object(artifacts, 'output', return_value=tested):
+                with self.assertRaisesRegex(ValueError, 'no deferred_host_docker_wasm_fixtures'):
+                    artifacts.build_ordinary_wasm_fixtures(empty_plan, root / 'empty.tar.gz')
+
+            # Build standalone wasm fixtures archive using mocked build_wasm_only.
+            fx_archive = root / 'ordinary-wasm-fixtures.tar.gz'
+            identity = {'tested_sha': tested, 'source_sha': source, 'checkout_tree_sha256': tree_sha}
+
+            def fake_provider_wasm_only(_root, staging, _expected):
+                d = staging / artifacts.ProviderArtifact.DIRECTORY
+                d.mkdir(parents=True, exist_ok=False)
+                out = {}
+                for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json')):
+                    p = d / (artifacts.ProviderArtifact.MODULE + suffix)
+                    p.write_bytes(f'provider-{kind}'.encode())
+                    out[kind] = {'path': f'{artifacts.ProviderArtifact.DIRECTORY}/{p.name}', 'sha256': artifacts.digest(p)}
+                return identity, out
+
+            def fake_builtin_wasm_only(_root, staging, _expected):
+                d = staging / artifacts.BuiltinTestArtifact.DIRECTORY
+                d.mkdir(parents=True, exist_ok=False)
+                mods = {}
+                for mod in artifacts.BuiltinTestArtifact.MODULES:
+                    mods[mod] = {}
+                    for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json')):
+                        p = d / (mod + suffix)
+                        p.write_bytes(f'{mod}-{kind}'.encode())
+                        mods[mod][kind] = {'path': f'{artifacts.BuiltinTestArtifact.DIRECTORY}/{p.name}', 'sha256': artifacts.digest(p)}
+                return identity, mods
+
+            with patch.dict(os.environ, {'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '0', 'SOURCE_SHA': source}, clear=False), \
+                 patch.object(artifacts, 'output', return_value=tested), \
+                 patch.object(artifacts, 'ordinary_docker_preflight', return_value={'ok': True}), \
+                 patch.object(artifacts.ProviderArtifact, 'identity', return_value=identity), \
+                 patch.object(artifacts.ProviderArtifact, 'build_wasm_only', side_effect=fake_provider_wasm_only), \
+                 patch.object(artifacts.BuiltinTestArtifact, 'build_wasm_only', side_effect=fake_builtin_wasm_only):
+                report = artifacts.build_ordinary_wasm_fixtures(plan, fx_archive)
+            self.assertEqual(report['fixtures'], ['builtin_test_modules', 'provider_preview_wasm'])
+            self.assertTrue(fx_archive.is_file())
+
+            # Create a deferred ordinary bundle (with checkers only, no wasm files).
+            bundle = root / 'bundle'
+            (bundle / 'bin').mkdir(parents=True)
+            (bundle / 'lib').mkdir(parents=True)
+            exe_script = '#!/bin/sh\nfor a in "$@"; do\n  if [ "$a" = "--list" ]; then echo "case_0: test"; echo "1 test, 0 benchmarks"; exit 0; fi\ndone\nexit 0\n'
+            rt_bin = bundle / 'bin' / 'runtime-tests'
+            rt_bin.write_text(exe_script)
+            rt_bin.chmod(0o755)
+            builtin_bin = bundle / 'bin' / 'oasis7-runtime-lib'
+            builtin_bin.write_text(exe_script)
+            builtin_bin.chmod(0o755)
+            checkers = {}
+            for fx, rel_dir in (
+                ('provider_preview_wasm', artifacts.ProviderArtifact.DIRECTORY),
+                ('builtin_test_modules', artifacts.BuiltinTestArtifact.DIRECTORY),
+            ):
+                cdir = bundle / rel_dir
+                cdir.mkdir(parents=True, exist_ok=True)
+                cpath = cdir / 'sync_builtin_wasm_identity'
+                cpath.write_text('#!/bin/sh\nexit 0\n')
+                cpath.chmod(0o755)
+                checkers[fx] = {
+                    'files': {'checker': {'path': f'{rel_dir}/sync_builtin_wasm_identity', 'sha256': artifacts.digest(cpath)}},
+                    'libraries': [],
+                }
+            vs_bin = bundle / 'bin' / 'viewer-snapshot-tests'
+            for p in (vs_bin, bundle / 'bin' / 'viewer-lib', bundle / 'bin' / 'viewer'):
+                p.write_text(exe_script)
+                p.chmod(0o755)
+            min_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+            binaries = {
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True, 'test': True,
+                    'path': 'bin/runtime-tests', 'sha256': artifacts.digest(rt_bin),
+                    'original_executable': str(artifacts.ROOT / 'target/debug/deps/rt'),
+                    'default_features': True, 'features': ['test_tier_full', 'legacy-viewer-host'],
+                    'tests': [f'case_{i}' for i in range(16)] + min_cases, 'ignored_tests': [],
+                    'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
+                },
+                'oasis7-runtime-lib': {
+                    'package': 'oasis7_runtime', 'target': 'oasis7_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True, 'test': True,
+                    'path': 'bin/oasis7-runtime-lib', 'sha256': artifacts.digest(builtin_bin),
+                    'original_executable': str(artifacts.ROOT / 'target/debug/deps/rtlib'),
+                    'default_features': True, 'features': ['wasmtime', 'test_tier_full'],
+                    'tests': ['b_0', 'b_1'], 'ignored_tests': [],
+                    'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
+                },
+                'viewer-snapshot-tests': {
+                    'package': 'oasis7_viewer_runtime', 'target': 'oasis7_viewer_runtime',
+                    'target_kind': ['lib'], 'variant': 'viewer-snapshot-tests', 'ordinary': False, 'test': True,
+                    'path': 'bin/viewer-snapshot-tests', 'sha256': artifacts.digest(vs_bin),
+                    'original_executable': str(artifacts.ROOT / 'target/debug/deps/vs'),
+                    'default_features': True, 'features': [],
+                    'tests': ['snapshot_progress::ok'], 'ignored_tests': [],
+                    'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
+                },
+                'viewer-lib': {
+                    'package': 'oasis7_viewer_runtime', 'target': 'oasis7_viewer_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True, 'test': True,
+                    'path': 'bin/viewer-lib', 'sha256': artifacts.digest(vs_bin),
+                    'original_executable': str(artifacts.ROOT / 'target/debug/deps/vlib'),
+                    'default_features': True, 'features': ['test_tier_required'],
+                    'tests': ['v_0'], 'ignored_tests': [],
+                    'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
+                },
+                'viewer': {
+                    'package': 'oasis7_viewer_runtime', 'target': 'oasis7-viewer',
+                    'target_kind': ['bin'], 'variant': 'viewer', 'ordinary': True, 'test': False,
+                    'path': 'bin/viewer', 'sha256': artifacts.digest(vs_bin),
+                    'original_executable': str(artifacts.ROOT / 'target/debug/oasis7-viewer'),
+                    'default_features': True, 'features': [],
+                    'tests': [], 'ignored_tests': [],
+                    'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
+                },
+            }
+            manifest = {
+                'schema_version': 2,
+                'scope': 'ordinary',
+                'tested_sha': tested,
+                'source_sha': source,
+                'producer_run_id': 'local',
+                'producer_attempt': '1',
+                'checkout': str(artifacts.ROOT),
+                'config_sha256': artifacts.digest(artifacts.CONFIG),
+                'formal_authority_sha256': artifacts.formal_authority_digest(),
+                'rust_toolchain': 'local',
+                'runner_image': sys.platform,
+                'execution_plan': plan,
+                'ordinary_partition': None,
+                'selection': {'suite': 'ordinary'},
+                'libraries': {},
+                'included_binaries': sorted(binaries),
+                'binaries': binaries,
+                'deferred_host_docker_wasm_fixtures': {
+                    'schema_version': 1,
+                    'tested_sha': tested,
+                    'source_sha': source,
+                    'checkout_tree_sha256': tree_sha,
+                    'fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
+                    'declared_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
+                    'checkers': checkers,
+                },
+            }
+            (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+
+            with patch.dict(os.environ, {'SOURCE_SHA': source, 'RUST_TOOLCHAIN': 'local', 'ImageOS': sys.platform}, clear=False), \
+                 patch.object(artifacts, 'output', return_value=tested), \
+                 patch.object(artifacts.ProviderArtifact, 'tree_digest', return_value=tree_sha):
+                # Monolithic pack MUST refuse unmerged deferred_host_docker_wasm_fixtures.
+                with self.assertRaisesRegex(ValueError, 'monolithic pack refuses unmerged'):
+                    artifacts.pack(bundle, root / 'mono.tar.gz', suite='ordinary', plan=plan)
+                # load() MUST refuse unmerged deferred_host_docker_wasm_fixtures.
+                with self.assertRaisesRegex(ValueError, 'unmerged deferred_host_docker_wasm_fixtures'):
+                    artifacts.load(bundle, suite='ordinary', plan=plan)
+                # Split ordinary delivery succeeds and includes checkers in common.tar.gz.
+                archives_dir = root / 'archives'
+                artifacts.pack_ordinary_delivery(bundle, archives_dir, plan)
+                # Unpack WITHOUT --wasm-fixtures-archive MUST fail-closed.
+                with self.assertRaisesRegex(ValueError, 'missing --wasm-fixtures-archive'):
+                    artifacts.unpack_ordinary_delivery(
+                        archives_dir / 'common.tar.gz', archives_dir / 'native-0.tar.gz',
+                        root / 'unpacked-fail', plan, 'native-0',
+                    )
+                self.assertFalse((root / 'unpacked-fail').exists())
+                # Unpack WITH --wasm-fixtures-archive merges, runs validate(), and strips deferred marker.
+                unpacked = root / 'unpacked-ok'
+                with patch.object(artifacts.ProviderArtifact, 'verify_metadata') as mock_pv, \
+                     patch.object(artifacts.subprocess, 'run') as mock_sub:
+                    artifacts.unpack_ordinary_delivery(
+                        archives_dir / 'common.tar.gz', archives_dir / 'native-0.tar.gz',
+                        unpacked, plan, 'native-0', wasm_fixtures_archive=fx_archive,
+                    )
+                self.assertEqual(mock_pv.call_count, 1)
+                self.assertEqual(mock_sub.call_count, len(artifacts.BuiltinTestArtifact.MODULES))
+                for call in mock_sub.call_args_list:
+                    self.assertIn('--verify-builtin-test-artifact', call.args[0])
+                merged_manifest = json.loads((unpacked / 'manifest.json').read_text())
+                self.assertNotIn('deferred_host_docker_wasm_fixtures', merged_manifest)
+                self.assertIn('preview_provider', merged_manifest)
+                self.assertIn('builtin_test_resources', merged_manifest)
+                # Re-sealed receipts must still pass check_delivery_receipt against merged manifest.json.
+                merged_raw = (unpacked / 'manifest.json').read_bytes()
+                layout, _ = artifacts.ordinary_delivery_layout(merged_manifest, plan)
+                for receipt_name, owner in zip(artifacts.ORDINARY_DELIVERY_RECEIPTS, ('common', 'native-0')):
+                    artifacts.check_delivery_receipt(
+                        json.loads((unpacked / receipt_name).read_bytes()),
+                        merged_raw, owner, layout[owner],
+                    )
+
 
 if __name__ == '__main__':
     unittest.main()
