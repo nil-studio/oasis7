@@ -34,6 +34,7 @@ members = [
     "crates/oasis7_client_storage",
     "crates/oasis7_context",
     "crates/oasis7_secure_envelope",
+    "crates/oasis7_private_fs",
     "crates/oasis7_distfs",
     "crates/oasis7_cas",
     "crates/oasis7_formal_protocol",
