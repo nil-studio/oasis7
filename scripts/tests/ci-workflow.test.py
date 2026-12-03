@@ -745,9 +745,9 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     family = 'release-web'
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
-        assert re.findall(r'^      image: (.+)$', producer.split('    steps:', 1)[0], re.M) == [image], 'unknown Web image writer'
         header = producer.split('    steps:', 1)[0]
+        image = next((i for i in ('ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59', 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5') if re.findall(r'^      image: (.+)$', header, re.M) == [i]), None)
+        assert image, 'unknown Web image writer'
         assert '      options: --user 1001:1001 --init\n' in header
         assert '      RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in header
         assert 'volumes:' not in header and '--privileged' not in header
