@@ -416,3 +416,6 @@ pub mod snapshot_view;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session_delegation;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control_page_cbor;
