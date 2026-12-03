@@ -314,7 +314,7 @@ checkpoint/journal 闭包包含原 terms/签署、capability/derivation/first-ad
 
 ## 9. 质量与容量
 
-玩法上限只从 GAME-018 读取。技术首版上限：terms canonical bytes ≤32 KiB、单命令含 proof refs ≤64 KiB、分页 ≤50、每 use root 批次区间不得超过其实际 B、benefit slot 数不得超过政策上限；有界说明 ≤4 KiB，单 receipt 引用 ≤256 bytes。超限先检查再分配，不截断权益或证据。影响行为的新字段不能被旧消费者忽略。
+玩法上限只从 GAME-018 读取。技术首版上限：terms canonical bytes ≤32 KiB、单命令含 proof refs ≤64 KiB、分页 ≤50、每 use root 批次区间不得超过其实际 B、benefit slot 数不得超过政策上限；有界说明 ≤4 KiB，单 receipt 引用 ≤256 bytes。超限先检查再分配，不截断权益或证据（注：此 32/64 KiB 为领域/旧通道技术上限，**不是** Stage S1 公共签名意图 `IntentEnvelope` 准入上限——公共入口硬限 `≤ 4,096 B` 且最多 `8` 个 `BlobRef`，见 [正交协议设计](../design.md#des-runtime-orthogonal-wire-v2)；大对象须走带外 `oasis7_cas` 引用，当前无法直接映射的条目按未接通 Stage S1 公共入口处理，不截断证据或改变原业务预算与结算原子性）。影响行为的新字段不能被旧消费者忽略。
 
 ### 9.1 费用、程序、时间与写集的组合可行性
 
