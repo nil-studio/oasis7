@@ -206,6 +206,7 @@ class CompileContexts(unittest.TestCase):
                         f'missing baseline support warm tuples: {set(baseline_commands) - set(actual)}')
         self.assertTrue(set(actual) <= set(allowed_commands),
                         f'unexpected support warm tuples: {set(actual) - set(allowed_commands)}')
+        self.assertIn(normalized(['cargo', 'test', '-p', 'oasis7_private_fs', '--lib']), actual)
         self.assertEqual(len(actual), len(variants), 'support cache must not duplicate identical compile tuples')
         for _, command, _ in variants:
             self.assertIn('--locked', command)

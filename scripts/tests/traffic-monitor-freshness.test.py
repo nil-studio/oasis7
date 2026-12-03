@@ -8,9 +8,16 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import traffic_monitor_freshness
 spec = importlib.util.spec_from_file_location('traffic_summary', Path(__file__).resolve().parents[1] / 'traffic-monitor-summary.py')
 summary = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(summary)
+
+
+def _temp_dir():
+    if os.path.isdir('/dev/shm') and os.access('/dev/shm', os.W_OK | os.X_OK):
+        return tempfile.TemporaryDirectory(dir='/dev/shm')
+    return tempfile.TemporaryDirectory()
 
 
 def record(minute, ok=True, **extra):
@@ -138,7 +145,7 @@ class FreshnessTests(unittest.TestCase):
         return json.loads((directory / 'summary.json').read_text())
 
     def test_historical_asof_readonly_and_triad_common_clock(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             result = self.invoke(directory, [record(0), record(10), record(20)])
             self.assertEqual(result['node']['last_success']['captured_at_unix_ms'], 600_000)
             self.assertEqual(result['history_pruned_count'], 0)
@@ -153,7 +160,7 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(all(node['as_of_unix_ms'] == result['as_of_unix_ms'] for node in result['nodes'].values()))
 
     def test_read_only_current_summary_still_rejects_future_capture_evidence(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             root = Path(directory)
             history = root / 'history'
             future = record(0)
@@ -173,7 +180,7 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(history.stat().st_mtime_ns, before)
 
     def test_production_retention_handles_out_of_order_without_healing_clock(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             path = Path(directory) / 'history'
             path.write_text(''.join(json.dumps(record(m)) + '\n' for m in [2, 0, 1]))
             rows, total = summary.prune_and_load_records(path, 1, as_of=120_000)
@@ -184,7 +191,7 @@ class FreshnessTests(unittest.TestCase):
 
     def test_collectors_record_invalid_http_success_and_completion_per_node(self):
         scripts = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             root = Path(directory).resolve()
             binaries = root / 'bin'
             binaries.mkdir()
@@ -215,6 +222,12 @@ class FreshnessTests(unittest.TestCase):
                                ('traffic', {'libp2p_replication': 'bad-lane'})]:
                 malformed.append(json.dumps(dict(ok=True, node_id='n', world_id='w', **{key: value})))
             for index, payload in enumerate(malformed):
+                status_file = root / f'malformed-{index}.json'
+                status_file.write_text(payload, encoding='utf-8')
+                traffic_monitor_freshness.normalize_status_file(status_file)
+                self.assertEqual(json.loads(status_file.read_text(encoding='utf-8')),
+                                 {'ok': False, 'fetch_error': 'invalid_status_response'})
+            for index, payload in enumerate((malformed[0], malformed[3])):
                 env['MOCK_STATUS'] = payload
                 out = root / ('single-' + str(index))
                 completed = subprocess.run(['bash', str(scripts / 'oasis7-node-traffic-monitor.sh'), '--out-dir', str(out),
@@ -236,7 +249,7 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(all(row['status_observed_at_unix_ms'] == 123 for row in rows))
 
     def test_wrapper_historical_replay_never_collects_or_changes_history(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             root = Path(directory).resolve()
             binaries = root / 'bin'
             binaries.mkdir()
@@ -275,7 +288,7 @@ class FreshnessTests(unittest.TestCase):
 
 
     def test_invalid_options_fail_before_any_output_write(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with _temp_dir() as directory:
             out = Path(directory) / 'must-not-exist'
             for script in ['oasis7-node-traffic-monitor.sh', 'p2p-real-env-traffic-monitor.sh']:
                 result = subprocess.run(['bash', str(Path(__file__).resolve().parents[1] / script), '--out-dir', str(out),

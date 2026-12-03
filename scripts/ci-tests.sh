@@ -76,6 +76,18 @@ def path_status(path):
     return 'present' if path.is_dir() else 'missing'
 
 
+is_profile_checkpoint = checkpoint.startswith(('profile-before:', 'profile-after:'))
+scan_mode = os.environ.get('OASIS7_SUPPORT_CAPACITY_DIRECTORY_SCAN', 'auto')
+try:
+    low_water_bytes = int(os.environ.get('OASIS7_SUPPORT_CAPACITY_LOW_WATER_BYTES', str(4 * 1024 * 1024 * 1024)))
+except ValueError:
+    low_water_bytes = 4 * 1024 * 1024 * 1024
+try:
+    low_water_inodes = int(os.environ.get('OASIS7_SUPPORT_CAPACITY_LOW_WATER_INODES', '100000'))
+except ValueError:
+    low_water_inodes = 100000
+low_water = False
+
 emit('identity', utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
      metadata={name: os.environ.get(name, '')[:160] for name in (
          'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB', 'ImageOS', 'ImageVersion',
@@ -92,48 +104,64 @@ for label, path in [('workspace', root), ('runner-temp', temporary), ('tmp', Pat
             emit('filesystem', label=label, status=status)
             continue
         usage = os.statvfs(path)
+        available_bytes = usage.f_bavail * usage.f_frsize
+        available_inodes = usage.f_favail
+        if label in ('workspace', 'runner-temp') and (
+            available_bytes < low_water_bytes
+            or (usage.f_files > 0 and available_inodes < low_water_inodes)
+        ):
+            low_water = True
         emit('filesystem', label=label, status='ok', device=os.stat(path).st_dev,
              total_bytes=usage.f_blocks * usage.f_frsize,
-             available_bytes=usage.f_bavail * usage.f_frsize,
+             available_bytes=available_bytes,
              free_bytes=usage.f_bfree * usage.f_frsize,
              total_inodes=usage.f_files, free_inodes=usage.f_ffree,
-             available_inodes=usage.f_favail)
+             available_inodes=available_inodes)
     except OSError as error:
         emit('filesystem', label=label, status='error', error=type(error).__name__)
-paths = [(name, root / name) for name in (
-    'target', 'target/debug', 'target/debug/deps', 'target/debug/build',
-    'target/debug/incremental', 'target/release',
-    'target/wasm32-unknown-unknown/debug', 'target/wasm32-unknown-unknown/release')]
-paths += [('cargo/' + name, cargo / name) for name in ('registry', 'git', 'bin')]
-paths += [('rustup/toolchains', rustup / 'toolchains'), ('runner-temp', temporary), ('tmp', Path('/tmp'))]
-for label, path in paths:
-    values = {}
-    try:
-        status = path_status(path)
-        if status == 'present':
-            for field, options in [('allocated_bytes', ['--block-size=1']),
-                                   ('apparent_bytes', ['--bytes']), ('inodes', ['--inodes'])]:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    status = 'timeout'
-                    break
-                # GNU du does not follow directory symlinks; -x stays on this
-                # filesystem. Only aggregate numbers leave this subprocess.
-                result = subprocess.run(['du', '-sx', *options, '--', str(path)],
-                                        text=True, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, timeout=remaining)
-                if result.returncode:
-                    status = 'error'
-                    break
-                values[field] = int(result.stdout.split('\t', 1)[0])
-            else:
-                status = 'ok'
-        emit('directory', label=label, status=status, **values)
-    except subprocess.TimeoutExpired:
-        emit('directory', label=label, status='timeout', **values)
-    except (OSError, ValueError) as error:
-        emit('directory', label=label, status='error', error=type(error).__name__, **values)
-emit('complete', elapsed_seconds=round(time.monotonic() - started, 3))
+if not is_profile_checkpoint:
+    directory_scan = 'boundary'
+elif scan_mode == 'always':
+    directory_scan = 'forced'
+elif low_water:
+    directory_scan = 'low-water'
+else:
+    directory_scan = 'skipped-healthy'
+if directory_scan != 'skipped-healthy':
+    paths = [(name, root / name) for name in (
+        'target', 'target/debug', 'target/debug/deps', 'target/debug/build',
+        'target/debug/incremental', 'target/release',
+        'target/wasm32-unknown-unknown/debug', 'target/wasm32-unknown-unknown/release')]
+    paths += [('cargo/' + name, cargo / name) for name in ('registry', 'git', 'bin')]
+    paths += [('rustup/toolchains', rustup / 'toolchains'), ('runner-temp', temporary), ('tmp', Path('/tmp'))]
+    for label, path in paths:
+        values = {}
+        try:
+            status = path_status(path)
+            if status == 'present':
+                for field, options in [('allocated_bytes', ['--block-size=1']),
+                                       ('apparent_bytes', ['--bytes']), ('inodes', ['--inodes'])]:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        status = 'timeout'
+                        break
+                    # GNU du does not follow directory symlinks; -x stays on this
+                    # filesystem. Only aggregate numbers leave this subprocess.
+                    result = subprocess.run(['du', '-sx', *options, '--', str(path)],
+                                            text=True, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=remaining)
+                    if result.returncode:
+                        status = 'error'
+                        break
+                    values[field] = int(result.stdout.split('\t', 1)[0])
+                else:
+                    status = 'ok'
+            emit('directory', label=label, status=status, **values)
+        except subprocess.TimeoutExpired:
+            emit('directory', label=label, status='timeout', **values)
+        except (OSError, ValueError) as error:
+            emit('directory', label=label, status='error', error=type(error).__name__, **values)
+emit('complete', elapsed_seconds=round(time.monotonic() - started, 3), directory_scan=directory_scan)
 PY_CAPACITY
   then
     :
@@ -688,10 +716,8 @@ run_oasis7_workspace_support_crate_tests() {
     -p pixel_world_bridge \
     --lib
   # The native worker is an executable + integration-test contract, not only
-  # the lib tests. Build and execute both bounded_worker integration targets.
-  # Preserve the trusted-baseline library command while extending coverage to
-  # the worker binary and process/FD/regex integration targets.
-  run_cargo test -p oasis7_wasm_executor --features wasmtime --lib
+  # the lib tests. --all-targets covers the library unit tests together with
+  # the worker binary and process/FD/regex integration targets in one pass.
   run_cargo test -p oasis7_wasm_executor --features wasmtime --all-targets --locked
   run_cargo test -p oasis7_secure_envelope -p oasis7_context --all-targets --locked
   run_cargo test -p oasis7_private_fs --all-targets --locked
@@ -718,7 +744,7 @@ run_selected_workspace_support() {
     run_oasis7_workspace_support_crate_tests
     return
   fi
-  local selected profile expand_targets expanded_features wasm_checks complete_targets
+  local selected profile expand_targets expanded_features wasm_checks complete_targets base_target_arg
   local -a expanded_args
   selected=$("$ci_python" - "$support_profiles" "$driver_dir" "${support_partition:-all}" "${support_execution:-all}" <<'PY'
 import importlib.util, json, os, sys
@@ -893,27 +919,55 @@ PY
     [[ "${OASIS7_SUPPORT_CAPACITY:-0}" != 1 ]] || support_capacity_snapshot "profile-before:$profile"
     echo "+ support profile: $profile"
     complete_targets=false
+    base_target_arg=--lib
+    if [[ "$expand_targets" == true && -z "$expanded_features" ]]; then
+      base_target_arg=--all-targets
+    fi
     case "$profile" in
-      oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" ;;
+      oasis7_agent_api)
+        run_signed_read_protocol_contract_tests
+        run_cargo_clippy -p "$profile" --all-targets
+        if [[ "$base_target_arg" == --all-targets ]]; then
+          run_cargo test -p "$profile" --all-targets
+          run_cargo test -p "$profile" --doc
+          complete_targets=true
+        else
+          run_cargo test -p "$profile"
+        fi
+        ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
-      oasis7_agent_harness|oasis7_browser_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --lib ;;
-      oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo check -p "$profile" --no-default-features --all-targets --locked; run_cargo test -p "$profile" --lib; run_game_client_cli_contracts ;;
+      oasis7_agent_harness|oasis7_browser_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
+      oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo check -p "$profile" --no-default-features --all-targets --locked; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true; run_game_client_cli_contracts ;;
       oasis7_dev_test_worker) run_dev_test_worker_checks; complete_targets=true ;;
       oasis7_wasm_executor)
         # Run the actual Linux worker binary, process/FD and regex integration
-        # tests alongside the library tests. This crate's sole nondefault
-        # feature is wasmtime, so this is the complete feature/target matrix.
-        # The trusted-baseline contract still requires this original library run.
-        run_cargo test -p "$profile" --features wasmtime --lib
+        # tests alongside the library tests in a single --all-targets pass.
+        # This crate's sole nondefault feature is wasmtime, so this is the
+        # complete feature/target matrix.
         run_cargo test -p "$profile" --features wasmtime --all-targets --locked
         complete_targets=true
         if [[ "$expanded_features" == "$profile/wasmtime" ]]; then expand_targets=false; fi
         ;;
-      oasis7_client_storage|oasis7_signer_protocol) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --lib ;;
+      oasis7_client_storage|oasis7_signer_protocol) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
       oasis7_secure_envelope|oasis7_context) run_cargo test -p "$profile" --all-targets --locked; complete_targets=true ;;
-      oasis7_local_signer) run_cargo test -p "$profile" --lib; run_cargo test -p "$profile" --test context_cli --locked ;;
-      wasm_build_suite|wasm_module_observe) OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile" ;;
-      *) run_cargo test -p "$profile" --lib ;;
+      oasis7_local_signer)
+        run_cargo test -p "$profile" "$base_target_arg"
+        if [[ "$base_target_arg" == --all-targets ]]; then
+          complete_targets=true
+        else
+          run_cargo test -p "$profile" --test context_cli --locked
+        fi
+        ;;
+      wasm_build_suite|wasm_module_observe)
+        if [[ "$base_target_arg" == --all-targets ]]; then
+          OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile" --all-targets
+          OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile" --doc
+          complete_targets=true
+        else
+          OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile"
+        fi
+        ;;
+      *) run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
     esac
     if [[ "$expand_targets" == true && ( -n "$expanded_features" || "$complete_targets" != true ) ]]; then
       # A new target must run even when this package has no tier features.
