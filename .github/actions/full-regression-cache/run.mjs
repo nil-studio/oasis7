@@ -11,10 +11,13 @@ import {
   verifyFullCacheAuthority,
   verifyCandidateReadAuthority,
   resolveCandidateSource,
+  verifyCandidatePolicyTools,
   verifyFullCacheGeometry,
 } from '../../../scripts/ci-trusted-full-regression-cache-transport.mjs';
 
 const workspace = '/home/runner/work/oasis7/oasis7';
+const toolRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/,'');
+let inspectorRoot = workspace;
 const environment = process.env;
 const inspectorEnvironment = Object.fromEntries(
   ['PATH', 'LANG', 'LC_ALL', 'HOME', 'TMPDIR'].filter(key => environment[key]).map(key => [key, environment[key]]),
@@ -37,7 +40,7 @@ async function dispatchInputs() {
 }
 
 function helper(operation, role, extra, env, timeout) {
-  const command = [`${workspace}/scripts/ci-trusted-full-regression-cache.py`, operation, role, ...extra];
+  const command = [`${inspectorRoot}/scripts/ci-trusted-full-regression-cache.py`, operation, role, ...extra];
   if (role === 'wasm-bindgen') command.push('--bindgen-version', metadata.bindgenLockVersion);
   return JSON.parse(execFileSync('/usr/bin/python3', command, {
     cwd:workspace, env, timeout, encoding:'utf8', maxBuffer:64 * 1024,
@@ -84,6 +87,8 @@ async function main() {
   const inputs = await dispatchInputs();
   const authority = core.getInput('authority') || 'main';
   if (authority === 'candidate-read') {
+    await verifyCandidatePolicyTools(toolRoot,workspace,environment.GITHUB_WORKFLOW_SHA);
+    inspectorRoot = toolRoot;
     identity.resolvedSource = resolveCandidateSource(inputs?.source_ref, workspace, inspectorEnvironment);
     verifyCandidateReadAuthority(environment, identity, operation, inputs, role);
   } else if (authority === 'main') {
@@ -92,12 +97,15 @@ async function main() {
     throw new Error('unknown full cache authority');
   }
   await verifyFullCacheGeometry(environment, layout);
-  const expectedAction = await lstat(`${workspace}/.github/actions/full-regression-cache/run.mjs`);
+  const expectedAction = await lstat(`${authority === 'main' ? workspace : toolRoot}/.github/actions/full-regression-cache/run.mjs`);
   const runningAction = await lstat(fileURLToPath(import.meta.url));
   if (!expectedAction.isFile() || !runningAction.isFile() ||
       expectedAction.ino !== runningAction.ino || expectedAction.dev !== runningAction.dev) {
     throw new Error('cache action source differs from verified checkout');
   }
+  if (authority === 'candidate-read') core.info('candidate_cache_authority=' + JSON.stringify({
+    policy_sha:environment.GITHUB_WORKFLOW_SHA, tested_sha:actual, selected_source:identity.selectedSource, tool_root:toolRoot,
+  }));
   if (role === 'npm') {
     // The verified workflow supplies the original upstream lock digest. Check
     // that its one fixed path is regular before accepting runner metadata.
@@ -125,8 +133,8 @@ async function main() {
 }
 
 // The runner invokes post for every action instance, including explicit save.
-if (core.getState('trusted-full-cache-invoked') !== 'true' || core.getState('trusted-full-cache-post') === 'true') {
-  core.saveState('trusted-full-cache-invoked', 'true');
+if (core.getInput('authority') === 'candidate-read' || core.getState('trusted-full-cache-invoked') !== 'true' || core.getState('trusted-full-cache-post') === 'true') {
+  if (core.getInput('authority') !== 'candidate-read') core.saveState('trusted-full-cache-invoked', 'true');
   try {
     await main();
   } catch (error) {

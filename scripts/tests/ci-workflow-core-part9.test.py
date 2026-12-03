@@ -399,12 +399,13 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertIn('OASIS7_FULL_PROVIDER_CANDIDATE=1', candidate)
         self.assertIn('ci-trusted-full-builtins.py consume --candidate', candidate)
         candidate_steps = re.findall(r'^      - .*?(?=^      - |\Z)', candidate, re.M | re.S)
-        candidate_cache = [step for step in candidate_steps if 'uses: ./.github/actions/full-regression-cache' in step]
-        self.assertEqual([(re.search(r'operation: (.+)', step)[1], re.search(r'role: (.+)', step)[1])
-                          for step in candidate_cache], [('restore', 'wasm-bindgen')])
-        for step in candidate_cache:
-            self.assertIn('authority: candidate-read', step)
-            self.assertIn('source-sha: ${{ needs.select.outputs.source_sha }}', step)
+        candidate_cache = [step for step in candidate_steps if 'INPUT_AUTHORITY: candidate-read' in step]
+        self.assertEqual(len(candidate_cache), 1)
+        for token in ('INPUT_OPERATION: restore', 'INPUT_ROLE: wasm-bindgen',
+                      'INPUT_SOURCE-SHA: ${{ needs.select.outputs.source_sha }}',
+                      'run: node "$OASIS7_CANDIDATE_CACHE_POLICY_ROOT/.github/actions/full-regression-cache/run.mjs"'):
+            self.assertIn(token, candidate_cache[0])
+        self.assertNotIn('uses: ./.github/actions/full-regression-cache', candidate)
         self.assertNotIn('operation: save', candidate)
         self.assertNotIn('cache-mode: write', candidate)
         if 'candidate-full-regression-provider' in JOBS:

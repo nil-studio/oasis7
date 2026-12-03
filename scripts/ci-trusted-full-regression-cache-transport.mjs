@@ -1,6 +1,6 @@
-import {lstat} from 'node:fs/promises';
+import {lstat, readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnSync, execFileSync} from 'node:child_process';
 import {fullRegressionCacheLayout} from './ci-trusted-full-regression-cache-roles.mjs';
 
 const repository = 'nil-studio/oasis7';
@@ -10,6 +10,29 @@ const positiveId = /^[1-9][0-9]*$/;
 const budget = 20_000_000_000;
 
 const npmLock = 'crates/oasis7_viewer/package-lock.json';
+export const candidatePolicyFiles = [
+  '.github/actions/full-regression-cache/run.mjs',
+  'scripts/ci-trusted-full-regression-cache-roles.mjs',
+  'scripts/ci-trusted-full-regression-cache-transport.mjs',
+  'vendor/actions-cache-explicit-context/index.mjs',
+  'scripts/ci-trusted-full-regression-cache.py',
+  'scripts/ci-portable-cache-archive.py',
+  'scripts/ci-tool-cache.py',
+  'scripts/ci_process_runner.py',
+];
+
+export async function verifyCandidatePolicyTools(directory, repositoryRoot, policySha) {
+  if (!commit.test(policySha || '')) throw new Error('invalid cache workflow revision');
+  for (const name of candidatePolicyFiles) {
+    const filename = path.join(directory,name);
+    const info = await physicalPath(filename);
+    if (!info.isFile() || info.nlink !== 1 || info.size > 8 * 1024 * 1024) throw new Error('invalid cache policy tool');
+    const expected = execFileSync('git', [
+      '-c', `safe.directory=${repositoryRoot}`, '-C', repositoryRoot, 'show', `${policySha}:${name}`,
+    ], {timeout:10_000,maxBuffer:8 * 1024 * 1024});
+    if (!(await readFile(filename)).equals(expected)) throw new Error('cache tool differs from workflow policy');
+  }
+}
 
 export async function physicalPath(value, allowMissing = false) {
   if (typeof value !== 'string' || !path.isAbsolute(value) ||

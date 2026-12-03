@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {
   physicalPath,
   restoreFullCache,
@@ -11,6 +12,7 @@ import {
   verifyFullCacheAuthority,
   verifyCandidateReadAuthority,
   resolveCandidateSource,
+  candidatePolicyFiles,
   verifiedNpmLockDigest,
 } from '../ci-trusted-full-regression-cache-transport.mjs';
 
@@ -66,8 +68,8 @@ test('the actual candidate workflow restores finite roles with explicit archive 
   const workflow = await fs.readFile(new URL('../../.github/workflows/rust-full.yml', import.meta.url), 'utf8');
   const candidate = workflow.split('\n  candidate-full-regression:\n')[1].split('\n  full-gate:\n')[0];
   assert.match(candidate, /cache-mode: read/);
-  assert.equal((candidate.match(/authority: candidate-read/g) || []).length,1);
-  for (const role of ['wasm-bindgen']) assert.match(candidate,new RegExp(`role: ${role}`));
+  assert.equal((candidate.match(/INPUT_AUTHORITY: candidate-read/g) || []).length,1);
+  for (const role of ['wasm-bindgen']) assert.match(candidate,new RegExp(`INPUT_ROLE: ${role}`));
   assert.match(candidate, /uses: actions\/cache\/restore@/);
   assert.match(candidate, /path: \$\{\{ runner.temp \}\}\/ci-tools\/trunk-x86_64-unknown-linux-gnu.tar.gz/);
   assert.match(candidate, /test -x "\$bindgen_bin"/);
@@ -76,6 +78,7 @@ test('the actual candidate workflow restores finite roles with explicit archive 
   assert.match(action, /resolveCandidateSource\(inputs\?\.source_ref, workspace, inspectorEnvironment\)/);
   assert.match(action, /identity.resolvedSource/);
   assert.match(action, /authority === 'main' && !hit/);
+  assert.match(action, /verifyCandidatePolicyTools\(toolRoot,workspace,environment.GITHUB_WORKFLOW_SHA\)/);
 });
 
 test('source references resolve actual commits without accepting missing or ambiguous names', async () => {
@@ -98,6 +101,54 @@ test('source references resolve actual commits without accepting missing or ambi
     for (const ref of ['candidate','remote-only','divergent','missing','--help','',null]) {
       assert.throws(() => resolveCandidateSource(ref,root,process.env));
     }
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
+});
+
+test('workflow tools authorize a historical checkout independently of its old action', async () => {
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'candidate-policy-'));
+  const repositoryRoot = path.join(root,'repo');
+  const current = path.resolve(import.meta.dirname,'../..');
+  const git = (...args) => execFileSync('git',['-C',repositoryRoot,...args],{encoding:'utf8'}).trim();
+  const commit = message => git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','-am',message);
+  try {
+    await fs.mkdir(repositoryRoot); git('init','--quiet');
+    for (const name of candidatePolicyFiles) {
+      await fs.mkdir(path.dirname(path.join(repositoryRoot,name)),{recursive:true});
+      await fs.writeFile(path.join(repositoryRoot,name),execFileSync('git',[
+        '-C',current,'show',`aa77b4b1935438e071230e81894d45da69cec129:${name}`,
+      ],{maxBuffer:8 * 1024 * 1024}));
+    }
+    git('add','.'); commit('historical candidate'); const source = git('rev-parse','HEAD');
+    for (const name of candidatePolicyFiles) await fs.copyFile(path.join(current,name),path.join(repositoryRoot,name));
+    commit('workflow policy'); const policy = git('rev-parse','HEAD'); git('checkout','--quiet',source);
+    const workflow = await fs.readFile(path.join(current,'.github/workflows/rust-full.yml'),'utf8');
+    const script = workflow.split("python3 - <<'PY_CACHE_POLICY'\n")[1].split('\n          PY_CACHE_POLICY')[0]
+      .split('\n').map(line => line.slice(10)).join('\n');
+    const output = path.join(root,'environment');
+    execFileSync('python3',['-c',script],{cwd:repositoryRoot,env:{...process.env,
+      GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
+    const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
+    const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
+    assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
+    await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy);
+    const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
+      resolvedSource:tools.resolveCandidateSource(source,repositoryRoot,process.env),platform:'linux',uid:1001,gid:1001};
+    const environment = {GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'nil-studio/oasis7',
+      GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'nil-studio/oasis7/.github/workflows/rust-full.yml@refs/heads/main',
+      GITHUB_SHA:policy,GITHUB_WORKFLOW_SHA:policy,GITHUB_JOB:'candidate-full-regression',
+      GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'workflow_dispatch',
+      RUNNER_ENVIRONMENT:'github-hosted',RUNNER_OS:'Linux',RUNNER_ARCH:'X64',
+      ACTIONS_CACHE_SERVICE_V2:'True',ACTIONS_CACHE_MODE:'read'};
+    const dispatch = {run_mode:'full',source_ref:source};
+    const historical = await import(pathToFileURL(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
+    assert.throws(() => historical.verifyFullCacheAuthority(environment,identity,'restore',dispatch));
+    tools.verifyCandidateReadAuthority(environment,identity,'restore',dispatch,'wasm-bindgen');
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,source),/differs/);
+    const dependency = path.join(directory,'scripts/ci_process_runner.py');
+    await fs.appendFile(dependency,'\n# changed\n');
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),/differs/);
+    await fs.unlink(dependency);
+    await assert.rejects(tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy),{code:'ENOENT'});
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 
