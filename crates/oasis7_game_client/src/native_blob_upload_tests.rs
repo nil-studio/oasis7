@@ -190,6 +190,20 @@ fn serve(listener: TcpListener, request: PresignRequest, case: u8) -> thread::Jo
             thread::sleep(Duration::from_millis(150));
             return;
         }
+        if case == 11 {
+            let mut expired = ticket();
+            expired.lifetime_ms = 1;
+            let signed = expected(&raw, &request, None)
+                .sign(
+                    100,
+                    StorageResult::Upload(expired),
+                    &hex::encode(key(9).to_bytes()),
+                )
+                .unwrap();
+            thread::sleep(Duration::from_millis(10));
+            send(&mut socket, &serde_json::to_vec(&signed).unwrap());
+            return;
+        }
         if case >= 6 {
             let good = expected(&raw, &request, None)
                 .sign(
@@ -524,4 +538,40 @@ fn native_upload_strict_verification_cannot_return_after_deadline() {
     });
     assert!(result.is_err());
     assert!(before_deadline(Instant::now(), || e.verify(&bytes)).is_err());
+}
+
+#[test]
+fn native_upload_transport_ticket_timeout_is_independent_of_operation_timeout() {
+    assert!(!network(11, false));
+    let (r, _, _) = fixture(false);
+    let e = expected(b"raw", &r, None);
+    let good = e
+        .sign(
+            100,
+            StorageResult::Upload(ticket()),
+            &hex::encode(key(9).to_bytes()),
+        )
+        .unwrap();
+    for mode in 0..4 {
+        let mut t = ticket();
+        match mode {
+            0 => t.token = [0; 32],
+            1 => t.generation = [0; 32],
+            2 => t.lifetime_ms = 0,
+            _ => t.lifetime_ms = 120001,
+        }
+        let mut p = good.payload.clone();
+        p.result = StorageResult::Upload(t);
+        let signed = oasis7_client_api::world_service::sign_service_response(
+            PRESIGN_PATH,
+            good.request_digest.clone(),
+            p,
+            &hex::encode(key(9).to_bytes()),
+        )
+        .unwrap();
+        assert!(
+            e.verify(&serde_json::to_vec(&signed).unwrap()).is_err(),
+            "ticket {mode}"
+        );
+    }
 }
