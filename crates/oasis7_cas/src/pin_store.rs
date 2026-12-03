@@ -198,13 +198,13 @@ impl LocalCasStore {
             return Err(invalid());
         }
         let file = crate::store::open_existing_blob(&path)?.ok_or_else(invalid)?;
-        let opened = file.metadata()?;
+        let _opened = file.metadata()?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            if opened.dev() != metadata.dev()
-                || opened.ino() != metadata.ino()
-                || opened.nlink() != 1
+            if _opened.dev() != metadata.dev()
+                || _opened.ino() != metadata.ino()
+                || _opened.nlink() != 1
             {
                 return Err(invalid());
             }
