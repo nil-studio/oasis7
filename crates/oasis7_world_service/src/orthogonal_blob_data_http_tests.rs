@@ -456,7 +456,7 @@ fn production_native_upload_consumes_real_shared_http_and_cas() {
         let borrowed = &http;
         let worker = scope.spawn(move || {
             let deadline = std::time::Instant::now() + Duration::from_secs(8);
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let mut socket = loop {
                     match listener.accept() {
                         Ok((socket, _)) => break socket,
@@ -470,6 +470,14 @@ fn production_native_upload_consumes_real_shared_http_and_cas() {
                 borrowed.serve_connection(&mut socket).unwrap();
             }
         });
+        let read_request = BlobReadRequest {
+            world_wire_id: req.world_wire_id,
+            actor_pubkey: req.actor_pubkey,
+            session_epoch: req.session_epoch,
+            nonce: 2.into(),
+            cid: req.cid,
+            byte_len: req.byte_len,
+        };
         let stored = upload_blob(
             &config,
             req,
@@ -482,6 +490,25 @@ fn production_native_upload_consumes_real_shared_http_and_cas() {
         )
         .unwrap();
         assert!(matches!(stored.reply().result, StorageResult::Stored(_)));
+        let download = oasis7_game_client::native_blob_download::DownloadConfig {
+            endpoint: config.endpoint.clone(),
+            world: config.world.clone(),
+            service_public_key: config.service_public_key.clone(),
+            timeout: config.timeout,
+        };
+        let mut downloaded = Vec::new();
+        oasis7_game_client::native_blob_download::download_blob(
+            &download,
+            read_request,
+            &cert,
+            &SigningKey::from_bytes(&[8; 32]),
+            |bytes| {
+                downloaded.extend_from_slice(bytes);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(downloaded, data);
         worker.join().unwrap();
     });
     let mut output = Vec::new();
