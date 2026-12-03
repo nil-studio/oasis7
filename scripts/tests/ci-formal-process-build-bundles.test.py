@@ -1073,7 +1073,17 @@ class BuildAndBundles(unittest.TestCase):
             }
             (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
-            with patch.dict(os.environ, {'SOURCE_SHA': source, 'RUST_TOOLCHAIN': 'local', 'ImageOS': sys.platform}, clear=False), \
+            with patch.dict(
+                os.environ,
+                {
+                    'SOURCE_SHA': source,
+                    'RUST_TOOLCHAIN': 'local',
+                    'ImageOS': sys.platform,
+                    'GITHUB_RUN_ID': 'local',
+                    'GITHUB_RUN_ATTEMPT': '1',
+                },
+                clear=False,
+            ), \
                  patch.object(artifacts, 'output', return_value=tested), \
                  patch.object(artifacts.ProviderArtifact, 'tree_digest', return_value=tree_sha):
                 # Monolithic pack MUST refuse unmerged deferred_host_docker_wasm_fixtures.
