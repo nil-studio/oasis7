@@ -83,7 +83,7 @@ Runtime 的源码编译通过 API 的 `ModuleSourceCompiler` 过程内能力注�
 
 链节点进程组合由 `oasis7_chain_runtime` crate 拥有。同 package library 的 `execution_config` 拥有纯 release policy 与 retention profile 解释，binary 组装显式 `ExecutionDriverConfig` 后交给 execution driver，后者不读取进程根级 policy helper。执行桥和进程安全适配继续位于 binary。世界执行归 `oasis7_runtime`，授权投影构造归 `oasis7_world_service`，跨实现与进程适配留在 `oasis7`。纯投影承诺、规范编码和包含证明由 `oasis7_domain_types::formal_projection` 提供，并经 `oasis7_client_api::formal_projection` 兼容导出；世界适配函数 `world_service::formal_projection::commitments_for_world` 只枚举当前合法 audience、生成已提交投影并调用共享算法。客户端协议层不得反向依赖世界或节点；编码、hash domain、Merkle 结构和预算保持同一协议。
 
-本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。端点持久化与恢复仍由 `oasis7_distfs` / `oasis7_node` 负责，进程入口消费这些接口，不形成第二套存储或恢复实现。
+本地 snapshot/journal 分段和组装由 `oasis7_cas` 提供；Runtime 直接消费 CAS 与 `oasis7_formal_protocol`，World Service 直接消费 Formal Protocol，不通过 DistFS 取得存储或协议能力。DistFS 保留分段函数的兼容重导出，其职责限于分布式存储协调。Stage S1 单权威宿主的端点持久化与崩溃恢复由 oasis7_runtime（CommandWal + DedupSlot64 + SnapshotView / oasis7_cas）闭环负责；Stage S2 多验证者共识复制与 KMS 签名由 L4 共识宿主（见 ../p2p/bft-sequencer-and-kms.design.md）承载，不再耦合旧 oasis7_distfs / oasis7_node，进程入口消费这些接口，不形成第二套存储或恢复实现。
 
 Node snapshot 与目录存储观测到奖励运行时输入的宿主适配由实际消费它的 `oasis7_chain_runtime` reward host 拥有；core 不通过该适配依赖 Node。恢复宿主的 `BusinessIndexNodeReader` 直接消费 Formal Protocol 合同，DistFS 只保留 core 测试所需依赖。真实 Node 消费者 Chain/Viewer 直接转发 `oasis7_node/libp2p`，不经 core 传播网络 feature；这些消费者自身的 Node/DistFS 依赖仍会使其随节点实现变化而重编。
 
@@ -182,6 +182,8 @@ pub trait RuntimeEngine {
 ### 4.2 三层解耦存储物理布局（取代单行巨型事务信封）
 
 物理页保留由实际装配世界与 IncrementalPageStore 的 `oasis7_chain_runtime` native adapter 提供，并把实现了 MerkleNodeReader/ValueNodeReader 的受限 source 传入通用 SnapshotView。`oasis7_runtime` 与 `oasis7_world_state` 只保存抽象视图及会话模型，不为快照读取引入 `oasis7_distfs` normal dependency；RuntimeHost 的正常依赖闭包同样保持无 node/net/distfs。此放置沿用 [Rust 方向矩阵](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)，不能通过放松依赖检查补齐物理 owner。实际 source 必须保留页 lease、同 pool/Ordinary admission、连续 IO 预算与取消语义；该适配器的页生命周期证明不代替完整 World rootdriver/检查点闭包。
+
+Unix IWS的文件安全/namespace操作由无内部依赖的`oasis7_private_fs`叶子实现，物理页/pack/object/reclaim仍沿Distfs原预算、取消、hash和发布顺序实际消费；UID/022、nofollow、路径别名、多链接、目录fsync与错误分类保持。此机械归位不改变PageReclaimReport，不表示Windows IWS已支持；Windows私有权限和真实namespace完成回执由后继完整后端另验。
 
 Stage S1 的 `commit_tick` 是 WAL 连续提交序号，与 `WorldTime` 模拟时间分离；注册、撤销、有效动作和过期墓碑均占用该序号。实际 World 适配器必须借用既有唯一写入者，在同一 prepared transaction 中准备业务原事件、授权/额度投影、回执和双根；日志同步成功后只安装已验证候选。不得以第二个 World、仅 counter 的夹具或 `WorldTime` 强转代替该驱动。注册会话要求原主密钥属于当前正式 participant 或 canonical Agent owner，不能仅因证书自签有效就授予世界权限；动作仍按真实受控 Agent 校验当前 owner，首次 Claim 的 claimer 与 target 必须分别解释。注册/撤销原件作为 capability 授权事件参与既有 root 和同源 prepare/replay，过期墓碑保持零业务事件、零费用、业务 state root 不变。恢复入口同时获得明确的 Intent/Register/Revoke kind、原签名字节、原事件与原回执，先校验操作域、原件与事件绑定及 `commit_tick`，再重算双根并安装；不得把签名字节仅作旁存。CAS 恢复引用来自已验证业务事件及 checkpoint root，不能扫描所有原意图的 blob_refs：合法过期原件可引用根本不存在的对象。
 
@@ -707,6 +709,8 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 已有WAL、lease或其他profile数据而无BINDING必须RecoveryRequired并保留现场；不能直接补绑定冒充迁移。旧Epoch实例未持新LOCK，安全迁移还需实际停止旧进程并使旧epoch失效，未有该证明前本实现不自动迁移。该规则只强化本地文件后端唯一协调身份，不代签云端storage external epoch CAS硬fencing/HA或Windows持久化。
 
+本地锁由成功获取锁后建立的私有guard拥有，正常退出、错误及Drop均显式unlock再关闭句柄。CLOEXEC只在exec时关闭，fork/pre-exec复制的open-file-description可在父close后继续保留flock，不能靠close代替释放。guard的创建PID只限定cleanup责任：fork子副本只close，不unlock父同一OFD；它不构成持久fence或云授权。Epoch同时持有的lease与固定LOCK按相反获取顺序释放；正常事务只有两者释放确认后返回。若WAL已经sync而unlock失败，结果为未知完成/RecoveryRequired，真实CommandWal与AnchoredWriter均poison且不得原实例重试、回滚或发成功ACK；必须从原件恢复。前置拒绝且未写WAL的既有可重试语义不变。
+
 
 #### 已认证CAS provider的所有权
 
@@ -716,6 +720,8 @@ GET 请求由独立 BlobReadRequest 的 CID 精确路由 `/v1/blobs/{lowerhexCID
 
 
 #### Native SDK、CLI 与 HTTP 载体合同
+
+客户端现Unix私有文件操作独立放在`private_storage_unix`，由原`private_storage`路径直接供IdentityStore、OperationStore、NativeOutbox和SDK消费；精确0600/0700、当前UID、单链接、逐祖先nofollow、目录sync与原锁/发布生命周期保持。共享AEAD、密钥marker、有界记录及错误语义只保留一份，原测试归属不变；该兼容隔离不启用Windows，也不将IWS的UID/022策略替代客户端秘密读取权限。
 
 Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c；本合同由#8090（#7864第13/21片）完整Native SDK先落地，14/21实际CLI Adapter消费，15/21真实HTTP服务端必须实现同一载体检查；客户端TCP fixture不证明Host/WAL或服务端已接线。
 

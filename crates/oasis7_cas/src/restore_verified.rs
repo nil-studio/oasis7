@@ -34,7 +34,9 @@ impl LocalCasStore {
         // source until the evidence copy has been synced successfully.
         let damaged = fs::read(&path)?;
         let quarantine = self.root.join("quarantine");
-        let mut directory = fs::DirBuilder::new();
+        let directory = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let mut directory = directory;
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;

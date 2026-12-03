@@ -1,11 +1,11 @@
 //! One immutable local coordination identity; no implicit legacy migration.
-use super::sequencer::open_regular;
+use super::{owned_lock::OwnedLock, sequencer::open_regular};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
-pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
+pub(super) fn coordinate(directory: &Path) -> io::Result<OwnedLock> {
     let create = match fs::symlink_metadata(directory.join("BINDING")) {
         Ok(_) => false,
         Err(error) if error.kind() == io::ErrorKind::NotFound => true,
@@ -19,8 +19,7 @@ pub(super) fn coordinate(directory: &Path) -> io::Result<File> {
         }
     }
     let path = directory.join("LOCK");
-    let file = open_regular(&path, create)?;
-    file.try_lock().map_err(io::Error::other)?;
+    let file = OwnedLock::acquire(open_regular(&path, create)?, true)?;
     same_file(&file, &path)?;
     Ok(file)
 }

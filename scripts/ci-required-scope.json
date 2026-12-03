@@ -1340,7 +1340,6 @@
     "scripts/tests/ci-image-cache.test.py": ["workflow_governance"],
     "scripts/ci-rust-cache-toolchains.py": ["workflow_governance"],
     "scripts/tests/ci-rust-cache-toolchains.test.py": ["workflow_governance"],
-    "scripts/ci-shared-native-cache.py": ["workflow_governance"],
     "scripts/ci-storage-fixture.py": ["workflow_governance"],
     "scripts/ci-storage-acceptance.py": ["workflow_governance"],
     ".github/actions/storage-producer-diagnostics/action.yml": ["workflow_governance"],
@@ -1859,14 +1858,6 @@
         "scripts/tests/ci-rust-cache-toolchains.test.py"
       ]
     },
-    "scripts/ci-shared-native-cache.py": {
-      "group": "workflow_governance",
-      "tests": [
-        "scripts/tests/ci-rust-cache-build.test.py",
-        "scripts/tests/ci-rust-cache-admission.test.py",
-        "scripts/tests/ci-workflow.test.py"
-      ]
-    },
     "scripts/ci-storage-fixture.py": {
       "group": "workflow_governance",
       "tests": [
@@ -2297,6 +2288,7 @@
     "oasis7_node": {"ordinary_package": true},
     "oasis7_observability": {"ordinary_package": true},
     "oasis7_ops_tools": {"ordinary_package": true},
+    "oasis7_private_fs": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_private_fs", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_proto": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_proto", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_protocol_tools": {"ordinary_package": true},
     "oasis7_provider_local_bridge": {"ordinary_package": true},
@@ -2518,6 +2510,7 @@
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_game_client": [
+      "fixtures/orthogonal-blob-download/**",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
     ],
     "oasis7_dev_test_worker": [
@@ -3661,13 +3654,14 @@
     },
     {
       "match": [
+        "fixtures/orthogonal-blob-download/**",
         "fixtures/orthogonal-control/**"
       ],
       "groups": [
         "workspace_support",
         "viewer_js_required"
       ],
-      "reason": "orthogonal_control_conformance_fixtures"
+      "reason": "orthogonal_signed_transport_conformance_fixtures"
     },
     {
       "match": [

@@ -1043,6 +1043,9 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_private_fs"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1232,6 +1235,9 @@
       ],
       "forbidden": [
         {
+          "name": "oasis7_private_fs"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1420,6 +1426,9 @@
         }
       ],
       "forbidden": [
+        {
+          "name": "oasis7_private_fs"
+        },
         {
           "name": "oasis7_runtime_host"
         },

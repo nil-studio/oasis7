@@ -86,6 +86,25 @@ test('real SDK tar resolves each member from the legacy root with explicit cwd',
 
       await tar.createTar(archive, containerMembers, layout.compression, workspace);
       await fs.rm(root, {recursive: true});
+      if (role === 'wasm-bindgen') {
+        // The old candidate action extracted relative members from /__w.
+        process.env.GITHUB_WORKSPACE = mapped;
+        await tar.extractTar(path.join(archive, utils.getCacheFileName(layout.compression)), layout.compression);
+        await assert.rejects(fs.readFile(payload), {code:'ENOENT'});
+        const misplaced = path.resolve(mapped, layout.member);
+        assert.equal(await fs.readFile(path.join(misplaced,'payload'),'utf8'),role);
+        await fs.rm(misplaced,{recursive:true});
+      }
+      if (role === 'trunk') {
+        const sharedTemp = temporary + '/home/runner/work/_temp';
+        const mappedTemp = temporary + '/__w/_temp';
+        await fs.symlink(sharedTemp,mappedTemp);
+        process.env.GITHUB_WORKSPACE = mapped;
+        await tar.extractTar(path.join(archive,utils.getCacheFileName(layout.compression)),layout.compression);
+        assert.equal(await fs.readFile(payload,'utf8'),role);
+        await fs.rm(root);
+        await fs.unlink(mappedTemp);
+      }
       process.env.GITHUB_WORKSPACE = workspace;
       await tar.extractTar(path.join(archive, utils.getCacheFileName(layout.compression)), layout.compression);
       assert.equal(await fs.readFile(payload, 'utf8'), role);

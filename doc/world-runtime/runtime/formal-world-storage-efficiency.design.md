@@ -4,7 +4,8 @@
 - Owner：runtime_engineer；共同审读：blockchain_ops_engineer、wasm_platform_engineer、qa_engineer。
 - 适用范围：正式持久世界的端点、执行 attempt、历史依赖闭包、存储表示、迁移与恢复；覆盖 Primary/Replica 各独立故障域。
 - 文档基线：[4220622fde069346a828d42572eea61c0073d95e](https://github.com/nil-studio/oasis7/commit/4220622fde069346a828d42572eea61c0073d95e)；静态源码审读基线为 `2676c835cc50f12d7fd16a762eaa21f026ae79d4`，期间变更只涉及文档，相关存储源码未变。下文源码定位统一固定到文档基线；该初始设计审读没有实际世界存储样本、运行验收或节省比例，后续实现与证据范围见 §10.2 及实施 PR。
-- 产品来源：[无损世界历史存储 PRD](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)。
+- Stage S1 架构校准（2026-12-02）：对齐 [世界运行时总设计](../design.md) 与 [新格式增量状态存储](incremental-world-state-storage.design.md) 基线——Stage S1 新建世界直接基于 oasis7_cas（256 KiB 内容寻址分块共享）与 CheckpointWorker 封存的 zstd 压缩 CommandWal / DomainEvent 冷归档段兑现物理存储效率，不再在 Stage S1 扩建旧 oasis7_distfs 端点库存或内联候选嵌入。
+- - 产品来源：[无损世界历史存储 PRD](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)。
 - 专业配套：[既有 storage 治理](runtime-storage-footprint-governance.design.md#storage-history-dependency)、[同世界恢复](../design.md#runtime-recovery-design)、[事件后缀控制状态恢复](../design.md#runtime-journal-suffix-recovery-design)。
 - 验证操作：[无损存储验收手册](formal-world-storage-efficiency.manual.md#lws-validation-use)；步骤是目标合同，实际入口、候选和结果须由实现交付记录。
 
@@ -76,7 +77,8 @@
 | Compaction / migration worker | 新表示、迁移进度和切换记录 | 在授权存储根下构建新 generation | 不提交业务、不修改旧 signer/head、不绕过 fencing |
 | Attempt lifecycle manager | 原执行身份、候选/终态对应与持有关系 | 条件满足后回收可替代本地材料 | 超时、目录 mtime、仅本地 success 均不足以删除 |
 | Archive/transfer adapter | 原逻辑对象的可获取性与传输进度 | 由已绑定根选择对象、校验及续传 | 可下载不等于 canonical 或 qualified |
-| Metrics/QA | 同窗口容量、成本、完整性和失败证据 | 只读度量、声明实际覆盖 | 统计失败不得返回 0 并宣称节省或回收成功 |
+ Metrics/QA | 同窗口容量、成本、完整性和失败证据 | 只读度量、声明实际覆盖 | 统计失败不得返回 0 并宣称节省或回收成功 |
+**Stage S1 组件映射收敛**：在 Stage S1 单权威宿主中，物理块去重与快照/模块字节共享由 `oasis7_cas`（`BLAKE3` 寻址、`256 KiB` 分块）统一承担；提交日志与恢复指针由 `oasis7_runtime`（`CommandWal` + `LATEST_CHECKPOINT`）维护；历史区间的压缩归档与冷索引由 `CheckpointWorker` 生成的 `ArchiveManifest` 维护。文中针对既有格式 `oasis7_distfs` / `endpoint_store*` 的条目仅适用于存量旧世界只读兼容期，不作为 Stage S1 新格式世界的前置实现路径。
 
 <a id="des-lws-001"></a>
 ### 4.2 完整历史及依赖闭包
@@ -212,6 +214,7 @@ GameGoalPublish 与 GameExecutorControl 按原任务、版本链与关联身份�
 
 随后按占用贡献检查未纳入现行冷热归档的历史集合，例如工业/物流/结算回执、验证尝试、治理及发行记录。对每类先列出读者、幂等和资产依赖，再增加认证冷查询与完整性验证，最后移除热副本。迁走历史内容不能删除当前余额、仍有效的权限、nonce 判断或未决业务。
 
+**Stage S1 冷热分界与分块配方落地**：热窗口外已完成历史以封存 `CommandWal` / `DomainEvent` 的 `zstd` 压缩冷包（`oasis7_cas` 对象）存储，并通过 `ArchiveManifest` 建立 `tick_range` 与 `state_root` 检索索引；完整检查点快照与 WASM 模块字节统一走 `oasis7_cas` `256 KiB` 字节保真分块配方共享，在线工作集不保留冷历史副本。
 <a id="des-lws-007"></a>
 ### 6.5 未来 checkpoint 与完整 delta 的独立 gate
 
@@ -497,6 +500,7 @@ S0–S3 的物理优化与生命周期治理可按已验证范围独立交付、
 | S5 Merkle v2 | 单独协议版本与 verifier；最终新可达节点策略；v1/v2 混合历史 | 原 v1 bytes/验证不变；v2 确定根/证明/边界及恢复通过 | 继续 v1；不过滤历史 node_writes |
 | S6 部署收口 | 真实两域、长历史冷恢复、升级/物理回退演练、运维手册和监测 | 全适用 V-LWS 场景同 source/environment；明确规模与残余风险 | 限制启用范围，不将本地 fixture 扩成生产验收 |
 
+**Stage S1 实施路径替代说明（2026-12-02）**：针对新格式世界，原 S0–S2 中依赖 `oasis7_distfs::storage_inventory`、`endpoint_store*.rs` 及 `formal_storage_shadow` 的旧栈演进步骤已由 Stage S1 新栈路径替代——直接通过（1）`oasis7_cas` 分块快照共享、（2）`CommandWal` 封存段 `zstd` 冷归档与 `ArchiveManifest` 索引、（3）崩溃恢复与冷区间回放端到端验证兑现 `REQ-LWS-001` 至 `REQ-LWS-009` 退出门槛。
 ## 11. 验证设计与可追溯性
 
 本节 V-LWS-* 是目标场景 ID，不是已经存在或运行过的测试命令。实施 PR 必须把场景绑定到准确测试/手动步骤、source/tested tree、原始输出和环境，报告未执行项。文档检查只能证明文档结构与引用，不能证明节省空间、恢复正确或发布完成。

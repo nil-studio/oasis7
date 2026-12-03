@@ -356,92 +356,63 @@ class WorkflowCorePart12(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "Linux cache paths reject macOS /home symlink")
     def test_image_worker_cache_identity_matches_real_host_metadata(self):
-        helper = ROOT / 'scripts/ci-worker-build.py'
-        environment = dict(os.environ)
-        environment.pop('XDG_CACHE_HOME', None)
-        host = subprocess.run([sys.executable, str(helper), 'metadata'],
-            env=dict(environment, HOME='/home/runner'), text=True,
-            capture_output=True, check=True)
         script = workflow_step_script(JOBS['workspace-support-other'],
-                                      'Identify pinned image Worker build tool')
+                                      'Verify preinstalled image Worker build tool')
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
+            tool_root = root / 'opt-worker'
+            (tool_root / 'bin').mkdir(parents=True)
+            binary = tool_root / 'bin/worker-build'
+            binary.write_text('#!/bin/bash\necho 0.7.5\n')
+            binary.chmod(0o755)
             (root / 'selection.json').write_text(json.dumps(dict(
                 scope='targeted', workspace_support_profile_version=1,
                 workspace_support_profiles=['oasis7_dev_test_worker'])))
             output = root / 'output'
             result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
-                cwd=ROOT, env=dict(environment, HOME='/github/home',
-                    XDG_CACHE_HOME='/github/home/.cache',
-                    RUNNER_TEMP=str(root), GITHUB_WORKSPACE='/__w/oasis7/oasis7', GITHUB_OUTPUT=str(output)),
+                cwd=ROOT, env=dict(os.environ, RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output),
+                                   OASIS7_IMAGE_WORKER_ROOT=str(tool_root)),
                 text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            image_metadata = dict(line.split('=', 1)
-                                  for line in output.read_text().splitlines())
-            host_metadata = json.loads(host.stdout)
-            for field in ('root', 'bin', 'version', 'definition_sha'):
-                self.assertEqual(image_metadata[field], host_metadata[field])
+            self.assertEqual(output.read_text(), f'root={tool_root}\n')
 
     def test_worker_archive_relative_names_restore_at_the_consumed_root(self):
-        # Same layout and ../../../ member names as the host writer; extraction
-        # uses the container checkout. A matching cache key does not remap tar.
+        job = JOBS['workspace-support-other']
+        self.assertEqual(job.count('WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.root }}'), 1)
+        script = workflow_step_script(job, 'Verify preinstalled image Worker build tool')
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            host = root / 'host/home/runner'
-            writer = host / 'work/oasis7/oasis7'
-            source = host / '.cache/oasis7/worker-build/0.7.5'
-            writer.mkdir(parents=True)
-            (source / 'bin').mkdir(parents=True)
-            (source / 'bin/worker-build').write_text('archive payload')
-            container = root / 'container'
-            reader = container / '__w/oasis7/oasis7'
-            reader.mkdir(parents=True)
-            archive = root / 'cache.tar'
-            member = os.path.relpath(source, writer)
-            self.assertEqual(member, '../../../.cache/oasis7/worker-build/0.7.5')
-            subprocess.run(['tar', '-cPf', str(archive), '-C', str(writer), member], check=True)
-            subprocess.run(['tar', '-xPf', str(archive), '-C', str(reader)], check=True)
-            actual = container / '.cache/oasis7/worker-build/0.7.5'
-            self.assertEqual((actual / 'bin/worker-build').read_text(), 'archive payload')
-            self.assertFalse((container / 'home/runner/.cache/oasis7/worker-build/0.7.5').exists())
-            job = JOBS['workspace-support-other']
-            self.assertEqual(job.count('WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.restored_root }}'), 2)
-            script = workflow_step_script(job, 'Identify pinned image Worker build tool')
-            self.assertIn('os.path.normpath(os.path.join(', script)
-            self.assertIn("writer_workspace = '/home/runner/work/oasis7/oasis7'", script)
-            self.assertIn("os.environ['GITHUB_WORKSPACE'] != '/__w/oasis7/oasis7'", script)
-            (root / 'scripts').mkdir()
-            (root / 'scripts/ci-worker-build.py').write_text(
-                'import os\nwith open(os.environ["GITHUB_OUTPUT"], "a") as output:\n'
-                '    output.write("root=/home/runner/.cache/oasis7/worker-build/0.7.5\\n")\n')
+            root = Path(temp).resolve()
+            tool_root = root / 'opt-worker'
+            (tool_root / 'bin').mkdir(parents=True)
+            binary = tool_root / 'bin/worker-build'
+            binary.write_text('#!/bin/bash\necho 0.7.5\n')
+            binary.chmod(0o755)
+            # Historical source without scripts/ci-worker-build.py still verifies preinstalled binary directly.
             (root / 'selection.json').write_text('{"scope":"full"}')
             output = root / 'metadata'
-            environment = dict(os.environ, RUNNER_TEMP=str(root),
-                               GITHUB_WORKSPACE='/__w/oasis7/oasis7', GITHUB_OUTPUT=str(output))
+            environment = dict(os.environ, RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output),
+                               OASIS7_IMAGE_WORKER_ROOT=str(tool_root))
             result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
                                     cwd=root, env=environment, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            metadata = dict(line.split('=', 1) for line in output.read_text().splitlines())
-            self.assertEqual(metadata['root'], '/home/runner/.cache/oasis7/worker-build/0.7.5')
-            self.assertEqual(container / metadata['restored_root'].lstrip('/'), actual)
+            self.assertEqual(output.read_text(), f'root={tool_root}\n')
             output.unlink()
-            result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
-                cwd=root, env=environment | {'GITHUB_WORKSPACE': '/unexpected/layout'},
-                text=True, capture_output=True)
-            self.assertNotEqual(result.returncode, 0)
+            binary.write_text('#!/bin/bash\necho wrong\n')
+            bad = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
+                                 cwd=root, env=environment, text=True, capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
             self.assertFalse(output.exists())
 
     def test_image_support_worker_metadata_cold_and_selected(self):
         script = workflow_step_script(JOBS['workspace-support-other'],
-                                      'Identify pinned image Worker build tool')
+                                      'Verify preinstalled image Worker build tool')
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             helper = root / 'scripts/ci-worker-build.py'
             helper.parent.mkdir()
             output = root / 'output'
-            helper.write_text('import os, pathlib, sys\n'
-                'assert sys.argv[1:] == ["metadata", "--root", "/home/runner/.cache/oasis7/worker-build/0.7.5", "--github-output", os.environ["GITHUB_OUTPUT"]]\n'
-                'pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("root=/fixture/tool\\n")\n')
+            helper.write_text('import sys\n'
+                              'assert sys.argv[1:] == ["check", "--root", "/opt/oasis7-worker"]\n')
             for profile, selected in (('oasis7_dev_test_worker', True),
                                       ('oasis7_context', False)):
                 (root / 'selection.json').write_text(json.dumps(dict(
@@ -449,18 +420,21 @@ class WorkflowCorePart12(unittest.TestCase):
                     workspace_support_profiles=[profile])))
                 output.unlink(missing_ok=True)
                 result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
-                    cwd=root, env=dict(os.environ, GITHUB_OUTPUT=str(output),
-                                       RUNNER_TEMP=str(root), GITHUB_WORKSPACE='/__w/oasis7/oasis7'), capture_output=True, text=True)
+                    cwd=root, env=dict(os.environ, GITHUB_OUTPUT=str(output), RUNNER_TEMP=str(root)),
+                    capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(output.exists(), selected)
+                if selected:
+                    self.assertEqual(output.read_text(), 'root=/opt/oasis7-worker\n')
             helper.unlink()
             helper.symlink_to(root / 'missing')
+            output.unlink(missing_ok=True)
             (root / 'selection.json').write_text(json.dumps(dict(
                 scope='full', workspace_support_profile_version=1,
                 workspace_support_profiles=['oasis7_context'])))
             result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
-                cwd=root, env=dict(os.environ, GITHUB_OUTPUT=str(output),
-                                   RUNNER_TEMP=str(root), GITHUB_WORKSPACE='/__w/oasis7/oasis7'), capture_output=True, text=True)
+                cwd=root, env=dict(os.environ, GITHUB_OUTPUT=str(output), RUNNER_TEMP=str(root)),
+                capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
 
     def test_consolidation_v4_runs_operational_contracts_in_workflow_governance_without_governance_overhead(self):

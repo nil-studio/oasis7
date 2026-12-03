@@ -4,6 +4,9 @@ inputs:
   source-sha:
     description: Source resolved by the trusted Rust selection job
     required: true
+  authority:
+    description: Existing trusted main writer or isolated candidate read consumer
+    default: main
   operation:
     description: Restore or save a finite cache role
     required: true
