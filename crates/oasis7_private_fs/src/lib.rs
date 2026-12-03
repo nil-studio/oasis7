@@ -204,3 +204,10 @@ mod windows_security;
 
 #[cfg(test)]
 mod namespace_tests;
+
+#[cfg(all(test, windows))]
+#[path = "windows_namespace_bank.rs"]
+mod namespace_bank;
+#[cfg(all(test, not(windows)))]
+#[path = "unix_namespace_bank.rs"]
+mod namespace_bank;
