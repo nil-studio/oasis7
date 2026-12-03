@@ -93,7 +93,7 @@ pub struct UploadPermit {
 }
 pub(crate) enum TransportAdmission<T> {
     Existing(T),
-    Upload(UploadPermit, u64),
+    Upload(Box<UploadPermit>, u64),
 }
 pub struct BlobUpload<'a> {
     provider: &'a BlobProvider,
@@ -213,7 +213,7 @@ impl BlobProvider {
         match self.presign_reserved(current, request, &mut reserved)? {
             BlobAdmission::Upload(permit) => {
                 let tick = current.with_current(|a| self.check(a, &permit.request))?;
-                Ok(TransportAdmission::Upload(permit, tick))
+                Ok(TransportAdmission::Upload(Box::new(permit), tick))
             }
             BlobAdmission::Existing(stored) => {
                 let _slot = reserved;

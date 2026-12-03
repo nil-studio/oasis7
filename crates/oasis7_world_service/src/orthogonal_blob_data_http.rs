@@ -448,7 +448,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             {
                 TransportAdmission::Existing(()) => claim.finish(Phase::Completed)?,
                 TransportAdmission::Upload(permit, tick) => {
-                    claim.publish(permit)?;
+                    claim.publish(*permit)?;
                     drop(admission.take());
                     self.reply(
                         output,

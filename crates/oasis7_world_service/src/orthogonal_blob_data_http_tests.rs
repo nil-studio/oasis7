@@ -682,3 +682,56 @@ fn data_http_world_change_across_renew_io_requires_stable_final_authorization() 
         );
     }
 }
+
+#[test]
+fn data_http_restart_invalidates_old_generation_without_consuming_current_ticket() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let data = vec![71; 1024];
+    let (req, raw, cert) = request(&f, &data, 1);
+    let old = {
+        let http = service(&f, &signer, Duration::from_secs(2));
+        let StorageResult::Upload(ticket) = verify(
+            &f,
+            &signer,
+            &raw,
+            req.clone(),
+            None,
+            &exchange(&http, &presign(&raw, &cert)),
+        ) else {
+            panic!()
+        };
+        ticket
+    };
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    assert!(exchange(&http, &upload(&raw, &cert, &old, &data)).starts_with(b"HTTP/1.1 410 "));
+    let StorageResult::Upload(current) = verify(
+        &f,
+        &signer,
+        &raw,
+        req.clone(),
+        None,
+        &exchange(&http, &presign(&raw, &cert)),
+    ) else {
+        panic!()
+    };
+    assert_ne!(old.generation, current.generation);
+    assert!(exchange(&http, &upload(&raw, &cert, &old, &data)).starts_with(b"HTTP/1.1 410 "));
+    let mut bad_cert = cert.clone();
+    *bad_cert.last_mut().unwrap() ^= 1;
+    assert!(
+        exchange(&http, &upload(&raw, &bad_cert, &current, &data)).starts_with(b"HTTP/1.1 403 ")
+    );
+    assert_eq!(
+        verify(
+            &f,
+            &signer,
+            &raw,
+            req,
+            Some(current.clone()),
+            &exchange(&http, &upload(&raw, &cert, &current, &data))
+        ),
+        StorageResult::Stored(current)
+    );
+}
