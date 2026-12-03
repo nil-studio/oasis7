@@ -415,13 +415,23 @@ fn m4_builtin_module_ids_manifest_matches_runtime_constants() {
     assert_eq!(m4_builtin_module_ids_manifest(), expected);
 }
 
-#[test]
-fn install_m4_economy_bootstrap_modules_registers_and_activates() {
-    let mut world = World::new();
-    world
-        .install_m4_economy_bootstrap_modules("bootstrap")
-        .expect("install m4 economy modules");
+fn bootstrapped_m4_economy_world() -> World {
+    static BOOTSTRAPPED_M4_WORLD: std::sync::OnceLock<std::sync::Mutex<World>> =
+        std::sync::OnceLock::new();
+    BOOTSTRAPPED_M4_WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            world
+                .install_m4_economy_bootstrap_modules("bootstrap")
+                .expect("install m4 economy modules");
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .expect("lock bootstrapped m4 economy world")
+        .clone()
+}
 
+fn assert_m4_economy_bootstrap_registers_and_activates(world: World) {
     for module_id in m4_builtin_module_ids_manifest() {
         assert!(has_active(&world, module_id));
         let key = ModuleRegistry::record_key(module_id, M4_ECONOMY_MODULE_VERSION);
@@ -429,13 +439,7 @@ fn install_m4_economy_bootstrap_modules_registers_and_activates() {
     }
 }
 
-#[test]
-fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
-    let mut world = World::new();
-    world
-        .install_m4_economy_bootstrap_modules("bootstrap")
-        .expect("install m4 economy modules");
-
+fn assert_m4_economy_bootstrap_injects_layered_profiles(world: World) {
     let iron_ore = world
         .state()
         .material_profiles
@@ -474,12 +478,7 @@ fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
     );
 }
 
-#[test]
-fn install_m4_economy_bootstrap_modules_is_idempotent() {
-    let mut world = World::new();
-    world
-        .install_m4_economy_bootstrap_modules("bootstrap")
-        .expect("first install");
+fn assert_m4_economy_bootstrap_is_idempotent(mut world: World) {
     let event_len = world.journal().len();
 
     world
@@ -489,13 +488,7 @@ fn install_m4_economy_bootstrap_modules_is_idempotent() {
     assert_eq!(world.journal().len(), event_len);
 }
 
-#[test]
-fn install_m4_economy_bootstrap_modules_reactivates_registered_version() {
-    let mut world = World::new();
-    world
-        .install_m4_economy_bootstrap_modules("bootstrap")
-        .expect("initial install");
-
+fn assert_m4_economy_bootstrap_reactivates_registered_version(mut world: World) {
     let registered_count = world.module_registry().records.len();
 
     apply_module_changes(
@@ -519,13 +512,7 @@ fn install_m4_economy_bootstrap_modules_reactivates_registered_version() {
     assert_eq!(world.module_registry().records.len(), registered_count);
 }
 
-#[test]
-fn m4_economy_modules_drive_resource_to_product_chain() {
-    let mut world = World::new();
-    world
-        .install_m4_economy_bootstrap_modules("bootstrap")
-        .expect("install m4 economy package");
-
+fn assert_m4_economy_modules_drive_resource_to_product_chain(mut world: World) {
     let mut wasm = sandbox();
     world.submit_action(Action::RegisterAgent {
         agent_id: "builder-a".to_string(),
@@ -813,4 +800,13 @@ fn m4_economy_modules_drive_resource_to_product_chain() {
         })
         .count();
     assert_eq!(rejected_events, 0);
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
+    assert_m4_economy_bootstrap_registers_and_activates(bootstrapped_m4_economy_world());
+    assert_m4_economy_bootstrap_injects_layered_profiles(bootstrapped_m4_economy_world());
+    assert_m4_economy_bootstrap_is_idempotent(bootstrapped_m4_economy_world());
+    assert_m4_economy_bootstrap_reactivates_registered_version(bootstrapped_m4_economy_world());
+    assert_m4_economy_modules_drive_resource_to_product_chain(bootstrapped_m4_economy_world());
 }

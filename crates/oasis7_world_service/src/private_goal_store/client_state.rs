@@ -3,6 +3,7 @@ use super::PrivateGoalStore;
 pub use oasis7_client_api::world_service::client_state::ClientStateKind;
 pub type ClientStateV1 =
     oasis7_client_api::world_service::client_state::ClientStateV1<crate::WorldServicePayloadV1>;
+#[cfg(unix)]
 use oasis7_client_api::world_service::client_state::validate_client_state;
 impl PrivateGoalStore {
     pub fn read_client_state(
@@ -10,14 +11,21 @@ impl PrivateGoalStore {
         kind: ClientStateKind,
         operation: &str,
     ) -> Result<Option<ClientStateV1>, String> {
-        oasis7_client_storage::operation_store::read_client_state_with(
-            #[cfg(unix)]
-            &self.directory,
-            &self.key,
-            kind,
-            operation,
-            validate_client_state,
-        )
+        #[cfg(unix)]
+        {
+            oasis7_client_storage::operation_store::read_client_state_with(
+                &self.directory,
+                &self.key,
+                kind,
+                operation,
+                validate_client_state,
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (kind, operation);
+            Err("private goal storage unsupported".into())
+        }
     }
     pub fn put_client_state(
         &self,
@@ -25,15 +33,22 @@ impl PrivateGoalStore {
         operation: &str,
         record: &ClientStateV1,
     ) -> Result<ClientStateV1, String> {
-        oasis7_client_storage::operation_store::put_client_state_with(
-            #[cfg(unix)]
-            &self.directory,
-            &self.key,
-            kind,
-            operation,
-            record,
-            validate_client_state,
-        )
+        #[cfg(unix)]
+        {
+            oasis7_client_storage::operation_store::put_client_state_with(
+                &self.directory,
+                &self.key,
+                kind,
+                operation,
+                record,
+                validate_client_state,
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (kind, operation, record);
+            Err("private goal storage unsupported".into())
+        }
     }
     #[cfg(all(test, unix))]
     fn client_state_name(&self, kind: ClientStateKind, operation: &str) -> Result<String, String> {
