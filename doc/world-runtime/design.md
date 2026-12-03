@@ -705,6 +705,8 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 已有WAL、lease或其他profile数据而无BINDING必须RecoveryRequired并保留现场；不能直接补绑定冒充迁移。旧Epoch实例未持新LOCK，安全迁移还需实际停止旧进程并使旧epoch失效，未有该证明前本实现不自动迁移。该规则只强化本地文件后端唯一协调身份，不代签云端storage external epoch CAS硬fencing/HA或Windows持久化。
 
+本地锁由成功获取锁后建立的私有guard拥有，正常退出、错误及Drop均显式unlock再关闭句柄。CLOEXEC只在exec时关闭，fork/pre-exec复制的open-file-description可在父close后继续保留flock，不能靠close代替释放。guard的创建PID只限定cleanup责任：fork子副本只close，不unlock父同一OFD；它不构成持久fence或云授权。Epoch同时持有的lease与固定LOCK按相反获取顺序释放；正常事务只有两者释放确认后返回。若WAL已经sync而unlock失败，结果为未知完成/RecoveryRequired，真实CommandWal与AnchoredWriter均poison且不得原实例重试、回滚或发成功ACK；必须从原件恢复。前置拒绝且未写WAL的既有可重试语义不变。
+
 
 #### 已认证CAS provider的所有权
 

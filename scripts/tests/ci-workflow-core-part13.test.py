@@ -784,8 +784,10 @@ run_rust_baseline
             for damage in (None, 'route', 'package', 'sha', 'malformed-sha', 'count', 'missing') if selected == 'true' and status == 'success' else (None,):
                 with self.subTest(selected=selected, status=status, damage=damage):
                     needs = {'select': {'outputs': {'run_windows_wal': selected,
-                             'windows_wal_package': package, 'tested_sha': 'b' * 40}},
-                             'windows-local-wal': {'result': status, 'outputs': {'tested-sha': 'b' * 40, 'cases': '6'}},
+                             'windows_wal_package': package, 'tested_sha': 'b' * 40,
+                             'run_windows_cas': 'false', 'windows_cas_package': 'oasis7_cas'}},
+                             'windows-local-wal': {'result': status, 'outputs': {'tested-sha': 'b' * 40, 'cases': '6',
+                             'runtime-result': 'success', 'cas-result': 'skipped'}},
                              'unrelated': {'result': 'failure'}}
                     if damage in ('route', 'package'):
                         needs['select']['outputs']['run_windows_wal' if damage == 'route' else 'windows_wal_package'] = 'wrong'
@@ -793,7 +795,8 @@ run_rust_baseline
                         needs['windows-local-wal']['outputs']['cases' if damage == 'count' else 'tested-sha'] = 'c' * 40 if damage == 'sha' else '0'
                     elif damage == 'missing':
                         del needs['windows-local-wal']
-                    namespace = dict(needs=needs, re=re, os=SimpleNamespace(environ={'WAL_SELECTED': selected, 'WAL_PACKAGE': package}))
+                    namespace = dict(needs=needs, re=re, os=SimpleNamespace(environ={'WAL_SELECTED': selected, 'WAL_PACKAGE': package,
+                        'CAS_SELECTED': 'false', 'CAS_PACKAGE': 'oasis7_cas'}))
                     if accepted and damage is None:
                         exec(prefix, namespace)
                         self.assertEqual(set(needs), {'select', 'unrelated'})
