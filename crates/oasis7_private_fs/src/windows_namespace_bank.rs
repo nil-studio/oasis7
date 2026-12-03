@@ -327,8 +327,16 @@ pub fn process() {
         .unwrap();
     lease.try_lock().unwrap();
     assert!(child.0.try_wait().unwrap().is_none());
-    drop(child);
     drop(lease);
+    // Lock ownership alone does not prove Windows handle non-inheritance.
+    // A leaked NoDELETE handle would still block these namespace operations.
+    dir.remove_file(Path::new("lease")).unwrap();
+    assert!(fs::remove_dir(&root.0).is_err());
+    drop(dir);
+    fs::remove_dir(&root.0).unwrap();
+    assert!(child.0.try_wait().unwrap().is_none());
+    drop(child);
+    let dir = directory(&root);
     let child = launch(&root, "publish");
     drop(child);
     drop(dir);
@@ -355,8 +363,8 @@ pub fn child() {
         return;
     };
     let root = PathBuf::from(std::env::var_os("O7_PRIVATE_ROOT").unwrap());
-    let dir = PrivateDirectory::open(&root).unwrap();
     if mode == "publish" {
+        let dir = PrivateDirectory::open(&root).unwrap();
         let mut stage = create(&dir, "pending", FileRole::Data);
         stage.write_all(b"after-kill").unwrap();
         dir.replace(&mut stage, Path::new("durable")).unwrap();
