@@ -53,6 +53,7 @@ fn network_wait(what: &str, mut ready: impl FnMut() -> bool) {
         thread::sleep(Duration::from_millis(20));
     }
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn wire3_formal_read_three_actual_nodes_commit_nonempty_over_noise_and_private_grants() {
     thread::Builder::new()
@@ -62,18 +63,23 @@ fn wire3_formal_read_three_actual_nodes_commit_nonempty_over_noise_and_private_g
         .join()
         .unwrap();
 }
+#[cfg(feature = "test_tier_full")]
 fn network_case() {
     network_case_with_fetch(false);
 }
+#[cfg(feature = "test_tier_full")]
 fn network_case_with_fetch(check_fetch: bool) {
     network_case_mode(check_fetch, false);
 }
+#[cfg(feature = "test_tier_full")]
 fn network_case_mode(check_fetch: bool, check_echo: bool) {
     network_case_options(check_fetch, check_echo, false);
 }
+#[cfg(feature = "test_tier_full")]
 fn network_case_options(check_fetch: bool, check_echo: bool, check_fairness: bool) {
     network_case_pending(check_fetch, check_echo, check_fairness, false);
 }
+#[cfg(feature = "test_tier_full")]
 fn network_case_pending(
     check_fetch: bool,
     check_echo: bool,

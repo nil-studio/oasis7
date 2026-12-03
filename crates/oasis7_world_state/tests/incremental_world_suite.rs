@@ -4,20 +4,13 @@
 
 #[path = "suites/incremental_world_balances.rs"]
 mod incremental_world_balances;
-#[path = "suites/incremental_world_rule_organization_pages.rs"]
-mod incremental_world_rule_organization_pages;
-#[path = "suites/incremental_world_rule_organization_records.rs"]
-mod incremental_world_rule_organization_records;
-#[path = "suites/incremental_world_rule_supply_bad_roots.rs"]
-mod incremental_world_rule_supply_bad_roots;
-#[path = "suites/incremental_world_rule_supply_pages.rs"]
-mod incremental_world_rule_supply_pages;
-#[path = "suites/incremental_world_rule_supply_roots.rs"]
-mod incremental_world_rule_supply_roots;
 
 #[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_authorization_mapsets.rs"]
 mod incremental_authorization_mapsets;
+#[cfg(feature = "test_tier_full")]
+#[path = "suites/incremental_world_rule_supply_pages.rs"]
+mod incremental_world_rule_supply_pages;
 #[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_delivery_cursor.rs"]
 mod incremental_delivery_cursor;

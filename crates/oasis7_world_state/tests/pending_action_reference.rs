@@ -31,7 +31,12 @@ use pages::{Pages, Writer, io};
 struct Temp(std::path::PathBuf);
 impl Temp {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let base = std::env::var_os("RUNNER_TEMP")
+            .map(std::path::PathBuf::from)
+            .and_then(|p| p.canonicalize().ok())
+            .filter(|p| p.is_absolute() && p.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let path = base.join(format!(
             "oasis7-pending-root-ref-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
