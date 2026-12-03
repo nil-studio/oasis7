@@ -55,6 +55,7 @@
   - 远端返回 `ErrorResponse` 时按请求失败分类，继续尝试剩余 peer；全部耗尽后返回结构化 `NetworkRequestFailed`。
   - 无连接 peer：默认返回 `NetworkProtocolUnavailable`；仅在开关开启时允许本地 handler 回退。
 
+<a id="2-共识-topiclibp2p"></a>
 ### 2) 共识 topic（libp2p）
 - 主题命名：
   - `aw.<world_id>.consensus.proposal`

@@ -108,9 +108,9 @@ oasis7_chain_runtime bft-read serve \
 
 <a id="long-offline-checkpoint-boundary"></a>
 
-## 长期离线的 checkpoint 边界
+## 长期离线的 checkpoint 边界（原 #5525 交付已归档，当前 CLI 未交付）
 
-计划中的 [wire-3 checkpoint 更新合同](../design.md#des-p2p-bft-checkpoint-renewal-v1)将历史精确 cut 验证与追随后继 head、新投票权限分别判定。版本化 policy、独立 issuer、可信 UTC 区间、受保护 minimum 和恢复门禁仍是实现义务；上面的命令尚未实现这些能力。不得把新增字段填入当前 strict `FormalReadTrustConfigV1`，也不得把上述 wire-2 示例值复用为 wire-3 授权。
+[wire-3 checkpoint 更新合同](../design.md#des-p2p-bft-checkpoint-renewal-v1)（原交付跟踪单 #5525 已按 `not_planned` 归档，当前 CLI 未交付该功能；现行 M5 路线转入 [`bft-sequencer-and-kms.design.md`](../bft-sequencer-and-kms.design.md) 与 #7866）将历史精确 cut 验证与追随后继 head、新投票权限分别判定。上面的固定读取命令不提供 renewal 能力，也不授予后继追随或签写权限；不得把新增字段填入当前 strict `FormalReadTrustConfigV1`，也不得把上述 wire-2 示例值复用为 wire-3 授权。
 
 支持该合同的 build 须记录原 C0/H、精确初始与目标 cut、独立授权的 policy digest／代际、issuer/status 证据、明确的 checkpoint 与根授权到期时间、绝对 key／stake 安全上界，以及真实可信时间和 minimum 来源。本手册不隐含任何 issuer key 或安全时长。现有 provider 单调 elapsed 时钟不天然等于 Unix 时间；provider receipt、新 lease、checkpoint roll 或进程重启均不能刷新授权区间。
 

@@ -190,7 +190,7 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；本节承接 [REQ-DCS-
 | PRD-P2P-024-C | P2PARCH-2/3 | `test_tier_required + test_tier_full` | validator_hidden、sentry、relay、full-storage、observer 角色矩阵与权限回归 | operator 部署与安全边界 |
 | PRD-P2P-024-D | P2PARCH-2/3/6 | `test_tier_required + test_tier_full` | AutoNAT / hole punch / relay fallback / relay exhaustion / path failover 套件 | 私网节点可达性与恢复 |
 | PRD-P2P-024-E | P2PARCH-5/6/7 | `test_tier_required + test_tier_full` | `P2PARCH-5` 负责 peer-manager/diversity/block artifact substrate 与定向 required 验证；`P2PARCH-6/7` 负责 anti-eclipse、mixed-topology、shared-network 与 chaos/release-train 证据 | public-chain-grade claims gate |
-| PRD-P2P-024-E / AC-17、AC-18 | 本次文档 PR；实现任务尚未形成验收记录 | 目标为 `test_tier_required`，上线另核同窗口证据 | 伪多源与未知 operator/ASN、三节点原签名转发、TTL/时钟边界、序号回退/冲突/重启、版本降级及容量耗尽；准确用例与现有 test source 见配对设计验证映射 | discovery admission、缓存转发、peer selection；现有 matrix 通过不代签这些新增负例 |
+| PRD-P2P-024-E / AC-17、AC-18 | 规范来源 #4972（#5002/#5055/#5056 仅覆盖部分子范围；其余见[配对设计验证映射](mainnet-private-reachability-architecture.design.md)） | 目标为 `test_tier_required`，上线另核同窗口证据 | 伪多源与未知 operator/ASN、三节点原签名转发、TTL/时钟边界、序号回退/冲突/重启、版本降级及容量耗尽；准确用例与未证条件见[配对设计验证映射](mainnet-private-reachability-architecture.design.md) | discovery admission、缓存转发、peer selection；现有 matrix 或局部子范围通过不代签全部 AC-17/18 负例或同窗口上线验证 |
 | PRD-P2P-024-F | P2PARCH-8/9 | `test_tier_required + test_tier_full` | 用户可见部署模式、自动探测默认值、高风险职责确认与高级设置覆盖 | 部署 UX 与 role policy 可用性 |
 - Decision Log:
 
