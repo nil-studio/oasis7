@@ -142,7 +142,7 @@ fn data_http_signed_ticket_upload_stored_and_existing_share_actual_storage() {
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_millis(500));
+    let http = service(&f, &signer, Duration::from_secs(3));
     let data = vec![8; 1024];
     let (req, raw, cert) = request(&f, &data, 1);
     let StorageResult::Upload(old) = verify(
@@ -157,7 +157,7 @@ fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_coll
     };
     let (_, other, _) = request(&f, &vec![9; 1024], 1);
     assert!(exchange(&http, &presign(&other, &cert)).starts_with(b"HTTP/1.1 409 "));
-    std::thread::sleep(Duration::from_millis(550));
+    std::thread::sleep(Duration::from_millis(3200));
     let StorageResult::Upload(new) = verify(
         &f,
         &signer,
@@ -264,7 +264,7 @@ fn data_http_headers_cors_proofs_and_disconnect_never_publish_success() {
     });
 }
 #[test]
-fn data_http_pending_uploads_share_the_get_sixteen_slots_and_lazy_expiry() {
+fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
     let http = service(&f, &signer, Duration::from_secs(5));
@@ -761,4 +761,170 @@ fn data_http_restart_invalidates_old_generation_without_consuming_current_ticket
         ),
         StorageResult::Stored(current)
     );
+}
+
+#[test]
+fn stored_ack_callback_keeps_only_real_tail_lease_and_slot_across_physical_write() {
+    let f = Storage::new();
+    let data = vec![81; 1024];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!()
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, &data, &[]).unwrap();
+    let baseline = INDEX_BYTES;
+    assert_eq!(f.budget.used(), baseline + 512 * 1024);
+    std::thread::scope(|scope| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let f = &f;
+        let server = scope.spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            upload
+                .finish_transport(&f.current, |stored, _| {
+                    assert!(f.budget.used() > baseline && f.budget.used() < baseline + 64 * 1024);
+                    assert!(matches!(
+                        f.provider.expire(1000),
+                        Err(BlobError::Retention(RetentionError::Backpressure))
+                    ));
+                    f.store.prune_orphan_blobs().unwrap();
+                    let mut slots = Vec::new();
+                    for byte in 90..105 {
+                        let BlobAdmission::Upload(slot) = f
+                            .provider
+                            .presign(&f.current, f.authorize(&vec![byte; 1024]))
+                            .unwrap()
+                        else {
+                            panic!()
+                        };
+                        slots.push(slot);
+                    }
+                    assert!(matches!(
+                        f.provider
+                            .presign(&f.current, f.authorize(&vec![105; 1024])),
+                        Err(BlobError::Retention(RetentionError::Backpressure))
+                    ));
+                    socket.write_all(&stored.request().cid)?;
+                    assert!(matches!(
+                        f.provider.expire(1000),
+                        Err(BlobError::Retention(RetentionError::Backpressure))
+                    ));
+                    drop(slots);
+                    Ok(())
+                })
+                .unwrap();
+        });
+        let mut ack = [0; 32];
+        client.read_exact(&mut ack).unwrap();
+        assert_eq!(ack, *blake3::hash(&data).as_bytes());
+        server.join().unwrap();
+    });
+    assert_eq!(f.budget.used(), baseline);
+    assert_eq!(f.provider.expire(1000).unwrap(), 1);
+}
+#[test]
+fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
+    struct Tail<'a> {
+        f: &'a Storage,
+        calls: std::sync::atomic::AtomicUsize,
+        observed: std::sync::atomic::AtomicBool,
+        baseline: usize,
+    }
+    impl CurrentWorld for Tail<'_> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            let n = self.calls.fetch_add(1, Ordering::AcqRel);
+            let used = self.f.budget.used();
+            if n >= 2
+                && used < self.baseline + 512 * 1024
+                && !self.observed.swap(true, Ordering::AcqRel)
+            {
+                assert!(
+                    used > self.baseline,
+                    "GET footer lost the caller-owned lease"
+                );
+                assert!(matches!(
+                    self.f.provider.expire(1000),
+                    Err(BlobError::Retention(RetentionError::Backpressure))
+                ));
+                self.f.store.prune_orphan_blobs().unwrap();
+            }
+            self.f.current.with_current(read)
+        }
+    }
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let data = vec![82; 1024];
+    f.upload(&data);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let current = Tail {
+        f: &f,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        observed: std::sync::atomic::AtomicBool::new(false),
+        baseline: INDEX_BYTES + HTTP_DATA_ADMISSION_BYTES,
+    };
+    let http = BlobDataHttp::new(
+        &f.provider,
+        &current,
+        &signer,
+        hex::encode(signer.verifying_key().to_bytes()),
+        vec![],
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let response = exchange(&http, &get_wire(&f, &data));
+    assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
+    assert!(current.observed.load(Ordering::Acquire));
+    assert_eq!(f.provider.expire(1000).unwrap(), 1);
+}
+fn get_wire(f: &Storage, data: &[u8]) -> Vec<u8> {
+    let fixture = f.current.fixture.lock().unwrap();
+    let request = BlobReadRequest {
+        world_wire_id: fixture.cert.world_id,
+        actor_pubkey: fixture.cert.actor_id,
+        session_epoch: 0,
+        nonce: 1.into(),
+        cid: *blake3::hash(data).as_bytes(),
+        byte_len: data.len() as u32,
+    };
+    let path = blob_read_path(&request.cid);
+    let original = raw_read(&path, &request);
+    format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",hex::encode(original),hex::encode(fixture.cert.encode())).into_bytes()
+}
+#[test]
+fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let data = vec![83; 1024];
+    f.upload(&data);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(3));
+    let mut first = None;
+    for nonce in 1..=16 {
+        let bytes = vec![nonce as u8; 1024];
+        let (req, raw, cert) = request(&f, &bytes, nonce);
+        let StorageResult::Upload(ticket) = verify(
+            &f,
+            &signer,
+            &raw,
+            req,
+            None,
+            &exchange(&http, &presign(&raw, &cert)),
+        ) else {
+            panic!()
+        };
+        if nonce == 1 {
+            first = Some((raw, cert, ticket, bytes));
+        }
+    }
+    assert!(exchange(&http, &get_wire(&f, &data)).starts_with(b"HTTP/1.1 429 "));
+    std::thread::sleep(Duration::from_millis(3200));
+    let response = exchange(&http, &get_wire(&f, &data));
+    assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
+    let (raw, cert, ticket, bytes) = first.unwrap();
+    assert!(exchange(&http, &upload(&raw, &cert, &ticket, &bytes)).starts_with(b"HTTP/1.1 410 "));
 }
