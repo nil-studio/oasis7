@@ -924,17 +924,14 @@ PY
       base_target_arg=--all-targets
     fi
     case "$profile" in
-      oasis7_agent_api)
-        run_signed_read_protocol_contract_tests
-        run_cargo_clippy -p "$profile" --all-targets
+      oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets
         if [[ "$base_target_arg" == --all-targets ]]; then
           run_cargo test -p "$profile" --all-targets
           run_cargo test -p "$profile" --doc
           complete_targets=true
         else
           run_cargo test -p "$profile"
-        fi
-        ;;
+        fi ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
       oasis7_agent_harness|oasis7_browser_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
       oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo check -p "$profile" --no-default-features --all-targets --locked; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true; run_game_client_cli_contracts ;;
