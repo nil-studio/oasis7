@@ -5675,15 +5675,13 @@ def complete_ordinary_partitions(config, plan):
         and any(pkg in plan['oasis7_required_packages'] for pkg in host_pkgs)
         and all(package in plan['oasis7_required_packages'] for package in (*anchor_pkgs, viewer_pkg))
     )
-    runtime_full_requires_docker = _ordinary_runtime_full_requires_host_docker(plan, config)
     universal_v2 = (
         config.get('ordinary_universal_sharding_version') == ORDINARY_UNIVERSAL_SHARDING_VERSION
         and config.get('ordinary_artifact_delivery_version') == 2
         and 'ordinary_harness_costs' in config
-        and plan['scope'] == 'targeted'
+        and plan['scope'] in ('targeted', 'full')
         and plan.get('execution_profile') in ('pr-fast', 'main-fast')
         and type(plan.get('test_policy_changed')) is bool
-        and not runtime_full_requires_docker
         and 'ordinary_fast_targets' not in plan
         and 'ordinary_full_fast_targets' not in plan
         and isinstance(plan.get('oasis7_required_packages'), list)
@@ -5698,7 +5696,6 @@ def complete_ordinary_partitions(config, plan):
         and 'oasis7_required' in plan['groups']
         and plan.get('ordinary_execution') != 'inline'):
         if (config.get('ordinary_artifact_partition_version') == 2
-                and not runtime_full_requires_docker
                 and ((
                     (plan['scope'] == 'targeted' or (
                         plan['scope'] == 'full' and config.get('ordinary_artifact_delivery_version') == 2))
@@ -5884,7 +5881,31 @@ def fleet_health_subcontracts(config, chosen, affected, path_rules, *, full=Fals
     }
 
 
-def materialize_execution_contracts(config, plan):
+def _policy_path_owner_packages(paths, known_packages, feature_owners=None):
+    if not isinstance(paths, list) or not paths:
+        return None
+    owners = set()
+    for path in paths:
+        if not isinstance(path, str) or not path or path.startswith('/') or '\\' in path:
+            return None
+        parts = path.split('/')
+        if any(part in ('', '.', '..') for part in parts):
+            return None
+        if feature_owners is not None:
+            found = set(feature_owners.get(path) or ())
+            if not found:
+                return None
+            owners.update(found)
+        elif len(parts) >= 2 and parts[0] in ('crates', 'tools') and parts[1] in known_packages:
+            owners.add(parts[1])
+        elif parts[0] in ('src', 'tests', 'examples', 'benches') and 'oasis7' in known_packages:
+            owners.add('oasis7')
+        else:
+            return None
+    return owners
+
+
+def materialize_execution_contracts(config, plan, *, policy_owner_packages=None):
     """Materialize ordinary & workspace_support execution contracts via sibling ci_engine."""
     engine = _load_sibling_ci_engine()
     caps = _caps_of(config)
@@ -5892,25 +5913,35 @@ def materialize_execution_contracts(config, plan):
     unregistered_added = bool(plan.get('unregistered_candidate_packages'))
     host_docker_target = ordinary_selects_host_docker_target(config, plan)
     if caps is not None:
+        builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
+        preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
+        selected_ord_set = set(plan.get('oasis7_required_packages') or ())
+        if plan.get('test_policy_changed') is True:
+            owners = (policy_owner_packages if policy_owner_packages is not None
+                      else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
+            policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
+            policy_needs_docker_fixture = bool((builtin_owners | preview_owners) & policy_pkgs)
+        else:
+            policy_needs_docker_fixture = False
+        risk_needs_docker_fixture = (
+            risk_targets is not None and (
+                not isinstance(risk_targets, list)
+                or any(
+                    not isinstance(t, dict)
+                    or t.get('target_kind') != 'test'
+                    or t.get('package') in preview_owners
+                    for t in risk_targets
+                )
+            )
+        )
         build_eligible = (
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and plan.get('test_policy_changed') is False
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
-            and (
-                risk_targets is None
-                or (
-                    isinstance(risk_targets, list)
-                    and all(
-                        isinstance(t, dict) and t.get('target_kind') == 'test'
-                        and ('provider_preview_wasm' not in caps.get(t.get('package'), {}).get('host_docker_wasm_fixtures', ())
-                             or plan.get('scope') not in ('full', 'explicit-full'))
-                        for t in risk_targets
-                    )
-                )
-            )
+            and not policy_needs_docker_fixture
+            and not risk_needs_docker_fixture
         )
         engine_eligible = build_eligible and not host_docker_target
         if 'oasis7_required_packages' in config and set(engine.derive_ordinary_packages(caps)) != set(config['oasis7_required_packages']):
@@ -5926,7 +5957,7 @@ def materialize_execution_contracts(config, plan):
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('test_policy_changed') is False
-            and plan.get('scope') not in ('full', 'explicit-full')
+            and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
         )
@@ -6107,13 +6138,13 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     narrow_features_by_path, narrow_unavailable = {}, set()
     execution_capable = config.get('fast_execution_version') == FAST_EXECUTION_VERSION
     portable_paths, native_root_comparisons = set(), []
-    if config.get('fast_test_inventory_version') == FAST_TEST_INVENTORY_VERSION:
-        for rule in config['ordinary_fast_rules']:
-            if 'added_declarations' not in rule and not rule.get('static_module_additions'):
-                features = set.intersection(*(set(config['ordinary_fast_targets'][key]['features'])
-                                              for key in rule['targets']))
-                narrow_features_by_path.update((path, features) for path in rule['paths'])
     if native_fast_candidate is not None:
+        if config.get('fast_test_inventory_version') == FAST_TEST_INVENTORY_VERSION:
+            for rule in config['ordinary_fast_rules']:
+                if 'added_declarations' not in rule and not rule.get('static_module_additions'):
+                    features = set.intersection(*(set(config['ordinary_fast_targets'][key]['features'])
+                                                  for key in rule['targets']))
+                    narrow_features_by_path.update((path, features) for path in rule['paths'])
         narrow_features_by_path.update(native_fast_candidate[3])
     eff_caps = _effective_caps(config) or {}
     no_default_compile_packages = {
@@ -6176,10 +6207,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     for proven in native_root_comparisons:
         portable_paths.update(native_root_deltas - proven)
     policy_paths = sorted(policy_paths)
-    if narrow_unavailable:
-        plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
-                               for path in sorted(narrow_unavailable))
-        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     def _direct_workspace_member_source(path):
         if not path_affected.get(path) or not source_inputs:
             return False
@@ -6211,7 +6238,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                 and not conservative and affected
                 and all(_direct_workspace_member_source(path) for path in production_cfg_paths)):
             scoped_production_cfg = True
-            native_fast_candidate = None
             exceptions.append('production cfg changed; full package, architecture profile, '
                               'and affected platform coverage retained')
             plan['reasons'].extend('production cfg changed; scoped package and platform coverage: ' + path
@@ -6220,12 +6246,19 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             # Production platform/feature edits are not test retirement. Preserve
             # the old necessary groups and platform jobs instead of rejecting code.
             conservative = True
+            native_fast_candidate = None
             chosen = set(config['groups'])
             plan['scope'] = 'full'
             plan['architecture']['mode'] = 'full'
             plan['workspace_support_profiles'] = sorted(sup_pkgs)
             plan['reasons'].extend('production cfg changed; conservative platform coverage: ' + path
                                    for path in sorted(production_cfg_paths))
+    effective_narrow_unavailable = (narrow_unavailable - production_cfg_paths
+                                    if scoped_production_cfg else narrow_unavailable)
+    if effective_narrow_unavailable and native_fast_candidate is not None:
+        plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
+                               for path in sorted(effective_narrow_unavailable))
+        policy_paths = sorted(set(policy_paths) | effective_narrow_unavailable)
     if conservative:
         exceptions.append('shared control or uncertain impact; original necessary groups retained')
     if policy_paths:
@@ -6580,7 +6613,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     plan.update(fleet_health_subcontracts(config, chosen, affected, path_rules,
                                           full=conservative, additions=additions))
     postgres_execution_proof(config, plan)
-    return materialize_execution_contracts(config, plan)
+    policy_owner_packages = (_policy_path_owner_packages(policy_paths, set(eff_caps), feature_owners)
+                             if policy_paths else None)
+    return materialize_execution_contracts(config, plan, policy_owner_packages=policy_owner_packages)
 
 
 def validate_local_inputs(base, source_head, test_head, local_inputs):
