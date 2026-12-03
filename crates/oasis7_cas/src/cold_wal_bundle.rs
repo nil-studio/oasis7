@@ -187,7 +187,7 @@ pub fn stream_cold_wal_bundle<T>(
                 Some(WINDOW_LOG),
                 consume,
             )
-            .map_err(|error| io::Error::other(error.to_string()))?;
+            .map_err(|error| io::Error::other(format!("{error:?}")))?;
             if receipt.decoded_bytes != bundle.original.byte_len as usize {
                 return Err(invalid("cold WAL original length mismatch"));
             }
