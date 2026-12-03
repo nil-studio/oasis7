@@ -86,11 +86,16 @@ test('source references resolve actual commits without accepting missing or ambi
     git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','--allow-empty','-m','fixture');
     const source = git('rev-parse','HEAD');
     git('branch','candidate'); git('tag','release');
-    for (const ref of [source,'candidate','refs/heads/candidate','release','refs/tags/release']) {
+    git('update-ref','refs/remotes/origin/remote-only',source);
+    for (const ref of [source,'candidate','refs/heads/candidate','release','refs/tags/release','remote-only','refs/heads/remote-only']) {
       assert.equal(resolveCandidateSource(ref,root,process.env),source);
     }
     git('tag','candidate');
-    for (const ref of ['candidate','missing','--help','',null]) {
+    git('tag','remote-only');
+    git('branch','divergent',source);
+    git('-c','user.name=fixture','-c','user.email=fixture@example.test','commit','--quiet','--allow-empty','-m','next');
+    git('update-ref','refs/remotes/origin/divergent',git('rev-parse','HEAD'));
+    for (const ref of ['candidate','remote-only','divergent','missing','--help','',null]) {
       assert.throws(() => resolveCandidateSource(ref,root,process.env));
     }
   } finally { await fs.rm(root,{recursive:true,force:true}); }

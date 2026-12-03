@@ -93,14 +93,23 @@ export function verifyFullCacheAuthority(environment, identity, operation, dispa
 
 export function resolveCandidateSource(sourceRef, workspace, environment) {
   if (typeof sourceRef !== 'string' || !sourceRef.trim()) throw new Error('candidate cache requires a source reference');
-  const result = spawnSync('git', [
-    '-c', `safe.directory=${workspace}`, '-C', workspace,
-    'rev-parse', '--verify', '--end-of-options', `${sourceRef}^{commit}`,
-  ], {env:environment, encoding:'utf8', timeout:10_000, maxBuffer:1024});
-  if (result.error || result.status !== 0 || result.stderr.trim()) {
-    throw new Error('candidate cache source reference is missing or ambiguous');
-  }
-  return result.stdout.trim();
+  const resolve = ref => {
+    const result = spawnSync('git', [
+      '-c', `safe.directory=${workspace}`, '-C', workspace,
+      'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`,
+    ], {env:environment, encoding:'utf8', timeout:10_000, maxBuffer:1024});
+    if (result.error) throw result.error;
+    return result.status === 0 && !result.stderr.trim() ? result.stdout.trim() : null;
+  };
+  const branch = sourceRef.startsWith('refs/heads/') ? sourceRef.slice(11) : sourceRef;
+  const references = commit.test(sourceRef) || sourceRef.startsWith('refs/') && !sourceRef.startsWith('refs/heads/')
+    ? [sourceRef] : [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
+  const commits = new Set(references.map(resolve).filter(Boolean));
+  const tag = !sourceRef.startsWith('refs/') && !commit.test(sourceRef) ? resolve(`refs/tags/${sourceRef}`) : null;
+  if (tag && commits.size) throw new Error('candidate cache source reference is ambiguous');
+  if (tag) commits.add(tag);
+  if (commits.size !== 1) throw new Error('candidate cache source reference is missing or ambiguous');
+  return [...commits][0];
 }
 
 export function verifyCandidateReadAuthority(environment, identity, operation, dispatchInputs, role) {
