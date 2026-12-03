@@ -256,6 +256,29 @@ fn signed_view(adversarial: bool, v3: bool) {
                         "Cognition V3 source closure not verified"
                     )))
                 ));
+                let legacy = recover_selected_cognition_history_view_v1(
+                    &FactRequestV1 {
+                        kind: ExecutionFactKindV1::Result,
+                        head: &accepted,
+                        roots: &s.roots,
+                        location: checked.occurrence().location(),
+                    },
+                    &mut FactReadContextV1 {
+                        originals: &mut objects.original_reader(&mut io),
+                        catalog_pages: &state,
+                        memory: &memory,
+                        class: MemoryClass::Ordinary,
+                        core_budget: &mut core_budget(),
+                        fact_budget: &mut facts(),
+                        cancelled: || false,
+                    },
+                );
+                assert!(matches!(
+                    legacy,
+                    Err(CognitionHistorySelectionErrorV1::Value(ValueTreeError::Invalid(
+                        "Cognition V3 source closure not verified"
+                    )))
+                ));
                 continue;
             }
             assert!(checked.source_v3().is_none());
