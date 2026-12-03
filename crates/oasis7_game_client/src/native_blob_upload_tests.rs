@@ -503,3 +503,25 @@ fn native_upload_real_tcp_duplicate_unknown_oversize_encoding_and_missing_length
         assert!(!network(case, false), "carrier {case}");
     }
 }
+
+#[test]
+fn native_upload_strict_verification_cannot_return_after_deadline() {
+    let (r, _, _) = fixture(false);
+    let e = expected(b"raw", &r, None);
+    let signed = e
+        .sign(
+            100,
+            StorageResult::AlreadyPresent,
+            &hex::encode(key(9).to_bytes()),
+        )
+        .unwrap();
+    let bytes = serde_json::to_vec(&signed).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(10);
+    let result = before_deadline(deadline, || {
+        let verified = e.verify(&bytes)?;
+        thread::sleep(Duration::from_millis(20));
+        Ok(verified)
+    });
+    assert!(result.is_err());
+    assert!(before_deadline(Instant::now(), || e.verify(&bytes)).is_err());
+}

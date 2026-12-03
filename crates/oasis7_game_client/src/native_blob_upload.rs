@@ -47,6 +47,12 @@ fn remaining(deadline: Instant) -> Result<Duration> {
         Ok(left)
     }
 }
+fn before_deadline<T>(deadline: Instant, verify: impl FnOnce() -> Result<T>) -> Result<T> {
+    remaining(deadline)?;
+    let result = verify()?;
+    remaining(deadline)?;
+    Ok(result)
+}
 fn one<'a>(h: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {
     let mut v = h.get_all(name).iter();
     let out = v
@@ -94,7 +100,7 @@ fn response(
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     remaining(deadline)?;
-    expected.verify(&bytes)
+    before_deadline(deadline, || expected.verify(&bytes))
 }
 /// Two exact HTTP requests, no redirect/proxy/retry or transparent decompression.
 /// Errors retain uncertainty: callers may presign again, never infer a Host effect.
@@ -175,7 +181,10 @@ pub fn upload_blob(
         deadline,
     )?;
     let ticket = match &signed.payload().result {
-        StorageResult::AlreadyPresent => return Ok(VerifiedUpload { reply: signed }),
+        StorageResult::AlreadyPresent => {
+            remaining(deadline)?;
+            return Ok(VerifiedUpload { reply: signed });
+        }
         StorageResult::Upload(t) => t.clone(),
         _ => return Err("presign phase".into()),
     };
@@ -228,6 +237,7 @@ pub fn upload_blob(
     if !complete.load(Ordering::Acquire) {
         return Err("upload body incomplete".into());
     }
+    remaining(deadline)?;
     Ok(VerifiedUpload { reply: uploaded })
 }
 struct Frames<S> {
