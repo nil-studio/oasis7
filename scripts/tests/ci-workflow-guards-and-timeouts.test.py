@@ -774,7 +774,9 @@ class WindowsWalContract(unittest.TestCase):
         cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1]
         self.assertEqual(cas_step.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('args=(-p "$CAS_PACKAGE" --no-default-features --locked)', cas_step)
-        for command in ('--lib local_blob_codec -- --list', '--lib local_blob_codec -- --test-threads=1',
+        for command in ('--lib -- --list', '--lib -- --test-threads=1',
+                        '--test bao_stream_tests -- --list',
+                        '--test bao_stream_tests -- --test-threads=1',
                         '--test verified_scope_platform_contract -- --list',
                         '--test verified_scope_platform_contract -- --test-threads=1',
                         'cargo clippy "${args[@]}" --lib --tests --no-deps -- -D warnings'):
@@ -819,7 +821,7 @@ class WindowsWalContract(unittest.TestCase):
         good = {'select': {'outputs': {'run_windows_wal': 'false', 'windows_wal_package': self.package,
                 'run_windows_cas': 'true', 'windows_cas_package': self.cas, 'tested_sha': 'a' * 40}},
                 'windows-local-wal': {'result': 'success', 'outputs': {
-                    'cas-tested-sha': 'a' * 40, 'cas-cases': '8', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
+                    'cas-tested-sha': 'a' * 40, 'cas-cases': '20', 'runtime-result': 'skipped', 'cas-result': 'success'}}}
         self.gate(json.loads(json.dumps(good)), 'false', 'true')
         for damage in range(14):
             needs = json.loads(json.dumps(good))
@@ -865,12 +867,17 @@ class WindowsWalContract(unittest.TestCase):
             env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(root / 'output'), TESTED_SHA='a' * 40)
             names = ['local_blob_codec::' + name for name in methods]
             scope = ['public_scope_platform_contract']
+            parents = re.findall(r'#\[test\]\s+fn (windows_cas_\w+)', (ROOT / 'crates/oasis7_cas/src/windows_process_tests.rs').read_text())
+            self.assertEqual(len(parents), 3)
+            names += ['windows_process_tests::' + name for name in parents]
+            bao = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_cas/tests/bao_stream_tests.rs').read_text())
+            self.assertEqual(len(bao), 9)
             def write(suite, values):
                 (root / f'cas-{suite}-list.txt').write_text(''.join(name + ': test\n' for name in values))
                 (root / f'cas-{suite}-test.txt').write_text(''.join('test ' + name + ' ... ok\n' for name in values)
                     + f'test result: ok. {len(values)} passed; 0 failed;\n')
-            for damage in range(10):
-                write('codec', names); write('scope', scope)
+            for damage in range(12):
+                write('codec', names); write('scope', scope); write('bao', bao)
                 if damage == 1:
                     write('codec', [])
                 elif damage == 2:
@@ -889,11 +896,15 @@ class WindowsWalContract(unittest.TestCase):
                     file = root / 'cas-codec-test.txt'; file.write_text(file.read_text() + file.read_text())
                 elif damage == 9:
                     file = root / 'cas-scope-test.txt'; file.write_text(file.read_text().replace('1 passed', '0 passed'))
+                elif damage == 10:
+                    write('bao', [])
+                elif damage == 11:
+                    write('codec', names[:-1] + ['unrelated_parent'])
                 result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
                 with self.subTest(damage=damage):
                     self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
                 if damage == 0:
-                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=8\n')
+                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=20\n')
                     (root / 'output').unlink()
                 else:
                     self.assertFalse((root / 'output').exists())

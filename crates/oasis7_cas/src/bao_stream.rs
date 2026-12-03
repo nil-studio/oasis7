@@ -77,11 +77,20 @@ impl BaoVerifiedStreamWriter {
         store: &crate::LocalCasStore,
         pin_scope: &str,
     ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
+        #[cfg(windows)]
+        let cid = self.cid;
         self.publish_with_sync(store, pin_scope, |directory| {
             #[cfg(unix)]
             File::open(directory)?.sync_all()?;
-            #[cfg(not(unix))]
-            let _ = directory;
+            #[cfg(windows)]
+            {
+                let destination = store
+                    .blob_path(&hex::encode(cid))
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+                crate::windows_local::confirm_namespace(directory, &destination)?;
+            }
+            #[cfg(not(any(unix, windows)))]
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "CAS namespace"));
             Ok(())
         })
     }
@@ -108,7 +117,18 @@ impl BaoVerifiedStreamWriter {
             durable_pin(store, &cid, pin_scope)?;
             // hard_link is create-if-absent: a concurrent publisher is never overwritten.
             match std::fs::hard_link(&self.path, &destination) {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    #[cfg(windows)]
+                    if crate::windows_local::identity(&self.file)?
+                        != crate::windows_local::identity(&crate::windows_local::open_regular(
+                            &destination,
+                            false,
+                        )?)?
+                    {
+                        return Err(invalid().into());
+                    }
+                    Ok(())
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     crate::local_blob_codec::decode_local_blob_with(
                         crate::HashAlgorithm::Blake3,
@@ -129,7 +149,7 @@ impl BaoVerifiedStreamWriter {
         })();
         if let Err(error) = published {
             if !had_pin {
-                match std::fs::remove_file(&pin_path) {
+                match crate::remove_local_file(&pin_path) {
                     Ok(()) => {
                         #[cfg(unix)]
                         File::open(pin_path.parent().ok_or_else(invalid)?)?.sync_all()?;
@@ -148,6 +168,8 @@ impl BaoVerifiedStreamWriter {
         })
     }
     pub fn new(path: PathBuf, cid: [u8; 32], root: [u8; 32], length: u64) -> io::Result<Self> {
+        #[cfg(windows)]
+        crate::windows_local::validate_path(&path)?;
         if length == 0 || length > u32::MAX as u64 {
             return Err(invalid());
         }
@@ -173,7 +195,7 @@ impl BaoVerifiedStreamWriter {
         let result = self.push(bytes, siblings);
         if result.is_err() {
             self.failed = true;
-            let _ = std::fs::remove_file(&self.path);
+            let _ = crate::remove_local_file(&self.path);
         }
         result
     }
@@ -215,7 +237,7 @@ impl BaoVerifiedStreamWriter {
             || self.hash.finalize().as_bytes() != &self.cid
         {
             self.failed = true;
-            let _ = std::fs::remove_file(&self.path);
+            let _ = crate::remove_local_file(&self.path);
             return Err(invalid());
         }
         self.file.sync_all()?;
@@ -224,7 +246,7 @@ impl BaoVerifiedStreamWriter {
 }
 impl Drop for BaoVerifiedStreamWriter {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = crate::remove_local_file(&self.path);
     }
 }
 
@@ -278,13 +300,16 @@ impl crate::LocalCasStore {
             }
             output.sync_all()?;
             drop(output);
+            #[cfg(windows)]
+            crate::windows_local::publish(&temporary, &destination)?;
+            #[cfg(not(windows))]
             std::fs::rename(&temporary, &destination)?;
             #[cfg(unix)]
             File::open(&self.blobs_dir)?.sync_all()?;
             Ok(true)
         })();
         if result.is_err() {
-            let _ = std::fs::remove_file(temporary);
+            let _ = crate::remove_local_file(temporary);
         }
         result
     }
@@ -339,6 +364,9 @@ impl crate::LocalCasStore {
             }));
         }
         // Complete a visible but not yet directory-synced concurrent publication.
+        #[cfg(windows)]
+        crate::windows_local::confirm_namespace(&self.blobs_dir, &path)
+            .map_err(|e| Other(e.into()))?;
         #[cfg(unix)]
         File::open(&self.blobs_dir)
             .and_then(|dir| dir.sync_all())
@@ -397,6 +425,8 @@ pub(super) fn durable_pin(
     )?;
     #[cfg(unix)]
     sync_ancestors(parent, store.root(), |dir| File::open(dir)?.sync_all())?;
+    #[cfg(windows)]
+    crate::windows_local::confirm_namespace(parent, &path)?;
     Ok(())
 }
 #[cfg(unix)]

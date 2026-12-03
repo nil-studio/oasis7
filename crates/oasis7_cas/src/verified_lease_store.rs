@@ -24,7 +24,7 @@ pub(super) fn save_with_checkpoint(
     checkpoint: Option<RetentionCheckpoint>,
     entries: &Entries,
 ) -> Result<(), RetentionError> {
-    if !cfg!(unix) {
+    if !cfg!(any(unix, windows)) {
         return Err(RetentionError::Storage(
             "lease directory durability backend unavailable".into(),
         ));
@@ -80,7 +80,12 @@ pub(super) fn sync_parent(path: &Path) -> Result<(), RetentionError> {
         .sync_all()
         .map_err(storage)
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(super) fn sync_parent(path: &Path) -> Result<(), RetentionError> {
+    crate::windows_local::confirm_namespace(path.parent().ok_or(RetentionError::Invalid)?, path)
+        .map_err(storage)
+}
+#[cfg(not(any(unix, windows)))]
 pub(super) fn sync_parent(_path: &Path) -> Result<(), RetentionError> {
     Err(RetentionError::Storage(
         "lease directory durability backend unavailable".into(),
@@ -100,6 +105,8 @@ pub(super) fn load(path: &Path) -> Result<Option<LoadedManifest>, RetentionError
             return Err(RetentionError::Invalid);
         }
     }
+    #[cfg(windows)]
+    crate::windows_local::one_link(&file).map_err(storage)?;
     if metadata.len() > (88 + super::MAX_VERIFIED_BLOBS * RECORD_BYTES) as u64 {
         return Err(RetentionError::Invalid);
     }

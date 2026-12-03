@@ -93,7 +93,7 @@ impl VerifiedAssetScope {
         world: [u8; 16],
         initialize: impl FnOnce(&std::path::Path, &Entries) -> Result<()>,
     ) -> Result<Self> {
-        if store.hash_algorithm() != crate::HashAlgorithm::Blake3 || !cfg!(unix) {
+        if store.hash_algorithm() != crate::HashAlgorithm::Blake3 || !cfg!(any(unix, windows)) {
             return Err(Error::Invalid);
         }
         let memory = reserve(budget, INDEX_BYTES, MemoryClass::Ordinary)?;
@@ -276,12 +276,16 @@ impl VerifiedAssetScope {
             .store
             .pin_scope_shard_path(&self.scope, &hash)
             .map_err(storage)?;
-        match std::fs::remove_file(&path) {
+        match crate::remove_local_file(&path) {
             Ok(()) => (),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
             Err(error) => return Err(storage(error)),
         }
-        lease_store::sync_parent(&path)
+        #[cfg(unix)]
+        lease_store::sync_parent(&path)?;
+        #[cfg(windows)]
+        crate::windows_local::confirm_deleted(&path).map_err(storage)?;
+        Ok(())
     }
 }
 struct Ticket<'a> {
@@ -368,6 +372,8 @@ impl AssetLease<'_> {
 fn create_directory_durable(path: &std::path::Path) -> Result<()> {
     let absolute = std::env::current_dir().map_err(storage)?.join(path);
     let path = absolute.as_path();
+    #[cfg(windows)]
+    crate::windows_local::validate_path(path).map_err(storage)?;
     let mut ancestor = path;
     while !ancestor.try_exists().map_err(storage)? {
         ancestor = ancestor.parent().ok_or(Error::Invalid)?;
@@ -375,7 +381,10 @@ fn create_directory_durable(path: &std::path::Path) -> Result<()> {
     std::fs::create_dir_all(path).map_err(storage)?;
     let mut directory = path;
     loop {
+        #[cfg(unix)]
         lease_store::sync_parent(&directory.join("entry"))?;
+        #[cfg(windows)]
+        crate::windows_local::confirm_directory(directory).map_err(storage)?;
         if directory == ancestor {
             break;
         }
@@ -383,7 +392,7 @@ fn create_directory_durable(path: &std::path::Path) -> Result<()> {
     }
     Ok(())
 }
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "verified_publication_tests.rs"]
 mod tests;
 
@@ -395,3 +404,7 @@ mod existing;
 #[cfg(all(test, unix))]
 #[path = "verified_renewal_tests.rs"]
 mod renewal_tests;
+
+#[cfg(all(test, any(unix, windows)))]
+#[path = "windows_process_tests.rs"]
+mod windows_process_tests;

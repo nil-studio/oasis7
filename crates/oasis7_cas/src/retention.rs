@@ -38,12 +38,22 @@ impl CasRetentionGuard {
             pins.pins.retain(|hash| !references.contains(hash));
             if pins.pins.len() != original_len {
                 write_json_atomic(&pins, &path)?;
+                #[cfg(unix)]
                 File::open(&path)?.sync_all()?;
+                #[cfg(windows)]
+                crate::windows_local::confirm_namespace(
+                    path.parent()
+                        .ok_or_else(|| std::io::Error::other("CAS pin parent"))?,
+                    &path,
+                )?;
                 changed = true;
             }
         }
         if changed {
+            #[cfg(unix)]
             File::open(self.store.pin_scope_dir(scope)?)?.sync_all()?;
+            #[cfg(windows)]
+            crate::windows_local::confirm_directory(&self.store.pin_scope_dir(scope)?)?;
         }
         Ok(())
     }
@@ -84,6 +94,11 @@ impl LocalCasStore {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
+        #[cfg(windows)]
+        {
+            crate::windows_local::validate_path(&path)?;
+            crate::windows_local::options(&mut options);
+        }
         let file = options.open(&path)?;
         file.lock()?;
         let opened = file.metadata()?;
@@ -99,6 +114,17 @@ impl LocalCasStore {
         {
             use std::os::unix::fs::MetadataExt;
             if opened.dev() != current.dev() || opened.ino() != current.ino() || opened.nlink() != 1
+            {
+                return Err(invalid());
+            }
+        }
+        #[cfg(windows)]
+        {
+            crate::windows_local::one_link(&file)?;
+            if crate::windows_local::identity(&file)?
+                != crate::windows_local::identity(&crate::windows_local::open_regular(
+                    &path, false,
+                )?)?
             {
                 return Err(invalid());
             }
