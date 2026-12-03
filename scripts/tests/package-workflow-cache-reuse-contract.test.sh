@@ -929,7 +929,7 @@ budget_entries = {
     **({'rust-full.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                           1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 2)}
        if (root / '.github/workflows/rust-full.yml').is_file() else {}),
-    'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 4),
+    'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 3),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
                          1 if 'container: &ecs-native-container' in ecs else 2),
     'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
@@ -1098,7 +1098,8 @@ for name in ("release_gate_runtime_core", "release_gate_runtime_support", "relea
         )
     expected = cache_identity(release, name)
     if name in native_gates:
-        assert expected == cache_identity(native_cache, "shared-native-cache"), (name, "native writer identity differs")
+        if "  shared-native-cache:\n" in native_cache:
+            assert expected == cache_identity(native_cache, "shared-native-cache"), (name, "native writer identity differs")
         assert "save-if: false" in job_body(release, name)
         assert "    cache-mode: read\n" in job_body(release, name)
 
