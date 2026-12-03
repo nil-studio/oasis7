@@ -309,11 +309,10 @@ fn lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creatin
     }
 }
 
-#[cfg(windows)]
 #[test]
-fn windows_operation_storage_remains_fail_closed_without_creating_state() {
-    let root = std::env::temp_dir().join(format!(
-        "o7-unsupported-operation-{}-{}",
+fn operation_storage_obeys_the_existing_platform_contract() {
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "o7-platform-operation-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -321,14 +320,23 @@ fn windows_operation_storage_remains_fail_closed_without_creating_state() {
             .as_nanos()
     ));
     assert!(!root.exists());
-    for result in [
-        crate::operation_store::OperationStore::open(&root, [17; 32]),
-        crate::operation_store::OperationStore::open_existing(&root, [17; 32]),
-    ] {
-        assert_eq!(
-            result.err().unwrap(),
-            "private client operation storage unsupported"
-        );
+    if cfg!(unix) {
+        let store = crate::operation_store::OperationStore::open(&root, [17; 32]).unwrap();
+        drop(store);
+        let reopened =
+            crate::operation_store::OperationStore::open_existing(&root, [17; 32]).unwrap();
+        drop(reopened);
+        std::fs::remove_dir_all(&root).unwrap();
+    } else {
+        for result in [
+            crate::operation_store::OperationStore::open(&root, [17; 32]),
+            crate::operation_store::OperationStore::open_existing(&root, [17; 32]),
+        ] {
+            assert_eq!(
+                result.err().unwrap(),
+                "private client operation storage unsupported"
+            );
+        }
     }
     assert!(!root.exists());
 }
