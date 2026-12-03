@@ -629,6 +629,7 @@ jobs:
       - &select-windows-client
         name: Select Windows client libraries independently
         id: windows-client
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         run: |
           python3 - <<'PY_WINDOWS_CLIENT_SELECT'
           import json, os
@@ -3964,7 +3965,7 @@ jobs:
         run: |
           if [[ "$IS_DRAFT_PR" == true ]]; then
             echo "::notice::Draft PR skipped main CI jobs to conserve runner capacity; mark Ready for review to run required checks."
-            exit 0
+            exit 1
           fi
           if [[ "$SELECT_RESULT" != success ]]; then
             echo "::error::CI scope planning did not succeed ($SELECT_RESULT); see select diagnostics for unregistered paths or input errors."

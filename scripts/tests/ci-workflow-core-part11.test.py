@@ -333,7 +333,7 @@ class WorkflowCorePart11(unittest.TestCase):
                 env=dict(os.environ, IS_DRAFT_PR='true', SELECT_RESULT=select_result),
                 text=True, capture_output=True,
             )
-            self.assertEqual(draft_res.returncode, 0, draft_res.stdout + draft_res.stderr)
+            self.assertEqual(draft_res.returncode, 1, draft_res.stdout + draft_res.stderr)
             self.assertIn('::notice::Draft PR skipped main CI jobs', draft_res.stdout + draft_res.stderr)
         ready_ok = subprocess.run(
             ['bash', '-euo', 'pipefail', '-c', gate_step],
@@ -361,6 +361,12 @@ class WorkflowCorePart11(unittest.TestCase):
             self.assertIn(downstream_marker, gate)
         self.assertGreaterEqual(gate.count(draft_step_guard), 6)
         self.assertIn(draft_step_guard, JOBS['select'])
+        # Reused selector anchors must carry their own guard: Draft has no selection.json.
+        for anchor in ('select-windows-wal', 'select-windows-client'):
+            with self.subTest(anchor=anchor):
+                self.assertIn(f'- *{anchor}', gate)
+                step = JOBS['select'].split(f'- &{anchor}\n', 1)[1].split('\n      - ', 1)[0]
+                self.assertIn(draft_step_guard, step)
 
         select_job = JOBS['select']
         self.assertIn('permissions:\n      contents: read\n      actions: read', select_job)
