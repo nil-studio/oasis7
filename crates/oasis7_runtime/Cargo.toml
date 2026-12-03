@@ -42,6 +42,36 @@ path = "tests/incremental_main_token_policy_records.rs"
 name = "incremental_reward_budget_records"
 path = "tests/incremental_reward_budget_records.rs"
 
+[[test]]
+name = "incremental_runtime_artifacts_suite"
+path = "tests/incremental_runtime_artifacts_suite.rs"
+required-features = ["test_tier_full"]
+
+[[test]]
+name = "incremental_runtime_effects_suite"
+path = "tests/incremental_runtime_effects_suite.rs"
+required-features = ["test_tier_full"]
+
+[[test]]
+name = "incremental_factory_inventory_suite"
+path = "tests/incremental_factory_inventory_suite.rs"
+required-features = ["test_tier_full"]
+
+[[test]]
+name = "incremental_logistics_material_suite"
+path = "tests/incremental_logistics_material_suite.rs"
+required-features = ["test_tier_full"]
+
+[[test]]
+name = "incremental_agent_governance_suite"
+path = "tests/incremental_agent_governance_suite.rs"
+required-features = ["test_tier_full"]
+
+[[test]]
+name = "incremental_runtime_controls_suite"
+path = "tests/incremental_runtime_controls_suite.rs"
+required-features = ["test_tier_full"]
+
 [dependencies]
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
