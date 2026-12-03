@@ -68,18 +68,29 @@ USAGE
 }
 
 decimal_value() {
-  python3 - "$1" "$2" <<'PYDECIMAL'
-import re, sys
-flag, raw = sys.argv[1:]
-try:
-    if re.fullmatch(r'[0-9]+', raw) is None: raise ValueError()
-    value = int(raw)
-    if not (0 if flag == '--as-of-unix-ms' else 1) <= value <= (2**63-1 if flag == '--as-of-unix-ms' else 2**31-1): raise ValueError()
-except ValueError:
-    print(flag + ' requires an ASCII decimal integer within its supported range', file=sys.stderr)
-    raise SystemExit(2)
-print(value)
-PYDECIMAL
+  local LC_ALL=C flag=$1 raw=$2 normalized max
+  if [[ ! "$raw" =~ ^[0-9]+$ ]]; then
+    printf '%s requires an ASCII decimal integer within its supported range\n' "$flag" >&2
+    return 2
+  fi
+  normalized=${raw#"${raw%%[!0]*}"}
+  if [[ -z "$normalized" ]]; then
+    normalized=0
+  fi
+  if [[ "$flag" == '--as-of-unix-ms' ]]; then
+    max=9223372036854775807
+  else
+    if [[ "$normalized" == 0 ]]; then
+      printf '%s requires an ASCII decimal integer within its supported range\n' "$flag" >&2
+      return 2
+    fi
+    max=2147483647
+  fi
+  if (( ${#normalized} > ${#max} )) || { (( ${#normalized} == ${#max} )) && [[ "$normalized" > "$max" ]]; }; then
+    printf '%s requires an ASCII decimal integer within its supported range\n' "$flag" >&2
+    return 2
+  fi
+  printf '%s\n' "$normalized"
 }
 
 run_ssh() {
@@ -317,11 +328,13 @@ if (( summary_only == 1 )) && [[ ! -f "$history_path" ]]; then
 fi
 
 # Validate shared-history ownership through the same no-write protocol checks.
-history_path=$(python3 - "$history_path" <<'PYPATH'
+if [[ "$history_path" != /* || "$history_path" == *"/."* || "$history_path" == *"//"* || "$history_path" == */ ]]; then
+  history_path=$(python3 - "$history_path" <<'PYPATH'
 import os, sys
 print(os.path.abspath(sys.argv[1]))
 PYPATH
-)
+  )
+fi
 attempt_helper="$repo_root/scripts/p2p-real-env-observability-attempt.py"
 history_args=()
 if (( summary_only == 1 )); then history_args+=(--read-only-history); fi
@@ -331,9 +344,11 @@ summary_script="$repo_root/scripts/traffic-monitor-summary.py"
 scope_args=()
 for argument in "${original_args[@]+"${original_args[@]}"}"; do scope_args+=("--scope-arg=$argument"); done
 reservation=$(python3 "$attempt_helper" begin --collector traffic --out-dir "$out_root" ${scope_args[@]+"${scope_args[@]}"})
-sequence=$(printf '%s' "$reservation" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sequence"])')
-attempt_id=$(printf '%s' "$reservation" | python3 -c 'import json,sys; print(json.load(sys.stdin)["attempt_id"])')
-run_dir=$(printf '%s' "$reservation" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_dir"])')
+{
+  IFS= read -r -d '' sequence
+  IFS= read -r -d '' attempt_id
+  IFS= read -r -d '' run_dir
+} < <(jq -j 'def req(k): if (type == "object" and has(k)) then .[k] else error("missing " + k) end; (req("sequence") | tostring), "\u0000", (req("attempt_id") | tostring), "\u0000", (req("run_dir") | tostring), "\u0000"' <<<"$reservation")
 run_id="$sequence-$attempt_id"
 run_samples_ndjson="$run_dir/samples.ndjson"
 run_summary_json="$run_dir/report/latest_summary.json"

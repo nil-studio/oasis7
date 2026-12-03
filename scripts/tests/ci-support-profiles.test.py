@@ -355,7 +355,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 integration.write_text('#[test] fn no_feature_integration() { '
                                        + ('panic!("regression");' if fail else '') + ' }\n')
                 result = self.invoke('plan:' + json.dumps(plan), cwd=root, real_cargo=True)
-                self.assertIn('original_library_case ... ok', result.stdout)
+                self.assertEqual(result.stdout.count('original_library_case ... ok'), 1, result.stdout)
                 self.assertNotIn('--features', result.stdout)
                 if fail:
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -381,6 +381,99 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 self.assertIn('cargo test -p oasis7_context --all-targets --locked', result.stdout)
                 self.assertEqual(result.stdout.count('cargo test -p oasis7_context '),
                                  2 if feature_section else 1)
+
+    def test_changed_policy_without_features_avoids_duplicate_lib_runs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers=["harness","signer","agent_api","executor"]\n')
+            for directory, name in (
+                ('harness', 'oasis7_agent_harness'),
+                ('signer', 'oasis7_local_signer'),
+                ('agent_api', 'oasis7_agent_api'),
+                ('executor', 'oasis7_wasm_executor'),
+            ):
+                (root / directory).mkdir()
+                (root / directory / 'Cargo.toml').write_text(f'[package]\nname="{name}"\n')
+            plan = dict(fast_plan_version=1, execution_profile='pr-fast', scope='targeted',
+                        groups=['workspace_support'], workspace_support_profile_version=1,
+                        workspace_support_profiles=[
+                            'oasis7_agent_harness', 'oasis7_local_signer', 'oasis7_agent_api'],
+                        test_policy_changed=True)
+            result = self.invoke('plan:' + json.dumps(plan), cwd=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count('cargo test -p oasis7_agent_harness --all-targets'), 1)
+            self.assertNotIn('cargo test -p oasis7_agent_harness --lib', result.stdout)
+            self.assertEqual(result.stdout.count('cargo test -p oasis7_local_signer --all-targets'), 1)
+            self.assertNotIn('cargo test -p oasis7_local_signer --lib', result.stdout)
+            self.assertNotIn('cargo test -p oasis7_local_signer --test context_cli', result.stdout)
+            self.assertEqual(result.stdout.count('cargo test -p oasis7_agent_api --all-targets'), 1)
+            self.assertEqual(result.stdout.count('cargo test -p oasis7_agent_api --doc'), 1)
+            self.assertNotIn('cargo test -p oasis7_agent_api\n', result.stdout)
+            executor_plan = dict(scope='targeted', groups=['workspace_support'],
+                                 workspace_support_profile_version=1,
+                                 workspace_support_profiles=['oasis7_wasm_executor'])
+            executor_result = self.invoke('plan:' + json.dumps(executor_plan), cwd=root)
+            self.assertEqual(executor_result.returncode, 0, executor_result.stderr)
+            self.assertEqual(
+                executor_result.stdout.count('cargo test -p oasis7_wasm_executor --features wasmtime --all-targets --locked'), 1)
+            self.assertNotIn('cargo test -p oasis7_wasm_executor --features wasmtime --lib', executor_result.stdout)
+
+    def test_support_capacity_profile_checkpoints_skip_du_when_healthy_and_escalate_on_low_water(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'target/debug/deps').mkdir(parents=True)
+            (root / 'target/debug/deps/sample').write_text('ok', encoding='utf-8')
+            stub_bin = root / 'stub-bin'
+            stub_bin.mkdir()
+            du_stub = stub_bin / 'du'
+            du_stub.write_text('#!/usr/bin/env bash\nexit 99\n', encoding='utf-8')
+            du_stub.chmod(0o755)
+            base_env = {
+                **os.environ,
+                'OASIS7_SUPPORT_CAPACITY': '1',
+                'RUNNER_TEMP': str(root / 'runner-temp'),
+                'CARGO_HOME': str(root / 'cargo-home'),
+                'RUSTUP_HOME': str(root / 'rustup-home'),
+            }
+            (root / 'runner-temp').mkdir()
+            def run_snapshot(checkpoint, extra_env=None):
+                script = (
+                    'set -euo pipefail\n'
+                    f'source {shlex.quote(str(ROOT / "scripts/ci-tests.sh"))}\n'
+                    f'support_capacity_snapshot {shlex.quote(checkpoint)}\n'
+                )
+                env = {**base_env, **(extra_env or {})}
+                completed = subprocess.run(['bash', '-c', script], cwd=root, env=env,
+                                           text=True, capture_output=True)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                records = [json.loads(line.split('SUPPORT_CAPACITY ', 1)[1])
+                           for line in completed.stdout.splitlines()
+                           if line.startswith('SUPPORT_CAPACITY ')]
+                return records
+
+            for checkpoint in ('profile-before:oasis7_context', 'profile-after:oasis7_context'):
+                records = run_snapshot(checkpoint, {'PATH': f'{stub_bin}:{os.environ["PATH"]}'})
+                self.assertTrue(any(r['kind'] == 'filesystem' and r['label'] == 'workspace' for r in records))
+                self.assertEqual([r for r in records if r['kind'] == 'directory'], [])
+                complete = [r for r in records if r['kind'] == 'complete']
+                self.assertEqual(len(complete), 1)
+                self.assertEqual(complete[0]['directory_scan'], 'skipped-healthy')
+
+            low_water_records = run_snapshot(
+                'profile-before:oasis7_context',
+                {'OASIS7_SUPPORT_CAPACITY_LOW_WATER_BYTES': str(10**18)},
+            )
+            self.assertTrue(any(r['kind'] == 'directory' and r['label'] == 'target' and r['status'] == 'ok'
+                                for r in low_water_records))
+            low_water_complete = [r for r in low_water_records if r['kind'] == 'complete']
+            self.assertEqual(low_water_complete[0]['directory_scan'], 'low-water')
+
+            boundary_records = run_snapshot('before-cache')
+            self.assertTrue(any(r['kind'] == 'directory' and r['label'] == 'target' and r['status'] == 'ok'
+                                for r in boundary_records))
+            boundary_complete = [r for r in boundary_records if r['kind'] == 'complete']
+            self.assertEqual(boundary_complete[0]['directory_scan'], 'boundary')
 
     @unittest.skipUnless(shutil.which('cargo') and shutil.which('rustc'), 'requires a Rust toolchain')
     def test_full_support_runs_featured_and_no_feature_integration_cases(self):
