@@ -396,6 +396,12 @@ fn network_with_timeout(case: u8, two: bool, timeout: Duration) -> bool {
     let server = serve(listener, r.clone(), case);
     let result = upload_blob(&config, r, &cert, &key(8), source);
     server.join(case);
+    if case == 5 && timeout == Duration::from_nanos(1) {
+        assert_eq!(
+            result.as_ref().err().map(String::as_str),
+            Some("upload deadline")
+        );
+    }
     if case == 11 {
         assert_eq!(
             result.as_ref().err().map(String::as_str),
