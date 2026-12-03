@@ -150,6 +150,43 @@ pub(crate) fn secret_policy() {
         .unwrap()
     );
     let before = fs::read(&record).unwrap();
+    let mut previous = directory
+        .options(FileRole::Data)
+        .read(true)
+        .open("record")
+        .unwrap();
+    replace_bounded_record(
+        &directory,
+        &[1; 32],
+        "record",
+        b"SECRET01",
+        b"aad",
+        b"replacement",
+        1024,
+    )
+    .unwrap();
+    let mut retained = Vec::new();
+    previous.read_to_end(&mut retained).unwrap();
+    assert_eq!(
+        retained, before,
+        "held Data must retain the original inode bytes"
+    );
+    drop(previous);
+    assert_eq!(
+        super::super::read_bounded_record(
+            &directory,
+            &[1; 32],
+            "record",
+            b"SECRET01",
+            b"aad",
+            1024
+        )
+        .unwrap()
+        .unwrap()
+        .as_slice(),
+        b"replacement"
+    );
+    let before = fs::read(&record).unwrap();
     acl(&record, &format!("D:P(A;;FA;;;{sid})(A;;FR;;;WD)"));
     assert!(
         replace_bounded_record(

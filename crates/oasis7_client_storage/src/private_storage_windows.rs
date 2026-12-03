@@ -16,6 +16,13 @@ use windows_sys::Win32::{
     },
 };
 
+fn operation_error(stage: &'static str, error: std::io::Error) -> String {
+    format!(
+        "private client {stage} failed: {:?} (os={:?})",
+        error.kind(),
+        error.raw_os_error()
+    )
+}
 fn secret(facts: SecurityFacts, directory: bool) -> Result<(), String> {
     let mut rights = facts.current_owner_allow_mask;
     let mapping = GENERIC_MAPPING {
@@ -43,13 +50,25 @@ fn secret(facts: SecurityFacts, directory: bool) -> Result<(), String> {
     Ok(())
 }
 fn private_file(file: &PrivateFile) -> Result<(), String> {
-    if !file.metadata().map_err(io_error)?.is_file() {
+    if !file
+        .metadata()
+        .map_err(|e| operation_error("file metadata", e))?
+        .is_file()
+    {
         return Err("private goal file permissions or type invalid".into());
     }
-    secret(file.security_facts().map_err(io_error)?, false)
+    secret(
+        file.security_facts()
+            .map_err(|e| operation_error("file security facts", e))?,
+        false,
+    )
 }
 pub fn private_directory(dir: &Directory) -> Result<(), String> {
-    secret(dir.security_facts().map_err(io_error)?, true)
+    secret(
+        dir.security_facts()
+            .map_err(|e| operation_error("directory security facts", e))?,
+        true,
+    )
 }
 pub(super) fn finish_publication(dir: &Directory) -> Result<(), String> {
     // Every Windows publisher flushes the file before a confirmed namespace
@@ -80,16 +99,21 @@ pub fn read_private(dir: &Directory, name: &str, limit: usize) -> Result<Vec<u8>
         .options(FileRole::Data)
         .read(true)
         .open(name)
-        .map_err(io_error)?;
+        .map_err(|e| operation_error("record read", e))?;
     private_file(&file)?;
-    if file.metadata().map_err(io_error)?.len() > limit as u64 {
+    if file
+        .metadata()
+        .map_err(|e| operation_error("read metadata", e))?
+        .len()
+        > limit as u64
+    {
         return Err("private goal file exceeds byte limit".into());
     }
     let mut bytes = Vec::new();
     (&mut file)
         .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(io_error)?;
+        .map_err(|e| operation_error("record read", e))?;
     if bytes.len() > limit {
         return Err("private goal file exceeds byte limit".into());
     }
@@ -154,13 +178,14 @@ pub fn lock_record(
                 .read(true)
                 .write(true)
                 .open(name)
-                .map_err(io_error)?,
+                .map_err(|e| operation_error("lock reopen", e))?,
             false,
         ),
-        Err(error) => return Err(io_error(error)),
+        Err(error) => return Err(operation_error("lock create", error)),
     };
     private_file(&file)?;
-    file.lock().map_err(io_error)?;
+    file.lock()
+        .map_err(|e| operation_error("lock acquire", e))?;
     finish_publication(dir)?;
     Ok((file, created))
 }
@@ -182,7 +207,7 @@ pub fn replace_bounded_record(
             Some(file)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(io_error(error)),
+        Err(error) => return Err(operation_error("record prior open", error)),
     };
     let bytes = encode_record(key, magic, aad, plaintext, maximum)?;
     let temp = format!(".{}.tmp", hex::encode(random::<32>()?));
@@ -191,12 +216,16 @@ pub fn replace_bounded_record(
         .write(true)
         .create_new(true)
         .open(&temp)
-        .map_err(io_error)?;
+        .map_err(|e| operation_error("record temporary create", e))?;
     let result = (|| {
         private_file(&file)?;
-        file.write_all(&bytes).map_err(io_error)?;
-        file.sync_all().map_err(io_error)?;
-        let _completed = dir.replace(&mut file, Path::new(name)).map_err(io_error)?;
+        file.write_all(&bytes)
+            .map_err(|e| operation_error("record write", e))?;
+        file.sync_all()
+            .map_err(|e| operation_error("record flush", e))?;
+        let _completed = dir
+            .replace(&mut file, Path::new(name))
+            .map_err(|e| operation_error("record namespace replace", e))?;
         private_file(&file)?;
         finish_publication(dir)
     })();
