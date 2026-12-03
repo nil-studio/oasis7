@@ -1,0 +1,131 @@
+use super::*;
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned()
+}
+fn model() -> Model {
+    Model::load(&root()).unwrap()
+}
+#[test]
+fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
+    produce(&root(), true, false).unwrap();
+}
+#[test]
+fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
+    let mut m = model();
+    assert_eq!(m.closure().unwrap().len(), 100);
+    let (_, Decl::Enum(action)) = m.types.get_mut("Action").unwrap() else {
+        panic!("Action enum")
+    };
+    let item: syn::ItemEnum =
+        syn::parse_str("enum Extra { NewBudgetCase { nested: Vec<Observation> } }").unwrap();
+    action.variants.push(item.variants.first().unwrap().clone());
+    let generated = m.generate().unwrap();
+    assert!(generated.contains("NewBudgetCase"));
+    assert!(generated.contains("Vec<oasis7_agent_api::world_action::Observation>"));
+}
+#[test]
+fn unsupported_attributes_types_and_manual_deserializers_never_fallback() {
+    for field in [
+        "#[serde(flatten)] pub future: String",
+        "pub future: std::sync::Arc<String>",
+        "#[serde(skip_serializing_if=\"allocating_predicate\")] pub future: String",
+    ] {
+        let mut m = model();
+        let (_, Decl::Struct(s)) = m.types.get_mut("Observation").unwrap() else {
+            panic!()
+        };
+        let candidate: syn::ItemStruct =
+            syn::parse_str(&format!("pub struct Extra {{{field}}}")).unwrap();
+        let Fields::Named(fields) = &mut s.fields else {
+            panic!()
+        };
+        fields
+            .named
+            .push(candidate.fields.iter().next().unwrap().clone());
+        assert!(m.generate().is_err(), "{field}");
+    }
+    let mut m = model();
+    let (_, Decl::Struct(s)) = m.types.get_mut("Observation").unwrap() else {
+        panic!()
+    };
+    s.attrs.retain(|a| !a.path().is_ident("derive"));
+    assert!(m.generate().unwrap_err().contains("manual Deserialize"));
+}
+#[test]
+fn unsafe_default_ordering_and_drop_paths_require_an_explicit_new_contract() {
+    let mut m = model();
+    m.manual_defaults.insert("ModuleAbiContract".into());
+    assert!(m.generate().unwrap_err().contains("manual Default"));
+    let mut m = model();
+    m.manual_order.insert("OrganizationEstateScopeV1".into());
+    assert!(m.generate().unwrap_err().contains("key ordering"));
+    let mut m = model();
+    m.manual_drop.insert("Observation".into());
+    assert!(m.generate().unwrap_err().contains("Drop"));
+}
+#[test]
+fn default_function_must_remain_a_same_source_pure_scalar_expression() {
+    let mut m = model();
+    let (_, value) = m
+        .defaults
+        .iter_mut()
+        .find(|((_, n), _)| n == "default_logistics_capacity_units")
+        .unwrap();
+    *value = syn::parse_str("allocating_callback()").unwrap();
+    assert!(m.generate().unwrap_err().contains("pure supported scalar"));
+}
+#[test]
+fn reviewed_custom_semantics_change_even_if_serde_attributes_do_not() {
+    let m = model();
+    let expected =
+        std::fs::read_to_string(root().join("tools/action_seed_codegen/semantic_contracts.txt"))
+            .unwrap();
+    for node in [
+        "MaterialLedgerId.TryFrom",
+        "MaterialLedgerId.Serialize",
+        "MaterialLedgerId.Display",
+        "GeoPos.into_i64",
+        "GovernanceAuthorizationV1.unique_signatures",
+        "GameplayContract.Default",
+    ] {
+        let mut changed = m.clone();
+        changed
+            .semantics
+            .get_mut(node)
+            .unwrap()
+            .push_str(" changed-semantic-node");
+        let actual = changed
+            .semantics
+            .iter()
+            .map(|(n, s)| format!("{n} {}\n", blake3::hash(s.as_bytes()).to_hex()))
+            .collect::<String>();
+        assert_ne!(actual, expected, "{node}");
+    }
+}
+
+#[test]
+fn primitive_and_json_aliases_are_read_from_the_original_ast_and_unknown_changes_fail_closed() {
+    let items = syn::parse_file("type ActionId = u64; mod types { pub type WorldTime = u64; } use serde_json::Value as JsonValue;").unwrap();
+    let mut aliases = Vec::new();
+    collect_aliases(&items.items, &mut aliases).unwrap();
+    assert!(aliases.contains(&("ActionId".into(), "u64".into())));
+    assert!(aliases.contains(&("WorldTime".into(), "u64".into())));
+    assert!(aliases.contains(&("JsonValue".into(), "serde_json::Value".into())));
+    for source in [
+        "type ActionId = Vec<u64>;",
+        "type ActionId = u32;",
+        "use allocating::Value as JsonValue;",
+        "#[cfg(future)] type WorldTime = u64;",
+    ] {
+        let items = syn::parse_file(source).unwrap();
+        assert!(
+            collect_aliases(&items.items, &mut Vec::new()).is_err(),
+            "{source}"
+        );
+    }
+}

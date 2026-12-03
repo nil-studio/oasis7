@@ -720,6 +720,9 @@ run_oasis7_workspace_support_crate_tests() {
   # the worker binary and process/FD/regex integration targets in one pass.
   run_cargo test -p oasis7_wasm_executor --features wasmtime --all-targets --locked
   run_cargo test -p oasis7_secure_envelope -p oasis7_context --all-targets --locked
+  run_cargo test -p action_seed_codegen --all-targets --locked
+  run_cargo_clippy -p action_seed_codegen --all-targets --locked
+  run "$driver_dir/tests/action-reader-json-features.test.py"
   run_cargo test -p oasis7_private_fs --all-targets --locked
   run_cargo_clippy -p oasis7_private_fs --all-targets --locked
   run_cargo test -p oasis7_local_signer --test context_cli --locked
@@ -924,6 +927,12 @@ PY
       base_target_arg=--all-targets
     fi
     case "$profile" in
+      action_seed_codegen)
+        run_cargo test -p "$profile" --all-targets --locked
+        run_cargo_clippy -p "$profile" --all-targets --locked
+        run "$driver_dir/tests/action-reader-json-features.test.py"
+        complete_targets=true
+        ;;
       oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets
         if [[ "$base_target_arg" == --all-targets ]]; then
           run_cargo test -p "$profile" --all-targets

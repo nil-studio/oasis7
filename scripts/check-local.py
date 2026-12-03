@@ -71,13 +71,13 @@ UNSUPPORTED = {
 SUPPORT_PROFILES = frozenset((
     'oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_api',
     'oasis7_model_provider', 'oasis7_client_storage', 'oasis7_signer_protocol',
-    'oasis7_proto',
+    'oasis7_proto', 'action_seed_codegen',
     'oasis7_wasm_build', 'oasis7_wasm_sdk', 'oasis7_wasm_store',
     'pixel_world_bridge', 'oasis7_secure_envelope', 'oasis7_context',
 ))
 SUPPORT_CLIPPY_PROFILES = frozenset((
     'oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_storage',
-    'oasis7_model_provider', 'oasis7_signer_protocol',
+    'oasis7_model_provider', 'oasis7_signer_protocol', 'action_seed_codegen',
 ))
 UNSUPPORTED_SUPPORT = {
     'oasis7_agent_api': 'signed-read conformance still installs npm dependencies',
@@ -647,12 +647,25 @@ def baseline_complete(commands, base, head):
             and any(len(command) == 2 and command[1] == '-' for command in actual))
 
 
-def support_complete(commands, profiles):
+def support_complete(commands, profiles, root=None):
     expected = [('test', profile) for profile in profiles]
     expected.extend(('clippy', profile) for profile in profiles if profile in SUPPORT_CLIPPY_PROFILES)
     actual = []
-    for item in commands:
+    feature_driver = None
+    for index, item in enumerate(commands):
         command = item['argv']
+        if root is not None and command == [str(root / 'scripts/tests/action-reader-json-features.test.py')]:
+            if ('action_seed_codegen' not in profiles or feature_driver is not None
+                    or item.get('status') != 'passed'
+                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 5
+                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 5
+                    or type(item.get('business_tests_executed')) is not int
+                    or item['business_tests_executed'] != 0
+                    or not all(kind in actual for kind in (
+                        ('test', 'action_seed_codegen'), ('clippy', 'action_seed_codegen')))):
+                return False
+            feature_driver = index
+            continue
         # Match the canonical direct Cargo invocation, not a wrapper mentioning
         # Cargo or an additional package/workspace selector hidden in its args.
         if command[:4] != ['env', '-u', 'RUSTC_WRAPPER', 'cargo']:
@@ -669,7 +682,8 @@ def support_complete(commands, profiles):
         if selectors != ['-p'] or args.index('-p') + 1 == len(args):
             return False
         actual.append((args[0], args[args.index('-p') + 1]))
-    return sorted(actual) == sorted(expected)
+    return (sorted(actual) == sorted(expected)
+            and ('action_seed_codegen' not in profiles or feature_driver is not None))
 
 
 def execute(root, args, result, directory, env):
@@ -748,7 +762,7 @@ def execute(root, args, result, directory, env):
             group.update(status='incomplete', reason='baseline command inventory is incomplete')
             raise Failed('baseline did not execute its complete input/check inventory')
         if group['name'] == 'workspace_support' and not support_complete(
-                commands, result['plan']['workspace_support_profiles']):
+                commands, result['plan']['workspace_support_profiles'], root):
             group.update(status='incomplete', reason='support command inventory is incomplete or unexpected')
             raise Failed('workspace_support: support command inventory is incomplete or unexpected')
         expected_commands = ENGINEERING_CHECKS.get(group['name'])

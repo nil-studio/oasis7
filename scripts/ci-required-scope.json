@@ -2233,6 +2233,7 @@
   ],
   "package_capabilities_version": 1,
   "package_capabilities": {
+    "action_seed_codegen": {"ordinary_package": false, "support_profile": {"profile_id": "action_seed_codegen", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_agent_api": {"ordinary_package": false, "required_wasm_build": true, "support_profile": {"profile_id": "oasis7_agent_api", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_agent_harness": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_agent_harness", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_browser_game_client": {"ordinary_package": true, "support_profile": {"profile_id": "oasis7_browser_game_client", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2338,6 +2339,7 @@
     "wasm_module_observe": {"ordinary_package": false, "support_profile": {"profile_id": "wasm_module_observe", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}}
   },
   "package_groups": {
+    "action_seed_codegen": ["workspace_support"],
     "oasis7_custody_core": ["oasis7_required"],
     "oasis7_dev_test_worker": ["workspace_support"],
     "scenario_test_runner": ["oasis7_required"],
@@ -2489,6 +2491,22 @@
     ]
   },
   "workspace_support_profile_paths": {
+    "action_seed_codegen": [
+      "crates/oasis7_agent_api/src/world_action/**",
+      "crates/oasis7_agent_api/src/world_action.rs",
+      "crates/oasis7_wasm_abi/src/**",
+      "crates/oasis7_domain_types/src/**",
+      "crates/oasis7_proto/src/gameplay_submission_origin.rs",
+      "crates/oasis7_world_state/src/events.rs",
+      "crates/oasis7_world_state/src/lib.rs",
+      "crates/oasis7_world_state/src/action_reader/**",
+      "crates/oasis7_world_state/src/control_page*.rs",
+      "crates/oasis7_world_state/src/snapshot_view.rs",
+      "crates/oasis7_world_state/build.rs",
+      "crates/oasis7_world_state/Cargo.toml",
+      "tools/action_seed_codegen/**",
+      "scripts/tests/action-reader-json-features.test.py"
+    ],
     "oasis7_client_api": [
       "fixtures/orthogonal-control/**"
     ],
