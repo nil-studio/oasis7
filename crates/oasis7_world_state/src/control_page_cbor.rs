@@ -326,7 +326,7 @@ impl Head {
     fn validate(&self, family: ControlFamilyV1) -> Result<()> {
         if self.0 != 1
             || self.1 != family.tag()
-            || self.3 != self.2 / 32 + u64::from(self.2 % 32 != 0)
+            || self.3 != self.2 / 32 + u64::from(!self.2.is_multiple_of(32))
         {
             return Err(ControlPageError::Invalid("control head"));
         }

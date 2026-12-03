@@ -52,10 +52,9 @@ fn finished(
                 error,
                 ControlPageError::Value(ValueTreeError::Io(_))
                     | ControlPageError::Canonical(CanonicalCborStreamError::Io(_))
-            ) {
-                if let Err(original) = finish {
-                    return Err(original.into());
-                }
+            ) && let Err(original) = finish
+            {
+                return Err(original.into());
             }
             Err(error)
         }
@@ -203,7 +202,7 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
             };
             let count = u64::try_from(input.len())
                 .map_err(|_| ControlPageError::Invalid("queue length"))?;
-            let pages = count / 32 + u64::from(count % 32 != 0);
+            let pages = count / 32 + u64::from(!count.is_multiple_of(32));
             for index in 0..pages {
                 let id = page(&input, index, sink, ctx)?;
                 txn.write(namespace, &family.key(Some(index)), Some(id))?;
