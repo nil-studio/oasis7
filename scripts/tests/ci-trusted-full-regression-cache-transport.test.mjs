@@ -131,6 +131,22 @@ test('workflow tools authorize a historical checkout independently of its old ac
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
     assert.match(execFileSync('python3',[path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'--help'],
       {cwd:repositoryRoot,encoding:'utf8'}),/Archive inspection/);
+    const sdk = await import(pathToFileURL(path.join(directory,'vendor/actions-cache-explicit-context/index.mjs')));
+    const sandbox = path.join(root,'home/runner/work/oasis7/oasis7');
+    const cache = path.join(root,'home/runner/.cache/oasis7/wasm-bindgen-cli/0.2.130');
+    const archive = path.join(root,'archive');
+    await fs.mkdir(sandbox,{recursive:true}); await fs.mkdir(cache,{recursive:true}); await fs.mkdir(archive);
+    await fs.writeFile(path.join(cache,'payload'),'original');
+    await sdk.tar.createTar(archive,[path.relative(sandbox,cache)],'zstd-without-long',sandbox);
+    const packed = path.join(archive,sdk.utils.getCacheFileName('zstd-without-long'));
+    const inspected = JSON.parse(execFileSync('python3',[
+      path.join(directory,'scripts/ci-trusted-full-regression-cache.py'),'inspect','wasm-bindgen',
+      '--bindgen-version','0.2.130','--archive',packed,
+    ],{cwd:repositoryRoot,encoding:'utf8'}));
+    assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
+    await fs.rm(cache,{recursive:true});
+    await sdk.tar.extractTar(packed,'zstd-without-long',sandbox);
+    assert.equal(await fs.readFile(path.join(cache,'payload'),'utf8'),'original');
     assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot,'scripts/ci-trusted-full-regression-cache-transport.mjs'),'utf8'),/verifyCandidateReadAuthority/);
     await tools.verifyCandidatePolicyTools(directory,repositoryRoot,policy);
     const identity = {head:git('rev-parse','HEAD'),selectedSource:source,
