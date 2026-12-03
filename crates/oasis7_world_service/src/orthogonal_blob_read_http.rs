@@ -19,8 +19,8 @@ const HEADER_LIMIT: usize = 16384;
 const HEADER_CHARGE: usize = 24 * 1024;
 /// Same-parent startup admission for configuration and eight complete header/wait slots.
 pub const HTTP_ADMISSION_BYTES: usize = 8192 + 8 * HEADER_CHARGE + 16 * 4096;
-type Result<T> = std::result::Result<T, u16>;
-fn storage(error: BlobError) -> u16 {
+pub(crate) type Result<T> = std::result::Result<T, u16>;
+pub(crate) fn storage(error: BlobError) -> u16 {
     match error {
         BlobError::Authority(_) => 403,
         BlobError::Retention(RetentionError::Backpressure) => 429,
@@ -28,12 +28,12 @@ fn storage(error: BlobError) -> u16 {
         _ => 503,
     }
 }
-struct Timed<'a> {
-    socket: &'a mut TcpStream,
-    deadline: Instant,
+pub(crate) struct Timed<'a> {
+    pub(crate) socket: &'a mut TcpStream,
+    pub(crate) deadline: Instant,
 }
 impl Timed<'_> {
-    fn remaining(&self) -> io::Result<Duration> {
+    pub(crate) fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
@@ -56,7 +56,7 @@ impl Write for Timed<'_> {
         self.socket.flush()
     }
 }
-struct Admission<'a> {
+pub(crate) struct Admission<'a> {
     count: &'a AtomicUsize,
 }
 impl Drop for Admission<'_> {
@@ -64,13 +64,13 @@ impl Drop for Admission<'_> {
         self.count.fetch_sub(1, Ordering::AcqRel);
     }
 }
-struct Request {
-    path: String,
-    raw: Vec<u8>,
-    certificate: Vec<u8>,
-    options: bool,
+pub(crate) struct Request {
+    pub(crate) path: String,
+    pub(crate) raw: Vec<u8>,
+    pub(crate) certificate: Vec<u8>,
+    pub(crate) options: bool,
 }
-fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     if value.len() > limit * 2 {
         return Err(413);
     }
@@ -83,7 +83,7 @@ fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     }
     hex::decode(value).map_err(|_| 400_u16)
 }
-fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Result<Request> {
+pub(crate) fn read_head(input: &mut Timed<'_>) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(HEADER_LIMIT);
     while !bytes.ends_with(b"\r\n\r\n") {
         if bytes.len() == HEADER_LIMIT {
@@ -102,7 +102,21 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
         })?;
         bytes.push(byte[0]);
     }
-    let text = std::str::from_utf8(&bytes[..bytes.len() - 4]).map_err(|_| 400_u16)?;
+    Ok(bytes)
+}
+pub(crate) struct Head<'a> {
+    pub(crate) method: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) fields: HashMap<&'static str, &'a str>,
+}
+pub(crate) fn parse_head<'a>(
+    bytes: &'a [u8],
+    origins: &[String],
+    cors: &mut String,
+    data: bool,
+) -> Result<Head<'a>> {
+    let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
+        .map_err(|_| 400_u16)?;
     let mut origin = None;
     for line in text.split("\r\n").skip(1) {
         if let Some((name, value)) = line.split_once(':')
@@ -128,13 +142,15 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
     if first.next() != Some("HTTP/1.1") || first.next().is_some() {
         return Err(400);
     }
-    let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-    if cid.len() != 64 || lower_hex(cid, 32).is_err() {
-        return Err(404);
-    }
-    let options = method == "OPTIONS";
-    if method != "GET" && !options {
-        return Err(405);
+    // Preserve the legacy GET entry's path/method rejection precedence.
+    if !data {
+        let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
+        if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+            return Err(404);
+        }
+        if method != "GET" && method != "OPTIONS" {
+            return Err(405);
+        }
     }
     let known = [
         "host",
@@ -147,6 +163,7 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
         "x-oasis7-upload-token",
         "access-control-request-method",
         "access-control-request-headers",
+        "content-type",
     ];
     let mut fields = HashMap::new();
     for line in lines {
@@ -160,6 +177,7 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
             return Err(400);
         }
         if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
+            && (data || *name != "content-type")
             && fields
                 .insert(*name, value.strip_prefix(' ').unwrap_or(value))
                 .is_some()
@@ -169,11 +187,34 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
     }
     if fields.get("host").is_none_or(|v| v.is_empty())
         || fields.contains_key("transfer-encoding")
-        || fields.contains_key("x-oasis7-upload-token")
-        || fields.get("content-length").is_some_and(|v| *v != "0")
         || fields
             .get("content-encoding")
             .is_some_and(|v| *v != "identity")
+    {
+        return Err(400);
+    }
+    Ok(Head {
+        method,
+        path,
+        fields,
+    })
+}
+pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
+    let Head {
+        method,
+        path,
+        fields,
+    } = head;
+    let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
+    if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+        return Err(404);
+    }
+    let options = method == "OPTIONS";
+    if method != "GET" && !options {
+        return Err(405);
+    }
+    if fields.contains_key("x-oasis7-upload-token")
+        || fields.get("content-length").is_some_and(|v| *v != "0")
     {
         return Err(400);
     }
@@ -212,6 +253,20 @@ fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Resu
         options,
     })
 }
+fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Result<Request> {
+    get_request(parse_head(&read_head(input)?, origins, cors, false)?)
+}
+pub(crate) fn no_extra(input: &mut Timed<'_>) -> Result<()> {
+    input.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
+    let extra = input.socket.peek(&mut [0]);
+    input.socket.set_nonblocking(false).map_err(|_| 503_u16)?;
+    match extra {
+        Ok(n) if n > 0 => Err(400),
+        Err(error) if error.kind() != io::ErrorKind::WouldBlock => Err(400),
+        _ => Ok(()),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClosedRead {
@@ -238,12 +293,12 @@ fn trusted_origin(value: &str) -> bool {
 }
 
 pub struct BlobReadHttp<'a, C> {
-    provider: &'a BlobProvider,
-    current: &'a C,
-    signer: &'a ed25519_dalek::SigningKey,
-    key: String,
-    origins: Vec<String>,
-    timeout: Duration,
+    pub(crate) provider: &'a BlobProvider,
+    pub(crate) current: &'a C,
+    pub(crate) signer: &'a ed25519_dalek::SigningKey,
+    pub(crate) key: String,
+    pub(crate) origins: Vec<String>,
+    pub(crate) timeout: Duration,
     headers: AtomicUsize,
     _memory: MemoryReservation,
 }
@@ -289,7 +344,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             _memory: memory,
         })
     }
-    fn admit(&self) -> Result<Admission<'_>> {
+    pub(crate) fn admit(&self) -> Result<Admission<'_>> {
         self.headers
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < 8).then_some(n + 1)
@@ -331,14 +386,18 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors)?;
-        output.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
-        let extra = output.socket.peek(&mut [0]);
-        output.socket.set_nonblocking(false).map_err(|_| 503_u16)?;
-        match extra {
-            Ok(n) if n > 0 => return Err(400),
-            Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(400),
-            _ => (),
-        }
+        self.serve_read(output, started, cors, request, admission, false)
+    }
+    pub(crate) fn serve_read(
+        &self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut String,
+        request: Request,
+        admission: Admission<'_>,
+        retain_tail: bool,
+    ) -> Result<()> {
+        no_extra(output)?;
         if request.options {
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
@@ -381,25 +440,40 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         drop(expected);
         drop(request);
         let mut admission = Some(admission);
-        self.provider.read_transport(self.current, &token, |part| {
+        let mut deliver = |part: Option<&[u8]>| {
             let Some(bytes) = part else {
                 drop(metadata.take());
                 drop(admission.take());
                 *cors = String::new();
-                if !*started { return Err(io::ErrorKind::InvalidData.into()); }
+                if !*started {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 return output.write_all(b"0\r\n\r\n");
             };
-            if bytes.is_empty() { return Ok(()); }
+            if bytes.is_empty() {
+                return Ok(());
+            }
             // The real provider has now acquired its slot and full workspace.
             drop(admission.take());
             if let Some(metadata) = metadata.take() {
                 *started = true;
-                write!(output, "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")?;
+                write!(
+                    output,
+                    "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                )?;
             }
             write!(output, "{:x}\r\n", bytes.len())?;
             output.write_all(bytes)?;
             output.write_all(b"\r\n")
-        }).map_err(storage)?;
+        };
+        if retain_tail {
+            self.provider
+                .read_transport_leased(self.current, &token, &mut deliver)
+        } else {
+            self.provider
+                .read_transport(self.current, &token, &mut deliver)
+        }
+        .map_err(storage)?;
         Ok(())
     }
 }

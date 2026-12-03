@@ -4,7 +4,7 @@ use oasis7_cas::{LocalCasStore, bao_stream::BaoVerifiedStreamWriter, verified_re
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_proto::{
     memory_budget::{MemoryBudget, MemoryReservation},
-    orthogonal_intent::{BlobKind, BlobRef, world_wire_id},
+    orthogonal_intent::{BlobKind, BlobRef, BlobRefList, world_wire_id},
 };
 use std::{
     io,
@@ -91,6 +91,10 @@ pub struct UploadPermit {
     owner: Arc<()>,
     _slot: TransferSlot,
 }
+pub(crate) enum TransportAdmission<T> {
+    Existing(T),
+    Upload(UploadPermit),
+}
 pub struct BlobUpload<'a> {
     provider: &'a BlobProvider,
     permit: UploadPermit,
@@ -156,12 +160,23 @@ impl BlobProvider {
         current: &impl CurrentWorld,
         request: AuthorizedBlob,
     ) -> Result<BlobAdmission> {
+        self.presign_reserved(current, request, &mut None)
+    }
+    fn presign_reserved(
+        &self,
+        current: &impl CurrentWorld,
+        request: AuthorizedBlob,
+        reserved: &mut Option<TransferSlot>,
+    ) -> Result<BlobAdmission> {
         let tick = current.with_current(|a| self.check(a, &request))?;
         let r = request.request();
         if self.scope.renew_existing(r.cid, r.byte_len, tick)? {
             return Ok(BlobAdmission::Existing(StoredBlob(request)));
         }
-        let slot = self.transfers.acquire()?;
+        let slot = match reserved.take() {
+            Some(slot) => slot,
+            None => self.transfers.acquire()?,
+        };
         let existing = self
             .scope
             .begin_publication(tick)?
@@ -171,6 +186,7 @@ impl BlobProvider {
             if !self.scope.renew_existing(r.cid, r.byte_len, latest)? {
                 return Err(BlobError::AdmissionExpired);
             }
+            *reserved = Some(slot);
             return Ok(BlobAdmission::Existing(StoredBlob(request)));
         }
         Ok(BlobAdmission::Upload(UploadPermit {
@@ -178,6 +194,57 @@ impl BlobProvider {
             owner: self.owner.clone(),
             _slot: slot,
         }))
+    }
+    pub(crate) fn identity(&self) -> &WorldIdentity {
+        &self.identity
+    }
+    pub(crate) fn presign_transport<T>(
+        &self,
+        current: &impl CurrentWorld,
+        request: AuthorizedBlob,
+        reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
+    ) -> Result<TransportAdmission<T>> {
+        let mut reserved = Some(self.transfers.acquire()?);
+        match self.presign_reserved(current, request, &mut reserved)? {
+            BlobAdmission::Upload(permit) => Ok(TransportAdmission::Upload(permit)),
+            BlobAdmission::Existing(stored) => {
+                let _slot = reserved;
+                self.storage_ack(current, stored, reply)
+                    .map(TransportAdmission::Existing)
+            }
+        }
+    }
+    fn storage_ack<T>(
+        &self,
+        current: &impl CurrentWorld,
+        stored: StoredBlob,
+        reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
+    ) -> Result<T> {
+        let tick = current.with_current(|a| self.check(a, &stored.0))?;
+        let request = stored.request();
+        if !self
+            .scope
+            .renew_existing(request.cid, request.byte_len, tick)?
+        {
+            return Err(BlobError::AdmissionExpired);
+        }
+        let mut refs = BlobRefList::default();
+        refs.push(BlobRef {
+            cid: request.cid,
+            byte_len: request.byte_len,
+            kind: [
+                BlobKind::WasmModule,
+                BlobKind::Blueprint,
+                BlobKind::AgentArchive,
+            ]
+            .into_iter()
+            .find(|kind| *kind as u8 == request.kind)
+            .ok_or(RetentionError::Invalid)?,
+        })
+        .map_err(|_| RetentionError::Invalid)?;
+        let _lease = self.scope.lease_assets(&refs, tick)?;
+        current.with_current(|a| self.check(a, &stored.0))?;
+        reply(&stored, tick).map_err(stream)
     }
     pub fn start_upload(
         &self,
@@ -227,6 +294,23 @@ impl BlobProvider {
         &self,
         current: &impl CurrentWorld,
         token: &AuthorizedBlobRead,
+        deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        self.read_transport_mode(current, token, false, deliver)
+    }
+    pub(crate) fn read_transport_leased(
+        &self,
+        current: &impl CurrentWorld,
+        token: &AuthorizedBlobRead,
+        deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        self.read_transport_mode(current, token, true, deliver)
+    }
+    fn read_transport_mode(
+        &self,
+        current: &impl CurrentWorld,
+        token: &AuthorizedBlobRead,
+        retain_tail: bool,
         mut deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
         let check = || {
@@ -246,15 +330,26 @@ impl BlobProvider {
             byte_len: r.byte_len,
             kind: BlobKind::Blueprint,
         };
+        let mut refs = BlobRefList::default();
+        refs.push(asset).map_err(|_| RetentionError::Invalid)?;
+        let mut lease = if retain_tail {
+            Some(self.scope.lease_assets(&refs, tick)?)
+        } else {
+            None
+        };
         let mut denied = None;
-        let result = self.scope.stream_verified_asset(&asset, tick, |bytes| {
+        let mut output = |bytes: &[u8]| {
             if let Err(error) = check() {
                 denied = Some(error);
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             // The canonical World borrow has ended before slow socket IO begins.
             deliver(Some(bytes))
-        });
+        };
+        let result = match lease.as_mut() {
+            Some(lease) => lease.stream_verified_asset(&asset, &mut output),
+            None => self.scope.stream_verified_asset(&asset, tick, &mut output),
+        };
         if let Some(error) = denied {
             return Err(error);
         }
@@ -283,7 +378,19 @@ impl BlobUpload<'_> {
     }
     /// Transport must drop its inbound chunk before calling; workspace remains
     /// charged across finish, publish (including existing decode), and manifest commit.
-    pub fn finish(mut self, current: &impl CurrentWorld) -> Result<StoredBlob> {
+    pub fn finish(self, current: &impl CurrentWorld) -> Result<StoredBlob> {
+        self.finish_storage(current).map(|(stored, _slot)| stored)
+    }
+    pub(crate) fn finish_transport<T>(
+        self,
+        current: &impl CurrentWorld,
+        reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
+    ) -> Result<T> {
+        let provider = self.provider;
+        let (stored, _slot) = self.finish_storage(current)?;
+        provider.storage_ack(current, stored, reply)
+    }
+    fn finish_storage(mut self, current: &impl CurrentWorld) -> Result<(StoredBlob, TransferSlot)> {
         current.with_current(|a| self.provider.check(a, &self.permit.request))?;
         self.writer.finish().map_err(stream)?;
         let receipt = self
@@ -303,6 +410,7 @@ impl BlobUpload<'_> {
         {
             return Err(BlobError::AdmissionExpired);
         }
-        Ok(StoredBlob(self.permit.request))
+        drop(self._workspace);
+        Ok((StoredBlob(self.permit.request), self.permit._slot))
     }
 }
