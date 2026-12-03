@@ -858,6 +858,82 @@ class BuildAndBundles(unittest.TestCase):
             for other in ('native-1', 'native-2', 'native-3'):
                 self.assertNotIn('iws-legacy', by_owner[other])
 
+    def test_full_plan_container_build_hands_actual_required_fixtures_to_host(self):
+        selector = module('plan-rust-required-scope')
+        config = json.loads((artifacts.ROOT / 'scripts/ci-required-scope.json').read_text())
+        tested, source = 'a' * 40, 'b' * 40
+        plan = selector.materialize_execution_contracts(config, dict(
+            fast_plan_version=1, execution_profile='pr-fast', scope='full',
+            test_policy_changed=True,
+            test_policy_paths=['crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'],
+            groups=['rust_baseline', 'oasis7_required'], source_sha=source, tested_sha=tested,
+            architecture=dict(version=1, base='c' * 40, source=source, tested=tested),
+            oasis7_required_packages=['oasis7_chain_runtime', 'oasis7_runtime'],
+            oasis7_required_wasm_packages=[], workspace_support_profiles=[],
+            ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+            ordinary_universal_sharding_version=1,
+            ordinary_harness_costs=config['ordinary_harness_costs'],
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline', ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+        ))
+        # Cargo emits resolved features, including transitive feature unification.
+        # Only the compiler/checker processes are substituted; build(), both
+        # actual required predicates, identity checks and handoff remain real.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            exe = root / 'harness'
+            exe.write_text('#!/bin/sh\necho "case: test"\necho "1 test, 0 benchmarks"\n')
+            exe.chmod(0o755)
+            messages = [dict(reason='compiler-artifact', executable=str(exe), fresh=False,
+                manifest_path=str(artifacts.ROOT / f'crates/{pkg}/Cargo.toml'),
+                target=dict(name=pkg, kind=['lib']),
+                profile=dict(test=True, opt_level='0', debug_assertions=True, overflow_checks=True),
+                features=['test_tier_full', 'wasmtime'])
+                for pkg in ('oasis7_runtime', 'oasis7_chain_runtime')]
+            class CargoOutput:
+                stdout = [json.dumps(entry) for entry in messages]
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    pass
+                def wait(self):
+                    return 0
+            popen = subprocess.Popen
+            def compile_or_inspect(command, **kwargs):
+                if command[0] == 'cargo':
+                    return CargoOutput()
+                return popen(command, **kwargs)
+            identity = dict(tested_sha=tested, source_sha=source, checkout_tree_sha256='d' * 64)
+            def checker(_root, _bundle, directory):
+                return dict(files={}, libraries=[], directory=directory)
+            with patch.dict(os.environ, SOURCE_SHA=source, OASIS7_FORBID_ORDINARY_DOCKER_WASM='1'), \
+                 patch.object(artifacts, 'build_variants', return_value=[('required', ['test'], [])]), \
+                 patch.object(artifacts.subprocess, 'Popen', side_effect=compile_or_inspect), \
+                 patch.object(artifacts, 'strip_staged_elf_unneeded'), \
+                 patch.object(artifacts, 'inventory_pairs', return_value={}), \
+                 patch.object(artifacts, 'output', side_effect=lambda cmd:
+                              'host: x86_64-unknown-linux-gnu' if cmd == ['rustc', '-vV'] else tested), \
+                 patch.object(artifacts.ProviderArtifact, 'identity', return_value=identity), \
+                 patch.object(artifacts.ProviderArtifact, 'build_checker_record', side_effect=checker) as checkers, \
+                 patch.object(artifacts.ProviderArtifact, 'build', side_effect=AssertionError('Docker forbidden')), \
+                 patch.object(artifacts.BuiltinTestArtifact, 'build', side_effect=AssertionError('Docker forbidden')), \
+                 patch.object(artifacts, 'validate_ordinary_selection'):
+                with self.assertRaisesRegex(ValueError, 'forbids canonical Docker WASM builds'):
+                    artifacts.build(root / 'without-handoff', 'ordinary', plan=plan)
+                # This is the same Boolean projection used by the workflow.
+                deferred = bool(plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'])
+                artifacts.build(root / 'container', 'ordinary', plan=plan,
+                                defer_host_docker_wasm_fixtures=deferred)
+            manifest = json.loads((root / 'container/manifest.json').read_text())
+            handoff = manifest['deferred_host_docker_wasm_fixtures']
+            self.assertEqual(handoff['fixtures'], ['builtin_test_modules', 'provider_preview_wasm'])
+            self.assertEqual(handoff['declared_fixtures'], handoff['fixtures'])
+            self.assertEqual(handoff['tested_sha'], tested)
+            self.assertEqual(handoff['source_sha'], source)
+            self.assertEqual(set(handoff['checkers']), set(handoff['fixtures']))
+            self.assertEqual(checkers.call_count, 2)
+
     def test_deferred_host_docker_wasm_fixtures_round_trip_and_fail_closed_guards(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

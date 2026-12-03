@@ -66,6 +66,32 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         self.assertEqual(legacy_contract['deferred_host_docker_wasm_fixtures'], [])
         self.assertEqual(legacy_contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
+    def test_full_container_defers_all_selected_fixture_owners(self):
+        # Full builds can unify full-tier features through reverse dependencies,
+        # even when the changed policy paths themselves do not own a fixture.
+        for profile in ('pr-fast', 'main-fast'):
+            contract = self.contract(
+                scope='full', execution_profile=profile, test_policy_changed=True,
+                test_policy_paths=['crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'],
+                oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_client_cli'],
+                ordinary_risk_targets=[dict(package='oasis7_runtime', target_kind='test',
+                                           target_name='incremental_full_scales')],
+            )
+            self.assertTrue(contract['build_container_eligible'])
+            self.assertFalse(contract['candidate_container_eligible'])
+            self.assertEqual(contract['deferred_host_docker_wasm_fixtures'],
+                             ['builtin_test_modules', 'provider_preview_wasm'])
+            self.assertEqual(contract['host_docker_partitions'], ['native-0'])
+
+    def test_full_fixture_build_without_delivery_keeps_host_fallback(self):
+        plan = self.plan | dict(scope='full', oasis7_required_packages=['oasis7_runtime'])
+        del plan['ordinary_artifact_delivery_version']
+        contract = selector.materialize_execution_contracts(self.config, plan)['ordinary_execution_contract']
+        self.assertFalse(contract['build_container_eligible'])
+        self.assertFalse(contract['candidate_container_eligible'])
+        self.assertEqual(contract['deferred_host_docker_wasm_fixtures'], [])
+        self.assertEqual(contract['host_docker_partitions'], self.plan['ordinary_partitions'])
+
     def test_missing_names_and_empty_narrowing_cannot_hide_required_target(self):
         fast = dict(fast_test_inventory_version=1)
         for target in (dict(package='oasis7_chain_runtime', target_kind='test'),

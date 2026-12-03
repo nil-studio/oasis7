@@ -6026,7 +6026,13 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-        if plan.get('test_policy_changed') is False:
+        # Full Cargo builds may unify full-tier fixture features through reverse
+        # dependencies, regardless of which package owns the changed policy.
+        if plan.get('scope') == 'full':
+            policy_needs_builtin = bool(builtin_owners & selected_ord_set)
+            policy_needs_preview = bool(preview_owners & selected_ord_set)
+            policy_needs_docker_fixture = policy_needs_builtin or policy_needs_preview
+        elif plan.get('test_policy_changed') is False:
             policy_needs_builtin = False
             policy_needs_preview = False
             policy_needs_docker_fixture = False
