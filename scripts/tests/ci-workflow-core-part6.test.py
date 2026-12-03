@@ -140,26 +140,14 @@ def selected_source_steps(name):
 
 
 class WorkflowCorePart6(unittest.TestCase):
-    def test_command_center_is_reusable_and_required(self):
-        workflow_path = ROOT / '.github/workflows/command-center.yml'
-        if not workflow_path.is_file():
-            return
-        workflow = workflow_path.read_text()
-        self.assertIn('  workflow_call:', workflow)
-        self.assertIn('\ncache-mode: read\n', workflow)
-        self.assertIn('ref: ${{ inputs.source_sha }}', workflow)
-        self.assertIn('persist-credentials: false', workflow)
-        self.assertNotIn('  pull_request:', workflow)
-        self.assertNotIn('  push:', workflow)
-        self.assertIn('uses: ./.github/workflows/command-center.yml', JOBS['command-center'])
-        self.assertIn('fromJSON(needs.select.outputs.plan).command_center_offline_version != 1', JOBS['command-center'])
+    def test_command_center_workflow_is_retired_and_routed_to_baseline(self):
+        self.assertFalse((ROOT / '.github/workflows/command-center.yml').exists())
+        self.assertNotIn('command-center', JOBS)
         self.assertIn('run_command_center: ${{ steps.select.outputs.run_command_center }}', JOBS['select'])
+        self.assertIn('fromJSON(needs.select.outputs.plan).command_center_offline_version == 1', JOBS['baseline'])
+        self.assertIn("needs.select.outputs.run_command_center == 'true'", JOBS['baseline'])
         self.assertEqual(CONFIG.get('command_center_offline_version'), 1)
         self.assertEqual(CONFIG.get('group_jobs', {}).get('command_center'), 'baseline')
-        for command in ('cargo test --locked', '--example export_types', 'npm test',
-                        'npm run build', 'cargo clippy --locked', 'desktop:build -- --debug'):
-            self.assertIn(command, workflow)
-        self.assertNotIn('continue-on-error:', workflow)
         for package in ('oasis7_signer_protocol', 'oasis7_context', 'oasis7_local_signer', 'oasis7_secure_envelope'):
             self.assertNotIn('command_center', CONFIG['package_groups'][package])
 

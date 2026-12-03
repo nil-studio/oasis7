@@ -139,10 +139,9 @@ if mode == 'failed':
 
     def test_desktop_workflow_covers_cli_build_driver_inputs(self):
         root = SCRIPT.parents[3]
-        workflow = (root / '.github/workflows/command-center.yml').read_text()
-        self.assertIn('  workflow_call:', workflow)
+        self.assertFalse((root / '.github/workflows/command-center.yml').exists())
         caller = (root / '.github/workflows/rust.yml').read_text()
-        self.assertIn('uses: ./.github/workflows/command-center.yml', caller)
+        self.assertNotIn('uses: ./.github/workflows/command-center.yml', caller)
         config = json.loads((root / 'scripts/ci-required-scope.json').read_text())
         patterns = [pattern for rule in config['rules']
                     if 'command_center' in rule.get('groups', [])
@@ -153,32 +152,25 @@ if mode == 'failed':
                         if isinstance(node, ast.Assign)
                         and any(isinstance(target, ast.Name) and target.id == 'CONTROL'
                                 for target in node.targets))
-        if config.get('command_center_offline_version') == 1:
-            self.assertEqual(config.get('group_jobs', {}).get('command_center'), 'baseline')
-            self.assertIn('fromJSON(needs.select.outputs.plan).command_center_offline_version != 1', caller)
-            self.assertIn('tools/oasis7-command-center/**', patterns)
-            for control_dep in ('rust-toolchain.toml', '.cargo/config.toml'):
-                with self.subTest(control_dep=control_dep):
-                    self.assertTrue(any(fnmatch.fnmatchcase(control_dep, pattern)
-                                        for pattern in controls))
-            for shared_dep, expected_group in (
-                ('scripts/cargo-dev.sh', 'cargo_tooling_contracts'),
-                ('scripts/find-python-with-module.sh', 'doc_checker_contracts'),
-            ):
-                group_patterns = [pattern for rule in config['rules']
-                                  if expected_group in rule.get('groups', [])
-                                  for pattern in rule['match']]
-                with self.subTest(shared_dep=shared_dep):
-                    self.assertTrue(any(fnmatch.fnmatchcase(shared_dep, pattern)
-                                        for pattern in group_patterns))
-        else:
-            for dependency in ('scripts/cargo-dev.sh',
-                               'scripts/find-python-with-module.sh', 'rust-toolchain.toml',
-                               '.cargo/config.toml'):
-                with self.subTest(dependency=dependency):
-                    self.assertTrue(any(fnmatch.fnmatchcase(dependency, pattern)
-                                        for pattern in [*patterns, *controls]),
-                                    f'planner must package when only {dependency} changes')
+        self.assertEqual(config.get('command_center_offline_version'), 1)
+        self.assertEqual(config.get('group_jobs', {}).get('command_center'), 'baseline')
+        self.assertIn('fromJSON(needs.select.outputs.plan).command_center_offline_version == 1', caller)
+        self.assertIn("needs.select.outputs.run_command_center == 'true'", caller)
+        self.assertIn('tools/oasis7-command-center/**', patterns)
+        for control_dep in ('rust-toolchain.toml', '.cargo/config.toml'):
+            with self.subTest(control_dep=control_dep):
+                self.assertTrue(any(fnmatch.fnmatchcase(control_dep, pattern)
+                                    for pattern in controls))
+        for shared_dep, expected_group in (
+            ('scripts/cargo-dev.sh', 'cargo_tooling_contracts'),
+            ('scripts/find-python-with-module.sh', 'doc_checker_contracts'),
+        ):
+            group_patterns = [pattern for rule in config['rules']
+                              if expected_group in rule.get('groups', [])
+                              for pattern in rule['match']]
+            with self.subTest(shared_dep=shared_dep):
+                self.assertTrue(any(fnmatch.fnmatchcase(shared_dep, pattern)
+                                    for pattern in group_patterns))
 
     def test_main_window_can_invoke_every_registered_app_command(self):
         host = SCRIPT.parent.parent / 'src-tauri'
