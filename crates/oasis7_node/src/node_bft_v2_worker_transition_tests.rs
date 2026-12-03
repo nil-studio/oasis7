@@ -877,6 +877,28 @@ fn protected_tcp_signer_workers_apply_transition_and_continue_after_node_restart
         .expect("lost reply leaves the original durable receipt")
         .clone();
 
+    // The client observes the injected TCP reset before the server thread
+    // necessarily finishes serve_connection's release_session. Wait for
+    // that actual release, not for a second acquire or an operator fence.
+    let release_deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let snapshot = identities[late_index].provider.backend.snapshot();
+        assert_eq!(
+            snapshot.state, committed_install_state,
+            "releasing the failed connection must preserve the committed install"
+        );
+        if snapshot.lease_token_digest.is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < release_deadline,
+            "lost-reply connection did not release its signer lease; generation={}; provider errors={:?}",
+            snapshot.lease_generation,
+            identities[late_index].provider.server.errors()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
     mesh.fresh(late_index);
     mesh.refresh_live_peers(&mut nodes);
     let mut late_node = mesh.node(&identities[late_index], late_index, root.path());
