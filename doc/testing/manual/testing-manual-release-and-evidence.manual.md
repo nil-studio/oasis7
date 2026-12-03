@@ -287,12 +287,6 @@ rg -n "conflicting attestation already exists|attestation threshold not met|atte
   - 缓解：性能、资源压力、恢复和长窗行为按实际影响选择 S8/S9/S10；正式发布执行完整适用验收。
 
 <a id="release-evidence-section-21"></a>
-## 里程碑
-- T1：完成基于仓库现状的分层模型与套件目录。
-- T2：统一影响选择树与 Human/AI 共用剧本。
-- T3：完善套件命令、结果含义和失败分诊规则。
-- T4：后续按真实缺陷复盘持续调整各层用例配额与命令清单。
-
 <a id="release-evidence-section-22"></a>
 ## 本地 CI 工具环境
 

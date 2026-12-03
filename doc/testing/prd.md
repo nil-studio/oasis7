@@ -18,11 +18,6 @@
 - 追踪主键: `PRD-TESTING-xxx`
 - 测试与发布参考: `testing-manual.md`
 
-## 里程碑
-- M1 (2026-03-03): 完成模块设计 PRD 主体重写与任务改造。
-- M2: 补齐模块设计验收清单与关键指标。
-- M3: 建立 PRD-ID -> Task -> Test 的长期追踪闭环。
-
 ## 风险
 - 模块边界演进快，文档同步可能滞后。
 - 指标口径不稳定会降低验收一致性。
@@ -338,7 +333,7 @@ Trace ID: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78
   - `scripts/ci-tests.sh`
   - `scripts/prepare-playability-l4-review.sh`
   - `scripts/run-playability-l4b-agent.sh`
-  - `scripts/viewer-software-safe-step-regression-smoke.sh`
+  - 历史免 Runtime 冒烟脚本 `scripts/viewer-software-safe-step-regression-smoke.sh` 已由 #7446 移除，不再作为现行入口（仍存在的 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不等价于免 Runtime 轻量夹具；浏览器端回归、状态与产物要求继续保留）
   - `scripts/sync-m1-builtin-wasm-artifacts.sh`
   - `scripts/ci-m1-wasm-summary.sh`
   - `scripts/ci-verify-m1-wasm-summaries.py`
