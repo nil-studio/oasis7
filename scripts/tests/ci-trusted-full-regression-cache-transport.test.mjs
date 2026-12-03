@@ -165,7 +165,7 @@ test('workflow tools authorize a historical checkout independently of its old ac
         assert.equal(inspected.files,1); assert.equal(inspected.payload_bytes,8);
       }
     };
-    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','f0e455ccdc1695715c0f5446eb0cff04e48d6198:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
+    await checkInspect(bindHelper(execFileSync('/usr/bin/git',['--no-replace-objects','-C',current,'show','aa77b4b1935438e071230e81894d45da69cec129:.github/actions/full-regression-cache/run.mjs'],{encoding:'utf8'})));
     assert.equal(await fs.readFile(marker,'utf8'),'ran'); await fs.unlink(marker);
     await checkInspect(bindHelper(await fs.readFile(path.join(directory,'.github/actions/full-regression-cache/run.mjs'),'utf8')));
     await assert.rejects(fs.stat(marker),{code:'ENOENT'});
