@@ -288,6 +288,7 @@ SCOPED_PYTHON_TEST_DESTINATIONS = frozenset((
            'scripts/tests/ci-required-result.test.py',
            'scripts/ci-rust-cache-admission.test.py',
            'scripts/tests/ci-rust-cache-admission.test.py',
+           'scripts/tests/ci-rust-cache-build.test.py',
            'scripts/tests/ci-rust-cache-toolchains.test.py',
            'scripts/tests/ci-storage-acceptance.test.py',
            'scripts/tests/ci-storage-network.test.py',
