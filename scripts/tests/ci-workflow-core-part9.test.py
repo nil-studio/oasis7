@@ -403,7 +403,8 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertEqual(len(candidate_cache), 1)
         for token in ('INPUT_OPERATION: restore', 'INPUT_ROLE: wasm-bindgen',
                       'INPUT_SOURCE-SHA: ${{ needs.select.outputs.source_sha }}',
-                      'run: node "$OASIS7_CANDIDATE_CACHE_POLICY_ROOT/.github/actions/full-regression-cache/run.mjs"'):
+                      'run: /opt/oasis7-node22/bin/node "$OASIS7_CANDIDATE_CACHE_POLICY_ROOT/.github/actions/full-regression-cache/run.mjs"',
+                      'PATH: /usr/bin:/bin:/usr/sbin:/sbin', "NODE_OPTIONS: ''", "NODE_PATH: ''"):
             self.assertIn(token, candidate_cache[0])
         self.assertNotIn('uses: ./.github/actions/full-regression-cache', candidate)
         self.assertNotIn('operation: save', candidate)

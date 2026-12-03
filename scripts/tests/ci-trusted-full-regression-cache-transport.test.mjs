@@ -125,14 +125,14 @@ test('workflow tools authorize a historical checkout independently of its old ac
     assert.equal(git('show',`${policy}:.github/actions/full-regression-cache/run.mjs`),
       git('show',`${source}:.github/actions/full-regression-cache/run.mjs`));
     const fakeBin = path.join(root,'fake-bin'); await fs.mkdir(fakeBin);
-    await fs.writeFile(path.join(fakeBin,'git'),'#!/bin/sh\nexit 77\n',{mode:0o755});
+    for (const name of ['git','python3','node']) await fs.writeFile(path.join(fakeBin,name),'#!/bin/sh\nexit 77\n',{mode:0o755});
     const poisoned = {...process.env,PATH:`${fakeBin}:${process.env.PATH}`,
       GIT_DIR:path.join(root,'missing-git'),GIT_WORK_TREE:path.join(root,'missing-tree'),GIT_CONFIG_COUNT:'1'};
     const workflow = await fs.readFile(path.join(current,'.github/workflows/rust-full.yml'),'utf8');
-    const script = workflow.split("python3 - <<'PY_CACHE_POLICY'\n")[1].split('\n          PY_CACHE_POLICY')[0]
+    const script = workflow.split("/usr/bin/python3 -I - <<'PY_CACHE_POLICY'\n")[1].split('\n          PY_CACHE_POLICY')[0]
       .split('\n').map(line => line.slice(10)).join('\n');
     const output = path.join(root,'environment');
-    execFileSync('python3',['-c',script],{cwd:repositoryRoot,env:{...poisoned,
+    execFileSync('/usr/bin/python3',['-I','-c',script],{cwd:repositoryRoot,env:{...poisoned,
       GITHUB_WORKFLOW_SHA:policy,RUNNER_TEMP:root,GITHUB_ENV:output}});
     const directory = (await fs.readFile(output,'utf8')).trim().split('=')[1];
     const tools = await import(pathToFileURL(path.join(directory,'scripts/ci-trusted-full-regression-cache-transport.mjs')));
