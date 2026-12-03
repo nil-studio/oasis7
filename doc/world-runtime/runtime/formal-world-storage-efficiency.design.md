@@ -500,7 +500,7 @@ S0–S3 的物理优化与生命周期治理可按已验证范围独立交付、
 | S5 Merkle v2 | 单独协议版本与 verifier；最终新可达节点策略；v1/v2 混合历史 | 原 v1 bytes/验证不变；v2 确定根/证明/边界及恢复通过 | 继续 v1；不过滤历史 node_writes |
 | S6 部署收口 | 真实两域、长历史冷恢复、升级/物理回退演练、运维手册和监测 | 全适用 V-LWS 场景同 source/environment；明确规模与残余风险 | 限制启用范围，不将本地 fixture 扩成生产验收 |
 
-**Stage S1 实施路径替代说明（2026-12-02）**：针对新格式世界，原 S0–S2 中依赖 `oasis7_distfs::storage_inventory`、`endpoint_store*.rs` 及 `formal_storage_shadow` 的旧栈演进步骤已由 Stage S1 新栈路径替代——直接通过（1）`oasis7_cas` 分块快照共享、（2）`CommandWal` 封存段 `zstd` 冷归档与 `ArchiveManifest` 索引、（3）崩溃恢复与冷区间回放端到端验证兑现 `REQ-LWS-001` 至 `REQ-LWS-009` 退出门槛。
+**Stage S1 目标设计替代说明**：针对新格式世界的**目标设计路线**（非已验收的生产路径），原 S0–S2 中依赖 `oasis7_distfs::storage_inventory`、`endpoint_store*.rs` 及 `formal_storage_shadow` 的旧栈演进步骤已改由 Stage S1 新栈目标路径替代——通过（1）`oasis7_cas` 分块快照共享、（2）`CommandWal`（`O7W1`）封存段 `zstd` 冷归档与 `ArchiveManifest` 索引（#8157 已合入冷归档原语）、（3）崩溃恢复与冷区间回放端到端验证兑现 `REQ-LWS-001` 至 `REQ-LWS-009` 退出门槛。#8159 的冷归档/回放 Host 验收仍在途；既有旧格式离线工具与原历史证据继续保留。
 ## 11. 验证设计与可追溯性
 
 本节 V-LWS-* 是目标场景 ID，不是已经存在或运行过的测试命令。实施 PR 必须把场景绑定到准确测试/手动步骤、source/tested tree、原始输出和环境，报告未执行项。文档检查只能证明文档结构与引用，不能证明节省空间、恢复正确或发布完成。

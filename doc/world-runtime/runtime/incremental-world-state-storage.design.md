@@ -64,7 +64,7 @@ Runtime 拥有确定性执行和完整 write-set；WASM/模块 owner 定义控�
 
 
 ## 4. 边界与结构
-**Stage S1 热/温/冷职责收口**：（1）**热态（`oasis7_world_state`）** 仅维护当前有效世界状态与受控热窗口，通过 `Arc` 页/桶与 `incremental_field_overlay` 结构共享保障 `SnapshotView` 克隆 `< 1 ms`、常驻进程 RSS `<= 512 MiB`；（2）**温态（`oasis7_runtime`）** 通过 `32 B "O7WL"` 帧 `CommandWal` 组提交 `fdatasync`、固定 `16 MiB`（`262,144 × 64 B DedupSlot64`）幂等表与原子 `LATEST_CHECKPOINT` 闭环承载崩溃恢复，移除 `oasis7_distfs`、`oasis7_chain_runtime` 与 `oasis7_node` 在 Stage S1 端点恢复中的职责；（3）**冷态（`oasis7_cas`）** 由后台 `CheckpointWorker` 将已封存的 `CommandWal` / `DomainEvent` 段经 `zstd` 压缩写入内容寻址冷包并更新 `ArchiveManifest (tick_range, start_root, end_root, bundle_cid)`，随后淘汰本地旧 WAL 段。
+**Stage S1 热/温/冷职责收口（目标边界）**：（1）**热态（`oasis7_world_state`）** 仅维护当前有效世界状态与受控热窗口，通过 `Arc` 页/桶与 `incremental_field_overlay` 结构共享支撑目标态快照切面 `< 1 ms` 与常驻进程 RSS `<= 512 MiB`（两者均为待按 #8021 真实负载验收的目标指标，须区分常驻、全程峰值及 10,000/220,672 tick 覆盖，不以算法描述代签实测）；（2）**温态（`oasis7_runtime`）** 通过 `32 B "O7W1"` 帧 `CommandWal`（#8159 历史标题沿用 `O7WL` 写法）组提交 `fdatasync`、固定预算 `16 MiB` 的 `DedupTable`（`200,000` 个 `64 B` 会话槽 + `262,144` 个 `u32` 索引桶，名义约 `13.21 MiB`，非 RSS 结论；当前满表拒绝，#7865 持久退休属后续，表槽不替代原请求/原回执证明）与原子 `LATEST_CHECKPOINT` 承载 Stage S1 单权威崩溃恢复（注：既有 `oasis7_chain_runtime` 物理页租约适配与 S0/S2 兼容路径仍按现行范围保留）；（3）**冷态（`oasis7_cas`）** 目标由后台 `CheckpointWorker` 将已封存的 `CommandWal` / `DomainEvent` 段经 `zstd` 压缩写入内容寻址冷包并更新 `ArchiveManifest (tick_range, start_root, end_root, bundle_cid)`，随后在耐久退休清单与目录同步完成后淘汰本地旧 WAL 段（#8157 冷归档原语已合入，已发布检查点/退休与冷恢复 Host 接线仍归 #7865/#8159 验收）。
 
 | 组件 | 拥有的内容 | 允许的职责 | 权限边界 |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-46fb6d36-e9c9-4
 
 恢复后必须与不中断执行的对照分支接受相同合法新输入，核对新请求身份、分配序列、费用/结算、模块唤醒与实际工作结果。当前 root 相同、历史可读或所有新请求都被拒绝，均不足以证明恢复可继续工作。
 
-**Stage S1 恢复与冷史按需回放路径**：在线崩溃恢复仅需从 `oasis7_cas` 加载 `LATEST_CHECKPOINT`（`256 KiB` 分块共享快照）并顺序重放尾部未归档 `CommandWal` 帧；针对已离开热窗口的历史区间读取与审计回放，按 `ArchiveManifest` 定位最近前缀 CAS 快照与对应冷归档段按需流式重放，不将冷历史重新装入在线执行工作集。
+**Stage S1 恢复与冷史按需回放路径（目标边界）**：目标态在线崩溃恢复从 `oasis7_cas` 加载 `LATEST_CHECKPOINT`（`256 KiB` 分块共享快照）并按 `CommandWal`（`O7W1`）完整守卫顺序重放尾部未归档帧；针对已离开热窗口的历史区间读取与审计回放，按 `ArchiveManifest` 定位最近前缀 CAS 快照与对应冷归档段按需流式重放，不将冷历史重新装入在线执行工作集（当前已落地 Genesis-v1 与 #8157 冷 WAL 归档原语；已发布检查点/耐久退休与冷恢复 Host 接线仍归 #7865/#8159 验收，不废除旧格式既有消费者）。
 
 ## 6. 接口与数据合同
 
@@ -301,7 +301,7 @@ Trace refs: O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；承接 [REQ-LWS-008](.
 
 应用计费不等于 RSS。allocator retained/fragmentation、线程栈、WASM/模块缓存和映射分别归因，尚未受该预算覆盖的部分给出独立上界或隔离策略。status 报告 hot/total history、index/cache/reader-held bytes、各类 reservation 与峰值、changed nodes/bytes、cold read/decode、backlog 和 unknown 数量；指标采集自身有界，不为打印统计遍历全历史。
 
-**Stage S1 持久化屏障与预算对齐**：`CheckpointWorker` 必须在完成 CAS 快照块落盘、冷归档段写入、`ArchiveManifest` 与 `LATEST_CHECKPOINT` 原子替换及父目录 `fsync` 后，方可 `unlink` 本地已封存 `wal_*.seg`；单权威宿主稳态内存硬上限对齐 `<= 512 MiB` RSS。跨独立故障域的多副本复制归入 Stage S2 共识层（见 [BFT 排序与 KMS 设计](../../p2p/bft-sequencer-and-kms.design.md)）。
+**Stage S1 持久化屏障与预算对齐（目标边界）**：`CheckpointWorker` 必须在完成 CAS 快照块落盘、冷归档段写入、`ArchiveManifest`、耐久退休清单/inventory 与 `LATEST_CHECKPOINT` 原子替换及父目录 `fsync`（均非可选步骤）后，方可 `unlink` 本地已封存 `wal_*.seg`；单权威宿主稳态内存目标上限对齐 `<= 512 MiB` RSS（待按 #8021 真实负载验收，不与全程峰值混称）。跨独立故障域的多副本复制归入 Stage S2 共识层（见 [BFT 排序与 KMS 设计](../../p2p/bft-sequencer-and-kms.design.md)）。
 
 ## 9. 质量与容量
 
