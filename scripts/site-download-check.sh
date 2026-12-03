@@ -11,6 +11,7 @@ SITE_ENTRIES=(
 
 REQUIRED_ENTRY_MARKERS=(
   "data-release-tag"
+  'data-historical-release-tag="2026-06-03_v2"'
   "data-release-date"
   "data-release-notes-link"
   "data-download-surface"
@@ -32,12 +33,12 @@ RELEASE_ASSET_URLS=(
 )
 
 STATIC_RELEASE_PATTERNS_ZH=(
-  "当前版本：<strong data-release-tag>2026-06-03_v2</strong>"
+  "历史版本：<strong data-release-tag>2026-06-03_v2</strong>"
   "<span data-release-date data-release-date-prefix=\"发布时间\">发布时间：2026-06-03</span>"
 )
 
 STATIC_RELEASE_PATTERNS_EN=(
-  "Current version: <strong data-release-tag>2026-06-03_v2</strong>"
+  "Historical version: <strong data-release-tag>2026-06-03_v2</strong>"
   "<span data-release-date data-release-date-prefix=\"Published\">Published: 2026-06-03</span>"
 )
 
@@ -110,8 +111,8 @@ for path in sys.argv[1:]:
         raise SystemExit(f"error: download section must remain visible without JavaScript in {path}")
 PY
 
-if ! contains_fixed_pattern "window.oasis7Release.latestApi" "${REPO_ROOT}/site/assets/app.js"; then
-  echo "error: missing latest release api endpoint in site/assets/app.js" >&2
+if ! contains_fixed_pattern "window.oasis7Release.releaseApi(historicalReleaseTag)" "${REPO_ROOT}/site/assets/app.js"; then
+  echo "error: missing pinned historical release api selection in site/assets/app.js" >&2
   exit 1
 fi
 
@@ -126,7 +127,7 @@ for forbidden in \
 done
 
 for required in \
-  'window.oasis7Release.fromRelease(release)' \
+  'window.oasis7Release.fromRelease(release, historicalReleaseTag)' \
   'releaseRefreshCallbacks.forEach((refresh) => refresh());' \
   'setDownloadLink(linkNode, releaseAssetUrl(next.url));'; do
   if ! contains_fixed_pattern "${required}" "${REPO_ROOT}/site/assets/app.js"; then
