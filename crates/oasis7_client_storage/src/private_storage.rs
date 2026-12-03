@@ -35,7 +35,7 @@ pub use platform::{
 };
 
 #[cfg(test)]
-pub(crate) use platform::tests::RecordBlocker;
+pub(crate) use platform::tests::{RecordBlocker, symlink};
 
 #[cfg(test)]
 mod platform_contract_tests {

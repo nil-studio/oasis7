@@ -10,6 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) use std::os::unix::fs::symlink;
+
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {

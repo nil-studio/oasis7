@@ -307,10 +307,7 @@ fn killed_transaction_reopens_only_originals_that_reached_durable_storage() {
 
 #[test]
 fn missing_lock_and_linked_records_are_never_adopted() {
-    #[cfg(unix)]
-    use std::os::unix::fs::symlink;
-    #[cfg(windows)]
-    use std::os::windows::fs::symlink_file as symlink;
+    use private_storage::symlink;
     for mode in 0..3 {
         let root = root();
         let store = OperationStore::open(&root, [1; 32]).unwrap();

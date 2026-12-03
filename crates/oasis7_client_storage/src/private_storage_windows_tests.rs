@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::operation_store::OperationStore;
+pub(crate) use std::os::windows::fs::symlink_file as symlink;
 use std::{fs, os::windows::ffi::OsStrExt};
 use windows_sys::Win32::{
     Foundation::LocalFree,
