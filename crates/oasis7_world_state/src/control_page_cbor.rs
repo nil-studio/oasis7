@@ -416,3 +416,7 @@ pub use reader::{ControlPageData, ControlRecordDataCompletion};
 #[cfg(test)]
 #[path = "control_page_tests.rs"]
 mod tests;
+
+#[path = "control_queue.rs"]
+mod queue;
+pub use queue::*;
