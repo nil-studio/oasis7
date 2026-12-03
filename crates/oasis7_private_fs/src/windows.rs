@@ -747,3 +747,31 @@ impl Seek for PrivateFile {
         self.file.seek(position)
     }
 }
+
+#[cfg(test)]
+pub(super) fn inheritance_flags(
+    directory: &PrivateDirectory,
+    file: &PrivateFile,
+) -> io::Result<Vec<u32>> {
+    directory
+        .0
+        .ancestors
+        .iter()
+        .chain(file._parents.iter())
+        .chain(std::iter::once(&file.file))
+        .map(|file| {
+            let mut flags = 0;
+            // SAFETY: querying a borrowed live handle; no handle escapes this test helper.
+            if unsafe {
+                windows_sys::Win32::Foundation::GetHandleInformation(
+                    file.as_raw_handle(),
+                    &mut flags,
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(flags)
+        })
+        .collect()
+}

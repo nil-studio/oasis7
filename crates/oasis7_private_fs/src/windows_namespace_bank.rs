@@ -22,6 +22,15 @@ use windows_sys::Win32::{
 fn directory(root: &Root) -> PrivateDirectory {
     PrivateDirectory::create(&root.0).unwrap()
 }
+fn no_inherit(dir: &PrivateDirectory, file: &crate::windows::PrivateFile) {
+    let flags = crate::windows::inheritance_flags(dir, file).unwrap();
+    assert!(!flags.is_empty());
+    assert!(
+        flags
+            .iter()
+            .all(|flags| flags & windows_sys::Win32::Foundation::HANDLE_FLAG_INHERIT == 0)
+    );
+}
 fn create(dir: &PrivateDirectory, name: &str, role: FileRole) -> crate::windows::PrivateFile {
     dir.options(role)
         .read(true)
@@ -37,6 +46,7 @@ pub fn namespace() {
     let original = dir.security_facts().unwrap().identity;
     assert_eq!(original.len(), 24);
     let mut stage = create(&dir, "stage", FileRole::Data);
+    no_inherit(&dir, &stage);
     stage.write_all(b"committed").unwrap();
     stage.sync_all().unwrap();
     let source = stage.security_facts().unwrap().identity;
@@ -316,6 +326,7 @@ pub fn process() {
     let root = Root::new();
     let dir = directory(&root);
     let lease = create(&dir, "lease", FileRole::Lease);
+    no_inherit(&dir, &lease);
     lease.try_lock().unwrap();
     let mut child = launch(&root, "pause");
     drop(lease);
