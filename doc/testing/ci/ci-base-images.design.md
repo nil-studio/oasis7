@@ -198,14 +198,14 @@ Python，以及 Trunk 与 wasm-bindgen 的原版本校验。Provider 如从原�
 
 ### 有限归档 Adapter 的消费边界
 
-有限入口位于 `.github/actions/portable-cache-transport/`，直接导入上述固定 SDK，不另行安装依赖或打包自有逻辑。它只接受原 `worker-build` 与三种 `browser-archive` component，由原 metadata helper 派生 key、root、条目与字节上限；调用者不能指定 cwd、raw paths 或 fallback keys。SDK 使用固定宿主 canonical 工作根，保留原归档相对成员和缓存版本，不改 `GITHUB_*`。执行前核对实际 checkout HEAD、工作区和动作目录 inode、可信 main workflow/job、V2/read-write 模式与 UID/GID；save 仍依赖原 helper 的 REST/库存/20 GB 准入及测量结果，不新增授权路径。
+有限入口位于 `.github/actions/portable-cache-transport/`，直接导入上述固定 SDK，不另行安装依赖或打包自有逻辑。它接受原 `worker-build`（其唯一消费作业 `worker-build-cache` 已随 `#8044` PR 2/3 退役）与三种 `browser-archive` component，由原 metadata helper 派生 key、root、条目与字节上限；调用者不能指定 cwd、raw paths 或 fallback keys。SDK 使用固定宿主 canonical 工作根，保留原归档相对成员和缓存版本，不改 `GITHUB_*`。执行前核对实际 checkout HEAD、工作区和动作目录 inode、可信 main workflow/job、V2/read-write 模式与 UID/GID；save 仍依赖原 helper 的 REST/库存/20 GB 准入及测量结果，不新增授权路径。
 
-恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。browser-archive-cache与worker-build-cache分别以正式runtime3984与rust-build068f（含原固定Rust1.96与zstd）固定摘要运行，使用此有限入口。两个job保UID/GID1001、init与原6/12分钟/main/workflow/source守卫；原mixed Docker launcher和BASH_ENV分派删除，不维护两套执行路径。
+恢复回调先绑定 exact matched key，再在解包前以 no-follow/nonblocking 描述符检查实际下载归档。有界 zstd 流覆盖 header、PAX、padding 和 payload；仅允许精确旧 prefix 内的普通文件及目录，拒绝链接、设备、sparse、未知 PAX、重复、路径穿越、文件目录冲突和当前目标 symlink。检查器沿现有 process runner 的 60 秒边界与进程回收运行；该边界不是同 UID 沙箱，也不保证硬终止后仍可执行用户态清理。SDK 缺失回调或检查失败不得作为成功命中。当前仅存的活跃 producer `browser-archive-cache` 以正式 `runtime3984` 固定摘要运行，使用此有限入口并保留 UID/GID 1001、init 与原 6 分钟/main/workflow/source 守卫；原 mixed Docker launcher 和 `BASH_ENV` 分派已删除，不维护两套执行路径。原 `worker-build-cache`（曾以 `rust-build068f`、12 分钟边界运行）已随 `#8044` PR 2/3 退役下线。
 
 
-两producer只把原runner workspace/temp同目录绑定到固定canonical路径，Worker另把该job已有私有temp绑定到原cache parent，不挂home范围或授daemon权限。预检核对真实dev/inode、checkout SHA、UID、GNU tar/zstd及Docker socket不可连接；runner的实际cwd可以是同inode映射路径，收据记录observed_cwd，SDK始终明确使用canonical archiveWorkingDirectory。原GITHUB_*不重写。Browser命令显式原cache-base，Worker命令显式原root，因此rawpaths/getCacheVersion不变；Browser仅输出原准入report已有upload_bound_bytes，save必须绑定对应原admit输出。
+活跃 producer `browser-archive-cache`（以及退役前的原 `worker-build-cache`）只把原 runner workspace/temp 同目录绑定到固定 canonical 路径，原 Worker 另曾把该 job 已有私有 temp 绑定到原 cache parent，不挂 home 范围或授 daemon 权限。预检核对真实 dev/inode、checkout SHA、UID、GNU tar/zstd 及 Docker socket 不可连接；runner 的实际 cwd 可以是同 inode 映射路径，收据记录 observed_cwd，SDK 始终明确使用 canonical archiveWorkingDirectory。原 `GITHUB_*` 不重写。Browser 命令显式原 `cache-base`（原 Worker 命令曾显式原 `root`），因此 rawpaths/getCacheVersion 不变；Browser 仅输出原准入 report 已有 `upload_bound_bytes`，save 必须绑定对应原 admit 输出。
 
-Worker的mold仍由原固定setup.py核对原SHA并执行真实ELF smoke，安装于原owned /opt/oasis7-mold/3.0.0-v1。此job停止写辅助mold archive，避免默认Node cwd变化污染原宿主同key；其它job的mold cache策略不变。源码/工具预检与准备均计入原12分钟，后续正式日志记录setup-seconds；单次观察不作因果提速结论。四种原工具root各执行host默认/container显式cwd四向实际SDK tar回归，缓存API/version/exact hit与实际main准入及sharedsave另行核对，自然exacthit跳过save不能冒签新上传。
+（历史上下文：原 `worker-build-cache` 在 `#8044` PR 2/3 退役前，其 mold 曾由原固定 `setup.py` 核对原 SHA 并执行真实 ELF smoke，安装于原 owned `/opt/oasis7-mold/3.0.0-v1`，并停止写辅助 mold archive 以避免默认 Node cwd 变化污染原宿主同 key；其它 job 的 mold cache 策略不变。源码/工具预检与准备曾计入原 12 分钟，四种原工具 root 各执行 host 默认/container 显式 cwd 四向实际 SDK tar 回归，缓存 API/version/exact hit 与实际 main 准入及 sharedsave 另行核对，自然 exacthit 跳过 save 不能冒签新上传。）
 
 ### Release Web 的 Node22 headed leaf
 
