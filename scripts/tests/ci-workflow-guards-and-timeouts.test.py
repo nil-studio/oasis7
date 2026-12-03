@@ -859,6 +859,8 @@ class WindowsWalContract(unittest.TestCase):
         self.gate(both, 'true', 'true')
 
     def test_cas_qualifier_requires_every_real_codec_and_platform_case(self):
+        reader = (ROOT / 'crates/oasis7_cas/src/verified_read.rs').read_text()
+        self.assertIn('#[cfg(all(test, any(unix, windows)))]\n#[path = "verified_read_tests.rs"]', reader)
         code = self.code("python3 - <<'PY_WINDOWS_CAS_CASES'\n", '          PY_WINDOWS_CAS_CASES')
         source = (ROOT / 'crates/oasis7_cas/src/local_blob_codec.rs').read_text()
         methods = re.findall(r'#\[test\]\s+fn (\w+)', source)
@@ -871,13 +873,16 @@ class WindowsWalContract(unittest.TestCase):
             parents = re.findall(r'#\[test\]\s+fn (windows_cas_\w+)', (ROOT / 'crates/oasis7_cas/src/windows_process_tests.rs').read_text())
             self.assertEqual(len(parents), 3)
             names += ['windows_process_tests::' + name for name in parents]
+            readers = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_cas/src/verified_read_tests.rs').read_text())
+            self.assertEqual(len(readers), 11)
+            names += ['verified_retention::read::tests::' + name for name in readers]
             bao = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_cas/tests/bao_stream_tests.rs').read_text())
             self.assertEqual(len(bao), 9)
             def write(suite, values):
                 (root / f'cas-{suite}-list.txt').write_text(''.join(name + ': test\n' for name in values))
                 (root / f'cas-{suite}-test.txt').write_text(''.join('test ' + name + ' ... ok\n' for name in values)
                     + f'test result: ok. {len(values)} passed; 0 failed;\n')
-            for damage in range(12):
+            for damage in range(13):
                 write('codec', names); write('scope', scope); write('bao', bao)
                 if damage == 1:
                     write('codec', [])
@@ -900,12 +905,14 @@ class WindowsWalContract(unittest.TestCase):
                 elif damage == 10:
                     write('bao', [])
                 elif damage == 11:
-                    write('codec', names[:-1] + ['unrelated_parent'])
+                    write('codec', [name for name in names if name != 'windows_process_tests::' + parents[-1]] + ['unrelated_parent'])
+                elif damage == 12:
+                    write('codec', names[:-1] + ['unrelated_reader'])
                 result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
                 with self.subTest(damage=damage):
                     self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
                 if damage == 0:
-                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=20\n')
+                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=31\n')
                     (root / 'output').unlink()
                 else:
                     self.assertFalse((root / 'output').exists())

@@ -223,7 +223,25 @@ fn damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins() {
             }
             4 => {
                 std::fs::remove_file(&path).unwrap();
+                #[cfg(unix)]
                 std::os::unix::fs::symlink("absent", &path).unwrap();
+                #[cfg(windows)]
+                {
+                    // A real directory junction exercises reparse rejection without
+                    // depending on Developer Mode or file-symlink privileges.
+                    let target = f.store.root().join("read-reparse-target");
+                    std::fs::create_dir(&target).unwrap();
+                    assert!(
+                        std::process::Command::new("cmd")
+                            .args(["/C", "mklink", "/J"])
+                            .arg(&path)
+                            .arg(&target)
+                            .stdout(std::process::Stdio::null())
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                }
             }
             5 => {
                 let mut encoded = wire(&asset, &[frame(DATA, 16)]);

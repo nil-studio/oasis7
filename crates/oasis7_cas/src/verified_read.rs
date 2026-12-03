@@ -113,6 +113,6 @@ impl AssetLease<'_> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 #[path = "verified_read_tests.rs"]
 mod tests;
