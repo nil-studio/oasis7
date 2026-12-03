@@ -42,21 +42,19 @@ fn wire(asset: &BlobRef, frames: &[Vec<u8>]) -> Vec<u8> {
     }
     bytes
 }
-#[cfg(unix)]
-fn reparse_fixture(_fixture: &Fixture, path: &std::path::Path) {
-    std::os::unix::fs::symlink("absent", path).unwrap();
-}
-#[cfg(windows)]
 fn reparse_fixture(fixture: &Fixture, path: &std::path::Path) {
-    // A real directory junction exercises reparse rejection without
-    // depending on Developer Mode or file-symlink privileges.
-    let target = fixture.store.root().join("read-reparse-target");
-    std::fs::create_dir(&target).unwrap();
+    let mut command = std::process::Command::new(if cfg!(windows) { "cmd" } else { "ln" });
+    if cfg!(windows) {
+        // A real directory junction does not require file-symlink privileges.
+        let target = fixture.store.root().join("read-reparse-target");
+        std::fs::create_dir(&target).unwrap();
+        command.args(["/C", "mklink", "/J"]).arg(path).arg(target);
+    } else {
+        // Preserve the original Unix dangling file symlink.
+        command.arg("-s").arg("absent").arg(path);
+    }
     assert!(
-        std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(path)
-            .arg(&target)
+        command
             .stdout(std::process::Stdio::null())
             .status()
             .unwrap()
