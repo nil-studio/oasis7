@@ -752,7 +752,7 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         registered = (namespace, '.github/workflows/rust-cache.yml', 'web-wasm-cache')
         assert families.get(family) == registered, 'Web image registry must match the exact image namespace'
         assert [name for name, identity in families.items() if identity[0] == namespace] == [family]
-        if 'release_gate_web' in release_jobs and 'ci-rust-release-web@sha256:' in release_jobs['release_gate_web']:
+        if 'release_gate_web' in release_jobs and '    container:' in release_jobs['release_gate_web'].split('    steps:', 1)[0]:
             gate_web = release_jobs['release_gate_web']
             assert "'" + image + "'" in gate_web, 'release_gate_web container image must match web-wasm-cache writer digest'
             assert 'RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in gate_web, 'release_gate_web env image must match writer digest'
@@ -1881,7 +1881,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             without_admitted_uploads = without_admitted_uploads.replace(step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
         full_reg_digests = {}
         for job_name in ('full-regression-provider', 'full-regression-builtins', 'full-regression', 'candidate-full-regression-provider', 'candidate-full-regression-builtins', 'candidate-full-regression'):
-            if job_name in full_wf_jobs and 'ci-rust-full-regression@sha256:' in full_wf_jobs[job_name]:
+            if job_name in full_wf_jobs and '    container:' in full_wf_jobs[job_name].split('    steps:\n', 1)[0]:
                 m = re.search(r'^      image: (ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:[0-9a-f]{64})$', full_wf_jobs[job_name].split('    steps:\n', 1)[0], re.M)
                 self.assertIsNotNone(m, job_name)
                 full_reg_digests[job_name] = m.group(1)
