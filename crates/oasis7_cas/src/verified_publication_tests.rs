@@ -137,7 +137,19 @@ fn every_existing_carrier_requires_recovery_without_repair_or_removal() {
         if mode == 3 {
             std::fs::create_dir(&path).unwrap();
         } else if mode == 4 {
-            std::os::unix::fs::symlink("missing", &path).unwrap();
+            if cfg!(unix) {
+                assert!(
+                    std::process::Command::new("ln")
+                        .arg("-s")
+                        .arg("missing")
+                        .arg(&path)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            } else {
+                std::fs::write(&path, b"not a scope directory").unwrap();
+            }
         } else {
             std::fs::write(&path, b"existing evidence").unwrap();
         }

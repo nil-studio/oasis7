@@ -59,6 +59,14 @@
 - Rust 抽样把 `third_party/rust-skills/AGENTS.md` 作为只读输入。若缺失，先运行 `git submodule update --init -- third_party/rust-skills`；仍不可用时记录缺口，不得静默跳过。
 - 依赖升级、prune 或 style drift 每个聚焦面单独形成 follow-up，包含 owner role、受影响 crate/package、兼容性检查、rollback 和需要参与的专业角色。
 
+<a id="entropy-and-retirement-boundary"></a>
+### 确定性快检与工程资产熵审边界
+
+为保持治理规则稳定、零误伤且低维护成本，日常增量门禁与按需工程资产熵审采用严格分层：
+
+- **CI 确定性单树 diff 快检（零误报、纯标准库）**：仅拦截 `base..head` 新增或受影响范围内 100% 无歧义的确定性错误——① 活跃文档反引号中显式仓库路径与 Workspace 包名不存在（跳过占位符与 `devlog/archive/evidence` 归档范围）；② 非测试源码新增 `#[allow(dead_code)]` 缺少含 `#[0-9]+` Issue 号的说明注释，或存在未挂载的孤儿 `src/**/*.rs`；③ 新增或修改 `.pm/` 临时回执、`.codex/` 会话缓存、`session.meta` 或未受控 `*.log` 等运行态脏文件。不静态猜测脚本 CLI `--flag` 或 TOML 配置键，不设文档/PR 行数或日期文件名门禁，也不构建双树哈希指纹基线库。
+- **只读候选诊断与强制反证**：语义影响传播、生产根与测试根可达性分离、关联 `#<issue>` 已关闭的 `allow(dead_code)` 残留、零引用脚本、空壳测试线索及核心纯逻辑变异/消融抽样，统一作为按需只读输入，不直接判红 PR；`cargo-machete`、`crates/oasis7_viewer` `npx knip`、`cargo-mutants` 等外部工具仅作可选本地增强（未安装时显式记录 `skipped`，不绑死 CI 镜像）。任何死代码、陈旧文档或弱测试候选在建单或删除前，必须先反证合法保留用途（WASM/FFI、过程宏与 `build.rs`、平台/Feature 条件入口、外部 SDK 及跨版本线协议/归档兼容合同、低频但关键的安全/共识/恢复回归，以及区分“文档过期”与“[代码偏离正确设计](../workflow/source-of-truth.md#root-cause-design-check)”），经编译/测试验证确属冗余后再归并入有界 Issue，按[切片边界](../workflow/pr-slicing-and-circuit-breaker.md#transitional-code-and-cutover-retirement) `L3 -> L2 -> L1 -> L0` 分批退役。
+
 ### 路由与季度复核
 
 - 文档/代码对齐、语义、workflow drift 和证据债务：`repository_health_engineer`。

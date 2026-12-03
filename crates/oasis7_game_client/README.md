@@ -27,7 +27,13 @@ Unix callers can use `identity_client::IdentityClient` and the same executable's
 `--identity-config <identity.json>` entry for explicit identity creation,
 registration, login and original-operation recovery. This owner-control entry is
 separate from the executor's `--config` commands. It does not start a Runtime or
-create an Agent/task. Full autonomous world entry remains unimplemented.
+create an Agent/task. Separate from this owner-only identity entry, Unix callers
+also have an explicit, user-approved-plan `cold-entry` workflow
+(`crates/oasis7_game_client/src/cold_entry_run.rs`; see
+[cold-entry reference](../../skills/oasis7-play/references/cold-entry.md)) that
+prepares task/goal state and executor configuration for handoff to an
+independently verified Runtime; neither entry starts a Runtime, runs a live
+model, or substitutes for release acceptance.
 
 The nonsecret configuration pins an exact HTTPS origin, service/environment and
 audience, plus an absolute private state directory without symlink components:

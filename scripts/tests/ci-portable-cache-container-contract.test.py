@@ -252,10 +252,12 @@ class PortableContainerContract(unittest.TestCase):
         old = 'ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3'
         new = 'ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb'
         job = self.jobs()['worker-build-cache']
-        for pin in (old, new):
+        for pin in (old, new, new.replace('068f', '168f', 1)):
             with self.subTest(pin=pin):
                 authority.worker_tool_cache_writer(job.replace(old, pin))
-        for pin in (new.replace('068f', '168f', 1), new.replace('ci-rust-build@', 'ci-runtime@'),
+        for pin in ('ci-rust-build:latest', 'ci-rust-build@sha256:068f',
+                    'ci-rust-build@sha256:' + 'g' * 64,
+                    new.replace('ci-rust-build@', 'ci-runtime@'),
                     new.replace('ci-rust-build@', 'foreign/ci-rust-build@')):
             with self.subTest(rejected=pin), self.assertRaises(AssertionError):
                 authority.worker_tool_cache_writer(job.replace(old, pin))

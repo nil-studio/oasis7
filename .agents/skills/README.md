@@ -8,6 +8,7 @@
 - [parallel-development](parallel-development/SKILL.md)：按独立代码任务组织多个开发会话，管理依赖和整合验收。
 - [verification-before-completion](verification-before-completion/SKILL.md)
 - [requesting-repo-owned-review](requesting-repo-owned-review/SKILL.md)
+- [engineering-asset-review](engineering-asset-review/SKILL.md)：跨模块或切流后的文档漂移、死代码/过渡残留、测试价值与过程噪音取证、反证及有界归并。
 - [systematic-debugging](systematic-debugging/SKILL.md)
 - [evaluating-development-methods](evaluating-development-methods/SKILL.md)：按需比较开发方法与 Skill 改动的效果。
 - [optimizing-ci](optimizing-ci/SKILL.md)：通用 CI 诊断与优化入口，按分册管理减少 job 数量与暂停模块下线、收紧按需选测与前置快速失败、单 job 测试分层瘦身与多核并发、编译调优/产物瘦身/缓存配对与预制镜像加速、容量预算与缓存池治理、`timeout-minutes` 棘轮校准及受信基线演进。

@@ -192,7 +192,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
 - 当前 `crates/oasis7_runtime/src/service_admission/wire.rs` 已定义 POST `/v1/world/describe`、`submit`、`lookup`、`view`、`changes`，并使用 `SignedReadRequest<T>`、`SignedServiceResponse<T>`、`WorldServicePayloadV1`。`client` / `verified_view` 是新 Game API 的底层调用与验证位置；不能改为读共享 snapshot 文件或由 Viewer 本地 World 代替。
 - `GameApiIngress` 是面向玩家和执行器的 `/v1/game` 资源适配层，底层 WorldReadPort 使用 signed view/changes，DecisionAdmissionPort 使用 signed Cognition/Scheduler 的 submit/lookup。已有服务回复签名只证明受信服务断言，不等于共识最终性；继续核对 CommitRef、WorldBinding、receipt 与请求关联。
 - 已有 `AgentSignerDelegationChangeV1` 的 owner 签名、Agent identity generation、delegation generation、nonce 和 delegate public key 不得被新 opaque token 取代。协作设计的 executor_epoch 是更窄的任务执行实例 fence，验证组合为 `(agent_identity_generation, delegation_generation, task_executor_epoch)`；任务 fence 只能收窄已有委托，不能自行授予或恢复 world signer 权限。
-- 当前 payload 覆盖 GameplayJson、Cognition、FeedbackAck、Delegation、Scheduler，不包含本文的完整任务/目标/问答/审批写入。实施时为这些控制命令增加版本化的 typed payload 与世界侧校验，不把自由 JSON 当现成管理权限。服务器不支持所需变体时返回 capability_unavailable，而非绕过 World Service 直写文件。
+- 当前 `crates/oasis7_client_api/src/world_service_wire.rs` 除既有 GameplayJson、Cognition、FeedbackAck、Delegation、Scheduler 外，已包含部分版本化的 typed task/goal/control 子集，但仍不覆盖本文的全部公开 `/v1/game` 写入、问答、审批或真实外部 Runtime 体验。实施时为未覆盖的控制命令继续沿版本化 typed payload 与世界侧校验推进，不把自由 JSON 当现成管理权限；服务器不支持所需变体时返回 `capability_unavailable`，而非绕过 World Service 直写文件，现有兼容 DTO 与真实权限边界保持不变。
 
 **主体签名接续**：首期默认保留设备端的 owner/delegate 私钥，不把全局 owner 私钥交给 Game API。opaque token 只认证入口会话；需要 World Service 主体证明的读写由本机受限 signer（玩家端或 executor 工具代理）签署确切的现有 operation domain 和 canonical payload。Game API 不能替客户端改写已签 payload，也不能借服务响应签名密钥冒充 owner。
 
@@ -200,7 +200,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
 
 业务幂等 digest 不包含 token、transport_attempt 或 actor_proof；同一个操作在 prepare 时固定其待签 canonical payload 和底层 correlation，重试返回原 challenge/operation，不能通过重新签名重置 nonce、预算或重复 World Service submit。状态漂移导致原请求不可用时先 lookup 原结果，再明确生成新业务操作与 context。pairing 的 owner 批准仅是开始世界委托注册，只有对应 Delegation 提交和受权回读成立后才进入 execution_ready。设备配对通过、API token 有效或 proof prepare 成功都不代签此点。
 
-复用验证入口为 `crates/oasis7/tests/world-service-conformance.manual.md` 与 `crates/oasis7/scripts/world-service-conformance.sh`。这些现有测试可证明其实际覆盖的基础服务合同；不代签新的 Game API、协作控制或真实外部 Runtime 体验。私有正文仍由协作设计所述 Runtime 受控存储保存，应用不获取世界存储挂载权。
+原 `crates/oasis7/tests/world-service-conformance.manual.md` 与 `crates/oasis7/scripts/world-service-conformance.sh` 均已移除，不再作为现行入口。当前实际验证分两层：`crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_task_agc02_conformance.rs` 提供带预构建前置的局部 CLI/SDK 一致性见证；完整外部 Agent 运行合同验收另由 [`external-agent-runtime-contract-validation.manual.md`](../../testing/manual/external-agent-runtime-contract-validation.manual.md) 承接。上述局部见证不代签公开 `/v1/game` 写入、问答、审批或真实外部 Runtime 体验。私有正文仍由协作设计所述 Runtime 受控存储保存，应用不获取世界存储挂载权。
 
 <a id="api-first-session-composition"></a>
 ### 4.3 首局、合法能力与恢复的同一组合

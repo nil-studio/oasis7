@@ -15,7 +15,7 @@ fn public_scope_platform_contract() {
     assert!(!root.exists());
     let budget = MemoryBudget::new(32 << 20, 0).unwrap();
     let scope = VerifiedAssetScope::create_new(LocalCasStore::new(&root), &budget, [7; 16]);
-    if cfg!(unix) {
+    if cfg!(any(unix, windows)) {
         let scope = scope.unwrap();
         assert!(root.is_dir());
         assert!(budget.used() > 0);

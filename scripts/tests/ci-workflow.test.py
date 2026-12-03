@@ -320,12 +320,10 @@ def rust_cache_steps(job):
 
 def portable_cache_container_layout(job, kind):
     """Validate the finite container ABI before reusing the original save guards."""
-    image = {'browser': 'ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9',
-             'worker': 'ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3'}[kind]
-    published_worker = 'ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb'
-    if kind == 'worker' and ('      image: ghcr.io/nil-studio/oasis7/' + published_worker + '\n') in job:
-        image = published_worker
-    container = ('    container:\n      image: ghcr.io/nil-studio/oasis7/' + image +
+    repo = {'browser': 'ci-runtime', 'worker': 'ci-rust-build'}[kind]
+    image_match = re.search(r'^      image: (ghcr\.io/nil-studio/oasis7/' + re.escape(repo) + r'@sha256:[0-9a-f]{64})$', job.split('    steps:', 1)[0], re.M)
+    assert image_match, f'portable cache {kind} requires pinned {repo} digest'
+    container = ('    container:\n      image: ' + image_match.group(1) +
                  '\n      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n'
                  '      options: --user 1001:1001 --init' +
                  (' --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec' if kind == 'worker' else '') +
@@ -398,11 +396,8 @@ def portable_cache_host_layout(job, kind):
         return portable_cache_container_layout(job, kind)
     if 'id: portable-cache-image' not in job:
         return job
-    images = {
-        'browser': 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9',
-        'worker': 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3',
-    }
-    assert f'          image={images[kind]}\n' in job
+    repo = {'browser': 'ci-runtime', 'worker': 'ci-rust-build'}[kind]
+    assert re.search(r'^          image=ghcr\.io/nil-studio/oasis7/' + re.escape(repo) + r'@sha256:[0-9a-f]{64}$', job, re.M), f'portable cache host lane {kind} requires pinned {repo} digest'
     assert 'packages: read' in job and '    container:' not in job
     assert 'docker --config "$config" pull "$image"' in job
     assert 'test "$(id -u):$(id -g)" = 1001:1001' in job
@@ -746,8 +741,9 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
         header = producer.split('    steps:', 1)[0]
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
-        assert re.findall(r'^      image: (.+)$', header, re.M) == [image], 'unknown Web image writer'
+        images = re.findall(r'^      image: (.+)$', header, re.M)
+        assert len(images) == 1 and re.fullmatch(r'ghcr\.io/nil-studio/oasis7/ci-rust-release-web@sha256:[0-9a-f]{64}', images[0]), 'unknown Web image writer'
+        image = images[0]
         assert '      options: --user 1001:1001 --init\n' in header
         assert '      RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in header
         assert 'volumes:' not in header and '--privileged' not in header
@@ -756,6 +752,11 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         registered = (namespace, '.github/workflows/rust-cache.yml', 'web-wasm-cache')
         assert families.get(family) == registered, 'Web image registry must match the exact image namespace'
         assert [name for name, identity in families.items() if identity[0] == namespace] == [family]
+        if 'release_gate_web' in release_jobs and '    container:' in release_jobs['release_gate_web'].split('    steps:', 1)[0]:
+            gate_web = release_jobs['release_gate_web']
+            assert "'" + image + "'" in gate_web, 'release_gate_web container image must match web-wasm-cache writer digest'
+            assert 'RUST_RELEASE_WEB_IMAGE: ' + image + '\n' in gate_web, 'release_gate_web env image must match writer digest'
+            assert 'shared-key: ' + namespace + '\n' in gate_web, 'release_gate_web shared-key must match writer namespace'
     active = []
     for path, workflow, jobs in (('.github/workflows/rust-cache.yml', cache_workflow, cache_jobs),
                                  ('.github/workflows/release-packages.yml', release_workflow, release_jobs)):
@@ -858,9 +859,7 @@ def full_regression_cache_token_steps(job):
     if 'GH_TOKEN:' not in job:
         return []
     header, steps = job.split('    steps:\n', 1)
-    image = ('      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-             '@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n')
-    assert image in header and '        --user 1001:1001 --init\n' in header
+    assert re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:[0-9a-f]{64}$', header, re.M) and '        --user 1001:1001 --init\n' in header
     assert not any(option in header for option in ('--privileged', '--group-add', 'docker.sock'))
     assert re.search(r'^    permissions:\n      contents: read\n      actions: read\n      packages: read\n(?=    [a-z])', header, re.M)
     assert '    cache-mode: write\n' in header and '    timeout-minutes: 210\n' in header
@@ -912,7 +911,7 @@ class Workflow(unittest.TestCase):
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       options: >-
         --user 1001:1001 --init
     steps:
@@ -932,7 +931,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(full_regression_cache_token_steps('    steps:\n'), [])
         for changed in (
             accepted.replace('actions: read', 'actions: write'),
-            accepted.replace('b6bf45ef', '06bf45ef'),
+            accepted.replace('ci-rust-full-regression@sha256:', 'ci-rust-build@sha256:'),
+            accepted.replace('@sha256:' + 'a' * 64, ':latest'),
+            accepted.replace('@sha256:' + 'a' * 64, '@sha256:short'),
             accepted.replace('1001:1001', '0:0'),
             accepted.replace('--init\n', '--init\n        --privileged\n'),
             accepted.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'"),
@@ -1139,7 +1140,7 @@ class Workflow(unittest.TestCase):
             return 'FAMILIES = ' + repr({'release-web': identity})
         self.assertFalse(web_cache_layout(native, old_release, source(old_identity)))
         self.assertTrue(web_cache_layout(new_cache, new_release, source(new_identity)))
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:' + '1' * 64
         image_namespace = 'ci-rust-release-web-' + image.split('@sha256:', 1)[1]
         image_identity = (image_namespace, new_identity[1], new_identity[2])
         image_registry = 'FAMILIES = ' + repr({'release-web': new_identity, 'release-web-image': image_identity})
@@ -1149,6 +1150,7 @@ class Workflow(unittest.TestCase):
         self.assertTrue(web_cache_layout(image_cache, new_release, image_registry))
         for bad_cache, bad_registry in (
                 (image_cache.replace(image, image.replace('ci-rust-release-web@', 'ci-rust-viewer@')), image_registry),
+                (image_cache.replace(image, 'ghcr.io/nil-studio/oasis7/ci-rust-release-web:latest'), image_registry),
                 (image_cache.replace(image_namespace, namespace), image_registry),
                 (image_cache, source(new_identity)),
                 (image_cache + '  extra-writer:\n    steps:\n' + web_step, image_registry)):
@@ -1553,10 +1555,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertIn(command, compiler)
             self.assertIn(command, JOBS['net'])
         if '    container:' in preview:
-            for text in ("matrix.group == 'baseline' && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9'",
-                         "matrix.group == 'net' && 'ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6'",
-                         "|| 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c'",
-                         'cache-mode: none', 'packages: read', '--user 1001:1001 --init',
+            for pattern in (
+                r"matrix\.group == 'baseline' && 'ghcr\.io/nil-studio/oasis7/ci-runtime@sha256:[0-9a-f]{64}'",
+                r"matrix\.group == 'net' && 'ghcr\.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:[0-9a-f]{64}'",
+                r"\|\| 'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}'",
+            ):
+                self.assertRegex(preview, pattern)
+            for text in ('cache-mode: none', 'packages: read', '--user 1001:1001 --init',
                          "if: matrix.group == 'rust_baseline'", 'tool: cargo-deny@0.19.9',
                          "'includes_container_initialization': False", "python3 -m venv"):
                 self.assertIn(text, preview)
@@ -1869,11 +1874,26 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertIn('actions: read', admission)
         self.assertNotIn('write', admission)
         self.assertIn('ref: ${{ github.workflow_sha }}', admission)
+        trust = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
+        probe = 'git -C "$GITHUB_WORKSPACE" show "$GITHUB_WORKFLOW_SHA:.github/workflows/rust.yml" >/dev/null'
+        self.assertEqual(admission.count(trust), 1)
+        self.assertEqual(admission.count(probe), 1)
+        self.assertLess(admission.index('ref: ${{ github.workflow_sha }}'), admission.index(trust))
+        self.assertLess(admission.index(trust), admission.index(probe))
+        self.assertLess(admission.index(probe), admission.index('id: admit'))
         self.assertEqual(admission.count('GH_TOKEN: ${{ github.token }}'), 1)
         without_admitted_uploads = without_admitted_uploads.replace(admission, '', 1)
-        for step in full_regression_cache_token_steps(full_jobs()['full-regression']):
-            without_admitted_uploads = without_admitted_uploads.replace(
-                step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
+        full_wf_jobs = full_jobs()
+        for step in full_regression_cache_token_steps(full_wf_jobs['full-regression']):
+            without_admitted_uploads = without_admitted_uploads.replace(step, step.replace('          GH_TOKEN: ${{ github.token }}\n', '', 1), 1)
+        full_reg_digests = {}
+        for job_name in ('full-regression-provider', 'full-regression-builtins', 'full-regression', 'candidate-full-regression-provider', 'candidate-full-regression-builtins', 'candidate-full-regression'):
+            if job_name in full_wf_jobs and '    container:' in full_wf_jobs[job_name].split('    steps:\n', 1)[0]:
+                m = re.search(r'^      image: (ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:[0-9a-f]{64})$', full_wf_jobs[job_name].split('    steps:\n', 1)[0], re.M)
+                self.assertIsNotNone(m, job_name)
+                full_reg_digests[job_name] = m.group(1)
+        if full_reg_digests:
+            self.assertEqual(len(set(full_reg_digests.values())), 1, full_reg_digests)
         self.assertNotIn('GH_TOKEN:', without_admitted_uploads)
         cache_workflow, _ = self.shared_cache_workflow()
         without_admitted_uploads = cache_workflow

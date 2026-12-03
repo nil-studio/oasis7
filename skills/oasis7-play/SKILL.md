@@ -34,9 +34,9 @@ not a world receipt. Provider/model costs need their separately approved limits.
 The raw `--config` examples below apply only to a trusted prepared-world device
 profile; model socket callers must use the equivalent `args` form.
 
-## 托管控制客户端
+## 托管控制客户端（历史参考，已由 #7317 退役）
 
-仅在操作者明确提供托管控制 socket 时，遵循[托管控制参考](references/custody-control.md)。该模式使用独立 Host 保管凭据，模型只能调用闭合 Control；当前不开放业务 Actions、原件 Read 或独立世界清理，不能转用普通设备配置绕过缺失能力。
+原独立托管控制 socket CLI（`custody-control-call`、`custody-host-*`）已随 #7317 从 `oasis7_game_client` 移除，不再作为现行可调用命令；[托管控制参考](references/custody-control.md)仅保留历史安全边界供追溯。现行可用的独立 Dev/Test 账号工具（`dev-test-accounts-v1`）、`broker-call` 入口与现行托管身份边界各自独立，不等价于已退役的托管控制 socket，也不得转用普通设备配置绕过缺失能力。
 
 ## Browser client Context recovery
 

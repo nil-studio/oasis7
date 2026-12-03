@@ -27,6 +27,8 @@ impl<W: Write> Write for CompressionOutput<W> {
 }
 
 pub(super) fn open_existing_blob(path: &Path) -> std::io::Result<Option<fs::File>> {
+    #[cfg(windows)]
+    crate::windows_local::validate_path(path)?;
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -233,6 +235,8 @@ impl LocalCasStore {
     }
 
     pub(super) fn ensure_dirs(&self) -> Result<(), WorldError> {
+        #[cfg(windows)]
+        crate::windows_local::validate_path(&self.root)?;
         fs::create_dir_all(&self.root)?;
         fs::create_dir_all(&self.blobs_dir)?;
         Ok(())
@@ -355,7 +359,7 @@ impl LocalCasStore {
         if !path.exists() {
             return Ok(false);
         }
-        fs::remove_file(path)?;
+        crate::remove_local_file(path)?;
         Ok(true)
     }
 
@@ -407,7 +411,7 @@ impl LocalCasStore {
             if pins.contains(&entry.hash) {
                 continue;
             }
-            fs::remove_file(&entry.path)?;
+            crate::remove_local_file(&entry.path)?;
             total_bytes = total_bytes.saturating_sub(entry.size);
             freed = freed.saturating_add(entry.size);
         }
@@ -528,7 +532,7 @@ impl LocalCasStore {
                 continue;
             }
             let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-            fs::remove_file(&path)?;
+            crate::remove_local_file(&path)?;
             freed = freed.saturating_add(size);
         }
         Ok(freed)

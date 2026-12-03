@@ -80,7 +80,6 @@ def build_variants(root, profile):
         # Use the image lane's baseline feature contexts. The host-only game
         # client and local signer stay in their existing host cache family.
         cargo('context-test', 'test', ['-p', 'oasis7_context', '--all-targets'])
-        cargo('wasm-executor-lib-test', 'test', ['-p', 'oasis7_wasm_executor', '--features', 'wasmtime', '--lib'])
         cargo('wasm-executor-all-test', 'test', ['-p', 'oasis7_wasm_executor', '--features', 'wasmtime', '--all-targets'])
         # Warm the heavy workspace-support-other (image) compile contexts that
         # otherwise cold-compile for 20+ minutes on every expanded PR.
@@ -99,6 +98,7 @@ def build_variants(root, profile):
         cargo('client-api-test', 'test', ['-p', 'oasis7_client_api', '--lib'])
         cargo('agent-api-check', 'check', ['-p', 'oasis7_agent_api', '--all-targets'])
         cargo('agent-api-test', 'test', ['-p', 'oasis7_agent_api'])
+        cargo('private-fs-test', 'test', ['-p', 'oasis7_private_fs', '--lib'])
     else:
         # Tooling's real repository work resolves the standalone lockfiles.
         # Its temporary Rust fixtures are local and do not share root targets.

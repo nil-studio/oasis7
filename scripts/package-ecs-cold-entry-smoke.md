@@ -116,10 +116,20 @@ must fail with fixed outcome categories rather than an ambiguous success claim.
 The forwarding server terminates actual temporary CA TLS and forwards each
 request unchanged to the actual HTTP service. It discards one successful actual
 machine-registration completion response and one successful actual binding
-response. It then restarts the Game Client command with the same vault and
+response. It then restarts the **Game Client** command with the same vault and
 operation identities. The flow must reach complete, prove both losses occurred,
 and retain the canonical identities after another completed-workflow restart.
 No synthetic success response is produced.
+
+In the standard fixture (`scripts/package-ecs-cold-entry-fixture.py`, which enables
+real Chain Runtime restart), the smoke harness (`scripts/package-ecs-cold-entry-smoke.py`)
+also performs a separate controlled **Chain Runtime process restart**: it checks the
+original launch configuration, restarts the Chain Runtime process cleanly, verifies a
+fresh signed readback after restart, and confirms the committed position does not
+regress. This produces an independent `committed_policy_restart` section in the receipt;
+an external fixture that omits `committed_policy_restart` cannot sign off the standard
+packaging check. A controlled exit-and-restart proves only that bounded restart path
+and is not a crash, power-loss, cross-host, or live model playtest proof.
 
 Both initial entry and the completed-workflow restart require an explicit
 `complete` stage with `confirmed` state; a zero exit code with an unknown state
@@ -151,7 +161,9 @@ Cleanup skips already reaped leader PIDs because their numeric IDs may have
 been reused. CI job containment or an operator-owned systemd cgroup must contain
 unexpected orphan descendants; verify that containment separately. The receipt
 does not certify complete descendant cleanup. A
-`receipt.json` records success only after all actual verification commands succeed.
+`receipt.json` records success only after all actual verification commands succeed
+(including both the Game Client completed-workflow restart and, for standard fixture
+runs, the independent `committed_policy_restart` Chain Runtime restart receipt).
 On failure it contains only fixed diagnostic enums, exit code, attempt count and
 the two response-loss flags. A nonzero or oversized probe additionally records
 `probe_failure` with its exit code, output byte count and an exact allowlisted

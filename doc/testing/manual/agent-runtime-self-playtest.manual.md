@@ -274,7 +274,7 @@ Refs #5534。首版本地管理 CLI 使用运营者 OS 主体和 0700 私有目�
 
 `oasis7_dev_test_sessions --call APPROVED_SOCKET` 从可信宿主stdin接收credential、method及可选grant_ref/session_ref/expires_at_unix。method仅有accounts、open、close、describe、task、capabilities。session_ref不能单独认证。打开和业务读取复核目录原生current_account与Executor配置的实际身份、环境和fence，再复用正式Client；不调用context、不写世界。累计用量复用共同grant/caller账本，不随session或别名变化。普通重启清空内存会话，保留账本；管理者确认旧进程停止后清理遗留socket再启动。
 
-固定组合 `2f292a3926da2f171593ea693d5f7475eb526049` 与目录／原生环境前置 `7193eb838ba088c0d0e3e138770c50d5755317a9` 已完成真实A/B读取、A→B→A、重启／累计用量／关闭／停用／到期边界及合法新增C不改变旧A/B会话、授权和用量；相关说明见 PR #5552。该证据来自受控原生CLI消费者，没有以空目录或mock代签。后续真实外部模型使用由#5538/#5539承接，当前仍blocked；本只读前置不声明外部模型或世界写入通过。合入真实main后的本次检查只证明代码整合，不改写既有受测source/build组合。
+固定组合 `2f292a3926da2f171593ea693d5f7475eb526049` 与目录／原生环境前置 `7193eb838ba088c0d0e3e138770c50d5755317a9` 已完成真实A/B读取、A→B→A、重启／累计用量／关闭／停用／到期边界及合法新增C不改变旧A/B会话、授权和用量；相关说明见 PR #5552。该证据来自受控原生CLI消费者，没有以空目录或mock代签。本只读前置不声明真实外部模型、跨隔离主体或世界写入已通过；历史跟踪时间线见 #5538（局部记录仅覆盖 A/B 本机 stdio 与恢复）与 #5539，两者已停止跟踪，不在此作为现行承接或改写为通过。合入真实main后的检查只证明代码整合，不改写既有受测source/build组合。
 
 运行中的策略仅通过可信运营者命令更新：`oasis7_dev_test_sessions --apply PRIVATE_CONFIG CANDIDATE_CONFIG`、`--disable-account PRIVATE_CONFIG ACCOUNT_REF`、`--enable-account PRIVATE_CONFIG ACCOUNT_REF`。命令与只读worker共用控制/准入锁；账号状态持久化到目录，策略及其授权版本先持久化后报告成功。变更授权范围或重新启用递增版本使旧会话失效，新增无关grant不改旧grant版本。启用账号不会自动启用其旧授权。不得绕过这些命令直接编辑运行中的策略或停用状态；普通账号登记/别名变更继续用既有目录入口，目录写入共用catalog.lock。
 
@@ -282,9 +282,9 @@ Refs #5534。首版本地管理 CLI 使用运营者 OS 主体和 0700 私有目�
 
 策略中的grant_generation_high_water由可信管理入口维护并持久保存，包括已移除的grant_ref；不能删掉该历史。移除后重新添加同名授权必须采用更高代数，旧session_ref不会复活。executor_config_digest是可信宿主为执行器配置原始bytes固定的BLAKE3摘要；读取从同一受信fd取得bytes后核对pin，完整配置（含task fence）变化立即拒绝，管理员更新pin时升授权版本并建立新会话。不可把同resource名字仍相同视为原资源合同仍相同。
 
-### 固定写工具与原操作恢复（#5536，候选）
+### 固定写工具与原操作恢复（#5536）
 
-Refs #5076、#5536。Trace refs: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5。固定前置 #5552 的 `2f292a3926da2f171593ea693d5f7475eb526049`，真实世界证据按下述固定组合记录，外部模型验收仍blocked。
+Refs #5076、#5536。Trace refs: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5。固定前置 #5552 的 `2f292a3926da2f171593ea693d5f7475eb526049`（#5536 已关闭 completed，#5076 关闭范围仅覆盖收窄后的独立账号服务，原过程时间线见各自 Issue）。真实世界证据按固定组合记录；真实外部模型与隔离环境试玩验收仍未证明，不因上述历史任务关闭而视为通过。
 
 可信管理者在会话授权中明确 `methods` 的 `context`／`move`／`lookup`，以及 `move_targets` 的有限厘米坐标列表；默认没有写权限。更新目标列表使旧会话失效，扩大权限须重新开会话。模型只提交固定字段，不提供账号配置、origin、原始Action或解锁。以下是可信宿主注入认证后的结构示意，坐标必须先从实际隔离世界核验：
 

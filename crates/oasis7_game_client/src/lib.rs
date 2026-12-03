@@ -700,3 +700,6 @@ pub mod orthogonal_native_cli;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_blob_download;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native_blob_upload;

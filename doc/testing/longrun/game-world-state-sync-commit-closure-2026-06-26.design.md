@@ -313,7 +313,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求为 [REQ-D
 
 #### 判定与交付边界
 
-required 只判本地确定性输入、编码、工件身份、原子性和故障 seam；最终 DWE-004 / DE-4 保持 `test_tier_full`，在同候选真实合法 authority、持久恢复和适用消费者上共同完成。`bft` 使用当时全部活动验证者重执行/attestation 与正式 inclusion；受控单权威使用其正式双端提交/恢复条件。单权威、工程 scope 或两个本地目录不能代签 BFT、独立故障域或根组合要求的另一 profile。
+required 只判本地确定性输入、编码、工件身份、原子性和故障 seam；最终 DWE-004 / DE-4 保持 `test_tier_full`，在同候选真实合法 authority、非空后缀续跑、激活/权限拒绝、持久恢复和适用消费者上共同完成。`bft` 使用当时全部活动验证者重执行/attestation 与正式 inclusion；受控单权威按适用 profile 映射：旧受保护 P/R 使用其正式双端提交/恢复条件，Stage S1 使用实际 WAL 持久提交与恢复条件。凡仍宣称独立故障域能力的 profile，依旧需要对应的独立故障域证据，单权威本机演练、工程 scope 或两个本地目录不能代签 BFT、独立故障域或根组合要求的另一 profile。
 
 QA 按每个子场景保存执行/未执行、预期与实际、原 bytes/digest/定位和拒绝原因；最终说明实际覆盖的 profile、节点/软件、窗口、消费者与恢复路径。模型、GPU/native、正式证明或旧工件缺失只阻断依赖它们的结论，其他独立局部结果可保留。完整组合缺任一适用子场景仍为未完成；既有测试定义、shape green、历史 run 或本文合入不填补缺项。
 
