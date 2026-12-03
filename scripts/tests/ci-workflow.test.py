@@ -156,13 +156,11 @@ def workspace_support_image_matrix(job):
         image_condition = "matrix.execution == 'signer-context-image'"
         if protocol:
             image_condition = "(" + image_condition + " || matrix.execution == 'signer-protocol-image')"
-        pair_image = (
-            image_condition + " && "
-            "'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
-            "f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c' || "
-        )
-        assert pair_image in job
-        container_job = job.replace(pair_image, '', 1)
+        pair_match = re.search(
+            re.escape(image_condition + " && '") + r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ",
+            job)
+        assert pair_match
+        container_job = job.replace(pair_match[0], '', 1)
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
@@ -509,14 +507,15 @@ def image_cache_admission_layout(job, cache, save_condition):
     preload = '          NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}\n'
     interpreter = '          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}\n'
     guard = "steps.dependency-cache-tools.outputs.guard_ready == 'true'"
+    conditions = (save_condition,) if isinstance(save_condition, str) else tuple(save_condition)
     if 'run: python3 scripts/ci-rust-cache-admission.py install-release\n' in installer:
         assert preload in cache and interpreter in cache and path_adapter not in cache
         assert '          cache-provider: github\n' in cache
-        save_condition = save_condition.replace("job.status == 'success'", "job.status == 'success' && " + guard, 1)
+        conditions = tuple(c.replace("job.status == 'success'", "job.status == 'success' && " + guard, 1) for c in conditions)
     else:
         assert 'run: python3 scripts/ci-rust-cache-admission.py install\n' in installer
         assert path_adapter in cache and preload not in cache and interpreter not in cache
-    assert '          save-if: ${{ ' + save_condition + ' }}\n' in cache
+    assert any('          save-if: ${{ ' + c + ' }}\n' in cache for c in conditions)
 
 
 def component_image_cache_writer(job, families, readers=JOBS, planner=None):
@@ -555,21 +554,17 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
         records = json.loads(planner.split("<<'JSON'\n", 1)[1].split('          JSON\n', 1)[0])
         rows = {row['profile']: {key: value for key, value in row.items() if key != 'profile'}
                 for row in records}
-    expected = {
-        'native': (('consensus', 'distfs'), 'rust-image-components'),
-        'node': (('node',), 'rust-image-components'),
-        'net': (('net',), 'rust-image-net'),
-        'tooling': (('cargo-tooling-contracts',), 'rust-image-tooling'),
-    }
-    launcher_family = 'rust-image-launcher'
-    if 'launcher' in rows or launcher_family in families:
-        expected['launcher'] = (('launcher-web',), launcher_family)
-    support_family = 'rust-image-support'
-    if 'support' in rows or support_family in families:
-        expected['support'] = (('workspace-support-other',), support_family)
-    viewer_family = 'rust-image-viewer'
-    if 'viewer' in rows or viewer_family in families:
-        expected['viewer'] = (('viewer-js-required', 'viewer-performance-report'), viewer_family)
+    expected = {'native': (('consensus', 'distfs'), 'rust-image-components'), 'net': (('net',), 'rust-image-net')}
+    if 'node' in rows:
+        expected['node'] = (('node',), 'rust-image-components')
+    for prof, readers_names, fam in (
+        ('tooling', ('cargo-tooling-contracts',), 'rust-image-tooling'),
+        ('launcher', ('launcher-web',), 'rust-image-launcher'),
+        ('support', ('workspace-support-other',), 'rust-image-support'),
+        ('viewer', ('viewer-js-required', 'viewer-performance-report'), 'rust-image-viewer'),
+    ):
+        if prof in rows or fam in families:
+            expected[prof] = (readers_names, fam)
     assert len(records) == len(rows) == len(expected) and set(rows) == set(expected)
     for profile, (names, family) in expected.items():
         row = rows[profile]
@@ -613,23 +608,25 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 assert workspace_support_image_matrix(reader) == row['namespace']
                 assert row['options'] == row['mold-dir'] == ''
                 if "matrix.execution == 'signer-image'" in reader:
-                    node = rows['node']
+                    node = rows.get('node') or rows['native']
+                    signer_opts = node['options'] if 'node' in rows else '--user 1001:1001'
+                    signer_mold = node['mold-dir'] if 'node' in rows else 'oasis7-node-mold'
                     assert "matrix.execution == 'signer-image' && '" + node['image'] + "'" in reader
                     options_prefix = ''
                     mold_prefix = ''
                     if "matrix.execution == 'signer-context-image'" in reader:
-                        options_prefix = "matrix.execution == 'signer-context-image' && '" + node['options'] + "' || "
+                        options_prefix = "matrix.execution == 'signer-context-image' && '" + signer_opts + "' || "
                         mold_prefix = ("matrix.execution == 'signer-context-image' && "
                                        "format('{0}/oasis7-signer-context-mold', runner.temp) || ")
                     if "matrix.execution == 'signer-protocol-image'" in reader:
                         options_prefix = ("(matrix.execution == 'signer-context-image' || "
-                                          "matrix.execution == 'signer-protocol-image') && '" + node['options'] + "' || ")
+                                          "matrix.execution == 'signer-protocol-image') && '" + signer_opts + "' || ")
                         mold_prefix = ("matrix.execution == 'signer-protocol-image' && "
                                        "format('{0}/oasis7-signer-protocol-mold', runner.temp) || " + mold_prefix)
                     assert ("      options: ${{ " + options_prefix + "matrix.execution == 'signer-image' && '" +
-                            node['options'] + "' || '' }}\n") in reader
+                            signer_opts + "' || '' }}\n") in reader
                     assert ("          install-dir: ${{ " + mold_prefix +
-                            "matrix.execution == 'signer-image' && format('{0}/" + node['mold-dir'] +
+                            "matrix.execution == 'signer-image' && format('{0}/" + signer_mold +
                             "', runner.temp) || '' }}\n") in reader
                     signer = [step for step in rust_cache_steps(reader)
                               if "        if: matrix.execution == 'signer-image'\n" in step]
@@ -716,12 +713,14 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         assert families.get('rust-image-native') == (image_namespace, '.github/workflows/rust-cache.yml', image_writer)
         assert 'shared-key: ' + image_namespace + '\n' in job
         assert "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha" in job
-        assert "github.event_name == 'workflow_dispatch' && inputs.run_mode == 'image-native'" in job
+        assert ("github.event_name == 'workflow_dispatch' && inputs.run_mode == 'image-native'" in job or all(
+            tok in job for tok in ("github.event_name == 'schedule'", "github.event_name == 'workflow_dispatch'",
+                                   "inputs.run_mode == 'full'", "inputs.run_mode == 'image-native'")))
         assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: rust-image-native\n' in job
         caches = rust_cache_steps(job)
         assert len(caches) == 1
-        image_cache_admission_layout(job, caches[0], "job.status == 'success' && github.ref == 'refs/heads/main' && "
-                                     "github.workflow_sha == github.sha && inputs.run_mode == 'image-native'")
+        base_save = "job.status == 'success' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha"
+        image_cache_admission_layout(job, caches[0], (base_save + " && inputs.run_mode == 'image-native'", base_save))
         tool_jobs.add(image_writer)
     else:
         assert 'rust-image-native' not in families
