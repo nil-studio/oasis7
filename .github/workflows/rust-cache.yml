@@ -182,11 +182,12 @@ jobs:
       packages: read
     if: >-
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      github.event_name == 'workflow_dispatch' && inputs.run_mode == 'image-native'
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+       (inputs.run_mode == 'full' || inputs.run_mode == 'image-native')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -211,13 +212,20 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
+      - name: Check same-SHA cache idempotency
+        id: cache-idempotency
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
       - name: Stabilize Rust cache toolchains
+        if: steps.cache-idempotency.outputs.skip != 'true'
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - name: Install dependency cache admission
         id: dependency-cache-tools
         run: python3 scripts/ci-rust-cache-admission.py install-release
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         id: native-cache
+        if: steps.cache-idempotency.outputs.skip != 'true'
         env:
           NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
           OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
@@ -225,14 +233,14 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3
+          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
-          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && inputs.run_mode == 'image-native' }}
+          save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
           cache-on-failure: false
       - name: Warm the exact pixel-world bridge and rust-baseline dependency contexts
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.cache-idempotency.outputs.skip != 'true'
         run: |
           env -u RUSTC_WRAPPER cargo test --locked -p pixel_world_bridge --lib --no-run
           env -u RUSTC_WRAPPER cargo check --locked -p pixel_world_bridge --target wasm32-unknown-unknown
@@ -271,28 +279,16 @@ jobs:
         include:
           - profile: native
             family: rust-image-components
-            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
-            namespace: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
+            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+            namespace: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
             options: ''
             mold-dir: ''
-          - profile: node
-            family: rust-image-components
-            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
-            namespace: ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f
-            options: --user 1001:1001
-            mold-dir: oasis7-node-mold
           - profile: net
             family: rust-image-net
             image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
             namespace: ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
             options: --user 1001:1001
             mold-dir: oasis7-net-mold
-          - profile: tooling
-            family: rust-image-tooling
-            image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc
-            namespace: ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc
-            options: ''
-            mold-dir: ''
           - profile: support
             family: rust-image-support
             image: ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
