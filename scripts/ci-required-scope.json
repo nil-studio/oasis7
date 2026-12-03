@@ -2272,7 +2272,7 @@
     "oasis7_launcher_backend": {"ordinary_package": true, "no_default_features_production_check": true},
     "oasis7_local_signer": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_signer", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_model_provider": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_model_provider", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
-    "oasis7_net": {"ordinary_package": false},
+    "oasis7_net": {"ordinary_package": false, "group_library_proof": {"group": "net"}},
     "oasis7_node": {"ordinary_package": true},
     "oasis7_observability": {"ordinary_package": true},
     "oasis7_ops_tools": {"ordinary_package": true},
@@ -3845,7 +3845,8 @@
         "scripts/submit-module-release-attestation.sh",
         "scripts/tests/network-tier-manifest-v2*.test.py",
         "scripts/tests/provider-parity-p0-runtime-perf*.test.sh",
-        "scripts/tests/public-testnet-release-train-drill*.test.sh"
+        "scripts/tests/public-testnet-release-train-drill*.test.sh",
+        "scripts/tests/oasis7-node-wasm-metrics-monitor.test.py"
       ],
       "groups": [
         "operational_contracts"

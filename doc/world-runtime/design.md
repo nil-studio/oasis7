@@ -768,3 +768,18 @@ Native上传POST `/v1/blobs/upload`，原JSON lowerhex≤8192、证书为唯一L
 仅strict presign回复后才读源/send；AlreadyPresent不读源。Native复用无proxy/redirect/retry/自动解压HTTP策略，一个操作绝对deadline，ticket期限从presign开始保守计，不因响应晚到重置；所有回复有界读取且严格EOF/shape/签名，unknown不伪造Stored。票据期限独立于成功发布资产600 Host ticks TTL。
 后继唯一HTTP owner将共享header8/IO16/8MiB预算；有效generation内actor/epoch/nonce原digest冲突409，同原件重用，失败/完成记录至票据截止，满429不逐出有效历史，截止或重启旧token无效；重新presign重查当前授权/CAS，不声称跨restart永久nonce ledger。持久业务幂等仍唯一Host WAL。服务端必须实际lease+slot保持到末次World授权与ACK完成，释放实际入站chunk后finish；Native TCP fixture不证明该服务、GC、Host或Web实现。
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；承接上文正交wire与resource预算，完整Web上传/Host/Continue仍后继。
+
+
+#### 共享HTTP数据服务的运输生命周期
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；#8219消费正式Native上传wire、已合GET及#8212调用方持有lease能力，不提供Host控制或业务安装证明。
+
+新的可选服务以单一owner借用CurrentWorld/BlobProvider，GET、presign与upload共用同一8个header票、16个owned传输槽及父预算；旧GET入口保持原物理读取lease/slot至footer合同。新服务的GET尾、AlreadyPresent和Stored均持真实资产lease与槽至末次当前World授权和成功响应写完；上传必须先释放入站块、writer与完整512KiB工作区再切换小ACK租约，期间取得租约失败就不发成功。
+
+请求头总16KiB，原签名JSON≤4096/hex≤8192，证书使用唯一L0原件；所有已用载体在归一化前拒重复和歧义。presign只读有限原JSON body，upload则必须在header阶段完成当前授权、票据归属与精确Content-Length校验并独占原permit后才读帧/取得workspace。Native HTTP1.1已知CL属于本服务当前能力；Web duplex/HTTP2、代理chunked及真实gateway仍须后继验证，不以CORS预检通过代流式上传已支持。
+
+运输history按固定容量保存generation、actor/epoch/nonce及exact原件digest。活票据期间同nonce异原件409，满429且不逐出有效历史；同原件重用原ticket与原期限，失败或完成也保留至截止；lifetime_ms是首次签发最大窗，重放剩余期可能更短，服务端原absolute截止优先，客户端新调用的本机deadline不构成续票。截止或进程重启后旧token无效，history不是永久nonce权威；Completed不能直接重签旧Stored，重复presign必须当前授权、真实CAS续租/导入或重新上传资格。票据期限与资产600Host-tick TTL分离。
+
+帧逐index/精确raw长/由总长推导的proof深度读取，单块≤256KiB，完整CID/尾和声明CL必须一致；错误、断流或deadline均无Stored。CORS只反射配置的精确Origin，OPTIONS只允许相应路由/方法及实际使用的签名、证书、token、content-type字段。所有响应从正式signed Data家族构造，绑定完整World/genesis/service/route/exact raw及全部目标metadata和ticket；签名存储结果不代Host WAL、closedEpoch、World安装或Continue。
+
+HTTP 成功存储回复的线性化点是实际租约存续下的末次完整 World 授权。末次续租以该授权 tick 建立至少600tick资产窗；续租 IO 后再完整授权且 tick 必须相等，否则本次明确拒绝成功，不无限追逐 tick，也不持 World 锁跨 CAS/网络 IO。上传票据签发同样使用完整 refresh 的 tick，不能以只读时钟代替授权。

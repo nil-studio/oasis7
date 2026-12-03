@@ -16,11 +16,11 @@
 
 | 文件 | 在构建、产物、缓存与镜像加速中的职责 | 对应本地单测 |
 | --- | --- | --- |
-| `scripts/ci-workspace-cache.py`、`scripts/ci-cache-archive.py` | 计算 `ordinary-workspace-v1` 等缓存身份、守卫 `main` 可信写权限并打包归档 | `scripts/ci-workspace-cache.test.py`、`scripts/ci-cache-policy.test.py` |
-| `scripts/ci-cache-maintenance.py` | 守卫 20 GB 仓库缓存容量上限，在容量压力下分级回收已停用历史依赖环境 | `scripts/ci-cache-maintenance.test.py` |
-| `scripts/ci-image-cache.py` | 定义 `rust-cache.yml` 各容器组件编译上下文的精确预热命令集合 | `scripts/ci-image-cache.test.py` |
-| `scripts/ci-test-artifacts.py` | 构建普通/Formal 测试产物、暂存 `ordinary` ELF 符号剥离、按需门控 `BuiltinTestArtifact`、并发打包分片产物及 `cache_restore()` 增量 mtime 刷新 | `scripts/ci-formal-process.test.py`、`scripts/ci-builtin-test-resources.test.py` |
-| `scripts/ci-custody-platform.py` | Custody 原生产物副本 `strip`、流式 `zlib` 双摘要压缩打包与原子校验恢复 | `scripts/ci-custody-platform.test.py` |
+| `scripts/ci-workspace-cache.py`、`scripts/ci-cache-archive.py` | 计算 `ordinary-workspace-v1` 等缓存身份、守卫 `main` 可信写权限并打包归档 | `scripts/tests/ci-workspace-cache.test.py`、`scripts/tests/ci-cache-policy.test.py` |
+| `scripts/ci-cache-maintenance.py` | 守卫 20 GB 仓库缓存容量上限，在容量压力下分级回收已停用历史依赖环境 | `scripts/tests/ci-cache-maintenance.test.py` |
+| `scripts/ci-image-cache.py` | 定义 `rust-cache.yml` 各容器组件编译上下文的精确预热命令集合 | `scripts/tests/ci-image-cache.test.py` |
+| `scripts/ci-test-artifacts.py` | 构建普通/Formal 测试产物、暂存 `ordinary` ELF 符号剥离、按需门控 `BuiltinTestArtifact`、并发打包分片产物及 `cache_restore()` 增量 mtime 刷新 | `scripts/tests/ci-formal-process.test.py`（历史 `ci-builtin-test-resources.test.py` 已随 `#7446` 清理） |
+| `scripts/ci-custody-platform.py`（已退役） | 历史 Custody 原生产物副本 `strip`、流式 `zlib` 双摘要压缩打包与原子校验恢复 | 已随 custody Worker 下线退役，不再作为现行测试入口 |
 | `.github/workflows/ci-base-images.yml`、`docker/ci-base/` | 构建、离线自检、Trivy 扫描并发布分层预制 CI 镜像及不可变 `@sha256` 摘要 | `scripts/tests/ci-workflow.test.py` 及镜像目标烟测 |
 
 ---
@@ -85,16 +85,13 @@
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
 
 # 1. 工作区缓存、容量回收与镜像预热上下文单测
-RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-workspace-cache.test.py
-RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-cache-policy.test.py
-python3 scripts/ci-cache-maintenance.test.py
-RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-image-cache.test.py
+RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-workspace-cache.test.py
+RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-cache-policy.test.py
+python3 scripts/tests/ci-cache-maintenance.test.py
+RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-image-cache.test.py
 
-# 2. 测试产物构建、内置 WASM 按需门控与 Custody 剥离压缩单测
-RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-builtin-test-resources.test.py
-TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/ci-formal-process.test.py
-python3 scripts/ci-custody-platform.test.py
-python3 crates/oasis7_custody_worker/scripts/verify-stages.test.py
+# 2. 测试产物构建与分片交付单测（custody 平台测试已随 custody Worker 退役移除）
+TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-formal-process.test.py
 
 # 3. 工作流契约、控制面回归与切片边界检查
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py

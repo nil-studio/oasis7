@@ -258,13 +258,14 @@ class WorkflowCorePart11(unittest.TestCase):
         required_job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
         expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
         self.assertIsNotNone(expr_match, '.github/workflows/rust.yml:oasis7-required must declare partition-bounded timeout-minutes')
-        condition, heavy_raw, fast_raw = re.fullmatch(
-            r'\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*(\d+)\s*\}\}',
+        condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
+            r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
             expr_match.group(1),
         ).groups()
-        heavy_minutes, fast_minutes = int(heavy_raw), int(fast_raw)
+        heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
         self.assertGreater(fast_minutes, 0)
         self.assertLessEqual(fast_minutes, 25)
+        self.assertEqual(int0_minutes, 45)
         self.assertGreater(heavy_minutes, fast_minutes)
         self.assertLessEqual(heavy_minutes, 50)
         heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
@@ -333,7 +334,7 @@ class WorkflowCorePart11(unittest.TestCase):
                 env=dict(os.environ, IS_DRAFT_PR='true', SELECT_RESULT=select_result),
                 text=True, capture_output=True,
             )
-            self.assertEqual(draft_res.returncode, 0, draft_res.stdout + draft_res.stderr)
+            self.assertEqual(draft_res.returncode, 1, draft_res.stdout + draft_res.stderr)
             self.assertIn('::notice::Draft PR skipped main CI jobs', draft_res.stdout + draft_res.stderr)
         ready_ok = subprocess.run(
             ['bash', '-euo', 'pipefail', '-c', gate_step],
@@ -361,6 +362,15 @@ class WorkflowCorePart11(unittest.TestCase):
             self.assertIn(downstream_marker, gate)
         self.assertGreaterEqual(gate.count(draft_step_guard), 6)
         self.assertIn(draft_step_guard, JOBS['select'])
+        # JOBS expands step aliases; check the actual executable steps in both jobs.
+        for job_name in ('select', 'required-gate'):
+            steps = re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[job_name], re.M | re.S)
+            for name in ('Select Windows Runtime and CAS contracts independently',
+                         'Select Windows client libraries independently'):
+                with self.subTest(job=job_name, step=name):
+                    matches = [step for step in steps if f'name: {name}\n' in step]
+                    self.assertEqual(len(matches), 1)
+                    self.assertIn(draft_step_guard, matches[0])
 
         select_job = JOBS['select']
         self.assertIn('permissions:\n      contents: read\n      actions: read', select_job)
@@ -460,7 +470,9 @@ print({m0!r})
         )
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
-                      'distfs', 'node', 'net', 'scenario-regression'):
+                      'distfs', 'node', 'net', 'scenario-regression', 'fleet-health',
+                      'viewer-js-required', 'windows-local-wal', 'formal-debug-build',
+                      'formal-endpoint-build'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
@@ -477,6 +489,14 @@ print({m0!r})
                 'needs.select.outputs.run_scenario_regression': 'true',
                 'needs.select.outputs.run_pixel_world_bridge': 'false',
                 'needs.select.outputs.run_cargo_tooling_contracts': 'false',
+                'needs.select.outputs.run_fleet_health': 'true',
+                'needs.select.outputs.run_windows_rollout': 'false',
+                'needs.select.outputs.run_viewer_js_required': 'true',
+                'needs.select.outputs.run_viewer_performance_report': 'false',
+                'needs.select.outputs.run_site_quality': 'false',
+                'needs.select.outputs.run_windows_wal': 'true',
+                'needs.select.outputs.run_windows_cas': 'false',
+                'needs.select.outputs.run_formal_process': 'true',
                 'needs.select.outputs.trusted_source': 'false',
                 'needs.select.outputs.workspace_support_partitions': ['other'],
                 'fromJSON(needs.select.outputs.workspace_support_partitions)': ['other'],
@@ -505,6 +525,9 @@ print({m0!r})
             self.assertTrue(effective_job_condition(
                 cond, dict(base_vals, **{'needs.fast-preflight.result': 'skipped'}), ('success', 'skipped'),
             ), f'{heavy} must run when fast-preflight is skipped')
+        formal_merge = JOBS['formal-test-build']
+        self.assertIn('needs: [select, fast-preflight, formal-debug-build, formal-debug-build-trusted, formal-endpoint-build, formal-endpoint-build-trusted]', formal_merge)
+        self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", formal_merge)
 
         for host_job, overrides in (
             ('node', {'needs.select.outputs.run_node': 'false', 'needs.select.outputs.run_consensus': 'true'}),

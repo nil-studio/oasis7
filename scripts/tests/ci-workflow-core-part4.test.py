@@ -185,15 +185,17 @@ def validate_candidate_graph(workflow, config):
         'os: ${{ (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 && '
         'fromJSON(needs.select.outputs.plan).scope != \'full\' && '
         'fromJSON(needs.select.outputs.plan).scope != \'explicit-full\' && '
-        'join(fromJSON(needs.select.outputs.plan).fleet_health_oses, \',\') != \'\') && '
-        'fromJSON(needs.select.outputs.plan).fleet_health_oses || '
+        'needs.select.outputs.fleet_health_oses != \'\' && '
+        'join(fromJSON(needs.select.outputs.fleet_health_oses), \',\') != \'\') && '
+        'fromJSON(needs.select.outputs.fleet_health_oses) || '
         '((needs.select.outputs.run_fleet_health == \'true\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'full\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'explicit-full\' || '
         '(fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 3 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && '
-        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5)) && '
-        'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\') || fromJSON(\'["windows-2022"]\')) }}'
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && '
+        'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && '
+        'fromJSON(\'["ubuntu-24.04","windows-2022"]\') || fromJSON(\'["windows-2022"]\')) }}'
     )
     if (subcontract_fleet_os not in fleet
             or 'runs-on: ${{ matrix.os }}' not in fleet
@@ -747,6 +749,18 @@ class WorkflowCorePart4(unittest.TestCase):
             '.tmp/builtin-wasm-sync-modules/*.build-receipt.json',
         ])
         self.assertNotIn('continue-on-error:', workflow)
+        planner_job = jobs['plan-wasm-determinism-scope']
+        self.assertIn('git cat-file -e "${trusted_ref}^{commit}"', planner_job)
+        self.assertIn('git cat-file -e "${trusted_ref}:scripts/plan-wasm-determinism-scope.sh"', planner_job)
+        self.assertIn('git show "${trusted_ref}:scripts/plan-wasm-determinism-scope.sh" > "$trusted_planner"', planner_job)
+        self.assertIn('GIT_DIR="${repo_git_dir}" bash "$trusted_planner"', planner_job)
+        self.assertNotIn('./scripts/plan-wasm-determinism-scope.sh', planner_job)
+        self.assertNotIn('base_ref="${{ github.event.pull_request.base.sha }}"', planner_job)
+        wasm_digest = re.search(r'ci-rust-full-regression@(sha256:[0-9a-f]{64})', job)
+        full_digest = re.search(r'ci-rust-full-regression@(sha256:[0-9a-f]{64})', (ROOT / '.github/workflows/rust-full.yml').read_text())
+        self.assertIsNotNone(wasm_digest)
+        self.assertIsNotNone(full_digest)
+        self.assertEqual(wasm_digest.group(1), full_digest.group(1))
         for filename in ('wasm-determinism-gate.yml', 'ci-base-images.yml'):
             workflow = (ROOT / '.github/workflows' / filename).read_text()
             self.assertNotRegex(workflow, r'(?m)^  push:')

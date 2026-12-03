@@ -253,9 +253,9 @@ def windows_gate_dependencies(jobs, gate):
     if 'windows-local-wal' in jobs:
         native = jobs['windows-local-wal']
         wal_gate = section('windows-wal-gate')
-        if (not re.search(r'^    needs: select$', native, re.M)
+        if (not re.search(r'^    needs: \[select, fast-preflight\]$', native, re.M)
                 or not re.search(r'^    runs-on: windows-2022$', native, re.M)
-                or "always() && !cancelled() && needs.select.result == 'success' && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')" not in native
+                or "always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && (needs.select.outputs.run_windows_wal == 'true' || needs.select.outputs.run_windows_cas == 'true' || needs.select.outputs.run_windows_private_fs == 'true')" not in native
                 or 'cargo test "${args[@]}" "$filter" -- --test-threads=1' not in native
                 or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in native):
             raise ValueError('Windows qualification requires the actual native consumer')
@@ -312,8 +312,9 @@ def validate_candidate_graph(workflow, config):
         'os: ${{ (fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version == 1 && '
         'fromJSON(needs.select.outputs.plan).scope != \'full\' && '
         'fromJSON(needs.select.outputs.plan).scope != \'explicit-full\' && '
-        'join(fromJSON(needs.select.outputs.plan).fleet_health_oses, \',\') != \'\') && '
-        'fromJSON(needs.select.outputs.plan).fleet_health_oses || '
+        'needs.select.outputs.fleet_health_oses != \'\' && '
+        'join(fromJSON(needs.select.outputs.fleet_health_oses), \',\') != \'\') && '
+        'fromJSON(needs.select.outputs.fleet_health_oses) || '
         '((needs.select.outputs.run_fleet_health == \'true\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'full\' || '
         'fromJSON(needs.select.outputs.plan).scope == \'explicit-full\' || '
@@ -321,7 +322,7 @@ def validate_candidate_graph(workflow, config):
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 4 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 5 && '
         'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)) && '
-        'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\') || fromJSON(\'["windows-2022"]\')) }}'
+        'fromJSON(\'["ubuntu-24.04","windows-2022"]\') || fromJSON(\'["windows-2022"]\')) }}'
     )
     if (subcontract_fleet_os not in fleet
             or 'runs-on: ${{ matrix.os }}' not in fleet
@@ -494,6 +495,7 @@ class WorkflowCorePart14(unittest.TestCase):
                 continue
             preflight_groups = {
                 'rust_baseline', 'node', 'distfs', 'net', 'launcher_web', 'scenario_regression',
+                'viewer_js_required', 'fleet_health',
             }
             allowed = (
                 ('needs: [select, oasis7-test-build-candidate, oasis7-test-build-trusted]',
@@ -517,7 +519,7 @@ class WorkflowCorePart14(unittest.TestCase):
     def test_candidate_graph_rejects_missing_dependencies_platforms_and_failure_swallowing(self):
         self.assertTrue(validate_candidate_graph(WORKFLOW, CONFIG))
         mutations = [(WORKFLOW, WORKFLOW.replace(', fleet-health', '', 1)),
-                     (WORKFLOW, WORKFLOW.replace('["ubuntu-24.04","windows-2022","macos-15"]', '["ubuntu-24.04","windows-2022"]')),
+                     (WORKFLOW, WORKFLOW.replace('["ubuntu-24.04","windows-2022"]', '["ubuntu-24.04"]')),
                      (WORKFLOW, WORKFLOW.replace('    runs-on: ${{ matrix.os }}', '    runs-on: windows-2022')),
                      (WORKFLOW, WORKFLOW.replace('      fail-fast: false', '      continue-on-error: true')),
                      (WORKFLOW, WORKFLOW.replace('scripts/ci-rust-cache-admission.py install', 'scripts/ci-tests.sh full')),

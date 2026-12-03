@@ -345,7 +345,7 @@ fn seed_default(store: &IncrementalPageStore, memory: &MemoryBudget) -> RootSetV
 #[test]
 fn industry_genesis_original_columns_continue_in_small_cold_pools() {
     use IndustryColumnV1 as C;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in fixture::industry_compressions() {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let roots = {
@@ -537,7 +537,7 @@ fn industry_terminal_delta_receiver_and_buffered_transfer_continue_from_roots_on
     use IndustryRecordKindV1 as K;
     use IndustryValueRefV1 as V;
     let mut prepared_overlay = None;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in fixture::industry_compressions() {
         let dir = Directory::new();
         let target_dir = Directory::new();
         let target_path = target_dir.0.join("pages");
@@ -908,3 +908,78 @@ fn industry_final_real_root_put_cancel_or_failure_never_seals_prefix() {
 
 #[path = "support/incremental_industry_flush.rs"]
 mod flush;
+
+#[test]
+fn industry_compression_profile_tiering_selects_fast_and_full_matrices() {
+    for profile in [Some("pr-fast"), Some("main-fast"), Some(" pr-fast ")] {
+        assert!(matches!(
+            fixture::industry_compressions_for_profile(profile),
+            [PageCompression::Raw]
+        ));
+    }
+    for profile in [
+        Some("periodic-full"),
+        Some("candidate-full"),
+        None,
+        Some(""),
+        Some("unknown"),
+    ] {
+        assert!(matches!(
+            fixture::industry_compressions_for_profile(profile),
+            [PageCompression::Raw, PageCompression::Zstd]
+        ));
+    }
+}
+
+#[test]
+fn industry_zstd_page_codec_roundtrip_and_corruption_rejection() {
+    let dir = Directory::new();
+    let path = dir.0.join("pages");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let payload = vec![0x5a; 65536];
+    let id = *blake3::hash(&payload).as_bytes();
+    {
+        let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+        let store =
+            IncrementalPageStore::create(&path, memory.clone(), PageCompression::Zstd).unwrap();
+        let bytes = memory
+            .reserve(payload.len(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(payload.clone());
+        let mut io = physical();
+        store.put_page(id, &bytes, &mut io, &cancelled).unwrap();
+    }
+    let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory, PageCompression::Zstd, MemoryClass::Ordinary)
+            .unwrap();
+    let mut io = physical();
+    let read_back = store
+        .read_page(
+            &id,
+            payload.len(),
+            MemoryClass::Ordinary,
+            &mut io,
+            &cancelled,
+        )
+        .unwrap();
+    assert_eq!(read_back.as_slice(), payload.as_slice());
+
+    let frame = std::fs::read_dir(path.join("frames"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::write(&frame, b"corrupt").unwrap();
+    assert!(matches!(
+        store.read_page(
+            &id,
+            payload.len(),
+            MemoryClass::Ordinary,
+            &mut io,
+            &cancelled,
+        ),
+        Err(oasis7_distfs::incremental_page_store::PageStoreError::Corrupt(_))
+    ));
+}

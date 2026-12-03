@@ -56,11 +56,9 @@ custody Worker（`crates/oasis7_custody_worker/`）及其 CI 执行与 54 条跨
 
 Command Center 的独立目录由 `command_center` 组保留路径归属（已核实仅为使用说明的 `tools/oasis7-command-center/README.md` 从该目录规则中排除，保留 baseline 文档治理；排除只作用于这条显式规则，真实嵌入或测试消费者仍可选择相应组，删除和重命名仍检查两端）。因 Command Center 当前暂停推进，可信配置启用 `command_center_offline_version=1` 后将 `command_center` 组收口至 `baseline`，并解除共享 signer protocol、local signer、context、secure envelope crate 及通用开发脚本对该组的连带选择；独立 `tools/oasis7-command-center/**/Cargo.toml` 与 `Cargo.lock` 清单继续执行 `rust_baseline` 与 `cargo_tooling_contracts` 的锁文件审计及独立 `--locked` 元数据校验。
 
-Rust workflow 保留可复用的 `command-center.yml` 定义及 `command-center` 调用位以维持历史 `policy_sha` 兼容：在 `command_center_offline_version=1` 生效的 `pr-fast`、`main-fast`、`periodic-full` 与 `candidate-full` 计划下，`command-center` job 直接在表达式层跳过（不启动 `macos-15` runner），由 `required-gate` / `explicit-full-gate` 校验独立 job 为 `skipped` 且 `baseline` 成功；缺少该能力字段的历史可信 BASE 计划仍按原 `command_center_package` 开关调用可复用 workflow（`cache-mode: read`、固定 `tested_sha`、不独立重复触发 PR/push）。
+`.github/workflows/command-center.yml` 与 `rust.yml` 中的独立 `command-center` 调用位已随 `#7535` 退役删除（不再恢复该工作流或启动 `macos-15` runner）：在 `command_center_offline_version=1` 生效的 `pr-fast`、`main-fast`、`periodic-full` 与 `candidate-full` 计划下，`select` 继续输出 `run_command_center` 并由 `baseline` 承接常规校验，`required-gate` / `explicit-full-gate` 校验 `baseline` 成功；历史 `policy_sha` 兼容仅保留在规划器与结果校验的 `command_center_offline_version` 字段语义中。
 
-可复用 Command Center workflow 自身显式声明 `cache-mode: read`，与当前调用方的只读权限一致；后续调用方也不能借此入口写入共享缓存。
-
-该平台组不接入通用 shell driver；暂停推进期间常规 CI 不执行其 macOS 桌面构建与打包，恢复推进或手工核验时使用专用 workflow 中的 canonical 命令。
+该平台组不接入通用 shell driver；暂停推进期间常规 CI 不执行其 macOS 桌面构建与打包（也不以 `baseline` 代签 macOS 打包验收），恢复推进或手工核验时按 `tools/oasis7-command-center/README.md#verification` 中的本地 canonical 命令执行。
 
 baseline 文档检查直接核对实际目录入口、Markdown 导航及受影响的引用、ID、已声明关系和正向完成证据。document-corpus 的派生 hash、语义/证据登记、冻结组和专用三平台 workflow 已退役；规则、范围选择或解析器改变时运行全部适用治理回归，普通文档改动检查受影响正文与反向引用。
 

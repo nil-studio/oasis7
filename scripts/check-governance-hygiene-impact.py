@@ -234,6 +234,7 @@ def check_explicit_doc_paths(
     tracked_paths: set[str] | None = None,
     workspace_packages: dict[str, str] | None = None,
     allowed_lines_by_doc: dict[str, set[int]] | None = None,
+    doc_text_reader: object | None = None,
 ) -> list[dict[str, object]]:
     """Deterministically verify unambiguous backtick repo paths and `-p <pkg>` references."""
     repo_root = repo_root.resolve()
@@ -249,14 +250,20 @@ def check_explicit_doc_paths(
     for rel_doc in sorted(set(doc_rel_paths)):
         if not is_active_doc_path(rel_doc):
             continue
-        doc_file = repo_root / rel_doc
-        if doc_file.is_symlink() or not doc_file.is_file():
-            continue
-        allowed_lines = None if allowed_lines_by_doc is None else allowed_lines_by_doc.get(rel_doc, set())
-        if allowed_lines is not None and not allowed_lines:
+        allowed_lines = None if allowed_lines_by_doc is None else allowed_lines_by_doc.get(rel_doc)
+        if allowed_lines is not None and len(allowed_lines) == 0:
             continue
 
-        raw_text = doc_file.read_text(encoding="utf-8")
+        if callable(doc_text_reader):
+            raw_text = doc_text_reader(rel_doc)
+            if raw_text is None:
+                continue
+        else:
+            doc_file = repo_root / rel_doc
+            if doc_file.is_symlink() or not doc_file.is_file():
+                continue
+            raw_text = doc_file.read_text(encoding="utf-8")
+
         cleaned = strip_html_comments_preserving_lines(raw_text)
         in_fence: str | None = None
 
@@ -286,6 +293,22 @@ def check_explicit_doc_paths(
     return findings
 
 
+def _collect_tree_paths_at_commit(repo_root: Path, commit_oid: str) -> set[str]:
+    out = _git(repo_root, "ls-tree", "-r", "--name-only", "-z", commit_oid)
+    return {entry for entry in out.split("\0") if entry}
+
+
+def _collect_live_worktree_paths(repo_root: Path) -> set[str]:
+    tracked = set(_git(repo_root, "ls-files", "-z").split("\0")) - {""}
+    others = set(_git(repo_root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")) - {""}
+    live: set[str] = set()
+    for rel in tracked | others:
+        p = repo_root / rel
+        if p.exists() or p.is_symlink():
+            live.add(rel)
+    return live
+
+
 def check_diff_added_doc_paths(
     repo_root: Path,
     base_oid: str,
@@ -293,17 +316,63 @@ def check_diff_added_doc_paths(
     *,
     tracked_paths: set[str] | None = None,
     workspace_packages: dict[str, str] | None = None,
+    include_local_worktree: bool = False,
 ) -> list[dict[str, object]]:
     """Single-tree diff check: inspect only added/modified lines in active `.md` files."""
     repo_root = repo_root.resolve()
+    _git(repo_root, "rev-parse", "--verify", f"{base_oid}^{{commit}}")
+    _git(repo_root, "rev-parse", "--verify", f"{head_oid}^{{commit}}")
     merge_base = _git(repo_root, "merge-base", base_oid, head_oid).strip()
-    diff_out = _git(repo_root, "diff", "--unified=0", "--no-color", "--diff-filter=AM", merge_base, head_oid, "--")
+
+    if include_local_worktree:
+        diff_out = _git(
+            repo_root,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--diff-filter=AMR",
+            merge_base,
+            "--",
+        )
+        effective_paths = tracked_paths if tracked_paths is not None else _collect_live_worktree_paths(repo_root)
+        reader = None
+    else:
+        diff_out = _git(
+            repo_root,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--diff-filter=AMR",
+            merge_base,
+            head_oid,
+            "--",
+        )
+        effective_paths = tracked_paths if tracked_paths is not None else _collect_tree_paths_at_commit(repo_root, head_oid)
+
+        def _read_head_blob(rel_doc: str) -> str | None:
+            res = subprocess.run(
+                ["git", "-C", str(repo_root), "show", f"{head_oid}:{rel_doc}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return res.stdout if res.returncode == 0 else None
+
+        reader = _read_head_blob
+
     added_lines: dict[str, set[int]] = {}
     current_doc: str | None = None
     lineno = 0
     hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
     for raw in diff_out.splitlines():
+        if raw.startswith("diff --git ") or raw == "+++ /dev/null":
+            current_doc = None
+            continue
         if raw.startswith("+++ b/"):
             candidate = raw[6:]
             current_doc = candidate if is_active_doc_path(candidate) else None
@@ -318,14 +387,25 @@ def check_diff_added_doc_paths(
             added_lines.setdefault(current_doc, set()).add(lineno)
             lineno += 1
 
+    if include_local_worktree:
+        untracked_out = _git(repo_root, "ls-files", "--others", "--exclude-standard", "-z")
+        for rel in untracked_out.split("\0"):
+            if rel and is_active_doc_path(rel):
+                doc_p = repo_root / rel
+                if doc_p.is_file() and not doc_p.is_symlink():
+                    total = len(doc_p.read_text(encoding="utf-8", errors="replace").splitlines())
+                    if total > 0:
+                        added_lines.setdefault(rel, set()).update(range(1, total + 1))
+
     if not added_lines:
         return []
     return check_explicit_doc_paths(
         repo_root,
         sorted(added_lines),
-        tracked_paths=tracked_paths,
+        tracked_paths=effective_paths,
         workspace_packages=workspace_packages,
         allowed_lines_by_doc=added_lines,
+        doc_text_reader=reader,
     )
 
 

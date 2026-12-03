@@ -3,7 +3,7 @@
 ## Document model
 
 - `README.md` is the first-read router.
-- `pre-commit.prd.md` owns the current ordinary-commit contract, legacy hook setup, and explicit repair sequence.
+- `pre-commit.prd.md` owns the current ordinary-commit contract, safe legacy hook removal note, and explicit check/format guidance.
 - PR、实际 CI 与评审记录（Issue 按需） preserve completed implementation history.
 
 CI tier definitions and command coverage stay outside this topic, in
@@ -15,9 +15,9 @@ This router for `doc/scripts/precommit/` does not duplicate commands, failure pr
 
 | Question | Canonical source |
 | --- | --- |
-| What runs before a local commit? | Nothing; see `pre-commit.prd.md` and the legacy no-op `scripts/pre-commit.sh` |
+| What runs before a local commit? | Nothing; see `pre-commit.prd.md` (new workspaces do not install a repo hook; legacy `scripts/pre-commit.sh` was retired in `#7446`) |
 | What should I run locally before batch-pushing or opening a PR? | `scripts/cargo-dev.sh` for package feedback plus `python3 scripts/check-local.py --profile quick` or `--profile affected`; see `testing-manual.md#local-check-entry` |
-| How do I repair a formatting or explicit-validation failure? | `pre-commit.prd.md` plus `scripts/fix-precommit.sh` |
+| How do I repair a formatting or explicit-validation failure? | `pre-commit.prd.md` plus explicit `env -u RUSTC_WRAPPER cargo fmt --all` / `scripts/check-local.py` (legacy `scripts/fix-precommit.sh` was retired in `#7446`) |
 | What does each CI tier cover? | `doc/testing/ci/ci-tiered-execution.prd.md` plus `scripts/ci-tests.sh` |
 | What was completed for this topic? | PR、实际 CI 与评审记录（Issue 按需） |
 | Where is scripts-module scope? | `doc/scripts/prd.md` |

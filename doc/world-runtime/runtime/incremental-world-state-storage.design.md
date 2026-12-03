@@ -412,3 +412,18 @@ WASM/Runtime/外部效果 owner 共同确认 scheduler、allocator、授权/去�
 ### 12.3 逐领域字段与结构闭包明细
 
 原 §12.3 至末尾的逐领域字段键、类型化点读与结构闭包明细已按 #6507 拆分至同目录分册 [`incremental-world-state-storage-field-closures.md`](incremental-world-state-storage-field-closures.md)，不改变既有契约与验证边界。
+
+
+### Stage S1 固定控制页数据组件（LWS1A）
+
+`oasis7_world_state::control_page_cbor`只拥有现有`ActionEnvelope`和`EffectIntent`的原件数据页。每页固定最多32条、保输入队列顺序，不从Action ID推断allocator；family分别归Scheduler/Effects namespace。当前head与family/page ordinal采用稳定地址，RootSet版本区分旧新snapshot，不为每代保留新key；替换复用地址，收缩仅按已验证旧head删除当前尾页。未知旧head不得当空队列；显式bootstrap仅允许父namespace为空。写入、head发布和尾删属于同一`ExecutionTransaction::contribute`，失败毒化整个未发布事务，临时对象不构成提交。
+
+页面为完整Canonical CBOR数组`[metadata_byte_len, closed_metadata, original_bytes_bstr]`。metadata固定版本/family/page与最多32行(slot、payload相对offset、u64 len、原件BLAKE3)，独立8192B上界来自固定字段布局；拒绝重复/未知、float、indefinite、非最短头、缺行/重复槽、offset缺口及不精确总长。payload起点由实际canonical uint/bstr头长度与metadata长度计算，不固定假设偏移。原件先按现ABI直接借用序列化计数/hash，再流入同一Value树的bstr；两遍扣同一连续work/取消，不创建整原件Vec。合法原件可跨任意多个Value节点，逻辑控制内容不截为物理CAS256KiB；集合可跨多页，资源不足保原操作和根并明确受限。原件自身的合法JSON浮点按既有原bytes保真，不从不解释的bytes授执行权。
+
+SnapshotView读真实RootSet叶与Value root，验证header/metadata及其地址和完整长度；选择原件按range输出provisional bytes，完整CID/len/hash及最后取消通过才返回Data completion。Ordinary、同pool、持续IO与内存收费先于相关IO；所有持有者Drop释放本组件reservation。Snapshot仅保留同一Value DAG，无额外隐式原件根；这不等于内嵌业务CID闭包或完整checkpoint/GC许可。返回值不是授权、Executed或WorldReady。Runtime实际字段/窗口消费、mixed prefix/sole seal、签名与durable后nofail install、真实Host/Checkpoint继续由LWS1B及#7865/#7990承担；本组件不完成LWS1整体。
+
+LWS1A 的 full-capture 是有限组件操作，不是生产每Tick全量重写方案；它仍受既有交易最多1024个写、4096个读以及调用者连续work/IO限制，任一不足返回受限并使整个事务不可seal，不截队列或采用部分页。当前World的pending action/effect默认各8192，但公开memory-limit配置不是不可上调的格式硬界，授权关联effect也可能在降限后合法保留；不得据默认值声称所有合法集合都能一次full-capture。LWS1B须将大集合的隔离bootstrap与仅编辑受影响稳定页的真实生产路径一起交付：未完成候选不发布为live head，小delta不因旧集合较大被迫全量重写或永久拒绝；不能用partial seal、更改formal硬界或重置配额冒充该能力。
+
+覆盖当前页之前必须核对该稳定地址的存在性与已验证旧head范围一致；范围内缺页或新增长地址已被head范围外key占用均拒绝，不能通过完整输入静默修复已知元数据缺口。尾删同样逐页要求原地址存在；不扫描历史或据此授予整World有效性。
+
+ControlPageContext任一Err、取消或panic（包括入口与最后检查）都使同一context不可复用，剩余额度不退回、不重置。Capture的每次交易state read在调用前从同一IO额度保守预扣32字节key digest固定256位路径的最多257节点、每节点STATE_MAX_PAGE_BYTES；依据StateRootV1::get→Updater::lookup的0..=256遍历与StateCodec公开最大页长，缓存命中也不返还，实际读取可少于额度。页/尾/head写均先有同key read entry，后续txn.write的read_inner命中该entry不再physical read；查询前后检查取消。此额度覆盖本组件capture/读取实际执行的IO，不替外部调用者的交易seal或其他贡献方声称完整World预算。

@@ -93,7 +93,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'codex-agent-config-validation': 5,
                 'macos-package-contract': 5,
                 'site-quality': 5,
-                'scenario-regression': 11,
+                'scenario-regression': 15,
                 'compile-metrics': 5,
                 'cargo-tooling-contracts': 5,
                 'windows-rollout': 7,
@@ -106,7 +106,16 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'pixel-world-bridge': 5,
                 'distfs': 16,
                 'rust-baseline': 32,
-                'viewer-js-required': 14,
+                'rust-architecture': 32,
+                'formal-endpoint-build': 35,
+                'formal-endpoint-build-trusted': 35,
+                'formal-test-build': 20,
+                'formal-test-build-trusted': 20,
+                'formal-process-tests': 45,
+                'workspace-support-other': 35,
+                'windows-local-wal': 30,
+                'windows-client-libraries': 30,
+                'viewer-js-required': 18,
                 'viewer-performance-report': 15,
             },
             '.github/workflows/pr-boundary-gate.yml': {
@@ -450,9 +459,11 @@ class FleetHealthSubcontractsExecutionTests(unittest.TestCase):
     def _eval_matrix_os(expr, values):
         body = expr.strip().removeprefix('${{').removesuffix('}}').strip()
         full_oses = ['ubuntu-24.04', 'windows-2022', 'macos-15']
+        pr_oses = ['ubuntu-24.04', 'windows-2022']
         win_only = ['windows-2022']
         mapping = {
             'fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\')': full_oses,
+            'fromJSON(\'["ubuntu-24.04","windows-2022"]\')': pr_oses,
             'fromJSON(\'["windows-2022"]\')': win_only,
             **values,
         }
@@ -469,12 +480,24 @@ class FleetHealthSubcontractsExecutionTests(unittest.TestCase):
     def test_fleet_health_matrix_and_subcontract_steps_slice_and_fallback_safely(self):
         fleet = JOBS['fleet-health']
         matrix_expr = re.search(r'^\s+os: (\$\{\{.*\}\})$', fleet, re.M).group(1)
+        self.assertNotIn('macos-15', matrix_expr)
+        full_fleet = workflow_jobs((ROOT / '.github/workflows/rust-full.yml').read_text())['fleet-health']
+        full_matrix_expr = re.search(r'^\s+os: (\$\{\{.*\}\})$', full_fleet, re.M).group(1)
+        self.assertIn('["ubuntu-24.04","windows-2022","macos-15"]', full_matrix_expr)
+        self.assertIn('--require-darwin', full_fleet)
         conds = self._step_conditions(fleet)
 
         def base_vals(*, scope='targeted', ver=1, checks=(), oses=(), run_fleet='true', run_win='false'):
+            filtered_oses = [item for item in oses if item != 'macos-15']
+            if ver == 1 and scope not in ('full', 'explicit-full') and oses and not filtered_oses:
+                filtered_oses = ['ubuntu-24.04']
+            elif ver != 1 or scope in ('full', 'explicit-full') or not oses:
+                filtered_oses = []
             return {
                 'needs.select.outputs.run_fleet_health': run_fleet,
                 'needs.select.outputs.run_windows_rollout': run_win,
+                'needs.select.outputs.fleet_health_oses': json.dumps(filtered_oses, separators=(',', ':')),
+                'fromJSON(needs.select.outputs.fleet_health_oses)': filtered_oses,
                 'fromJSON(needs.select.outputs.plan).scope': scope,
                 'fromJSON(needs.select.outputs.plan).contract_job_consolidation_version': 5,
                 'fromJSON(needs.select.outputs.plan).fleet_health_subcontracts_version': ver,
@@ -482,14 +505,14 @@ class FleetHealthSubcontractsExecutionTests(unittest.TestCase):
                 'fromJSON(needs.select.outputs.plan).fleet_health_oses': list(oses),
             }
 
-        # 1) Targeted subcontract matrix.os slicing + full/legacy/empty fallbacks
+        # 1) Targeted subcontract matrix.os slicing + full/legacy/empty fallbacks (PR drops macos-15; full retains 3-OS)
         self.assertEqual(
             self._eval_matrix_os(matrix_expr, base_vals(checks=['host_cleanup'], oses=['ubuntu-24.04', 'macos-15'])),
-            ['ubuntu-24.04', 'macos-15'],
+            ['ubuntu-24.04'],
         )
         self.assertEqual(
             self._eval_matrix_os(matrix_expr, base_vals(checks=['macos_signer'], oses=['macos-15'])),
-            ['macos-15'],
+            ['ubuntu-24.04'],
         )
         self.assertEqual(
             self._eval_matrix_os(matrix_expr, base_vals(run_fleet='false', run_win='true', checks=[], oses=['windows-2022'])),
@@ -498,11 +521,15 @@ class FleetHealthSubcontractsExecutionTests(unittest.TestCase):
         for full_scope in ('full', 'explicit-full'):
             self.assertEqual(
                 self._eval_matrix_os(matrix_expr, base_vals(scope=full_scope, checks=['macos_signer'], oses=['macos-15'])),
+                ['ubuntu-24.04', 'windows-2022'],
+            )
+            self.assertEqual(
+                self._eval_matrix_os(full_matrix_expr, base_vals(scope=full_scope, checks=['macos_signer'], oses=['macos-15'])),
                 ['ubuntu-24.04', 'windows-2022', 'macos-15'],
             )
         self.assertEqual(
             self._eval_matrix_os(matrix_expr, base_vals(ver=None, checks=[], oses=[])),
-            ['ubuntu-24.04', 'windows-2022', 'macos-15'],
+            ['ubuntu-24.04', 'windows-2022'],
         )
         self.assertEqual(
             self._eval_matrix_os(matrix_expr, base_vals(run_fleet='false', run_win='false', checks=[], oses=[])),
@@ -675,11 +702,13 @@ class WindowsWalContract(unittest.TestCase):
     def code(self, marker, end):
         return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
 
-    def select(self, plan, cas=False, private_fs=False):
+    def select(self, plan, cas=False, private_fs=False, changed_files=None):
         code = self.code("python3 - <<'PY_WINDOWS_WAL'\n", '          PY_WINDOWS_WAL')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'selection.json').write_text(json.dumps(plan))
+            if changed_files is not None:
+                (root / 'changed-files.txt').write_text('\n'.join(changed_files) + ('\n' if changed_files else ''))
             output = root / 'output'
             subprocess.run([sys.executable, '-c', code], check=True, env={
                 **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
@@ -693,8 +722,9 @@ class WindowsWalContract(unittest.TestCase):
             return outputs['private-fs-selected' if private_fs else 'cas-selected' if cas else 'selected'] == 'true'
 
     def test_selection_is_conservative_and_does_not_rely_on_new_policy_fields(self):
-        def plan(packages):
-            return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
+        def plan(packages, profile='pr-fast'):
+            return dict(scope='targeted', execution_profile=profile,
+                        architecture=dict(version=1, mode='targeted', packages=packages))
         for value in ({}, [], dict(scope='full'), dict(scope='explicit-full'),
                       plan(None), plan([self.package]), plan(['x', 'x']), plan([{}])):
             with self.subTest(value=value):
@@ -704,6 +734,66 @@ class WindowsWalContract(unittest.TestCase):
         bad = plan([])
         bad['architecture']['version'] = True
         self.assertTrue(self.select(bad))
+        # Narrowed pr-fast selection: unrelated runtime edits skip; WAL/Windows/lock/FS/CAS/build-config trigger
+        self.assertFalse(self.select(plan([self.package]), changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
+        for relevant in (
+            'crates/oasis7_runtime/src/stage_s1/anchored_writer.rs',
+            'crates/oasis7_runtime/src/tests/stage_s1_recovery.rs',
+            'crates/oasis7_runtime/src/lib.rs',
+            'crates/oasis7_runtime/Cargo.toml',
+            'crates/oasis7_cas/src/lib.rs',
+            'crates/oasis7_proto/src/orthogonal_intent/mod.rs',
+            'Cargo.lock',
+            '.github/workflows/rust.yml',
+            'crates/oasis7_runtime/src/process_lock.rs',
+        ):
+            with self.subTest(relevant=relevant):
+                self.assertTrue(self.select(plan([self.package]), changed_files=[relevant]))
+        # Fail closed on non-pr-fast, unavailable marker, or empty changed-files.txt
+        self.assertTrue(self.select(plan([self.package], profile='main-fast'),
+                                    changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
+        self.assertTrue(self.select(plan([self.package]), changed_files=['# unavailable']))
+        self.assertTrue(self.select(plan([self.package]), changed_files=[]))
+
+    def test_selection_artifact_stages_single_directory_without_multiline_path(self):
+        select_job = workflow_jobs(self.raw)['select']
+        upload_block = select_job.split(
+            'name: ${{ steps.selection-artifacts.outputs.selection_artifact }}\n', 1
+        )[1].split('      - ', 1)[0]
+        self.assertIn('path: ${{ runner.temp }}/ci-selection\n', upload_block)
+        self.assertNotIn('path: |', upload_block)
+        self.assertIn('if-no-files-found: error', upload_block)
+
+        step = select_job.split('      - id: selection-artifacts\n', 1)[1].split('      - uses:', 1)[0]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'github_output'
+            # Without selection.json, ci-selection staging dir is not created (upload-artifact fails closed)
+            res = subprocess.run(
+                ['bash', '-euo', 'pipefail', '-c', script],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_RUN_ID': '42',
+                     'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output)},
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((root / 'ci-selection').exists())
+
+            # With selection.json present, both selection.json and changed-files.txt are staged in ci-selection/
+            plan_payload = '{"scope":"targeted"}\n'
+            (root / 'selection.json').write_text(plan_payload)
+            res = subprocess.run(
+                ['bash', '-euo', 'pipefail', '-c', script],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_RUN_ID': '42',
+                     'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output)},
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            staged = root / 'ci-selection'
+            self.assertEqual((staged / 'selection.json').read_text(), plan_payload)
+            self.assertEqual((staged / 'changed-files.txt').read_text(), '# unavailable\n')
+            self.assertEqual((root / 'changed-files.txt').read_text(), '# unavailable\n')
+            self.assertEqual((root / 'selection.json').read_text(), plan_payload)
 
     def gate(self, needs, selected='true', cas_selected='false', private_fs_selected='false'):
         from types import SimpleNamespace
@@ -753,12 +843,20 @@ class WindowsWalContract(unittest.TestCase):
         jobs = workflow_jobs(self.raw)
         native = jobs['windows-local-wal']
         self.assertIn('runs-on: windows-2022', native)
+        self.assertIn('needs: [select, fast-preflight]', native)
+        self.assertNotRegex(native, r"CARGO_BUILD_JOBS\s*:\s*['\"]?2['\"]?")
+        self.assertIn('Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0', native)
+        self.assertIn('save-if: false', native)
+        self.assertNotIn('GH_TOKEN:', native)
         condition = re.search(r'^    if: (.*)$', native, re.M)[1]
         evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
-        values = {'needs.select.result': 'success', 'needs.select.outputs.run_windows_wal': 'true',
+        values = {'needs.select.result': 'success', 'needs.fast-preflight.result': 'success',
+                  'needs.select.outputs.run_windows_wal': 'true',
                   'needs.select.outputs.run_windows_cas': 'false', 'needs.select.outputs.run_windows_private_fs': 'false'}
         self.assertTrue(evaluate(condition, values, ['skipped', 'success']))
+        self.assertTrue(evaluate(condition, dict(values, **{'needs.fast-preflight.result': 'skipped'}), ['skipped', 'success']))
         for override, cancelled in (({'needs.select.result': 'failure'}, False),
+                                    ({'needs.fast-preflight.result': 'failure'}, False),
                                     ({'needs.select.outputs.run_windows_wal': 'false'}, False), ({}, True)):
             self.assertFalse(evaluate(condition, dict(values, **override), ['skipped', 'success'], cancelled=cancelled))
         legacy = condition.removeprefix('always() && !cancelled() && ')
@@ -774,6 +872,10 @@ class WindowsWalContract(unittest.TestCase):
         self.assertIn('filter=stage_s1', native)
         self.assertIn('int(results[0]) != len(names)', native)
         self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
+        for wf_name, wf_jobs in (('rust.yml', jobs), ('rust-full.yml', workflow_jobs((ROOT / '.github/workflows/rust-full.yml').read_text()))):
+            for job_name in ('net', 'distfs'):
+                self.assertIn('OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}',
+                              wf_jobs[job_name], f'{wf_name}:{job_name} must plumb OASIS7_CI_PROFILE')
         cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1].split('      - name: Execute complete private namespace', 1)[0]
         self.assertEqual(cas_step.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('args=(-p "$CAS_PACKAGE" --no-default-features --locked)', cas_step)

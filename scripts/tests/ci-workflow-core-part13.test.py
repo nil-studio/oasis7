@@ -618,7 +618,8 @@ class WorkflowCorePart13(unittest.TestCase):
             self.assertIn('testnet-packages-macos-arm64-contract.test.sh', JOBS['macos-package-contract'])
         self.assertIn('p2p-public-testnet-fleet-health.test.py', JOBS['fleet-health'])
         self.assertIn('p2p-public-testnet-package-rollout.test.sh', JOBS['fleet-health'])
-        self.assertIn('fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\')', JOBS['fleet-health'])
+        self.assertIn('fromJSON(\'["ubuntu-24.04","windows-2022"]\')', JOBS['fleet-health'])
+        self.assertIn('fromJSON(\'["ubuntu-24.04","windows-2022","macos-15"]\')', workflow_jobs(FULL_WORKFLOW)['fleet-health'])
         self.assertIn('--host-smoke', JOBS['fleet-health'])
         self.assertEqual(
             WORKFLOW.count('testnet-packages-macos-arm64-contract.test.sh'),
