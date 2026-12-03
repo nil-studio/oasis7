@@ -310,7 +310,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
                 self.assertIs(current['test_policy_changed'], False)
                 self.assertEqual(current['ordinary_artifact_partition_version'], 2)
                 self.assertEqual(current['ordinary_artifact_delivery_version'], 2)
-                self.assertNotIn('ordinary_universal_sharding_version', current)
+                self.assertEqual(current['ordinary_universal_sharding_version'], 1)
                 self.assertEqual(current['ordinary_partitions'],
                                  ['native-0', 'native-1', 'native-2', 'native-3'])
                 self.assertEqual((legacy['ordinary_artifact_partition_version'],
@@ -336,7 +336,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
                     self.assertEqual(plan['scope'], 'full')
                     self.assertIs(plan['test_policy_changed'], expanded)
                     self.assertEqual(plan['ordinary_artifact_partition_version'],
-                                     1 if expanded or delivery == 1 else 2)
+                                     1 if delivery == 1 else 2)
                     self.assertEqual(plan['oasis7_required_packages'], sorted(enabled['oasis7_required_packages']))
                     self.assertNotIn('fast_execution_version', plan)
                     self.assertEqual(plan.pop(field), 1)
@@ -687,9 +687,10 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         for config in (old, self.config | {'ordinary_artifact_delivery_version': 1}, self.config):
             current = selector.select(config, self.base, migration, profile='pr-fast')
             self.assertIs(current['test_policy_changed'], True)
-            self.assertEqual(current['ordinary_artifact_partition_version'], 1)
+            expected_v = 2 if config is self.config else 1
+            self.assertEqual(current['ordinary_artifact_partition_version'], expected_v)
             self.assertEqual(current.get('ordinary_artifact_delivery_version'),
-                             None if config is old else 1)
+                             None if config is old else expected_v)
         for version in (True, False, None, 0, 3, '1'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 selector.validate_config(self.config | {'ordinary_artifact_delivery_version': version})
@@ -702,9 +703,9 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         original = dict(scope='full', groups=['oasis7_required'], execution_profile='pr-fast',
                         test_policy_changed=False, oasis7_required_packages=['oasis7_chain_runtime'])
         for key, value in [('scope', 'explicit-full'), ('execution_profile', 'periodic-full'),
-                           ('execution_profile', 'candidate-full'), ('test_policy_changed', True),
+                           ('execution_profile', 'candidate-full'),
                            ('test_policy_changed', None), ('ordinary_fast_targets', []),
-                           ('ordinary_full_fast_targets', []), ('oasis7_required_packages', ['oasis7_runtime'])]:
+                           ('ordinary_full_fast_targets', []), ('oasis7_required_packages', ['oasis7_cas'])]:
             with self.subTest(key=key, value=value):
                 selected = original | {key: value}
                 selector.complete_ordinary_partitions(self.config, selected)
@@ -780,7 +781,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         candidate_attempt = selector.select(historical_cfg, historical_base, new_policy, profile='pr-fast')
         self.assertNotIn('ordinary_universal_sharding_version', candidate_attempt)
 
-    def test_runtime_full_wasm_plans_withhold_dockerless_v2_and_keep_v1_host_shards(self):
+    def test_runtime_full_wasm_plans_keep_stage4_v2_decoupled_from_producer_docker(self):
         runtime_policy_plan = dict(
             scope='targeted',
             groups=['oasis7_required'],
@@ -789,13 +790,9 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
             oasis7_required_packages=['oasis7', 'oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime'],
         )
         selector.complete_ordinary_partitions(self.config, runtime_policy_plan)
-        self.assertNotIn('ordinary_universal_sharding_version', runtime_policy_plan)
-        self.assertEqual(runtime_policy_plan['ordinary_artifact_partition_version'], 1)
-        self.assertEqual(runtime_policy_plan['ordinary_artifact_delivery_version'], 1)
-        self.assertEqual(
-            runtime_policy_plan['ordinary_partitions'],
-            ['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'],
-        )
+        self.assertEqual(runtime_policy_plan['ordinary_universal_sharding_version'], 1)
+        self.assertEqual(runtime_policy_plan['ordinary_artifact_partition_version'], 2)
+        self.assertEqual(runtime_policy_plan['ordinary_artifact_delivery_version'], 2)
 
         non_runtime_policy_plan = dict(
             scope='targeted',
@@ -821,8 +818,9 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
             )],
         )
         selector.complete_ordinary_partitions(self.config, runtime_lib_risk_plan)
-        self.assertNotIn('ordinary_universal_sharding_version', runtime_lib_risk_plan)
-        self.assertNotIn('ordinary_artifact_partition_version', runtime_lib_risk_plan)
+        self.assertEqual(runtime_lib_risk_plan['ordinary_universal_sharding_version'], 1)
+        self.assertEqual(runtime_lib_risk_plan['ordinary_artifact_partition_version'], 2)
+        self.assertEqual(runtime_lib_risk_plan['ordinary_artifact_delivery_version'], 2)
 
         runtime_test_risk_plan = dict(
             runtime_lib_risk_plan,
@@ -834,6 +832,37 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         selector.complete_ordinary_partitions(self.config, runtime_test_risk_plan)
         self.assertEqual(runtime_test_risk_plan['ordinary_artifact_partition_version'], 2)
         self.assertEqual(runtime_test_risk_plan['ordinary_artifact_delivery_version'], 2)
+
+    def test_leaf_production_cfg_preserves_native_fast_targets_without_policy_fallback(self):
+        fast_cfg = copy.deepcopy(self.config)
+        rt_key = next(k for k, v in fast_cfg['ordinary_fast_targets'].items()
+                      if v['package'] == 'oasis7_chain_runtime' and v['target_kind'] == 'lib')
+        fast_cfg['ordinary_fast_rules'] = [*fast_cfg['ordinary_fast_rules'],
+                                           dict(paths=[self.source], targets=[rt_key], reason='chain runtime fast')]
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[cfg(target_os = "windows")] pub fn win() {}\n')
+        head = self.commit()
+        plan = selector.select(fast_cfg, self.base, head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'targeted')
+        self.assertIs(plan['test_policy_changed'], False)
+        self.assertTrue(plan.get('ordinary_fast_targets'))
+        self.assertTrue(any('production cfg changed' in r for r in plan['reasons']))
+        # Probe 1A: unchanged test_tier_full body edit + production cfg must still trigger policy fallback.
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[cfg(feature = "test_tier_full")] #[test] fn full_only() { assert_eq!(1, 1); }\n')
+        base_1a = self.commit()
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[cfg(feature = "test_tier_full")] #[test] fn full_only() { assert_eq!(1, 2); }\n#[cfg(target_os = "windows")] pub fn win() {}\n')
+        plan_1a = selector.select(fast_cfg, base_1a, self.commit(), profile='pr-fast')
+        self.assertIs(plan_1a['test_policy_changed'], True)
+        self.assertFalse(plan_1a.get('ordinary_fast_targets'))
+        # Probe 1E: case_prefixes non-prefixed test body edit + production cfg must still trigger policy fallback.
+        filtered_cfg = copy.deepcopy(fast_cfg)
+        filtered_cfg['ordinary_fast_targets'][rt_key].update(
+            case_prefixes=['scoped::'], cases=['scoped::case_a'])
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[test] fn unrelated_prefix() { assert_eq!(1, 1); }\n')
+        base_1e = self.commit()
+        self.write(self.source, 'pub fn target_cut() -> u64 { 1 }\n#[test] fn unrelated_prefix() { assert_eq!(1, 2); }\n#[cfg(target_os = "windows")] pub fn win() {}\n')
+        plan_1e = selector.select(filtered_cfg, base_1e, self.commit(), profile='pr-fast')
+        self.assertIs(plan_1e['test_policy_changed'], True)
+        self.assertFalse(plan_1e.get('ordinary_fast_targets'))
 
     def test_architecture_artifact_build_policy_v4_covers_portable_wasm_and_extended_consumers(self):
         self.write('crates/oasis7_viewer_runtime/Cargo.toml',
