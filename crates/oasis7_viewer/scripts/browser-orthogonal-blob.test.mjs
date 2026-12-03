@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { before, after, beforeEach, afterEach, test } from "node:test";
 import { createSecureServer } from "node:http2";
 import { request as upstreamRequest } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { loadPlaywright, browserExecutablePath, fullBrowserLaunchOptions } from 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const wasm = process.env.OASIS7_BLOB_WASM_DIR;
 const binary = process.env.OASIS7_BLOB_FIXTURE ?? resolve(root, "target/debug/examples/orthogonal_browser_blob_fixture");
+let h1Server, h1Origin, h1Posts = 0;
 let temporary, browser, page, pageServer, gateway, pageOrigin, endpoint, child, fixture, fixtureRoot, mode, stats;
 const sessions = new Set(), pending = new Set(), activeStreams = new Set();
 function track(stream) { activeStreams.add(stream); stream.once("close", () => activeStreams.delete(stream)); return stream; }
@@ -117,12 +119,20 @@ before(async () => {
   }); watch(gateway);
   await Promise.all([new Promise(ok => pageServer.listen(0, "127.0.0.1", ok)), new Promise(ok => gateway.listen(0, "127.0.0.1", ok))]);
   pageOrigin = `https://127.0.0.1:${pageServer.address().port}`; endpoint = `https://127.0.0.1:${gateway.address().port}`;
+  h1Server = createHttpsServer(tls, (request, response) => {
+    response.setHeader("access-control-allow-origin", pageOrigin);
+    response.setHeader("access-control-allow-methods", "POST, OPTIONS");
+    response.setHeader("access-control-allow-headers", request.headers["access-control-request-headers"] ?? "");
+    if (request.method === "POST") h1Posts++;
+    response.writeHead(204).end();
+  });
+  await new Promise(ok => h1Server.listen(0, "127.0.0.1", ok)); h1Origin = `https://127.0.0.1:${h1Server.address().port}`;
   const { chromium } = loadPlaywright(import.meta.url);
   browser = await chromium.launch({ ...fullBrowserLaunchOptions(browserExecutablePath(process.env.OASIS7_PLAYWRIGHT_CHROME_PATH ?? process.env.AGENT_BROWSER_EXECUTABLE_PATH)), headless: true });
   const context = await browser.newContext({ ignoreHTTPSErrors: true }); page = await context.newPage();
 });
 beforeEach(async () => {
-  mode = "normal"; stats = { paths: [], protocols: new Set(), maxGatewayChunk: 0, maxForwardChunk: 0, fixtureErrors: [] }; fixtureRoot = await mkdtemp(join(temporary, "case-"));
+  mode = "normal"; h1Posts = 0; stats = { paths: [], protocols: new Set(), maxGatewayChunk: 0, maxForwardChunk: 0, fixtureErrors: [] }; fixtureRoot = await mkdtemp(join(temporary, "case-"));
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "pipe"] }); let errors = ""; child.stderr.on("data", data => { errors = (errors + data).slice(-65536); });
   const ready = new Promise((ok, no) => {
     let bytes = ""; const timer = setTimeout(() => no(new Error(`fixture boot deadline: ${errors}`)), 10000);
@@ -154,7 +164,7 @@ afterEach(async () => {
   assert.deepEqual(stats.fixtureErrors, [], "a fixture/signing failure cannot masquerade as client rejection");
   await rm(fixtureRoot, { recursive: true, force: true });
 });
-after(async () => { await browser?.close(); for (const session of sessions) session.destroy(); await Promise.all([pageServer, gateway].filter(Boolean).map(server => new Promise(ok => server.close(ok)))); if (temporary) await rm(temporary, { recursive: true, force: true }); });
+after(async () => { await browser?.close(); for (const session of sessions) session.destroy(); await Promise.all([pageServer, gateway, h1Server].filter(Boolean).map(server => new Promise(ok => server.close(ok)))); if (temporary) await rm(temporary, { recursive: true, force: true }); });
 test("real H2 cross-origin 8MiB upload and bounded BYOB GET reach actual CAS", { timeout: 30000 }, async () => {
   const result = await page.evaluate(async () => { const source = await blobTest.prepare(); const metadata = JSON.parse(source.metadataJson); const upload = await blobTest.upload(source); let total = 0, maximum = 0; const download = await blobTest.download(bytes => { total += bytes.length; maximum = Math.max(maximum, bytes.length); }); return { total, maximum, cid: metadata.cid, stored: upload.metadata.result.kind, uploadVerified: blobTest.api.isBrowserVerifiedBlob(upload), readVerified: blobTest.api.isBrowserVerifiedBlob(download), forged: blobTest.api.isBrowserVerifiedBlob({ metadata: download.metadata }), frozen: Object.isFrozen(download.metadata.cid) }; });
   assert.equal(result.total, 8388608); assert.ok(result.maximum <= 65536); assert.equal(result.stored, "stored"); assert.ok(result.uploadVerified && result.readVerified && result.frozen); assert.equal(result.forged, false);
@@ -184,4 +194,13 @@ test("source deadline and cancellation do not install or wait on an unbounded ca
 test("CORS denial and wrong token do not become storage receipts", { timeout: 30000 }, async () => {
   mode = "cors"; await assert.rejects(page.evaluate(async () => blobTest.upload(await blobTest.prepare())));
   mode = "badtoken"; await assert.rejects(page.evaluate(async () => blobTest.upload(await blobTest.prepare())));
+});
+
+test("Chrome rejects a duplex request over HTTP1 without a whole-body fallback", { timeout: 10000 }, async () => {
+  const result = await page.evaluate(async endpoint => {
+    try { await fetch(endpoint, { method: "POST", duplex: "half", body: new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(65536)); controller.close(); }
+    }) }); return false; } catch (error) { return error instanceof TypeError; }
+  }, h1Origin);
+  assert.equal(result, true); assert.equal(h1Posts, 0);
 });
