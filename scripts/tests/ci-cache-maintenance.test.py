@@ -454,7 +454,7 @@ class DependencyRetentionTests(unittest.TestCase):
                 self.assertEqual(set(plan['dependencies']['recovery_ids']), {2, 3, 4, 5})
 
     def test_release_web_image_and_legacy_host_recovery_remain_separate(self):
-        image = 'ci-rust-release-web-f47cf4a0ce572de9b871475aed4e38c35fc7e6e128dda93a7d96e50480e03c59'
+        image = 'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
         host = 'release-packages-web-wasm-trusted-v3'
         entries = [self.dependency(1, image), self.dependency(2, host)]
         plan = maintenance.plan_recovery(entries, START, repository_limit_bytes=1)
