@@ -333,7 +333,7 @@ class WorkflowCorePart11(unittest.TestCase):
                 env=dict(os.environ, IS_DRAFT_PR='true', SELECT_RESULT=select_result),
                 text=True, capture_output=True,
             )
-            self.assertEqual(draft_res.returncode, 0, draft_res.stdout + draft_res.stderr)
+            self.assertEqual(draft_res.returncode, 1, draft_res.stdout + draft_res.stderr)
             self.assertIn('::notice::Draft PR skipped main CI jobs', draft_res.stdout + draft_res.stderr)
         ready_ok = subprocess.run(
             ['bash', '-euo', 'pipefail', '-c', gate_step],
@@ -361,6 +361,15 @@ class WorkflowCorePart11(unittest.TestCase):
             self.assertIn(downstream_marker, gate)
         self.assertGreaterEqual(gate.count(draft_step_guard), 6)
         self.assertIn(draft_step_guard, JOBS['select'])
+        # JOBS expands step aliases; check the actual executable steps in both jobs.
+        for job_name in ('select', 'required-gate'):
+            steps = re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[job_name], re.M | re.S)
+            for name in ('Select Windows Runtime and CAS contracts independently',
+                         'Select Windows client libraries independently'):
+                with self.subTest(job=job_name, step=name):
+                    matches = [step for step in steps if f'name: {name}\n' in step]
+                    self.assertEqual(len(matches), 1)
+                    self.assertIn(draft_step_guard, matches[0])
 
         select_job = JOBS['select']
         self.assertIn('permissions:\n      contents: read\n      actions: read', select_job)
