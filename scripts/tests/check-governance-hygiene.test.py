@@ -419,5 +419,17 @@ class DocCargoTestCommandsTests(unittest.TestCase):
             self.assertIn("vanished_case", warnings[0])
 
 
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    suite = unittest.TestSuite(tests)
+    here = Path(__file__).resolve().parent
+    for extra in sorted(here.glob("check-governance-hygiene-*.test.py")):
+        spec = importlib.util.spec_from_file_location(extra.stem.replace("-", "_"), extra)
+        if spec and spec.loader:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            suite.addTests(loader.loadTestsFromModule(mod))
+    return suite
+
+
 if __name__ == "__main__":
     unittest.main()
