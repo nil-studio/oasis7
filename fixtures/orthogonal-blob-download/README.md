@@ -1,0 +1,3 @@
+# Native CAS download request material
+
+`download.json` contains fixed trusted configuration, a typed BlobReadRequest and encoded SessionDelegationCert bytes. The service test seed is 32 repetitions of byte 31, timeout is two seconds, and only the endpoint changes at runtime. Test-only master/session seeds are respectively 32 repetitions of byte 7/8; world/genesis are `world`/`genesis`, nonce is 1, scope is projection read, ticks are 1..100, and data is `download-body`. The world wire ID uses the canonical derive-key BLAKE3 algorithm. The certificate has a real Ed25519 master signature; every socket responder verifies it and the dynamically signed request. No response or verification logic is stored here.
