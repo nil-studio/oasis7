@@ -562,3 +562,5 @@ pub use effects_order::{
 
 pub use effects_order::read_indexed_effect_original;
 pub use effects_order::{read_indexed_effect_receipt_link, remove_indexed_effect_receipt_state};
+
+pub use effects_order::contains_indexed_effect_reference;
