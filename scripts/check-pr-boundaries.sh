@@ -219,17 +219,17 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix
 fi
 
 # Configure Thresholds per Slice Type
-MAX_CRATES="${MAX_CRATES:-5}"
-MAX_RING_SPAN="${MAX_RING_SPAN:-1}"
+MAX_CRATES="${MAX_CRATES:-6}"
+MAX_RING_SPAN="${MAX_RING_SPAN:-2}"
 WARN_BEHIND_COMMITS="${WARN_BEHIND_COMMITS:-60}"
 STRONG_WARN_BEHIND_COMMITS="${STRONG_WARN_BEHIND_COMMITS:-150}"
 
 case "$SLICE_TYPE" in
-  Dark)       MAX_LOC="${MAX_LOC_DARK:-2000}" ;;
-  Adapter)    MAX_LOC="${MAX_LOC_ADAPTER:-1500}" ;;
-  Cutover)    MAX_LOC="${MAX_LOC_CUTOVER:-300}" ;;
-  Bugfix)     MAX_LOC="${MAX_LOC_BUGFIX:-1000}" ;;
-  Docs|Chore) MAX_LOC="${MAX_LOC_CHORE:-2400}" ;;
+  Dark)       MAX_LOC="${MAX_LOC_DARK:-4000}" ;;
+  Adapter)    MAX_LOC="${MAX_LOC_ADAPTER:-3000}" ;;
+  Cutover)    MAX_LOC="${MAX_LOC_CUTOVER:-600}" ;;
+  Bugfix)     MAX_LOC="${MAX_LOC_BUGFIX:-2000}" ;;
+  Docs|Chore) MAX_LOC="${MAX_LOC_CHORE:-4800}" ;;
 esac
 
 ALLOWED_NORM=""

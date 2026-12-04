@@ -31,7 +31,7 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.write("crates/oasis7_runtime/src/lib.rs", "pub fn runtime_v1() {}\n")
         self.write(
             "fixtures/staged_template.rs",
-            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(330)) + "\n",
+            "\n".join(f"pub fn staged_{i}() {{}}" for i in range(630)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "initial main")
@@ -232,35 +232,46 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertIn("Scope Drift Detected! Touched crate 'oasis7_viewer'", drift_utf8.stderr)
 
     def test_4_non_adjacent_rings_and_cutover_loc_cap_and_fixture_rename_bypass_blocked(self) -> None:
-        # Case 4a: L1 (oasis7_runtime) + L3 (oasis7_viewer) -> ring span 2 > 1
+        # Case 4a: L0 (oasis7_proto) + L3 (oasis7_viewer) -> ring span 3 > 2
         self.git("checkout", "-b", "task/ring-jump")
-        self.write("crates/oasis7_runtime/src/lib.rs", "pub fn runtime_v2() {}\n")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn runtime_v2() {}\n")
         self.write("crates/oasis7_viewer/src/lib.rs", "pub fn viewer_v2() {}\n")
         self.git("add", ".")
-        self.git("commit", "-m", "feat: cross L1 and L3")
+        self.git("commit", "-m", "feat: cross L0 and L3")
 
         ring_res = self.run_gate(
             "--slice",
             "Adapter",
             "--allowed-crates",
-            "oasis7_runtime,oasis7_viewer",
+            "oasis7_proto,oasis7_viewer",
         )
         self.assertNotEqual(ring_res.returncode, 0)
         self.assertIn(
-            "Declared Allowed-Crates spans L1 -> L3",
+            "Declared Allowed-Crates spans L0 -> L3",
             ring_res.stderr,
         )
         # Also verify actual touched-crate ring span check when unconstrained locally
         ring_local = self.run_gate("--slice", "Adapter")
         self.assertNotEqual(ring_local.returncode, 0)
-        self.assertIn("Architecture ring jump too wide: L1 -> L3 (span 2 > 1)", ring_local.stderr)
+        self.assertIn("Architecture ring jump too wide: L0 -> L3 (span 3 > 2)", ring_local.stderr)
 
-        # Case 4b: Cutover > 300 lines rejected
+        # Three adjacent rings pass for both declared and actual scope.
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/three-rings")
+        for crate in ("oasis7_proto", "oasis7_runtime", "oasis7_simulator"):
+            self.write(f"crates/{crate}/src/extra.rs", "pub const X: u8 = 1;\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "test: touch three adjacent rings")
+        for args in ((), ("--allowed-crates", "oasis7_proto,oasis7_runtime,oasis7_simulator")):
+            result = self.run_gate("--slice", "Adapter", *args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        # Case 4b: Cutover > 600 lines rejected
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/oversized-cutover")
         self.write(
             "crates/oasis7_runtime/src/cutover.rs",
-            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(305)) + "\n",
+            "\n".join(f"pub fn wire_{i}() {{}}" for i in range(605)) + "\n",
         )
         self.git("add", ".")
         self.git("commit", "-m", "feat: oversized cutover")
@@ -272,9 +283,9 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(cutover_res.returncode, 0)
-        self.assertIn("exceeds 'Cutover' cap (300)", cutover_res.stderr)
+        self.assertIn("exceeds 'Cutover' cap (600)", cutover_res.stderr)
 
-        # Case 4c: Moving 330-line file out of excluded fixtures/* into crates/* must count full 330 lines
+        # Case 4c: Moving 630-line file out of excluded fixtures/* into crates/* must count full 630 lines
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/fixture-to-crate-move")
         self.git("mv", "fixtures/staged_template.rs", "crates/oasis7_runtime/src/from_fixture.rs")
@@ -286,40 +297,40 @@ class PrBoundaryGateTests(unittest.TestCase):
             "oasis7_runtime",
         )
         self.assertNotEqual(fixture_mv_res.returncode, 0)
-        self.assertIn("Effective Churn : 330 lines", fixture_mv_res.stdout)
-        self.assertIn("exceeds 'Cutover' cap (300)", fixture_mv_res.stderr)
+        self.assertIn("Effective Churn : 630 lines", fixture_mv_res.stdout)
+        self.assertIn("exceeds 'Cutover' cap (600)", fixture_mv_res.stderr)
 
-        # Case 4d: five crates pass, six fail even within one ring.
+        # Case 4d: six crates pass, seven fail even within one ring.
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/too-many-crates")
-        allowed = ("oasis7_proto", "oasis7_node", "oasis7_net", "oasis7_consensus", "oasis7_cas")
+        allowed = ("oasis7_proto", "oasis7_node", "oasis7_net", "oasis7_consensus", "oasis7_cas", "oasis7_context")
         for crate in allowed:
             self.write(f"crates/{crate}/src/extra.rs", "pub const X: u8 = 1;\n")
         self.git("add", ".")
-        self.git("commit", "-m", "feat: touch five crates")
+        self.git("commit", "-m", "feat: touch six crates")
         at_cap = self.run_gate("--slice", "Dark", "--allowed-crates", ",".join(allowed))
         self.assertEqual(at_cap.returncode, 0, at_cap.stdout + at_cap.stderr)
-        self.assertIn("Touched Crates  : 5 (limit <= 5)", at_cap.stdout)
+        self.assertIn("Touched Crates  : 6 (limit <= 6)", at_cap.stdout)
 
-        extra = "oasis7_context"
+        extra = "oasis7_storage"
         self.write(f"crates/{extra}/src/extra.rs", "pub const X: u8 = 1;\n")
         self.git("add", ".")
-        self.git("commit", "-m", "feat: touch six crates")
+        self.git("commit", "-m", "feat: touch seven crates")
         declared = self.run_gate("--slice", "Dark", "--allowed-crates", ",".join((*allowed, extra)))
         self.assertNotEqual(declared.returncode, 0)
-        self.assertIn("Declared Allowed-Crates lists 6 crates (limit: 5)", declared.stderr)
+        self.assertIn("Declared Allowed-Crates lists 7 crates (limit: 6)", declared.stderr)
         crates_res = self.run_gate("--slice", "Dark")
         self.assertNotEqual(crates_res.returncode, 0)
-        self.assertIn("Touched 6 workspace crates (limit: 5)", crates_res.stderr)
+        self.assertIn("Touched 7 workspace crates (limit: 6)", crates_res.stderr)
 
     def test_default_slice_churn_caps_pass_at_limit_and_fail_one_line_over(self) -> None:
         for slice_type, cap in (
-            ("Dark", 2000),
-            ("Adapter", 1500),
-            ("Cutover", 300),
-            ("Bugfix", 1000),
-            ("Docs", 2400),
-            ("Chore", 2400),
+            ("Dark", 4000),
+            ("Adapter", 3000),
+            ("Cutover", 600),
+            ("Bugfix", 2000),
+            ("Docs", 4800),
+            ("Chore", 4800),
         ):
             with self.subTest(slice_type=slice_type):
                 self.git("checkout", "main")
