@@ -29,6 +29,21 @@ artifacts = module('ci-test-artifacts')
 
 
 class BuildAndBundles(unittest.TestCase):
+    def test_featureless_projection_and_codec_inventory_keeps_native_lib_targets(self):
+        inventory = artifacts._load_scope_config()['ordinary_fast_targets']
+        for key, package in (('world-projection-lib', 'oasis7_world_projection'),
+                             ('viewer-codec-lib', 'oasis7_viewer_codec')):
+            with self.subTest(package=package):
+                target = inventory[key]
+                self.assertEqual(target['package'], package)
+                self.assertEqual(target['target_kind'], 'lib')
+                self.assertEqual(target['target_name'], package)
+                self.assertFalse(target['default_features'])
+                self.assertEqual(target['features'], [])
+                self.assertTrue(target['cases'])
+                self.assertEqual(artifacts.target_native_arguments(target),
+                                 ['-p', package, '--lib', '--no-default-features'])
+
     def test_ordinary_docker_preflight_checks_daemon_and_default_driver(self):
         responses = {
             ('info', '--format', '{{json .ServerVersion}}'): '"28.0.4"',

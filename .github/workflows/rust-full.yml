@@ -416,8 +416,10 @@ jobs:
                       or any(not isinstance(item, str) or item not in allowed_checks for item in checks)
                       or len(oses) != len(set(oses)) or len(checks) != len(set(checks))):
                   raise ValueError('invalid fleet-health subcontracts capability')
+          if 'test_policy_changed' in plan and type(plan['test_policy_changed']) is not bool:
+              raise ValueError('invalid test policy flag')
           fields = (
-              'scope', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
+              'scope', 'test_policy_changed', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
               'ordinary_execution', 'ordinary_artifact_delivery_version', 'ordinary_artifact_partition_version',
               'ordinary_dynamic_partition_version', 'ordinary_controls_in_rust_baseline_version',
               'ordinary_main_fast_cache_writer_version',
@@ -1995,7 +1997,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime"]'), matrix.partition)) && 50 || 25 }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
     permissions:
       contents: read
       packages: read
@@ -2614,7 +2616,7 @@ jobs:
         needs.select.outputs.run_site_quality == 'true') ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 14
+    timeout-minutes: 18
     permissions:
       contents: read
       packages: read
@@ -2900,7 +2902,7 @@ jobs:
       matrix:
         execution: ${{ fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' && '["signer-protocol-image"]' || needs.select.outputs.workspace_support_signer_context == 'true' && '["signer-context-image"]' || needs.select.outputs.workspace_support_signer_only == 'true' && '["signer-image"]' || needs.select.outputs.workspace_support_host != 'false' && '["host","image"]' || '["image"]') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.execution == 'image' && (fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || fromJSON(needs.select.outputs.plan).test_policy_changed == true) && 60 || 35 }}
     permissions:
       contents: read
       packages: read
@@ -3170,7 +3172,7 @@ jobs:
         needs.select.outputs.run_cargo_tooling_contracts == 'true') ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 11
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
@@ -4546,8 +4548,10 @@ jobs:
                   or projected['workflow_projection_version'] != 1
                   or projected.get('selection_sha256') != hashlib.sha256(raw).hexdigest()):
               raise ValueError('complete selection does not match its scheduling digest')
+          if 'test_policy_changed' in plan and type(plan['test_policy_changed']) is not bool:
+              raise ValueError('invalid test policy flag')
           fields = (
-              'scope', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
+              'scope', 'test_policy_changed', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
               'ordinary_execution', 'ordinary_artifact_delivery_version', 'ordinary_artifact_partition_version',
               'ordinary_dynamic_partition_version', 'ordinary_controls_in_rust_baseline_version',
               'ordinary_main_fast_cache_writer_version',

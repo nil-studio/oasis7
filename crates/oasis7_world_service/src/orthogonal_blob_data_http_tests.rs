@@ -928,3 +928,90 @@ fn shared_get_lazily_reclaims_expired_pending_capacity_and_rejects_old_ticket() 
     let (raw, cert, ticket, bytes) = first.unwrap();
     assert!(exchange(&http, &upload(&raw, &cert, &ticket, &bytes)).starts_with(b"HTTP/1.1 410 "));
 }
+
+#[test]
+fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_storage() {
+    for unwind in [false, true] {
+        let f = Storage::new();
+        let data = vec![82; 1024];
+        let BlobAdmission::Upload(permit) =
+            f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+        else {
+            panic!("new object")
+        };
+        let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+        upload.push_chunk(&f.current, &data, &[]).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.shutdown(std::net::Shutdown::Write).unwrap();
+        let entered = std::cell::Cell::new(false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            upload.finish_transport(&f.current, |stored, _| {
+                entered.set(true);
+                assert!(f.budget.used() > INDEX_BYTES && f.budget.used() < INDEX_BYTES + 64 * 1024);
+                assert!(matches!(
+                    f.provider.expire(1000),
+                    Err(BlobError::Retention(RetentionError::Backpressure))
+                ));
+                f.store.prune_orphan_blobs().unwrap();
+                assert!(f.store.has(&hex::encode(stored.request().cid)).unwrap());
+                let mut slots = Vec::new();
+                for byte in 90..105 {
+                    let BlobAdmission::Upload(slot) = f
+                        .provider
+                        .presign(&f.current, f.authorize(&vec![byte; 1024]))
+                        .unwrap()
+                    else {
+                        panic!()
+                    };
+                    slots.push(slot);
+                }
+                assert!(matches!(
+                    f.provider
+                        .presign(&f.current, f.authorize(&vec![105; 1024])),
+                    Err(BlobError::Retention(RetentionError::Backpressure))
+                ));
+                if unwind {
+                    panic!("physical ACK unwound");
+                }
+                socket.write_all(&stored.request().cid)
+            })
+        }));
+        assert!(entered.get());
+        if unwind {
+            assert!(result.is_err());
+        } else {
+            assert!(matches!(result.unwrap(), Err(BlobError::Stream(_))));
+        }
+        let mut byte = [0];
+        assert_eq!(client.read(&mut byte).unwrap(), 0);
+        assert_eq!(f.budget.used(), INDEX_BYTES);
+        assert!(matches!(
+            f.provider.presign(&f.current, f.authorize(&data)),
+            Ok(BlobAdmission::Existing(_))
+        ));
+        let mut slots = Vec::new();
+        for byte in 110..126 {
+            let BlobAdmission::Upload(slot) = f
+                .provider
+                .presign(&f.current, f.authorize(&vec![byte; 1024]))
+                .unwrap()
+            else {
+                panic!()
+            };
+            slots.push(slot);
+        }
+        assert!(matches!(
+            f.provider
+                .presign(&f.current, f.authorize(&vec![126; 1024])),
+            Err(BlobError::Retention(RetentionError::Backpressure))
+        ));
+        drop(slots);
+        assert_eq!(f.budget.used(), INDEX_BYTES);
+        assert_eq!(f.provider.expire(1000).unwrap(), 1);
+    }
+}

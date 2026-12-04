@@ -515,7 +515,10 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '-p'], ['oasis7_viewer_codec'])
         self.assertIn('--tests', command)
         self.assertIn('--no-run', command)
-        self.assertEqual(command[command.index('--features') + 1], 'oasis7_viewer_codec/test_tier_required')
+        available = artifacts.workspace_package_manifests()['oasis7_viewer_codec'].get('features', {})
+        expected = ['oasis7_viewer_codec/test_tier_required'] if 'test_tier_required' in available else []
+        actual = command[command.index('--features') + 1].split(',') if '--features' in command else []
+        self.assertEqual(actual, expected)
         self.assertEqual(artifacts.required_arguments(self.selection(), 'wasm'),
                          ['-p', 'oasis7_viewer_codec', '--lib', '--target', 'wasm32-unknown-unknown', '--locked'])
 
@@ -576,11 +579,15 @@ class FastExecutionSelection(unittest.TestCase):
     def test_changed_test_policy_includes_expanded_features_before_merge(self):
         plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
         plan['test_policy_changed'] = True
-        features = artifacts.package_features(plan['oasis7_required_packages'], plan)
-        self.assertIn('oasis7_runtime/test_tier_full', features)
-        self.assertIn('oasis7_runtime/test_tier_required', features)
-        self.assertIn('oasis7_viewer_codec/test_tier_required', features)
-        self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
+        for leaf in ({'test_tier_required': []}, {}):
+            manifests = {'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
+                         'oasis7_viewer_codec': {'features': leaf}}
+            with self.subTest(leaf=leaf), patch.object(artifacts, 'workspace_package_manifests', return_value=manifests):
+                features = artifacts.package_features(plan['oasis7_required_packages'], plan)
+                self.assertIn('oasis7_runtime/test_tier_full', features)
+                self.assertIn('oasis7_runtime/test_tier_required', features)
+                self.assertEqual('oasis7_viewer_codec/test_tier_required' in features, bool(leaf))
+                self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
 
     def test_invalid_or_missing_package_selections_fail_before_build(self):
         for key, bad in [('fast_plan_version', 2), ('fast_plan_version', True),

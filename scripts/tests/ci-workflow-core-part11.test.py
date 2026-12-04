@@ -85,6 +85,33 @@ def workflow_step_script(job, name):
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
 
+
+def workspace_support_timeout_cases(job):
+    """Evaluate only this job's finite budget over actual YAML and all lanes."""
+    match = re.search(r'^    timeout-minutes: (\$\{\{.+?\}\})\s*$', job, re.M)
+    assert match, 'support budget must declare its bounded expression'
+    values = {}
+    for execution, scope, changed in itertools.product(
+            ('image', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
+            ('targeted', 'full', 'explicit-full', None), (True, False, None)):
+        expr = match[1][3:-2].strip()
+        for token, value in {
+            'matrix.execution': execution,
+            'fromJSON(needs.select.outputs.plan).scope': scope,
+            'fromJSON(needs.select.outputs.plan).test_policy_changed': changed,
+        }.items():
+            expr = expr.replace(token, repr(value))
+        expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+        expr = re.sub(r'\bfalse\b', 'False', expr)
+        tree = ast.parse(expr, mode='eval')
+        assert all(isinstance(n, (ast.Expression, ast.BoolOp, ast.And, ast.Or,
+                                  ast.Compare, ast.Eq, ast.NotEq, ast.Constant)) for n in ast.walk(tree))
+        actual = eval(compile(tree, '<support-timeout>', 'eval'), {'__builtins__': {}}, {})
+        expected = 60 if execution == 'image' and (scope in ('full', 'explicit-full') or changed is True) else 35
+        assert type(actual) is int and actual == expected, (execution, scope, changed, actual)
+        values[(execution, scope, changed)] = actual
+    return values
+
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):
     """Include Actions' implicit success() instead of evaluating only written YAML."""
     expression = condition.strip().removeprefix('>-').strip()
@@ -231,9 +258,10 @@ class WorkflowCorePart11(unittest.TestCase):
                 'formal-test-build': 20,
                 'formal-test-build-trusted': 20,
                 'formal-process-tests': 45,
-                'workspace-support-other': 35,
+                'workspace-support-other': 60,
             },
             '.github/workflows/rust-full.yml': {
+                'workspace-support-other': 60,
                 'formal-endpoint-build': 35,
                 'formal-endpoint-build-trusted': 35,
                 'formal-test-build': 20,
@@ -250,41 +278,61 @@ class WorkflowCorePart11(unittest.TestCase):
             for job_name, max_minutes in limits.items():
                 with self.subTest(workflow=rel_path, job=job_name):
                     self.assertIn(job_name, jobs)
+                    if job_name == 'workspace-support-other':
+                        budgets = workspace_support_timeout_cases(jobs[job_name])
+                        self.assertLessEqual(max(budgets.values()), max_minutes)
+                        for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                            self.assertLess(int(step), min(budgets.values()))
+                        continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
                     actual = int(match.group(1))
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
 
-        required_job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
-        expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
-        self.assertIsNotNone(expr_match, '.github/workflows/rust.yml:oasis7-required must declare partition-bounded timeout-minutes')
-        condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
-            r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
-            expr_match.group(1),
-        ).groups()
-        heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
-        self.assertGreater(fast_minutes, 0)
-        self.assertLessEqual(fast_minutes, 25)
-        self.assertEqual(int0_minutes, 45)
-        self.assertGreater(heavy_minutes, fast_minutes)
-        self.assertLessEqual(heavy_minutes, 50)
-        heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, owner, host_parts in itertools.product(
-            (None, 'inline'),
-            ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-             'native-0', 'native-1', 'native-2', 'native-3'),
-            ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
+        for rel_path, has_host_docker in (
+            ('.github/workflows/rust.yml', True),
+            ('.github/workflows/rust-full.yml', False),
         ):
-            values = {
-                'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
-                f"fromJSON('{heavy_list}')": json.loads(heavy_list),
-                'matrix.partition': owner,
-                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
-            }
-            expect_heavy = execution == 'inline' or owner in host_parts or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
-            with self.subTest(execution=execution, owner=owner, host_parts=host_parts):
-                self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
+            if not (ROOT / rel_path).is_file():
+                continue
+            wf_text = (ROOT / rel_path).read_text()
+            required_job = workflow_jobs(wf_text)['oasis7-required']
+            expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
+            self.assertIsNotNone(expr_match, f'{rel_path}:oasis7-required must declare partition-bounded timeout-minutes')
+            condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
+                r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
+                expr_match.group(1),
+            ).groups()
+            heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
+            self.assertGreater(fast_minutes, 0)
+            self.assertLessEqual(fast_minutes, 25)
+            self.assertEqual(int0_minutes, 45)
+            self.assertGreater(heavy_minutes, fast_minutes)
+            self.assertLessEqual(heavy_minutes, 50)
+            if not has_host_docker:
+                self.assertNotIn('ordinary_host_docker_partitions', condition)
+            heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
+            host_cases = ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']) if has_host_docker else ([],)
+            for execution, owner, host_parts in itertools.product(
+                (None, 'inline'),
+                ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
+                 'native-0', 'native-1', 'native-2', 'native-3'),
+                host_cases,
+            ):
+                values = {
+                    'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
+                    f"fromJSON('{heavy_list}')": json.loads(heavy_list),
+                    'matrix.partition': owner,
+                    'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
+                }
+                expect_heavy = (
+                    execution == 'inline'
+                    or owner in host_parts
+                    or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
+                )
+                with self.subTest(workflow=rel_path, execution=execution, owner=owner, host_parts=host_parts):
+                    self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
 
     def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
         job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
@@ -502,8 +550,8 @@ print({m0!r})
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
                       'distfs', 'node', 'net', 'scenario-regression', 'fleet-health',
-                      'viewer-js-required', 'windows-local-wal', 'formal-debug-build',
-                      'formal-endpoint-build'):
+                      'viewer-js-required', 'windows-local-wal', 'windows-client-libraries',
+                      'formal-debug-build', 'formal-endpoint-build'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
@@ -527,6 +575,7 @@ print({m0!r})
                 'needs.select.outputs.run_site_quality': 'false',
                 'needs.select.outputs.run_windows_wal': 'true',
                 'needs.select.outputs.run_windows_cas': 'false',
+                'needs.select.outputs.run_windows_client': 'true',
                 'needs.select.outputs.run_formal_process': 'true',
                 'needs.select.outputs.trusted_source': 'false',
                 'needs.select.outputs.workspace_support_partitions': ['other'],

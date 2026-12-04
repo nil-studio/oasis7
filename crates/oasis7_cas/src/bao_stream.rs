@@ -77,6 +77,16 @@ impl BaoVerifiedStreamWriter {
         store: &crate::LocalCasStore,
         pin_scope: &str,
     ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
+        crate::pin_store::check_public_pin_scope(pin_scope)?;
+        self.publish_controlled(store, pin_scope)
+    }
+    // Only Publication may bypass the public reserved-scope guard after checking
+    // its real ticket, retained Ordinary phase and original store.
+    pub(super) fn publish_controlled(
+        &mut self,
+        store: &crate::LocalCasStore,
+        pin_scope: &str,
+    ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
         #[cfg(windows)]
         let cid = self.cid;
         self.publish_with_sync(store, pin_scope, |directory| {
@@ -321,6 +331,7 @@ impl crate::LocalCasStore {
         byte_len: u32,
         scope: &str,
     ) -> Result<bool, oasis7_proto::world_error::WorldError> {
+        crate::pin_store::check_public_pin_scope(scope)?;
         let proof = self
             .verified_existing(cid, byte_len, false)
             .map_err(|error| match error {

@@ -16,6 +16,5 @@ hex = { workspace = true }
 blake3 = "1"
 
 [features]
-default = []
 test_tier_required = []
 test_tier_full = ["test_tier_required"]

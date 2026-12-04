@@ -73,6 +73,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "action_seed_codegen"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "toml",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5700,6 +5711,7 @@ name = "oasis7_cas"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "bytes",
  "hex",
  "libc",
  "oasis7_proto",
@@ -6474,7 +6486,6 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
- "syn 2.0.119",
  "zeroize",
 ]
 

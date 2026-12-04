@@ -18,6 +18,5 @@ hex = "0.4"
 tracing = "0.1"
 
 [features]
-default = []
 test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_full = []

@@ -303,3 +303,81 @@ fn new_put_matches_the_bounded_online_reader_and_survives_gc_under_pin() {
     assert_eq!(store.get_verified(&hash).unwrap(), bytes);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn public_string_publish_rejects_managed_scopes_before_finish_or_namespace_changes() {
+    use oasis7_cas::verified_retention::VerifiedAssetScope;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    for complete in [true, false] {
+        let root = path();
+        let store = oasis7_cas::LocalCasStore::new(&root);
+        let budget = MemoryBudget::new(8 << 20, 0).unwrap();
+        let scope = VerifiedAssetScope::create_new(store.clone(), &budget, [2; 16]).unwrap();
+        let manifest = root.join(format!(".orthogonal-leases-{}", hex::encode([2; 16])));
+        let before = std::fs::read(&manifest).unwrap();
+        let data = b"managed string escape";
+        let cid = *blake3::hash(data).as_bytes();
+        let mut writer = BaoVerifiedStreamWriter::new(
+            root.join("upload"),
+            cid,
+            leaf_hash(0, data),
+            data.len() as u64,
+        )
+        .unwrap();
+        if complete {
+            writer.push_chunk(data, &[]).unwrap();
+        }
+        for name in [
+            format!("orthogonal-verified-{}", hex::encode([2; 16])),
+            "OrThOgOnAl-VeRiFiEd-unrecognized".into(),
+        ] {
+            let error = writer.publish(&store, &name).unwrap_err();
+            assert!(
+                matches!(error, oasis7_proto::world_error::WorldError::DistributedValidationFailed { reason }
+                if reason == "private verified scope requires its owner")
+            );
+            assert!(!store.has(&hex::encode(cid)).unwrap());
+            assert!(store.list_pin_scope_shards(&name).unwrap().is_empty());
+            assert_eq!(std::fs::read(&manifest).unwrap(), before);
+        }
+        // Rejection must precede finish: an incomplete writer remains usable.
+        if !complete {
+            writer.push_chunk(data, &[]).unwrap();
+        }
+        writer.publish(&store, "ordinary-staging").unwrap();
+        assert_eq!(store.get_verified(&hex::encode(cid)).unwrap(), data);
+        assert_eq!(std::fs::read(manifest).unwrap(), before);
+        drop(writer);
+        drop(scope);
+        assert_eq!(budget.used(), 0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn public_string_existing_pin_rejects_managed_scopes_before_decode_or_io() {
+    let root = path();
+    let store = oasis7_cas::LocalCasStore::new(&root);
+    let name = "ORTHOGONAL-VERIFIED-private";
+    let check = |cid: &[u8; 32], len| {
+        let error = store
+            .pin_verified_blob_if_present(cid, len, name)
+            .unwrap_err();
+        assert!(
+            matches!(error, oasis7_proto::world_error::WorldError::DistributedValidationFailed { reason }
+            if reason == "private verified scope requires its owner")
+        );
+    };
+    check(&[0; 32], 1);
+    assert!(!root.exists());
+    let data = b"existing managed string escape";
+    let cid = *blake3::hash(data).as_bytes();
+    store.put_bytes(data).unwrap();
+    check(&cid, data.len() as u32);
+    let target = store.blobs_dir().join(format!("{}.blob", hex::encode(cid)));
+    std::fs::write(&target, b"invalid frame").unwrap();
+    check(&cid, data.len() as u32);
+    assert_eq!(std::fs::read(target).unwrap(), b"invalid frame");
+    assert!(store.list_pin_scope_shards(name).unwrap().is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
