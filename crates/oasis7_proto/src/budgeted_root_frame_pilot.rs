@@ -183,15 +183,7 @@ fn root_owns_exact_same_pool_and_continuous_work() {
     let memory = MemoryBudget::new(ROOT_BYTES + INPUT.len(), 0).unwrap();
     let raw = memory.reserve(INPUT.len(), MemoryClass::Ordinary).unwrap();
     let mut allowance = work(11, 3);
-    let result = root(
-        INPUT,
-        &memory,
-        &mut allowance,
-        &mut || false,
-        build,
-        verify,
-    )
-    .unwrap();
+    let result = root(INPUT, &memory, &mut allowance, &mut || false, build, verify).unwrap();
     assert!(result.uses_budget(&memory));
     assert_eq!(result.reserved_bytes(), ROOT_BYTES);
     assert_eq!(memory.used(), ROOT_BYTES + INPUT.len());
@@ -213,14 +205,28 @@ fn root_owns_exact_same_pool_and_continuous_work() {
 fn root_memory_work_and_visits_difference_one() {
     let memory = MemoryBudget::new(ROOT_BYTES - 1, 0).unwrap();
     assert!(matches!(
-        root(INPUT, &memory, &mut work(11, 3), &mut || false, build, verify),
+        root(
+            INPUT,
+            &memory,
+            &mut work(11, 3),
+            &mut || false,
+            build,
+            verify
+        ),
         Err(Failure::Memory)
     ));
     assert_eq!(memory.used(), 0);
     let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
     for (bytes, visits) in [(10, 3), (11, 2)] {
         assert!(matches!(
-            root(INPUT, &memory, &mut work(bytes, visits), &mut || false, build, verify),
+            root(
+                INPUT,
+                &memory,
+                &mut work(bytes, visits),
+                &mut || false,
+                build,
+                verify
+            ),
             Err(Failure::Work)
         ));
         assert_eq!(memory.used(), 0);
@@ -231,7 +237,11 @@ fn root_memory_work_and_visits_difference_one() {
 fn construction_verification_error_and_unwind_drop_before_refund() {
     let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
     for (construct, check, expected) in [
-        (reject_after_build as Build, verify as Verify, Failure::Invalid),
+        (
+            reject_after_build as Build,
+            verify as Verify,
+            Failure::Invalid,
+        ),
         (build as Build, reject_verify as Verify, Failure::Verify),
     ] {
         let before = DROPS.with(Cell::get);
@@ -247,10 +257,19 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
         (build as Build, panic_verify as Verify),
     ] {
         let before = DROPS.with(Cell::get);
-        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = root(INPUT, &memory, &mut work(11, 3), &mut || false, construct, check);
-        }))
-        .is_err());
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = root(
+                    INPUT,
+                    &memory,
+                    &mut work(11, 3),
+                    &mut || false,
+                    construct,
+                    check,
+                );
+            }))
+            .is_err()
+        );
         assert_eq!(DROPS.with(Cell::get), before + 1);
         assert_eq!(memory.used(), 0);
     }
@@ -277,10 +296,17 @@ fn every_cancellation_poll_leaves_no_charge() {
     for at in 1..=polls {
         let mut current = 0;
         assert!(matches!(
-            root(INPUT, &memory, &mut work(11, 3), &mut || {
-                current += 1;
-                current == at
-            }, build, verify),
+            root(
+                INPUT,
+                &memory,
+                &mut work(11, 3),
+                &mut || {
+                    current += 1;
+                    current == at
+                },
+                build,
+                verify
+            ),
             Err(Failure::Cancelled)
         ));
         assert_eq!(memory.used(), 0);
@@ -309,7 +335,14 @@ fn untrusted_escape(frame: &mut Frame<'_>, _: &[u8]) -> Result<Root, Failure> {
 fn no_capture_fn_does_not_prove_no_global_escape() {
     let memory = MemoryBudget::new(ROOT_BYTES + 3, 0).unwrap();
     assert!(matches!(
-        root(INPUT, &memory, &mut work(11, 3), &mut || false, untrusted_escape, verify),
+        root(
+            INPUT,
+            &memory,
+            &mut work(11, 3),
+            &mut || false,
+            untrusted_escape,
+            verify
+        ),
         Err(Failure::Invalid)
     ));
     assert_eq!(memory.used(), 0);
