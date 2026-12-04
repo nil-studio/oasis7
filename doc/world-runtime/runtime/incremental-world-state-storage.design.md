@@ -468,3 +468,10 @@ Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4
 资格绑定 Rust 1.96.0 的实际 source commit `ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96`、64-bit Global/RawVec/BTree 实现与当前精确 serde/serde_json 版本。WorldState 局部 exact pin 也约束后续 workspace 依赖解析。实际统一 JSON Map/Number 布局在主 API 检查；preserve_order/arbitrary_precision 在新增 raw/typed allocation 与源读取前拒绝，raw_value 不改变该闭合布局则保留支持。
 
 选中 action_seed_codegen profile 必须先完成工具 test/clippy，再串行执行独立五配置 public-API fixture：normal/raw_value 成功，preserve_order/arbitrary_precision/未知 rustc 真实拒绝且零新增 charge/source-read。fixture 由同一字段图生成自有普通 Rust 构造模块，构造全部 Action 变体，不动态 include 其他 Cargo 包的测试源、不复制 reader。normal/raw_value 同时通过公开 API 验证真实 owned child 构造后的取消回收、整操作 N/N-1 准入边界与非空 Set split；N/N-1 不代表逐分配点或 RSS 证明。fixture 与 harness 证据分开，不计成业务游戏验证。生成一致性、完整原库回归与可信 source→profile 规划仍须准确来源执行，不能用模拟 inventory 代签。
+
+
+### Opt-in cold pending-actions World owner
+
+#8260/#8261消费固定typed reader，唯一World按值持有，不开放旧World引用、step或into_inner。Scheduler schema、stable-slot queue和ActionId稀疏链在隔离bootstrap一起建立，同TX prefix按真实locator/domain/slot/sequence/hash读原件；source Ordinary/同pool与parent root、exact seal guard/revision保持绑定。全部准备/原件解码/allocator与FIFO处理在seal之前，install仅move预备root/计数。失败保旧World/旧root，DATA不授执行、WAL/ACK或任意外部root恢复资格。
+
+内部typed holder按value先析构、fee最后析构；聚合器先转移同pool fee再move进已预付容器，不返回裸value/fee tuple、不clone付费child。读取/消费front仅解码一次，完整fallible Snapshot move所有cold原件到原DTO并持有其真实charge，其余Hot DTO仍原分配合同；不冒全World或RSS上界。mixed E/sole seal、其它cold family、Host/WAL/Checkpoint/GC仍未交付。

@@ -77,6 +77,7 @@ fn read_with_work<T: Decode + Serialize>(
     ctx.preflight(bytes)?;
     let fee = memory.reserve(size_of::<T>(), MemoryClass::Ordinary)?;
     let mut d = Decoder {
+        maximum: usize::MAX,
         bytes,
         ctx: &mut ctx,
         fee,
@@ -304,6 +305,7 @@ fn capacity_admission_and_long_prefix_comparisons_fail_before_unpaid_work() {
         .reserve(size_of::<BTreeMap<String, u64>>(), MemoryClass::Ordinary)
         .unwrap();
     let mut d = Decoder {
+        maximum: usize::MAX,
         bytes: &bytes,
         ctx: &mut ctx,
         fee,
@@ -470,4 +472,70 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
     assert_ne!(original(&old), bytes);
     assert!(read::<oasis7_wasm_abi::GameplayContract>(&bytes, &memory).is_err());
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
+    struct Checked {
+        memory: MemoryBudget,
+        observed: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl Drop for Checked {
+        fn drop(&mut self) {
+            self.observed
+                .store(self.memory.used(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    struct Aggregate {
+        values: Vec<Checked>,
+        fee: MemoryReservation,
+    }
+    for panic in [false, true] {
+        let memory = MemoryBudget::new(8192, 0).unwrap();
+        let observed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let fee = memory.reserve(2048, MemoryClass::Ordinary).unwrap();
+            let mut aggregate = Aggregate {
+                values: Vec::with_capacity(1),
+                fee,
+            };
+            let original = PaidAction {
+                value: Some(Checked {
+                    memory: memory.clone(),
+                    observed: observed.clone(),
+                }),
+                fee: memory.reserve(1024, MemoryClass::Ordinary).unwrap(),
+            };
+            original
+                .append(&mut aggregate.values, &mut aggregate.fee)
+                .unwrap();
+            assert_eq!(memory.used(), 3072);
+            if panic {
+                panic!("after paid move");
+            }
+            Err::<(), _>(invalid())
+        }));
+        if panic {
+            assert!(result.is_err());
+        } else {
+            assert!(result.unwrap().is_err());
+        }
+        assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 3072);
+        assert_eq!(memory.used(), 0);
+        let foreign = MemoryBudget::new(8192, 0).unwrap();
+        let mut values = Vec::with_capacity(1);
+        let mut fee = foreign.reserve(64, MemoryClass::Ordinary).unwrap();
+        let original = PaidAction {
+            value: Some(Checked {
+                memory: memory.clone(),
+                observed: observed.clone(),
+            }),
+            fee: memory.reserve(1024, MemoryClass::Ordinary).unwrap(),
+        };
+        assert!(original.append(&mut values, &mut fee).is_err());
+        assert!(values.is_empty());
+        assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1024);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(foreign.used(), 64);
+    }
 }
