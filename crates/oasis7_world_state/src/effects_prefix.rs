@@ -4,6 +4,10 @@ use oasis7_formal_protocol::incremental_execution::{
     EXECUTION_MAX_READS, EXECUTION_MAX_WRITES, ExecutionFence, PreparedGuard,
 };
 
+#[path = "effects_authorization.rs"]
+mod authorization;
+pub(super) use authorization::stream_cold_authorization_root;
+
 struct Delta {
     key: Vec<u8>,
     after: Option<[u8; 32]>,

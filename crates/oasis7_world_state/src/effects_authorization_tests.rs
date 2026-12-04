@@ -1,0 +1,269 @@
+use super::*;
+use crate::capability_authorization::*;
+use oasis7_wasm_abi::encode_canonical_cbor;
+use serde_json::json;
+use std::collections::BTreeMap;
+
+#[test]
+fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_clone() {
+    let base = CapabilityRevocationState::default();
+    for populated in [false, true] {
+        let mut json = serde_json::to_value(&base).unwrap();
+        if populated {
+            json["epoch"] = json!(7);
+            json["revoked_grant_ids"] = json!(["grant"]);
+            json["manufactured_identity_acquisition_sequences"] = json!({"agent":3});
+            json["safe_alternatives"] = json!({"source":{"nested":[1,true,null]}});
+            json["task_terminals_v2"] = json!({"schema_revision":2,"records":{}});
+            json["session_delegations"] = json!({"rows":{"actor":{
+                "certificate_bytes":[1,2],"active_epoch":2,"active":false,"cumulative_quota_spend":3,
+                "registered_at_tick":1,"last_revocation_nonce":1,"last_revocation_bytes":[],
+                "last_revocation_digest":vec![0u8;32],"last_revocation_result_epoch":2}}});
+            json["participants"] = json!({"policy":{
+                "api_rev":1,"world_id":"world","genesis_digest":"genesis",
+                "identity_namespace":{"service_id":"s","environment_id":"e"},
+                "issuer_public_key":"key","generation":1,"max_grant_ticks":2,"max_participants":3,
+                "registry_complete":true,"enabled":true},"bindings":{},"operations":{}});
+        }
+        for outcomes in [false, true] {
+            json["world_service_results"] = if outcomes {
+                json!({"result":{"large":"data".repeat(8192)}})
+            } else {
+                json!({})
+            };
+            let actual: CapabilityRevocationState = serde_json::from_value(json.clone()).unwrap();
+            let mut expected = actual.clone();
+            expected.world_service_results.clear();
+            assert_eq!(
+                encode_canonical_cbor(&WithoutResults(&actual)).unwrap(),
+                encode_canonical_cbor(&expected).unwrap()
+            );
+            assert_eq!(actual.world_service_results.is_empty(), !outcomes);
+        }
+    }
+}
+
+struct Hot {
+    grants: BTreeMap<String, serde_json::Value>,
+    revocation: CapabilityRevocationState,
+    contexts: BTreeMap<String, CapabilityInvocationContext>,
+    budgets: BTreeMap<String, CapabilityBudgetAccount>,
+    nonces: BTreeMap<String, CapabilityAuthorizationNonceRecord>,
+    receipts: BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
+    links: BTreeMap<String, CapabilityEffectReceiptLink>,
+}
+impl Hot {
+    fn populated(links: BTreeMap<String, CapabilityEffectReceiptLink>) -> Self {
+        let subject =
+            json!({"kind":"agent","agent_id":"agent","owner_binding":"owner","generation":1});
+        Self {
+            grants: BTreeMap::from([("grant".into(),json!({"number":1,"nested":[true,null]}))]),
+            revocation: CapabilityRevocationState { epoch:7, world_service_results: BTreeMap::from([("result".into(),json!({"payload":"x".repeat(32768)}))]), ..Default::default() },
+            contexts: BTreeMap::from([("context".into(),serde_json::from_value(json!({
+                "grant_id":"grant","subject":subject,"presenter":{"presenter_id":"p","presenter_kind":"provider","session_id":"s"},
+                "audience":{"world_id":"world","branch_id":"main","finality_epoch":0,"target_kind":"world"},
+                "catalog_snapshot_id":"catalog","module_id":"module","module_version":"1","response_nonce":"nonce"})).unwrap())]),
+            budgets: BTreeMap::from([("budget".into(),serde_json::from_value(json!({"subject":subject,"grant_id":"grant","remaining_units":9,"reserved_units":2,"spent_units":1})).unwrap())]),
+            nonces: BTreeMap::from([("nonce".into(),CapabilityAuthorizationNonceRecord { request_hash:"request".into(), outcome_hash:"outcome".into(), committed_receipt_id:Some("receipt".into()), state:"committed".into() })]),
+            receipts: BTreeMap::from([("receipt".into(),serde_json::from_value(json!({"receipt_id":"receipt","subject":{},"audience":{},"scope_hash":"scope","decision":"accepted","world_head_before":1,"branch_id":"main","finality_epoch":0,"finality_status":"final","state_hash_before":"state","canonical_request_hash":"request","canonical_result_hash":"result"})).unwrap())]),
+            links,
+        }
+    }
+    fn view(&self) -> AuthorizationRootCommitmentView<'_> {
+        AuthorizationRootCommitmentView {
+            grants: &self.grants,
+            revocation: &self.revocation,
+            invocation_contexts: &self.contexts,
+            budget_accounts: &self.budgets,
+            nonce_records: &self.nonces,
+            receipts: &self.receipts,
+            effect_receipt_links: &self.links,
+        }
+    }
+    fn oracle(&self) -> Vec<u8> {
+        let mut authority = self.revocation.clone();
+        authority.world_service_results.clear();
+        let old = self.view();
+        encode_canonical_cbor(&AuthorizationRootCommitmentView {
+            revocation: &authority,
+            ..old
+        })
+        .unwrap()
+    }
+}
+
+use crate::control_page_cbor::tests::{Pages, parent};
+use oasis7_formal_protocol::incremental_execution::{RootSetV1, TransactionLimits};
+use sha2::{Digest, Sha256};
+fn work() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 34,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 1 << 20,
+    }
+}
+fn with_order<T>(
+    hot: &Hot,
+    run: impl FnOnce(&mut FrozenOrder<'_, '_, '_, '_, Pages, Pages, fn() -> bool>) -> Result<T>,
+) -> Result<T> {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let source = Pages::new(&memory);
+    let base = parent(RootSetV1::empty("root-byte-bank".into(), [7; 32]).unwrap());
+    let live = base.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        base,
+        [9; 32],
+        &source,
+        &memory,
+        TransactionLimits {
+            max_reads: 4096,
+            max_writes: 1024,
+            max_facts: 8,
+            max_pending_node_bytes: 64 << 20,
+        },
+    )?;
+    let mut quota = ValueIoBudget {
+        nodes_remaining: 10_000_000,
+        read_bytes_remaining: 1 << 34,
+        write_bytes_remaining: 1 << 34,
+    };
+    let cancel: fn() -> bool = || false;
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, cancel)?;
+    let mut sink = source.clone();
+    tx.contribute(|tx| -> Result<()> {
+        let mut tree = OrderIo::new(tx, &source, &mut sink, &mut ctx, OrderKind::Links)?;
+        tree.save(OrderKind::Links.key(None), Some(&OrderHead::default()))?;
+        for (key, link) in &hot.links {
+            let payload = writer::small(link, tree.sink, tree.ctx)?;
+            tree.put(key, payload, false)?;
+        }
+        Ok(())
+    })?;
+    let mut prefix = FrozenEffectsPrefix::new(&tx, &source, &mut ctx, &live)?;
+    let result = run(&mut prefix.order(OrderKind::Links));
+    let result = match result {
+        Ok(value) => prefix.finish(&live).map(|_| value),
+        Err(error) => {
+            drop(prefix);
+            Err(error)
+        }
+    };
+    drop(ctx);
+    drop(tx);
+    drop(sink);
+    drop(source);
+    assert_eq!(memory.used(), 0);
+    result
+}
+#[test]
+fn seven_component_stream_matches_old_hot_bytes_and_sha_for_empty_and_long_cold_maps() {
+    for count in [0, 1, 24, 256] {
+        let mut links = BTreeMap::new();
+        for i in 0..count {
+            let key = if i == 0 {
+                "legacy-identity-".repeat(5000)
+            } else {
+                format!("{}-{i:04}", if i % 2 == 0 { "é" } else { "z" })
+            };
+            links.insert(
+                key,
+                CapabilityEffectReceiptLink {
+                    authorization_receipt_id: format!("receipt-{i}-{}", "x".repeat(4096)),
+                },
+            );
+        }
+        let hot = Hot::populated(links);
+        let expected = hot.oracle();
+        let wanted_hash =
+            crate::commitment_envelope::compute_authorization_root_hex(&hot.view()).unwrap();
+        let actual = with_order(&hot, |order| {
+            let baseline = order.prefix.ctx.memory.used();
+            let mut output = Vec::new();
+            stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut output)?;
+            assert_eq!(order.prefix.ctx.memory.used(), baseline);
+            // Deliberately wrong old Hot links cannot become the cold key source.
+            let empty = BTreeMap::new();
+            let view = AuthorizationRootCommitmentView {
+                effect_receipt_links: &empty,
+                ..hot.view()
+            };
+            let mut second = Vec::new();
+            stream_cold_authorization_root(order, &view, 1 << 20, &mut second)?;
+            assert_eq!(output, second);
+            Ok(output)
+        })
+        .unwrap();
+        assert_eq!(actual, expected, "cold count {count}");
+        assert_eq!(hex::encode(Sha256::digest(&actual)), wanted_hash);
+    }
+}
+struct Fault {
+    panic: bool,
+}
+impl Write for Fault {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        assert!(!self.panic, "root output panic");
+        Err(io::Error::other("root output failure"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
+    let hot = Hot::populated(BTreeMap::from([(
+        "link".into(),
+        CapabilityEffectReceiptLink {
+            authorization_receipt_id: "r".repeat(8192),
+        },
+    )]));
+    for mode in 0..5 {
+        with_order(&hot, |order| {
+            let baseline = order.prefix.ctx.memory.used();
+            if mode == 0 {
+                order.prefix.ctx.work.as_mut().unwrap().bytes_remaining = 0;
+            }
+            if mode == 1 {
+                order.prefix.ctx.work.as_mut().unwrap().max_depth = 1;
+            }
+            let mut out = Vec::new();
+            let result = match mode {
+                2 => stream_cold_authorization_root(
+                    order,
+                    &hot.view(),
+                    1 << 20,
+                    &mut Fault { panic: false },
+                ),
+                3 => {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        stream_cold_authorization_root(
+                            order,
+                            &hot.view(),
+                            1 << 20,
+                            &mut Fault { panic: true },
+                        )
+                    }));
+                    assert!(result.is_err());
+                    Err(bad("expected output panic"))
+                }
+                _ => stream_cold_authorization_root(
+                    order,
+                    &hot.view(),
+                    if mode == 4 { 32 } else { 1 << 20 },
+                    &mut out,
+                ),
+            };
+            assert!(result.is_err());
+            assert!(order.prefix.ctx.is_poisoned());
+            assert_eq!(order.prefix.ctx.memory.used(), baseline);
+            if mode == 1 {
+                assert!(out.is_empty());
+            }
+            // The component error is observed, not returned as a usable root.
+            Ok(())
+        })
+        .unwrap_err(); // finish must also reject the poisoned context.
+    }
+}
