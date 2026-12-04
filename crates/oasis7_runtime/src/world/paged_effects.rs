@@ -7,6 +7,10 @@ use crate::{EffectOrigin, PolicyDecision, PolicyDecisionRecord, WorldError, Worl
 use serde::ser::{Serialize, SerializeSeq, Serializer};
 use std::{fmt::Write as _, io::Write, mem::size_of};
 
+#[path = "paged_effects_receipt.rs"]
+mod receipt;
+pub(super) use receipt::ReceiptAllocations;
+use receipt::{ReceiptFrameState, ReadyReceiptFrame};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);
 impl std::fmt::Display for PagedEffectFailure {
@@ -27,18 +31,21 @@ pub enum PagedEffectRequest<'a> {
         origin: &'a EffectOrigin,
     },
     Handoff,
+    Receipt(&'a crate::EffectReceipt),
 }
 #[derive(Debug)]
 pub enum PagedEffectOutcome {
     Queued(String),
     PolicyDenied { intent_id: String, reason: String },
     Handoff(Option<Box<ReservedValue<crate::EffectIntent>>>),
+    Receipt(u64),
 }
 pub struct PreparedPagedEffects<'a, R> {
     owner: &'a mut PagedActionWorld<R>,
     guard: PreparedGuard,
     metadata: EffectOwnerMetadata,
     stage: EffectEventStage,
+    receipts: Option<ReceiptFrameState>,
     outcomes: Vec<PagedEffectOutcome>,
     fee: MemoryReservation,
 }
@@ -49,6 +56,7 @@ pub struct ReadyPagedEffectInstall<'a, R> {
     fee: MemoryReservation,
     roots: Arc<ReservedValue<RootSetV1>>,
     stage: Option<ReadyEffectEventStage>,
+    receipts: Option<ReadyReceiptFrame>,
 }
 fn paid_world_error<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
@@ -178,7 +186,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         requests: impl IntoIterator<Item = PagedEffectRequest<'input>>,
         max_original_output: usize,
     ) -> Result<PreparedPagedEffects<'a, R>, PagedActionError> {
-        let (metadata, stage, outcomes, fee) = tx.contribute(|tx| ctx.contribute(|ctx| {
+        let (metadata, stage, receipts, outcomes, fee) = tx.contribute(|tx| ctx.contribute(|ctx| {
             // This entire frame owns the one World event prefix, including an
             // empty/handoff-only batch; a second public prepare cannot reuse it.
             tx.claim_world_event_counter()?;
@@ -198,10 +206,20 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 + size_of::<ReservedValue<crate::EffectIntent>>()) + 8192, MemoryClass::Ordinary)?;
             let mut stage = EffectEventStage::new(&self.world, ctx, 256).map_err(stage_error)?;
             let mut outcomes = Vec::with_capacity(64);
+            let mut receipts: Option<ReceiptFrameState> = None;
             for request in requests {
                 if outcomes.len() == 64 { return Err(PagedActionError::Invalid("Effects batch hard cap")); }
                 ctx.charge_work(1, 0)?;
                 match request {
+                    PagedEffectRequest::Receipt(receipt) => {
+                        if receipts.is_none() {
+                            receipts = Some(ReceiptFrameState::new(&self.world, &self.receipt_allocations, ctx, 64)?);
+                        }
+                        let id = receipts.as_mut().expect("initialized receipt frame").push(
+                            &self.world, tx, &*self.source, sink, ctx, &mut stage,
+                            &mut metadata, receipt, max_original_output)?;
+                        outcomes.push(PagedEffectOutcome::Receipt(id));
+                    }
                     PagedEffectRequest::Handoff => {
                         let value = dispatch_indexed_effect_front(tx, &*self.source, sink, ctx,
                             self.world.runtime_memory_limits.max_inflight_effects, max_original_output)?;
@@ -271,13 +289,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             metadata.event_batch_count = count;
             metadata.event_batch_hash = *hash.hash.finalize().as_bytes();
             write_effect_owner_metadata(tx, &*self.source, sink, ctx, metadata)?;
-            Ok((metadata, stage, outcomes, fee))
+            Ok((metadata, stage, receipts, outcomes, fee))
         }))?;
         Ok(PreparedPagedEffects {
             owner: self,
             guard: tx.guard(),
             metadata,
             stage,
+            receipts,
             outcomes,
             fee,
         })
@@ -310,10 +329,12 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
                 owner,
                 metadata,
                 stage,
+                receipts,
                 outcomes,
                 fee,
                 ..
             } = self;
+            let receipts = receipts.map(|state| state.finish(&owner.world, &owner.receipt_allocations, ctx)).transpose()?;
             let ready = if stage.events().next().is_some() {
                 let _root_fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
                 let state_root = owner.world.current_state_root_hash()?;
@@ -332,6 +353,7 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
                 fee,
                 roots,
                 stage: ready,
+                receipts,
             })
         })
     }
@@ -354,9 +376,13 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
             fee,
             roots,
             stage,
+            receipts,
         } = self;
         if let Some(stage) = stage {
             stage.install(&mut owner.world, &mut owner.event_allocations);
+        }
+        if let Some(receipts) = receipts {
+            receipts.install(&mut owner.world, &mut owner.receipt_allocations);
         }
         owner.world.next_intent_id = metadata.next_id;
         owner.world.next_intent_id_era = metadata.era;

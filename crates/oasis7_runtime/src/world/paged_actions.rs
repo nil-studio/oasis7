@@ -47,6 +47,7 @@ impl From<oasis7_proto::memory_budget::MemoryLimitExceeded> for PagedActionError
 pub struct PagedActionWorld<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
+    receipt_allocations: effects::ReceiptAllocations,
     effects: Option<EffectOwnerMetadata>,
     roots: Arc<ReservedValue<RootSetV1>>,
     source: Arc<R>,
@@ -117,6 +118,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 Ok(Self {
                     world,
                     event_allocations: Default::default(),
+                    receipt_allocations: Default::default(),
                     effects: None,
                     roots,
                     source,
