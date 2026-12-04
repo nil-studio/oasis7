@@ -539,3 +539,5 @@ mod indexed_actions;
 pub use indexed_actions::*;
 #[path = "effects_order.rs"]
 mod effects_order;
+
+pub use effects_order::{EffectOwnerMetadata, bootstrap_indexed_effects};

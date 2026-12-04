@@ -320,8 +320,15 @@ impl OrderKind {
     }
 }
 
+enum OrderTarget<'a, 'tx, M> {
+    Execution(&'a mut ExecutionTransaction<'tx, M>),
+    Bootstrap {
+        roots: &'a mut RootSetV1,
+        source: &'a M,
+    },
+}
 struct OrderIo<'a, 'tx, 'io, M, R, W, C> {
-    tx: &'a mut ExecutionTransaction<'tx, M>,
+    target: OrderTarget<'a, 'tx, M>,
     source: &'a R,
     sink: &'a mut W,
     ctx: &'a mut ControlPageContext<'io, C>,
@@ -343,7 +350,7 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
     {
         let workspace = ctx.memory.reserve(8192, MemoryClass::Ordinary)?;
         Ok(Self {
-            tx,
+            target: OrderTarget::Execution(tx),
             source,
             sink,
             ctx,
@@ -351,12 +358,77 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
             _workspace: workspace,
         })
     }
+    fn bootstrap(
+        roots: &'a mut RootSetV1,
+        merkle: &'a M,
+        source: &'a R,
+        sink: &'a mut W,
+        ctx: &'a mut ControlPageContext<'io, C>,
+        kind: OrderKind,
+    ) -> Result<Self> {
+        let workspace = ctx.memory.reserve(8192, MemoryClass::Ordinary)?;
+        Ok(Self {
+            target: OrderTarget::Bootstrap {
+                roots,
+                source: merkle,
+            },
+            source,
+            sink,
+            ctx,
+            kind,
+            _workspace: workspace,
+        })
+    }
+    fn state_read(&mut self, key: &[u8]) -> Result<Option<[u8; 32]>> {
+        match &mut self.target {
+            OrderTarget::Execution(tx) => {
+                writer::state_read(tx, StateNamespaceV1::Effects, key, self.ctx)
+            }
+            OrderTarget::Bootstrap { roots, source } => reader::lookup(
+                roots.state_root(StateNamespaceV1::Effects),
+                *source,
+                key,
+                self.ctx,
+            ),
+        }
+    }
+    fn state_write(&mut self, key: &[u8], after: Option<[u8; 32]>) -> Result<()> {
+        let before = self.state_read(key)?;
+        if before == after {
+            return Ok(());
+        }
+        match &mut self.target {
+            OrderTarget::Execution(tx) => {
+                tx.write(StateNamespaceV1::Effects, key, after)?;
+            }
+            OrderTarget::Bootstrap { roots, source } => {
+                let delta = reader::build_state_delta(
+                    *source,
+                    roots.state_root(StateNamespaceV1::Effects).clone(),
+                    vec![oasis7_formal_protocol::incremental_state::StateWriteV1 {
+                        key: key.to_vec(),
+                        before,
+                        after,
+                    }],
+                    2 << 20,
+                    self.ctx,
+                )?;
+                bootstrap::put_delta(&delta, self.sink, self.ctx)?;
+                roots
+                    .state
+                    .iter_mut()
+                    .find(|r| r.namespace == StateNamespaceV1::Effects)
+                    .ok_or_else(|| bad("Effects namespace"))?
+                    .clone_from(&delta.after);
+            }
+        }
+        Ok(())
+    }
     fn load<T: serde::de::DeserializeOwned + Serialize>(
         &mut self,
         key: &[u8],
     ) -> Result<Option<T>> {
-        let Some(id) = writer::state_read(self.tx, StateNamespaceV1::Effects, key, self.ctx)?
-        else {
+        let Some(id) = self.state_read(key)? else {
             return Ok(None);
         };
         let root = reader::root(self.source, &id, self.ctx)?;
@@ -380,21 +452,17 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
         Ok(Some(value))
     }
     fn save<T: Serialize>(&mut self, key: Vec<u8>, value: Option<&T>) -> Result<()> {
-        writer::state_read(self.tx, StateNamespaceV1::Effects, &key, self.ctx)?;
+        self.state_read(&key)?;
         let id = value
             .map(|v| writer::small(v, self.sink, self.ctx))
             .transpose()?;
-        self.tx.write(StateNamespaceV1::Effects, &key, id)?;
+        self.state_write(&key, id)?;
         Ok(())
     }
     fn anchor(&mut self, node: Node, payload: bool) -> Result<[u8; 32]> {
-        let id = writer::state_read(
-            self.tx,
-            StateNamespaceV1::Effects,
-            &self.kind.anchor(node.id, payload),
-            self.ctx,
-        )?
-        .ok_or_else(|| bad("missing Effects direct ValueRoot"))?;
+        let id = self
+            .state_read(&self.kind.anchor(node.id, payload))?
+            .ok_or_else(|| bad("missing Effects direct ValueRoot"))?;
         if id != if payload { node.payload } else { node.key } {
             return Err(bad("Effects direct ValueRoot binding"));
         }
@@ -402,11 +470,11 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
     }
     fn save_anchor(&mut self, id: u64, payload: bool, value: Option<[u8; 32]>) -> Result<()> {
         let key = self.kind.anchor(id, payload);
-        let before = writer::state_read(self.tx, StateNamespaceV1::Effects, &key, self.ctx)?;
+        let before = self.state_read(&key)?;
         if before == value {
             return Ok(());
         }
-        self.tx.write(StateNamespaceV1::Effects, &key, value)?;
+        self.state_write(&key, value)?;
         Ok(())
     }
     fn head(&mut self) -> Result<OrderHead> {
@@ -739,3 +807,7 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
         Ok((incoming.len() as u64).cmp(&node.key_bytes))
     }
 }
+
+#[path = "effects_bootstrap.rs"]
+mod owner_bootstrap;
+pub use owner_bootstrap::{EffectOwnerMetadata, bootstrap_indexed_effects};
