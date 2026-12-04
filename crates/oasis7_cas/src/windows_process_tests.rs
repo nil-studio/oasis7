@@ -117,7 +117,7 @@ fn windows_cas_known_owner_binding_and_manifest_damage_never_heal() {
         f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
         let scope = f.create().unwrap();
         f.publish(&scope, 10);
-        let manifest = scope.lease_path.clone();
+        let manifest = scope.core.lease_path.clone();
         let owner = manifest.with_extension("owner");
         let binding = manifest.with_extension("binding");
         let old = std::fs::read(&binding).unwrap();
@@ -223,14 +223,14 @@ fn windows_cas_unknown_manifest_publish_keeps_pins_and_namespace_failures_do_not
     assert_eq!(count, data.len());
     junction_rejected_without_target_writes(&f);
     deletion_failure_preserves_pin_until_authoritative_recovery();
-    let before = std::fs::read(&scope.lease_path).unwrap();
-    std::fs::create_dir(scope.lease_path.with_extension("pending")).unwrap();
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
+    std::fs::create_dir(scope.core.lease_path.with_extension("pending")).unwrap();
     assert!(
         scope
             .renew_existing(f.refs().iter().next().unwrap().cid, DATA.len() as u32, 20)
             .is_err()
     );
-    assert_eq!(std::fs::read(&scope.lease_path).unwrap(), before);
+    assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
     assert!(scope.expire(1000).is_err());
     f.alive();
     let destination = f.store.root().join("not-a-file");
@@ -277,9 +277,12 @@ fn deletion_failure_preserves_pin_until_authoritative_recovery() {
     let scope = f.create().unwrap();
     f.publish(&scope, 10);
     let hash = blake3::hash(DATA).to_hex().to_string();
-    let pin = f.store.pin_scope_shard_path(&scope.scope, &hash).unwrap();
+    let pin = f
+        .store
+        .pin_scope_shard_path(&scope.core.scope, &hash)
+        .unwrap();
     let blocker = owner::open(&pin, false, false).unwrap();
-    let before = std::fs::read(&scope.lease_path).unwrap();
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
     let result = scope.expire(611);
     assert_eq!(result.is_err(), cfg!(windows));
     if !cfg!(windows) {
@@ -291,7 +294,7 @@ fn deletion_failure_preserves_pin_until_authoritative_recovery() {
         assert_eq!(f.budget.used(), 0);
         return;
     }
-    assert_eq!(std::fs::read(&scope.lease_path).unwrap(), before);
+    assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
     assert!(pin.is_file());
     f.alive();
     assert_eq!(f.budget.used(), INDEX_BYTES);
