@@ -445,3 +445,26 @@ B2必须由同一World/control owner维护identity到全部locator及capability-
 该接口必须被现actions、effects dispatch/receipt、effect publication/raw replay、TrustedCommandStage及capability authorization/link projections实际消费。Safe-alternative动作解析、allocator预览、追加/结果删除与限流均在准备候选内完成，late prepare/consensus失败保原World，安装仅替换已备字段。当前Hot存储与公开非fallible API、WorldSnapshot DTO和legacy commitment不变，不引入Cold假分支或给旧snapshot追加IO；不把Hot集合复制称作H有界或解决World::step克隆。
 
 后继paged/index实现复用此操作与安装职责，再由opaque owner按值持唯一World并隐藏mutable legacy访问；cold snapshot通过独立fallible读页接口构造同一DTO/commitment。完整identity/eligible/link页、同Root TX、预算、mixed E与durable后的真实发布许可仍须实际接线，本接口前置不授WorldReady或完成LWS1B。
+
+
+### 原 Action DATA 的预算准入读取
+
+Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；承接原有有界资源与完整原件义务。#8265/#8266 提供 `SnapshotView::read_action_original`，仅从当前 snapshot 的 PendingActions 页读同一个 `ActionEnvelope`。沿既有 Ordinary 同池 source、完整 RootSet、页/slot/长度/hash 核验，不授队列位置、执行权或提交许可；Runtime owner 接线仍归 #8159 后继。
+
+读取先核受审的分配实现资格，再新增 raw/typed 分配或 source 读取。原件缓冲按真实 row.len 预付并限制 writer；typed 读取绕过 Serde 私有 Content，两次借用扫描定位 adjacent tag 与 data，data 先于 type 仍可读。字段重扫、tag 比较、容器遍历、String/BTree 比较和最终原 ABI canonical compare 消耗同一连续 work/cancel。Option/Box 的透明层不虚增 CBOR 深度；输入真实深度保持既有上限。
+
+生成器读取原 Rust 类型闭包，提交四个可审计生成模块和声明清单；不定义 92 种专用持久 leaf，也不维护第二份 Action ABI。未知类型、Serde/default/custom/Ord/Eq/Drop 路径拒绝生成。Ledger TryFrom/Display/Serialize、unique_signatures、GeoPos 手写反序列化与纯 scalar defaults 等真实语义节点有独立受审指纹，regen 不自动接受其变更。GeoPos 原 Serde 可接浮点但 canonical original 必须重编码一致，故该原件入口只接其 i64 canonical 形态；其他合法浮点字段保持。
+
+原类型引用、生成 public 出口与 alias/re-export 必须解析到同一 package/module/declaration。仓库专用解析器只接受当前受审语法子集，闭合实际走过的绑定与 custom AST 调用；未知或歧义绑定拒绝。五个 owner 的 production 可达 AST 另作完整敏感 impl/宏/proc 检查，包含 inline module 与函数 block，不能因不在类型声明文件而漏过 Drop。Serde 属性按实际 site/type kind 验证，未实现的 container default/rename 或未受审转换 serializer 不得静默忽略。
+
+字段 schema 与 custom effect 闭包分开：最终 Serialize 真实构造、返回、字段与自由调用触达的私有 wrapper、borrowed payload、tag 和 helper 类型同样核完整 inherent/敏感 trait impl；实际方法按原名、具名重命名、匿名与 glob 转发检查竞争 trait，包括默认方法和空 blanket；当前只有已审 Serde/std 路径，本地竞争 trait 直接拒绝，不以记录正文代替执行闭包。所有实际可见的具名和匿名导入沿 glob 链有限闭合，按最终 requester 的 package 与祖先范围核 private、pub(self)、pub(super)、pub(crate) 和 pub(in ancestor)，不能只认 pub 或因无可拼写名称而漏过。外部普通具名导入也不得假定为类型；仅实际已审 Serde/JSON/std 精确 export 与依赖 root-module 身份可用，未知外部 item 或 glob 命名空间拒绝。当前专用解析器不做通用 method 类型推导，无法闭合的作用域或动态候选拒绝；未调用方法的 body 不扩展执行路径，但相关 inherent impl 变更仍须重审。实例化宏的模板、调用参数与标准宏 opaque tokens 另核属性和声明形状，未知 proc/derive、动态方法或无法证明的命名注入拒绝。宏 use 只支持完整 UseTree 逐叶解析的 `$crate` 直接 struct/enum 声明；终端 alias/re-export、glob、trait/proc 或额外同名 namespace 无法证明时拒绝，不能只找到同名类型就称 type-only。未调用宏定义不冒充执行 effect。
+
+持久批准由原 custom 语义细项和排序、长度分帧的闭合绑定图摘要组成；`--inspect-graph` 提供同一图的完整可读节点与路由。普通生成只比较批准摘要，不自动更新；无关函数、impl 或未消费 import 不进入图。相关绑定重定向、实际调用 helper body 或受审 custom 语义变化必须显式重审，不能仅更新全源 SHA 后继续旧 adapter。
+
+已用 serde/schemars derive 与 JSON 表达式宏按真实 package ID、version、source、checksum 闭合其锁定依赖链及相关 patch/replace；不能只钉重导出 serde 的条目而遗漏 serde_derive。当前受信链要求有校验和的 registry 源，缺失、歧义或未受审的本地/Git 宏源拒绝生成，不扩大为锁定整个 workspace。
+
+每次 Vec/String/Box/tree 分配前预付已知布局，Vec exact reserve 后仅写已核元素数；BTree 按受审节点布局和最多分裂路径保守预付，重复 key 的新旧值同时收费。raw、partial typed、索引 scratch 与 compare scratch 在实际重叠生命周期相加，错误先 drop typed 再退 reservation。该合同只涵盖 MemoryBudget 管理的请求 allocation，不计 allocator 元数据、栈或进程 RSS。
+
+资格绑定 Rust 1.96.0 的实际 source commit `ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96`、64-bit Global/RawVec/BTree 实现与当前精确 serde/serde_json 版本。WorldState 局部 exact pin 也约束后续 workspace 依赖解析。实际统一 JSON Map/Number 布局在主 API 检查；preserve_order/arbitrary_precision 在新增 raw/typed allocation 与源读取前拒绝，raw_value 不改变该闭合布局则保留支持。
+
+选中 action_seed_codegen profile 必须先完成工具 test/clippy，再串行执行独立五配置 public-API fixture：normal/raw_value 成功，preserve_order/arbitrary_precision/未知 rustc 真实拒绝且零新增 charge/source-read。fixture 由同一字段图生成自有普通 Rust 构造模块，构造全部 Action 变体，不动态 include 其他 Cargo 包的测试源、不复制 reader。normal/raw_value 同时通过公开 API 验证真实 owned child 构造后的取消回收、整操作 N/N-1 准入边界与非空 Set split；N/N-1 不代表逐分配点或 RSS 证明。fixture 与 harness 证据分开，不计成业务游戏验证。生成一致性、完整原库回归与可信 source→profile 规划仍须准确来源执行，不能用模拟 inventory 代签。

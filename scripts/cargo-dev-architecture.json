@@ -1286,6 +1286,9 @@
       ],
       "forbidden": [
         {
+          "name": "action_seed_codegen"
+        },
+        {
           "name": "oasis7_private_fs"
         },
         {
@@ -1478,6 +1481,9 @@
       ],
       "forbidden": [
         {
+          "name": "action_seed_codegen"
+        },
+        {
           "name": "oasis7_private_fs"
         },
         {
@@ -1669,6 +1675,9 @@
         }
       ],
       "forbidden": [
+        {
+          "name": "action_seed_codegen"
+        },
         {
           "name": "oasis7_private_fs"
         },

@@ -46,6 +46,9 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；承接[快速反馈与
 
 当可信 fast 计划采用 direct gate、未改动测试策略且 other 分区只选择 `oasis7_local_signer` 或精确选择 `oasis7_context` 与 `oasis7_local_signer` 时，`workspace-support-other` 分别只启动 `signer-image` 或 `signer-context-image` 分片。两者都校验 selection artifact 摘要，以 UID/GID 1001 执行原 `--lib` 和 `--test context_cli --locked`，保留文件权限拒绝语义。双 profile 还执行 context 原 `--all-targets --locked`，包括 Git、CLI 和 PTY 交互。单 profile 继续复用 Node Rust 分片的固定镜像、mold 路径和只读缓存。双 profile 使用包含 Git 2.56.1 的固定 Rust 镜像并验证原离线选项，在相同非 root UID 下冷编译。当精确选择 signer 与 `oasis7_signer_protocol` 并可选 context 时，`signer-protocol-image` 使用同一 Git 可用的非 root Rust 镜像，保留协议原 Clippy 全目标和库测试，继续冷编译。全量、旧计划和其它选测组合继续使用原宿主或镜像路由，`oasis7_game_client` 的跨 UID 验证保留在宿主。
 
+完整 image support 的新增 Action reader profile 包含 host 工具 test/clippy 与五个串行真实配置。#8266 首次 Linux 运行47310080212/job144964298296中，该 profile 09:53:07→10:12:51实际19m44，五配置各194/177/172/173/203秒均成功；原35m作业随后在旧wasm_executor工作仍推进时于10:26:55被上限取消。基于新增完整工作量加原35m容量，rust.yml与rust-full.yml的workspace-support-other仅在execution=image且可信scope为full/explicit-full或test_policy_changed=true时采用60m；host、signer变体与普通targeted保持35m。60m为首轮有据预算与余量，尚非P95或完整执行实测，正式成功后按实际分阶段冷/热记录继续校准；不修改五配置各600s、工作量、缓存权限或结果条件。现有显式setup Step期限仍小于最小35m作业预算，执行组不另增Step时间层。
+
+
 快速规划接受 `--base-ref`、`--head-ref`、`--test-ref` 和 `--policy-ref`；完整规划只需固定 source/tested/policy，从可信完整库存展开，不依赖 diff。`--formal-config` 读取同一可信策略的 Formal 清单。ordinary producer 与 `ci-tests.sh required --group oasis7_required --plan <selection.json>` 消费同一文件；support 使用 `--support-plan-file <selection.json>`，Formal 的 build/pack/run 同时使用 `--plan` 与可信 `--formal-config`。适用环境相同才允许复用，构建成功与测试成功分别记录。
 
 完整 `selection.json` 保留可信 planner 生成的全部字段、逐路径原因和检查库存，通过本轮既有 selection artifact 传递。执行器、架构检查、preview 与最终门禁读取同一完整文件；文件路径贯穿 shell 和 Python，不再将整份计划装入环境变量或操作系统进程参数。旧 JSON 参数接口继续兼容，文件接口共用原有选组、版本、profile、partition、feature 和来源校验；缺失或无效计划必须失败。批量删除或长路径令诊断数据超过单个进程参数限制时，仍执行原定全部检查，不截断完整证据或缩减覆盖。
