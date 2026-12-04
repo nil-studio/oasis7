@@ -287,3 +287,65 @@ fn repeated_frozen_node_and_anchors_reuse_verified_io_but_recheck_guard() {
     drop(prefix);
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn direct_prefix_retires_only_its_new_state_workspace_on_finish_and_unwind() {
+    for existing in [false, true] {
+        for unwind in [false, true] {
+            let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+            let pages = Pages::new(&memory);
+            let roots = super::super::tests::change(
+                &pages,
+                RootSetV1::empty("prefix-workspace-lifetime".into(), [7; 32]).unwrap(),
+                |tree| tree.save(OrderKind::Links.key(None), Some(&OrderHead::default())),
+            )
+            .unwrap();
+            let state = roots.state_root(StateNamespaceV1::Effects).clone();
+            let base = parent(roots);
+            let live = base.fence().unwrap();
+            let tx = ExecutionTransaction::begin(base, [9; 32], &pages, &memory, limits()).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let head = OrderKind::Links.key(None);
+            if existing {
+                let before = memory.used();
+                assert!(
+                    reader::lookup(&state, &pages, &head, &mut ctx)
+                        .unwrap()
+                        .is_some()
+                );
+                assert_eq!(memory.used(), before + 64 * 1024);
+            }
+            let baseline = memory.used();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ctx.run(|ctx| {
+                    let mut prefix = FrozenEffectsPrefix::new(&tx, &pages, ctx, &live)?;
+                    assert!(prefix.lookup(&head)?.is_some());
+                    assert!(prefix.ctx.state_data.is_some());
+                    if unwind {
+                        panic!("direct prefix unwind after actual State lookup");
+                    }
+                    prefix.finish(&live)
+                })
+            }));
+            if unwind {
+                assert!(result.is_err());
+                assert!(ctx.is_poisoned());
+            } else {
+                result.unwrap().unwrap();
+                assert!(!ctx.is_poisoned());
+            }
+            assert_eq!(ctx.state_data.is_some(), existing);
+            assert_eq!(
+                memory.used(),
+                baseline,
+                "existing={existing}, unwind={unwind}"
+            );
+            drop(ctx);
+            drop(tx);
+            drop(pages);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}

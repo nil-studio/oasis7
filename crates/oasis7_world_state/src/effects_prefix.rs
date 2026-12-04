@@ -35,9 +35,19 @@ pub(super) struct FrozenEffectsPrefix<'a, 'tx, 'io, M, R, C> {
     // All owned key buffers die before their aggregate fee.
     delta: Vec<Delta>,
     anchor: SourceAnchor<'a, 'tx, M>,
+    state_on_entry: bool,
     pub(super) source: &'a R,
     pub(super) ctx: &'a mut ControlPageContext<'io, C>,
     _fee: MemoryReservation,
+}
+impl<M, R, C> Drop for FrozenEffectsPrefix<'_, '_, '_, M, R, C> {
+    fn drop(&mut self) {
+        // Direct prefix readers need the same lifetime as the root/DTO phase:
+        // preserve a caller workspace and retire only one created in this scope.
+        if !self.state_on_entry {
+            drop(self.ctx.state_data.take());
+        }
+    }
 }
 impl<'a, 'tx, 'io, M, R, C> FrozenEffectsPrefix<'a, 'tx, 'io, M, R, C>
 where
@@ -112,6 +122,7 @@ where
                 guard,
                 live: *live,
             },
+            state_on_entry: ctx.state_data.is_some(),
             source,
             ctx,
             _fee: fee,
