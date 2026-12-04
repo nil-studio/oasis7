@@ -173,8 +173,12 @@ fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
-        let view =
-            SnapshotView::new_bounded(cold.state().roots.clone(), cold.state().source.clone(), &mut ctx).unwrap();
+        let view = SnapshotView::new_bounded(
+            cold.state().roots.clone(),
+            cold.state().source.clone(),
+            &mut ctx,
+        )
+        .unwrap();
         let dto = view.indexed_effect_snapshot(&mut ctx, 1 << 20).unwrap();
         assert!(dto.pending().is_empty());
         assert!(dto.inflight().is_empty());
@@ -195,7 +199,10 @@ fn receipt_rejections_leave_world_and_ledger_uninstalled() {
         match mode {
             0 => receipts[0].intent_id = "missing".into(),
             1 => {
-                cold.state_mut().world.capability_authorization_receipts.clear();
+                cold.state_mut()
+                    .world
+                    .capability_authorization_receipts
+                    .clear();
             }
             2 => receipts[0].intent_payload_digest = Some("unexpected".into()),
             3 => {
