@@ -2,7 +2,9 @@
 //! No production entrypoint, full schema, or independent allocator qualification.
 use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, MaterialTransitPriority};
 use oasis7_proto::{
-    cbor_decode_preflight::{CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1},
+    cbor_decode_preflight::{
+        CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
+    },
     memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue},
 };
 use oasis7_wasm_abi::{
@@ -117,7 +119,11 @@ struct Cursor<'a, 'b, 'c> {
 
 impl<'a, 'b, 'c> Cursor<'a, 'b, 'c> {
     fn new(input: &'a [u8], meter: &'b Meter<'c>) -> Self {
-        Self { input, at: 0, meter }
+        Self {
+            input,
+            at: 0,
+            meter,
+        }
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8]> {
@@ -250,7 +256,8 @@ trait Seed: Sized {
 fn owned_text(value: &str, frame: &mut Frame<'_, '_>) -> Result<String> {
     frame.reserve(value.len())?;
     let mut out = String::new();
-    out.try_reserve_exact(value.len()).map_err(|_| Error::Capacity)?;
+    out.try_reserve_exact(value.len())
+        .map_err(|_| Error::Capacity)?;
     // Experiment checks the actual supported allocator capacity; this is not
     // a general pre-allocation proof for arbitrary allocators/toolchains.
     if out.capacity() != value.len() {
@@ -312,7 +319,10 @@ impl<T: Seed> Seed for Vec<T> {
             return Err(Error::Invalid);
         }
         let n = usize::try_from(count).map_err(|_| Error::Limit)?;
-        frame.reserve(n.checked_mul(std::mem::size_of::<T>()).ok_or(Error::Limit)?)?;
+        frame.reserve(
+            n.checked_mul(std::mem::size_of::<T>())
+                .ok_or(Error::Limit)?,
+        )?;
         let mut out = Vec::new();
         out.try_reserve_exact(n).map_err(|_| Error::Capacity)?;
         if out.capacity() != n {
@@ -360,10 +370,7 @@ impl Seed for MaterialLedgerId {
 
 macro_rules! field {
     ($record:ident, $frame:ident, $name:ident, required) => {
-        Seed::read(
-            $record.required(stringify!($name), $frame.meter)?,
-            $frame,
-        )?
+        Seed::read($record.required(stringify!($name), $frame.meter)?, $frame)?
     };
     ($record:ident, $frame:ident, $name:ident, default) => {
         match $record.get(stringify!($name), $frame.meter)? {
@@ -493,7 +500,9 @@ fn real_action_canonical_differential_and_exact_admission_peak() {
         let bytes = encode_canonical_cbor(&expected).unwrap();
         assert_eq!(serde_cbor::from_slice::<Action>(&bytes).unwrap(), expected);
         let budget = MemoryBudget::new(1 << 20, 0).unwrap();
-        let raw = budget.reserve(bytes.capacity(), MemoryClass::Ordinary).unwrap();
+        let raw = budget
+            .reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap();
         let meter = Meter::new(&budget, usize::MAX);
         let owner = decode(&bytes, &meter).unwrap();
         assert_eq!(*owner, expected);
@@ -506,7 +515,9 @@ fn real_action_canonical_differential_and_exact_admission_peak() {
 
         for limit in [peak, peak - 1] {
             let budget = MemoryBudget::new(limit, 0).unwrap();
-            let raw = budget.reserve(bytes.capacity(), MemoryClass::Ordinary).unwrap();
+            let raw = budget
+                .reserve(bytes.capacity(), MemoryClass::Ordinary)
+                .unwrap();
             let meter = Meter::new(&budget, usize::MAX);
             let decoded = decode(&bytes, &meter);
             assert_eq!(decoded.is_ok(), limit == peak, "limit={limit} peak={peak}");
@@ -524,13 +535,18 @@ fn real_action_cancel_each_poll_and_partial_drop() {
     let expected = sample_actions().into_iter().nth(2).unwrap();
     let bytes = encode_canonical_cbor(&expected).unwrap();
     let budget = MemoryBudget::new(1 << 20, 0).unwrap();
-    let raw = budget.reserve(bytes.capacity(), MemoryClass::Ordinary).unwrap();
+    let raw = budget
+        .reserve(bytes.capacity(), MemoryClass::Ordinary)
+        .unwrap();
     let meter = Meter::new(&budget, usize::MAX);
     drop(decode(&bytes, &meter).unwrap());
     let polls = meter.polls.get();
     for stop in 1..=polls {
         let meter = Meter::new(&budget, stop);
-        assert!(matches!(decode(&bytes, &meter), Err(Error::Cancelled)), "stop={stop}");
+        assert!(
+            matches!(decode(&bytes, &meter), Err(Error::Cancelled)),
+            "stop={stop}"
+        );
         assert_eq!(budget.used(), raw.bytes(), "stop={stop}");
     }
     drop(raw);
