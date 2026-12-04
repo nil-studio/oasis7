@@ -832,3 +832,15 @@ Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-
 正式`orthogonal --request-json`入口在Windows消费同一Native SDK，仍先严格解析16KiB闭JSON，再从调用者指定的既有绝对私有目录读取master/session原密钥；不创建缺失钱包目录，不创建或修复文件ACL。读取复用PrivateDirectory/PrivateFile及ClientStorage严格secret策略：当前owner完整适用权限、无foreign allow/deny、单链接、无reparse/ADS与held/named身份前后核对。真实文件内容直接进入`Zeroizing<[u8;32]>`，精确EOF的额外字节缓冲同样清零；大小、权限或身份变化的错误路径不返回密钥。
 Unix既有owner/0600/nofollow/O_NONBLOCK原实现保持；IdentityStore/vault与旧Unix IPC未因此获得Windows支持。只有持久Outbox完成后才发原件，ACK不裁剪，恢复仍须逐raw proof，旧41/未知结果保留。Windows真实CLI子进程银行须保原父30秒限、stdout/stderr持续有界drain及完整TCP/缺失状态/坏响应/安全文件拒绝矩阵；资格与SDK银行不代签CLI。ProcessCrash沿现平台库合同，不声称目录掉电fsync或Host业务效果。
 公共loader也被既有`device_client::Client::open`的signer_file路径消费；Windows必须恢复原corrupt-original build/quote银行，以真实安全文件/OperationStore坏原件证明在网络前拒绝并保字节，纳入GameClient完整强制清单（当前至少179）。此为同reader的现存消费，不启原5个Unix IPC或身份vault；Core旧private-goal store及本地participant仍各有原non-Unix前置拒绝，不由loader支持推定其后端或发行已可用。
+
+#### CAS Ordinary phase与owned输出的分步兼容合同
+
+同一verified Ticket只允许一个在线Ordinary phase，完整512KiB包含既有Ticket/refs、新Arc与escrow控制、decoder及输出；scope私有mint的typed phase才证明资格，外来bare/Recovery reservation与scope字符串都不授资格。retained-owner的escrow元数据在构造前从已预付容量扣除；split（含零字节）、retain和同owner合并共同保留owner及全部派生退费，最后衍生值drop前不退整phase容量。异escrow合并原样拒绝，普通无owner预算行为保持。Scope/Ticket core保持真实内核owner和index；未知publication Drop即时poison，合法commit可在phase仍活时完成，基础计数/owner晚至最后phase引用释放，无Arc环。
+
+owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不可变、不可clone/detach的chunk可直接移入Bytes::from_owner。buffer与子charge在reader独占槽和chunk间移动，chunk只持槽的Weak；下次decode前等待真实归还，owned调用方显式提供绝对deadline/cancel，hook不在World/state/credit锁内调用。任意阻塞callback或文件系统调用不可被此接口主动抢占；async网关须用受控blocking worker和有界handoff，不能把正常跨await保留误判为Backpressure。旧borrowed读取真实委托同一路径、即时借slice/drop，不增加原API期限。healthy取消/交付失败回收，真实损坏与unknown发布保持原failclosed分类；输出仍provisional，完整EOF receipt不授更高层授权。
+
+兼容交付按#8283三片：首片Proto+CAS L0适配完整owner/phase/owned读和受控Publication publish，原scope read与commit_existing真实消费；旧generic publish(store,scope字符串)仍为未资格legacy入口。后继WorldService L2迁移真实BlobUpload与existing-target decoder及尾ACK，再由CAS L0关闭managed/reserved verified旧generic入口并保非managed用途；首片不跨L0/L2改旧签名、不声称已封闭全部managed发布。body phase最后引用释放后可退workspace，物理ACK尾继续由调用方实际lease+slot保留，不以tail lease锁整512KiB或renew/Done替代真实lease。
+
+16路8MiB仅表示完整Ordinary admission账闭合，不将其或正常输入测量冒称TLS/HPACK全输入、C分配/栈/内核/RSS完整上界；生产gateway实际消费者及Host/Control/Continue仍独立验收。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。
+
+已提交但仍被phase持有的publication仍计入容量预留，故entries与publications之和是保守上界而非精确未安装数；达到或超过MAX_VERIFIED_BLOBS一律拒绝新publication，释放phase不能为已满索引凭空增加条目容量，只有实际过期回收/恢复后才恢复相应准入。

@@ -1,7 +1,10 @@
 //! Provisional output only: callers install bytes after the complete read succeeds.
 use super::*;
+#[path = "verified_owned.rs"]
+mod owned;
 use crate::local_blob_codec::{OnlineDecodeError, verify_online_with};
 use oasis7_proto::orthogonal_intent::BlobRef;
+pub use owned::OwnedVerifiedChunk;
 
 /// Evidence of one complete read; this is not a business authorization grant.
 /// ```compile_fail
@@ -52,6 +55,28 @@ impl AssetLease<'_> {
         asset: &BlobRef,
         mut deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
+        self.stream_owned(asset, None, || false, |chunk| deliver(chunk.as_ref()))
+    }
+    /// Static immutable output for a bounded handoff on an owned blocking worker.
+    /// The callback must return promptly (e.g. bounded enqueue); this cannot
+    /// preempt an arbitrary callback or filesystem syscall. Cancellation is
+    /// sampled outside World/state/credit locks, including while awaiting drop.
+    pub fn stream_owned_verified_asset(
+        &mut self,
+        asset: &BlobRef,
+        deadline: std::time::Instant,
+        cancelled: impl Fn() -> bool,
+        deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        self.stream_owned(asset, Some(deadline), cancelled, deliver)
+    }
+    fn stream_owned(
+        &mut self,
+        asset: &BlobRef,
+        deadline: Option<std::time::Instant>,
+        cancelled: impl Fn() -> bool,
+        mut deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
         if asset.byte_len == 0
             || !self.refs.iter().any(|item| {
                 item.cid == asset.cid && item.byte_len == asset.byte_len && item.kind == asset.kind
@@ -59,11 +84,14 @@ impl AssetLease<'_> {
         {
             return Err(Error::Invalid);
         }
-        let scope = self.ticket.index;
+        owned::check(deadline, &cancelled).map_err(storage)?;
+        let scope = self.ticket.core.index.retained();
         drop(scope.lock()?);
-        let _workspace = self.ticket.reserve_stream_workspace()?;
+        let mut phase = self.ticket.phase()?;
+        let output = owned::OutputSlot::new(&mut phase.workspace)?;
         let hash = hex::encode(asset.cid);
         let input = scope
+            .core
             .store
             .blob_path(&hash)
             .and_then(|path| crate::store::open_existing_blob(&path).map_err(Into::into));
@@ -80,21 +108,25 @@ impl AssetLease<'_> {
         };
         let mut delivery_failed = false;
         let decoded = verify_online_with(&hash, input, asset.byte_len, |reader| {
-            let mut output = [0; 64 * 1024];
             loop {
-                let size = reader.read(&mut output)?;
+                let mut buffer = output
+                    .take(deadline, &cancelled)
+                    .inspect_err(|_| delivery_failed = true)?;
+                // Decoder/storage errors retain their fail-closed classification.
+                let size = reader.read(&mut buffer.bytes[..])?;
                 if size == 0 {
-                    return Ok(());
+                    break;
                 }
-                if let Err(error) = deliver(&output[..size]) {
-                    delivery_failed = true;
-                    return Err(error);
-                }
+                owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)?;
+                deliver(owned::OwnedVerifiedChunk::new(buffer, size, &output))
+                    .inspect_err(|_| delivery_failed = true)?;
             }
+            owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)
         });
         match decoded {
             Ok(((), receipt)) if receipt.decoded_bytes == asset.byte_len as usize => {
-                let _state = scope.lock()?;
+                drop(scope.lock()?);
+                owned::check(deadline, &cancelled).map_err(storage)?;
                 Ok(VerifiedAssetReadReceipt {
                     cid: asset.cid,
                     byte_len: asset.byte_len,

@@ -192,7 +192,7 @@ fn missing_corrupt_and_budget_refusals_do_not_poison_or_create_pins() {
     assert!(!scope.contains(&cid, 300_000, 0).unwrap());
     assert!(
         !f.store
-            .pin_scope_shard_path(&scope.scope, &hex::encode(cid))
+            .pin_scope_shard_path(&scope.core.scope, &hex::encode(cid))
             .unwrap()
             .exists()
     );
@@ -220,9 +220,9 @@ fn manifest_failure_after_verified_pin_preserves_bytes_and_stops_owner() {
         .unwrap()
         .try_into()
         .unwrap();
-    let old = scope.lease_path.with_extension("backup");
-    std::fs::rename(&scope.lease_path, &old).unwrap();
-    std::fs::create_dir(&scope.lease_path).unwrap();
+    let old = scope.core.lease_path.with_extension("backup");
+    std::fs::rename(&scope.core.lease_path, &old).unwrap();
+    std::fs::create_dir(&scope.core.lease_path).unwrap();
     assert!(
         scope
             .begin_publication(0)
@@ -236,13 +236,13 @@ fn manifest_failure_after_verified_pin_preserves_bytes_and_stops_owner() {
     );
     assert!(
         f.store
-            .pin_scope_shard_path(&scope.scope, &hex::encode(cid))
+            .pin_scope_shard_path(&scope.core.scope, &hex::encode(cid))
             .unwrap()
             .exists()
     );
     f.alive();
-    std::fs::remove_dir(&scope.lease_path).unwrap();
-    std::fs::rename(old, &scope.lease_path).unwrap();
+    std::fs::remove_dir(&scope.core.lease_path).unwrap();
+    std::fs::rename(old, &scope.core.lease_path).unwrap();
     assert_eq!(
         scope.prepare_existing_legacy(cid, DATA.len() as u32, 0),
         Err(Error::RecoveryRequired)
