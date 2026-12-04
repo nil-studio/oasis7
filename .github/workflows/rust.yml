@@ -4014,7 +4014,7 @@ jobs:
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           total = 0
-          for suite, minimum in (('codec', 21), ('scope', 1), ('bao', 9)):
+          for suite, minimum in (('codec', 21), ('scope', 1), ('bao', 11)):
               names = re.findall(r'^(\S+): test$', (temp / f'cas-{suite}-list.txt').read_text(), re.M)
               if len(names) < minimum or len(names) != len(set(names)):
                   raise ValueError('Windows CAS inventory is missing or duplicated')
@@ -4038,7 +4038,10 @@ jobs:
                           'caller_lease_protects_the_completion_tail_after_workspace_release',
                           'borrowed_reader_rejects_nonmembers_and_retains_retryable_failed_reads',
                           'sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases',
-                          'retained_lease_cannot_restart_io_after_scope_requires_recovery') if suite == 'codec' else (('public_scope_platform_contract',) if suite == 'scope' else ())
+                          'retained_lease_cannot_restart_io_after_scope_requires_recovery') if suite == 'codec' else (
+                      ('public_scope_platform_contract',) if suite == 'scope' else (
+                          'public_string_publish_rejects_managed_scopes_before_finish_or_namespace_changes',
+                          'public_string_existing_pin_rejects_managed_scopes_before_decode_or_io'))
               if any(not any(name.split('::')[-1] == suffix for name in names) for suffix in required):
                   raise ValueError('Windows CAS required budget/platform cases are absent')
               log = (temp / f'cas-{suite}-test.txt').read_text()
