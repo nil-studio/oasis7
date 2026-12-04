@@ -63,7 +63,7 @@ fn work() -> CanonicalCborWorkV1 {
 fn original<T: Serialize>(value: &T) -> Vec<u8> {
     oasis7_wasm_abi::encode_canonical_cbor(value).unwrap()
 }
-fn read<T: Decode>(bytes: &[u8], memory: &MemoryBudget) -> Result<ReservedValue<T>> {
+fn read<T: Decode + Serialize>(bytes: &[u8], memory: &MemoryBudget) -> Result<ReservedValue<T>> {
     let mut io = pages::io();
     let mut ctx = ControlPageContext::new(memory, &mut io, work(), 10_000, || false)?;
     qualify_allocations()?;
