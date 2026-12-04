@@ -170,6 +170,32 @@ fn value_only_source_keeps_merkle_qualification_separate_and_rejects_bad_receipt
     }
 }
 #[test]
+fn snapshot_index_workspace_is_admitted_before_any_source_io() {
+    const CAPACITY: usize = 128 << 20;
+    let memory = MemoryBudget::new(CAPACITY, 0).unwrap();
+    let pages = Pages::new(&memory);
+    let roots = initial(&pages, &VecDeque::from([a(51)]));
+    let view = SnapshotView::new(Arc::new(roots), Arc::new(pages.clone())).unwrap();
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 10_000, || false).unwrap();
+    let retained = memory.used();
+    let pressure = memory
+        .reserve(
+            CAPACITY - retained - (PHASE_BYTES - 1),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
+    pages.reads.store(0, Ordering::SeqCst);
+    assert!(matches!(
+        view.indexed_action_snapshot(&mut ctx, 1 << 20),
+        Err(ControlPageError::Value(ValueTreeError::Memory(_)))
+    ));
+    assert_eq!(pages.reads.load(Ordering::SeqCst), 0);
+    assert!(ctx.is_poisoned());
+    drop(pressure);
+    assert_eq!(memory.used(), retained);
+}
+#[test]
 fn sparse_identity_chains_remove_all_duplicates_and_unlink_first_middle_tail() {
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     let p = Pages::new(&memory);
@@ -264,6 +290,9 @@ fn sparse_identity_chains_remove_all_duplicates_and_unlink_first_middle_tail() {
     assert_eq!(v.last().unwrap().id, 7);
     assert_eq!(v.len(), 124);
     drop(p);
+    // The exact revision guard deliberately retains its charged identity.
+    assert!(memory.used() > 0);
+    drop(guard);
     assert_eq!(memory.used(), 0);
 }
 #[test]

@@ -758,6 +758,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         max_output_bytes: usize,
     ) -> Result<IndexedActionSnapshot> {
         ctx.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
             let id = reader::lookup(self.roots().state_root(NS), self.source(), SCHEMA, ctx)?
                 .ok_or_else(|| bad("missing snapshot action schema"))?;
             let s: Schema = decode(self.source(), &id, ctx)?;
