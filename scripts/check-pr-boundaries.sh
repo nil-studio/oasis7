@@ -218,18 +218,14 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix
   exit 1
 fi
 
-# Configure Thresholds per Slice Type
-MAX_CRATES="${MAX_CRATES:-6}"
-MAX_RING_SPAN="${MAX_RING_SPAN:-2}"
-WARN_BEHIND_COMMITS="${WARN_BEHIND_COMMITS:-60}"
-STRONG_WARN_BEHIND_COMMITS="${STRONG_WARN_BEHIND_COMMITS:-150}"
-
+# Resolve beside this script so fixture repositories and arbitrary cwd work.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-boundary-limits.conf"
 case "$SLICE_TYPE" in
-  Dark)       MAX_LOC="${MAX_LOC_DARK:-4000}" ;;
-  Adapter)    MAX_LOC="${MAX_LOC_ADAPTER:-3000}" ;;
-  Cutover)    MAX_LOC="${MAX_LOC_CUTOVER:-600}" ;;
-  Bugfix)     MAX_LOC="${MAX_LOC_BUGFIX:-2000}" ;;
-  Docs|Chore) MAX_LOC="${MAX_LOC_CHORE:-4800}" ;;
+  Dark)       MAX_LOC="$MAX_LOC_DARK" ;;
+  Adapter)    MAX_LOC="$MAX_LOC_ADAPTER" ;;
+  Cutover)    MAX_LOC="$MAX_LOC_CUTOVER" ;;
+  Bugfix)     MAX_LOC="$MAX_LOC_BUGFIX" ;;
+  Docs|Chore) MAX_LOC="$MAX_LOC_CHORE" ;;
 esac
 
 ALLOWED_NORM=""

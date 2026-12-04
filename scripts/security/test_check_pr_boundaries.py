@@ -90,6 +90,16 @@ class PrBoundaryGateTests(unittest.TestCase):
             capture_output=True,
         )
 
+    def test_normative_limits_match_independent_policy_expectations(self) -> None:
+        spec = (ROOT / "doc/engineering/workflow/pr-slicing-and-circuit-breaker.md").read_text()
+        for slice_type, cap in (("Dark", 4000), ("Adapter", 3000), ("Cutover", 600)):
+            self.assertRegex(spec, rf"\[Slice: {slice_type}\].*`<= {cap}`")
+        self.assertIn("`[Slice: Bugfix]` `<= 2000`", spec)
+        self.assertIn("`[Slice: Docs]` / `[Slice: Chore]` `<= 4800`", spec)
+        self.assertIn("**6 个**", spec)
+        self.assertIn("**3 个相邻架构环**", spec)
+        self.assertIn("`max_ring - min_ring <= 2`", spec)
+
     def test_1_zero_diff_contract_draft_pr_short_circuits_cleanly(self) -> None:
         self.git("checkout", "-b", "task/empty-contract")
         self.git("commit", "--allow-empty", "-m", "chore: lock scope contract")
