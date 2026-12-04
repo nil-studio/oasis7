@@ -6,8 +6,9 @@ const NONE: u64 = u64::MAX;
 const MAX_PATH: usize = 128;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "[u64; 17]", into = "[u64; 17]")]
 struct Node {
+    id: u64,
     left: u64,
     right: u64,
     parent: u64,
@@ -19,6 +20,56 @@ struct Node {
     key_bytes: u64,
     payload: [u8; 32],
 }
+impl From<Node> for [u64; 17] {
+    fn from(n: Node) -> Self {
+        let mut v = [0; 17];
+        v[..9].copy_from_slice(&[
+            n.id,
+            n.left,
+            n.right,
+            n.parent,
+            n.height,
+            n.count,
+            n.eligible_count,
+            u64::from(n.eligible),
+            n.key_bytes,
+        ]);
+        for (at, digest) in [(9, n.key), (13, n.payload)] {
+            for (i, bytes) in digest.chunks_exact(8).enumerate() {
+                v[at + i] = u64::from_be_bytes(bytes.try_into().unwrap());
+            }
+        }
+        v
+    }
+}
+impl TryFrom<[u64; 17]> for Node {
+    type Error = &'static str;
+    fn try_from(v: [u64; 17]) -> std::result::Result<Self, Self::Error> {
+        if v[7] > 1 {
+            return Err("Effects eligible flag");
+        }
+        let digest = |at: usize| {
+            let mut bytes = [0; 32];
+            for i in 0..4 {
+                bytes[i * 8..i * 8 + 8].copy_from_slice(&v[at + i].to_be_bytes());
+            }
+            bytes
+        };
+        Ok(Self {
+            id: v[0],
+            left: v[1],
+            right: v[2],
+            parent: v[3],
+            height: v[4],
+            count: v[5],
+            eligible_count: v[6],
+            eligible: v[7] == 1,
+            key_bytes: v[8],
+            key: digest(9),
+            payload: digest(13),
+        })
+    }
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +80,11 @@ struct OrderHead {
 }
 impl Default for OrderHead {
     fn default() -> Self {
-        Self { root: NONE, count: 0, next: 0 }
+        Self {
+            root: NONE,
+            count: 0,
+            next: 0,
+        }
     }
 }
 
@@ -42,9 +97,14 @@ trait EffectsOrderStore {
 }
 
 fn child(io: &mut impl EffectsOrderStore, id: u64, parent: u64) -> Result<Option<Node>> {
-    if id == NONE { return Ok(None); }
+    if id == NONE {
+        return Ok(None);
+    }
     let n = io.read(id)?;
-    if n.parent != parent || n.height == 0 || n.height > MAX_PATH as u64 || n.count == 0
+    if n.parent != parent
+        || n.height == 0
+        || n.height > MAX_PATH as u64
+        || n.count == 0
         || n.eligible_count > n.count
     {
         return Err(bad("Effects ordered child"));
@@ -56,10 +116,17 @@ fn refresh(io: &mut impl EffectsOrderStore, id: u64, n: &mut Node) -> Result<i64
     let r = child(io, n.right, id)?;
     let lh = l.map_or(0, |x| x.height);
     let rh = r.map_or(0, |x| x.height);
-    n.height = lh.max(rh).checked_add(1).ok_or_else(|| bad("Effects height"))?;
-    n.count = l.map_or(0, |x| x.count).checked_add(r.map_or(0, |x| x.count))
-        .and_then(|v| v.checked_add(1)).ok_or_else(|| bad("Effects count"))?;
-    n.eligible_count = l.map_or(0, |x| x.eligible_count)
+    n.height = lh
+        .max(rh)
+        .checked_add(1)
+        .ok_or_else(|| bad("Effects height"))?;
+    n.count = l
+        .map_or(0, |x| x.count)
+        .checked_add(r.map_or(0, |x| x.count))
+        .and_then(|v| v.checked_add(1))
+        .ok_or_else(|| bad("Effects count"))?;
+    n.eligible_count = l
+        .map_or(0, |x| x.eligible_count)
         .checked_add(r.map_or(0, |x| x.eligible_count))
         .and_then(|v| v.checked_add(u64::from(n.eligible)))
         .ok_or_else(|| bad("Effects eligible count"))?;
@@ -81,8 +148,13 @@ fn rotate(io: &mut impl EffectsOrderStore, id: u64, mut n: Node, left: bool) -> 
     let pivot_id = if left { n.right } else { n.left };
     let mut pivot = child(io, pivot_id, id)?.ok_or_else(|| bad("Effects rotation"))?;
     let middle = if left { pivot.left } else { pivot.right };
-    if left { n.right = middle; pivot.left = id; }
-    else { n.left = middle; pivot.right = id; }
+    if left {
+        n.right = middle;
+        pivot.left = id;
+    } else {
+        n.left = middle;
+        pivot.right = id;
+    }
     pivot.parent = n.parent;
     n.parent = pivot_id;
     set_parent(io, middle, id)?;
@@ -95,7 +167,9 @@ fn rotate(io: &mut impl EffectsOrderStore, id: u64, mut n: Node, left: bool) -> 
 
 fn balance(io: &mut impl EffectsOrderStore, id: u64, mut n: Node) -> Result<u64> {
     let delta = refresh(io, id, &mut n)?;
-    if delta.abs() > 2 { return Err(bad("Effects AVL balance")); }
+    if delta.abs() > 2 {
+        return Err(bad("Effects AVL balance"));
+    }
     if delta == 2 {
         let mut l = child(io, n.left, id)?.ok_or_else(|| bad("Effects left"))?;
         if refresh(io, n.left, &mut l)? < 0 {
@@ -115,10 +189,17 @@ fn balance(io: &mut impl EffectsOrderStore, id: u64, mut n: Node) -> Result<u64>
 }
 
 fn insert(
-    io: &mut impl EffectsOrderStore, root: u64, parent: u64,
-    id: u64, value: Node, key: &[u8], depth: usize,
+    io: &mut impl EffectsOrderStore,
+    root: u64,
+    parent: u64,
+    id: u64,
+    value: Node,
+    key: &[u8],
+    depth: usize,
 ) -> Result<(u64, bool)> {
-    if depth == MAX_PATH { return Err(bad("Effects ordered path")); }
+    if depth == MAX_PATH {
+        return Err(bad("Effects ordered path"));
+    }
     if root == NONE {
         io.write(id, Some(Node { parent, ..value }))?;
         return Ok((id, true));
@@ -144,10 +225,15 @@ fn insert(
     Ok((balance(io, root, n)?, added))
 }
 
-fn remove_min(io: &mut impl EffectsOrderStore, id: u64, parent: u64, depth: usize)
-    -> Result<(u64, u64, Node)>
-{
-    if depth == MAX_PATH { return Err(bad("Effects ordered path")); }
+fn remove_min(
+    io: &mut impl EffectsOrderStore,
+    id: u64,
+    parent: u64,
+    depth: usize,
+) -> Result<(u64, u64, Node)> {
+    if depth == MAX_PATH {
+        return Err(bad("Effects ordered path"));
+    }
     let mut n = child(io, id, parent)?.ok_or_else(|| bad("Effects minimum"))?;
     if n.left == NONE {
         set_parent(io, n.right, parent)?;
@@ -158,11 +244,19 @@ fn remove_min(io: &mut impl EffectsOrderStore, id: u64, parent: u64, depth: usiz
     Ok((balance(io, id, n)?, found, value))
 }
 
-fn remove(io: &mut impl EffectsOrderStore, id: u64, parent: u64, key: &[u8], depth: usize)
-    -> Result<(u64, bool)>
-{
-    if id == NONE { return Ok((NONE, false)); }
-    if depth == MAX_PATH { return Err(bad("Effects ordered path")); }
+fn remove(
+    io: &mut impl EffectsOrderStore,
+    id: u64,
+    parent: u64,
+    key: &[u8],
+    depth: usize,
+) -> Result<(u64, bool)> {
+    if id == NONE {
+        return Ok((NONE, false));
+    }
+    if depth == MAX_PATH {
+        return Err(bad("Effects ordered path"));
+    }
     let mut n = child(io, id, parent)?.ok_or_else(|| bad("Effects remove"))?;
     match io.compare(key, n)? {
         Ordering::Less => {
@@ -196,13 +290,27 @@ fn remove(io: &mut impl EffectsOrderStore, id: u64, parent: u64, key: &[u8], dep
 }
 
 #[derive(Clone, Copy)]
-enum OrderKind { Links, Inflight }
+enum OrderKind {
+    Links,
+    Inflight,
+}
 impl OrderKind {
     fn key(self, id: Option<u64>) -> Vec<u8> {
         let mut k = b"oasis7.effects.order.v1\0".to_vec();
-        k.push(match self { Self::Links => 0, Self::Inflight => 1 });
+        k.push(match self {
+            Self::Links => 0,
+            Self::Inflight => 1,
+        });
         k.push(u8::from(id.is_some()));
-        if let Some(id) = id { k.extend(id.to_be_bytes()); }
+        if let Some(id) = id {
+            k.extend(id.to_be_bytes());
+        }
+        k
+    }
+    fn anchor(self, id: u64, payload: bool) -> Vec<u8> {
+        let mut k = self.key(None);
+        *k.last_mut().unwrap() = if payload { 3 } else { 2 };
+        k.extend(id.to_be_bytes());
         k
     }
 }
@@ -213,18 +321,54 @@ struct OrderIo<'a, 'tx, 'io, M, R, W, C> {
     sink: &'a mut W,
     ctx: &'a mut ControlPageContext<'io, C>,
     kind: OrderKind,
+    _workspace: MemoryReservation,
 }
-impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
-    OrderIo<'_, '_, '_, M, R, W, C>
+impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
+    OrderIo<'a, 'tx, 'io, M, R, W, C>
 {
-    fn load<T: serde::de::DeserializeOwned + Serialize>(&mut self, key: &[u8]) -> Result<Option<T>> {
+    fn new(
+        tx: &'a mut ExecutionTransaction<'tx, M>,
+        source: &'a R,
+        sink: &'a mut W,
+        ctx: &'a mut ControlPageContext<'io, C>,
+        kind: OrderKind,
+    ) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let workspace = ctx.memory.reserve(8192, MemoryClass::Ordinary)?;
+        Ok(Self {
+            tx,
+            source,
+            sink,
+            ctx,
+            kind,
+            _workspace: workspace,
+        })
+    }
+    fn load<T: serde::de::DeserializeOwned + Serialize>(
+        &mut self,
+        key: &[u8],
+    ) -> Result<Option<T>> {
         let Some(id) = writer::state_read(self.tx, StateNamespaceV1::Effects, key, self.ctx)?
-        else { return Ok(None); };
+        else {
+            return Ok(None);
+        };
         let root = reader::root(self.source, &id, self.ctx)?;
-        let len = usize::try_from(root.0.logical_len).map_err(|_| bad("Effects metadata length"))?;
-        if len > 512 { return Err(bad("Effects fixed metadata")); }
+        let len =
+            usize::try_from(root.0.logical_len).map_err(|_| bad("Effects metadata length"))?;
+        if len > 512 {
+            return Err(bad("Effects fixed metadata"));
+        }
         let mut bytes = [0u8; 512];
-        reader::range(self.source, &root, 0, len as u64, self.ctx, &mut &mut bytes[..len])?;
+        reader::range(
+            self.source,
+            &root,
+            0,
+            len as u64,
+            self.ctx,
+            &mut &mut bytes[..len],
+        )?;
         self.ctx.preflight(&bytes[..len])?;
         let value = serde_cbor::from_slice(&bytes[..len])?;
         compare(self.ctx, &value, &bytes[..len])?;
@@ -232,43 +376,103 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
     }
     fn save<T: Serialize>(&mut self, key: Vec<u8>, value: Option<&T>) -> Result<()> {
         writer::state_read(self.tx, StateNamespaceV1::Effects, &key, self.ctx)?;
-        let id = value.map(|v| writer::small(v, self.sink, self.ctx)).transpose()?;
+        let id = value
+            .map(|v| writer::small(v, self.sink, self.ctx))
+            .transpose()?;
         self.tx.write(StateNamespaceV1::Effects, &key, id)?;
         Ok(())
     }
+    fn anchor(&mut self, node: Node, payload: bool) -> Result<[u8; 32]> {
+        let id = writer::state_read(
+            self.tx,
+            StateNamespaceV1::Effects,
+            &self.kind.anchor(node.id, payload),
+            self.ctx,
+        )?
+        .ok_or_else(|| bad("missing Effects direct ValueRoot"))?;
+        if id != if payload { node.payload } else { node.key } {
+            return Err(bad("Effects direct ValueRoot binding"));
+        }
+        Ok(id)
+    }
+    fn save_anchor(&mut self, id: u64, payload: bool, value: Option<[u8; 32]>) -> Result<()> {
+        let key = self.kind.anchor(id, payload);
+        let before = writer::state_read(self.tx, StateNamespaceV1::Effects, &key, self.ctx)?;
+        if before == value {
+            return Ok(());
+        }
+        self.tx.write(StateNamespaceV1::Effects, &key, value)?;
+        Ok(())
+    }
     fn head(&mut self) -> Result<OrderHead> {
-        let h: OrderHead = self.load(&self.kind.key(None))?
+        let h: OrderHead = self
+            .load(&self.kind.key(None))?
             .ok_or_else(|| bad("missing Effects ordered head"))?;
         if (h.root == NONE) != (h.count == 0) || h.root != NONE && h.root >= h.next {
             return Err(bad("Effects ordered head"));
         }
         if let Some(n) = child(self, h.root, NONE)?
-            && n.count != h.count { return Err(bad("Effects ordered count")); }
+            && n.count != h.count
+        {
+            return Err(bad("Effects ordered count"));
+        }
         Ok(h)
     }
     fn find(&mut self, key: &[u8]) -> Result<Option<Node>> {
         let h = self.head()?;
         let (mut id, mut parent) = (h.root, NONE);
         for _ in 0..MAX_PATH {
-            let Some(n) = child(self, id, parent)? else { return Ok(None); };
+            let Some(n) = child(self, id, parent)? else {
+                return Ok(None);
+            };
             let order = self.compare(key, n)?;
-            if order == Ordering::Equal { return Ok(Some(n)); }
+            if order == Ordering::Equal {
+                return Ok(Some(n));
+            }
             parent = id;
-            id = if order == Ordering::Less { n.left } else { n.right };
+            id = if order == Ordering::Less {
+                n.left
+            } else {
+                n.right
+            };
         }
         Err(bad("Effects ordered path"))
     }
     fn put(&mut self, key: &str, payload: [u8; 32], eligible: bool) -> Result<()> {
         let mut h = self.head()?;
-        if h.next == NONE { return Err(bad("Effects node ID exhausted")); }
-        let key_root = writer::small(&key, self.sink, self.ctx)?;
-        let node = Node { left: NONE, right: NONE, parent: NONE, height: 1,
-            count: 1, eligible_count: u64::from(eligible), eligible,
-            key: key_root, key_bytes: key.len() as u64, payload };
-        let (root, added) = insert(self, h.root, NONE, h.next, node, key.as_bytes(), 0)?;
+        let existing = self.find(key.as_bytes())?;
+        if existing.is_none() && h.next == NONE {
+            return Err(bad("Effects node ID exhausted"));
+        }
+        let id = existing.map_or(h.next, |n| n.id);
+        let key_root = if let Some(n) = existing {
+            self.anchor(n, false)?
+        } else {
+            writer::small(&key, self.sink, self.ctx)?
+        };
+        // A digest passed by the internal typed producer is not itself an
+        // anchor. Resolve the real descriptor before linking its direct leaf.
+        reader::root(self.source, &payload, self.ctx)?;
+        let node = Node {
+            id,
+            left: NONE,
+            right: NONE,
+            parent: NONE,
+            height: 1,
+            count: 1,
+            eligible_count: u64::from(eligible),
+            eligible,
+            key: key_root,
+            key_bytes: key.len() as u64,
+            payload,
+        };
+        let (root, added) = insert(self, h.root, NONE, id, node, key.as_bytes(), 0)?;
         h.root = root;
         if added {
-            h.count = h.count.checked_add(1).ok_or_else(|| bad("Effects ordered count"))?;
+            h.count = h
+                .count
+                .checked_add(1)
+                .ok_or_else(|| bad("Effects ordered count"))?;
             h.next += 1;
         }
         self.save(self.kind.key(None), Some(&h))
@@ -277,105 +481,239 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
         let mut h = self.head()?;
         let (root, removed) = remove(self, h.root, NONE, key.as_bytes(), 0)?;
         h.root = root;
-        if removed { h.count = h.count.checked_sub(1).ok_or_else(|| bad("Effects ordered count"))?; }
+        if removed {
+            h.count = h
+                .count
+                .checked_sub(1)
+                .ok_or_else(|| bad("Effects ordered count"))?;
+        }
         self.save(self.kind.key(None), Some(&h))?;
         Ok(removed)
+    }
+    fn key_root(&mut self, n: Node) -> Result<(ValueRootV1, u64)> {
+        let id = self.anchor(n, false)?;
+        let root = reader::root(self.source, &id, self.ctx)?;
+        let header = match n.key_bytes {
+            0..=23 => 1,
+            24..=255 => 2,
+            256..=65535 => 3,
+            65536..=4294967295 => 5,
+            _ => 9,
+        };
+        if root.0.logical_len
+            != n.key_bytes
+                .checked_add(header)
+                .ok_or_else(|| bad("Effects key length"))?
+        {
+            return Err(bad("Effects key ValueDAG length"));
+        }
+        let mut encoded = [0u8; 9];
+        reader::range(
+            self.source,
+            &root,
+            0,
+            header,
+            self.ctx,
+            &mut &mut encoded[..header as usize],
+        )?;
+        let (len, used) = parse_argument(&encoded[..header as usize], 3)?;
+        if len != n.key_bytes || used as u64 != header {
+            return Err(bad("Effects key encoding"));
+        }
+        Ok((root, header))
+    }
+    fn compare_nodes(&mut self, a: Node, b: Node) -> Result<Ordering> {
+        let (ar, ah) = self.key_root(a)?;
+        let (br, bh) = self.key_root(b)?;
+        if matches!(self.kind, OrderKind::Links) && a.key_bytes != b.key_bytes {
+            return Ok(a.key_bytes.cmp(&b.key_bytes));
+        }
+        let mut left = [0u8; 256];
+        let mut right = [0u8; 256];
+        let mut at = 0;
+        let end = a.key_bytes.min(b.key_bytes);
+        while at < end {
+            let n = (end - at).min(256) as usize;
+            self.comparison_work(n * 2)?;
+            reader::range(
+                self.source,
+                &ar,
+                ah + at,
+                n as u64,
+                self.ctx,
+                &mut &mut left[..n],
+            )?;
+            reader::range(
+                self.source,
+                &br,
+                bh + at,
+                n as u64,
+                self.ctx,
+                &mut &mut right[..n],
+            )?;
+            let order = left[..n].cmp(&right[..n]);
+            if order != Ordering::Equal {
+                return Ok(order);
+            }
+            at += n as u64;
+        }
+        Ok(a.key_bytes.cmp(&b.key_bytes))
+    }
+    fn first_eligible(&mut self) -> Result<Option<Node>> {
+        let head = self.head()?;
+        let (mut id, mut parent) = (head.root, NONE);
+        for _ in 0..MAX_PATH {
+            let Some(n) = child(self, id, parent)? else {
+                return Ok(None);
+            };
+            if n.eligible_count == 0 {
+                return Ok(None);
+            }
+            let l = child(self, n.left, id)?;
+            if l.is_some_and(|left| left.eligible_count != 0) {
+                parent = id;
+                id = n.left;
+            } else if n.eligible {
+                return Ok(Some(n));
+            } else {
+                let r =
+                    child(self, n.right, id)?.ok_or_else(|| bad("Effects eligibility summary"))?;
+                if r.eligible_count == 0 {
+                    return Err(bad("Effects eligibility summary"));
+                }
+                parent = id;
+                id = n.right;
+            }
+        }
+        Err(bad("Effects ordered path"))
+    }
+    fn comparison_work(&mut self, n: usize) -> Result<()> {
+        self.ctx.check()?;
+        let work = self.ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+        work.bytes_remaining = work
+            .bytes_remaining
+            .checked_sub(n as u64)
+            .ok_or(ValueTreeError::ResourceLimited("Effects key comparison"))?;
+        work.visits_remaining = work
+            .visits_remaining
+            .checked_sub(1)
+            .ok_or(ValueTreeError::ResourceLimited("Effects key comparison"))?;
+        Ok(())
+    }
+    // Each edge is descended/popped once; only the bounded path and one prior
+    // fixed node survive a callback. SMT/value lookup IO is still fully charged.
+    fn inorder(&mut self, mut visit: impl FnMut(&mut Self, Node) -> Result<()>) -> Result<u64> {
+        let head = self.head()?;
+        let mut path = [(NONE, NONE); MAX_PATH];
+        let mut depth = 0;
+        let (mut id, mut parent) = (head.root, NONE);
+        let mut previous = None;
+        let mut count = 0u64;
+        while id != NONE || depth != 0 {
+            while id != NONE {
+                if depth == MAX_PATH {
+                    return Err(bad("Effects ordered path"));
+                }
+                let n = child(self, id, parent)?.ok_or_else(|| bad("Effects inorder node"))?;
+                path[depth] = (id, parent);
+                depth += 1;
+                parent = id;
+                id = n.left;
+            }
+            depth -= 1;
+            let (current, expected_parent) = path[depth];
+            let n = child(self, current, expected_parent)?
+                .ok_or_else(|| bad("Effects inorder node"))?;
+            let mut measured = n;
+            if refresh(self, current, &mut measured)?.abs() > 1
+                || measured.height != n.height
+                || measured.count != n.count
+                || measured.eligible_count != n.eligible_count
+            {
+                return Err(bad("Effects ordered summary"));
+            }
+            if let Some(before) = previous
+                && self.compare_nodes(before, n)? != Ordering::Less
+            {
+                return Err(bad("Effects ordered key sequence"));
+            }
+            count = count
+                .checked_add(1)
+                .ok_or_else(|| bad("Effects traversal count"))?;
+            if count > head.count {
+                return Err(bad("Effects traversal count"));
+            }
+            visit(self, n)?;
+            previous = Some(n);
+            parent = current;
+            id = n.right;
+        }
+        if count != head.count {
+            return Err(bad("Effects traversal count"));
+        }
+        Ok(count)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::control_page_cbor::tests::{Pages, parent};
-    use oasis7_formal_protocol::incremental_execution::{RootSetV1, TransactionLimits};
-
-    #[test]
-    fn real_effects_transaction_orders_long_keys_and_rebalances_after_delete() {
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-        let p = Pages::new(&memory);
-        let base = parent(RootSetV1::empty("effects-order".into(), [7; 32]).unwrap());
-        let mut tx = ExecutionTransaction::begin(base, [9; 32], &p, &p.memory, TransactionLimits {
-            max_reads: 4096, max_writes: 1024, max_facts: 8,
-            max_pending_node_bytes: 64 << 20,
-        }).unwrap();
-        let mut io = ValueIoBudget { nodes_remaining: 10_000_000,
-            read_bytes_remaining: 1 << 34, write_bytes_remaining: 1 << 34 };
-        let mut ctx = ControlPageContext::new(&p.memory, &mut io, CanonicalCborWorkV1 {
-            visits_remaining: 10_000_000, bytes_remaining: 1 << 34,
-            max_depth: 64, max_map_keys: 64, max_key_bytes: 64 << 10,
-        }, 100_000, || false).unwrap();
-        let mut sink = p.clone();
-        let mut tree = OrderIo { tx: &mut tx, source: &p, sink: &mut sink,
-            ctx: &mut ctx, kind: OrderKind::Links };
-        tree.save(OrderKind::Links.key(None), Some(&OrderHead::default())).unwrap();
-        for n in 0..96 {
-            if let Err(error) = tree.put(&format!("key-{n:03}"), [n as u8; 32], n % 2 == 0) {
-                let work = tree.ctx.work.as_ref().unwrap();
-                panic!("insert {n}: {error:?}; remaining visits={} bytes={} depth={}",
-                    work.visits_remaining, work.bytes_remaining, work.max_depth);
-            }
-        }
-        let long = "long-identity-".repeat(400);
-        tree.put(&long, [101; 32], true).unwrap();
-        tree.put("z", [102; 32], false).unwrap();
-        tree.put("aa", [103; 32], false).unwrap();
-        assert_eq!(tree.head().unwrap().count, 99);
-        assert_eq!(tree.find(long.as_bytes()).unwrap().unwrap().payload, [101; 32]);
-        let aa = tree.find(b"aa").unwrap().unwrap();
-        assert_eq!(tree.compare(b"z", aa).unwrap(), Ordering::Less);
-        for n in (0..96).step_by(3) {
-            assert!(tree.delete(&format!("key-{n:03}")).unwrap());
-        }
-        assert!(!tree.delete("not-present").unwrap());
-        assert_eq!(tree.head().unwrap().count, 67);
-        for n in 0..96 {
-            assert_eq!(tree.find(format!("key-{n:03}").as_bytes()).unwrap().is_some(), n % 3 != 0);
-        }
-        assert!(tree.delete(&long).unwrap());
-        assert!(tree.find(long.as_bytes()).unwrap().is_none());
-    }
-}
+#[path = "effects_order_tests.rs"]
+mod tests;
 
 impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
     EffectsOrderStore for OrderIo<'_, '_, '_, M, R, W, C>
 {
     fn read(&mut self, id: u64) -> Result<Node> {
-        self.load(&self.kind.key(Some(id)))?.ok_or_else(|| bad("missing Effects node"))
+        let n: Node = self
+            .load(&self.kind.key(Some(id)))?
+            .ok_or_else(|| bad("missing Effects node"))?;
+        if n.id != id {
+            return Err(bad("Effects node ID binding"));
+        }
+        self.anchor(n, false)?;
+        self.anchor(n, true)?;
+        Ok(n)
     }
     fn write(&mut self, id: u64, value: Option<Node>) -> Result<()> {
+        if let Some(n) = value {
+            if n.id != id {
+                return Err(bad("Effects node ID binding"));
+            }
+            self.save_anchor(id, false, Some(n.key))?;
+            self.save_anchor(id, true, Some(n.payload))?;
+        } else {
+            self.save_anchor(id, false, None)?;
+            self.save_anchor(id, true, None)?;
+        }
         self.save(self.kind.key(Some(id)), value.as_ref())
     }
     fn compare(&mut self, incoming: &[u8], node: Node) -> Result<Ordering> {
         // Canonical CBOR text-map order is encoded length, then UTF8 bytes.
         // Inflight intentionally preserves the legacy lexical comparator.
-        let root = reader::root(self.source, &node.key, self.ctx)?;
-        let header = match node.key_bytes { 0..=23 => 1, 24..=255 => 2,
-            256..=65535 => 3, 65536..=4294967295 => 5, _ => 9 };
-        if root.0.logical_len != node.key_bytes.checked_add(header).ok_or_else(|| bad("Effects key length"))? {
-            return Err(bad("Effects key ValueDAG length"));
-        }
-        let mut encoded = [0u8; 9];
-        reader::range(self.source, &root, 0, header, self.ctx, &mut &mut encoded[..header as usize])?;
-        let (len, used) = parse_argument(&encoded[..header as usize], 3)?;
-        if len != node.key_bytes || used as u64 != header { return Err(bad("Effects key encoding")); }
+        let (root, header) = self.key_root(node)?;
         if matches!(self.kind, OrderKind::Links) {
             let order = (incoming.len() as u64).cmp(&node.key_bytes);
-            if order != Ordering::Equal { return Ok(order); }
+            if order != Ordering::Equal {
+                return Ok(order);
+            }
         }
         let mut bytes = [0u8; 256];
         let common = node.key_bytes.min(incoming.len() as u64);
         let mut at = 0u64;
         while at < common {
-            self.ctx.check()?;
             let n = (common - at).min(bytes.len() as u64) as usize;
-            let work = self.ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
-            work.bytes_remaining = work.bytes_remaining.checked_sub(n as u64)
-                .ok_or(ValueTreeError::ResourceLimited("Effects key comparison"))?;
-            work.visits_remaining = work.visits_remaining.checked_sub(1)
-                .ok_or(ValueTreeError::ResourceLimited("Effects key comparison"))?;
-            reader::range(self.source, &root, header + at, n as u64, self.ctx, &mut &mut bytes[..n])?;
+            self.comparison_work(n)?;
+            reader::range(
+                self.source,
+                &root,
+                header + at,
+                n as u64,
+                self.ctx,
+                &mut &mut bytes[..n],
+            )?;
             let order = incoming[at as usize..at as usize + n].cmp(&bytes[..n]);
-            if order != Ordering::Equal { return Ok(order); }
+            if order != Ordering::Equal {
+                return Ok(order);
+            }
             at += n as u64;
         }
         Ok((incoming.len() as u64).cmp(&node.key_bytes))

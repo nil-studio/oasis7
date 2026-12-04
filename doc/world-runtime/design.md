@@ -850,6 +850,10 @@ owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不
 
 有序节点、identity 原件和 payload 各自是同一 Effects namespace 的直属 State 叶：固定 node ID 的 tag 区分 metadata/key/payload，后两叶直接指向 ValueRoot。metadata 不隐藏二级 ValueRoot 边；equal update 复用既有 ID，旋转只更新 metadata，两子删除保留提位 successor 的直属叶并删除原移除 ID 的三叶。普通 State/Value closure 遍历即足以复制和保留新旧不可变 root，不依赖识别 CBOR 内 CID 或外部 pin。
 
+私有 ordered-v1 节点采用精确 17 项 CBOR u64 数组：id/left/right/parent/height/count/eligible_count/eligible_flag/key_UTF8_bytes，再各四项 big-endian u64 绑定 key/payload 直属叶的 expected digest。flag 只接受 0/1，数组长度与所有整数类型严格匹配；域版本由固定 namespace key 前缀绑定。digest 只用于核对直属叶，不产生隐藏闭包边。固定数组避免每次读写重复排序 metadata 字段名，不削连续 work/IO 计费或旧 canonical authorization 字节。
+
+路径编辑使用事务 read-set；完整 flat authorization hash 不将全部 links 节点注册为普通 point-read。root 流使用同 TX 的不可变 frozen-prefix DATA view，先后核 `validate_read_source_guard` 与原 live fence，只借 parent StateRoot 加已准入的 pending writes；有界 delta 的排序查找表与复制键在同 pool 预付，不 capture 全表或逐节点重扫 delta。该 view 不授写入或封板资格，任何写入、fact 或 prefix 改动均使旧 guard 失效；所有 parent/Value 读取、比较、输出和取消仍扣同份连续 work/IO。默认 8192 项大表的小 delta 不因此挤爆 4096 point-read 上限；新测试必须证明这一实际路径，不以小表计数代签。
+
 #8344 在 #8260 的 opaque `PagedActionWorld` 内接管 pending/inflight Effects 与 receipt links：只有一个 Box<World>，不提供 World 引用、into_inner 或 snapshot→World 重建。一次 fallible bootstrap 先把全部原件、完整 identity 索引和 metadata 写入隔离 RootSet，完整成功才清空三个旧 Hot 容器；失败返还原 owner，Actions v1 schema/key 保持。旧 Hot API 与未迁移字段保原合同；完整旧 DTO 和 commitment 仅由显式 fallible、有输出预算的快照路径重建，不作每 Tick capture。
 
 同 owner 的 batch frame 独占唯一借用，并使 Action、Effect、link 与索引贡献使用同 parent/root/pool/guard 的 ExecutionTransaction。子贡献不自行 seal；准备返回的全部候选及其 owned children 保费用，最终准确 seal binding 校验与分配均在持久提交前完成，ready install 无 IO、分配或 fallible callback。此结构只是 DATA/control 候选，不授 mixed E、Host/WAL/ACK 或恢复资格。PolicyDenied 保原 audit、allocator 和事件顺序，是可提交业务 outcome；结构错误、费用不足、取消及 panic 使事务不可 seal。
