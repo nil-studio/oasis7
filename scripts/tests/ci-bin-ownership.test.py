@@ -714,21 +714,26 @@ class Ownership(unittest.TestCase):
         self.assertEqual(cli['dev-dependencies']['oasis7_simulator'], {'path': '../oasis7_simulator'})
         self.assertEqual(cli['dev-dependencies']['oasis7_runtime_host'], {'path': '../oasis7_runtime_host'})
         features = cli['features']
-        native = manifest('oasis7_chain_runtime')['features']
-        host = manifest('oasis7_runtime_host')['features']
-        for cli_feature, host_feature, runtime_feature in (
-            ('wasmtime', 'runtime_wasmtime', 'wasmtime'),
-            ('test_tier_required', 'runtime_test_tier_required', 'test_tier_required'),
-            ('test_tier_full', 'runtime_test_tier_full', 'test_tier_full'),
-        ):
-            self.assertIn(f'oasis7_chain_runtime/{cli_feature}', features[cli_feature])
-            self.assertIn(f'oasis7_runtime_host/{host_feature}', native[cli_feature])
-            if cli_feature != 'wasmtime':
-                self.assertIn(f'oasis7_simulator/{cli_feature}', native[cli_feature])
-                self.assertIn(f'oasis7_runtime_host/{cli_feature}', native[cli_feature])
-            self.assertIn(f'oasis7_runtime/{runtime_feature}', host[host_feature])
-            self.assertNotIn(f'oasis7_runtime/{runtime_feature}', features[cli_feature])
-        self.assertIn('runtime_test_tier_required', host['runtime_test_tier_full'])
+        chain = manifest('oasis7_chain_runtime')
+        host = manifest('oasis7_runtime_host')
+        native = chain['features']
+        native_target = 'cfg(not(target_arch = "wasm32"))'
+        # Both normal edges resolve the same Runtime package on native targets.
+        runtime_edge = {'path': '../oasis7_runtime', 'default-features': False}
+        self.assertEqual(chain['dependencies']['oasis7_runtime'], runtime_edge)
+        self.assertEqual(host['target'][native_target]['dependencies']['oasis7_runtime'], runtime_edge)
+        self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_host'],
+                         {'path': '../oasis7_runtime_host'})
+        for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
+            self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
+            self.assertIn(f'oasis7_runtime/{feature}', native[feature])
+            if feature != 'wasmtime':
+                self.assertIn(f'oasis7_simulator/{feature}', native[feature])
+                self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
+            self.assertNotIn(f'oasis7_runtime/{feature}', features[feature])
+        for alias in ('runtime_wasmtime', 'runtime_test_tier_required', 'runtime_test_tier_full'):
+            self.assertNotIn(alias, host['features'])
+            self.assertFalse(any(f'oasis7_runtime_host/{alias}' in values for values in native.values()))
         self.assertIn('test_tier_required', native['test_tier_full'])
 
     def test_native_composite_archive_original_wasm_and_replay_witnesses(self):
