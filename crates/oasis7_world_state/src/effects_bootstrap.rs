@@ -48,8 +48,8 @@ pub fn bootstrap_indexed_effects<
         let charge = ctx
             .memory
             .reserve(8192 + parent.world_id.len(), MemoryClass::Ordinary)?;
-        // Covers bounded single-state-delta construction, never the whole table.
-        let _workspace = ctx.memory.reserve(12 << 20, MemoryClass::Ordinary)?;
+        // Controller metadata only; each State delta independently retains its graph fee.
+        let _workspace = ctx.memory.reserve(128 << 10, MemoryClass::Ordinary)?;
         let mut roots = (*bootstrap_control_queue(
             parent,
             ControlQueueInput::Effects(pending),

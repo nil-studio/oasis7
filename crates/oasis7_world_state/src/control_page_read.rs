@@ -1,6 +1,8 @@
 use super::*;
 use crate::snapshot_view::SnapshotView;
-use oasis7_formal_protocol::incremental_state::StateRootV1;
+use oasis7_formal_protocol::incremental_state::{
+    PaidStateDeltaV1, StateDataWorkspaceV1, StateRootV1,
+};
 
 /// Retained range index bound to one complete SnapshotView root digest.
 /// This verifies metadata, not all original payloads or any execution authority.
@@ -37,6 +39,12 @@ struct Metered<'a, 'b, R, C> {
 }
 impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '_, R, C> {
     type Node = R::Node;
+    fn allocation_budget(&self) -> Option<&MemoryBudget> {
+        self.source.allocation_budget()
+    }
+    fn allocation_class(&self) -> Option<MemoryClass> {
+        self.source.allocation_class()
+    }
     fn read_node(&self, id: &str, max: usize) -> std::result::Result<Option<Self::Node>, String> {
         let result = (|| {
             if (self.cancelled.borrow_mut())() {
@@ -62,10 +70,86 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '
             Ok(result)
         })();
         result.map_err(|e| {
-            *self.error.borrow_mut() = Some(e);
+            let mut error = self.error.borrow_mut();
+            if error.is_none() {
+                *error = Some(e);
+            }
             "control state read failed".into()
         })
     }
+}
+type StateWork<'a> = dyn FnMut(u64, u64) -> std::result::Result<(), ExecutionError> + 'a;
+fn state_operation<R: MerkleNodeReader, C: FnMut() -> bool, T>(
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    run: impl FnOnce(
+        &mut StateDataWorkspaceV1,
+        &Metered<'_, '_, R, C>,
+        &mut StateWork<'_>,
+    ) -> std::result::Result<T, ExecutionError>,
+) -> Result<T> {
+    ctx.run(|ctx| {
+        if source.allocation_class() != Some(MemoryClass::Ordinary)
+            || !source
+                .allocation_budget()
+                .is_some_and(|m| m.same_pool(ctx.memory))
+        {
+            return Err(ControlPageError::Invalid("snapshot source pool/class"));
+        }
+        if ctx.state_data.is_none() {
+            let memory = ctx.memory.clone();
+            let mut cause = None;
+            let result =
+                StateDataWorkspaceV1::new(&memory, MemoryClass::Ordinary, &mut |visits, bytes| {
+                    ctx.charge_work(visits, bytes).map_err(|error| {
+                        if cause.is_none() {
+                            cause = Some(error);
+                        }
+                        ExecutionError::Aborted
+                    })
+                });
+            if let Some(error) = cause {
+                return Err(error);
+            }
+            ctx.state_data = Some(result?);
+        }
+        let mut counter = ctx.work.take().ok_or(ControlPageError::Poisoned)?;
+        let mut cause = None;
+        let metered = Metered {
+            source,
+            io: RefCell::new(&mut *ctx.io),
+            cancelled: &ctx.cancelled,
+            error: RefCell::new(None),
+        };
+        let workspace = ctx.state_data.as_mut().ok_or(ControlPageError::Poisoned)?;
+        let result = run(workspace, &metered, &mut |visits, bytes| {
+            let result = (|| {
+                if (ctx.cancelled.borrow_mut())() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                ControlPageContext::<C>::debit_work(&mut counter, visits, bytes, 0)?;
+                if (ctx.cancelled.borrow_mut())() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                Ok(())
+            })();
+            result.map_err(|error| {
+                if cause.is_none() {
+                    cause = Some(error);
+                }
+                ExecutionError::Aborted
+            })
+        });
+        let source_error = metered.error.into_inner();
+        ctx.work = Some(counter);
+        if let Some(error) = source_error {
+            return Err(error);
+        }
+        if let Some(error) = cause {
+            return Err(error);
+        }
+        result.map_err(ControlPageError::Execution)
+    })
 }
 pub(super) fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
@@ -73,25 +157,9 @@ pub(super) fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     key: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<[u8; 32]>> {
-    ctx.check()?;
-    if source.allocation_class() != Some(MemoryClass::Ordinary)
-        || !source
-            .allocation_budget()
-            .is_some_and(|m| m.same_pool(ctx.memory))
-    {
-        return Err(ControlPageError::Invalid("snapshot source pool/class"));
-    }
-    let metered = Metered {
-        source,
-        io: RefCell::new(&mut *ctx.io),
-        cancelled: &ctx.cancelled,
-        error: RefCell::new(None),
-    };
-    let result = root.get(key, &metered);
-    if let Some(error) = metered.error.into_inner() {
-        return Err(error);
-    }
-    result.map_err(ControlPageError::State)
+    state_operation(source, ctx, |workspace, source, work| {
+        workspace.get(root, key, source, work)
+    })
 }
 pub(super) fn root<R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
@@ -442,20 +510,10 @@ pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
     writes: Vec<oasis7_formal_protocol::incremental_state::StateWriteV1>,
     pending: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<oasis7_formal_protocol::incremental_state::StateDeltaV1> {
-    let metered = Metered {
-        source,
-        io: RefCell::new(&mut *ctx.io),
-        cancelled: &ctx.cancelled,
-        error: RefCell::new(None),
-    };
-    let result = oasis7_formal_protocol::incremental_state::StateDeltaV1::build(
-        before, writes, &metered, pending,
-    );
-    if let Some(error) = metered.error.into_inner() {
-        return Err(error);
-    }
-    result.map_err(ControlPageError::State)
+) -> Result<PaidStateDeltaV1> {
+    state_operation(source, ctx, |workspace, source, work| {
+        workspace.build_delta(before, writes, source, pending, work)
+    })
 }
 
 // A malformed source cannot grow the pre-admitted original buffer before the

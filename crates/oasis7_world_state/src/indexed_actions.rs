@@ -343,13 +343,13 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             2 << 20,
             self.ctx,
         )?;
-        bootstrap::put_delta(&delta, self.sink, self.ctx)?;
+        bootstrap::put_delta(delta.delta(), self.sink, self.ctx)?;
         self.roots
             .state
             .iter_mut()
             .find(|r| r.namespace == NS)
             .ok_or_else(|| bad("Scheduler namespace"))?
-            .clone_from(&delta.after);
+            .clone_from(&delta.delta().after);
         Ok(())
     }
 }
@@ -682,7 +682,7 @@ pub fn bootstrap_indexed_actions<
         let charge = ctx
             .memory
             .reserve(8192 + parent.world_id.len(), MemoryClass::Ordinary)?;
-        let _workspace = ctx.memory.reserve(12 << 20, MemoryClass::Ordinary)?;
+        let _workspace = ctx.memory.reserve(128 << 10, MemoryClass::Ordinary)?;
         let mut roots = (*bootstrap_control_queue(
             parent,
             ControlQueueInput::Actions(actions),

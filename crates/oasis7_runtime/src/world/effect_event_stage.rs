@@ -342,6 +342,7 @@ impl EffectEventStage {
             return Err(StageError::Invalid("effect event batch full"));
         }
         let children = memory::receipt(receipt, &mut Admission { ctx })?;
+        ctx.charge_work(1, children as u64)?;
         let identity_len = add(
             receipt.intent_id.len(),
             receipt.birth_era.map_or(0, |era| {

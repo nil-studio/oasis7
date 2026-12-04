@@ -10,6 +10,9 @@ mod codec;
 pub(crate) mod scan;
 use codec::{StateCodec, empty_hashes, key_digest};
 pub use scan::*;
+#[path = "incremental_state_data.rs"]
+mod data;
+pub use data::{PaidStateDeltaV1, StateDataWorkspaceV1};
 
 pub const STATE_MAX_KEY_BYTES: usize = 1024;
 pub const STATE_MAX_WRITES: usize = 1024;
@@ -240,9 +243,23 @@ impl StateRootV1 {
         reader: &impl MerkleNodeReader,
     ) -> Result<Option<[u8; 32]>, String> {
         self.validate()?;
-        let digest = key_digest(self.namespace, key)?;
         let empty = empty_hashes()?;
-        let mut view = Updater::<StateCodec, _>::new(reader, empty, 0);
+        self.get_using_empty(key, reader, empty, None)
+    }
+
+    fn get_using_empty(
+        &self,
+        key: &[u8],
+        reader: &impl MerkleNodeReader,
+        empty: &[String],
+        meter: Option<&crate::merkle::WorkMeter<'_>>,
+    ) -> Result<Option<[u8; 32]>, String> {
+        if let Some(meter) = meter {
+            meter(self.node_root.len() + key.len())?;
+        }
+        self.validate_using_empty_root(Some(&empty[0]))?;
+        let digest = key_digest(self.namespace, key)?;
+        let mut view = Updater::<StateCodec, _>::new(reader, empty, 0).with_meter(meter);
         let entry = view.lookup(&self.node_root, &digest)?;
         match entry {
             Some(entry) if entry.namespace == self.namespace && entry.key == key => {
@@ -288,18 +305,32 @@ impl StateDeltaV1 {
         max_pending_bytes: usize,
         meter: Option<&crate::merkle::WorkMeter<'_>>,
     ) -> Result<Self, String> {
+        Self::build_using_empty(before, writes, reader, max_pending_bytes, meter, None)
+    }
+
+    fn build_using_empty(
+        before: StateRootV1,
+        writes: Vec<StateWriteV1>,
+        reader: &impl MerkleNodeReader,
+        max_pending_bytes: usize,
+        meter: Option<&crate::merkle::WorkMeter<'_>>,
+        supplied_empty: Option<&[String]>,
+    ) -> Result<Self, String> {
         if let Some(meter) = meter {
             meter(before.node_root.len())?;
         }
-        before.validate()?;
-        validate_writes_with_meter(&writes, meter)?;
         let owned_empty;
-        let empty = if meter.is_some() {
+        let empty = if let Some(empty) = supplied_empty {
+            empty
+        } else if meter.is_some() {
             owned_empty = codec::empty_hashes_metered(meter)?;
             owned_empty.as_slice()
         } else {
+            before.validate()?;
             empty_hashes()?
         };
+        before.validate_using_empty_root(Some(&empty[0]))?;
+        validate_writes_with_meter(&writes, meter)?;
         let mut builder = Updater::<StateCodec, _>::new(reader, empty, max_pending_bytes)
             .track_parent_nodes()
             .with_meter(meter);
@@ -342,7 +373,7 @@ impl StateDeltaV1 {
             node_root: root,
             leaf_count: count,
         };
-        after.validate()?;
+        after.validate_using_empty_root(Some(&empty[0]))?;
         let final_nodes = builder.final_writes(&after.node_root)?;
         if let Some(meter) = meter {
             meter(final_nodes.len() * std::mem::size_of::<StateNodeWriteV1>())?;

@@ -92,9 +92,8 @@ pub fn bootstrap_control_queue<M: MerkleNodeReader, W: ValueNodeWriter, C: FnMut
             Head::empty(f, parent_digest).8,
         );
         const PENDING: usize = 2 << 20;
-        let _workspace = ctx
-            .memory
-            .reserve(4 * PENDING + (1 << 20), MemoryClass::Ordinary)?;
+        // Controller metadata only. State builders retain their complete paid graph.
+        let _workspace = ctx.memory.reserve(128 << 10, MemoryClass::Ordinary)?;
         // Eight pages keep each state builder's pending and metadata finite.
         let mut start = 0u64;
         loop {
@@ -161,12 +160,12 @@ pub fn bootstrap_control_queue<M: MerkleNodeReader, W: ValueNodeWriter, C: FnMut
                 PENDING,
                 ctx,
             )?;
-            put_delta(&delta, sink, ctx)?;
+            put_delta(delta.delta(), sink, ctx)?;
             *roots
                 .state
                 .iter_mut()
                 .find(|r| r.namespace == f.namespace())
-                .ok_or_else(|| bad("queue namespace"))? = delta.after;
+                .ok_or_else(|| bad("queue namespace"))? = delta.delta().after.clone();
             if end == pages {
                 break;
             }

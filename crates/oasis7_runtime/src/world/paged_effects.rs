@@ -55,6 +55,7 @@ fn paid_world_error<C: FnMut() -> bool>(
     bytes: usize,
     make: impl FnOnce() -> WorldError,
 ) -> Result<PagedActionError, PagedActionError> {
+    ctx.charge_work(1, bytes as u64)?;
     let fee = ctx.memory_budget().reserve(
         bytes
             .checked_add(size_of::<WorldError>())
@@ -103,14 +104,15 @@ fn policy<C: FnMut() -> bool>(
         Some(PolicyDecision::Deny { reason }) => Some(reason.as_str()),
         None => Some("default_deny"),
     };
-    ctx.charge_work_at_depth(1, 0, if reason.is_some() { 3 } else { 2 })?;
-    let bytes = intent
+    let clone_bytes = intent
         .intent_id
         .len()
         .checked_add(intent.kind.len())
         .and_then(|n| n.checked_add(intent.cap_ref.len()))
         .and_then(|n| n.checked_add(reason.map_or(0, str::len)))
-        .and_then(|n| n.checked_add(size_of::<PolicyDecisionRecord>()))
+        .ok_or(PagedActionError::Invalid("policy clone size"))?;
+    ctx.charge_work_at_depth(4, clone_bytes as u64, if reason.is_some() { 3 } else { 2 })?;
+    let bytes = clone_bytes.checked_add(size_of::<PolicyDecisionRecord>())
         .ok_or(PagedActionError::Invalid("policy clone size"))?;
     let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
     let decision = reason.map_or(PolicyDecision::Allow, |reason| PolicyDecision::Deny {
@@ -149,6 +151,24 @@ impl<C: FnMut() -> bool> Write for EventHash<'_, '_, C> {
         Ok(())
     }
 }
+// Inspect the already-admitted prefix without extending its read set. Every
+// entry (including unchanged registered reads) consumes the original work.
+pub(super) fn reject_owned_prewrite<R: MerkleNodeReader, C: FnMut() -> bool>(
+    tx: &ExecutionTransaction<'_, R>,
+    namespace: oasis7_formal_protocol::incremental_state::StateNamespaceV1,
+    ctx: &mut ControlPageContext<'_, C>,
+    owned: impl Fn(&[u8]) -> bool,
+) -> Result<(), PagedActionError> {
+    let mut remaining = oasis7_formal_protocol::incremental_execution::EXECUTION_MAX_READS;
+    let context = std::cell::RefCell::new(ctx);
+    tx.visit_pending_writes(namespace, &mut remaining,
+        || { context.borrow_mut().charge_work(1, 0)?; Ok::<_, PagedActionError>(()) },
+        |key, _, _| {
+            context.borrow_mut().charge_work(1, key.len() as u64)?;
+            if owned(key) { return Err(PagedActionError::Invalid("unvalidated owned DATA prefix")); }
+            Ok(())
+        })
+}
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     pub fn prepare_effects<'a, 'input, W: ValueNodeWriter, C: FnMut() -> bool>(
         &'a mut self,
@@ -159,8 +179,12 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         max_original_output: usize,
     ) -> Result<PreparedPagedEffects<'a, R>, PagedActionError> {
         let (metadata, stage, outcomes, fee) = tx.contribute(|tx| ctx.contribute(|ctx| {
+            // This entire frame owns the one World event prefix, including an
+            // empty/handoff-only batch; a second public prepare cannot reuse it.
+            tx.claim_world_event_counter()?;
             let expected = self.effects.ok_or(PagedActionError::Invalid("Effects profile not bootstrapped"))?;
             ctx.qualify_owned_control_allocations()?;
+            reject_owned_prewrite(tx, oasis7_formal_protocol::incremental_state::StateNamespaceV1::Effects, ctx, |_| true)?;
             if !tx.uses_budget(ctx.memory_budget()) || !self.memory.same_pool(ctx.memory_budget())
                 || tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)? {
                 return Err(PagedActionError::Invalid("Effects parent/pool"));
@@ -185,6 +209,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         outcomes.push(PagedEffectOutcome::Handoff(value.into_effect().map(Box::new)));
                     }
                     PagedEffectRequest::Emit { kind, params, cap_ref, origin } => {
+                        let levels = usize::BITS - self.world.capabilities.len().leading_zeros();
+                        let comparisons = usize::try_from(levels).unwrap_or(usize::MAX)
+                            .checked_add(1).and_then(|n| n.checked_mul(12))
+                            .ok_or(PagedActionError::Invalid("capability lookup work"))?;
+                        let lookup_bytes = cap_ref.len().checked_mul(2)
+                            .and_then(|n| n.checked_mul(comparisons))
+                            .ok_or(PagedActionError::Invalid("capability lookup bytes"))?;
+                        ctx.charge_work(comparisons as u64, lookup_bytes as u64)?;
                         let Some(grant) = self.world.capabilities.get(cap_ref) else {
                             return Err(paid_world_error(ctx, cap_ref.len(), || WorldError::CapabilityMissing { cap_ref: cap_ref.to_owned() })?);
                         };
