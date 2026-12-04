@@ -504,3 +504,7 @@ pub use effects::{
     PagedEffectFailure, PagedEffectOutcome, PagedEffectRequest, PreparedPagedEffects,
     ReadyPagedEffectInstall,
 };
+
+#[cfg(test)]
+#[path = "command_control_tests.rs"]
+mod command_control_tests;

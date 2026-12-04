@@ -31,6 +31,9 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 mod command_control;
 use command_control::CommandControl;
 pub(super) use command_control::{CommandEffectBackend, IndexedCommandControl};
+#[path = "capability_authorization_command_memory.rs"]
+mod indexed_memory;
+pub(super) use indexed_memory::IndexedCommandParts;
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
@@ -154,7 +157,7 @@ pub(crate) struct PreparedTrustedCommand {
 /// A command-local overlay over immutable canonical state.
 pub(super) struct TrustedCommandStage<'a> {
     base: &'a World,
-    base_head: WorldPreparedBaseHead,
+    base_head: Option<WorldPreparedBaseHead>,
     module_cache: oasis7_wasm_abi::ModuleCache,
     module_cache_additions: Vec<ModuleArtifact>,
     module_states: BTreeMap<String, Vec<u8>>,
@@ -169,13 +172,14 @@ pub(super) struct TrustedCommandStage<'a> {
     events: Vec<WorldEvent>,
     module_tick_schedule: BTreeMap<String, WorldTime>,
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
+    indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl<'a> TrustedCommandStage<'a> {
     pub(super) fn new(base: &'a World) -> Result<Self, WorldError> {
         Ok(Self {
             base,
-            base_head: WorldPreparedBaseHead::capture(base)?,
+            base_head: Some(WorldPreparedBaseHead::capture(base)?),
             module_cache: base.module_cache.clone(),
             module_cache_additions: Vec::new(),
             module_states: BTreeMap::new(),
@@ -190,6 +194,7 @@ impl<'a> TrustedCommandStage<'a> {
             events: Vec::new(),
             module_tick_schedule: base.module_tick_schedule.clone(),
             module_tick_routing_sample: None,
+            indexed_allocations: None,
         })
     }
 
@@ -748,7 +753,7 @@ impl<'a> TrustedCommandStage<'a> {
                 state_root.as_str(),
             )?;
         Ok(PreparedTrustedCommand {
-            base_head: self.base_head,
+            base_head: self.base_head.ok_or(WorldError::JournalMismatch)?,
             module_cache_additions: self.module_cache_additions,
             module_states: self.module_states,
             module_visual_entities: self.module_visual_entities,
@@ -781,7 +786,7 @@ impl<'a> TrustedCommandStage<'a> {
                 Ok(Some((
                     invoked,
                     PreparedTrustedCommand {
-                        base_head: self.base_head,
+                        base_head: self.base_head.ok_or(WorldError::JournalMismatch)?,
                         module_cache_additions: self.module_cache_additions,
                         module_states: self.module_states,
                         module_visual_entities: self.module_visual_entities,
