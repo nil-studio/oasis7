@@ -799,6 +799,9 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                       status='passed', tests_expected=5, tests_executed=5,
                       business_tests_executed=0)
         self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
+        verbose = [dict(cargo[0], argv=[*cargo[0]['argv'][:4], '--verbose', *cargo[0]['argv'][4:]]),
+                   dict(cargo[1], argv=[*cargo[1]['argv'][:5], '--verbose', *cargo[1]['argv'][5:]])]
+        self.assertTrue(entry.support_complete([*verbose, driver], ['action_seed_codegen'], root))
         for commands in (cargo, [driver, *cargo], [*cargo, driver, driver]):
             self.assertFalse(entry.support_complete(commands, ['action_seed_codegen'], root))
         for changes in (dict(status='failed'), dict(tests_expected=4),
@@ -925,10 +928,11 @@ fi
                    'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc"):\n'
                    ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
         result = self.result(('action_seed_codegen',))
-        self.execute(result)
+        self.execute(result, CI_VERBOSE='1')
         self.assertEqual(result['groups'][0]['status'], 'passed')
         records = result['groups'][0]['commands']
-        self.assertEqual([r['argv'][4] for r in records[:2]], ['test', 'clippy'])
+        calls = [args[0] for args in self.recorded_calls() if args[0] != 'metadata']
+        self.assertEqual(calls, ['test', 'clippy', 'test', 'clippy'])
         self.assertEqual(records[2]['tests_expected'], 5)
         self.assertEqual(records[2]['tests_executed'], 5)
         self.assertEqual(records[2]['business_tests_executed'], 0)
