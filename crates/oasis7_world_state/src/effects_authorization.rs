@@ -2,7 +2,7 @@
 //! Only the link map is cold here; this does not qualify the other Hot fields.
 use super::*;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
-use serde::ser::{Error as _, Impossible, SerializeStruct};
+use serde::ser::{Error as _, Impossible, SerializeMap, SerializeStruct};
 
 /// Output is provisional until this function and the owner's fresh-fence
 /// finish succeed. No cold key collection, independent root or seal is made.
@@ -20,7 +20,7 @@ where
     let cache_on_entry = order.cache.is_some();
     let state_on_entry = order.prefix.ctx.state_data.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        stream(order, view, max_link_bytes, output)
+        stream(order, view, &[], max_link_bytes, output)
     }));
     // New read workspace belongs to this operation, including its error and
     // unwind paths. Preserve a cache already owned by the caller on entry.
@@ -43,9 +43,92 @@ where
         }
     }
 }
+/// Current transaction DATA root with prepared two-field audit replacements.
+/// Overrides must name existing distinct audits; no authority or ACK is granted.
+pub fn indexed_effect_authorization_root<R, C>(
+    tx: &ExecutionTransaction<'_, R>,
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    view: &AuthorizationRootCommitmentView<'_>,
+    closures: &[&ReceiptClosure],
+    maximum: usize,
+) -> Result<[u8; 32]>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    use sha2::{Digest, Sha256};
+    struct Hash(Sha256);
+    impl Write for Hash {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.update(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    ctx.state_data_phase(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        if closures.len() > 64 {
+            return Err(bad("receipt overlay bound"));
+        }
+        // Canonical map encoding collects once then replays the entire map
+        // once per key. Prepay every linear overlay lookup in all n+1 passes.
+        let n = view.receipts.len();
+        let keys = view
+            .receipts
+            .keys()
+            .try_fold(0usize, |sum, key| add(sum, key.len()))?;
+        let ids = closures
+            .iter()
+            .try_fold(0usize, |sum, c| add(sum, c.receipt_id.len()))?;
+        let comparisons = mul(mul(n, add(n, 1)?)?, closures.len())?;
+        let bytes = mul(add(n, 1)?, add(mul(keys, closures.len())?, mul(ids, n)?)?)?;
+        // Validation is one further map walk plus bounded pairwise duplicate check.
+        ctx.charge_work(
+            add(comparisons, mul(add(n, 64)?, closures.len())?)? as u64,
+            add(
+                bytes,
+                add(mul(keys, closures.len())?, mul(ids, add(n, 64)?)?)?,
+            )? as u64,
+        )?;
+        for (i, closure) in closures.iter().enumerate() {
+            if !view.receipts.keys().any(|k| k == &closure.receipt_id)
+                || closures[..i]
+                    .iter()
+                    .any(|c| c.receipt_id == closure.receipt_id)
+            {
+                return Err(bad("receipt overlay identity"));
+            }
+        }
+        let live = tx.parent_fence();
+        let mut prefix = FrozenEffectsPrefix::new(tx, source, ctx, &live)?;
+        let mut hash = Hash(Sha256::new());
+        let mut order = prefix.order(OrderKind::Links);
+        let cache_on_entry = order.cache.is_some();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            stream(&mut order, view, closures, maximum, &mut hash)
+        }));
+        if !cache_on_entry {
+            drop(order.cache.take());
+        }
+        match result {
+            Ok(result) => result?,
+            Err(panic) => {
+                order.prefix.ctx.poisoned = true;
+                std::panic::resume_unwind(panic)
+            }
+        }
+        drop(order);
+        prefix.finish(&live)?;
+        Ok(hash.0.finalize().into())
+    })
+}
 fn stream<M, R, C>(
     order: &mut FrozenOrder<'_, '_, '_, '_, M, R, C>,
     view: &AuthorizationRootCommitmentView<'_>,
+    closures: &[&ReceiptClosure],
     max_link_bytes: usize,
     output: &mut impl Write,
 ) -> Result<()>
@@ -87,7 +170,15 @@ where
     // Exhaustive view destructuring makes a new root component a compile error.
     map_header(order.prefix.ctx, 7, output)?;
     field(order.prefix.ctx, "grants", grants, output)?;
-    field(order.prefix.ctx, "receipts", receipts, output)?;
+    field(
+        order.prefix.ctx,
+        "receipts",
+        &ReceiptMap {
+            base: receipts,
+            closures,
+        },
+        output,
+    )?;
     field(
         order.prefix.ctx,
         "revocation",
@@ -201,21 +292,32 @@ impl Serialize for WithoutResults<'_> {
     ) -> std::result::Result<S::Ok, S::Error> {
         self.0.serialize(StripSerializer {
             inner: serializer,
-            present: !self.0.world_service_results.is_empty(),
+            projection: Projection::Results(!self.0.world_service_results.is_empty()),
         })
     }
 }
-struct StripSerializer<S> {
-    inner: S,
-    present: bool,
+#[derive(Clone, Copy)]
+enum Projection<'a> {
+    Results(bool),
+    Receipt(&'a ReceiptClosure),
 }
-struct StripStruct<S> {
+/// Prepared receipt fields only; all other audit fields remain borrowed.
+pub struct ReceiptClosure {
+    pub receipt_id: String,
+    pub first: Option<String>,
+    pub committed: std::collections::BTreeSet<String>,
+}
+struct StripSerializer<'a, S> {
     inner: S,
-    present: bool,
-    skipped: bool,
+    projection: Projection<'a>,
+}
+struct StripStruct<'a, S> {
+    inner: S,
+    projection: Projection<'a>,
+    seen: u8,
     remaining: usize,
 }
-impl<S: SerializeStruct> SerializeStruct for StripStruct<S> {
+impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
     type Ok = S::Ok;
     type Error = S::Error;
     fn serialize_field<T: Serialize + ?Sized>(
@@ -223,12 +325,37 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<S> {
         key: &'static str,
         value: &T,
     ) -> std::result::Result<(), Self::Error> {
-        if key == "world_service_results" {
-            if !self.present || self.skipped {
-                return Err(S::Error::custom("result projection shape"));
+        match self.projection {
+            Projection::Results(present) if key == "world_service_results" => {
+                if !present || self.seen != 0 {
+                    return Err(S::Error::custom("result projection shape"));
+                }
+                self.seen = 1;
+                return Ok(());
             }
-            self.skipped = true;
-            return Ok(());
+            Projection::Receipt(closure) if key == "committed_effect_receipt_id" => {
+                if self.seen & 1 != 0 {
+                    return Err(S::Error::custom("receipt projection shape"));
+                }
+                self.seen |= 1;
+                self.remaining = self
+                    .remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| S::Error::custom("projection field count"))?;
+                return self.inner.serialize_field(key, &closure.first);
+            }
+            Projection::Receipt(closure) if key == "committed_effect_receipt_ids" => {
+                if self.seen & 2 != 0 {
+                    return Err(S::Error::custom("receipt projection shape"));
+                }
+                self.seen |= 2;
+                self.remaining = self
+                    .remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| S::Error::custom("projection field count"))?;
+                return self.inner.serialize_field(key, &closure.committed);
+            }
+            _ => {}
         }
         self.remaining = self
             .remaining
@@ -237,19 +364,23 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<S> {
         self.inner.serialize_field(key, value)
     }
     fn skip_field(&mut self, key: &'static str) -> std::result::Result<(), Self::Error> {
-        if key == "world_service_results" {
+        if matches!(self.projection, Projection::Results(_)) && key == "world_service_results" {
             return Ok(());
         }
         self.inner.skip_field(key)
     }
     fn end(self) -> std::result::Result<Self::Ok, Self::Error> {
-        if self.remaining != 0 || self.skipped != self.present {
+        let expected = match self.projection {
+            Projection::Results(present) => u8::from(present),
+            Projection::Receipt(_) => 3,
+        };
+        if self.remaining != 0 || self.seen != expected {
             return Err(S::Error::custom("projection field count"));
         }
         self.inner.end()
     }
 }
-impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
+impl<'a, S: serde::Serializer> serde::Serializer for StripSerializer<'a, S> {
     type Ok = S::Ok;
     type Error = S::Error;
     type SerializeSeq = Impossible<S::Ok, S::Error>;
@@ -257,7 +388,7 @@ impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
     type SerializeTupleStruct = Impossible<S::Ok, S::Error>;
     type SerializeTupleVariant = Impossible<S::Ok, S::Error>;
     type SerializeMap = Impossible<S::Ok, S::Error>;
-    type SerializeStruct = StripStruct<S::SerializeStruct>;
+    type SerializeStruct = StripStruct<'a, S::SerializeStruct>;
     type SerializeStructVariant = Impossible<S::Ok, S::Error>;
     fn serialize_struct(
         self,
@@ -265,12 +396,15 @@ impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
         len: usize,
     ) -> std::result::Result<Self::SerializeStruct, Self::Error> {
         let remaining = len
-            .checked_sub(usize::from(self.present))
+            .checked_sub(match self.projection {
+                Projection::Results(present) => usize::from(present),
+                Projection::Receipt(_) => 0,
+            })
             .ok_or_else(|| S::Error::custom("projection field count"))?;
         Ok(StripStruct {
             inner: self.inner.serialize_struct(name, remaining)?,
-            present: self.present,
-            skipped: false,
+            projection: self.projection,
+            seen: 0,
             remaining,
         })
     }
@@ -415,3 +549,51 @@ impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
 #[cfg(test)]
 #[path = "effects_authorization_tests.rs"]
 mod tests;
+
+struct ReceiptMap<'a> {
+    base: &'a std::collections::BTreeMap<
+        String,
+        crate::capability_authorization::CapabilityAuthorizationAuditReceipt,
+    >,
+    closures: &'a [&'a ReceiptClosure],
+}
+struct ReceiptProjection<'a> {
+    base: &'a crate::capability_authorization::CapabilityAuthorizationAuditReceipt,
+    closure: &'a ReceiptClosure,
+}
+impl Serialize for ReceiptProjection<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.base.serialize(StripSerializer {
+            inner: serializer,
+            projection: Projection::Receipt(self.closure),
+        })
+    }
+}
+impl Serialize for ReceiptMap<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.base.len()))?;
+        for (key, base) in self.base {
+            if let Some(closure) = self.closures.iter().find(|c| c.receipt_id == *key) {
+                map.serialize_entry(key, &ReceiptProjection { base, closure })?;
+            } else {
+                map.serialize_entry(key, base)?;
+            }
+        }
+        map.end()
+    }
+}
+
+fn add(a: usize, b: usize) -> Result<usize> {
+    a.checked_add(b)
+        .ok_or_else(|| bad("authorization size overflow"))
+}
+fn mul(a: usize, b: usize) -> Result<usize> {
+    a.checked_mul(b)
+        .ok_or_else(|| bad("authorization size overflow"))
+}
