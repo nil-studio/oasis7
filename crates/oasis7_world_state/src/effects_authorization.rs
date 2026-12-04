@@ -73,56 +73,65 @@ where
         if closures.len() > 64 {
             return Err(bad("receipt overlay bound"));
         }
-        // Canonical map encoding collects once then replays the entire map
-        // once per key. Prepay every linear overlay lookup in all n+1 passes.
-        let n = view.receipts.len();
-        let keys = view
-            .receipts
-            .keys()
-            .try_fold(0usize, |sum, key| add(sum, key.len()))?;
-        let ids = closures
-            .iter()
-            .try_fold(0usize, |sum, c| add(sum, c.receipt_id.len()))?;
-        let comparisons = mul(mul(n, add(n, 1)?)?, closures.len())?;
-        let bytes = mul(add(n, 1)?, add(mul(keys, closures.len())?, mul(ids, n)?)?)?;
-        // Validation is one further map walk plus bounded pairwise duplicate check.
-        ctx.charge_work(
-            add(comparisons, mul(add(n, 64)?, closures.len())?)? as u64,
-            add(
-                bytes,
-                add(mul(keys, closures.len())?, mul(ids, add(n, 64)?)?)?,
-            )? as u64,
-        )?;
-        for (i, closure) in closures.iter().enumerate() {
-            if !view.receipts.keys().any(|k| k == &closure.receipt_id)
-                || closures[..i]
-                    .iter()
-                    .any(|c| c.receipt_id == closure.receipt_id)
-            {
-                return Err(bad("receipt overlay identity"));
+        let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
+        let result = (|| {
+            if !closures.is_empty() {
+                // Canonical map encoding collects once then replays the entire map
+                // once per key. Prepay every linear overlay lookup in all n+1 passes.
+                let n = view.receipts.len();
+                let keys = text_lengths(ctx, view.receipts.keys().map(String::as_str))?;
+                let ids = text_lengths(ctx, closures.iter().map(|c| c.receipt_id.as_str()))?;
+                let comparisons = mul(mul(n, add(n, 1)?)?, closures.len())?;
+                let bytes = mul(add(n, 1)?, add(mul(keys, closures.len())?, mul(ids, n)?)?)?;
+                ctx.charge_work(
+                    add(comparisons, mul(add(n, 64)?, closures.len())?)? as u64,
+                    add(
+                        bytes,
+                        add(mul(keys, closures.len())?, mul(ids, add(n, 64)?)?)?,
+                    )? as u64,
+                )?;
             }
-        }
-        let live = tx.parent_fence();
-        let mut prefix = FrozenEffectsPrefix::new(tx, source, ctx, &live)?;
-        let mut hash = Hash(Sha256::new());
-        let mut order = prefix.order(OrderKind::Links);
-        let cache_on_entry = order.cache.is_some();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            stream(&mut order, view, closures, maximum, &mut hash)
-        }));
-        if !cache_on_entry {
-            drop(order.cache.take());
-        }
-        match result {
-            Ok(result) => result?,
-            Err(panic) => {
-                order.prefix.ctx.poisoned = true;
-                std::panic::resume_unwind(panic)
+            for (i, closure) in closures.iter().enumerate() {
+                if !view.receipts.keys().any(|k| k == &closure.receipt_id)
+                    || closures[..i]
+                        .iter()
+                        .any(|c| c.receipt_id == closure.receipt_id)
+                {
+                    return Err(bad("receipt overlay identity"));
+                }
             }
-        }
-        drop(order);
-        prefix.finish(&live)?;
-        Ok(hash.0.finalize().into())
+            let live = tx.parent_fence();
+            let mut prefix = FrozenEffectsPrefix::new(tx, source, ctx, &live)?;
+            let mut hash = Hash(Sha256::new());
+            let mut order = prefix.order(OrderKind::Links);
+            let cache_on_entry = order.cache.is_some();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                stream(&mut order, view, closures, maximum, &mut hash)
+            }));
+            if !cache_on_entry {
+                drop(order.cache.take());
+            }
+            match result {
+                Ok(result) => result?,
+                Err(panic) => {
+                    order.prefix.ctx.poisoned = true;
+                    std::panic::resume_unwind(panic)
+                }
+            }
+            drop(order);
+            prefix.finish(&live)?;
+            Ok(hash.0.finalize().into())
+        })();
+        // This API owns its Hash sink and has only boolean cancellation.
+        // Destroy codec-owned diagnostics while their scratch fee is held.
+        result.map_err(|error| match error {
+            ControlPageError::Decode(_)
+            | ControlPageError::State(_)
+            | ControlPageError::Execution(ExecutionError::Tree(_)) => {
+                bad("Effects authorization metadata codec")
+            }
+            other => other,
+        })
     })
 }
 fn stream<M, R, C>(
@@ -596,4 +605,19 @@ fn add(a: usize, b: usize) -> Result<usize> {
 fn mul(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b)
         .ok_or_else(|| bad("authorization size overflow"))
+}
+
+fn text_lengths<'a, C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    mut values: impl ExactSizeIterator<Item = &'a str>,
+) -> Result<usize> {
+    ctx.charge_work(values.len() as u64, 0)?;
+    let mut total = 0;
+    loop {
+        ctx.check()?;
+        let Some(value) = values.next() else {
+            return Ok(total);
+        };
+        total = add(total, value.len())?;
+    }
 }

@@ -13,7 +13,7 @@ struct Slot {
 }
 /// Must outlive the World values it pays for.
 #[derive(Default)]
-pub(super) struct ReceiptAllocations {
+pub(in super::super) struct ReceiptAllocations {
     slots: Vec<Slot>,
     capacity: Option<MemoryReservation>,
     root: Option<MemoryReservation>,
@@ -27,7 +27,7 @@ pub(super) struct ReceiptFrameState {
     changes: Vec<Candidate>,
     root: Option<String>,
     root_fee: Option<MemoryReservation>,
-    capacity: MemoryReservation,
+    _capacity: MemoryReservation,
     maximum: usize,
 }
 pub(super) struct ReadyReceiptFrame {
@@ -75,7 +75,7 @@ impl ReceiptFrameState {
             changes,
             root: None,
             root_fee: None,
-            capacity,
+            _capacity: capacity,
             maximum,
         })
     }
@@ -113,6 +113,12 @@ impl ReceiptFrameState {
                 "effect receipt authorization link has no audit receipt",
             )?);
         };
+        ctx.charge_work(1, add(audit_id.len(), audit.receipt_id.len())? as u64)?;
+        if audit.receipt_id != audit_id {
+            return Err(PagedActionError::Invalid(
+                "effect receipt audit key mismatch",
+            ));
+        }
         let (first, ids) = previous.map_or(
             (
                 &audit.committed_effect_receipt_id,
@@ -140,6 +146,13 @@ impl ReceiptFrameState {
         // Rebuild through actual insertions. n comparisons per insertion is a
         // conservative bound, charged before std's non-interruptible Ord work.
         ctx.charge_work(mul(n, n)? as u64, mul(mul(n, n)?, mul(longest, 2)?)? as u64)?;
+        ctx.charge_work(
+            1,
+            add(
+                first.as_ref().map_or(identity.len(), String::len),
+                audit_id.len(),
+            )? as u64,
+        )?;
         let data = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let key = ctx
             .memory_budget()
@@ -195,7 +208,7 @@ impl ReceiptFrameState {
                 }
             })?);
         };
-        validate_binding(world, original.value(), receipt, ctx)?;
+        validate_binding(world, &original, receipt, ctx)?;
         let identity_bytes = add(
             receipt.intent_id.len(),
             receipt
@@ -206,7 +219,7 @@ impl ReceiptFrameState {
             .memory_budget()
             .reserve(identity_bytes, MemoryClass::Ordinary)?;
         ctx.charge_work(1, identity_bytes as u64)?;
-        let identity = original.value().identity_key();
+        let identity = original.identity_key();
         let link = read_indexed_effect_receipt_link(
             tx,
             source,
@@ -217,18 +230,14 @@ impl ReceiptFrameState {
             maximum,
         )?;
         if let Some(link) = &link {
-            if link.value().authorization_receipt_id.trim().is_empty() {
+            ctx.charge_work(1, link.authorization_receipt_id.len() as u64)?;
+            if link.authorization_receipt_id.trim().is_empty() {
                 return Err(denied(
                     ctx,
                     "effect receipt authorization link is missing its receipt id",
                 )?);
             }
-            self.candidate(
-                world,
-                &link.value().authorization_receipt_id,
-                &identity,
-                ctx,
-            )?;
+            self.candidate(world, &link.authorization_receipt_id, &identity, ctx)?;
         }
         remove_indexed_effect_receipt_state(
             tx,
@@ -267,16 +276,13 @@ impl ReceiptFrameState {
             drop(self.root_fee.take());
             self.root = Some(root);
             self.root_fee = Some(root_fee);
-            let bytes = add(
-                mul(identity.len(), 3)?,
-                link.value().authorization_receipt_id.len(),
-            )?;
+            let bytes = add(mul(identity.len(), 3)?, link.authorization_receipt_id.len())?;
             let _event_fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
             ctx.charge_work(1, bytes as u64)?;
             let body = crate::WorldEventBody::CapabilityAuthorization(
                 crate::CapabilityAuthorizationEvent::EffectReceiptCommitted {
                     intent_id: identity.clone(),
-                    authorization_receipt_id: link.value().authorization_receipt_id.clone(),
+                    authorization_receipt_id: link.authorization_receipt_id.clone(),
                     effect_receipt_id: identity.clone(),
                 },
             );
@@ -308,6 +314,7 @@ impl ReceiptFrameState {
             return Err(PagedActionError::Invalid("receipt ledger capacity"));
         }
         // Installation only moves slots; all key comparisons are prepaid here.
+        ctx.charge_work(n as u64, 0)?;
         let longest = ledger
             .slots
             .iter()
@@ -398,7 +405,7 @@ fn validate_binding<C: FnMut() -> bool>(
                     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
                         if let Err(e) = self.ctx.charge_work(1, b.len() as u64) {
                             self.error = Some(e);
-                            return Err(std::io::Error::other("effect binding work"));
+                            return Err(std::io::Error::from(std::io::ErrorKind::Other));
                         }
                         self.hash.update(b);
                         Ok(b.len())
@@ -445,3 +452,7 @@ fn denied<C: FnMut() -> bool>(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "paged_effects_receipt_tests.rs"]
+mod tests;
