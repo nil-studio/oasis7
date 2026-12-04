@@ -101,7 +101,95 @@ def cold_weights(document, header):
     return weights, 'matched_environment'
 
 
-def analyze(rows, cold=None):
+
+TIMING_IDENTITY_KEYS = ('source_sha', 'tested_sha', 'policy_sha', 'run', 'attempt',
+                        'job', 'partition', 'image', 'toolchain')
+
+
+def correlate_timings(header, invocations, finished, units, timing_rows, *, complete):
+    """Conservative per-invocation pairing of measured rebuilt library rows.
+
+    Cargo HTML labels omit full compiler identity. Match only a unique
+    package/version library target in both streams (plus features when
+    supplied); do not promote a label match to an exact cold weight or DAG.
+    """
+    if timing_rows is None:
+        return {'status': 'not_supplied', 'matches': [], 'unknown_rebuilt_libraries': None}
+    if (not isinstance(timing_rows, list) or len(timing_rows) < 2
+            or len(timing_rows) > MAX_ROWS or any(not isinstance(row, dict) for row in timing_rows)):
+        raise ValueError('invalid timing observations')
+    timing_header, summary = timing_rows[0], timing_rows[-1]
+    required = ('source_sha', 'tested_sha', 'policy_sha', 'run', 'attempt', 'job', 'toolchain')
+    if (timing_header.get('event') != 'timing_run' or timing_header.get('schema_version') != 1
+            or any(not isinstance(header.get(key), str) or not header[key] for key in required)
+            or any(timing_header.get(key) != header.get(key) for key in TIMING_IDENTITY_KEYS)):
+        raise ValueError('timing and Unit run identities differ')
+    if summary.get('event') != 'timing_summary':
+        return {'status': 'incomplete', 'matches': [], 'unknown_rebuilt_libraries': None}
+    if not complete or summary.get('truncated') is not False:
+        return {'status': 'incomplete', 'matches': [], 'unknown_rebuilt_libraries': None}
+    local = defaultdict(list)
+    for unit in units:
+        if not unit['fresh'] and unit['local'] and library(unit):
+            local[(unit['invocation'], unit.get('package_label'))].append(unit)
+    samples, seen, matched = 0, set(), []
+    unknown_samples = 0
+    for event in timing_rows[1:-1]:
+        invocation = event.get('invocation')
+        if (type(invocation) is not int or invocation not in invocations
+                or invocation in seen or invocation not in finished):
+            raise ValueError('timing invocation missing or repeated')
+        seen.add(invocation)
+        if event.get('event') == 'timing_unknown':
+            unknown_samples += 1
+            continue
+        if (event.get('event') != 'timing_sample'
+                or event.get('source') != 'cargo-stable-html-unit-data'
+                or finished[invocation].get('exit_code') != 0
+                or not isinstance(event.get('units'), list) or len(event['units']) > 10000):
+            raise ValueError('invalid timing sample')
+        samples += 1
+        labels = defaultdict(list)
+        ids = set()
+        for item in event['units']:
+            if (not isinstance(item, dict) or type(item.get('i')) is not int
+                    or item['i'] < 0 or item['i'] in ids
+                    or any(not isinstance(item.get(key), str) for key in ('name', 'version', 'target', 'mode'))
+                    or type(item.get('duration_ms')) is not int or not 0 <= item['duration_ms'] <= 86400000):
+                raise ValueError('invalid timing unit')
+            ids.add(item['i'])
+            # Cargo uses the empty target label for a normal library build.
+            # Other labels include tests, custom build scripts and executables.
+            if item['target'] == '' and item['mode'] == 'todo':
+                labels[item['name'] + '@' + item['version']].append(item)
+        for label, candidates in labels.items():
+            observed = local.get((invocation, label), [])
+            if len(candidates) != 1 or len(observed) != 1:
+                continue
+            sample, unit = candidates[0], observed[0]
+            if 'features' in sample:
+                features = sample['features']
+                if not isinstance(features, list) or sorted(features) != sorted(unit['features']):
+                    continue
+            matched.append({'invocation': invocation, 'variant': invocations[invocation]['variant'],
+                            'warmup': invocations[invocation]['warmup'],
+                            'package': unit['package'], 'target': unit['target'],
+                            'features': sorted(unit['features']), 'fingerprint': unit.get('fingerprint'),
+                            'duration_ms': sample['duration_ms'],
+                            'evidence': 'unique_rebuilt_library_label_in_same_invocation'})
+    if summary.get('samples') != samples or summary.get('missing') != unknown_samples:
+        raise ValueError('timing summary does not match observed samples')
+    matched.sort(key=lambda row: (-row['duration_ms'], row['package'], row['invocation']))
+    return {'status': 'measured_partial_identity', 'sampled_invocations': samples,
+            'unknown_invocations': len(invocations) - samples,
+            'matches': matched[:100], 'matched_rebuilt_libraries': len(matched),
+            'unknown_rebuilt_libraries': sum(len(items) for items in local.values()) - len(matched),
+            'measured_library_duration_ms_sum': sum(row['duration_ms'] for row in matched),
+            'duration_sum_is_wall_clock': False}
+
+
+
+def analyze(rows, cold=None, timing_rows=None):
     if (not isinstance(rows, list) or len(rows) < 2 or len(rows) > MAX_ROWS
             or any(not isinstance(row, dict) for row in rows)):
         raise ValueError('invalid unit observations')
@@ -186,6 +274,8 @@ def analyze(rows, cold=None):
         'weight_status': weight_status, 'local_library_observations': library_total,
         'cold_weight_matches': matched,
         'weighted_library_fresh': fresh_weight / total_weight if total_weight else None,
+        'timing_evidence': correlate_timings(header, invocations, finished, units,
+                                             timing_rows, complete=complete),
         'critical_path_saved_seconds': None,
     }
 
@@ -194,6 +284,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('observations', type=Path)
     parser.add_argument('--cold-weights', type=Path)
+    parser.add_argument('--timings', type=Path, help='paired timings.jsonl from the same producer run')
     args = parser.parse_args()
     try:
         cold = None
@@ -203,7 +294,8 @@ def main():
             if len(raw) > MAX_BYTES:
                 raise ValueError('cold weights exceed byte limit')
             cold = json.loads(raw)
-        result = analyze(load_rows(args.observations), cold)
+        result = analyze(load_rows(args.observations), cold,
+                         load_rows(args.timings) if args.timings else None)
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
         parser.exit(2, f'unit diagnostics rejected: {type(error).__name__}: {error}\n')
     print(json.dumps(result, sort_keys=True, indent=2))
