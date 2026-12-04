@@ -1,4 +1,5 @@
 use super::*;
+use crate::Snapshot;
 use oasis7_agent_api::world_action::{GeoPos, GovernanceAuthorizationV1};
 use oasis7_formal_protocol::{
     incremental_execution::{AuthorityBinding, ExecutionParent, TransactionLimits},
@@ -277,7 +278,7 @@ fn actual_public_owner_preserves_hot_snapshot_commitment_governance_recipe_and_r
     assert_eq!(snapshot(&cold, &p), hot.snapshot());
     let (out, _) = apply(&mut cold, &p, vec![PagedActionRequest::ConsumeFront]);
     assert!(
-        matches!(&out[0],PagedActionOutcome::Consumed(a)if &**a.as_ref().unwrap()==&hot.pop_control_action_hot().unwrap())
+        matches!(&out[0],PagedActionOutcome::Consumed(a)if ***a.as_ref().unwrap()==hot.pop_control_action_hot().unwrap())
     );
     drop(out);
     assert_eq!(snapshot(&cold, &p), hot.snapshot());
@@ -286,7 +287,7 @@ fn actual_public_owner_preserves_hot_snapshot_commitment_governance_recipe_and_r
     assert_eq!(memory.used(), 0);
 }
 #[test]
-fn same_transaction_prefix_removes_all_non_contiguous_ids_without_rewriting_other_pages() {
+fn same_transaction_prefix_removes_all_non_contiguous_ids_preserving_unaffected_page_hashes() {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut hot = World::new();
@@ -316,20 +317,24 @@ fn same_transaction_prefix_removes_all_non_contiguous_ids_without_rewriting_othe
     hot.submit_action(action("new seven"));
     hot.pending_actions.retain(|a| a.id != 7);
     assert_eq!(snapshot(&cold, &p), hot.snapshot());
-    for page in [1u64, 3] {
+    let page_leaf = |roots: &RootSetV1, page: u64| {
         let mut k = b"oasis7.control-queue.v2\0".to_vec();
         k.extend([1, 1]);
         k.extend(page.to_be_bytes());
-        assert_eq!(
-            old.state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
-                .get(&k, &p)
-                .unwrap(),
-            cold.roots()
-                .state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
-                .get(&k, &p)
-                .unwrap()
-        );
-    }
+        roots
+            .state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
+            .get(&k, &p)
+            .unwrap()
+    };
+    // Page 1 has neither a removed record nor a changed neighbor.
+    assert!(page_leaf(&old, 1).is_some());
+    assert_eq!(page_leaf(&old, 1), page_leaf(cold.roots(), 1));
+    // Removing empty tail page 4 must update page 3's next link.
+    assert!(page_leaf(&old, 3).is_some());
+    assert!(page_leaf(cold.roots(), 3).is_some());
+    assert_ne!(page_leaf(&old, 3), page_leaf(cold.roots(), 3));
+    assert!(page_leaf(&old, 4).is_some());
+    assert_eq!(page_leaf(cold.roots(), 4), None);
 }
 #[test]
 fn invalid_recipe_prepare_is_atomic_and_exact_seal_witness_rejects_another_transaction() {
@@ -424,4 +429,25 @@ fn bootstrap_failure_returns_original_world_and_foreign_context_never_reads_sour
         .is_err()
     );
     assert_eq!(p.reads.load(Ordering::SeqCst), n);
+}
+
+#[test]
+fn consumed_original_and_box_charge_outlive_world_until_output_is_dropped() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let original = action(&"held original".repeat(4096));
+    let mut hot = World::new();
+    hot.submit_action(original.clone());
+    let mut cold = bootstrap(hot, &p);
+    let (out, _) = apply(&mut cold, &p, vec![PagedActionRequest::ConsumeFront]);
+    drop(cold);
+    drop(p);
+    let PagedActionOutcome::Consumed(Some(value)) = &out[0] else {
+        panic!("expected consumed original");
+    };
+    assert_eq!(value.action, original);
+    assert_eq!(memory.used(), out.reserved_bytes() + value.reserved_bytes());
+    assert!(out.reserved_bytes() >= std::mem::size_of_val(&**value));
+    drop(out);
+    assert_eq!(memory.used(), 0);
 }

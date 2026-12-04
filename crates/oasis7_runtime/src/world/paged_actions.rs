@@ -1,6 +1,6 @@
 //! Opt-in pending-actions owner. This does not implement a World tick or ACK.
 use super::World;
-use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin, Snapshot};
+use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionError, ExecutionTransaction, PreparedGuard, RootSetV1, SealedExecutionBindingV1,
@@ -62,7 +62,7 @@ pub enum PagedActionRequest {
 }
 pub enum PagedActionOutcome {
     Submitted(ActionId),
-    Consumed(Option<ReservedValue<ActionEnvelope>>),
+    Consumed(Option<Box<ReservedValue<ActionEnvelope>>>),
     Removed(u64),
 }
 pub struct PreparedPagedActions<'a, R> {
@@ -144,7 +144,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 return Err(PagedActionError::Invalid("paged action parent/pool"));
             }
             let charge = ctx.memory_budget().reserve(
-                64 * std::mem::size_of::<PagedActionOutcome>() + 4096,
+                // The batch charge outlives every outcome and pays the Box allocation
+                // before any value is moved into it; the inner reservation pays children.
+                64 * (std::mem::size_of::<PagedActionOutcome>()
+                    + std::mem::size_of::<ReservedValue<ActionEnvelope>>())
+                    + 4096,
                 MemoryClass::Ordinary,
             )?;
             let mut metadata = read_action_owner_metadata(tx, &*self.source, ctx)?;
@@ -165,7 +169,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                             ctx,
                             max_record_output,
                         )?;
-                        outcomes.push(PagedActionOutcome::Consumed(value));
+                        outcomes.push(PagedActionOutcome::Consumed(value.map(Box::new)));
                     }
                     PagedActionRequest::RemoveId(id) => {
                         let n = edit_indexed_actions(
