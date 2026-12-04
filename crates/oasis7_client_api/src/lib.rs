@@ -82,3 +82,6 @@ pub mod orthogonal_control;
 pub mod orthogonal_blob_read;
 
 pub mod orthogonal_blob_upload;
+
+#[cfg(test)]
+mod action_schema_pilot_tests;
