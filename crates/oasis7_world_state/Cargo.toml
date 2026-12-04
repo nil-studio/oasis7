@@ -28,7 +28,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [features]
 test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_full = []
 test-support = ["oasis7_formal_protocol/test-support"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
