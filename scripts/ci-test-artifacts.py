@@ -2210,7 +2210,62 @@ class UnitProfile:
             # No raw third-party URLs or absolute Cargo package paths.
             package = (manifest.relative_to(self.root).as_posix() if local else
                        hashlib.sha256(package_id.encode()).hexdigest())
-            match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)
+            match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)$', package_id)
+            kinds = sorted(target['kind'])
+            hashes, inodes = set(), set()
+            size = 0
+            for filename in artifact['filenames']:
+                file = Path(filename)
+                fingerprint = re.search(r'-([0-9a-f]{16})(?:\.|$)', file.name)
+                if fingerprint:
+                    hashes.add(fingerprint[1])
+                if not file.is_relative_to(self.root / 'target') or file.is_symlink():
+                    continue
+                try:
+                    info = file.stat()
+                except OSError:
+                    continue
+                inode = (info.st_dev, info.st_ino)
+                if stat.S_ISREG(info.st_mode) and inode not in inodes:
+                    inodes.add(inode)
+                    size += info.st_size
+            self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
+                       'package_label': match[1] if match else None, 'local': local,
+                       'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
+                       'features': sorted(artifact['features']),
+                       'profile': {key: profile.get(key) for key in
+                                   ('test', 'opt_level', 'debuginfo', 'debug_assertions', 'overflow_checks')},
+                       'fresh': artifact['fresh'] is True,
+                       'compile_kind': 'host' if set(kinds) & {'proc-macro', 'custom-build'} else 'unknown',
+                       'target_triple': None, 'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
+                       'artifact_bytes': size if inodes else None, 'duration_ms': None,
+                       'timing_source': 'unknown', 'identity_confidence': 'partial'})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            self.dropped += 1
+
+    def end(self, code):
+        if self.current is not None:
+            self.emit({'event': 'invocation_end', 'id': self.current[0], 'exit_code': code,
+                       'elapsed_ms': round((time.monotonic() - self.current[1]) * 1000)})
+            self.current = None
+
+    def close(self, success):
+        try:
+            self.end(None)
+            self.stream.write(json.dumps({'event': 'summary', 'schema_version': 1,
+                'build_success': success, 'complete': not self.failed and self.dropped == 0,
+                'events': self.events, 'dropped': self.dropped,
+                'duration_coverage': 'not_measured'}, sort_keys=True) + '\n')
+        except (OSError, ValueError, TypeError):
+            print('::warning::Unit profile incomplete', flush=True)
+        finally:
+            try:
+                self.stream.close()
+            except OSError:
+                print('::warning::Unit profile close failed', flush=True)
+
+
+class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
     def __init__(self, variant, directory=None, timing_directory=None):
@@ -5309,59 +5364,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-, package_id)
-            kinds = sorted(target['kind'])
-            hashes, inodes = set(), set()
-            size = 0
-            for filename in artifact['filenames']:
-                file = Path(filename)
-                fingerprint = re.search(r'-([0-9a-f]{16})(?:\.|$)', file.name)
-                if fingerprint:
-                    hashes.add(fingerprint[1])
-                if not file.is_relative_to(self.root / 'target') or file.is_symlink():
-                    continue
-                try:
-                    info = file.stat()
-                except OSError:
-                    continue
-                inode = (info.st_dev, info.st_ino)
-                if stat.S_ISREG(info.st_mode) and inode not in inodes:
-                    inodes.add(inode)
-                    size += info.st_size
-            self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
-                       'package_label': match[1] if match else None, 'local': local,
-                       'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
-                       'features': sorted(artifact['features']),
-                       'profile': {key: profile.get(key) for key in
-                                   ('test', 'opt_level', 'debuginfo', 'debug_assertions', 'overflow_checks')},
-                       'fresh': artifact['fresh'] is True,
-                       'compile_kind': 'host' if set(kinds) & {'proc-macro', 'custom-build'} else 'unknown',
-                       'target_triple': None, 'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
-                       'artifact_bytes': size if inodes else None, 'duration_ms': None,
-                       'timing_source': 'unknown', 'identity_confidence': 'partial'})
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            self.dropped += 1
-
-    def end(self, code):
-        if self.current is not None:
-            self.emit({'event': 'invocation_end', 'id': self.current[0], 'exit_code': code,
-                       'elapsed_ms': round((time.monotonic() - self.current[1]) * 1000)})
-            self.current = None
-
-    def close(self, success):
-        try:
-            self.end(None)
-            self.stream.write(json.dumps({'event': 'summary', 'schema_version': 1,
-                'build_success': success, 'complete': not self.failed and self.dropped == 0,
-                'events': self.events, 'dropped': self.dropped,
-                'duration_coverage': 'not_measured'}, sort_keys=True) + '\n')
-        except (OSError, ValueError, TypeError):
-            print('::warning::Unit profile incomplete', flush=True)
-        finally:
-            try:
-                self.stream.close()
-            except OSError:
-                print('::warning::Unit profile close failed', flush=True)
-
-
-class BuildObservation:$'
