@@ -488,3 +488,9 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 `oasis7_private_fs::windows`完整提供创建时SID/protected DACL、held/named完整24B身份、祖先保活、有界资源及Data/Lease共享角色；文件不得裸逃逸。SecurityFacts为held安全描述符事实，客户端秘密政策由其真实消费者判定，未知ACE拒绝。namespace确认仅为local ProcessCrash，真实file flush不冒目录fsync。
 
 旧顶层API、Unix std File行为及Windows Unsupported不变。公共后端先供ClientStorage实际OS入口消费；IWS预算wrapper/工厂另交Adapter，再验Windows启用。存量RetainedPageSource兼容不证明默认Host依赖，#8146退役后当前Host/#8159消费另核。
+
+## Workspace 编译 Feature 事实盘点（#8242）
+
+`python3 scripts/cargo-dev-architecture.py --feature-inventory` 通过 locked、offline、no-deps Cargo metadata 输出 workspace member 的规范化 Feature 声明、传播 token 与内部 path dependency 的 optional/default-features/显式 features 事实，包含 tools 成员、target/normal/dev/build 和继承后的依赖别名。事实以包名和相对 manifest 路径标识，不以目录绝对路径或 crate 同名猜测内部依赖。
+
+`--compare-feature-inventory <baseline.json>` 对比独立选择的基线，输出精确新增和移除；新增返回非零，移除不会授权其他新增。此阶段仅提供诊断与后续门禁的事实比较基础，不是可信例外审批或 required gate。后续切片须将基线和例外绑定可信 policy_sha、验证跨版本退役及输入准入后才能宣称棘轮生效。Cargo metadata 声明图不是实际编译 Unit 图；不以该清单证明运行/测试覆盖等价。
