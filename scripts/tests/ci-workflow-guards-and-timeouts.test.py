@@ -79,6 +79,33 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
         expected_limits = {
             '.github/workflows/rust-full.yml': {
                 'periodic-admission': 3,
+                'select': 5,
+                'baseline': 10,
+                'fast-preflight': 5,
+                'rust-baseline': 32,
+                'rust-architecture': 32,
+                'cache-bootstrap-maintenance': 5,
+                'formal-endpoint-build': 35,
+                'formal-endpoint-build-trusted': 35,
+                'formal-test-build': 20,
+                'formal-test-build-trusted': 20,
+                'cache-maintenance': 5,
+                'formal-process-tests': 45,
+                'formal-process': 5,
+                'distfs': 16,
+                'node': 10,
+                'net': 10,
+                'viewer-js-required': 18,
+                'workspace-support-other': 35,
+                'scenario-regression': 15,
+                'workflow-governance': 16,
+                'fleet-health': 13,
+                'full-regression-provider': 25,
+                'full-regression-builtins': 35,
+                'full-regression': 210,
+                'candidate-full-regression-provider': 25,
+                'candidate-full-regression-builtins': 35,
+                'candidate-full-regression': 210,
                 'explicit-full-gate': 5,
             },
             '.github/workflows/rust.yml': {
@@ -189,10 +216,12 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
             'macos-package-contract',
         }
+        resolved_actuals = {}
         for rel_path, limits in expected_limits.items():
             if rel_path in retiring and not (ROOT / rel_path).is_file():
                 continue
             jobs = workflow_jobs((ROOT / rel_path).read_text())
+            resolved_actuals[rel_path] = {}
             for job_name, max_minutes in limits.items():
                 if rel_path == '.github/workflows/rust.yml' and job_name in retiring_rust_jobs and job_name not in jobs:
                     continue
@@ -207,6 +236,18 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                     actual = int(match.group(1))
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
+                    for step_timeout in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                        self.assertLess(int(step_timeout), actual,
+                                        f'{rel_path}:{job_name} step timeout must be strictly less than job timeout')
+                    resolved_actuals[rel_path][job_name] = actual
+        pr_actuals = resolved_actuals.get('.github/workflows/rust.yml', {})
+        full_actuals = resolved_actuals.get('.github/workflows/rust-full.yml', {})
+        for shared_job in sorted(set(pr_actuals).intersection(full_actuals)):
+            with self.subTest(shared_job=shared_job):
+                self.assertGreaterEqual(
+                    full_actuals[shared_job], pr_actuals[shared_job],
+                    f'rust-full.yml:{shared_job} runs the full superset and must not have a tighter timeout than rust.yml',
+                )
 
 
 class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):

@@ -256,35 +256,49 @@ class WorkflowCorePart11(unittest.TestCase):
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
 
-        required_job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
-        expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
-        self.assertIsNotNone(expr_match, '.github/workflows/rust.yml:oasis7-required must declare partition-bounded timeout-minutes')
-        condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
-            r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
-            expr_match.group(1),
-        ).groups()
-        heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
-        self.assertGreater(fast_minutes, 0)
-        self.assertLessEqual(fast_minutes, 25)
-        self.assertEqual(int0_minutes, 45)
-        self.assertGreater(heavy_minutes, fast_minutes)
-        self.assertLessEqual(heavy_minutes, 50)
-        heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, owner, host_parts in itertools.product(
-            (None, 'inline'),
-            ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-             'native-0', 'native-1', 'native-2', 'native-3'),
-            ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
+        for rel_path, has_host_docker in (
+            ('.github/workflows/rust.yml', True),
+            ('.github/workflows/rust-full.yml', False),
         ):
-            values = {
-                'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
-                f"fromJSON('{heavy_list}')": json.loads(heavy_list),
-                'matrix.partition': owner,
-                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
-            }
-            expect_heavy = execution == 'inline' or owner in host_parts or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
-            with self.subTest(execution=execution, owner=owner, host_parts=host_parts):
-                self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
+            if not (ROOT / rel_path).is_file():
+                continue
+            wf_text = (ROOT / rel_path).read_text()
+            required_job = workflow_jobs(wf_text)['oasis7-required']
+            expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
+            self.assertIsNotNone(expr_match, f'{rel_path}:oasis7-required must declare partition-bounded timeout-minutes')
+            condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
+                r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
+                expr_match.group(1),
+            ).groups()
+            heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
+            self.assertGreater(fast_minutes, 0)
+            self.assertLessEqual(fast_minutes, 25)
+            self.assertEqual(int0_minutes, 45)
+            self.assertGreater(heavy_minutes, fast_minutes)
+            self.assertLessEqual(heavy_minutes, 50)
+            if not has_host_docker:
+                self.assertNotIn('ordinary_host_docker_partitions', condition)
+            heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
+            host_cases = ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']) if has_host_docker else ([],)
+            for execution, owner, host_parts in itertools.product(
+                (None, 'inline'),
+                ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
+                 'native-0', 'native-1', 'native-2', 'native-3'),
+                host_cases,
+            ):
+                values = {
+                    'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
+                    f"fromJSON('{heavy_list}')": json.loads(heavy_list),
+                    'matrix.partition': owner,
+                    'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
+                }
+                expect_heavy = (
+                    execution == 'inline'
+                    or owner in host_parts
+                    or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
+                )
+                with self.subTest(workflow=rel_path, execution=execution, owner=owner, host_parts=host_parts):
+                    self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
 
     def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
         job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
