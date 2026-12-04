@@ -35,13 +35,13 @@ fn split_zero_retains_the_full_phase_and_commit_does_not_end_its_owner() {
     let f = Fixture::new();
     let scope = f.create().unwrap();
     let mut publication = scope.begin_publication(0).unwrap();
-    let mut workspace = publication.reserve_stream_workspace().unwrap();
-    let zero = workspace.split(0).unwrap();
-    let body = workspace
-        .split(workspace.bytes())
+    let mut phase = publication.ordinary_phase().unwrap();
+    let zero = phase.workspace.split(0).unwrap();
+    let body = phase
+        .workspace
+        .split(phase.workspace.bytes())
         .unwrap()
         .retain(vec![0u8; 16]);
-    drop(workspace);
     drop(body);
     assert_eq!(f.budget.used(), INDEX_BYTES + 512 * 1024);
     assert!(matches!(
@@ -50,9 +50,11 @@ fn split_zero_retains_the_full_phase_and_commit_does_not_end_its_owner() {
     ));
     let mut writer = f.writer();
     writer.push_chunk(DATA, &[]).unwrap();
-    // Legacy source compatibility: commit may finish before its old charge drops.
-    let receipt = writer.publish(&f.store, publication.scope()).unwrap();
+    // The empty phase still retains the original owner; the zero split keeps
+    // the full charge alive after the typed phase and commit have ended.
+    let receipt = publication.publish_verified(&phase, &mut writer).unwrap();
     publication.commit(receipt).unwrap();
+    drop(phase);
     assert_eq!(scope.core.state.lock().unwrap().publications, 1);
     assert_eq!(f.budget.used(), INDEX_BYTES + 512 * 1024);
     assert_eq!(scope.expire(601), Err(Error::Backpressure));

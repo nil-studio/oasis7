@@ -389,7 +389,7 @@ impl Drop for Ticket<'_> {
 }
 /// Scope-minted Ordinary workspace. Never constructible from a bare reservation.
 /// No data authority: publication and read metadata still require their checks.
-// transitional: #8283 PR2 migrates WorldService; PR3 retires managed legacy publish.
+// WorldService holds this phase; public string APIs reject managed scopes.
 pub struct OrdinaryPhase {
     workspace: MemoryReservation,
     guard: Weak<PhaseGuard>,
@@ -439,7 +439,7 @@ impl Publication<'_> {
         }
         self.ticket.attempted = true;
         let receipt = writer
-            .publish(&index.core.store, &index.core.scope)
+            .publish_controlled(&index.core.store, &index.core.scope)
             .map_err(storage)?;
         {
             let _state = index.lock()?;
