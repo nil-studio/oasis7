@@ -5757,6 +5757,48 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
     plan['reasons'].append('affected package-wide tests retain full scale contracts with exact targets and minimum cases')
 
 
+def _ordinary_host_docker_wasm_fixture_needs(config, plan):
+    """Return (needs_builtin, needs_preview) for policy/risk host-Docker WASM fixtures."""
+    engine = _load_sibling_ci_engine()
+    caps = _caps_of(config)
+    risk_targets = plan.get('ordinary_risk_targets')
+    if caps is None:
+        policy_changed = plan.get('test_policy_changed') is not False
+        has_risk = risk_targets is not None
+        return (policy_changed or has_risk, policy_changed or has_risk)
+    builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
+    preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
+    selected_ord_set = set(plan.get('oasis7_required_packages') or ())
+    if plan.get('test_policy_changed') is False:
+        policy_needs_builtin = False
+        policy_needs_preview = False
+    elif plan.get('test_policy_changed') is True:
+        policy_needs_builtin = bool(builtin_owners & selected_ord_set)
+        policy_needs_preview = bool(preview_owners & selected_ord_set)
+    else:
+        policy_needs_builtin = True
+        policy_needs_preview = True
+    if risk_targets is None:
+        risk_needs_builtin = False
+        risk_needs_preview = False
+    elif not isinstance(risk_targets, list):
+        risk_needs_builtin = True
+        risk_needs_preview = True
+    else:
+        risk_needs_builtin = any(
+            not isinstance(t, dict) or t.get('target_kind') != 'test'
+            for t in risk_targets
+        )
+        risk_needs_preview = any(
+            not isinstance(t, dict)
+            or t.get('target_kind') != 'test'
+            or t.get('package') in preview_owners
+            for t in risk_targets
+        )
+    return (policy_needs_builtin or risk_needs_builtin,
+            policy_needs_preview or risk_needs_preview)
+
+
 def complete_ordinary_partitions(config, plan):
     if (type(config.get('contract_job_consolidation_version')) is int
             and config['contract_job_consolidation_version'] in CONTRACT_JOB_CONSOLIDATION_VERSIONS
@@ -5842,11 +5884,16 @@ def complete_ordinary_partitions(config, plan):
     if (type(config.get('ordinary_main_fast_cache_writer_version')) is int
             and config['ordinary_main_fast_cache_writer_version'] == ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION
             and plan.get('execution_profile') == 'main-fast' and plan['scope'] == 'full'
+            and plan.get('test_policy_changed') is False
+            and not any(_ordinary_host_docker_wasm_fixture_needs(config, plan))
             and 'oasis7_required' in plan['groups']
             and plan.get('ordinary_artifact_partition_version') in (1, 2)
             and 'fast_execution_version' not in plan and plan.get('ordinary_execution') != 'inline'):
         # This opts the complete producer into cache admission, never into a
         # different build or test selection. Event/source trust stays in the DAG.
+        # Plans with test_policy_changed or fixture-requiring ordinary_risk_targets
+        # need host-Docker WASM fixtures, which only the candidate build + deferred
+        # fixture job can satisfy (oasis7-test-build-trusted runs without Docker).
         plan['ordinary_main_fast_cache_writer_version'] = ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION
     if config.get('workspace_support_partition_version') == 1 and 'workspace_support' in plan['groups']:
         plan.update(workspace_support_partition_version=1,
