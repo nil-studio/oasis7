@@ -410,9 +410,11 @@ impl Seed for WorldRuleCommandV1 {
         let tag = text(record.required("kind", frame.meter)?, frame.meter)?;
         let data = record.required("data", frame.meter)?;
         match tag {
-            "OpenOrganizationProtection" => record!(data, frame, Self::OpenOrganizationProtection, {
-                organization_id: required
-            }),
+            "OpenOrganizationProtection" => {
+                record!(data, frame, Self::OpenOrganizationProtection, {
+                    organization_id: required
+                })
+            }
             "DepositOrganizationEstate" => record!(data, frame, Self::DepositOrganizationEstate, {
                 organization_id: required, material: required, amount: required, held_in_trust: required
             }),
@@ -627,7 +629,7 @@ fn strict_pilot_rejects_duplicate_unknown_truncated_and_uncovered() {
     assert_eq!(budget.used(), 0);
 }
 
-#[path = "action_schema_pilot_inventory.rs"]
-mod inventory;
 #[path = "action_schema_pilot_consumers.rs"]
 mod consumers;
+#[path = "action_schema_pilot_inventory.rs"]
+mod inventory;

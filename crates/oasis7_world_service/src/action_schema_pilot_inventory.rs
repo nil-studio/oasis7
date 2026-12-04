@@ -185,8 +185,9 @@ fn generated_top_level_construction_matches_all_92_real_wire_variants() {
         assert_eq!(encode_canonical_cbor(&actual).unwrap(), bytes, "{name}");
         // Independent current WorldService consumer: legacy bare Action wire.
         use oasis7_client_api::consensus_action_wire::ConsensusPayloadBodyViewV1;
-        let legacy = crate::consensus_action_payload::decode_consensus_action_payload_envelope(&bytes)
-            .unwrap();
+        let legacy =
+            crate::consensus_action_payload::decode_consensus_action_payload_envelope(&bytes)
+                .unwrap();
         assert_eq!(legacy.body.runtime_action(), Some(&expected), "{name}");
     }
     assert_eq!(seen, VARIANTS.iter().copied().collect());

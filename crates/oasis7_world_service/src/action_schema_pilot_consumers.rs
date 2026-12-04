@@ -175,8 +175,8 @@ fn snapshot_originals(actions: &[Action], memory: &MemoryBudget) {
         })
         .collect();
     let mut quota = io();
-    let mut context = ControlPageContext::new(memory, &mut quota, work(), 10_000, || false)
-        .unwrap();
+    let mut context =
+        ControlPageContext::new(memory, &mut quota, work(), 10_000, || false).unwrap();
     capture_pending_actions(&mut tx, &pages, &mut pages.clone(), &mut context, &input).unwrap();
     let guard = tx.guard();
     let sealed = tx.seal(&guard, &live, 1).unwrap();
@@ -186,15 +186,20 @@ fn snapshot_originals(actions: &[Action], memory: &MemoryBudget) {
             node.bytes.clone(),
         );
     }
-    let snapshot = SnapshotView::new(Arc::new(sealed.record.after.clone()), Arc::new(pages))
-        .unwrap();
+    let snapshot = SnapshotView::new(
+        Arc::new(sealed.record.after.clone()),
+        Arc::new(pages.clone()),
+    )
+    .unwrap();
     let page = snapshot
         .read_control_page(ControlFamilyV1::PendingActions, 0, &mut context)
         .unwrap();
     assert_eq!(page.record_count(), actions.len());
     for (slot, expected) in input.iter().enumerate() {
         let baseline = encode_canonical_cbor(expected).unwrap();
-        let raw = memory.reserve(baseline.len(), MemoryClass::Ordinary).unwrap();
+        let raw = memory
+            .reserve(baseline.len(), MemoryClass::Ordinary)
+            .unwrap();
         let mut bytes = vec![0; baseline.len()];
         let mut sink = bytes.as_mut_slice();
         let completion = snapshot
@@ -208,12 +213,27 @@ fn snapshot_originals(actions: &[Action], memory: &MemoryBudget) {
         let meter = Meter::new(memory, usize::MAX);
         let record = Record::scan(
             &bytes,
-            ["id", "action", "governance_authorization", "committed_recipe_origin"],
+            [
+                "id",
+                "action",
+                "governance_authorization",
+                "committed_recipe_origin",
+            ],
             &meter,
         )
         .unwrap();
-        assert!(record.get("governance_authorization", &meter).unwrap().is_none());
-        assert!(record.get("committed_recipe_origin", &meter).unwrap().is_none());
+        assert!(
+            record
+                .get("governance_authorization", &meter)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            record
+                .get("committed_recipe_origin", &meter)
+                .unwrap()
+                .is_none()
+        );
         let id = serde_cbor::from_slice::<u64>(record.required("id", &meter).unwrap()).unwrap();
         assert_eq!(id, expected.id);
         let retained = decode(record.required("action", &meter).unwrap(), &meter).unwrap();
@@ -239,7 +259,9 @@ fn shared_strict_sample_reads_real_snapshot_and_world_service_payloads() {
         let bytes = encode_canonical_cbor(&envelope).unwrap();
         let legacy = decode_consensus_action_payload_envelope(&bytes).unwrap();
         assert_eq!(legacy.body.runtime_action(), Some(&expected));
-        let raw = memory.reserve(bytes.capacity(), MemoryClass::Ordinary).unwrap();
+        let raw = memory
+            .reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap();
         let meter = Meter::new(&memory, usize::MAX);
         let record = Record::scan(
             &bytes,
@@ -248,12 +270,25 @@ fn shared_strict_sample_reads_real_snapshot_and_world_service_payloads() {
         )
         .unwrap();
         assert_eq!(record.required("version", &meter).unwrap(), &[1]);
-        assert!(record.get("gameplay_submission_origin", &meter).unwrap().is_none());
+        assert!(
+            record
+                .get("gameplay_submission_origin", &meter)
+                .unwrap()
+                .is_none()
+        );
         assert!(record.get("auth", &meter).unwrap().is_none());
-        let body = Record::scan(record.required("body", &meter).unwrap(), ["type", "data"], &meter)
-            .unwrap();
-        assert_eq!(text(body.required("type", &meter).unwrap(), &meter).unwrap(), "runtime_action");
-        let data = Record::scan(body.required("data", &meter).unwrap(), ["action"], &meter).unwrap();
+        let body = Record::scan(
+            record.required("body", &meter).unwrap(),
+            ["type", "data"],
+            &meter,
+        )
+        .unwrap();
+        assert_eq!(
+            text(body.required("type", &meter).unwrap(), &meter).unwrap(),
+            "runtime_action"
+        );
+        let data =
+            Record::scan(body.required("data", &meter).unwrap(), ["action"], &meter).unwrap();
         let retained = decode(data.required("action", &meter).unwrap(), &meter).unwrap();
         assert_eq!(*retained, expected);
         drop(retained);
