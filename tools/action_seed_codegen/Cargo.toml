@@ -8,6 +8,8 @@ license = "MIT"
 syn = { version = "2", features = ["full", "visit"] }
 quote = "1"
 blake3 = "1"
+toml = "=0.9.12"
+proc-macro2 = "1"
 
 [lints]
 workspace = true

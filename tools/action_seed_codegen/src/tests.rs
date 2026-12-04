@@ -158,3 +158,35 @@ fn every_custom_serializer_and_procedural_declaration_requires_review() {
         assert!(m.generate().is_err());
     }
 }
+
+#[test]
+fn serde_attributes_are_admitted_only_at_the_implemented_site_and_type_kind() {
+    for attribute in [
+        syn::parse_quote!(#[serde(into="String")]),
+        syn::parse_quote!(#[serde(rename_all="snake_case")]),
+        syn::parse_quote!(#[serde(default)]),
+    ] {
+        let mut m = model();
+        let (_, Decl::Struct(item)) = m.types.get_mut("Observation").unwrap() else {
+            panic!()
+        };
+        item.attrs.push(attribute);
+        assert!(m.generate().is_err());
+    }
+    for attribute in [
+        syn::parse_quote!(#[serde(into="String",try_from="String")]),
+        syn::parse_quote!(#[serde(default)]),
+        syn::parse_quote!(#[serde(rename_all="camelCase")]),
+    ] {
+        assert!(site_attrs(&[attribute], Site::Enum("Unreviewed")).is_err());
+    }
+    assert!(
+        site_attrs(
+            &[syn::parse_quote!(#[serde(into="String",try_from="String")])],
+            Site::Enum("MaterialLedgerId")
+        )
+        .is_ok()
+    );
+    assert!(site_attrs(&[syn::parse_quote!(#[serde(tag="kind")])], Site::Field).is_err());
+    assert!(site_attrs(&[syn::parse_quote!(#[serde(default)])], Site::Variant).is_err());
+}

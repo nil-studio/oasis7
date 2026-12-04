@@ -2492,20 +2492,20 @@
   },
   "workspace_support_profile_paths": {
     "action_seed_codegen": [
-      "crates/oasis7_agent_api/src/world_action/**",
-      "crates/oasis7_agent_api/src/world_action.rs",
+      "crates/oasis7_agent_api/src/**",
+      "crates/oasis7_agent_api/Cargo.toml",
       "crates/oasis7_wasm_abi/src/**",
+      "crates/oasis7_wasm_abi/Cargo.toml",
       "crates/oasis7_domain_types/src/**",
-      "crates/oasis7_proto/src/gameplay_submission_origin.rs",
-      "crates/oasis7_world_state/src/events.rs",
-      "crates/oasis7_world_state/src/lib.rs",
-      "crates/oasis7_world_state/src/action_reader/**",
-      "crates/oasis7_world_state/src/control_page*.rs",
-      "crates/oasis7_world_state/src/snapshot_view.rs",
+      "crates/oasis7_domain_types/Cargo.toml",
+      "crates/oasis7_proto/src/**",
+      "crates/oasis7_proto/Cargo.toml",
+      "crates/oasis7_world_state/src/**",
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
-      "tools/action_seed_codegen/**",
-      "tools/action_seed_codegen/check-json-features.py"
+      "Cargo.toml",
+      "Cargo.lock",
+      "tools/action_seed_codegen/**"
     ],
     "oasis7_client_api": [
       "fixtures/orthogonal-control/**"

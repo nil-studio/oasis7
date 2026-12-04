@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
+mod bindings;
+mod fixtures;
 
 #[derive(Default, Clone)]
 struct Attrs {
@@ -16,6 +18,9 @@ struct Attrs {
     default: Option<Option<String>>,
     custom: Option<String>,
     try_from: Option<String>,
+    into: Option<String>,
+    predicate: Option<String>,
+    deny_unknown: bool,
     skip: bool,
 }
 fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
@@ -108,6 +113,7 @@ fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
                         return Err(m.error("unreviewed conversion serializer"));
                     }
                     out.skip = true;
+                    out.into = Some(value);
                 }
                 "skip_serializing_if" => {
                     let value = m.value()?.parse::<syn::LitStr>()?.value();
@@ -121,8 +127,9 @@ fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
                         return Err(m.error("unreviewed skip predicate"));
                     }
                     out.skip = true;
+                    out.predicate = Some(value);
                 }
-                "deny_unknown_fields" => {}
+                "deny_unknown_fields" => out.deny_unknown = true,
                 _ => {
                     return Err(
                         m.error("unsupported serde semantics: explicit decoder contract required")
@@ -134,6 +141,71 @@ fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
         .map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+enum Site<'a> {
+    Struct,
+    Enum(&'a str),
+    Variant,
+    Field,
+}
+fn site_attrs(attributes: &[syn::Attribute], site: Site<'_>) -> Result<Attrs, String> {
+    let a = attrs(attributes)?;
+    let converted = a.into.is_some() || a.try_from.is_some();
+    let invalid = match site {
+        Site::Struct => {
+            a.tag.is_some()
+                || a.content.is_some()
+                || a.rename.is_some()
+                || a.rename_all.is_some()
+                || a.default.is_some()
+                || a.custom.is_some()
+                || converted
+                || a.predicate.is_some()
+        }
+        Site::Enum(name) => {
+            if converted
+                && !(name == "MaterialLedgerId"
+                    && a.into.as_deref() == Some("String")
+                    && a.try_from.as_deref() == Some("String"))
+            {
+                return Err("unreviewed conversion serializer".into());
+            }
+            if a.rename_all
+                .as_deref()
+                .is_some_and(|rule| rule != "snake_case")
+            {
+                return Err("unimplemented enum rename_all".into());
+            }
+            a.rename.is_some()
+                || a.default.is_some()
+                || a.custom.is_some()
+                || a.predicate.is_some()
+                || (a.content.is_some() && a.tag.is_none())
+                || (converted && (a.tag.is_some() || a.content.is_some() || a.rename_all.is_some()))
+        }
+        Site::Variant => {
+            a.tag.is_some()
+                || a.content.is_some()
+                || a.rename_all.is_some()
+                || a.default.is_some()
+                || a.custom.is_some()
+                || converted
+                || a.predicate.is_some()
+                || a.deny_unknown
+        }
+        Site::Field => {
+            a.tag.is_some()
+                || a.content.is_some()
+                || a.rename_all.is_some()
+                || converted
+                || a.deny_unknown
+        }
+    };
+    if invalid {
+        return Err("Serde attribute is not implemented at this declaration site".into());
+    }
+    Ok(a)
 }
 #[derive(Clone)]
 enum Decl {
@@ -163,6 +235,7 @@ struct Model {
     manual_defaults: BTreeSet<String>,
     manual_order: BTreeSet<String>,
     manual_drop: BTreeSet<String>,
+    graph: bindings::Graph,
 }
 fn collect_aliases(items: &[Item], aliases: &mut Vec<(String, String)>) -> Result<(), String> {
     for item in items {
@@ -246,6 +319,7 @@ impl Model {
             manual_defaults: BTreeSet::new(),
             manual_order: BTreeSet::new(),
             manual_drop: BTreeSet::new(),
+            graph: bindings::Graph::load(root)?,
         };
         for p in paths {
             let rel = p.strip_prefix(root).unwrap().to_owned();
@@ -263,6 +337,8 @@ impl Model {
                 }
             }
             for item in f.items {
+                let semantic_count = out.semantics.len();
+                let semantic_item = item.clone();
                 if rel
                     .file_name()
                     .and_then(|p| p.to_str())
@@ -423,6 +499,9 @@ impl Model {
                     }
                     _ => {}
                 }
+                if out.semantics.len() != semantic_count {
+                    out.graph.pin_semantic_item(&rel, &semantic_item)?;
+                }
             }
         }
         Ok(out)
@@ -494,6 +573,11 @@ impl Model {
             _ => Err(format!("unsupported type {}", t.to_token_stream())),
         }
     }
+    fn ty_at(&self, file: &Path, t: &Type) -> Result<String, String> {
+        let output = self.ty(t)?;
+        self.graph.verify_type(file, t, &output)?;
+        Ok(output)
+    }
     fn closure(&self) -> Result<BTreeSet<String>, String> {
         let mut seen = BTreeSet::new();
         let mut todo = vec!["ActionEnvelope".to_string()];
@@ -501,13 +585,13 @@ impl Model {
             if seen.contains(&n) {
                 continue;
             }
-            let (_, d) = self
+            let (p, d) = self
                 .types
                 .get(&n)
                 .ok_or_else(|| format!("missing root {n}"))?;
             seen.insert(n);
             for f in d.fields() {
-                self.ty(&f.ty)?;
+                self.ty_at(p, &f.ty)?;
                 for x in
                     f.ty.to_token_stream()
                         .to_string()
@@ -641,7 +725,10 @@ impl Model {
         }
     }
     fn field(&self, p: &Path, f: &syn::Field, indent: usize) -> Result<String, String> {
-        let a = attrs(&f.attrs)?;
+        let a = site_attrs(&f.attrs, Site::Field)?;
+        if let Some(predicate) = &a.predicate {
+            self.graph.verify_predicate(p, predicate)?;
+        }
         self.container_contracts(&f.ty)?;
         if a.default == Some(None) {
             self.default_type(&f.ty)?;
@@ -652,7 +739,7 @@ impl Model {
             .ok_or("tuple field needs explicit adapter")?
             .to_string();
         let wire = a.rename.unwrap_or(n.clone());
-        let ty = self.ty(&f.ty)?;
+        let ty = self.ty_at(p, &f.ty)?;
         let mode = if let Some(custom) = a.custom {
             if n != "signatures"
                 || custom != "unique_signatures"
@@ -660,12 +747,15 @@ impl Model {
             {
                 return Err(format!("unreviewed custom {custom}"));
             }
+            self.graph.verify_function(p, &custom)?;
             "unique_signatures".into()
         } else if let Some(Some(fun)) = a.default.clone() {
+            self.graph.verify_function(p, &fun)?;
             let e = self
                 .defaults
                 .get(&(p.to_owned(), fun.clone()))
                 .ok_or_else(|| format!("unclosed scalar default {fun}"))?;
+            self.graph.verify_scalar_reference(p, e)?;
             let s = match e {
                 syn::Expr::Lit(l) if matches!(l.lit, syn::Lit::Int(_) | syn::Lit::Bool(_)) => {
                     e.to_token_stream().to_string()
@@ -742,7 +832,15 @@ impl Model {
         );
         for n in closure {
             let (p, d) = &self.types[&n];
-            let a = attrs(d.attributes())?;
+            self.graph.verify_export(p, &n, &self.name(&n)?)?;
+            self.graph.verify_derives(p, d.attributes())?;
+            let a = site_attrs(
+                d.attributes(),
+                match d {
+                    Decl::Struct(_) => Site::Struct,
+                    Decl::Enum(_) => Site::Enum(&n),
+                },
+            )?;
             if n != "GeoPos" && !Self::derived(d, "Deserialize") {
                 return Err(format!("unreviewed manual Deserialize {n}"));
             }
@@ -797,7 +895,7 @@ impl Model {
                         a.content.as_deref().unwrap_or("")
                     );
                     for v in &en.variants {
-                        let va = attrs(&v.attrs)?;
+                        let va = site_attrs(&v.attrs, Site::Variant)?;
                         let ident = v.ident.to_string();
                         let wire = va
                             .rename
@@ -875,16 +973,31 @@ fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> 
     Ok(())
 }
 
+fn closed_model(root: &Path) -> Result<(Model, String), String> {
+    let model = Model::load(root)?;
+    // Resolve every generated outlet and field before checking the explicit
+    // semantic contracts. A changed binding is never approved by regeneration.
+    let source = model.generate()?;
+    let mut closed = BTreeSet::new();
+    for name in model.closure()? {
+        let (path, _) = &model.types[&name];
+        closed.insert(model.graph.definition(path, &name)?);
+    }
+    model.graph.audit_implementations(&closed)?;
+    Ok((model, source))
+}
+
 fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
-    let model = Model::load(&root)?;
+    let (model, source) = closed_model(root)?;
     // Each manually implemented semantic node is pinned separately. Regeneration
     // may not silently accept changed custom/default semantics.
     let contracts = root.join("tools/action_seed_codegen/semantic_contracts.txt");
-    let actual = model
+    let mut actual = model
         .semantics
         .iter()
         .map(|(n, s)| format!("{n} {}\n", blake3::hash(s.as_bytes()).to_hex()))
         .collect::<String>();
+    actual += &format!("binding.closed_graph_v1 {}\n", model.graph.digest());
     if inspect {
         print!("{actual}");
         return Ok(());
@@ -916,7 +1029,6 @@ fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     } else {
         std::fs::write(&manifest_path, manifest).map_err(|e| e.to_string())?;
     }
-    let source = model.generate()?;
     let header = "// Generated by tools/action_seed_codegen; do not edit.\nuse super::*;\n\n";
     let mut groups: BTreeMap<&str, String> = BTreeMap::new();
     for block in source.split("// Source: ").skip(1) {
@@ -953,6 +1065,23 @@ fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
         )?;
     }
     save_generated(&directory.join("generated.rs"), &index, check)?;
+    let fixture_directory =
+        root.join("tools/action_seed_codegen/tests/fixtures/json_features/src/constructions");
+    let mut fixture_index =
+        String::from("// Generated by tools/action_seed_codegen; do not edit.\n");
+    for (group, source) in model.generate_fixtures()? {
+        fixture_index += &format!("#[path = \"{group}.rs\"]\nmod {group};\n");
+        save_generated(
+            &fixture_directory.join(format!("{group}.rs")),
+            &source,
+            check,
+        )?;
+    }
+    save_generated(
+        &fixture_directory.join("generated.rs"),
+        &fixture_index,
+        check,
+    )?;
     println!(
         "Action decoder generation complete: {} closed types",
         model.closure()?.len()
@@ -961,10 +1090,10 @@ fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
 }
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args
-        .iter()
-        .any(|a| a.starts_with("--") && !["--check", "--inspect-contracts"].contains(&a.as_str()))
-    {
+    if args.iter().any(|a| {
+        a.starts_with("--")
+            && !["--check", "--inspect-contracts", "--inspect-graph"].contains(&a.as_str())
+    }) {
         return Err("unknown generator option".into());
     }
     let root = args
@@ -972,6 +1101,10 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--inspect-graph") {
+        print!("{}", closed_model(&root)?.0.graph.inspect());
+        return Ok(());
+    }
     produce(
         &root,
         args.iter().any(|a| a == "--check"),

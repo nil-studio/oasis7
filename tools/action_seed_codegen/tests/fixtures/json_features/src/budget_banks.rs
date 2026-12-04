@@ -86,8 +86,7 @@ impl Write for Count {
         Ok(())
     }
 }
-#[test]
-fn cancellation_after_a_real_owned_string_drops_the_partial_typed_value() {
+pub(super) fn cancellation_after_a_real_owned_string_drops_the_partial_typed_value() {
     if std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some() {
         return;
     }
@@ -138,6 +137,12 @@ fn cancellation_after_a_real_owned_string_drops_the_partial_typed_value() {
         size_of::<ActionEnvelope>() + 1 + 200 * size_of::<ObservedAgent>() + 512
             < oasis7_formal_protocol::incremental_value::VALUE_READ_WORKSPACE_BYTES
     );
+    // Also exclude a hypothetical workspace-only idle callback before the raw
+    // buffer reservation, independently of the raw+workspace phase above.
+    assert_ne!(
+        raw.0 + size_of::<ActionEnvelope>() + 1 + 200 * size_of::<ObservedAgent>() + 512,
+        oasis7_formal_protocol::incremental_value::VALUE_READ_WORKSPACE_BYTES,
+    );
     threshold
         .set(baseline + raw.0 + size_of::<ActionEnvelope>() + 1 + 200 * size_of::<ObservedAgent>());
     let result = view.read_action_original(&page, 0, 1 << 20, &mut ctx);
@@ -153,8 +158,7 @@ fn cancellation_after_a_real_owned_string_drops_the_partial_typed_value() {
     drop(view);
     assert_eq!(memory.used(), 0);
 }
-#[test]
-fn complete_public_operation_has_an_exact_n_and_n_minus_one_admission_boundary() {
+pub(super) fn complete_public_operation_has_an_exact_n_and_n_minus_one_admission_boundary() {
     if std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some() {
         return;
     }
@@ -232,8 +236,7 @@ fn complete_public_operation_has_an_exact_n_and_n_minus_one_admission_boundary()
     drop(view);
     assert_eq!(memory.used(), 0);
 }
-#[test]
-fn nonempty_string_set_splits_and_derived_enum_order_survive_the_public_reader() {
+pub(super) fn nonempty_string_set_splits_and_derived_enum_order_survive_the_public_reader() {
     if std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some() {
         return;
     }

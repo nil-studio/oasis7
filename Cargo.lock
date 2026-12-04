@@ -77,8 +77,10 @@ name = "action_seed_codegen"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "proc-macro2",
  "quote",
  "syn 2.0.119",
+ "toml",
 ]
 
 [[package]]

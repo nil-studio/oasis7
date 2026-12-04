@@ -47,6 +47,8 @@ def main():
             environment.pop('RUSTC_WRAPPER', None)
             environment.pop('OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT', None)
             environment['CARGO_BUILD_JOBS'] = '1'
+            environment['CARGO_INCREMENTAL'] = '0'
+            environment['CARGO_PROFILE_DEV_DEBUG'] = '0'
             environment['CARGO_PROFILE_TEST_DEBUG'] = '0'
             if unsupported:
                 environment['OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT'] = '1'

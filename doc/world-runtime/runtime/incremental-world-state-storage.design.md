@@ -455,8 +455,14 @@ Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4
 
 生成器读取原 Rust 类型闭包，提交四个可审计生成模块和声明清单；不定义 92 种专用持久 leaf，也不维护第二份 Action ABI。未知类型、Serde/default/custom/Ord/Eq/Drop 路径拒绝生成。Ledger TryFrom/Display/Serialize、unique_signatures、GeoPos 手写反序列化与纯 scalar defaults 等真实语义节点有独立受审指纹，regen 不自动接受其变更。GeoPos 原 Serde 可接浮点但 canonical original 必须重编码一致，故该原件入口只接其 i64 canonical 形态；其他合法浮点字段保持。
 
+原类型引用、生成 public 出口与 alias/re-export 必须解析到同一 package/module/declaration。仓库专用解析器只接受当前受审语法子集，闭合实际走过的绑定与 custom AST 调用；未知或歧义绑定拒绝。五个 owner 的 production 可达 AST 另作完整敏感 impl/宏/proc 检查，包含 inline module 与函数 block，不能因不在类型声明文件而漏过 Drop。Serde 属性按实际 site/type kind 验证，未实现的 container default/rename 或未受审转换 serializer 不得静默忽略。
+
+持久批准由原 custom 语义细项和排序、长度分帧的闭合绑定图摘要组成；`--inspect-graph` 提供同一图的完整可读节点与路由。普通生成只比较批准摘要，不自动更新；无关函数、impl 或未消费 import 不进入图。相关绑定重定向、实际调用 helper body 或受审 custom 语义变化必须显式重审，不能仅更新全源 SHA 后继续旧 adapter。
+
+已用 serde/schemars derive 与 JSON 表达式宏按真实 package ID、version、source、checksum 闭合其锁定依赖链及相关 patch/replace；不能只钉重导出 serde 的条目而遗漏 serde_derive。当前受信链要求有校验和的 registry 源，缺失、歧义或未受审的本地/Git 宏源拒绝生成，不扩大为锁定整个 workspace。
+
 每次 Vec/String/Box/tree 分配前预付已知布局，Vec exact reserve 后仅写已核元素数；BTree 按受审节点布局和最多分裂路径保守预付，重复 key 的新旧值同时收费。raw、partial typed、索引 scratch 与 compare scratch 在实际重叠生命周期相加，错误先 drop typed 再退 reservation。该合同只涵盖 MemoryBudget 管理的请求 allocation，不计 allocator 元数据、栈或进程 RSS。
 
 资格绑定 Rust 1.96.0 的实际 source commit `ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96`、64-bit Global/RawVec/BTree 实现与当前精确 serde/serde_json 版本。WorldState 局部 exact pin 也约束后续 workspace 依赖解析。实际统一 JSON Map/Number 布局在主 API 检查；preserve_order/arbitrary_precision 在新增 raw/typed allocation 与源读取前拒绝，raw_value 不改变该闭合布局则保留支持。
 
-选中 action_seed_codegen profile 必须先完成工具 test/clippy，再串行执行独立五配置 public-API fixture：normal/raw_value 成功，preserve_order/arbitrary_precision/未知 rustc 真实拒绝且零新增 charge/source-read。fixture 直接消费同一生成字段图构造所有 Action 变体，不复制 reader；与 harness 证据分开，不把 fixture 计成业务游戏验证。生成一致性、完整原库回归与可信 source→profile 规划仍须准确来源执行，不能用模拟 inventory 代签。
+选中 action_seed_codegen profile 必须先完成工具 test/clippy，再串行执行独立五配置 public-API fixture：normal/raw_value 成功，preserve_order/arbitrary_precision/未知 rustc 真实拒绝且零新增 charge/source-read。fixture 由同一字段图生成自有普通 Rust 构造模块，构造全部 Action 变体，不动态 include 其他 Cargo 包的测试源、不复制 reader。normal/raw_value 同时通过公开 API 验证真实 owned child 构造后的取消回收、整操作 N/N-1 准入边界与非空 Set split；N/N-1 不代表逐分配点或 RSS 证明。fixture 与 harness 证据分开，不计成业务游戏验证。生成一致性、完整原库回归与可信 source→profile 规划仍须准确来源执行，不能用模拟 inventory 代签。
