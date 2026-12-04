@@ -14,6 +14,8 @@ struct PreparedNoStateEventBatch {
     journal_events: Vec<WorldEvent>,
     journal_events_evicted: u64,
     consensus_record: TickConsensusRecord,
+    consensus_records: Vec<TickConsensusRecord>,
+    consensus_replace: Option<usize>,
 }
 
 impl World {
@@ -97,7 +99,7 @@ impl World {
             .last()
             .map(|event| event.id)
             .expect("effect publication batch contains policy and effect events");
-        self.install_prepared_no_state_event_batch(prepared)?;
+        self.install_prepared_no_state_event_batch(prepared);
         self.next_intent_id = next_intent_id;
         self.next_intent_id_era = next_intent_id_era;
         RootInstallContext::new(self).install_control(control);
@@ -139,7 +141,7 @@ impl World {
             .first()
             .map(|event| event.id)
             .expect("policy disposition batch contains one event");
-        self.install_prepared_no_state_event_batch(prepared)?;
+        self.install_prepared_no_state_event_batch(prepared);
         self.next_intent_id = next_intent_id;
         self.next_intent_id_era = next_intent_id_era;
         Ok(event_id)
@@ -187,29 +189,44 @@ impl World {
             next_event_id_era = next_era;
         }
 
-        let mut journal_events = self.journal.events.clone();
-        journal_events.extend(events.iter().cloned());
         let max_len = self.runtime_memory_limits.max_journal_events.max(1);
-        let overflow = journal_events.len().saturating_sub(max_len);
-        if overflow > 0 {
-            journal_events.drain(0..overflow);
-        }
-        let tick_events: Vec<WorldEvent> = journal_events
+        let total = self.journal.events.len() + events.len();
+        let overflow = total.saturating_sub(max_len);
+        let prefix = self
+            .journal
+            .events
             .iter()
-            .filter(|journal_event| journal_event.time == self.state.time)
-            .cloned()
-            .collect();
+            .chain(events.iter())
+            .skip(overflow);
+        let tick_events = prefix.filter(|event| event.time == self.state.time);
         let state_root = self.current_state_root_hash()?;
-        let consensus_record = self.build_tick_consensus_record_for_prepared_events(
+        let source = self
+            .validate_tick_consensus_source_node(self.tick_consensus_authority_source.as_str())?;
+        let consensus_record = self.build_tick_consensus_record_from_event_refs(
             self.state.time,
-            tick_events.as_slice(),
+            &source,
+            crate::TickConsensusSubmissionRole::Authority,
+            None,
+            tick_events.clone(),
             state_root.clone(),
+            None,
+            &mut |_, _| Ok(()),
         )?;
-        self.validate_tick_consensus_candidate_for_prepared_publication(
+        self.validate_tick_consensus_candidate_for_event_refs(
             &consensus_record,
-            tick_events.as_slice(),
-            state_root.as_str(),
+            tick_events,
+            &state_root,
+            None,
+            &mut |_, _| Ok(()),
         )?;
+        let consensus_replace = self
+            .tick_consensus_records
+            .iter()
+            .position(|r| r.block.header.tick == self.state.time);
+        let consensus_records = Vec::with_capacity(
+            self.tick_consensus_records.len() + usize::from(consensus_replace.is_none()),
+        );
+        let journal_events = Vec::with_capacity(total.min(max_len));
 
         Ok(PreparedNoStateEventBatch {
             events,
@@ -218,14 +235,47 @@ impl World {
             journal_events,
             journal_events_evicted: overflow as u64,
             consensus_record,
+            consensus_records,
+            consensus_replace,
         })
     }
 
-    fn install_prepared_no_state_event_batch(
-        &mut self,
-        prepared: PreparedNoStateEventBatch,
-    ) -> Result<(), WorldError> {
-        self.install_prepared_tick_consensus_record(prepared.consensus_record)?;
+    fn install_prepared_no_state_event_batch(&mut self, mut prepared: PreparedNoStateEventBatch) {
+        // The public Hot call holds the exclusive World borrow throughout
+        // prepare/install. Candidate validation and all capacity growth precede
+        // the injected late failure; installation only moves existing values.
+        let mut candidate = Some(prepared.consensus_record);
+        for (i, record) in std::mem::take(&mut self.tick_consensus_records)
+            .into_iter()
+            .enumerate()
+        {
+            if prepared.consensus_replace == Some(i) {
+                prepared
+                    .consensus_records
+                    .push(candidate.take().expect("prepared TC"));
+            } else {
+                prepared.consensus_records.push(record);
+            }
+        }
+        if let Some(candidate) = candidate {
+            prepared.consensus_records.push(candidate);
+        }
+        self.tick_consensus_records = prepared.consensus_records;
+        let overflow = prepared.journal_events_evicted as usize;
+        let old_len = self.journal.events.len();
+        for (i, event) in std::mem::take(&mut self.journal.events)
+            .into_iter()
+            .enumerate()
+        {
+            if i >= overflow {
+                prepared.journal_events.push(event);
+            }
+        }
+        for (i, event) in prepared.events.into_iter().enumerate() {
+            if old_len + i >= overflow {
+                prepared.journal_events.push(event);
+            }
+        }
         self.next_event_id = prepared.next_event_id;
         self.next_event_id_era = prepared.next_event_id_era;
         self.journal.events = prepared.journal_events;
@@ -233,6 +283,5 @@ impl World {
             .runtime_backpressure_stats
             .journal_events_evicted
             .saturating_add(prepared.journal_events_evicted);
-        Ok(())
     }
 }

@@ -42,6 +42,10 @@ enum ReceiptSignerMode {
     },
 }
 
+#[path = "signer_admission.rs"]
+mod admission;
+pub(crate) use admission::ReceiptAdmissionError;
+
 impl ReceiptSigner {
     pub fn hmac_sha256(key: impl Into<Vec<u8>>) -> Self {
         Self {
@@ -99,6 +103,16 @@ impl ReceiptSigner {
         consensus_height: u64,
         receipts_root: &str,
     ) -> Result<ReceiptSignature, WorldError> {
+        self.sign_with_work(receipt, consensus_height, receipts_root, &mut |_, _| Ok(()))
+    }
+
+    pub(crate) fn sign_with_work(
+        &self,
+        receipt: &EffectReceipt,
+        consensus_height: u64,
+        receipts_root: &str,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<ReceiptSignature, WorldError> {
         match &self.mode {
             ReceiptSignerMode::HmacSha256 { key } => {
                 let bytes = receipt_signing_bytes(
@@ -143,6 +157,7 @@ impl ReceiptSigner {
                 signer_keys,
                 consensus_height,
                 receipts_root,
+                work,
             ),
         }
     }
@@ -154,6 +169,25 @@ impl ReceiptSigner {
         trusted_signers: &BTreeMap<String, String>,
         expected_consensus_height: u64,
         expected_receipts_root: &str,
+    ) -> Result<(), WorldError> {
+        self.verify_with_work(
+            receipt,
+            signature,
+            trusted_signers,
+            expected_consensus_height,
+            expected_receipts_root,
+            &mut |_, _| Ok(()),
+        )
+    }
+
+    pub(crate) fn verify_with_work(
+        &self,
+        receipt: &EffectReceipt,
+        signature: &ReceiptSignature,
+        trusted_signers: &BTreeMap<String, String>,
+        expected_consensus_height: u64,
+        expected_receipts_root: &str,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
         if signature.algorithm != self.algorithm() {
             return Err(WorldError::ReceiptSignatureInvalid {
@@ -195,6 +229,7 @@ impl ReceiptSigner {
                 expected_consensus_height,
                 expected_receipts_root,
                 *threshold,
+                work,
             ),
         }
     }
@@ -246,6 +281,7 @@ impl ReceiptSigner {
         signer_keys: &BTreeMap<String, SigningKey>,
         consensus_height: u64,
         receipts_root: &str,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<ReceiptSignature, WorldError> {
         let participants: Vec<String> = signer_keys
             .keys()
@@ -278,7 +314,8 @@ impl ReceiptSigner {
                 ),
             });
         }
-        let commitment = threshold_signature_commitment(participant_signatures.as_slice());
+        let commitment =
+            threshold_signature_commitment_with_work(participant_signatures.as_slice(), work)?;
         Ok(ReceiptSignature {
             algorithm: SignatureAlgorithm::ThresholdEd25519,
             signature_hex: format!("{RECEIPT_SIG_THRESHOLD_ED25519_PREFIX}{commitment}"),
@@ -324,6 +361,7 @@ impl ReceiptSigner {
         consensus_height: u64,
         receipts_root: &str,
         configured_threshold: u16,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
         let threshold = signature
             .threshold
@@ -362,7 +400,8 @@ impl ReceiptSigner {
                 intent_id: receipt.intent_id.clone(),
             });
         };
-        let expected_commitment = threshold_signature_commitment(&signature.participant_signatures);
+        let expected_commitment =
+            threshold_signature_commitment_with_work(&signature.participant_signatures, work)?;
         if commitment_hex != expected_commitment {
             return Err(WorldError::ReceiptSignatureInvalid {
                 intent_id: receipt.intent_id.clone(),
@@ -447,30 +486,90 @@ fn verify_single_ed25519_signature(
         })
 }
 
-fn threshold_signature_commitment(
-    participant_signatures: &[ReceiptParticipantSignature],
-) -> String {
-    let mut entries: Vec<&ReceiptParticipantSignature> = participant_signatures.iter().collect();
-    entries.sort_by(|left, right| {
-        threshold_signature_entry_bytes(left).cmp(threshold_signature_entry_bytes(right))
-    });
+#[cfg(test)]
+fn threshold_signature_commitment(entries: &[ReceiptParticipantSignature]) -> String {
+    threshold_signature_commitment_with_work(entries, &mut |_, _| Ok(())).unwrap()
+}
 
-    let payload_len = entries
-        .iter()
-        .map(|entry| entry.signer_node_id.len() + 1 + entry.signature_hex.len())
-        .sum::<usize>()
-        + entries.len().saturating_sub(1);
+fn threshold_signature_commitment_with_work(
+    participant_signatures: &[ReceiptParticipantSignature],
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<String, WorldError> {
+    work(participant_signatures.len() as u64, 0)?;
+    let mut entries: Vec<&ReceiptParticipantSignature> = participant_signatures.iter().collect();
+    // Fallible heapsort retains the original concatenated-byte total order.
+    // Every comparison can stop immediately; no std-sort tail runs after an
+    // exhausted budget. Equal byte sequences produce the same wire preimage.
+    for root in (0..entries.len() / 2).rev() {
+        commitment_sift(&mut entries, root, work)?;
+    }
+    for end in (1..entries.len()).rev() {
+        entries.swap(0, end);
+        commitment_sift(&mut entries[..end], 0, work)?;
+    }
+    let mut payload_len = entries.len().saturating_sub(1);
+    for entry in &entries {
+        work(1, 0)?;
+        payload_len = payload_len
+            .checked_add(entry.signer_node_id.len())
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| n.checked_add(entry.signature_hex.len()))
+            .ok_or(WorldError::SignatureKeyInvalid)?;
+    }
+    work(1 + (payload_len as u64).div_ceil(64), payload_len as u64)?;
     let mut payload = String::with_capacity(payload_len);
     for (index, entry) in entries.iter().enumerate() {
         if index > 0 {
             payload.push('|');
         }
-        payload.push_str(entry.signer_node_id.as_str());
+        payload.push_str(&entry.signer_node_id);
         payload.push(':');
-        payload.push_str(entry.signature_hex.as_str());
+        payload.push_str(&entry.signature_hex);
     }
+    Ok(sha256_hex(payload.as_bytes()))
+}
 
-    sha256_hex(payload.as_bytes())
+fn commitment_sift(
+    entries: &mut [&ReceiptParticipantSignature],
+    mut root: usize,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<(), WorldError> {
+    while root < entries.len() / 2 {
+        work(1, 0)?;
+        let mut child = root * 2 + 1;
+        if child + 1 < entries.len()
+            && commitment_compare(entries[child], entries[child + 1], work)?.is_lt()
+        {
+            child += 1;
+        }
+        if !commitment_compare(entries[root], entries[child], work)?.is_lt() {
+            break;
+        }
+        entries.swap(root, child);
+        root = child;
+    }
+    Ok(())
+}
+
+fn commitment_compare(
+    left: &ReceiptParticipantSignature,
+    right: &ReceiptParticipantSignature,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<std::cmp::Ordering, WorldError> {
+    let mut left = threshold_signature_entry_bytes(left);
+    let mut right = threshold_signature_entry_bytes(right);
+    loop {
+        work(1, 2)?;
+        match (left.next(), right.next()) {
+            (None, None) => return Ok(std::cmp::Ordering::Equal),
+            (a, b) => {
+                let ordering = a.cmp(&b);
+                if !ordering.is_eq() {
+                    return Ok(ordering);
+                }
+            }
+        }
+    }
 }
 
 fn threshold_signature_entry_bytes(
@@ -491,6 +590,29 @@ fn receipt_signing_bytes(
     threshold: Option<u16>,
     participants: &[String],
 ) -> Result<Vec<u8>, WorldError> {
+    // serde_json::to_vec uses the same initial capacity in the pinned codec.
+    let mut bytes = Vec::with_capacity(128);
+    write_receipt_signing_payload(
+        receipt,
+        consensus_height,
+        receipts_root,
+        signer_node_id,
+        threshold,
+        participants,
+        &mut bytes,
+    )?;
+    Ok(bytes)
+}
+
+fn write_receipt_signing_payload<W: std::io::Write>(
+    receipt: &EffectReceipt,
+    consensus_height: u64,
+    receipts_root: &str,
+    signer_node_id: Option<&str>,
+    threshold: Option<u16>,
+    participants: &[String],
+    out: W,
+) -> Result<(), WorldError> {
     match (
         receipt.birth_era,
         receipt.world.as_ref(),
@@ -512,21 +634,24 @@ fn receipt_signing_bytes(
                     intent_id: receipt.intent_id.clone(),
                 });
             }
-            return Ok(serde_json::to_vec(&(
-                "oasis7.world.effect.receipt.v2",
-                world,
-                era,
-                receipt.intent_id.as_str(),
-                digest,
-                receipt.status.as_str(),
-                &receipt.payload,
-                receipt.cost_cents,
-                consensus_height,
-                receipts_root,
-                signer_node_id,
-                threshold,
-                participants,
-            ))?);
+            return Ok(serde_json::to_writer(
+                out,
+                &(
+                    "oasis7.world.effect.receipt.v2",
+                    world,
+                    era,
+                    receipt.intent_id.as_str(),
+                    digest,
+                    receipt.status.as_str(),
+                    &receipt.payload,
+                    receipt.cost_cents,
+                    consensus_height,
+                    receipts_root,
+                    signer_node_id,
+                    threshold,
+                    participants,
+                ),
+            )?);
         }
         _ => {
             return Err(WorldError::ReceiptSignatureInvalid {
@@ -559,7 +684,7 @@ fn receipt_signing_bytes(
         participants,
     };
 
-    Ok(serde_json::to_vec(&payload)?)
+    Ok(serde_json::to_writer(out, &payload)?)
 }
 
 fn signing_key_from_hex(private_key_hex: &str, _label: &str) -> Result<SigningKey, WorldError> {
@@ -600,6 +725,53 @@ mod tests {
         let legacy = legacy_threshold_signature_commitment(&participant_signatures);
 
         assert_eq!(optimized, legacy);
+    }
+
+    #[test]
+    fn threshold_commitment_long_common_prefix_stops_at_exact_work_boundary() {
+        let entries: Vec<_> = (0..9)
+            .rev()
+            .map(|n| ReceiptParticipantSignature {
+                signer_node_id: format!("{}{:02}", "p".repeat(65_537), n),
+                signature_hex: format!("{RECEIPT_SIG_ED25519_PREFIX}{}", "ab".repeat(64)),
+            })
+            .collect();
+        let mut total = 0u64;
+        let actual = threshold_signature_commitment_with_work(&entries, &mut |v, b| {
+            total = total.checked_add(v).and_then(|n| n.checked_add(b)).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(actual, legacy_threshold_signature_commitment(&entries));
+        let mut exact = total;
+        assert_eq!(
+            threshold_signature_commitment_with_work(&entries, &mut |v, b| {
+                exact = exact
+                    .checked_sub(v + b)
+                    .ok_or(WorldError::SignatureKeyInvalid)?;
+                Ok(())
+            })
+            .unwrap(),
+            actual
+        );
+        assert_eq!(exact, 0);
+        let mut short = total - 1;
+        let mut rejected = false;
+        let result = threshold_signature_commitment_with_work(&entries, &mut |v, b| {
+            assert!(!rejected, "no comparator or hash work after rejection");
+            match short.checked_sub(v + b) {
+                Some(left) => {
+                    short = left;
+                    Ok(())
+                }
+                None => {
+                    rejected = true;
+                    Err(WorldError::SignatureKeyInvalid)
+                }
+            }
+        });
+        assert!(matches!(result, Err(WorldError::SignatureKeyInvalid)));
+        assert!(rejected);
     }
 
     fn legacy_threshold_signature_commitment(
