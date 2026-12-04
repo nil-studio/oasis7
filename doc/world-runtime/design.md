@@ -858,6 +858,8 @@ owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不
 
 路径编辑使用事务 read-set；完整 flat authorization hash 不将全部 links 节点注册为普通 point-read。root 流使用同 TX 的不可变 frozen-prefix DATA view，先后核 `validate_read_source_guard` 与原 live fence，只借 parent StateRoot 加已准入的 pending writes；有界 delta 的排序查找表与复制键在同 pool 预付，不 capture 全表或逐节点重扫 delta。该 view 不授写入或封板资格，任何写入、fact 或 prefix 改动均使旧 guard 失效；所有 parent/Value 读取、比较、输出和取消仍扣同份连续 work/IO。默认 8192 项大表的小 delta 不因此挤爆 4096 point-read 上限；新测试必须证明这一实际路径，不以小表计数代签。
 
+Runtime 的新 event stage 通过同一 `ControlPageContext::charge_work` 扣实际循环/字节工作，不复制、重置或自报额度；任何不足或取消沿原 context 失败 latch。owned clone 前只复用 `qualify_owned_control_allocations` 的既有 pinned allocator/JSON 资格，仍须分别预付实际新增 children 与峰值；该门面不给数据、来源或执行权，也不将其余 Hot 字段泛称为内存已资格。
+
 #8344 在 #8260 的 opaque `PagedActionWorld` 内接管 pending/inflight Effects 与 receipt links：只有一个 Box<World>，不提供 World 引用、into_inner 或 snapshot→World 重建。一次 fallible bootstrap 先把全部原件、完整 identity 索引和 metadata 写入隔离 RootSet，完整成功才清空三个旧 Hot 容器；失败返还原 owner，Actions v1 schema/key 保持。旧 Hot API 与未迁移字段保原合同；完整旧 DTO 和 commitment 仅由显式 fallible、有输出预算的快照路径重建，不作每 Tick capture。
 
 同 owner 的 batch frame 独占唯一借用，并使 Action、Effect、link 与索引贡献使用同 parent/root/pool/guard 的 ExecutionTransaction。子贡献不自行 seal；准备返回的全部候选及其 owned children 保费用，最终准确 seal binding 校验与分配均在持久提交前完成，ready install 无 IO、分配或 fallible callback。此结构只是 DATA/control 候选，不授 mixed E、Host/WAL/ACK 或恢复资格。PolicyDenied 保原 audit、allocator 和事件顺序，是可提交业务 outcome；结构错误、费用不足、取消及 panic 使事务不可 seal。

@@ -141,6 +141,28 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     pub fn is_poisoned(&self) -> bool {
         self.poisoned || self.work.is_none()
     }
+    /// Debit this continuing work/cancellation context from a real Runtime
+    /// consumer. This grants no layout, source, execution or commit authority.
+    pub fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        self.run(|ctx| {
+            ctx.check()?;
+            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            work.visits_remaining = work
+                .visits_remaining
+                .checked_sub(visits)
+                .ok_or(ValueTreeError::ResourceLimited("control consumer visits"))?;
+            work.bytes_remaining = work
+                .bytes_remaining
+                .checked_sub(bytes)
+                .ok_or(ValueTreeError::ResourceLimited("control consumer bytes"))?;
+            Ok(())
+        })
+    }
+    /// Reuse the existing pinned owned-allocation qualification; never a new
+    /// layout declaration, budget reset, DATA interpretation or permission.
+    pub fn qualify_owned_control_allocations(&mut self) -> Result<()> {
+        self.run(|_| action_reader::qualify_allocations())
+    }
     fn check(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);

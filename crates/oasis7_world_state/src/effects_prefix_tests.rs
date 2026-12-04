@@ -77,7 +77,14 @@ fn frozen_prefix_keeps_tombstones_and_current_values_without_registering_hash_re
     }
     let before = entries(&tx);
     assert!(before > EXECUTION_MAX_WRITES);
+    let before_fee = memory.used();
+    let before_visits = ctx.work.as_ref().unwrap().visits_remaining;
     let mut prefix = FrozenEffectsPrefix::new(&tx, &p, &mut ctx, &live).unwrap();
+    let inspected_work = before_visits - prefix.ctx.work.as_ref().unwrap().visits_remaining;
+    assert!(inspected_work >= before as u64 + 2);
+    let actual_owned_capacity = prefix.delta.capacity() * std::mem::size_of::<Delta>()
+        + prefix.delta.iter().map(|d| d.key.capacity()).sum::<usize>();
+    assert!(memory.used() >= before_fee + actual_owned_capacity);
     assert_eq!(
         prefix.lookup(&OrderKind::Links.key(Some(removed))).unwrap(),
         None
@@ -98,4 +105,5 @@ fn frozen_prefix_keeps_tombstones_and_current_values_without_registering_hash_re
     assert_eq!(entries(&tx), before);
     prefix.finish(&live).unwrap();
     assert_eq!(entries(&tx), before);
+    assert_eq!(memory.used(), before_fee);
 }
