@@ -322,7 +322,10 @@ fn committed_recipe_origin_survives_merged_reader_and_v2_world_service() {
     };
     let v2 = ConsensusActionPayloadEnvelope::from_recipe_submission(action.clone(), origin.clone());
     let bytes = encode_canonical_cbor(&v2).unwrap();
-    assert_eq!(decode_consensus_action_payload_envelope(&bytes).unwrap(), v2);
+    assert_eq!(
+        decode_consensus_action_payload_envelope(&bytes).unwrap(),
+        v2
+    );
     let record = ActionEnvelope {
         id: 1,
         action,
@@ -338,8 +341,13 @@ fn committed_recipe_origin_survives_merged_reader_and_v2_world_service() {
     };
     verify_originals(&VecDeque::from([record]));
     let mut invalid = v2;
-    invalid.gameplay_submission_origin.as_mut().unwrap().factory_id = "other".into();
+    invalid
+        .gameplay_submission_origin
+        .as_mut()
+        .unwrap()
+        .factory_id = "other".into();
     assert!(
-        decode_consensus_action_payload_envelope(&encode_canonical_cbor(&invalid).unwrap()).is_err()
+        decode_consensus_action_payload_envelope(&encode_canonical_cbor(&invalid).unwrap())
+            .is_err()
     );
 }
