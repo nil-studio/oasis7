@@ -27,6 +27,11 @@ use super::transition::{RootInstallContext, SubsystemDelta};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
 
+#[path = "command_control.rs"]
+mod command_control;
+use command_control::CommandControl;
+pub(super) use command_control::{CommandEffectBackend, IndexedCommandControl};
+
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
 pub(super) trait ModuleCallTarget {
@@ -156,7 +161,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
     resource_updates: BTreeMap<ResourceKind, i64>,
-    control: HotControlProjection<'a>,
+    control: CommandControl<'a>,
     next_event_id: u64,
     next_event_id_era: u64,
     next_intent_id: u64,
@@ -177,7 +182,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_visual_entities: base.state.module_visual_entities.clone(),
             agent_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
-            control: HotControlProjection::new(base),
+            control: CommandControl::hot(base),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,
@@ -241,7 +246,17 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {
-        self.control.effects()
+        self.control.hot_effects()
+    }
+
+    pub(super) fn effect_is_durable(&self, reference: &str) -> Result<bool, WorldError> {
+        self.control.contains(reference, self.base)
+    }
+    pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
+        self.events.iter().filter_map(|event| match &event.body {
+            WorldEventBody::EffectQueued(intent) => Some(intent),
+            _ => None,
+        })
     }
 
     pub(super) fn reserve_capability_budget(
@@ -506,7 +521,7 @@ impl<'a> TrustedCommandStage<'a> {
                 self.apply_module_runtime_charge(charge)?;
             }
             WorldEventBody::EffectQueued(intent) => {
-                self.push_pending_effect(intent.clone())?;
+                self.push_pending_effect(intent)?;
             }
             WorldEventBody::Domain(crate::DomainEvent::ModuleTickScheduleUpdated {
                 instance_id,
@@ -620,7 +635,7 @@ impl<'a> TrustedCommandStage<'a> {
         Ok(())
     }
 
-    fn push_pending_effect(&mut self, intent: EffectIntent) -> Result<(), WorldError> {
+    fn push_pending_effect(&mut self, intent: &EffectIntent) -> Result<(), WorldError> {
         self.control.push_effect(intent)
     }
 
@@ -712,6 +727,9 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn prepare(self, state_root: String) -> Result<PreparedTrustedCommand, WorldError> {
+        if self.control.is_indexed() {
+            return Err(WorldError::JournalMismatch);
+        }
         let (journal_events, overflow) = self.journal_projection();
         let tick_events: Vec<WorldEvent> = journal_events
             .iter()
@@ -736,7 +754,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_visual_entities: self.module_visual_entities,
             agent_updates: self.agent_updates,
             resource_updates: self.resource_updates,
-            control: self.control.finish(),
+            control: self.control.finish_hot()?,
             next_event_id: self.next_event_id,
             next_event_id_era: self.next_event_id_era,
             next_intent_id: self.next_intent_id,
@@ -754,6 +772,9 @@ impl<'a> TrustedCommandStage<'a> {
         self,
         routed: Result<usize, WorldError>,
     ) -> Result<Option<(usize, PreparedTrustedCommand)>, WorldError> {
+        if self.control.is_indexed() {
+            return Err(WorldError::JournalMismatch);
+        }
         match routed {
             Ok(invoked) => {
                 let (journal_events, overflow) = self.journal_projection();
@@ -766,7 +787,7 @@ impl<'a> TrustedCommandStage<'a> {
                         module_visual_entities: self.module_visual_entities,
                         agent_updates: self.agent_updates,
                         resource_updates: self.resource_updates,
-                        control: self.control.finish(),
+                        control: self.control.finish_hot()?,
                         next_event_id: self.next_event_id,
                         next_event_id_era: self.next_event_id_era,
                         next_intent_id: self.next_intent_id,
