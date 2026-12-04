@@ -362,9 +362,9 @@ pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
 
 // A malformed source cannot grow the pre-admitted original buffer before the
 // stream hash/length rejection. The existing Value reader also checks ranges.
-struct ExactOriginal<'a> {
-    bytes: &'a mut Vec<u8>,
-    limit: usize,
+pub(super) struct ExactOriginal<'a> {
+    pub(super) bytes: &'a mut Vec<u8>,
+    pub(super) limit: usize,
 }
 impl Write for ExactOriginal<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
