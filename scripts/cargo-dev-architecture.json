@@ -154,8 +154,6 @@
       {"fact":["feature-token","oasis7_ops_tools","crates/oasis7_ops_tools/Cargo.toml","test_tier_required","oasis7_world_service/test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_ops_tools","crates/oasis7_ops_tools/Cargo.toml","wasmtime","oasis7_runtime/wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_ops_tools","crates/oasis7_ops_tools/Cargo.toml","wasmtime","oasis7_world_service/wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
-      {"fact":["feature-token","oasis7_protocol_tools","crates/oasis7_protocol_tools/Cargo.toml","test_tier_full","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
-      {"fact":["feature-token","oasis7_provider_local_bridge","crates/oasis7_provider_local_bridge/Cargo.toml","test_tier_full","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_provider_tools","crates/oasis7_provider_tools/Cargo.toml","default","wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_provider_tools","crates/oasis7_provider_tools/Cargo.toml","test_tier_full","oasis7_runtime/test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_provider_tools","crates/oasis7_provider_tools/Cargo.toml","test_tier_full","oasis7_runtime_host/test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
@@ -174,7 +172,6 @@
       {"fact":["feature-token","oasis7_runtime_host","crates/oasis7_runtime_host/Cargo.toml","runtime_wasmtime","oasis7_runtime/wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_runtime_host","crates/oasis7_runtime_host/Cargo.toml","test_tier_full","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_simulator","crates/oasis7_simulator/Cargo.toml","test_tier_full","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
-      {"fact":["feature-token","oasis7_viewer_runtime","crates/oasis7_viewer_runtime/Cargo.toml","test_tier_full","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_wasm_executor","crates/oasis7_wasm_executor/Cargo.toml","wasmtime","dep:regex"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_wasm_executor","crates/oasis7_wasm_executor/Cargo.toml","wasmtime","dep:rustix"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_wasm_executor","crates/oasis7_wasm_executor/Cargo.toml","wasmtime","dep:wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
@@ -899,18 +896,14 @@
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_required"
-          ],
+          "features": [],
           "mode": "test"
         },
         {
           "id": "test_tier_full",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_full"
-          ],
+          "features": [],
           "mode": "test"
         }
       ],
@@ -1025,18 +1018,14 @@
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_required"
-          ],
+          "features": [],
           "mode": "test"
         },
         {
           "id": "test_tier_full",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_full"
-          ],
+          "features": [],
           "mode": "test"
         }
       ],
@@ -2396,9 +2385,7 @@
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_required"
-          ],
+          "features": [],
           "mode": "test"
         }
       ],

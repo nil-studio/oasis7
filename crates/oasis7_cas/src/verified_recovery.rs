@@ -135,19 +135,21 @@ impl VerifiedAssetScope {
         scan_pins(&store, &scope, Some(&entries))?;
         owner.check()?;
         Ok(Self {
-            store,
-            budget: budget.clone(),
-            scope,
-            lease_path,
-            state: Mutex::new(State {
-                checkpoint: Some(proof.checkpoint),
-                entries,
-                leases: 0,
-                publications: 0,
+            core: Arc::new(ScopeCore {
+                store,
+                budget: budget.clone(),
+                scope,
+                lease_path,
+                state: Mutex::new(State {
+                    checkpoint: Some(proof.checkpoint),
+                    entries,
+                    leases: 0,
+                    publications: 0,
+                }),
+                failed: AtomicBool::new(false),
+                _memory: memory,
+                _owner: owner,
             }),
-            failed: AtomicBool::new(false),
-            _memory: memory,
-            _owner: owner,
         })
     }
     /// The Host supplies the complete closure AFTER LATEST and parent sync.
@@ -157,7 +159,7 @@ impl VerifiedAssetScope {
         references: impl IntoIterator<Item = BlobDescriptor>,
         tick: u64,
     ) -> Result<()> {
-        let _workspace = reserve(&self.budget, INDEX_BYTES, MemoryClass::Ordinary)?;
+        let _workspace = reserve(&self.core.budget, INDEX_BYTES, MemoryClass::Ordinary)?;
         let mut state = self.lock()?;
         checkpoint_order(state.checkpoint, checkpoint)?;
         if state.leases != 0 || state.publications != 0 {
@@ -188,11 +190,11 @@ impl VerifiedAssetScope {
             leases: 0,
             publications: 0,
         };
-        let _retention = self.store.acquire_retention_guard().map_err(storage)?;
+        let _retention = self.core.store.acquire_retention_guard().map_err(storage)?;
         let result = (|| {
             self.persist(&candidate)?;
-            scan_pins(&self.store, &self.scope, Some(&candidate.entries))?;
-            self._owner.check()
+            scan_pins(&self.core.store, &self.core.scope, Some(&candidate.entries))?;
+            self.core._owner.check()
         })();
         if result.is_err() {
             self.require_recovery();
