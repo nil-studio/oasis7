@@ -466,3 +466,119 @@ fn second_inflight_source_failure_and_unwind_destroy_already_owned_first_body() 
         assert_eq!(data.memory.used(), baseline);
     }
 }
+
+#[test]
+fn state_workspace_phase_preserves_existing_and_retires_new_on_all_exits() {
+    use std::sync::atomic::Ordering;
+    for root_api in [false, true] {
+        for existing in [false, true] {
+            for mode in 0..3 {
+                let mut data = Data::new(&VecDeque::new(), &BTreeMap::new(), &BTreeMap::new());
+                if mode == 1 {
+                    data.corrupt(
+                        if root_api {
+                            OrderKind::Links.key(None)
+                        } else {
+                            owner_bootstrap::SCHEMA.to_vec()
+                        },
+                        &serde_json::json!({"version":"x".repeat(300)}),
+                    );
+                }
+                let armed = std::cell::Cell::new(false);
+                let hit = std::cell::Cell::new(false);
+                let first_read = std::cell::Cell::new(usize::MAX);
+                let cancel = || {
+                    if mode == 2
+                        && armed.get()
+                        && data.source.reads.load(Ordering::SeqCst) > first_read.get()
+                    {
+                        hit.set(true);
+                        panic!("State workspace phase unwind after real source read");
+                    }
+                    false
+                };
+                let mut io = quota();
+                let mut ctx =
+                    ControlPageContext::new(&data.memory, &mut io, work(), 100_000, cancel)
+                        .unwrap();
+                ctx.qualify_owned_control_allocations().unwrap();
+                if existing {
+                    let before = data.memory.used();
+                    reader::lookup(
+                        data.view.roots().state_root(StateNamespaceV1::Effects),
+                        &data.source,
+                        &key(ControlFamilyV1::PendingEffects, None),
+                        &mut ctx,
+                    )
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(
+                        data.memory.used(),
+                        before + 64 * 1024,
+                        "warm through the actual State reader"
+                    );
+                }
+                let baseline = data.memory.used();
+                first_read.set(data.source.reads.load(Ordering::SeqCst));
+                armed.set(true);
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
+                        if root_api {
+                            let revocation = CapabilityRevocationState::default();
+                            let g = BTreeMap::new();
+                            let c = BTreeMap::new();
+                            let b = BTreeMap::new();
+                            let n = BTreeMap::new();
+                            let r = BTreeMap::new();
+                            let l = BTreeMap::new();
+                            data.view.effect_authorization_root_data(
+                                &AuthorizationRootCommitmentView {
+                                    grants: &g,
+                                    revocation: &revocation,
+                                    invocation_contexts: &c,
+                                    budget_accounts: &b,
+                                    nonce_records: &n,
+                                    receipts: &r,
+                                    effect_receipt_links: &l,
+                                },
+                                &mut ctx,
+                                1 << 20,
+                            )?;
+                        } else {
+                            let out = data.view.indexed_effect_snapshot(&mut ctx, 1 << 20)?;
+                            assert_eq!(data.memory.used(), baseline + out.fee.bytes());
+                            drop(out);
+                        }
+                        Ok(())
+                    }));
+                match mode {
+                    0 => {
+                        result.unwrap().unwrap();
+                        assert!(!ctx.is_poisoned());
+                    }
+                    1 => {
+                        assert!(matches!(
+                            result.unwrap(),
+                            Err(ControlPageError::Invalid("Effects snapshot metadata codec"))
+                        ));
+                        assert!(ctx.is_poisoned());
+                    }
+                    _ => {
+                        assert!(hit.get());
+                        assert!(result.is_err());
+                        assert!(ctx.is_poisoned());
+                    }
+                }
+                assert_eq!(
+                    data.memory.used(),
+                    baseline,
+                    "api={root_api}, existing={existing}, mode={mode}"
+                );
+                drop(ctx);
+                let memory = data.memory.clone();
+                drop(data);
+                assert_eq!(memory.used(), 0);
+            }
+        }
+    }
+}

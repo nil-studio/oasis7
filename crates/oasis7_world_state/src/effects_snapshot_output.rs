@@ -169,7 +169,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         ctx: &mut ControlPageContext<'_, C>,
         maximum: usize,
     ) -> Result<IndexedEffectSnapshot> {
-        ctx.run(|ctx| {
+        ctx.state_data_phase(|ctx| {
             action_reader::qualify_allocations()?;
             let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
             let result = (|| {
@@ -399,7 +399,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         ctx: &mut ControlPageContext<'_, C>,
         maximum: usize,
     ) -> Result<[u8; 32]> {
-        ctx.run(|ctx| {
+        ctx.state_data_phase(|ctx| {
             action_reader::qualify_allocations()?;
             let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
             let result = (|| {
@@ -415,7 +415,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
                     }
                 }
                 let mut hash = Hash(Sha256::new());
-                authorization::stream_cold_authorization_root(
+                stream_cold_authorization_root(
                     &mut selected.order(OrderKind::Links),
                     view,
                     maximum,
