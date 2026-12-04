@@ -219,7 +219,7 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix
 fi
 
 # Resolve beside this script so fixture repositories and arbitrary cwd work.
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-boundary-limits.conf"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/governance/pr-boundary-limits.conf"
 case "$SLICE_TYPE" in
   Dark)       MAX_LOC="$MAX_LOC_DARK" ;;
   Adapter)    MAX_LOC="$MAX_LOC_ADAPTER" ;;
