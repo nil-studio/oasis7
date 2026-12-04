@@ -2900,7 +2900,7 @@ jobs:
       matrix:
         execution: ${{ fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' && '["signer-protocol-image"]' || needs.select.outputs.workspace_support_signer_context == 'true' && '["signer-context-image"]' || needs.select.outputs.workspace_support_signer_only == 'true' && '["signer-image"]' || needs.select.outputs.workspace_support_host != 'false' && '["host","image"]' || '["image"]') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.execution == 'image' && (fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || fromJSON(needs.select.outputs.plan).test_policy_changed == true) && 60 || 35 }}
     permissions:
       contents: read
       packages: read

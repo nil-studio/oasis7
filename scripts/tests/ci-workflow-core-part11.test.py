@@ -85,6 +85,33 @@ def workflow_step_script(job, name):
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
 
+
+def workspace_support_timeout_cases(job):
+    """Evaluate only this job's finite budget over actual YAML and all lanes."""
+    match = re.search(r'^    timeout-minutes: (\$\{\{.+?\}\})\s*$', job, re.M)
+    assert match, 'support budget must declare its bounded expression'
+    values = {}
+    for execution, scope, changed in itertools.product(
+            ('image', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
+            ('targeted', 'full', 'explicit-full', None), (True, False, None)):
+        expr = match[1][3:-2].strip()
+        for token, value in {
+            'matrix.execution': execution,
+            'fromJSON(needs.select.outputs.plan).scope': scope,
+            'fromJSON(needs.select.outputs.plan).test_policy_changed': changed,
+        }.items():
+            expr = expr.replace(token, repr(value))
+        expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+        expr = re.sub(r'\bfalse\b', 'False', expr)
+        tree = ast.parse(expr, mode='eval')
+        assert all(isinstance(n, (ast.Expression, ast.BoolOp, ast.And, ast.Or,
+                                  ast.Compare, ast.Eq, ast.NotEq, ast.Constant)) for n in ast.walk(tree))
+        actual = eval(compile(tree, '<support-timeout>', 'eval'), {'__builtins__': {}}, {})
+        expected = 60 if execution == 'image' and (scope in ('full', 'explicit-full') or changed is True) else 35
+        assert type(actual) is int and actual == expected, (execution, scope, changed, actual)
+        values[(execution, scope, changed)] = actual
+    return values
+
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):
     """Include Actions' implicit success() instead of evaluating only written YAML."""
     expression = condition.strip().removeprefix('>-').strip()
@@ -231,9 +258,10 @@ class WorkflowCorePart11(unittest.TestCase):
                 'formal-test-build': 20,
                 'formal-test-build-trusted': 20,
                 'formal-process-tests': 45,
-                'workspace-support-other': 35,
+                'workspace-support-other': 60,
             },
             '.github/workflows/rust-full.yml': {
+                'workspace-support-other': 60,
                 'formal-endpoint-build': 35,
                 'formal-endpoint-build-trusted': 35,
                 'formal-test-build': 20,
@@ -250,6 +278,12 @@ class WorkflowCorePart11(unittest.TestCase):
             for job_name, max_minutes in limits.items():
                 with self.subTest(workflow=rel_path, job=job_name):
                     self.assertIn(job_name, jobs)
+                    if job_name == 'workspace-support-other':
+                        budgets = workspace_support_timeout_cases(jobs[job_name])
+                        self.assertLessEqual(max(budgets.values()), max_minutes)
+                        for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                            self.assertLess(int(step), min(budgets.values()))
+                        continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
                     actual = int(match.group(1))
