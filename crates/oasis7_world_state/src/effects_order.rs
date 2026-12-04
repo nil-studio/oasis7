@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 
 const NONE: u64 = u64::MAX;
 const MAX_PATH: usize = 128;
+#[path = "effects_prefix.rs"]
+mod prefix;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(try_from = "[u64; 17]", into = "[u64; 17]")]
@@ -90,13 +92,16 @@ impl Default for OrderHead {
 
 // Implemented only by the same Effects transaction adapter. All reads, key
 // comparisons and writes consume its existing continuous work/IO allowance.
-trait EffectsOrderStore {
+trait EffectsOrderRead {
     fn read(&mut self, id: u64) -> Result<Node>;
+    fn compare_nodes(&mut self, a: Node, b: Node) -> Result<Ordering>;
+}
+trait EffectsOrderStore: EffectsOrderRead {
     fn write(&mut self, id: u64, value: Option<Node>) -> Result<()>;
     fn compare(&mut self, incoming: &[u8], node: Node) -> Result<Ordering>;
 }
 
-fn child(io: &mut impl EffectsOrderStore, id: u64, parent: u64) -> Result<Option<Node>> {
+fn child(io: &mut impl EffectsOrderRead, id: u64, parent: u64) -> Result<Option<Node>> {
     if id == NONE {
         return Ok(None);
     }
@@ -111,7 +116,7 @@ fn child(io: &mut impl EffectsOrderStore, id: u64, parent: u64) -> Result<Option
     }
     Ok(Some(n))
 }
-fn refresh(io: &mut impl EffectsOrderStore, id: u64, n: &mut Node) -> Result<i64> {
+fn refresh(io: &mut impl EffectsOrderRead, id: u64, n: &mut Node) -> Result<i64> {
     let l = child(io, n.left, id)?;
     let r = child(io, n.right, id)?;
     let lh = l.map_or(0, |x| x.height);
@@ -602,57 +607,64 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
     }
     // Each edge is descended/popped once; only the bounded path and one prior
     // fixed node survive a callback. SMT/value lookup IO is still fully charged.
-    fn inorder(&mut self, mut visit: impl FnMut(&mut Self, Node) -> Result<()>) -> Result<u64> {
+    fn inorder(&mut self, visit: impl FnMut(&mut Self, Node) -> Result<()>) -> Result<u64> {
         let head = self.head()?;
-        let mut path = [(NONE, NONE); MAX_PATH];
-        let mut depth = 0;
-        let (mut id, mut parent) = (head.root, NONE);
-        let mut previous = None;
-        let mut count = 0u64;
-        while id != NONE || depth != 0 {
-            while id != NONE {
-                if depth == MAX_PATH {
-                    return Err(bad("Effects ordered path"));
-                }
-                let n = child(self, id, parent)?.ok_or_else(|| bad("Effects inorder node"))?;
-                path[depth] = (id, parent);
-                depth += 1;
-                parent = id;
-                id = n.left;
+        inorder(self, head, visit)
+    }
+}
+
+fn inorder<S: EffectsOrderRead>(
+    io: &mut S,
+    head: OrderHead,
+    mut visit: impl FnMut(&mut S, Node) -> Result<()>,
+) -> Result<u64> {
+    let mut path = [(NONE, NONE); MAX_PATH];
+    let mut depth = 0;
+    let (mut id, mut parent) = (head.root, NONE);
+    let mut previous = None;
+    let mut count = 0u64;
+    while id != NONE || depth != 0 {
+        while id != NONE {
+            if depth == MAX_PATH {
+                return Err(bad("Effects ordered path"));
             }
-            depth -= 1;
-            let (current, expected_parent) = path[depth];
-            let n = child(self, current, expected_parent)?
-                .ok_or_else(|| bad("Effects inorder node"))?;
-            let mut measured = n;
-            if refresh(self, current, &mut measured)?.abs() > 1
-                || measured.height != n.height
-                || measured.count != n.count
-                || measured.eligible_count != n.eligible_count
-            {
-                return Err(bad("Effects ordered summary"));
-            }
-            if let Some(before) = previous
-                && self.compare_nodes(before, n)? != Ordering::Less
-            {
-                return Err(bad("Effects ordered key sequence"));
-            }
-            count = count
-                .checked_add(1)
-                .ok_or_else(|| bad("Effects traversal count"))?;
-            if count > head.count {
-                return Err(bad("Effects traversal count"));
-            }
-            visit(self, n)?;
-            previous = Some(n);
-            parent = current;
-            id = n.right;
+            let n = child(io, id, parent)?.ok_or_else(|| bad("Effects inorder node"))?;
+            path[depth] = (id, parent);
+            depth += 1;
+            parent = id;
+            id = n.left;
         }
-        if count != head.count {
+        depth -= 1;
+        let (current, expected_parent) = path[depth];
+        let n = child(io, current, expected_parent)?.ok_or_else(|| bad("Effects inorder node"))?;
+        let mut measured = n;
+        if refresh(io, current, &mut measured)?.abs() > 1
+            || measured.height != n.height
+            || measured.count != n.count
+            || measured.eligible_count != n.eligible_count
+        {
+            return Err(bad("Effects ordered summary"));
+        }
+        if let Some(before) = previous
+            && io.compare_nodes(before, n)? != Ordering::Less
+        {
+            return Err(bad("Effects ordered key sequence"));
+        }
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| bad("Effects traversal count"))?;
+        if count > head.count {
             return Err(bad("Effects traversal count"));
         }
-        Ok(count)
+        visit(io, n)?;
+        previous = Some(n);
+        parent = current;
+        id = n.right;
     }
+    if count != head.count {
+        return Err(bad("Effects traversal count"));
+    }
+    Ok(count)
 }
 
 #[cfg(test)]
@@ -660,7 +672,7 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
 mod tests;
 
 impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
-    EffectsOrderStore for OrderIo<'_, '_, '_, M, R, W, C>
+    EffectsOrderRead for OrderIo<'_, '_, '_, M, R, W, C>
 {
     fn read(&mut self, id: u64) -> Result<Node> {
         let n: Node = self
@@ -673,6 +685,14 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
         self.anchor(n, true)?;
         Ok(n)
     }
+    fn compare_nodes(&mut self, a: Node, b: Node) -> Result<Ordering> {
+        OrderIo::compare_nodes(self, a, b)
+    }
+}
+
+impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
+    EffectsOrderStore for OrderIo<'_, '_, '_, M, R, W, C>
+{
     fn write(&mut self, id: u64, value: Option<Node>) -> Result<()> {
         if let Some(n) = value {
             if n.id != id {
