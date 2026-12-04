@@ -113,6 +113,17 @@ fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
         (true, false, true),
     ] {
         let (mut hot, mut receipts) = fixture(linked, second);
+        if linked && !second && !alias {
+            let audit = hot
+                .capability_authorization_receipts
+                .get_mut("audit")
+                .unwrap();
+            audit.committed_effect_receipt_id = Some("historical-first-".repeat(1024));
+            audit.committed_effect_receipt_ids = (0..128)
+                .map(|i| format!("{}-{i:04}", "shared-prefix-".repeat(64)))
+                .collect();
+            hot.refresh_capability_authorization_root().unwrap();
+        }
         if alias {
             hot.capability_authorization_receipts
                 .get_mut("audit")

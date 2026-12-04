@@ -69,8 +69,7 @@ impl DiskPages {
         }
         // The raw Vec and Arc/header are paid before allocating or reading.
         let fee = memory.reserve(len + std::mem::size_of::<Vec<u8>>() + 128, class)?;
-        let mut bytes = Vec::with_capacity(len);
-        bytes.resize(len, 0);
+        let mut bytes = vec![0u8; len];
         let file = store.file.as_mut().unwrap();
         file.seek(SeekFrom::Start(offset))
             .expect("seek large fixture page");
