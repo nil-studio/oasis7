@@ -178,3 +178,79 @@ fn action_serialize_remains_compatible_with_legacy_derive_fixtures() {
         },
     );
 }
+
+const ROTATION_ORACLE_V2: &[u8] = include_bytes!("test_data/action_serde_v2_rotation.json");
+const ROTATION_ORACLE_SHA256: &str =
+    "a6589b664cbd983a2e84bd10dad08665285687af4eac52fc67bba7eb3f3814b5";
+
+#[test]
+fn independent_rotation_abi_completes_the_92_top_level_oracle() {
+    use super::{BootstrapFinalityKeyRotationRoleV1, FinalityKeyRotationRoleV1};
+
+    assert_eq!(sha256_hex(ROTATION_ORACLE_V2), ROTATION_ORACLE_SHA256);
+    let oracle: Value = serde_json::from_slice(ROTATION_ORACLE_V2).unwrap();
+    assert_eq!(oracle["format"], "action-rotation-abi-oracle-v2");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+
+    let legacy: Vec<Action> = serde_json::from_slice(ALL_VARIANTS_JSON).unwrap();
+    let mut tags = std::collections::BTreeSet::new();
+    for action in &legacy {
+        let json = serde_json::to_value(action).unwrap();
+        assert!(tags.insert(json["type"].as_str().unwrap().to_owned()));
+    }
+    assert_eq!(tags.len(), 90);
+    for (offset, sample) in samples.iter().enumerate() {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let tag = sample["tag"].as_str().unwrap();
+        assert_eq!(sample["index"].as_u64(), Some(90 + offset as u64));
+        assert!(tags.insert(tag.to_owned()));
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+        assert_eq!(serde_json::to_value(&action).unwrap()["type"], tag);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&action).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&action).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&action).unwrap()).unwrap(),
+            sample["trace"]
+        );
+
+        // Structurally valid vectors with dummy signatures; this fixes the
+        // exact preimages, not authorization or cryptographic proof validity.
+        let (old, new, governance) = match &action {
+            Action::RotateGovernanceValidatorFinalityKeyV1 { body, .. } => (
+                body.signing_bytes(FinalityKeyRotationRoleV1::OldKeyAuthorization)
+                    .unwrap(),
+                body.signing_bytes(FinalityKeyRotationRoleV1::NewKeyPossession)
+                    .unwrap(),
+                body.authorization.signing_bytes(&action).unwrap(),
+            ),
+            Action::RotateGovernanceBootstrapFinalityKeyV1 { body, .. } => (
+                body.signing_bytes(BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization)
+                    .unwrap(),
+                body.signing_bytes(BootstrapFinalityKeyRotationRoleV1::NewKeyPossession)
+                    .unwrap(),
+                body.authorization.signing_bytes(&action).unwrap(),
+            ),
+            _ => panic!("unexpected rotation fixture"),
+        };
+        for (field, bytes) in [
+            ("old_preimage_hex", old),
+            ("new_preimage_hex", new),
+            ("governance_preimage_hex", governance),
+        ] {
+            assert_eq!(hex::encode(bytes), sample[field].as_str().unwrap());
+        }
+    }
+    assert_eq!(tags.len(), 92);
+}
