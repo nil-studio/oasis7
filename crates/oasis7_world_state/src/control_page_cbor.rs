@@ -228,6 +228,65 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             action_reader::tree_charge::<String, String>(entries)
         })
     }
+    /// Canonical SHA-256 DATA over a borrowed value. The caller retains all
+    /// source children; both encoding passes share this context's continuous
+    /// work and paid temporary allocator. This does not qualify external input
+    /// construction, a source, or execution authority.
+    pub fn canonical_sha256<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+    ) -> Result<ReservedValue<String>> {
+        self.run(|ctx| {
+            use sha2::{Digest, Sha256};
+            use std::fmt::Write as _;
+            action_reader::qualify_allocations()?;
+            let length = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut io::sink(),
+            )?;
+            let blocks = length
+                .checked_add(63)
+                .ok_or(ControlPageError::Invalid("hash length"))?
+                / 64;
+            ctx.charge_work(
+                blocks
+                    .checked_add(1)
+                    .ok_or(ControlPageError::Invalid("hash work"))?,
+                length,
+            )?;
+            struct Hash(Sha256);
+            impl Write for Hash {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    self.0.update(bytes);
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    Ok(())
+                }
+            }
+            let mut hash = Hash(Sha256::new());
+            let actual = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, value, &mut hash)?;
+            if actual != length {
+                return Err(ControlPageError::Invalid("canonical hash length changed"));
+            }
+            ctx.charge_work(32, 64)?;
+            let fee = ctx
+                .memory
+                .reserve(std::mem::size_of::<String>() + 64, MemoryClass::Ordinary)?;
+            let mut result = String::with_capacity(64);
+            if result.capacity() > 64 {
+                return Err(ControlPageError::Invalid("hash output capacity"));
+            }
+            for byte in hash.0.finalize() {
+                write!(&mut result, "{byte:02x}").expect("String write");
+            }
+            Ok(fee.retain(result))
+        })
+    }
+
     fn check(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);

@@ -486,5 +486,15 @@ fn command_module_events_pay_children_before_copy_and_keep_exact_bodies() {
         assert_eq!(stage.events().count(), 0);
         assert_eq!(memory.used(), before);
         assert!(world.journal.events.is_empty());
+        drop(stage);
+        drop(ctx);
+        let mut shallow = work();
+        shallow.max_depth = 2;
+        let mut ctx = ControlPageContext::new(&memory, &mut budget, shallow, 1000, || false).unwrap();
+        let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+        let before = memory.used();
+        assert!(stage.push(&world, &body, &None, &mut ctx).is_err());
+        assert_eq!(stage.events().count(), 0);
+        assert_eq!(memory.used(), before);
     }
 }

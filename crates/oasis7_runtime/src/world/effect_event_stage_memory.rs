@@ -112,19 +112,29 @@ pub(super) fn event<C: FnMut() -> bool>(
             },
         ) => strings(&[intent_id, authorization_receipt_id, effect_receipt_id])?,
         WorldEventBody::ReceiptAppended(r) => receipt(r, work)?,
-        WorldEventBody::ModuleEmitted(r) => add(
-            strings(&[&r.module_id, &r.trace_id, &r.kind])?,
-            json(&r.payload, 3, work)?,
-        )?,
+        WorldEventBody::ModuleEmitted(r) => {
+            let oasis7_wasm_abi::ModuleEmitEvent { module_id, trace_id, kind, payload } = r;
+            work.charge_depth(4, 0, 3)?;
+            add(strings(&[module_id, trace_id, kind])?, json(payload, 3, work)?)?
+        }
         WorldEventBody::ModuleStateUpdated(r) => {
-            add(strings(&[&r.module_id, &r.trace_id])?, r.state.len())?
+            let oasis7_wasm_abi::ModuleStateUpdate { module_id, trace_id, state } = r;
+            work.charge_depth(3, 0, 3)?;
+            if !state.is_empty() { work.charge_depth(state.len() as u64, 0, 4)?; }
+            add(strings(&[module_id, trace_id])?, state.len())?
         }
         WorldEventBody::ModuleRuntimeCharged(r) => {
-            strings(&[&r.module_id, &r.trace_id, &r.payer_agent_id])?
+            let crate::ModuleRuntimeChargeEvent {
+                module_id, trace_id, payer_agent_id, compute_fee_kind: _, compute_fee_amount: _,
+                electricity_fee_kind: _, electricity_fee_amount: _, input_bytes: _, output_bytes: _,
+                effect_count: _, emit_count: _,
+            } = r;
+            work.charge_depth(12, 0, 3)?;
+            strings(&[module_id, trace_id, payer_agent_id])?
         }
         WorldEventBody::Domain(crate::DomainEvent::ModuleTickScheduleUpdated {
-            instance_id, ..
-        }) => instance_id.len(),
+            instance_id, next_tick: _,
+        }) => { work.charge_depth(3, 0, 4)?; instance_id.len() },
         _ => return Err(StageError::Invalid("unsupported effect stage event")),
     };
     work.charge(1, children as u64)?;
