@@ -640,8 +640,17 @@ run_signed_read_protocol_contract_tests() {
 }
 
 run_game_client_cli_contracts() {
-  local phase=${1:-all}
-  run_cargo test -p oasis7_game_client --test dev_test_cli --locked
+  local phase=all skip_dev_test_cli=false
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --skip-dev-test-cli) skip_dev_test_cli=true ;;
+      *) phase="$1" ;;
+    esac
+    shift
+  done
+  if [[ "$skip_dev_test_cli" != true ]]; then
+    run_cargo test -p oasis7_game_client --test dev_test_cli --locked
+  fi
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
       echo "game-client cross-UID fixture requires an isolated GitHub-hosted Linux runner" >&2
@@ -747,7 +756,7 @@ run_selected_workspace_support() {
     run_oasis7_workspace_support_crate_tests
     return
   fi
-  local selected profile expand_targets expanded_features wasm_checks complete_targets base_target_arg
+  local selected profile expand_targets expanded_features wasm_checks dedup_mode complete_targets base_target_arg
   local -a expanded_args
   selected=$("$ci_python" - "$support_profiles" "$driver_dir" "${support_partition:-all}" "${support_execution:-all}" <<'PY'
 import importlib.util, json, os, sys
@@ -913,12 +922,49 @@ for profile in sorted(profiles):
             features = artifacts.package_features([profile], plan)
         extra, checks = artifacts.support_declared_features(profile, extra, wasm)
         features = list(dict.fromkeys(features + extra))
+    dedup_mode = 'none'
+    if plan_input and not local_check and not expanded and not extra and not wasm:
+        plan_groups = plan.get('groups') if isinstance(plan.get('groups'), list) else []
+        if profile == 'pixel_world_bridge' and 'pixel_world_bridge' in plan_groups:
+            dedup_mode = 'pixel_group'
+        elif (profile in ('oasis7_browser_game_client', 'oasis7_game_client')
+              and profile in cand_ordinary
+              and 'oasis7_required' in plan_groups
+              and 'rust_baseline' in plan_groups
+              and plan.get('ordinary_execution') != 'inline'
+              and 'fast_execution_version' not in plan
+              and 'ordinary_fast_targets' not in plan
+              and 'fast_test_inventory_version' not in plan
+              and 'ordinary_case_prefix_contract_version' not in plan
+              and 'ordinary_unit_test_contract_version' not in plan):
+            ord_partitions = plan.get('ordinary_partitions')
+            clippy_covered = (
+                (plan.get('ordinary_clippy_group') == 'rust_baseline'
+                 and plan.get('ordinary_controls_in_rust_baseline_version') == 1)
+                or ord_partitions is None
+                or (isinstance(ord_partitions, list)
+                    and (ord_partitions == ['all'] or 'controls' in ord_partitions))
+            )
+            ord_covered = (
+                plan.get('scope') in ('full', 'explicit-full')
+                or (isinstance(plan.get('oasis7_required_packages'), list)
+                    and profile in plan['oasis7_required_packages'])
+            )
+            ord_contract = plan.get('ordinary_execution_contract')
+            contract_ok = (
+                ord_contract is None
+                or (isinstance(ord_contract, dict)
+                    and ord_contract.get('mode') in ('artifact-v1', 'artifact-v2')
+                    and profile not in (ord_contract.get('deferred_cases') or {}))
+            )
+            if clippy_covered and ord_covered and contract_ok:
+                dedup_mode = 'ordinary'
     encoded = ';'.join(dict.fromkeys(','.join(fs) or '-' for fs in checks))
-    print(profile + '|' + ('true' if expanded or extra else 'false') + '|' + ','.join(features) + '|' + encoded)
+    print(profile + '|' + ('true' if expanded or extra else 'false') + '|' + ','.join(features) + '|' + encoded + '|' + dedup_mode)
 PY
   ) || return 2
   [[ -n "$selected" ]] || return 0
-  while IFS='|' read -r profile expand_targets expanded_features wasm_checks; do
+  while IFS='|' read -r profile expand_targets expanded_features wasm_checks dedup_mode; do
     [[ "${OASIS7_SUPPORT_CAPACITY:-0}" != 1 ]] || support_capacity_snapshot "profile-before:$profile"
     echo "+ support profile: $profile"
     complete_targets=false
@@ -942,8 +988,31 @@ PY
           run_cargo test -p "$profile"
         fi ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
-      oasis7_agent_harness|oasis7_browser_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
-      oasis7_game_client) run_cargo_clippy -p "$profile" --all-targets; run_cargo check -p "$profile" --no-default-features --all-targets --locked; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true; run_game_client_cli_contracts ;;
+      oasis7_agent_harness) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
+      oasis7_browser_game_client)
+        if [[ "$dedup_mode" == ordinary ]]; then
+          echo "+ support profile deduplicated ordinary tests/clippy via oasis7_required + rust_baseline: $profile"
+          run_cargo_clippy -p "$profile" --examples
+        else
+          run_cargo_clippy -p "$profile" --all-targets
+          run_cargo test -p "$profile" "$base_target_arg"
+          [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
+        fi
+        ;;
+      oasis7_game_client)
+        if [[ "$dedup_mode" == ordinary ]]; then
+          echo "+ support profile deduplicated ordinary tests/clippy via oasis7_required + rust_baseline: $profile"
+          run_cargo_clippy -p "$profile" --examples
+          run_cargo check -p "$profile" --no-default-features --all-targets --locked
+          run_game_client_cli_contracts --skip-dev-test-cli
+        else
+          run_cargo_clippy -p "$profile" --all-targets
+          run_cargo check -p "$profile" --no-default-features --all-targets --locked
+          run_cargo test -p "$profile" "$base_target_arg"
+          [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
+          run_game_client_cli_contracts
+        fi
+        ;;
       oasis7_dev_test_worker) run_dev_test_worker_checks; complete_targets=true ;;
       oasis7_wasm_executor)
         # Run the actual Linux worker binary, process/FD and regex integration
@@ -971,6 +1040,14 @@ PY
           complete_targets=true
         else
           OASIS7_WASM_BUILD_STD=0 run_cargo test -p "$profile"
+        fi
+        ;;
+      pixel_world_bridge)
+        if [[ "$dedup_mode" == pixel_group ]]; then
+          echo "+ support profile deduplicated lib tests via pixel_world_bridge group: $profile"
+        else
+          run_cargo test -p "$profile" "$base_target_arg"
+          [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
         fi
         ;;
       *) run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;

@@ -838,3 +838,42 @@ flowchart TB
 | 原 `consensus_action_payload`、`correlation`、decode 适配器、`module_source_compiler` 与 `world_service*` | `oasis7_world_service`（`#6607`、`#6613` 等） | `L3` | **已归位**；由 `oasis7_world_service`、`runtime-protocol` / `lifecycle-cli` 回归及 `scripts/cargo-dev-architecture.py` 守护 |
 | 原 `L4` / `L3` 消费者（`protocol_tools`、`chain_runtime`、`ops_tools`、`client_cli`、`model_provider`、`viewer_codec`、`provider_tools`、`viewer_runtime`）的 `oasis7` 伞包依赖 | 各自直连原生 owner（`oasis7_world_service`、`oasis7_runtime_host`、`oasis7_simulator`、`oasis7_agent_harness`、`oasis7_agent_api` 等） | `L4` / `L3` | **已清零并锁定**；`scripts/cargo-dev-architecture.json` 已为上述全部 crate 锁定对 `oasis7` 的禁止边 |
 | 原 `crates/oasis7/tests/*.rs` 集成测试与 `crates/oasis7/src/simulator/tests/`；根 `Cargo.toml` 成员与 CI 范围 | 对应 owner crate 集成测试目录（`oasis7_world_state`、`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_world_service`）与 `tools/scenario_test_runner` | `L2` / `L3` / `L4` | **已归位并退役**；`crates/oasis7` 已于 `#7440` 从 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 移除 |
+
+<a id="runtime-action-schema-and-execution"></a>
+#### 6.5.4 Action 单一类型事实源、共享解码与领域执行（Current / Target）
+
+本条承接 [Rust 协议权威与产物治理](../engineering/rust-governance/rust-engineering-contracts.design.md#action-schema-codegen-contract) 与 [确定性执行 REQ-DWE-001](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) 的适用部分。Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607。产品规则、权限、收费和公开协议不因工程收敛改变；本条不授予新的产品、持久化或部署能力。
+
+**决策**：保留现有强类型 Action 及真实领域分支，采用同一 host AST 生成器、紧凑静态描述及公共预算基元。避免一次性外部协议改写、动态 Value 驱动业务执行、每消费者重复维护 Action 字段表，或另造第二事务系统。普通 Action 新增/改字段时，人工修改应局限于唯一类型定义、必要稳定 ABI/领域 metadata、业务 handler/授权及独立回归；WAL、CAS、网络搬运、快照、恢复、通用 codec/预算和提交框架不因普通业务变体新增分支。真正新的协议、容器或权限语义仍须独立审定。
+
+| Owner / 能力 | 现状（current） | 目标（target）与不可越界职责 |
+| --- | --- | --- |
+| `oasis7_agent_api` | 公开 Action 与现有借用 Serialize | 唯一强类型定义及明确稳定 wire name/index、字段顺序、Serde 行为和必要 metadata；生成等价 serializer，不新增对 Proto 的依赖 |
+| `oasis7_proto`、`oasis7_wasm_abi`、`oasis7_domain_types` | 预检、MemoryBudget、canonical stream/compare、领域纯类型 | Proto 提供业务无关的受控 frame/游标，WASM ABI 保有 canonical codec，原类型 owner 提供同源纯校验/default hook |
+| `oasis7_client_api` | 共用网络信封语法，但仍有整包 Value | native 完整共享 Action seed、实际需要的布局/元数据和借用 grammar；不拥有 WorldState 持久信封，不依赖 WorldState/Runtime |
+| `oasis7_world_state` | 已合入 [控制页原件 DATA reader](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)，局部递归生成 | 保留本地 ActionEnvelope、CommittedRecipeOrigin、页/slot/root/IO 与保费 raw owner；同帧组合共享 seed；不恢复逐 Action 持久 leaf，不授予执行/GC 权力 |
+| `oasis7_world_service` | 现行普通 Serde 网络 adapter | 真实请求使用共享 seed 与自身 DTO/信封，保留 [网络协议边界](design.md#des-runtime-orthogonal-wire-v2)、版本、签名、资源、错误和历史兼容合同 |
+| `oasis7_runtime` | ordinary 与 module tick 有不同编排，原 staged transaction 已有权威边界 | 内部类型化领域命令/已验证上下文，复用原 prepare/install/commit；业务 handler 不另建权威；[模块订阅](module/module-subscription-filters.design.md#des-filter-001) 与 [Guest ABI](wasm/wasm-sdk.design.md#sdk-wire-owner) 不变 |
+
+实际编译依赖沿现有 WorldState(native)→Client API→Agent API/Proto/WASM ABI，WorldService 复用 Client API；不引入反向业务依赖或为解决 orphan rule 搬迁持久信封。共享层不反向了解状态记录、服务 DTO 或执行资格。架构环与 PR 白名单按[现行切片规范](../engineering/workflow/pr-slicing-and-circuit-breaker.md)独立核对，不能由 Cargo 边合法性推导任意跨环同片修改。
+
+**共享受控解码的安全合同（target）**：
+
+- 选定 Proto 私有字段/构造的 `DecodeFrame` + 无捕获函数指针根构造，Client API 使用私有 seed trait 或本地 seed 类型处理孤儿规则；不把 Proto trait 交给下游任意实现外部类型。根入口借用 caller 同一 MemoryBudget、连续 Work 与取消，不另建预算池；WorldState 保留自己的 operation/IO/poison 与本地信封组合。
+- 根 frame 先建立，逐次分配前预留并同池累加 reservation；中间 typed child 仅在受审根构造链内构造，全部校验成功后整棵值一次 retain 为 `ReservedValue<T>`。原 raw、部分 typed、索引与 compare scratch 实际重叠时累计收费；Err、取消、panic unwind 时先析构值再返费。具体可见性、签名及可信根集合须经跨 crate 编译和反例确认后才可成为共享接口。
+- 无捕获 `fn` 只消除局部捕获外部容器的直接逃逸，不证明任意安全 Rust 回调无全局副作用、`mem::forget`、clone/内部可变性或通过 verify/cancel 转移对象。公开普通消费入口仅返回保费 owner；封闭构造/验证调用链须限制和审查，verify 只读无未计费复制或缓存，取消仅提供检查能力。不公开任意 T/closure 生产扩展、裸 child 脱离 frame、unchecked unreserve 或通用 into_inner；无法证明组合安全则收窄具体 owner 根函数并复审，不改走移动持久信封的方案。
+- 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader) 和 [网络兼容合同](design.md#des-runtime-orthogonal-wire-v2) 各自保持，不一概强制网络 canonical。
+- 预算只覆盖受管理内存分配和已规定的 Work/IO，非 allocator 元数据、栈、TLS/内核或全进程 RSS。具体容量/容器与工具链资格见[控制页 reader 合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)；共享 native 资格不能推断 wasm32 资格。
+
+**领域执行与授权（target）**：先核对真正重复的领域族，例如 CollectData/Authenticated；已共用 handler 的 InstallModule 四种与 RedeemPower/Signed 不再为抽象重复改造。不同签名域、主体、必需证明、执行方式或生命周期保持独立语义，不能归一成任意 optional proof；仅在合法 module resolution 后比较共同领域输入。内部命令不替代公开 ActionEnvelope，不改变 guest 所见 wire。
+
+普通 `step_inner` 与 `run_modules_for_current_tick` 的单 Action 编排共享认证、安全替代 guard、规则/Pricing、费用、结果安装、事件/后续、拒绝与回执职责；合法差异用 typed context 保留，特别是 Economy 模块解析、PreAction（Move 的 General/Pricing）、Rule Modify 及剥权、执行、PostAction 与 PostEvent 的真实阶段和拒绝分支顺序。沿 §6.2 现有 StagedRootTransaction/PreparedControlDelta 及唯一提交/安装边界实现，保持 FIFO、dedup、normal/resume、失败原子性、exactly-once、冷恢复、回执和 effect 权限。不得通过重写所有 Action、全量 World clone 改造或新增另一 commit owner 达成表面统一。
+
+**迁移与验收**：
+
+1. 先固定独立 ABI/旧 WASM corpus，并并行证明上述根 frame 的跨 crate 组合、逃逸/析构反例和迁移实际有效 churn；未证明的共享接口不进入活跃路径。保留现有 Reader 及历史回归。
+2. 通用基元和 owner hook 就绪后，按同一生成器 Dark 落地完整 Client API seed；随后 Adapter 接入真实 SnapshotView 并同片删除被替代的重复生成体，持久信封仍在 WorldState。资格、CI scope 和独立 feature fixture 一并保持。禁止半覆盖 active reader 或长期双源。
+3. 独立 corpus 与共享 SnapshotView 均就绪后，迁移真实 WorldService 借用 grammar、adapter 和必要 Cutover；再迁移同源 Serialize/稳定标签，分别证明原字节与旧 guest 兼容。活跃入口切换与大体积无调用清理按现行门禁分片，原协议 owner 决定确需的兼容变更。
+4. 在已证领域样板上推进实际普通/模块管线等价与恢复验收；最后核实无消费方的旧映射和过渡层才退役。用实际普通新增变体/嵌套字段变更演练记录人工基础设施触点（目标 0）、人工/生成 LOC 与 PR/CI 成本，保留独立历史 oracle，不把估算或分支绿当集成结果。
+
+已有证据范围：完整递归 WorldState opt-in Reader 已实现；独立历史样本与现行网络入口差分已有 [WorldService 回归](../../crates/oasis7_world_service/src/action_schema_pilot_consumers.rs)。两入口通过不证明同一共享生产 decoder、全嵌套独立 oracle、物理 CAS/Host 切流、旧 WASM 二进制等价或全量执行恢复。后继必须分别在实际候选执行 A) compile-fail 与运行反例（foreign pool、N/N−1、先 Drop 后返费、连续 Work/IO、取消/Err/unwind、并存峰值），B) 原 JSON/ordinary CBOR/packed/canonical/trace/签名及全递归分支的独立 oracle，C) 真实 SnapshotView/WorldService/Runtime 消费与旧 guest、权限、费用、事件、故障恢复轨迹。Stage S1 现有主航道不被本收敛任务暂停、替代或改变 authority；触及共享执行写入面先协调当前 owner。实施证据与当前切片归属在 [#8285](https://github.com/nil-studio/oasis7/issues/8285) 及其任务记录维护，不在本设计复制过程状态。

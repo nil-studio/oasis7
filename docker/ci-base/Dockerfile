@@ -1,6 +1,6 @@
 ARG UBUNTU_BASE
-ARG NODE_BASE=node:24-bookworm-slim
-ARG WEB_NODE_BASE=node:22-bookworm-slim
+ARG NODE_BASE=node:26-bookworm-slim
+ARG WEB_NODE_BASE=node:26-bookworm-slim
 ARG RUST_BASE=rust:1.96.0-bookworm
 FROM ${RUST_BASE} AS rust-tools
 FROM ${NODE_BASE} AS node-tools
@@ -121,10 +121,10 @@ RUN bash -euo pipefail -c '\
 # The trusted extended regression runner uses the original external Docker
 # daemon for the canonical WASM build. This image contains only the clients.
 FROM rust-build AS rust-full-regression
-COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node22/bin/node
-COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node22/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node22/bin/npx \
+COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node26/bin/node
+COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx \
     && install -d -m 0755 /.cache \
     && install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7
 COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker
@@ -133,13 +133,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends clang llvm \
     && rm -rf /var/lib/apt/lists/*
 
-# Release Web keeps its original Node22 and headed Xvfb gate. Node24 remains
-# the inherited action runtime; consumers explicitly select the Node22 CLI.
+# Release Web uses Node26 for browser tooling and the release CLI,
+# retaining the headed Xvfb gate and explicit CLI installation path.
 FROM rust-viewer AS rust-release-web
-COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node22/bin/node
-COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node22/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node22/bin/npx \
+COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node26/bin/node
+COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx \
     && apt-get update \
     && apt-get install -y --no-install-recommends netcat-openbsd xvfb xauth \
     && rm -rf /var/lib/apt/lists/*

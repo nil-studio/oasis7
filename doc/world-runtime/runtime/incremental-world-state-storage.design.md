@@ -447,6 +447,7 @@ B2必须由同一World/control owner维护identity到全部locator及capability-
 后继paged/index实现复用此操作与安装职责，再由opaque owner按值持唯一World并隐藏mutable legacy访问；cold snapshot通过独立fallible读页接口构造同一DTO/commitment。完整identity/eligible/link页、同Root TX、预算、mixed E与durable后的真实发布许可仍须实际接线，本接口前置不授WorldReady或完成LWS1B。
 
 
+<a id="iws-action-original-reader"></a>
 ### 原 Action DATA 的预算准入读取
 
 Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；承接原有有界资源与完整原件义务。#8265/#8266 提供 `SnapshotView::read_action_original`，仅从当前 snapshot 的 PendingActions 页读同一个 `ActionEnvelope`。沿既有 Ordinary 同池 source、完整 RootSet、页/slot/长度/hash 核验，不授队列位置、执行权或提交许可；Runtime owner 接线仍归 #8159 后继。
@@ -469,6 +470,10 @@ Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4
 
 选中 action_seed_codegen profile 必须先完成工具 test/clippy，再串行执行独立五配置 public-API fixture：normal/raw_value 成功，preserve_order/arbitrary_precision/未知 rustc 真实拒绝且零新增 charge/source-read。fixture 由同一字段图生成自有普通 Rust 构造模块，构造全部 Action 变体，不动态 include 其他 Cargo 包的测试源、不复制 reader。normal/raw_value 同时通过公开 API 验证真实 owned child 构造后的取消回收、整操作 N/N-1 准入边界与非空 Set split；N/N-1 不代表逐分配点或 RSS 证明。fixture 与 harness 证据分开，不计成业务游戏验证。生成一致性、完整原库回归与可信 source→profile 规划仍须准确来源执行，不能用模拟 inventory 代签。
 
+
+**共享 seed 的演进边界（target）**：按 [Action 共享解码架构](../design-architecture-and-migration.md#runtime-action-schema-and-execution) 复用现有 reader 与 host AST 工具，先完整落地 Client API native Action 闭包，再由 WorldState 同帧组合本地 ActionEnvelope/CommittedRecipeOrigin 并删除已替代的旧生成体；不移动持久类型或重建 92 类 leaf。ControlPageContext 继续拥有物理 IO、操作限额、poison 与 root/range/hash，借用同 caller Memory/Work/cancel 进入 Proto 的受控 frame。严格 canonical compare、原 bytes、所有分配资格、同池收费、原错误/取消语义不变；不得将网络普通 CBOR fallback 引入存储入口。Ledger prefix/非空、治理签名最多32且去重、纯默认值须由原 owner 同源规则与原 Serde 对照，保持闭合语义指纹的 fail-closed 防线。共享接口的可信根与先析构后返费须先通过编译/运行反例；现有局部 reader 不是已共享的生产入口。
+
+迁移验收须保留本节现行完整库/五配置 public-API fixture、92 类真实 capture/seal/read 与独立历史差分；在实际组合版本核对 raw+typed+compare 峰值、N/N−1、取消/Err/unwind、foreign pool/slot/root、连续 Work/IO 和释放顺序。现有原件 DATA 测试不代表物理 CAS、FIFO 执行、恢复或 GC authority 验收。网络协议及公开意图的限制另见 [正交 wire](../design.md#des-runtime-orthogonal-wire-v2)，不得用网络 4KiB 上限截断合法控制页历史原件。
 
 ### Opt-in cold pending-actions World owner
 

@@ -242,6 +242,20 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-ad3ea59c-596c-4
 
 后续有跨语言复用需要时，可先提取真实 handler 使用的唯一 typed DTO，以既有 JSON fixtures 证明同义，再将该 component 的输入权威迁到 Rust。profile 继续拥有 routes/auth/error/limits 与业务收窄；同一 component 的人工定义和生成定义不能同时成为可编辑真源。
 
+<a id="action-schema-codegen-contract"></a>
+#### Action 递归生成与受控共享的工程合同（Current / Target）
+
+Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-003](rust-engineering-contracts.prd.md#req-rust-003)、[REQ-RUST-002](rust-engineering-contracts.prd.md#req-rust-002)。产品适用性：N/A；reason=开发期生成、类型依赖与共享资源接口治理；scope=Action 类型闭包、生成器及其消费者。运行时所有权、协议及业务合同由 [Runtime Action 架构](../../world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution) 拥有。
+
+- 现有 `tools/action_seed_codegen` 保留根 Cargo workspace 与受跟踪根 Cargo.lock，独立 `tests/fixtures/json_features` 保持自身 Cargo.lock/standalone 资格验证。生成器是 host 开发期工具，不进入产品 normal/build 或 Guest 构建闭包；native allocation qualification 的 build.rs 只核实适用工具链/锁/表示资格，不运行生成器。
+- 唯一输入是 Rust 类型及原 owner 显式稳定 ABI/语义 metadata，manifest/生成 Rust 为可审、确定性受管输出，不可手改形成第二真源。复用当前实际 `--check`、source_declarations.tsv 与 semantic_contracts.txt（含绑定图和 custom/default 语义摘要；保持现有 BLAKE3 合同，不强改为其他 profile 的 manifest 形式）。原工具按实际 package/module/definition ID、alias/re-export/cfg、宏/derive/source lock 闭合，扫描嵌套敏感 impl/Drop，按属性 site/type kind 拒绝未知语义；再生成不得自动批准 custom/default/绑定变化，未知类型/属性/feature 失败而非猜测。生成检查、绑定/反事实、实际消费者和可信 CI scope/CodeQL/Dependabot 登记均保留。
+- 共享组合采用 Proto 业务无关基元、Client API 局部 seed trait（避免 orphan rule）、WorldState 本地持久信封；不添加 Client API→WorldState 或 Agent API→Proto 反向边。无捕获根构造不是任意回调无副作用的证明，按 Runtime 合同先核私有 frame、最小可信根调用图、compile-fail 与运行反例，保持原保费 owner/同池连续 Work/IO、失败释放及 native 工具链资格。具体 API 尚待验证，不能将概念签名当已实现接口。
+- 独立兼容 oracle 不由候选 seed/serializer 生成自身 expected。冻结既有90顶层、4 optional 的 v1 JSON/ordinary/packed/trace 与摘要，基于未替换的生产 serializer 独立固定补充 v2（测试语料版本，非网络协议版本）：92 顶层、完整可达递归 enum 分支、default/optional/custom/skip/alias、实际非空容器、签名域、非法边界和 SHA-256 覆盖清单。静态大语料优先根 `fixtures/action_serde_v2/` 或可核验的 binary/紧凑清单；新增路径须精确登记受信 CI scope 并验证 fixture-only 新增/改/删选中 Agent API oracle。crate 内 test_data/fixtures 不享根静态夹具排除；禁止以根 fixtures 隐藏生成代码或测试程序。保持旧 v1 原位及历史证据。
+- 生成体全部计入实际有效 churn；工具和 crate Rust 单文件均≤1200，按自然职责提取 emitter/绑定审计等模块，不用 partN、跨 Cargo concat/include 或压长行。先实测迁移成本、处理临近文件上限，再以 Dark 完整共享生成闭包、Adapter 接入 WorldState 并同片删除旧重复生成体的两步交付为目标。切片限额与架构环以[现行规范](../workflow/pr-slicing-and-circuit-breaker.md)为准，不继承历史一次性 override。活跃 Serialize/标签/网络入口切换独立 Cutover，已证明无消费者的大规模清理可用显式 Allowed-Crates 的 Chore；不能用 Chore 规避活跃切换。
+- 独立五配置 fixture 必须继续实跑正常/raw_value 成功与 preserve_order/arbitrary_precision/未知 rustc 的 fail-closed（未知 rustc wrapper 仅为反例，不签其他真实版本）。实际 feature 统一、目标 `size_of`、Rust/std/serde_json 版本/来源与 build 资格随共享 native 入口核验；重型 seed 不进入 wasm32，仍检查已有 browser/viewer 编译矩阵、Linux/Windows 适用 native qualification，不从编译推断跨平台实际 Reader 测试或 RSS。
+
+本合同已有 WorldState 局部递归生成、Reader 与正式 CI 证据；共享 seed、独立全嵌套 oracle、同源 Serialize 与生产网络切换均为后继目标。真实消费者、源到测试选择和生成拒绝反例随候选 CI 验证；不新增独立门禁或另一套生成器。任务实施与证据由 #8285 关联 Issue/PR 保存。
+
 <a id="real-dto-increment"></a>
 #### 真实 DTO 增量：先收敛 bootstrap 错误 envelope
 

@@ -1851,7 +1851,14 @@ def postgres_execution_proof(config, plan):
                                          proof_refs=refs)
 
 
-def distfs_clippy_targets(config):
+def distfs_clippy_target_features_valid(target, featureless_identities):
+    """Validate v1 feature arguments against the explicit target capability."""
+    identity = tuple(target.get(field) for field in ('package', 'target_kind', 'target_name'))
+    return (target.get('features') == ['test_tier_required']
+            or (target.get('features') == [] and identity in featureless_identities))
+
+
+def distfs_clippy_targets(config, *, featureless_only=False):
     """Resolve the trusted handoff proof from the canonical fast target inventory."""
     keys = config.get('distfs_clippy_target_keys')
     inventory = config.get('ordinary_fast_targets')
@@ -1859,7 +1866,13 @@ def distfs_clippy_targets(config):
             or any(not isinstance(key, str) or not key for key in keys)
             or keys != sorted(set(keys)) or not isinstance(inventory, dict)):
         raise ValueError('invalid DistFS Clippy target keys')
-    identities = set()
+    featureless_keys = config.get('distfs_clippy_featureless_target_keys', [])
+    if (not isinstance(featureless_keys, list)
+            or any(not isinstance(key, str) for key in featureless_keys)
+            or featureless_keys != sorted(set(featureless_keys))
+            or not set(featureless_keys) <= set(keys)):
+        raise ValueError('invalid DistFS Clippy featureless target keys')
+    identities, featureless_identities = set(), set()
     for key in keys:
         target = inventory.get(key)
         if (not isinstance(target, dict)
@@ -1867,12 +1880,16 @@ def distfs_clippy_targets(config):
                        for field in ('package', 'target_kind', 'target_name'))
                 or target['target_kind'] not in ('lib', 'test')
                 or target.get('default_features') is not False
-                or target.get('features') != ['test_tier_required']):
+                or (target.get('features') != ['test_tier_required']
+                    and not (key in featureless_keys and target.get('features') == []))):
             raise ValueError('invalid DistFS Clippy target: ' + key)
-        identities.add((target['package'], target['target_kind'], target['target_name']))
+        identity = (target['package'], target['target_kind'], target['target_name'])
+        identities.add(identity)
+        if key in featureless_keys:
+            featureless_identities.add(identity)
     if len(identities) != len(keys):
         raise ValueError('duplicate DistFS Clippy target identity')
-    return frozenset(identities)
+    return frozenset(featureless_identities if featureless_only else identities)
 
 
 
@@ -2235,7 +2252,7 @@ def validate_config(config):
                 or config.get('architecture_build_policy_version') != ARCHITECTURE_BUILD_POLICY_VERSION):
             raise ValueError('invalid DistFS Clippy capability')
         distfs_clippy_targets(config)
-    elif 'distfs_clippy_target_keys' in config:
+    elif {'distfs_clippy_target_keys', 'distfs_clippy_featureless_target_keys'}.intersection(config):
         raise ValueError('DistFS Clippy target keys require the versioned capability')
     if 'distfs_clippy_commands' in config:
         validate_distfs_clippy_commands(config)
@@ -6773,7 +6790,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
             and {(target['package'], target['target_kind'], target['target_name'])
                  for target in plan['ordinary_fast_targets']} == distfs_targets
-            and all(target['default_features'] is False and target['features'] == ['test_tier_required']
+            and all(target['default_features'] is False and distfs_clippy_target_features_valid(
+                        target, distfs_clippy_targets(config, featureless_only=True))
                     for target in plan['ordinary_fast_targets'])):
         plan.update(distfs_clippy_contract_version=DISTFS_CLIPPY_CONTRACT_VERSION,
                     distfs_clippy_group='rust_baseline')

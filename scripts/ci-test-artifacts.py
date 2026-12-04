@@ -635,7 +635,14 @@ def load_distfs_clippy_commands(scope_config=None):
     return [list(command) for command in commands]
 
 
-def load_distfs_clippy_targets(scope_config=None):
+def distfs_clippy_target_features_valid(target, featureless_identities):
+    """Validate v1 feature arguments against the explicit target capability."""
+    identity = tuple(target.get(field) for field in ('package', 'target_kind', 'target_name'))
+    return (target.get('features') == ['test_tier_required']
+            or (target.get('features') == [] and identity in featureless_identities))
+
+
+def load_distfs_clippy_targets(scope_config=None, *, featureless_only=False):
     """Independently validate the policy data without importing trusted planner code."""
     path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
     config = json.loads(path.read_text(encoding='utf-8'))
@@ -647,7 +654,13 @@ def load_distfs_clippy_targets(scope_config=None):
             or any(not isinstance(key, str) or not key for key in keys)
             or keys != sorted(set(keys)) or not isinstance(inventory, dict)):
         raise ValueError('invalid DistFS Clippy target keys')
-    identities = set()
+    featureless_keys = config.get('distfs_clippy_featureless_target_keys', [])
+    if (not isinstance(featureless_keys, list)
+            or any(not isinstance(key, str) for key in featureless_keys)
+            or featureless_keys != sorted(set(featureless_keys))
+            or not set(featureless_keys) <= set(keys)):
+        raise ValueError('invalid DistFS Clippy featureless target keys')
+    identities, featureless_identities = set(), set()
     for key in keys:
         target = inventory.get(key)
         if (not isinstance(target, dict)
@@ -655,12 +668,16 @@ def load_distfs_clippy_targets(scope_config=None):
                        for field in ('package', 'target_kind', 'target_name'))
                 or target['target_kind'] not in ('lib', 'test')
                 or target.get('default_features') is not False
-                or target.get('features') != ['test_tier_required']):
+                or (target.get('features') != ['test_tier_required']
+                    and not (key in featureless_keys and target.get('features') == []))):
             raise ValueError('invalid DistFS Clippy target: ' + key)
-        identities.add((target['package'], target['target_kind'], target['target_name']))
+        identity = (target['package'], target['target_kind'], target['target_name'])
+        identities.add(identity)
+        if key in featureless_keys:
+            featureless_identities.add(identity)
     if len(identities) != len(keys):
         raise ValueError('duplicate DistFS Clippy target identity')
-    return frozenset(identities)
+    return frozenset(featureless_identities if featureless_only else identities)
 
 
 def validate_distfs_clippy_handoff(plan):
@@ -668,6 +685,7 @@ def validate_distfs_clippy_handoff(plan):
     architecture = plan.get('architecture')
     targets = plan.get('ordinary_fast_targets')
     distfs_targets = load_distfs_clippy_targets()
+    featureless_identities = load_distfs_clippy_targets(featureless_only=True)
     expected_delegated = sorted(f'{p}:{k}:{n}' for p, k, n in distfs_targets)
     contract = resolve_ordinary_execution_contract(plan) if 'ordinary_execution_contract' in plan else None
     if (type(plan.get('distfs_clippy_contract_version')) is not int
@@ -700,7 +718,7 @@ def validate_distfs_clippy_handoff(plan):
             or {(target.get('package'), target.get('target_kind'), target.get('target_name'))
                  for target in targets} != distfs_targets
             or any(target.get('default_features') is not False
-                   or target.get('features') != ['test_tier_required'] for target in targets)):
+                   or not distfs_clippy_target_features_valid(target, featureless_identities) for target in targets)):
         raise ValueError('invalid complete native DistFS Clippy handoff')
 
 
