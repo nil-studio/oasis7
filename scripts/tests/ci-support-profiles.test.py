@@ -1006,6 +1006,180 @@ run_selected_workspace_support
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('support profile completed: wasm_module_observe', result.stdout)
 
+    def test_same_plan_peer_groups_deduplicate_covered_support_profiles_while_keeping_unique_contracts(self):
+        hosted_env = dict(os.environ, GITHUB_ACTIONS='true', RUNNER_OS='Linux',
+                          RUNNER_ENVIRONMENT='github-hosted')
+        hosted_env.pop('OASIS7_LOCAL_CHECK', None)
+        valid_ordinary_contract = {
+            'version': 1,
+            'mode': 'artifact-v2',
+            'candidate_container_eligible': True,
+            'supports_universal_v2': False,
+            'logical_harness_aliases': {},
+            'artifact_partitions': ['component-libs'],
+            'partitions': ['component-libs'],
+            'required_wasm_packages': [],
+            'required_host_docker_wasm_fixtures': [],
+            'delegated_clippy': [],
+            'deferred_cases': {},
+        }
+        targeted = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            test_policy_changed=False,
+            groups=['oasis7_required', 'rust_baseline', 'pixel_world_bridge', 'workspace_support'],
+            oasis7_required_packages=['oasis7_browser_game_client', 'oasis7_game_client'],
+            oasis7_required_wasm_packages=[],
+            ordinary_artifact_delivery_version=2,
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_partitions=['component-libs'],
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['component-libs'],
+            ordinary_execution_contract=valid_ordinary_contract,
+            workspace_support_profile_version=1,
+            workspace_support_profiles=[
+                'oasis7_browser_game_client', 'oasis7_game_client', 'pixel_world_bridge',
+            ],
+            workspace_support_partition_version=1,
+            workspace_support_partitions=['other'],
+        )
+        full = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='full',
+            test_policy_changed=False,
+            groups=['oasis7_required', 'rust_baseline', 'pixel_world_bridge', 'workspace_support'],
+            ordinary_artifact_delivery_version=2,
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_partitions=['component-libs'],
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['component-libs'],
+            ordinary_execution_contract=valid_ordinary_contract,
+            workspace_support_profile_version=1,
+            workspace_support_profiles=['oasis7_agent_api'],
+            workspace_support_partition_version=1,
+            workspace_support_partitions=['other'],
+        )
+        for label, plan in (('targeted', targeted), ('full', full)):
+            with self.subTest(label=label):
+                result = self.invoke('plan:' + json.dumps(plan), environment=hosted_env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('clippy -p oasis7_browser_game_client --examples', result.stdout)
+                self.assertNotIn('clippy -p oasis7_browser_game_client --all-targets', result.stdout)
+                self.assertNotIn('cargo test -p oasis7_browser_game_client', result.stdout)
+                self.assertIn('clippy -p oasis7_game_client --examples', result.stdout)
+                self.assertNotIn('clippy -p oasis7_game_client --all-targets', result.stdout)
+                self.assertIn('cargo check -p oasis7_game_client --no-default-features --all-targets --locked',
+                              result.stdout)
+                self.assertNotIn('cargo test -p oasis7_game_client --lib', result.stdout)
+                self.assertNotIn('cargo test -p oasis7_game_client --test dev_test_cli', result.stdout)
+                self.assertIn('cargo build -p oasis7_game_client --bin oasis7_game_client --locked',
+                              result.stdout)
+                self.assertIn('sudo -n timeout --signal=TERM --kill-after=5s 60s ' + sys.executable
+                              + ' crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py '
+                              'target/debug/oasis7_game_client', result.stdout)
+                self.assertNotIn('cargo test -p pixel_world_bridge --lib', result.stdout)
+                for profile in ('oasis7_browser_game_client', 'oasis7_game_client', 'pixel_world_bridge'):
+                    self.assertIn('+ support profile completed: ' + profile, result.stdout)
+        failed_fixture = self.invoke('plan:' + json.dumps(targeted), environment=hosted_env,
+                                     fail_local_fixture=True)
+        self.assertEqual(failed_fixture.returncode, 41, failed_fixture.stderr)
+        self.assertNotIn('+ support profile completed: oasis7_game_client', failed_fixture.stdout)
+        bad_runner = dict(hosted_env, RUNNER_OS='macOS')
+        missing_isolation = self.invoke('plan:' + json.dumps(targeted), environment=bad_runner)
+        self.assertEqual(missing_isolation.returncode, 2, missing_isolation.stderr)
+        self.assertNotIn('+ support profile completed: oasis7_game_client', missing_isolation.stdout)
+
+    def test_same_plan_deduplication_fails_closed_when_peer_coverage_is_incomplete_or_local(self):
+        base_env = dict(os.environ, GITHUB_ACTIONS='')
+        base_env.pop('OASIS7_LOCAL_CHECK', None)
+        parts = ['runtime', 'component-libs', 'integrations-0', 'integrations-1']
+        valid_ordinary_contract = {
+            'version': 1,
+            'mode': 'artifact-v1',
+            'candidate_container_eligible': False,
+            'supports_universal_v2': False,
+            'logical_harness_aliases': {},
+            'artifact_partitions': parts,
+            'partitions': parts,
+            'required_wasm_packages': [],
+            'required_host_docker_wasm_fixtures': [],
+            'delegated_clippy': [],
+            'deferred_cases': {},
+        }
+        base_plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            test_policy_changed=False,
+            groups=['oasis7_required', 'rust_baseline', 'pixel_world_bridge', 'workspace_support'],
+            oasis7_required_packages=['oasis7_browser_game_client', 'oasis7_game_client'],
+            oasis7_required_wasm_packages=[],
+            ordinary_artifact_delivery_version=1,
+            ordinary_artifact_partition_version=1,
+            ordinary_artifact_partitions=parts,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=parts,
+            ordinary_execution_contract=valid_ordinary_contract,
+            workspace_support_profile_version=1,
+            workspace_support_profiles=[
+                'oasis7_browser_game_client', 'oasis7_game_client', 'pixel_world_bridge',
+            ],
+            workspace_support_partition_version=1,
+            workspace_support_partitions=['other'],
+        )
+        ordinary_negatives = (
+            ('missing_oasis7_required', {'groups': ['rust_baseline', 'workspace_support']}),
+            ('missing_rust_baseline', {'groups': ['oasis7_required', 'workspace_support']}),
+            ('unselected_ordinary_pkg', {'oasis7_required_packages': ['oasis7_runtime']}),
+            ('inline_mode', {'ordinary_execution': 'inline'}),
+            ('fast_execution_v1', {'fast_execution_version': 1}),
+            ('fast_targets', {'ordinary_fast_targets': []}),
+            ('fast_inventory_v1', {'fast_test_inventory_version': 1}),
+            ('case_prefix_v1', {'ordinary_case_prefix_contract_version': 1}),
+            ('unit_test_v1', {'ordinary_unit_test_contract_version': 1}),
+            ('missing_clippy_owner', {'ordinary_clippy_group': 'oasis7_required',
+                                      'ordinary_partitions': ['component-libs']}),
+            ('missing_baseline_controls_v1', {'ordinary_controls_in_rust_baseline_version': 0}),
+            ('inline_contract', {'ordinary_execution_contract': dict(valid_ordinary_contract, mode='inline')}),
+            ('deferred_pkg', {'ordinary_execution_contract': dict(
+                valid_ordinary_contract,
+                deferred_cases={'oasis7_game_client': ['case_a'], 'oasis7_browser_game_client': ['case_b']},
+            )}),
+            ('policy_expanded', {'test_policy_changed': True, 'scope': 'full'}),
+        )
+        for label, override in ordinary_negatives:
+            with self.subTest(label=label):
+                result = self.invoke('plan:' + json.dumps(base_plan | override), environment=base_env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('clippy -p oasis7_browser_game_client --all-targets', result.stdout)
+                self.assertIn('clippy -p oasis7_game_client --all-targets', result.stdout)
+                expected_target = '--all-targets' if override.get('test_policy_changed') else '--lib'
+                self.assertIn('cargo test -p oasis7_browser_game_client ' + expected_target, result.stdout)
+                self.assertIn('cargo test -p oasis7_game_client ' + expected_target, result.stdout)
+                self.assertIn('cargo test -p oasis7_game_client --test dev_test_cli --locked', result.stdout)
+        pixel_missing = self.invoke(
+            'plan:' + json.dumps(base_plan | {'groups': ['oasis7_required', 'rust_baseline', 'workspace_support']}),
+            environment=base_env,
+        )
+        self.assertEqual(pixel_missing.returncode, 0, pixel_missing.stderr)
+        self.assertIn('cargo test -p pixel_world_bridge --lib', pixel_missing.stdout)
+        local_result = self.invoke('plan:' + json.dumps(base_plan),
+                                   environment=dict(base_env, OASIS7_LOCAL_CHECK='1'))
+        self.assertEqual(local_result.returncode, 0, local_result.stderr)
+        self.assertIn('clippy -p oasis7_browser_game_client --all-targets', local_result.stdout)
+        self.assertIn('cargo test -p oasis7_browser_game_client --lib', local_result.stdout)
+        self.assertIn('clippy -p oasis7_game_client --all-targets', local_result.stdout)
+        self.assertIn('cargo test -p oasis7_game_client --lib', local_result.stdout)
+        self.assertIn('cargo test -p pixel_world_bridge --lib', local_result.stdout)
+
 
 class ViewerChecks(unittest.TestCase):
     """Run the real Viewer dispatcher with two independent executable fixtures."""
