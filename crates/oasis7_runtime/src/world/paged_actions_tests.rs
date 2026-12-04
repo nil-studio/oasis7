@@ -243,7 +243,7 @@ fn actual_public_owner_preserves_hot_snapshot_commitment_governance_recipe_and_r
     let before = hot.snapshot();
     let original_envelope = hot.commitment_envelope_v2().unwrap();
     let mut cold = bootstrap(hot.clone(), &p);
-    assert!(cold.world.pending_actions.is_empty());
+    assert!(cold.state().world.pending_actions.is_empty());
     assert_eq!(snapshot(&cold, &p), before);
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
@@ -479,9 +479,9 @@ fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals(
     );
     world.refresh_capability_authorization_root().unwrap();
     let owner = bootstrap(world, &p);
-    let original = owner.world.snapshot();
-    let address = std::ptr::from_ref(&*owner.world);
-    let roots = Arc::clone(&owner.roots);
+    let original = owner.state().world.snapshot();
+    let address = std::ptr::from_ref(&*owner.state().world);
+    let roots = Arc::clone(&owner.state().roots);
     let mut q = quota();
     let mut short = work();
     short.visits_remaining = 0;
@@ -491,26 +491,25 @@ fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals(
         .err()
         .unwrap();
     assert!(ctx.is_poisoned());
-    assert_eq!(owner.world.snapshot(), original);
-    assert_eq!(std::ptr::from_ref(&*owner.world), address);
-    assert!(Arc::ptr_eq(&owner.roots, &roots));
+    assert_eq!(owner.state().world.snapshot(), original);
+    assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
+    assert!(Arc::ptr_eq(&owner.state().roots, &roots));
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
     let owner = owner
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, e)| e)
         .unwrap();
-    assert_eq!(std::ptr::from_ref(&*owner.world), address);
-    assert!(owner.world.pending_effects.is_empty());
-    assert!(owner.world.inflight_effects.is_empty());
-    assert!(owner.world.capability_effect_receipt_links.is_empty());
+    assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
+    assert!(owner.state().world.pending_effects.is_empty());
+    assert!(owner.state().world.inflight_effects.is_empty());
+    assert!(owner.state().world.capability_effect_receipt_links.is_empty());
     assert_eq!(
-        owner
-            .roots
+        owner.state().roots
             .state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler),
         roots.state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
     );
-    assert!(owner.effects.is_some());
+    assert!(owner.state().effects.is_some());
 }
 #[test]
 fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees() {
@@ -544,10 +543,10 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
         .unwrap();
     world.pending_effects.push_back(effect_original("retained"));
     let owner = bootstrap(world, &p);
-    assert_eq!(owner.world.formal_archived_tick_consensus_count, 0);
-    let original = owner.world.snapshot();
-    let roots = Arc::clone(&owner.roots);
-    let address = std::ptr::from_ref(&*owner.world);
+    assert_eq!(owner.state().world.formal_archived_tick_consensus_count, 0);
+    let original = owner.state().world.snapshot();
+    let roots = Arc::clone(&owner.state().roots);
+    let address = std::ptr::from_ref(&*owner.state().world);
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
     let baseline = memory.used();
@@ -560,10 +559,10 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
     assert_eq!(memory.used(), baseline);
     assert_eq!(p.reads.load(Ordering::SeqCst), source_reads);
     assert_eq!(reads.load(Ordering::SeqCst), 0);
-    assert_eq!(owner.world.snapshot(), original);
-    assert_eq!(std::ptr::from_ref(&*owner.world), address);
-    assert!(Arc::ptr_eq(&owner.roots, &roots));
-    assert!(owner.world.formal_history_reader.is_some());
+    assert_eq!(owner.state().world.snapshot(), original);
+    assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
+    assert!(Arc::ptr_eq(&owner.state().roots, &roots));
+    assert!(owner.state().world.formal_history_reader.is_some());
 }
 
 pub(super) fn source_page_charge(p: &Pages) -> usize {
@@ -573,4 +572,55 @@ pub(super) fn source_page_charge(p: &Pages) -> usize {
         .values()
         .map(|value| value.reserved_bytes())
         .sum()
+}
+
+#[test]
+fn owner_state_fee_outlives_the_world_source_and_box_storage() {
+    struct Probe {
+        pages: Pages,
+        expected: Arc<AtomicUsize>,
+        observed: Arc<AtomicUsize>,
+    }
+    impl MerkleNodeReader for Probe {
+        type Node = Node;
+        fn allocation_budget(&self) -> Option<&MemoryBudget> { Some(&self.pages.memory) }
+        fn allocation_class(&self) -> Option<MemoryClass> { Some(MemoryClass::Ordinary) }
+        fn read_node(&self, id: &str, maximum: usize) -> Result<Option<Node>, String> {
+            MerkleNodeReader::read_node(&self.pages, id, maximum)
+        }
+    }
+    impl ValueNodeReader for Probe {
+        fn read_node(&self, id: &[u8;32], maximum: usize, memory: &MemoryBudget, class: MemoryClass)
+            -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+            ValueNodeReader::read_node(&self.pages, id, maximum, memory, class)
+        }
+    }
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            // This runs inside State's field destruction, before State's Box
+            // storage is freed. Its complete charge must still be held.
+            assert_eq!(self.pages.memory.used() - source_page_charge(&self.pages),
+                self.expected.load(Ordering::SeqCst));
+            self.observed.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let expected = Arc::new(AtomicUsize::new(std::mem::size_of::<PagedActionWorld<Probe>>()
+        + std::mem::size_of::<PagedOwnerState<Probe>>()));
+    let observed = Arc::new(AtomicUsize::new(0));
+    let source = Arc::new(Probe { pages: p.clone(), expected, observed: observed.clone() });
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = PagedActionWorld::bootstrap(Box::new(World::new()),
+        &RootSetV1::empty("owner-drop-probe".into(), [9;32]).unwrap(),
+        source.clone(), &mut p.clone(), &mut ctx).map_err(|(_, error)| error).unwrap();
+    drop(source);
+    drop(ctx);
+    assert_eq!(observed.load(Ordering::SeqCst), 0);
+    drop(owner);
+    assert_eq!(observed.load(Ordering::SeqCst), 1);
+    assert_eq!(memory.used(), source_page_charge(&p));
+    drop(p);
+    assert_eq!(memory.used(), 0);
 }

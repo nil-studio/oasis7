@@ -136,7 +136,7 @@ fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(hot.clone(), &p);
-        let address = std::ptr::from_ref(&*cold.world);
+        let address = std::ptr::from_ref(&*cold.state().world);
         let expected_ids: Vec<_> = receipts
             .iter_mut()
             .map(|receipt| {
@@ -155,26 +155,26 @@ fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
         for (outcome, id) in outcomes.iter().zip(expected_ids) {
             assert!(matches!(outcome,PagedEffectOutcome::Receipt(actual) if *actual==id));
         }
-        assert_eq!(address, std::ptr::from_ref(&*cold.world));
-        assert_eq!(cold.world.journal, hot.journal);
+        assert_eq!(address, std::ptr::from_ref(&*cold.state().world));
+        assert_eq!(cold.state().world.journal, hot.journal);
         assert_eq!(
-            cold.world.tick_consensus_records,
+            cold.state().world.tick_consensus_records,
             hot.tick_consensus_records
         );
-        assert_eq!(cold.world.next_event_id, hot.next_event_id);
+        assert_eq!(cold.state().world.next_event_id, hot.next_event_id);
         assert_eq!(
-            cold.world.capability_authorization_receipts,
+            cold.state().world.capability_authorization_receipts,
             hot.capability_authorization_receipts
         );
         assert_eq!(
-            cold.world.capability_authorization_root,
+            cold.state().world.capability_authorization_root,
             hot.capability_authorization_root
         );
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
         let view =
-            SnapshotView::new_bounded(cold.roots.clone(), cold.source.clone(), &mut ctx).unwrap();
+            SnapshotView::new_bounded(cold.state().roots.clone(), cold.state().source.clone(), &mut ctx).unwrap();
         let dto = view.indexed_effect_snapshot(&mut ctx, 1 << 20).unwrap();
         assert!(dto.pending().is_empty());
         assert!(dto.inflight().is_empty());
@@ -195,7 +195,7 @@ fn receipt_rejections_leave_world_and_ledger_uninstalled() {
         match mode {
             0 => receipts[0].intent_id = "missing".into(),
             1 => {
-                cold.world.capability_authorization_receipts.clear();
+                cold.state_mut().world.capability_authorization_receipts.clear();
             }
             2 => receipts[0].intent_payload_digest = Some("unexpected".into()),
             3 => {
@@ -210,10 +210,10 @@ fn receipt_rejections_leave_world_and_ledger_uninstalled() {
                     participant_signatures: Vec::new(),
                 });
             }
-            _ => cold.world.tick_consensus_authority_source = String::new(),
+            _ => cold.state_mut().world.tick_consensus_authority_source = String::new(),
         }
-        let before = cold.world.snapshot();
-        let roots = cold.roots.clone();
+        let before = cold.state().world.snapshot();
+        let roots = cold.state().roots.clone();
         let base = parent(cold.roots().clone());
         let tick = base.roots.simulation_tick;
         let fence = base.fence().unwrap();
@@ -244,9 +244,9 @@ fn receipt_rejections_leave_world_and_ledger_uninstalled() {
         } else {
             assert!(result.is_err());
         }
-        assert_eq!(cold.world.snapshot(), before);
-        assert_eq!(&**cold.roots, &**roots);
-        assert!(cold.receipt_allocations.slots.is_empty());
+        assert_eq!(cold.state().world.snapshot(), before);
+        assert_eq!(&**cold.state().roots, &**roots);
+        assert!(cold.state().receipt_allocations.slots.is_empty());
     }
 }
 
@@ -312,8 +312,8 @@ fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(hot, &p);
-        let before = cold.world.snapshot();
-        let roots = cold.roots.clone();
+        let before = cold.state().world.snapshot();
+        let roots = cold.state().roots.clone();
         let base = parent(cold.roots().clone());
         let tick = base.roots.simulation_tick;
         let fence = base.fence().unwrap();
@@ -354,9 +354,9 @@ fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
             // invoke install. Ready is not a WAL/ACK qualification by itself.
             drop(ready);
         }
-        assert_eq!(cold.world.snapshot(), before);
-        assert_eq!(&**cold.roots, &**roots);
-        assert!(cold.receipt_allocations.slots.is_empty());
+        assert_eq!(cold.state().world.snapshot(), before);
+        assert_eq!(&**cold.state().roots, &**roots);
+        assert!(cold.state().receipt_allocations.slots.is_empty());
         drop(ctx);
         drop((roots, cold, p));
         assert_eq!(memory.used(), 0);
@@ -371,7 +371,7 @@ fn ordinary_profile_some_birth_without_qualified_world_stays_rejected() {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut cold = owner(hot, &p);
-    let before = cold.world.snapshot();
+    let before = cold.state().world.snapshot();
     let base = parent(cold.roots().clone());
     let mut tx = ExecutionTransaction::begin(base, [12; 32], &p, &p.memory, limits()).unwrap();
     let mut q = quota();
@@ -393,5 +393,5 @@ fn ordinary_profile_some_birth_without_qualified_world_stays_rejected() {
             ..
         }))
     ));
-    assert_eq!(cold.world.snapshot(), before);
+    assert_eq!(cold.state().world.snapshot(), before);
 }

@@ -190,21 +190,21 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             // This entire frame owns the one World event prefix, including an
             // empty/handoff-only batch; a second public prepare cannot reuse it.
             tx.claim_world_event_counter()?;
-            let expected = self.effects.ok_or(PagedActionError::Invalid("Effects profile not bootstrapped"))?;
+            let expected = self.state().effects.ok_or(PagedActionError::Invalid("Effects profile not bootstrapped"))?;
             ctx.qualify_owned_control_allocations()?;
             self.reject_unvalidated_control_prefix(tx, ctx)?;
-            if !tx.uses_budget(ctx.memory_budget()) || !self.memory.same_pool(ctx.memory_budget())
-                || tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)? {
+            if !tx.uses_budget(ctx.memory_budget()) || !self.state().memory.same_pool(ctx.memory_budget())
+                || tx.parent_fence().parent_roots != ctx.root_digest(&self.state().roots)? {
                 return Err(PagedActionError::Invalid("Effects parent/pool"));
             }
-            let mut metadata = read_effect_owner_metadata(tx, &*self.source, ctx)?;
-            if metadata != expected || metadata.next_event_id != self.world.next_event_id
-                || metadata.next_event_era != self.world.next_event_id_era {
+            let mut metadata = read_effect_owner_metadata(tx, &*self.state().source, ctx)?;
+            if metadata != expected || metadata.next_event_id != self.state().world.next_event_id
+                || metadata.next_event_era != self.state().world.next_event_id_era {
                 return Err(PagedActionError::Invalid("Effects allocator/cache"));
             }
             let mut fee = ctx.memory_budget().reserve(64 * (size_of::<PagedEffectOutcome>()
                 + size_of::<ReservedValue<crate::EffectIntent>>()) + 8192, MemoryClass::Ordinary)?;
-            let mut stage = EffectEventStage::new(&self.world, ctx, 256).map_err(stage_error)?;
+            let mut stage = EffectEventStage::new(&self.state().world, ctx, 256).map_err(stage_error)?;
             let mut outcomes = Vec::with_capacity(64);
             let mut receipts: Option<ReceiptFrameState> = None;
             for request in requests {
@@ -213,21 +213,21 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 match request {
                     PagedEffectRequest::Receipt(receipt) => {
                         if receipts.is_none() {
-                            receipts = Some(ReceiptFrameState::new(&self.world, &self.receipt_allocations, ctx, 64)?);
+                            receipts = Some(ReceiptFrameState::new(&self.state().world, &self.state().receipt_allocations, ctx, 64)?);
                         }
-                        let mut io = ReceiptIo { tx, source: &*self.source, sink, ctx, maximum: max_original_output };
+                        let mut io = ReceiptIo { tx, source: &*self.state().source, sink, ctx, maximum: max_original_output };
                         let id = receipts.as_mut().expect("initialized receipt frame").push(
-                            &self.world, &mut io, &mut stage, receipt)?;
+                            &self.state().world, &mut io, &mut stage, receipt)?;
                         outcomes.push(PagedEffectOutcome::Receipt(id));
                     }
                     PagedEffectRequest::Handoff => {
-                        let value = dispatch_indexed_effect_front(tx, &*self.source, sink, ctx,
-                            self.world.runtime_memory_limits.max_inflight_effects, max_original_output)?;
+                        let value = dispatch_indexed_effect_front(tx, &*self.state().source, sink, ctx,
+                            self.state().world.runtime_memory_limits.max_inflight_effects, max_original_output)?;
                         if value.capacity_blocked() { metadata.dispatch_blocked = metadata.dispatch_blocked.saturating_add(1); }
                         outcomes.push(PagedEffectOutcome::Handoff(value.into_effect().map(Box::new)));
                     }
                     PagedEffectRequest::Emit { kind, params, cap_ref, origin } => {
-                        let levels = usize::BITS - self.world.capabilities.len().leading_zeros();
+                        let levels = usize::BITS - self.state().world.capabilities.len().leading_zeros();
                         let comparisons = usize::try_from(levels).unwrap_or(usize::MAX)
                             .checked_add(1).and_then(|n| n.checked_mul(12))
                             .ok_or(PagedActionError::Invalid("capability lookup work"))?;
@@ -235,10 +235,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                             .and_then(|n| n.checked_mul(comparisons))
                             .ok_or(PagedActionError::Invalid("capability lookup bytes"))?;
                         ctx.charge_work(comparisons as u64, lookup_bytes as u64)?;
-                        let Some(grant) = self.world.capabilities.get(cap_ref) else {
+                        let Some(grant) = self.state().world.capabilities.get(cap_ref) else {
                             return Err(paid_world_error(ctx, cap_ref.len(), || WorldError::CapabilityMissing { cap_ref: cap_ref.to_owned() })?);
                         };
-                        if grant.is_expired(self.world.state.time) {
+                        if grant.is_expired(self.state().world.state.time) {
                             return Err(paid_world_error(ctx, cap_ref.len(), || WorldError::CapabilityExpired { cap_ref: cap_ref.to_owned() })?);
                         }
                         for allowed in &grant.effect_kinds { ctx.charge_work(1,
@@ -252,33 +252,33 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         let mut id = String::with_capacity(32);
                         write!(&mut id, "intent-{allocated}").map_err(|_| PagedActionError::Invalid("intent ID format"))?;
                         let intent = EffectEventStage::clone_intent_parts(IntentParts {
-                            birth_era: self.world.effect_birth_era_for(metadata.era), intent_id: &id,
+                            birth_era: self.state().world.effect_birth_era_for(metadata.era), intent_id: &id,
                             kind, params, cap_ref, origin }, ctx).map_err(stage_error)?;
-                        let record = policy(&self.world, &intent, ctx)?;
-                        stage.push_policy(&self.world, &record, ctx).map_err(stage_error)?;
+                        let record = policy(&self.state().world, &intent, ctx)?;
+                        stage.push_policy(&self.state().world, &record, ctx).map_err(stage_error)?;
                         if let PolicyDecision::Deny { reason } = &record.decision {
                             outcomes.push(PagedEffectOutcome::PolicyDenied {
                                 intent_id: copy_output(&id, &mut fee, ctx)?, reason: copy_output(reason, &mut fee, ctx)? });
                         } else {
-                            match append_indexed_effect(tx, &*self.source, sink, ctx, &intent,
-                                self.world.runtime_memory_limits.max_pending_effects, max_original_output)? {
+                            match append_indexed_effect(tx, &*self.state().source, sink, ctx, &intent,
+                                self.state().world.runtime_memory_limits.max_pending_effects, max_original_output)? {
                                 EffectAppendResult::ProtectedFull => return Err(paid_world_error(ctx, 64,
                                     || WorldError::CapabilityAuthorizationDenied { reason: "effect queue is full of authorization-linked intents".into() })?),
                                 EffectAppendResult::Appended { evicted } => metadata.pending_evicted = metadata.pending_evicted.saturating_add(evicted),
                             }
-                            stage.push_queued(&self.world, &intent, ctx).map_err(stage_error)?;
+                            stage.push_queued(&self.state().world, &intent, ctx).map_err(stage_error)?;
                             outcomes.push(PagedEffectOutcome::Queued(copy_output(&id, &mut fee, ctx)?));
                         }
                         metadata.next_id = next; metadata.era = era;
                     }
                 }
             }
-            let (mut next, mut era) = (self.world.next_event_id, self.world.next_event_id_era);
+            let (mut next, mut era) = (self.state().world.next_event_id, self.state().world.next_event_id_era);
             let mut count = 0u64;
             for event in stage.events() {
                 ctx.charge_work(1, 0)?;
                 let (id, new_next, new_era) = World::preview_next_event_id(next, era);
-                if event.id != id || event.time != self.world.state.time { return Err(PagedActionError::Invalid("Effects event prefix")); }
+                if event.id != id || event.time != self.state().world.state.time { return Err(PagedActionError::Invalid("Effects event prefix")); }
                 next = new_next; era = new_era; count += 1;
             }
             let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
@@ -288,7 +288,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             metadata.next_event_id = next; metadata.next_event_era = era;
             metadata.event_batch_count = count;
             metadata.event_batch_hash = *hash.hash.finalize().as_bytes();
-            write_effect_owner_metadata(tx, &*self.source, sink, ctx, metadata)?;
+            write_effect_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
             Ok((metadata, stage, receipts, outcomes, fee))
         }))?;
         Ok(PreparedPagedEffects {
@@ -316,9 +316,9 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReadyPagedEffectInstall<'a, R>, PagedActionError> {
         ctx.contribute(|ctx| {
-            binding.validate_source_guard(&self.guard, &self.owner.memory)?;
-            binding.validate_after_roots(after, &self.owner.memory)?;
-            if !self.owner.memory.same_pool(ctx.memory_budget()) {
+            binding.validate_source_guard(&self.guard, &self.owner.state().memory)?;
+            binding.validate_after_roots(after, &self.owner.state().memory)?;
+            if !self.owner.state().memory.same_pool(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("Effects qualify pool"));
             }
             let fee = ctx
@@ -334,13 +334,13 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
                 fee,
                 ..
             } = self;
-            let receipts = receipts.map(|state| state.finish(&owner.world, &owner.receipt_allocations, ctx)).transpose()?;
+            let receipts = receipts.map(|state| state.finish(&owner.state().world, &owner.state().receipt_allocations, ctx)).transpose()?;
             let ready = if stage.events().next().is_some() {
                 let _root_fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
-                let state_root = owner.world.current_state_root_hash()?;
+                let state_root = owner.state().world.current_state_root_hash()?;
                 Some(
                     stage
-                        .finish(&owner.world, &owner.event_allocations, state_root, ctx)
+                        .finish(&owner.state().world, &owner.state().event_allocations, state_root, ctx)
                         .map_err(stage_error)?,
                 )
             } else {
@@ -378,28 +378,26 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
             stage,
             receipts,
         } = self;
+        let state = owner.state_mut();
         if let Some(stage) = stage {
-            stage.install(&mut owner.world, &mut owner.event_allocations);
+            stage.install(&mut state.world, &mut state.event_allocations);
         }
         if let Some(receipts) = receipts {
-            receipts.install(&mut owner.world, &mut owner.receipt_allocations);
+            receipts.install(&mut state.world, &mut state.receipt_allocations);
         }
-        owner.world.next_intent_id = metadata.next_id;
-        owner.world.next_intent_id_era = metadata.era;
-        owner
-            .world
+        state.world.next_intent_id = metadata.next_id;
+        state.world.next_intent_id_era = metadata.era;
+        state.world
             .runtime_backpressure_stats
             .pending_effects_evicted = metadata.pending_evicted;
-        owner
-            .world
+        state.world
             .runtime_backpressure_stats
             .inflight_effects_evicted = metadata.inflight_evicted;
-        owner
-            .world
+        state.world
             .runtime_backpressure_stats
             .inflight_effect_dispatch_blocked = metadata.dispatch_blocked;
-        owner.effects = Some(metadata);
-        owner.roots = roots;
+        state.effects = Some(metadata);
+        state.roots = roots;
         fee.retain(outcomes)
     }
 }
