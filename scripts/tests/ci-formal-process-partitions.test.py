@@ -488,7 +488,7 @@ class TargetedArtifactPartitions(unittest.TestCase):
         self.assertCountEqual(actual, expected)
         self.assertEqual(len(actual), len(set(actual)))
         self.assertTrue(all(self.coverage(manifest, entries) for entries in groups.values()))
-        self.assertEqual(sum(owner == 'runtime-tests' for owner, _ in actual), 1294)
+        self.assertEqual(sum(owner == 'runtime-tests' for owner, _ in actual), 1295)
         self.assertTrue(all(('runtime-tests', name) in actual for name in self.full_sync_cases))
         exclusive = [entry for entries in groups.values() for entry in entries if entry.get('exclusive')]
         self.assertCountEqual([entry['name'] for entry in exclusive], artifacts.ORDINARY_EXCLUSIVE_RUNTIME_CASES)

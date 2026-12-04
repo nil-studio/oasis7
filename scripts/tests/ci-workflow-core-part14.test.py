@@ -274,7 +274,10 @@ def windows_gate_dependencies(jobs, gate):
                 or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_client == 'true'" not in client
                 or 'cargo test "${args[@]}" -- --list' not in client
                 or 'cargo test "${args[@]}" -- --test-threads=1' not in client
-                or 'cargo clippy "${args[@]}" --tests --no-deps -- -D warnings' not in client
+                or 'cargo clippy "${strict[@]}" --no-deps -- -D warnings' not in client
+                or 'strict=("${args[@]}" --tests)' not in client
+                or 'args=(-p "$package" --test orthogonal_native_sender --locked)' not in client
+                or 'strict=("${args[@]}" --bin oasis7_pure_api_client)' not in client
                 or "client = needs.pop('windows-client-libraries')" not in client_gate
                 or "client.get('result') != ('success' if client_selected == 'true' else 'skipped')" not in client_gate):
             raise ValueError('Windows client qualification requires its real independently checked libraries')

@@ -25,6 +25,8 @@ use chacha20poly1305::{
 };
 #[cfg(windows)]
 use platform::finish_publication;
+#[cfg(windows)]
+pub(crate) use platform::read_private_key;
 #[cfg(all(test, target_os = "linux"))]
 use platform::sync;
 #[cfg(unix)]

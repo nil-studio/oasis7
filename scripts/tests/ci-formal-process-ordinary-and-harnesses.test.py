@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -385,6 +386,61 @@ class SupportHandoffSelection(unittest.TestCase):
             del selected[field]
             with self.subTest(missing=field), self.assertRaises(ValueError):
                 artifacts.required_native_commands(selected)
+
+
+class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
+    def test_actual_four_live_bootstrap_rotation_owns_the_inline_cpu_budget(self):
+        case = (
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::'
+            'formal_read::tests::header_certificate_v3_tests::node_execution_tests::'
+            'node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::'
+            'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote'
+        )
+        fixtures = module('tests/ci-formal-process.test')
+        selected = fixtures.InlineExecutionSelection().selection()
+        manifest = fixtures.complete_partition_manifest(selected)
+        self.assertEqual(artifacts._PRIMARY_RUNTIME_PACKAGE, 'oasis7_chain_runtime')
+        binary = manifest['binaries']['runtime-tests']
+        binary['tests'] = ['budgeted_original_retry', 'budgeted_seventeen_cycles', case]
+        binary['ignored_tests'] = []
+        entries = artifacts.expand_ordinary_batches(
+            artifacts.ordinary_entries(manifest), manifest['binaries'])
+        exclusive = [entry for entry in entries if entry.get('exclusive')]
+        self.assertEqual([entry['name'] for entry in exclusive], [case])
+        residual = next(entry for entry in entries
+                        if entry['binary'] == 'runtime-tests' and entry.get('batch'))
+        self.assertEqual(residual['skip_exact'], [case])
+        self.assertEqual(residual['count'], 2)
+        active, called = set(), []
+        lock = threading.Lock()
+
+        def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
+            with lock:
+                if name == case:
+                    self.assertFalse(active)
+                    self.assertEqual(env['RUST_TEST_THREADS'], '1')
+                    self.assertEqual(command[1:], ['--exact', case, '--test-threads=1'])
+                    self.assertEqual(expected_count, 1)
+                elif name == 'runtime-tests':
+                    self.assertEqual(command[1:], ['--exact', '--skip', case])
+                    self.assertEqual(expected_count, 2)
+                self.assertNotIn(case, active)
+                active.add(name)
+                called.append(name)
+            try:
+                time.sleep(0.01)
+                return fixtures.parallel_native_receipt(suite, name, results, expected_count)
+            finally:
+                with lock:
+                    active.remove(name)
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(artifacts, 'load', return_value=(manifest, {})), \
+             patch.object(artifacts, 'native_cpu_budget', return_value=4), \
+             patch('ci_process_runner.run', side_effect=invoke):
+            artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
+        self.assertEqual(called.count(case), 1)
+        self.assertEqual(called.count('runtime-tests'), 1)
 
 
 class OrdinaryUnitProfileTests(unittest.TestCase):
