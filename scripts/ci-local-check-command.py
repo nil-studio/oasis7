@@ -24,6 +24,16 @@ def viewer_fixture_command(command, group):
         or ('npm' in command and 'run' in command and 'test:frontend-structure' in command))
 
 
+def action_seed_fixture_command(command, group):
+    if group != 'workspace_support':
+        return False
+    if len(command) == 1 and command[0].endswith('/tools/action_seed_codegen/check-json-features.py'):
+        return True
+    return (command[:4] == ['env', '-u', 'RUSTC_WRAPPER', 'cargo']
+            and any(command[i:i + 2] == ['-p', 'action_seed_codegen']
+                    for i in range(4, len(command) - 1)))
+
+
 def tap_flat_evidence(output):
     """Validate Vitest's flat TAP inventory, including required skipped cases."""
     lines = output.splitlines()
@@ -134,7 +144,8 @@ def evidence(command, output, returncode, group):
             and any(arg.endswith('/cargo-dev-windows-toolchain.test.sh') for arg in command)):
         reason = 'Windows-only fallback is not applicable on this Linux host; no Windows cases executed'
     return dict(status=status, reason=reason, tests_expected=expected, tests_executed=executed,
-                business_tests_executed=0 if group in TOOL_GROUPS or viewer_fixture_command(command, group) else executed)
+                business_tests_executed=0 if (group in TOOL_GROUPS or viewer_fixture_command(command, group)
+                    or action_seed_fixture_command(command, group)) else executed)
 
 
 def write_record(path, value):

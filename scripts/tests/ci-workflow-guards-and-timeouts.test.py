@@ -2,6 +2,8 @@
 """Self-contained workflow guard and timeout contract tests."""
 from pathlib import Path
 import json
+import itertools
+import ast
 import hashlib
 import os
 import sys
@@ -54,6 +56,33 @@ def workflow_jobs(workflow):
 JOBS = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())
 
 
+
+def workspace_support_timeout_cases(job):
+    """Evaluate only this job's finite budget over actual YAML and all lanes."""
+    match = re.search(r'^    timeout-minutes: (\$\{\{.+?\}\})\s*$', job, re.M)
+    assert match, 'support budget must declare its bounded expression'
+    values = {}
+    for execution, scope, changed in itertools.product(
+            ('image', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
+            ('targeted', 'full', 'explicit-full', None), (True, False, None)):
+        expr = match[1][3:-2].strip()
+        for token, value in {
+            'matrix.execution': execution,
+            'fromJSON(needs.select.outputs.plan).scope': scope,
+            'fromJSON(needs.select.outputs.plan).test_policy_changed': changed,
+        }.items():
+            expr = expr.replace(token, repr(value))
+        expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+        expr = re.sub(r'\bfalse\b', 'False', expr)
+        tree = ast.parse(expr, mode='eval')
+        assert all(isinstance(n, (ast.Expression, ast.BoolOp, ast.And, ast.Or,
+                                  ast.Compare, ast.Eq, ast.NotEq, ast.Constant)) for n in ast.walk(tree))
+        actual = eval(compile(tree, '<support-timeout>', 'eval'), {'__builtins__': {}}, {})
+        expected = 60 if execution == 'image' and (scope in ('full', 'explicit-full') or changed is True) else 35
+        assert type(actual) is int and actual == expected, (execution, scope, changed, actual)
+        values[(execution, scope, changed)] = actual
+    return values
+
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):
     """Include Actions' implicit success() instead of evaluating only written YAML."""
     expression = condition.strip().removeprefix('>-').strip()
@@ -96,7 +125,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'node': 10,
                 'net': 10,
                 'viewer-js-required': 18,
-                'workspace-support-other': 35,
+                'workspace-support-other': 60,
                 'scenario-regression': 15,
                 'workflow-governance': 16,
                 'fleet-health': 13,
@@ -139,7 +168,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'formal-test-build': 20,
                 'formal-test-build-trusted': 20,
                 'formal-process-tests': 45,
-                'workspace-support-other': 35,
+                'workspace-support-other': 60,
                 'windows-local-wal': 30,
                 'windows-client-libraries': 30,
                 'viewer-js-required': 18,
@@ -231,6 +260,13 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                     if uses_match:
                         self.assertTrue((ROOT / uses_match.group(1).removeprefix('./')).is_file())
                         continue
+                    if job_name == 'workspace-support-other':
+                        contexts = workspace_support_timeout_cases(jobs[job_name])
+                        self.assertLessEqual(max(contexts.values()), max_minutes)
+                        for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                            self.assertLess(int(step), min(contexts.values()))
+                        resolved_actuals[rel_path][job_name] = contexts
+                        continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
                     actual = int(match.group(1))
@@ -244,10 +280,34 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
         full_actuals = resolved_actuals.get('.github/workflows/rust-full.yml', {})
         for shared_job in sorted(set(pr_actuals).intersection(full_actuals)):
             with self.subTest(shared_job=shared_job):
+                if shared_job == 'workspace-support-other':
+                    self.assertEqual(set(full_actuals[shared_job]), set(pr_actuals[shared_job]))
+                    for context in pr_actuals[shared_job]:
+                        self.assertGreaterEqual(full_actuals[shared_job][context], pr_actuals[shared_job][context])
+                    continue
                 self.assertGreaterEqual(
                     full_actuals[shared_job], pr_actuals[shared_job],
                     f'rust-full.yml:{shared_job} runs the full superset and must not have a tighter timeout than rust.yml',
                 )
+
+    def test_support_budget_rejects_reversed_scope_and_expanded_host_or_signer(self):
+        for path in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+            job = workflow_jobs((ROOT / path).read_text())['workspace-support-other']
+            budgets = workspace_support_timeout_cases(job)
+            driver = ast.parse((ROOT / 'tools/action_seed_codegen/check-json-features.py').read_text())
+            limits = [kw.value.value for n in ast.walk(driver) if isinstance(n, ast.Call)
+                      for kw in n.keywords if kw.arg == 'timeout_seconds' and isinstance(kw.value, ast.Constant)]
+            self.assertEqual(limits, [600])
+            self.assertLess(limits[0], min(budgets.values()) * 60)
+            for old, new in (("matrix.execution == 'image'", "matrix.execution == 'host'"),
+                             ("matrix.execution == 'image'", "matrix.execution != 'host'"),
+                             ("scope == 'full'", "scope == 'targeted'"),
+                             ('test_policy_changed == true', 'test_policy_changed == false'),
+                             ('&& 60 || 35', '&& 35 || 60'), ('&& 60 || 35', '&& 61 || 35')):
+                with self.subTest(path=path, mutation=(old, new)):
+                    self.assertIn(old, job)
+                    with self.assertRaises(AssertionError):
+                        workspace_support_timeout_cases(job.replace(old, new))
 
 
 class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
@@ -1082,12 +1142,15 @@ class WindowsWalContract(unittest.TestCase):
             self.assertEqual(len(readers), 11)
             names += ['verified_retention::read::tests::' + name for name in readers]
             bao = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_cas/tests/bao_stream_tests.rs').read_text())
-            self.assertEqual(len(bao), 9)
+            self.assertEqual(len(bao), 11)
+            managed_bao = ('public_string_publish_rejects_managed_scopes_before_finish_or_namespace_changes',
+                           'public_string_existing_pin_rejects_managed_scopes_before_decode_or_io')
+            self.assertTrue(set(managed_bao) <= set(bao))
             def write(suite, values):
                 (root / f'cas-{suite}-list.txt').write_text(''.join(name + ': test\n' for name in values))
                 (root / f'cas-{suite}-test.txt').write_text(''.join('test ' + name + ' ... ok\n' for name in values)
                     + f'test result: ok. {len(values)} passed; 0 failed;\n')
-            for damage in range(13):
+            for damage in range(15):
                 write('codec', names); write('scope', scope); write('bao', bao)
                 if damage == 1:
                     write('codec', [])
@@ -1113,11 +1176,13 @@ class WindowsWalContract(unittest.TestCase):
                     write('codec', [name for name in names if name != 'windows_process_tests::' + parents[-1]] + ['unrelated_parent'])
                 elif damage == 12:
                     write('codec', names[:-1] + ['unrelated_reader'])
+                elif damage in (13, 14):
+                    write('bao', ['unrelated_bao' if name == managed_bao[damage - 13] else name for name in bao])
                 result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
                 with self.subTest(damage=damage):
                     self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
                 if damage == 0:
-                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=31\n')
+                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=33\n')
                     (root / 'output').unlink()
                 else:
                     self.assertFalse((root / 'output').exists())

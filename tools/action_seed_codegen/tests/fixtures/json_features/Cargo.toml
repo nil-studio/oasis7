@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "action_reader_json_features"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+oasis7_domain_types = { path = "../../../../../crates/oasis7_domain_types" }
+oasis7_world_state = { path = "../../../../../crates/oasis7_world_state" }
+oasis7_agent_api = { path = "../../../../../crates/oasis7_agent_api" }
+oasis7_formal_protocol = { path = "../../../../../crates/oasis7_formal_protocol" }
+oasis7_proto = { path = "../../../../../crates/oasis7_proto" }
+oasis7_wasm_abi = { path = "../../../../../crates/oasis7_wasm_abi" }
+serde_json = "=1.0.154"
+blake3 = "1"
+
+[features]
+preserve = ["serde_json/preserve_order"]
+arbitrary = ["serde_json/arbitrary_precision"]
+raw = ["serde_json/raw_value"]

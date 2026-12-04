@@ -295,7 +295,7 @@ class SelectionPart5(unittest.TestCase):
         head = self.commit()
 
         plan = selector.select(config, base, head)
-        self.assertEqual(plan['workspace_support_profiles'], [package])
+        self.assertEqual(plan['workspace_support_profiles'], ['action_seed_codegen', package])
         self.assertEqual(selector.support_partitions(plan['workspace_support_profiles']), ['other'])
         full = selector.full_plan(config, 'candidate-full', head)
         self.assertIn(package, full['workspace_support_profiles'])
@@ -383,7 +383,7 @@ class SelectionPart5(unittest.TestCase):
                     self.assertEqual(plan['scope'], 'targeted')
                     expected_profiles = {'oasis7_agent_harness'}
                     if package == 'oasis7_agent_api':
-                        expected_profiles.add('oasis7_agent_api')
+                        expected_profiles.update(('oasis7_agent_api', 'action_seed_codegen'))
                     self.assertEqual(set(plan['workspace_support_profiles']), expected_profiles)
                     self.assertEqual(set(plan['groups']), expected)
                     base = self.git('rev-parse', 'HEAD')
