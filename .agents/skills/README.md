@@ -8,6 +8,7 @@
 - [parallel-development](parallel-development/SKILL.md)：按独立代码任务组织多个开发会话，管理依赖和整合验收。
 - [verification-before-completion](verification-before-completion/SKILL.md)
 - [requesting-repo-owned-review](requesting-repo-owned-review/SKILL.md)
+- [reviewing-architecture-design](reviewing-architecture-design/SKILL.md)：高风险设计定稿前的职责、事实源、演进扇出与迁移成本审查，及实施异常后的架构复审。
 - [engineering-asset-review](engineering-asset-review/SKILL.md)：跨模块或切流后的文档漂移、死代码/过渡残留、测试价值与过程噪音取证、反证及有界归并。
 - [systematic-debugging](systematic-debugging/SKILL.md)
 - [evaluating-development-methods](evaluating-development-methods/SKILL.md)：按需比较开发方法与 Skill 改动的效果。

@@ -640,6 +640,7 @@ GOVERNANCE_SPLIT_TEST_RE = re.compile(
     r'scripts/(?:tests/)?(?:ci-|build-|plan-rust-required-scope)[A-Za-z0-9._-]*\.test\.py'
 )
 EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
+    'scripts/tests/ci-workflow-core-part14.test.py',
     'scripts/plan-rust-required-scope.test.py',
     'scripts/ci-bin-ownership.test.py',
     'scripts/ci-cache-maintenance.test.py',

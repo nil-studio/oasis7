@@ -239,7 +239,7 @@ jobs:
           # Sample natural builds and changes to the diagnostic implementation itself.
           # No extra Cargo compile or cache permission is introduced.
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-trusted || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "$((GITHUB_RUN_ID % 8))" == 0 ]] ||
-             { [[ "$UNIT_PROFILE_POLICY_SHA" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
+             { [[ "${UNIT_PROFILE_POLICY_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
             extra_build_args+=(--unit-profile-timings)
           fi
           python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-cache-unit-profile" "${extra_build_args[@]}"
@@ -538,7 +538,7 @@ jobs:
           # Sample natural builds and changes to the diagnostic implementation itself.
           # No extra Cargo compile or cache permission is introduced.
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-trusted || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "$((GITHUB_RUN_ID % 8))" == 0 ]] ||
-             { [[ "$UNIT_PROFILE_POLICY_SHA" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
+             { [[ "${UNIT_PROFILE_POLICY_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
             extra_build_args+=(--unit-profile-timings)
           fi
           python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-cache-unit-profile" "${extra_build_args[@]}"
