@@ -18,7 +18,11 @@ fn existing_read_workspace_survives_stream_success_error_and_unwind() {
     for mode in 0..3 {
         let result = with_order(&hot, |order| {
             order.head()?;
+            order
+                .prefix
+                .lookup(b"explicit-parent-miss-for-existing-state-workspace")?;
             assert!(order.cache.is_some());
+            assert!(order.prefix.ctx.state_data.is_some());
             let baseline = order.prefix.ctx.memory.used();
             if mode == 0 {
                 let mut output = Vec::new();
@@ -41,6 +45,7 @@ fn existing_read_workspace_survives_stream_success_error_and_unwind() {
                 assert!(order.prefix.ctx.is_poisoned());
             }
             assert!(order.cache.is_some());
+            assert!(order.prefix.ctx.state_data.is_some());
             assert_eq!(order.prefix.ctx.memory.used(), baseline);
             Ok(())
         });
@@ -339,6 +344,7 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
     )]));
     for mode in 0..5 {
         with_order(&hot, |order| {
+            assert!(order.prefix.ctx.state_data.is_none());
             let baseline = order.prefix.ctx.memory.used();
             if mode == 0 {
                 order.prefix.ctx.work.as_mut().unwrap().bytes_remaining = 0;
@@ -372,6 +378,7 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
                 assert!(fault.hit, "must reach the decoded link payload");
             }
             assert!(order.prefix.ctx.is_poisoned());
+            assert!(order.prefix.ctx.state_data.is_none());
             assert_eq!(order.prefix.ctx.memory.used(), baseline);
             if mode == 1 {
                 assert!(out.is_empty());

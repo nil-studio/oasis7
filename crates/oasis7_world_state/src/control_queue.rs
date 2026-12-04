@@ -556,3 +556,5 @@ pub use effects_order::{
     EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
     read_effect_owner_metadata, write_effect_owner_metadata,
 };
+
+pub use effects_order::read_indexed_effect_original;

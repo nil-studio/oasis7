@@ -111,6 +111,7 @@ pub struct ControlPageContext<'a, C> {
     memory: &'a MemoryBudget,
     io: &'a mut ValueIoBudget,
     work: Option<CanonicalCborWorkV1>,
+    state_data: Option<oasis7_formal_protocol::incremental_state::StateDataWorkspaceV1>,
     cancelled: RefCell<C>,
     operations: u64,
     poisoned: bool,
@@ -129,6 +130,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             memory,
             io,
             work: Some(work),
+            state_data: None,
             cancelled: RefCell::new(cancelled),
             operations,
             poisoned: false,
@@ -177,19 +179,27 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         self.run(|ctx| {
             ctx.check()?;
             let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
-            if depth > work.max_depth {
-                return Err(ValueTreeError::ResourceLimited("control consumer depth").into());
-            }
-            work.visits_remaining = work
-                .visits_remaining
-                .checked_sub(visits)
-                .ok_or(ValueTreeError::ResourceLimited("control consumer visits"))?;
-            work.bytes_remaining = work
-                .bytes_remaining
-                .checked_sub(bytes)
-                .ok_or(ValueTreeError::ResourceLimited("control consumer bytes"))?;
-            Ok(())
+            Self::debit_work(work, visits, bytes, depth)
         })
+    }
+    fn debit_work(
+        work: &mut CanonicalCborWorkV1,
+        visits: u64,
+        bytes: u64,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > work.max_depth {
+            return Err(ValueTreeError::ResourceLimited("control consumer depth").into());
+        }
+        work.visits_remaining = work
+            .visits_remaining
+            .checked_sub(visits)
+            .ok_or(ValueTreeError::ResourceLimited("control consumer visits"))?;
+        work.bytes_remaining = work
+            .bytes_remaining
+            .checked_sub(bytes)
+            .ok_or(ValueTreeError::ResourceLimited("control consumer bytes"))?;
+        Ok(())
     }
     /// Reuse the existing pinned owned-allocation qualification; never a new
     /// layout declaration, budget reset, DATA interpretation or permission.
@@ -262,6 +272,22 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     }
     pub(crate) fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.contribute(f)
+    }
+    /// Scope a DATA operation's lazy State workspace. A caller-owned workspace
+    /// survives all exits; only this operation's newly-created workspace retires.
+    pub(crate) fn state_data_phase<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let existing = self.state_data.is_some();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(f)));
+        if !existing {
+            drop(self.state_data.take());
+        }
+        match result {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
     fn preflight(&mut self, bytes: &[u8]) -> Result<()> {
         let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;

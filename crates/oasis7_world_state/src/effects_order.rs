@@ -427,13 +427,13 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
                     2 << 20,
                     self.ctx,
                 )?;
-                bootstrap::put_delta(&delta, self.sink, self.ctx)?;
+                bootstrap::put_delta(delta.delta(), self.sink, self.ctx)?;
                 roots
                     .state
                     .iter_mut()
                     .find(|r| r.namespace == StateNamespaceV1::Effects)
                     .ok_or_else(|| bad("Effects namespace"))?
-                    .clone_from(&delta.after);
+                    .clone_from(&delta.delta().after);
             }
         }
         Ok(())
@@ -838,3 +838,7 @@ pub use operations::{
     EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
     read_effect_owner_metadata, write_effect_owner_metadata,
 };
+
+#[path = "effects_receipt_data.rs"]
+mod receipt_data;
+pub use receipt_data::read_indexed_effect_original;

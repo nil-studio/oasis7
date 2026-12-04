@@ -26,8 +26,14 @@ pub(super) fn identity_key<C: FnMut() -> bool>(
     intent: &EffectIntent,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<EffectKey> {
-    let capacity = intent
-        .intent_id
+    identity_key_parts(intent.birth_era, &intent.intent_id, ctx)
+}
+pub(super) fn identity_key_parts<C: FnMut() -> bool>(
+    birth: Option<u64>,
+    id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<EffectKey> {
+    let capacity = id
         .len()
         .checked_add(32)
         .ok_or_else(|| bad("Effects identity length"))?;
@@ -37,13 +43,13 @@ pub(super) fn identity_key<C: FnMut() -> bool>(
     if text.capacity() > capacity {
         return Err(bad("Effects identity capacity"));
     }
-    if let Some(era) = intent.birth_era {
+    if let Some(era) = birth {
         write!(&mut text, "effect:v2:{era}:").map_err(|_| bad("Effects identity format"))?;
     }
-    text.push_str(&intent.intent_id);
+    text.push_str(id);
     Ok(EffectKey { text, _fee: fee })
 }
-fn sequence_key(mut value: u64) -> [u8; 16] {
+pub(super) fn sequence_key(mut value: u64) -> [u8; 16] {
     let mut bytes = [b'0'; 16];
     for b in bytes.iter_mut().rev() {
         *b = b"0123456789abcdef"[(value & 15) as usize];
@@ -70,7 +76,12 @@ pub(super) fn put_pending<
         eligible,
     )
 }
-fn checked<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
+pub(super) fn checked<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
     io: &mut OrderIo<'_, '_, '_, M, R, W, C>,
 ) -> Result<(owner_bootstrap::Schema, Head)> {
     let schema: owner_bootstrap::Schema = io
@@ -98,7 +109,12 @@ fn queue_edit<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: Fn
     };
     edit_control_queue(tx, io.source, io.sink, io.ctx, change)
 }
-fn original<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
+pub(super) fn original<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
     io: &mut OrderIo<'_, '_, '_, M, R, W, C>,
     h: &Head,
     loc: &ControlQueueLocator,

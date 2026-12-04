@@ -18,6 +18,7 @@ where
     C: FnMut() -> bool,
 {
     let cache_on_entry = order.cache.is_some();
+    let state_on_entry = order.prefix.ctx.state_data.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         stream(order, view, max_link_bytes, output)
     }));
@@ -25,6 +26,9 @@ where
     // unwind paths. Preserve a cache already owned by the caller on entry.
     if !cache_on_entry {
         drop(order.cache.take());
+    }
+    if !state_on_entry {
+        drop(order.prefix.ctx.state_data.take());
     }
     match result {
         Ok(result) => {

@@ -923,3 +923,66 @@ fn capture_state_reads_use_the_same_continuous_node_and_byte_allowance() {
     assert!(accepted && observed.0 > 0 && observed.1 > 0);
     assert!(charged.0 >= observed.0 as u64 && charged.1 >= observed.1 as u64);
 }
+
+#[test]
+fn an_existing_state_workspace_survives_panic_inside_the_same_work_callback() {
+    use std::cell::Cell;
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let source = Pages::new(&memory);
+    let roots = RootSetV1::empty("state-work-unwind".into(), [8; 32]).unwrap();
+    let mut io = ValueIoBudget {
+        nodes_remaining: 1_000_000,
+        read_bytes_remaining: 1 << 30,
+        write_bytes_remaining: 1 << 30,
+    };
+    let armed = Cell::new(false);
+    let polls = Cell::new(0usize);
+    let cancel = || {
+        if armed.get() {
+            let n = polls.get() + 1;
+            polls.set(n);
+            if n == 2 {
+                panic!("inside State DATA work after entry check");
+            }
+        }
+        false
+    };
+    let mut ctx = ControlPageContext::new(
+        &memory,
+        &mut io,
+        CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 1 << 30,
+            max_depth: 64,
+            max_map_keys: 64,
+            max_key_bytes: 4096,
+        },
+        1000,
+        cancel,
+    )
+    .unwrap();
+    reader::lookup(
+        roots.state_root(StateNamespaceV1::Effects),
+        &source,
+        b"first",
+        &mut ctx,
+    )
+    .unwrap();
+    assert!(ctx.state_data.is_some());
+    let baseline = memory.used();
+    armed.set(true);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = reader::lookup(
+            roots.state_root(StateNamespaceV1::Effects),
+            &source,
+            b"second",
+            &mut ctx,
+        );
+    }));
+    assert!(result.is_err());
+    assert_eq!(polls.get(), 2);
+    assert!(ctx.is_poisoned());
+    assert!(ctx.work.is_none());
+    assert!(ctx.state_data.is_some());
+    assert_eq!(memory.used(), baseline);
+}

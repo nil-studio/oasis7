@@ -586,8 +586,14 @@ impl Model {
     }
     fn closure(&self) -> Result<BTreeSet<String>, String> {
         let mut seen = BTreeSet::new();
-        let mut todo = ["ActionEnvelope", "EffectIntent", "CapabilityEffectReceiptLink"]
-            .into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let mut todo = [
+            "ActionEnvelope",
+            "EffectIntent",
+            "CapabilityEffectReceiptLink",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
         while let Some(n) = todo.pop() {
             if seen.contains(&n) {
                 continue;
