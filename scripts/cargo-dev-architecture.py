@@ -260,8 +260,11 @@ def matches(condition, package):
 
 
 def validate(config):
-    if set(config) != {'revision', 'rules'} or config['revision'] != VERSION or not config['rules']:
+    if (set(config) not in ({'revision', 'rules'}, {'revision', 'rules', 'feature_policy'})
+            or config['revision'] != VERSION or not config['rules']):
         raise InspectionError('invalid rule document')
+    if 'feature_policy' in config:
+        feature_policy_entries(config['feature_policy'])
     seen = set()
     for rule in config['rules']:
         required = {'key', 'upstream', 'roots', 'forbidden', 'kinds',
@@ -849,6 +852,56 @@ def evaluate_feature_policy(baseline, candidate, trusted_policy, candidate_polic
     }
 
 
+
+def _committed_feature_policy(root, revision):
+    path = 'scripts/cargo-dev-architecture.json'
+    entry = run(root, ['git', 'ls-tree', revision, '--', path]).strip()
+    if not re.fullmatch(r'100644 blob [0-9a-f]{40}\t' + re.escape(path), entry):
+        raise InspectionError('feature policy is not a regular committed file')
+    config = json.loads(run(root, ['git', 'show', revision + ':' + path]))
+    return config.get('feature_policy')
+
+
+def check_feature_policy(root, plan, expected_policy, expected_tested):
+    """Read authorization from the selected commit, not candidate files."""
+    if (not isinstance(plan, dict)
+            or any(not isinstance(value, str) or not re.fullmatch('[0-9a-f]{40}', value)
+                   for value in (expected_policy, expected_tested))
+            or plan.get('policy_sha') != expected_policy
+            or plan.get('tested_sha') != expected_tested
+            or run(root, ['git', 'rev-parse', 'HEAD']).strip() != expected_tested
+            or run(root, ['git', 'status', '--porcelain', '--untracked-files=no']).strip()):
+        raise InspectionError('feature policy selection or checkout identity mismatch')
+    trusted = _committed_feature_policy(root, expected_policy)
+    proposed = _committed_feature_policy(root, expected_tested)
+    if proposed is None:
+        raise InspectionError('candidate lacks feature policy registry')
+    actual = inspect_feature_inventory(root)
+    proposed_entries = feature_policy_entries(proposed)
+    if trusted is None:
+        # First deployment only: old policy lacks a registry. No manifest or
+        # Cargo configuration change can ride along with seed initialization.
+        changed = run(root, ['git', 'diff', '--name-only', '-z', '--no-renames',
+                             expected_policy, expected_tested]).split('\0')
+        if any(Path(path).name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml')
+               or '.cargo' in Path(path).parts for path in changed if path):
+            raise InspectionError('feature policy bootstrap must not change Cargo inputs')
+        active, pending = _feature_policy_sets(proposed_entries)
+        if pending or active != _feature_facts(actual):
+            raise InspectionError('feature policy bootstrap must exactly describe observed legacy facts')
+        return {'revision': FEATURE_POLICY_REVISION, 'accepted': True, 'bootstrap': True,
+                'active_entries': len(active), 'policy_sha': expected_policy, 'tested_sha': expected_tested}
+    entries = feature_policy_entries(trusted)
+    # The active inventory was initially verified by bootstrap and every
+    # subsequent accepted transition; no candidate approval can change it.
+    active, pending = _feature_policy_sets(entries)
+    baseline = {'revision': FEATURE_INVENTORY_REVISION,
+                'facts': [list(fact) for fact in sorted(active)]}
+    result = evaluate_feature_policy(baseline, actual, trusted, proposed)
+    result.update(policy_sha=expected_policy, tested_sha=expected_tested, bootstrap=False)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1])
@@ -863,8 +916,18 @@ def main():
                                help='diagnostic: print normalized workspace feature facts')
     feature_modes.add_argument('--compare-feature-inventory', type=Path,
                                help='diagnostic: compare with a separately selected baseline JSON')
+    feature_modes.add_argument('--check-feature-policy', action='store_true',
+                               help='validate tested inventory against the selected trusted policy')
     args = parser.parse_args()
     try:
+        if args.check_feature_policy:
+            if args.plan_file is None or args.plan is not None or args.profile or args.graphs_only:
+                raise InspectionError('feature policy gate requires the trusted selection file')
+            result = check_feature_policy(args.repo_root.resolve(),
+                json.loads(args.plan_file.read_text(encoding='utf-8')),
+                os.environ.get('POLICY_SHA'), os.environ.get('TESTED_SHA'))
+            print(json.dumps(result, sort_keys=True))
+            return int(not result['accepted'])
         if args.feature_inventory or args.compare_feature_inventory is not None:
             if args.plan is not None or args.plan_file is not None or args.profile or args.graphs_only:
                 raise InspectionError('feature inventory mode cannot inspect architecture profiles')
