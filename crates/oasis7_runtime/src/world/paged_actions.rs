@@ -207,7 +207,13 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         requests: impl IntoIterator<Item = PagedActionRequest>,
         max_record_output: usize,
     ) -> Result<PreparedPagedActions<'a, R>, PagedActionError> {
-        let (metadata, outcomes, charge) = tx.contribute(|tx| {
+        let (metadata, outcomes, charge) = tx.contribute(|tx| ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            effects::reject_owned_prewrite(tx,
+                oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler,
+                ctx, |key| key.starts_with(b"oasis7.actions.")
+                    || key.starts_with(b"oasis7.control-queue.v1\0\x01")
+                    || key.starts_with(b"oasis7.control-queue.v2\0\x01"))?;
             if tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)?
                 || !tx.uses_budget(ctx.memory_budget())
                 || !self.memory.same_pool(ctx.memory_budget())
@@ -316,7 +322,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             }
             write_action_owner_metadata(tx, &*self.source, sink, ctx, metadata)?;
             Ok::<_, PagedActionError>((metadata, outcomes, charge))
-        })?;
+        }))?;
         Ok(PreparedPagedActions {
             owner: self,
             guard: tx.guard(),

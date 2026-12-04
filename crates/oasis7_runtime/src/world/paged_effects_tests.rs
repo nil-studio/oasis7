@@ -415,3 +415,37 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     assert!(ctx.is_poisoned());
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
+    use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
+    for raw_owned in [true, false] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let mut cold = bootstrap(world(), &p);
+        let original = cold.world.snapshot();
+        let roots = Arc::clone(&cold.roots);
+        let base = parent(cold.roots().clone());
+        let fence = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
+        let schema = tx.read(Ns::Scheduler, b"oasis7.actions.owner.v1").unwrap().unwrap();
+        tx.write(Ns::Scheduler,
+            if raw_owned { b"oasis7.actions.identity.v1\0unvalidated" } else { b"other-scheduler-data" }, Some(schema)).unwrap();
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let result = cold.prepare(&mut tx, &mut p.clone(), &mut ctx, [PagedActionRequest::ConsumeFront], 1 << 20);
+        if raw_owned {
+            assert!(result.is_err(), "Actions accepted raw owner index writes");
+            drop(result);
+            assert!(ctx.is_poisoned());
+            let guard = tx.guard();
+            assert!(tx.seal(&guard, &fence, 1).is_err());
+        } else {
+            assert!(result.is_ok(), "unrelated Scheduler DATA was rejected");
+            drop(result);
+            assert!(!ctx.is_poisoned());
+        }
+        assert_eq!(cold.world.snapshot(), original);
+        assert!(Arc::ptr_eq(&cold.roots, &roots));
+    }
+}
