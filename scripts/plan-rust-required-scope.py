@@ -1851,6 +1851,16 @@ def postgres_execution_proof(config, plan):
                                          proof_refs=refs)
 
 
+def distfs_clippy_target_features_valid(target):
+    """Keep v1 compatibility only for the two proven featureless World State targets."""
+    if target.get('features') == ['test_tier_required']:
+        return True
+    return (target.get('features') == []
+            and target.get('package') == 'oasis7_world_state'
+            and (target.get('target_kind'), target.get('target_name')) in (
+                ('lib', 'oasis7_world_state'), ('test', 'pr_fast_reducers')))
+
+
 def distfs_clippy_targets(config):
     """Resolve the trusted handoff proof from the canonical fast target inventory."""
     keys = config.get('distfs_clippy_target_keys')
@@ -1867,7 +1877,7 @@ def distfs_clippy_targets(config):
                        for field in ('package', 'target_kind', 'target_name'))
                 or target['target_kind'] not in ('lib', 'test')
                 or target.get('default_features') is not False
-                or target.get('features') != ['test_tier_required']):
+                or not distfs_clippy_target_features_valid(target)):
             raise ValueError('invalid DistFS Clippy target: ' + key)
         identities.add((target['package'], target['target_kind'], target['target_name']))
     if len(identities) != len(keys):
@@ -6773,7 +6783,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not plan['fast_plan_exceptions'] and not plan['formal_suites']
             and {(target['package'], target['target_kind'], target['target_name'])
                  for target in plan['ordinary_fast_targets']} == distfs_targets
-            and all(target['default_features'] is False and target['features'] == ['test_tier_required']
+            and all(target['default_features'] is False and distfs_clippy_target_features_valid(target)
                     for target in plan['ordinary_fast_targets'])):
         plan.update(distfs_clippy_contract_version=DISTFS_CLIPPY_CONTRACT_VERSION,
                     distfs_clippy_group='rust_baseline')

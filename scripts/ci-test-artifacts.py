@@ -635,6 +635,16 @@ def load_distfs_clippy_commands(scope_config=None):
     return [list(command) for command in commands]
 
 
+def distfs_clippy_target_features_valid(target):
+    """Keep v1 compatibility only for the two proven featureless World State targets."""
+    if target.get('features') == ['test_tier_required']:
+        return True
+    return (target.get('features') == []
+            and target.get('package') == 'oasis7_world_state'
+            and (target.get('target_kind'), target.get('target_name')) in (
+                ('lib', 'oasis7_world_state'), ('test', 'pr_fast_reducers')))
+
+
 def load_distfs_clippy_targets(scope_config=None):
     """Independently validate the policy data without importing trusted planner code."""
     path = Path(scope_config) if scope_config is not None else Path(__file__).resolve().parent / 'ci-required-scope.json'
@@ -655,7 +665,7 @@ def load_distfs_clippy_targets(scope_config=None):
                        for field in ('package', 'target_kind', 'target_name'))
                 or target['target_kind'] not in ('lib', 'test')
                 or target.get('default_features') is not False
-                or target.get('features') != ['test_tier_required']):
+                or not distfs_clippy_target_features_valid(target)):
             raise ValueError('invalid DistFS Clippy target: ' + key)
         identities.add((target['package'], target['target_kind'], target['target_name']))
     if len(identities) != len(keys):
@@ -700,7 +710,7 @@ def validate_distfs_clippy_handoff(plan):
             or {(target.get('package'), target.get('target_kind'), target.get('target_name'))
                  for target in targets} != distfs_targets
             or any(target.get('default_features') is not False
-                   or target.get('features') != ['test_tier_required'] for target in targets)):
+                   or not distfs_clippy_target_features_valid(target) for target in targets)):
         raise ValueError('invalid complete native DistFS Clippy handoff')
 
 
