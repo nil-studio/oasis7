@@ -451,3 +451,117 @@ fn consumed_original_and_box_charge_outlive_world_until_output_is_dropped() {
     drop(out);
     assert_eq!(memory.used(), 0);
 }
+
+fn effect_original(id: &str) -> crate::EffectIntent {
+    crate::EffectIntent {
+        birth_era: Some(3),
+        intent_id: id.into(),
+        kind: "fixture".into(),
+        params: serde_json::json!({"original": [1,2,3]}),
+        cap_ref: "cap".into(),
+        origin: crate::EffectOrigin::System,
+    }
+}
+#[test]
+fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut world = World::new();
+    world.pending_effects.push_back(effect_original("pending"));
+    world
+        .inflight_effects
+        .insert("inflight".into(), effect_original("inflight"));
+    world.capability_effect_receipt_links.insert(
+        "inflight".into(),
+        oasis7_world_state::capability_authorization::CapabilityEffectReceiptLink {
+            authorization_receipt_id: "receipt".into(),
+        },
+    );
+    world.refresh_capability_authorization_root().unwrap();
+    let owner = bootstrap(world, &p);
+    let original = owner.world.snapshot();
+    let address = std::ptr::from_ref(&*owner.world);
+    let roots = Arc::clone(&owner.roots);
+    let mut q = quota();
+    let mut short = work();
+    short.visits_remaining = 0;
+    let mut ctx = ControlPageContext::new(&memory, &mut q, short, 1_000_000, || false).unwrap();
+    let (owner, _) = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .err()
+        .unwrap();
+    assert!(ctx.is_poisoned());
+    assert_eq!(owner.world.snapshot(), original);
+    assert_eq!(std::ptr::from_ref(&*owner.world), address);
+    assert!(Arc::ptr_eq(&owner.roots, &roots));
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(std::ptr::from_ref(&*owner.world), address);
+    assert!(owner.world.pending_effects.is_empty());
+    assert!(owner.world.inflight_effects.is_empty());
+    assert!(owner.world.capability_effect_receipt_links.is_empty());
+    assert_eq!(
+        owner
+            .roots
+            .state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler),
+        roots.state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
+    );
+    assert!(owner.effects.is_some());
+}
+#[test]
+fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees() {
+    use oasis7_formal_protocol::controlled_authority::formal::business_index::{
+        BusinessIndexNodeReader, BusinessIndexRootV1,
+    };
+    struct Spy(Arc<AtomicUsize>);
+    impl BusinessIndexNodeReader for Spy {
+        fn read_node(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("unsupported archive read")
+        }
+        fn prefetch_path(&self, _: &BusinessIndexRootV1, _: &str) -> Result<(), String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("unsupported archive prefetch")
+        }
+    }
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut world = World::new();
+    world.initialize_empty_formal_history().unwrap();
+    let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
+    let retained = world.state.retained_history_root.clone().unwrap();
+    let parent =
+        crate::formal_retained_history::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
+            retained, &bytes,
+        );
+    let reads = Arc::new(AtomicUsize::new(0));
+    world
+        .attach_verified_formal_history(parent, Arc::new(Spy(Arc::clone(&reads))))
+        .unwrap();
+    world.pending_effects.push_back(effect_original("retained"));
+    let owner = bootstrap(world, &p);
+    assert_eq!(owner.world.formal_archived_tick_consensus_count, 0);
+    let original = owner.world.snapshot();
+    let roots = Arc::clone(&owner.roots);
+    let address = std::ptr::from_ref(&*owner.world);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let baseline = memory.used();
+    let source_reads = p.reads.load(Ordering::SeqCst);
+    let (owner, error) = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .err()
+        .unwrap();
+    assert!(matches!(error, PagedActionError::Unsupported(_)));
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(p.reads.load(Ordering::SeqCst), source_reads);
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    assert_eq!(owner.world.snapshot(), original);
+    assert_eq!(std::ptr::from_ref(&*owner.world), address);
+    assert!(Arc::ptr_eq(&owner.roots, &roots));
+    assert!(owner.world.formal_history_reader.is_some());
+}
