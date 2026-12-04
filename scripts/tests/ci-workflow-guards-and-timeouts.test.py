@@ -1142,12 +1142,15 @@ class WindowsWalContract(unittest.TestCase):
             self.assertEqual(len(readers), 11)
             names += ['verified_retention::read::tests::' + name for name in readers]
             bao = re.findall(r'#\[test\]\s+fn (\w+)', (ROOT / 'crates/oasis7_cas/tests/bao_stream_tests.rs').read_text())
-            self.assertEqual(len(bao), 9)
+            self.assertEqual(len(bao), 11)
+            managed_bao = ('public_string_publish_rejects_managed_scopes_before_finish_or_namespace_changes',
+                           'public_string_existing_pin_rejects_managed_scopes_before_decode_or_io')
+            self.assertTrue(set(managed_bao) <= set(bao))
             def write(suite, values):
                 (root / f'cas-{suite}-list.txt').write_text(''.join(name + ': test\n' for name in values))
                 (root / f'cas-{suite}-test.txt').write_text(''.join('test ' + name + ' ... ok\n' for name in values)
                     + f'test result: ok. {len(values)} passed; 0 failed;\n')
-            for damage in range(13):
+            for damage in range(15):
                 write('codec', names); write('scope', scope); write('bao', bao)
                 if damage == 1:
                     write('codec', [])
@@ -1173,11 +1176,13 @@ class WindowsWalContract(unittest.TestCase):
                     write('codec', [name for name in names if name != 'windows_process_tests::' + parents[-1]] + ['unrelated_parent'])
                 elif damage == 12:
                     write('codec', names[:-1] + ['unrelated_reader'])
+                elif damage in (13, 14):
+                    write('bao', ['unrelated_bao' if name == managed_bao[damage - 13] else name for name in bao])
                 result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
                 with self.subTest(damage=damage):
                     self.assertEqual(result.returncode == 0, damage == 0, result.stderr)
                 if damage == 0:
-                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=31\n')
+                    self.assertEqual((root / 'output').read_text(), 'tested-sha=' + 'a' * 40 + '\ncases=33\n')
                     (root / 'output').unlink()
                 else:
                     self.assertFalse((root / 'output').exists())
