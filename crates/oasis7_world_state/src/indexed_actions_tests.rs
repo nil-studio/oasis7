@@ -90,6 +90,86 @@ fn read(p: &Pages, r: RootSetV1) -> Vec<ActionEnvelope> {
     (*v.indexed_action_snapshot(&mut ctx, 8 << 20).unwrap()).clone()
 }
 #[test]
+fn value_only_source_keeps_merkle_qualification_separate_and_rejects_bad_receipts() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Receipt {
+        Valid,
+        ForeignPool,
+        Undercharged,
+    }
+    struct Values<'a> {
+        pages: &'a Pages,
+        foreign: &'a MemoryBudget,
+        receipt: Receipt,
+    }
+    // Deliberately implements only the Value interface: Merkle qualification
+    // belongs to the separate transaction source, not to this reader.
+    impl ValueNodeReader for Values<'_> {
+        fn read_node(
+            &self,
+            id: &[u8; 32],
+            max: usize,
+            memory: &MemoryBudget,
+            class: MemoryClass,
+        ) -> std::result::Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+            assert_eq!(class, MemoryClass::Ordinary);
+            let node = ValueNodeReader::read_node(self.pages, id, max, memory, class)?;
+            if self.receipt == Receipt::Valid {
+                return Ok(node);
+            }
+            // Inject genuinely wrong ownership/coverage, not wrong content:
+            // the original valid node remains paid in Pages throughout.
+            let bytes = node.to_vec();
+            let (pool, paid) = match self.receipt {
+                Receipt::ForeignPool => (self.foreign, bytes.capacity()),
+                Receipt::Undercharged => (memory, 0),
+                Receipt::Valid => unreachable!(),
+            };
+            Ok(Arc::new(
+                pool.reserve(paid, class)
+                    .map_err(ValueTreeError::Memory)?
+                    .retain(bytes),
+            ))
+        }
+    }
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = Pages::new(&memory);
+    let roots = initial(&pages, &VecDeque::from([a(41)]));
+    let retained = memory.used();
+    for receipt in [Receipt::Valid, Receipt::ForeignPool, Receipt::Undercharged] {
+        let source = Values {
+            pages: &pages,
+            foreign: &foreign,
+            receipt,
+        };
+        let mut tx =
+            ExecutionTransaction::begin(parent(roots.clone()), [9; 32], &pages, &memory, limits())
+                .unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut quota, work(), 10_000, || false).unwrap();
+        let result = read_indexed_action_front(&mut tx, &source, &mut ctx, 1 << 20);
+        if receipt == Receipt::Valid {
+            let action = result.unwrap().unwrap();
+            assert_eq!(*action, a(41));
+            assert!(action.uses_budget(&memory));
+            drop(action);
+        } else {
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(ValueTreeError::Invalid(
+                    "uncharged or wrong value root"
+                )))
+            ));
+        }
+        drop(ctx);
+        drop(tx);
+        assert_eq!(memory.used(), retained, "{receipt:?}");
+        assert_eq!(foreign.used(), 0);
+    }
+}
+#[test]
 fn sparse_identity_chains_remove_all_duplicates_and_unlink_first_middle_tail() {
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     let p = Pages::new(&memory);

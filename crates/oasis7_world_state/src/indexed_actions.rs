@@ -361,13 +361,9 @@ fn original<R: ValueNodeReader, C: FnMut() -> bool>(
     maximum: usize,
 ) -> Result<action_reader::PaidAction> {
     action_reader::qualify_allocations()?;
-    if source.allocation_class() != Some(MemoryClass::Ordinary)
-        || !source
-            .allocation_budget()
-            .is_some_and(|m| m.same_pool(ctx.memory))
-    {
-        return Err(bad("action source pool/class"));
-    }
+    // Value reads receive the caller's Ordinary allocation contract. range()
+    // verifies each actual node's pool, charge, capacity, length and digest;
+    // the separate Merkle source retains its own qualification checks.
     let row = p
         .meta
         .rows
