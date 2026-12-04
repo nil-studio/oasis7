@@ -313,12 +313,24 @@ impl World {
         receipt: &mut EffectReceipt,
         journal_events: &[WorldEvent],
     ) -> Result<(), WorldError> {
+        self.finalize_receipt_signature_with_event_refs(receipt, journal_events.iter())
+    }
+
+    pub(super) fn finalize_receipt_signature_with_event_refs<'a>(
+        &self,
+        receipt: &mut EffectReceipt,
+        journal_events: impl Iterator<Item = &'a WorldEvent> + Clone,
+    ) -> Result<(), WorldError> {
         let Some(signer) = &self.receipt_signer else {
             return Ok(());
         };
-        let consensus_height = journal_events.len() as u64 + 1;
-        let receipts_root =
-            self.compute_next_receipts_root_for_events(receipt, consensus_height, journal_events)?;
+        let consensus_height = journal_events.clone().count() as u64 + 1;
+        let receipts_root = self.compute_next_receipts_root_for_event_refs(
+            receipt,
+            consensus_height,
+            journal_events,
+            &mut |_, _| Ok(()),
+        )?;
 
         if let Some(signature) = &receipt.signature {
             signer.verify(
@@ -335,21 +347,25 @@ impl World {
         Ok(())
     }
 
-    fn compute_next_receipts_root_for_events(
+    pub(super) fn compute_next_receipts_root_for_event_refs<'a>(
         &self,
         receipt: &EffectReceipt,
         consensus_height: u64,
-        events: &[WorldEvent],
+        events: impl Iterator<Item = &'a WorldEvent>,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<String, WorldError> {
         let mut root = "0".repeat(64);
-        for (idx, event) in events.iter().enumerate() {
+        for (idx, event) in events.enumerate() {
+            work(1, 0)?;
             let WorldEventBody::ReceiptAppended(existing_receipt) = &event.body else {
                 continue;
             };
-            let leaf_hash = receipt_leaf_hash(existing_receipt)?;
+            let leaf_hash = receipt_leaf_hash(existing_receipt, work)?;
+            work(8, 256)?;
             root = advance_receipts_root(root.as_str(), idx as u64 + 1, leaf_hash.as_str());
         }
-        let next_leaf_hash = receipt_leaf_hash(receipt)?;
+        let next_leaf_hash = receipt_leaf_hash(receipt, work)?;
+        work(8, 256)?;
         Ok(advance_receipts_root(
             root.as_str(),
             consensus_height,
@@ -390,19 +406,24 @@ fn advance_receipts_root(previous_root: &str, consensus_height: u64, leaf_hash: 
     sha256_hex(payload.as_bytes())
 }
 
-fn receipt_leaf_hash(receipt: &EffectReceipt) -> Result<String, WorldError> {
+fn receipt_leaf_hash(
+    receipt: &EffectReceipt,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<String, WorldError> {
     if let Some(era) = receipt.birth_era {
-        let bytes = serde_json::to_vec(&(
-            "oasis7.world.effect.receipt-leaf.v2",
-            &receipt.world,
-            era,
-            &receipt.intent_id,
-            &receipt.intent_payload_digest,
-            &receipt.status,
-            &receipt.payload,
-            receipt.cost_cents,
-        ))?;
-        return Ok(sha256_hex(&bytes));
+        return hash_receipt_leaf(
+            &(
+                "oasis7.world.effect.receipt-leaf.v2",
+                &receipt.world,
+                era,
+                &receipt.intent_id,
+                &receipt.intent_payload_digest,
+                &receipt.status,
+                &receipt.payload,
+                receipt.cost_cents,
+            ),
+            work,
+        );
     }
     #[derive(serde::Serialize)]
     struct ReceiptLeaf<'a> {
@@ -418,6 +439,16 @@ fn receipt_leaf_hash(receipt: &EffectReceipt) -> Result<String, WorldError> {
         payload: &receipt.payload,
         cost_cents: receipt.cost_cents,
     };
-    let bytes = serde_json::to_vec(&leaf)?;
-    Ok(sha256_hex(bytes.as_slice()))
+    hash_receipt_leaf(&leaf, work)
+}
+
+fn hash_receipt_leaf<T: serde::Serialize>(
+    value: &T,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<String, WorldError> {
+    match oasis7_world_state::util::hash_json_with_work_v1(value, work) {
+        Ok(hash) => Ok(hash),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Work(e)) => Err(e),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Codec(e)) => Err(e.into()),
+    }
 }

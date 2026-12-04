@@ -120,7 +120,7 @@ mod builtin_wasm_materializer;
 mod capability_authorization_raw_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod capability_authorization_transaction_regressions;
-mod capability_command_raw_publication_transaction_regressions;
+pub(crate) mod capability_command_raw_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod capability_effect_receipt_raw_publication_transaction_regressions;
 mod capability_grant_v2;

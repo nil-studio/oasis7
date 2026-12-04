@@ -69,6 +69,8 @@ mod cognition_persistence_validation;
 mod economy;
 mod economy_product_validation;
 mod effect_publication;
+// dark: #8344 — the sole paged Effects owner consumes this private stage.
+mod effect_event_stage;
 #[cfg(test)]
 mod effect_publication_transaction_regressions;
 mod effects;

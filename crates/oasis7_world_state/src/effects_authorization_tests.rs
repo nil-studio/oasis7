@@ -4,6 +4,54 @@ use oasis7_wasm_abi::encode_canonical_cbor;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+#[path = "effects_authorization_snapshot_tests.rs"]
+mod snapshot_tests;
+
+#[test]
+fn existing_read_workspace_survives_stream_success_error_and_unwind() {
+    let hot = Hot::populated(BTreeMap::from([(
+        "link".into(),
+        CapabilityEffectReceiptLink {
+            authorization_receipt_id: "r".repeat(8192),
+        },
+    )]));
+    for mode in 0..3 {
+        let result = with_order(&hot, |order| {
+            order.head()?;
+            assert!(order.cache.is_some());
+            let baseline = order.prefix.ctx.memory.used();
+            if mode == 0 {
+                let mut output = Vec::new();
+                stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut output)?;
+                assert_eq!(output, hot.oracle());
+            } else {
+                let mut fault = Fault {
+                    panic: mode == 2,
+                    hit: false,
+                };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut fault)
+                }));
+                if mode == 2 {
+                    assert!(result.is_err());
+                } else {
+                    assert!(result.unwrap().is_err());
+                }
+                assert!(fault.hit);
+                assert!(order.prefix.ctx.is_poisoned());
+            }
+            assert!(order.cache.is_some());
+            assert_eq!(order.prefix.ctx.memory.used(), baseline);
+            Ok(())
+        });
+        if mode == 0 {
+            result.unwrap();
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
 #[test]
 fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_clone() {
     let base = CapabilityRevocationState::default();

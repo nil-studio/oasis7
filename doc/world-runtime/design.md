@@ -862,6 +862,8 @@ Runtime 的新 event stage 通过同一 `ControlPageContext::charge_work` 扣实
 
 #8344 在 #8260 的 opaque `PagedActionWorld` 内接管 pending/inflight Effects 与 receipt links：只有一个 Box<World>，不提供 World 引用、into_inner 或 snapshot→World 重建。一次 fallible bootstrap 先把全部原件、完整 identity 索引和 metadata 写入隔离 RootSet，完整成功才清空三个旧 Hot 容器；失败返还原 owner，Actions v1 schema/key 保持。旧 Hot API 与未迁移字段保原合同；完整旧 DTO 和 commitment 仅由显式 fallible、有输出预算的快照路径重建，不作每 Tick capture。
 
+当前 Cold Effects profile 适用于 Stage S1 普通 World。新 opt-in bootstrap 在任何迁移 IO、owned 分配或 Hot 清空前，拒绝仍附带 legacy formal-history reader、非零归档计数及相应旧正式执行 parent/tick 的 profile，并完整返还原 owner；计数为零也不把 attached reader 视为空来源。旧 Hot formal API 不变。该边界不授旧 BFT 归档 reader 内存资格，也不将其迁移列作 M1 前置；新的 RootSet 检查点、重放和恢复义务仍保留。
+
 同 owner 的 batch frame 独占唯一借用，并使 Action、Effect、link 与索引贡献使用同 parent/root/pool/guard 的 ExecutionTransaction。子贡献不自行 seal；准备返回的全部候选及其 owned children 保费用，最终准确 seal binding 校验与分配均在持久提交前完成，ready install 无 IO、分配或 fallible callback。此结构只是 DATA/control 候选，不授 mixed E、Host/WAL/ACK 或恢复资格。PolicyDenied 保原 audit、allocator 和事件顺序，是可提交业务 outcome；结构错误、费用不足、取消及 panic 使事务不可 seal。
 
 真实 emit、handoff、receipt、可信 capability command/stage 与原事件 replay 必须读取同一 cold prefix。identity 包含 birth era，索引列出全部同 identity pending locator；receipt 比对 pending/inflight 全部匹配原件，存在不同 payload 则拒绝 ambiguous。handoff 只看 FIFO 队首，队首已 inflight 返回 None，不借 eligible 索引跳队；pending 淘汰选择 FIFO 首个未 linked，inflight 淘汰保持原字典序首个 eligible。link 仅由已验证 command、receipt 或 replay 内部贡献，保护全部匹配项，不新增公开任意 setter。links 同时参与旧 capability authorization root，不能清空 Hot map 后继续以空 map 算根。

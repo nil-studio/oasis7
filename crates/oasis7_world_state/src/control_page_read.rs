@@ -233,7 +233,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             if body != total || payload.checked_add(body) != Some(root.0.logical_len) {
                 return Err(ControlPageError::Invalid("exact control length"));
             }
-            let digest = self.roots().digest()?;
+            let digest = ctx.root_digest(self.roots())?;
             Ok(retained.retain(ControlPageData {
                 snapshot: digest,
                 root,
@@ -246,9 +246,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         &self,
         page: &'a ReservedValue<ControlPageData>,
         slot: usize,
-        ctx: &ControlPageContext<'_, C>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<&'a Row> {
-        if !page.uses_budget(ctx.memory) || page.snapshot != self.roots().digest()? {
+        if !page.uses_budget(ctx.memory) || page.snapshot != ctx.root_digest(self.roots())? {
             return Err(ControlPageError::Invalid("record snapshot/pool"));
         }
         if self.source().allocation_class() != Some(MemoryClass::Ordinary)

@@ -143,6 +143,31 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     }
     /// Debit this continuing work/cancellation context from a real Runtime
     /// consumer. This grants no layout, source, execution or commit authority.
+    /// Bounded root-set codec only: this DATA digest grants no parent or seal.
+    pub fn root_digest(
+        &mut self,
+        roots: &oasis7_formal_protocol::incremental_execution::RootSetV1,
+    ) -> Result<[u8; 32]> {
+        self.run(|ctx| {
+            let memory = ctx.memory.clone();
+            let mut original = None;
+            let result = roots.digest_bounded_with_work(
+                &memory,
+                MemoryClass::Ordinary,
+                &mut |visits, bytes| match ctx.charge_work(visits, bytes) {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        original = Some(error);
+                        Err(ExecutionError::Aborted)
+                    }
+                },
+            );
+            if let Some(error) = original {
+                return Err(error);
+            }
+            result.map_err(ControlPageError::Execution)
+        })
+    }
     pub fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<()> {
         self.charge_work_at_depth(visits, bytes, 0)
     }
