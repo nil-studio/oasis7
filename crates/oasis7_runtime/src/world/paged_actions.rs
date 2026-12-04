@@ -119,7 +119,7 @@ pub struct ReadyPagedActionInstall<'a, R> {
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// The caller retains its original World on failure. No partial root escapes.
     pub fn bootstrap<W: ValueNodeWriter, C: FnMut() -> bool>(
-        mut world: Box<World>,
+        world: Box<World>,
         roots: &RootSetV1,
         source: Arc<R>,
         sink: &mut W,
