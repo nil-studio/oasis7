@@ -537,3 +537,5 @@ mod tests;
 #[path = "indexed_actions.rs"]
 mod indexed_actions;
 pub use indexed_actions::*;
+#[path = "effects_order.rs"]
+mod effects_order;
