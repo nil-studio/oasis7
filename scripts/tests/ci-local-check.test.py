@@ -916,8 +916,11 @@ fi
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
         driver = 'tools/action_seed_codegen/check-json-features.py'
         missing = self.result(('action_seed_codegen',))
-        with self.assertRaises(entry.Failed):
+        with self.assertRaisesRegex(entry.Blocked, 'command prerequisite unavailable'):
             self.execute(missing)
+        self.assertEqual([args[0] for args in self.recorded_calls() if args[0] != 'metadata'],
+                         ['test', 'clippy'])
+        self.assertNotEqual(missing['groups'][0]['status'], 'passed')
         self.write(driver, '#!/usr/bin/env python3\nimport json\n'
                    'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc"):\n'
                    ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
