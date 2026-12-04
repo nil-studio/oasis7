@@ -175,6 +175,56 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
                 self.assertEqual(contract['deferred_host_docker_wasm_fixtures'], [])
                 self.assertEqual(contract['host_docker_partitions'], self.plan['ordinary_partitions'])
 
+    def test_main_fast_full_policy_or_risk_excludes_trusted_cache_writer(self):
+        field = 'ordinary_main_fast_cache_writer_version'
+        base_plan = dict(
+            fast_plan_version=1,
+            execution_profile='main-fast',
+            scope='full',
+            test_policy_changed=False,
+            groups=['oasis7_required'],
+            oasis7_required_packages=list(self.config['oasis7_required_packages']),
+            oasis7_required_wasm_packages=[],
+            workspace_support_profiles=[],
+        )
+        # Normal main-fast + scope=full + test_policy_changed=False keeps trusted cache writer.
+        normal = copy.deepcopy(base_plan)
+        selector.complete_ordinary_partitions(self.config, normal)
+        self.assertEqual(normal.get(field), 1)
+        normal_materialized = selector.materialize_execution_contracts(self.config, normal)
+        self.assertEqual(normal_materialized.get(field), 1)
+        self.assertEqual(
+            normal_materialized['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            [],
+        )
+        # test_policy_changed=True must NOT opt into Docker-less oasis7-test-build-trusted,
+        # while still preserving deferred_host_docker_wasm_fixtures for candidate build.
+        policy = copy.deepcopy(base_plan) | {
+            'test_policy_changed': True,
+            'test_policy_paths': ['crates/oasis7_runtime/src/lib.rs'],
+        }
+        selector.complete_ordinary_partitions(self.config, policy)
+        self.assertIsNone(policy.get(field))
+        policy_materialized = selector.materialize_execution_contracts(self.config, policy)
+        self.assertIsNone(policy_materialized.get(field))
+        self.assertTrue(policy_materialized['ordinary_execution_contract']['build_container_eligible'])
+        self.assertEqual(
+            policy_materialized['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            ['builtin_test_modules', 'provider_preview_wasm'],
+        )
+        # ordinary_risk_targets must also exclude trusted cache writer.
+        risk = copy.deepcopy(base_plan) | {
+            'ordinary_risk_targets': [dict(package='oasis7_runtime', target_kind='lib')],
+        }
+        selector.complete_ordinary_partitions(self.config, risk)
+        self.assertIsNone(risk.get(field))
+        risk_materialized = selector.materialize_execution_contracts(self.config, risk)
+        self.assertIsNone(risk_materialized.get(field))
+        self.assertEqual(
+            risk_materialized['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            ['builtin_test_modules', 'provider_preview_wasm'],
+        )
+
 
 class _ScopeFixtureBase(unittest.TestCase):
     def setUp(self):

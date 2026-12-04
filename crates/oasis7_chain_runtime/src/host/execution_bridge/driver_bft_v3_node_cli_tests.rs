@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 #[path = "driver_bft_checkpoint_trust_cli_tests.rs"]
 mod checkpoint_trust_tests;
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn wire3_formal_read_shipping_node_cli_commits_private_input_via_native_provider() {
     thread::Builder::new()

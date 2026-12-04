@@ -98,6 +98,7 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
     );
     rows
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn supply_typed_pages_transfer_and_cold_reopen_preserve_nested_records() {
     let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
