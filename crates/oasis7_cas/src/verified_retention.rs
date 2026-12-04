@@ -216,8 +216,10 @@ impl VerifiedAssetScope {
     pub fn begin_publication(&self, tick: u64) -> Result<Publication<'_>> {
         let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
         let mut state = self.lock()?;
+        // Resolved tickets remain counted while a phase retains them. Their
+        // sum with installed entries is a conservative bound and may exceed MAX.
         if state.publications == MAX_PUBLICATIONS
-            || state.entries.len() + state.publications == MAX_VERIFIED_BLOBS
+            || state.entries.len() + state.publications >= MAX_VERIFIED_BLOBS
         {
             return Err(Error::Backpressure);
         }

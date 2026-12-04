@@ -383,3 +383,118 @@ fn final_phase_refund_waits_for_the_real_ticket_counter_drop() {
     assert_eq!(f.budget.used(), INDEX_BYTES);
     assert_eq!(scope.core.state.lock().unwrap().publications, 0);
 }
+
+#[test]
+fn resolved_retained_phases_cannot_skip_full_index_admission() {
+    let mut f = Fixture::new();
+    f.budget = MemoryBudget::new(16 << 20, 0).unwrap();
+    let scope = f.create().unwrap();
+    {
+        let mut state = scope.lock().unwrap();
+        // Old, expired metadata only: these rows grant no physical-object
+        // qualification. Only the two new objects below use actual CAS data.
+        for n in 0..MAX_VERIFIED_BLOBS - 2 {
+            let original = (n as u64).to_le_bytes();
+            let cid = *blake3::hash(&original).as_bytes();
+            assert!(
+                state
+                    .entries
+                    .insert(
+                        cid,
+                        BlobDescriptor {
+                            cid,
+                            byte_len: original.len() as u32,
+                            expiry: Some(0),
+                        },
+                    )
+                    .is_none()
+            );
+        }
+        scope.persist(&state).unwrap();
+    }
+    let first = scope.begin_publication(1).unwrap();
+    let second = scope.begin_publication(1).unwrap();
+    let data = [
+        b"near-full-first".as_slice(),
+        b"near-full-second".as_slice(),
+    ];
+    let mut phases = Vec::new();
+    for ((mut publication, data), name) in [first, second]
+        .into_iter()
+        .zip(data)
+        .zip(["near-full-first", "near-full-second"])
+    {
+        let phase = publication.ordinary_phase().unwrap();
+        let reference = asset(data);
+        let mut writer = BaoVerifiedStreamWriter::new(
+            f.store.root().join(name),
+            reference.cid,
+            leaf_hash(0, data),
+            data.len() as u64,
+        )
+        .unwrap();
+        writer.push_chunk(data, &[]).unwrap();
+        let receipt = publication.publish_verified(&phase, &mut writer).unwrap();
+        publication.commit(receipt).unwrap();
+        phases.push(phase);
+    }
+    {
+        let state = scope.lock().unwrap();
+        assert_eq!(state.entries.len(), MAX_VERIFIED_BLOBS);
+        assert_eq!(state.publications, 2);
+    }
+    drop(phases.remove(0));
+    assert_eq!(scope.lock().unwrap().publications, 1);
+    assert!(matches!(
+        scope.begin_publication(1),
+        Err(Error::Backpressure)
+    ));
+    let loaded = lease_store::load(&scope.core.lease_path).unwrap().unwrap();
+    assert_eq!(loaded.1.len(), MAX_VERIFIED_BLOBS);
+    drop(loaded);
+    drop(phases);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    assert!(matches!(
+        scope.begin_publication(1),
+        Err(Error::Backpressure)
+    )); // Releasing all phases cannot add space to a full table.
+    drop(scope);
+    assert_eq!(f.budget.used(), 0);
+    let recovered = VerifiedAssetScope::recover(
+        f.store.clone(),
+        &f.budget,
+        WORLD,
+        Some(Recovery {
+            checkpoint: RetentionCheckpoint {
+                commit_tick: 2,
+                root_digest: [7; 32],
+            },
+            references: [],
+        }),
+        2,
+    )
+    .unwrap();
+    assert_eq!(recovered.lock().unwrap().entries.len(), 2);
+    for data in data {
+        let reference = asset(data);
+        assert!(
+            recovered
+                .contains(&reference.cid, reference.byte_len, 2)
+                .unwrap()
+        );
+        assert_eq!(
+            f.store.get_verified(&hex::encode(reference.cid)).unwrap(),
+            data
+        );
+    }
+    // Recovery loaded the full manifest, then reclaimed expired metadata.
+    f.publish(&recovered, 2);
+    assert_eq!(recovered.lock().unwrap().entries.len(), 3);
+    let loaded = lease_store::load(&recovered.core.lease_path)
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.1.len(), 3);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+    drop(recovered);
+    assert_eq!(f.budget.used(), 0);
+}

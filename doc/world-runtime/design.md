@@ -842,3 +842,5 @@ owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不
 兼容交付按#8283三片：首片Proto+CAS L0适配完整owner/phase/owned读和受控Publication publish，原scope read与commit_existing真实消费；旧generic publish(store,scope字符串)仍为未资格legacy入口。后继WorldService L2迁移真实BlobUpload与existing-target decoder及尾ACK，再由CAS L0关闭managed/reserved verified旧generic入口并保非managed用途；首片不跨L0/L2改旧签名、不声称已封闭全部managed发布。body phase最后引用释放后可退workspace，物理ACK尾继续由调用方实际lease+slot保留，不以tail lease锁整512KiB或renew/Done替代真实lease。
 
 16路8MiB仅表示完整Ordinary admission账闭合，不将其或正常输入测量冒称TLS/HPACK全输入、C分配/栈/内核/RSS完整上界；生产gateway实际消费者及Host/Control/Continue仍独立验收。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。
+
+已提交但仍被phase持有的publication仍计入容量预留，故entries与publications之和是保守上界而非精确未安装数；达到或超过MAX_VERIFIED_BLOBS一律拒绝新publication，释放phase不能为已满索引凭空增加条目容量，只有实际过期回收/恢复后才恢复相应准入。
