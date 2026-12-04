@@ -666,6 +666,28 @@ impl World {
         state_root_hash(&projection)
     }
 
+    pub(super) fn state_root_hash_with_indexed_command_overlay(
+        &self,
+        command_overlay: CommandStateOverlay<'_>,
+        module_visual_entities: &BTreeMap<
+            String,
+            oasis7_agent_api::world_entity::ModuleVisualEntity,
+        >,
+        agent_resources: &BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
+    ) -> Result<String, WorldError> {
+        let manifest_hash = self.current_manifest_hash()?;
+        let policy_hash = hash_json(&self.policies)?;
+        let state_projection = WorldStateProjection::borrowed(&self.state)
+            .with_command_overlay(command_overlay)
+            .with_module_visual_entities_overlay(module_visual_entities)
+            .with_command_agent_resources(agent_resources);
+        state_root_hash(&StateRootProjection {
+            state: &state_projection,
+            manifest_hash: &manifest_hash,
+            policy_hash: &policy_hash,
+        })
+    }
+
     pub(super) fn state_root_hash_with_module_visual_overlay(
         &self,
         module_visual_entities: &BTreeMap<

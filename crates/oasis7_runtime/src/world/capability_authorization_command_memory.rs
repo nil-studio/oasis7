@@ -77,6 +77,10 @@ impl CommandSeed {
         bytes = add(bytes, tree::<String, ModuleArtifact>(n)?)?;
         bytes = add(bytes, tree::<String, u128>(n)?)?;
         bytes = add(bytes, tree::<u128, String>(n)?)?;
+        // ResourceKind is closed to two variants; these scalar destination
+        // updates are admitted before the first insertion, not hidden in an
+        // unrelated visual/cache backing allowance.
+        bytes = add(bytes, tree::<ResourceKind, i64>(2)?)?;
         for (key, artifact) in base.module_cache.iter() {
             bytes = add(bytes, mul(text(io, key, 2)?, 3)?)?;
             bytes = add(bytes, text(io, &artifact.wasm_hash, 2)?)?;
@@ -117,6 +121,8 @@ pub(in crate::world) struct IndexedCommandParts {
     pub module_states: BTreeMap<String, Vec<u8>>,
     pub module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     pub agent_updates: BTreeMap<String, super::super::super::agent_cell::AgentCell>,
+    pub agent_resource_updates:
+        BTreeMap<String, super::super::super::state::CommandAgentResourceUpdate>,
     pub resource_updates: BTreeMap<ResourceKind, i64>,
     pub module_tick_schedule: BTreeMap<String, WorldTime>,
     pub module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
@@ -144,6 +150,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_states: BTreeMap::new(),
             module_visual_entities: visuals,
             agent_updates: BTreeMap::new(),
+            agent_resource_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
             control: CommandControl::indexed(backend),
             next_event_id: base.next_event_id,
@@ -165,6 +172,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_states: self.module_states,
             module_visual_entities: self.module_visual_entities,
             agent_updates: self.agent_updates,
+            agent_resource_updates: self.agent_resource_updates,
             resource_updates: self.resource_updates,
             module_tick_schedule: self.module_tick_schedule,
             module_tick_routing_sample: self.module_tick_routing_sample,
@@ -175,5 +183,259 @@ impl<'a> TrustedCommandStage<'a> {
                 .indexed_allocations
                 .ok_or(WorldError::JournalMismatch)?,
         })
+    }
+}
+
+impl TrustedCommandStage<'_> {
+    pub(super) fn apply_indexed_module_runtime_charge(
+        &mut self,
+        charge: &ModuleRuntimeChargeEvent,
+    ) -> Result<()> {
+        let CommandControl::Indexed(io) = self.control else {
+            return Err(WorldError::JournalMismatch);
+        };
+        let base = self.base;
+        let count = base
+            .state
+            .agents
+            .len()
+            .max(self.agent_resource_updates.len());
+        let height = usize::BITS as usize - count.max(1).leading_zeros() as usize;
+        let comparisons = mul(height + 2, 24)?;
+        io.charge_work_at_depth(
+            comparisons as u64,
+            mul(comparisons, mul(charge.payer_agent_id.len(), 2)?)? as u64,
+            1,
+        )?;
+        let current = self
+            .agent_resource_updates
+            .get(&charge.payer_agent_id)
+            .map(|value| &value.resources)
+            .or_else(|| {
+                base.state
+                    .agents
+                    .get(&charge.payer_agent_id)
+                    .map(|value| &value.state.resources)
+            });
+        let Some(current) = current else {
+            io.charge_work_at_depth(1, charge.payer_agent_id.len() as u64, 1)?;
+            let fee =
+                io.reserve_owned(add(size_of::<WorldError>(), charge.payer_agent_id.len())?)?;
+            return Err(io.retain_world_error(
+                WorldError::AgentNotFound {
+                    agent_id: charge.payer_agent_id.clone(),
+                },
+                fee,
+            ));
+        };
+        // ResourceKind is closed to Data/Electricity. Preserve every original
+        // entry (including public legacy zero/negative balances), not just the
+        // two fields which this event happens to debit.
+        io.charge_work_at_depth(current.amounts.len() as u64 + 1, 0, 2)?;
+        let bytes = add(
+            tree::<ResourceKind, i64>(current.amounts.len())?,
+            add(
+                charge.payer_agent_id.len(),
+                tree::<String, super::super::super::state::CommandAgentResourceUpdate>(
+                    self.agent_resource_updates.len() + 1,
+                )?,
+            )?,
+        )?;
+        let fee = io.reserve_owned(bytes)?;
+        let mut resources = current.clone();
+        self.merge_indexed_fee(fee)?;
+        let failure = if charge.compute_fee_amount < 0 || charge.electricity_fee_amount < 0 {
+            Some("module runtime fee must be nonnegative")
+        } else if resources.get(charge.compute_fee_kind) < charge.compute_fee_amount {
+            Some("module runtime compute fee debit failed")
+        } else if resources.get(charge.electricity_fee_kind) < charge.electricity_fee_amount {
+            Some("module runtime electricity fee debit failed")
+        } else {
+            None
+        };
+        if let Some(message) = failure {
+            // Keep the original Hot diagnostics, including the selected payer
+            // and resource kinds, in the paid error owner returned to callers.
+            let bytes = add(charge.payer_agent_id.len(), 384)?;
+            io.charge_work_at_depth(1, bytes as u64, 1)?;
+            let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+            let mut reason = String::with_capacity(bytes);
+            use std::fmt::Write;
+            if charge.compute_fee_amount < 0 || charge.electricity_fee_amount < 0 {
+                write!(&mut reason, "module runtime fee must be >= 0: compute={} electricity={}", charge.compute_fee_amount, charge.electricity_fee_amount)
+            } else if message == "module runtime compute fee debit failed" {
+                write!(&mut reason, "module runtime compute fee debit failed: payer={} kind={:?} amount={} err=Insufficient", charge.payer_agent_id, charge.compute_fee_kind, charge.compute_fee_amount)
+            } else {
+                write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err=Insufficient", charge.payer_agent_id, charge.electricity_fee_kind, charge.electricity_fee_amount)
+            }.expect("String write");
+            return Err(io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee));
+        }
+        for (kind, amount) in [
+            (charge.compute_fee_kind, charge.compute_fee_amount),
+            (charge.electricity_fee_kind, charge.electricity_fee_amount),
+        ] {
+            if amount > 0 {
+                if let Err(error) = resources.remove(kind, amount) {
+                    let bytes = add(charge.payer_agent_id.len(), 384)?;
+                    io.charge_work_at_depth(1, bytes as u64, 1)?;
+                    let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+                    let mut reason = String::with_capacity(bytes);
+                    use std::fmt::Write;
+                    // The second debit can fail when both configured kinds
+                    // are identical. Preserve the old typed StockError text.
+                    write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err={error:?}", charge.payer_agent_id, kind, amount).expect("String write");
+                    return Err(
+                        io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee)
+                    );
+                }
+            }
+        }
+        self.agent_resource_updates.insert(
+            charge.payer_agent_id.clone(),
+            super::super::super::state::CommandAgentResourceUpdate {
+                resources,
+                last_active: base.state.time,
+            },
+        );
+        self.add_resource_update(charge.compute_fee_kind, charge.compute_fee_amount);
+        self.add_resource_update(charge.electricity_fee_kind, charge.electricity_fee_amount);
+        Ok(())
+    }
+    fn merge_indexed_fee(&mut self, mut fee: MemoryReservation) -> Result<()> {
+        self.indexed_allocations
+            .as_mut()
+            .ok_or(WorldError::JournalMismatch)?
+            .merge(&mut fee)
+            .map_err(|_| WorldError::JournalMismatch)
+    }
+    pub(super) fn admit_indexed_effect_parts(
+        &mut self,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
+    ) -> Result<()> {
+        let CommandControl::Indexed(io) = self.control else {
+            return Ok(());
+        };
+        let mut bytes = add(size_of::<EffectIntent>(), 27)?;
+        for value in [kind, cap_ref, module_id] {
+            bytes = add(bytes, text(io, value, 1)?)?;
+        }
+        bytes = add(bytes, io.json_clone_allocation(params, 1)?)?;
+        io.charge_work_at_depth(1, 27, 1)?;
+        self.merge_indexed_fee(io.reserve_owned(bytes)?)
+    }
+    pub(super) fn build_indexed_effect_intent_parts(
+        &mut self,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
+    ) -> Result<EffectIntent> {
+        let CommandControl::Indexed(io) = self.control else {
+            return Err(WorldError::JournalMismatch);
+        };
+        let base = self.base;
+        let height =
+            usize::BITS as usize - self.base.capabilities.len().max(1).leading_zeros() as usize;
+        let comparisons = mul(height + 2, 12)?;
+        io.charge_work_at_depth(
+            comparisons as u64,
+            mul(comparisons, mul(cap_ref.len(), 2)?)? as u64,
+            1,
+        )?;
+        let error_kind = match self.base.capabilities.get(cap_ref) {
+            None => Some(0),
+            Some(grant) if grant.is_expired(self.base.state.time) => Some(1),
+            Some(grant) => {
+                for allowed in &grant.effect_kinds {
+                    io.charge_work_at_depth(1, add(allowed.len(), kind.len())? as u64, 2)?;
+                }
+                if grant.allows(kind) { None } else { Some(2) }
+            }
+        };
+        if let Some(error_kind) = error_kind {
+            let bytes = add(cap_ref.len(), kind.len())?;
+            io.charge_work_at_depth(1, bytes as u64, 1)?;
+            let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+            let error = match error_kind {
+                0 => WorldError::CapabilityMissing {
+                    cap_ref: cap_ref.to_owned(),
+                },
+                1 => WorldError::CapabilityExpired {
+                    cap_ref: cap_ref.to_owned(),
+                },
+                _ => WorldError::CapabilityNotAllowed {
+                    cap_ref: cap_ref.to_owned(),
+                    kind: kind.to_owned(),
+                },
+            };
+            return Err(io.retain_world_error(error, fee));
+        }
+        self.admit_indexed_effect_parts(kind, params, cap_ref, module_id)?;
+        let birth_era = self.base.effect_birth_era_for(self.next_intent_id_era);
+        let allocated = self.allocate_next_intent_seq();
+        let mut intent_id = String::with_capacity(27);
+        {
+            use std::fmt::Write;
+            write!(&mut intent_id, "intent-{allocated}").expect("String write");
+        }
+        let intent = EffectIntent {
+            birth_era,
+            intent_id,
+            kind: kind.to_owned(),
+            params: params.clone(),
+            cap_ref: cap_ref.to_owned(),
+            origin: EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        };
+        let mut selected = None;
+        for rule in &base.policies.rules {
+            let bytes = add(
+                add(
+                    rule.when.effect_kind.as_ref().map_or(0, String::len),
+                    rule.when.cap_name.as_ref().map_or(0, String::len),
+                )?,
+                add(kind.len(), cap_ref.len())?,
+            )?;
+            io.charge_work_at_depth(1, bytes as u64, 2)?;
+            if rule.when.matches(&intent) {
+                selected = Some(&rule.decision);
+                break;
+            }
+        }
+        let reason = match selected {
+            Some(crate::PolicyDecision::Allow) => None,
+            Some(crate::PolicyDecision::Deny { reason }) => Some(reason.as_str()),
+            None => Some("default_deny"),
+        };
+        let bytes = add(
+            add(intent.intent_id.len(), kind.len())?,
+            add(cap_ref.len(), reason.map_or(0, str::len))?,
+        )?;
+        io.charge_work_at_depth(4, bytes as u64, 3)?;
+        self.merge_indexed_fee(io.reserve_owned(add(size_of::<PolicyDecisionRecord>(), bytes)?)?)?;
+        let decision = reason.map_or(crate::PolicyDecision::Allow, |reason| {
+            crate::PolicyDecision::Deny {
+                reason: reason.to_owned(),
+            }
+        });
+        let record = PolicyDecisionRecord::from_intent(&intent, decision);
+        self.append_event(WorldEventBody::PolicyDecisionRecorded(record))?;
+        if let Some(reason) = reason {
+            let bytes = add(intent.intent_id.len(), reason.len())?;
+            io.charge_work_at_depth(2, bytes as u64, 1)?;
+            let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+            return Err(io.retain_world_error(
+                WorldError::PolicyDenied {
+                    intent_id: intent.intent_id.clone(),
+                    reason: reason.to_owned(),
+                },
+                fee,
+            ));
+        }
+        Ok(intent)
     }
 }

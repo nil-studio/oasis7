@@ -163,6 +163,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_states: BTreeMap<String, Vec<u8>>,
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
+    agent_resource_updates: BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
     resource_updates: BTreeMap<ResourceKind, i64>,
     control: CommandControl<'a>,
     next_event_id: u64,
@@ -185,6 +186,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_states: BTreeMap::new(),
             module_visual_entities: base.state.module_visual_entities.clone(),
             agent_updates: BTreeMap::new(),
+            agent_resource_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
             control: CommandControl::hot(base),
             next_event_id: base.next_event_id,
@@ -425,15 +427,30 @@ impl<'a> TrustedCommandStage<'a> {
             resources: &self.resource_updates,
             agents: &self.agent_updates,
         };
-        canonical_hash(
-            &WorldStateProjection::borrowed(&self.base.state)
-                .with_command_overlay(overlay)
-                .with_module_visual_entities_overlay(&self.module_visual_entities),
-        )
-        .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
+        let projection = WorldStateProjection::borrowed(&self.base.state)
+            .with_command_overlay(overlay)
+            .with_module_visual_entities_overlay(&self.module_visual_entities);
+        let projection = if self.control.is_indexed() {
+            projection.with_command_agent_resources(&self.agent_resource_updates)
+        } else {
+            projection
+        };
+        canonical_hash(&projection)
+            .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
     }
 
     pub(super) fn consensus_state_root_hash(&self) -> Result<String, WorldError> {
+        if self.control.is_indexed() {
+            return self.base.state_root_hash_with_indexed_command_overlay(
+                CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                },
+                &self.module_visual_entities,
+                &self.agent_resource_updates,
+            );
+        }
         self.base
             .state_root_hash_with_command_and_module_visual_overlay(
                 CommandStateOverlay {
@@ -648,6 +665,9 @@ impl<'a> TrustedCommandStage<'a> {
         &mut self,
         charge: &ModuleRuntimeChargeEvent,
     ) -> Result<(), WorldError> {
+        if self.control.is_indexed() {
+            return self.apply_indexed_module_runtime_charge(charge);
+        }
         if charge.compute_fee_amount < 0 || charge.electricity_fee_amount < 0 {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: format!(
