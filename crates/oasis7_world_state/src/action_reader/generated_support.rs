@@ -71,6 +71,14 @@ decode_enum!(oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRoleV1,
     "NewKeyPossession" => NewKeyPossession,
 });
 
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityEffectReceiptLink
+decode_struct!(
+    crate::capability_authorization::CapabilityEffectReceiptLink,
+    roundtrip_capability_effect_receipt_link {
+        authorization_receipt_id: ("authorization_receipt_id", String, required),
+    }
+);
+
 // Source: crates/oasis7_world_state/src/events.rs :: CommittedRecipeOrigin
 decode_struct!(
     crate::events::CommittedRecipeOrigin,
@@ -115,6 +123,30 @@ decode_struct!(
 decode_enum!(oasis7_agent_api::world_action::EconomicContractFulfillmentKind, roundtrip_economic_contract_fulfillment_kind, external, "", "", {
     "atomic_exchange" => AtomicExchange,
     "service" => Service,
+});
+
+// Source: crates/oasis7_world_state/src/effect.rs :: EffectIntent
+decode_struct!(crate::effect::EffectIntent, roundtrip_effect_intent {
+    birth_era: ("birth_era", Option<u64>, default),
+    intent_id: ("intent_id", String, required),
+    kind: ("kind", String, required),
+    params: ("params", serde_json::Value, required),
+    cap_ref: ("cap_ref", String, required),
+    origin: ("origin", crate::effect::EffectOrigin, required),
+});
+
+// Source: crates/oasis7_world_state/src/effect.rs :: EffectOrigin
+decode_enum!(crate::effect::EffectOrigin, roundtrip_effect_origin, adjacent, "type", "data", {
+    "Reducer" => Reducer {
+        name: ("name", String, required),
+    },
+    "Plan" => Plan {
+        name: ("name", String, required),
+    },
+    "Module" => Module {
+        module_id: ("module_id", String, required),
+    },
+    "System" => System,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: EpochSettlementReport

@@ -70,6 +70,15 @@ impl Fixture for oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRol
     }
 }
 
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityEffectReceiptLink
+impl Fixture for crate::capability_authorization::CapabilityEffectReceiptLink {
+    fn fixture() -> Self {
+        Self {
+            authorization_receipt_id: <String as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_world_state/src/events.rs :: CommittedRecipeOrigin
 impl Fixture for crate::events::CommittedRecipeOrigin {
     fn fixture() -> Self {
@@ -104,6 +113,41 @@ impl Fixture for oasis7_agent_api::world_action::EconomicContractFulfillmentKind
     fn each(mut f: impl FnMut(Self)) {
         f(Self::AtomicExchange);
         f(Self::Service);
+    }
+}
+
+// Original: crates/oasis7_world_state/src/effect.rs :: EffectIntent
+impl Fixture for crate::effect::EffectIntent {
+    fn fixture() -> Self {
+        Self {
+            birth_era: <Option<u64> as Fixture>::fixture(),
+            intent_id: <String as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            params: <serde_json::Value as Fixture>::fixture(),
+            cap_ref: <String as Fixture>::fixture(),
+            origin: <crate::effect::EffectOrigin as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/effect.rs :: EffectOrigin
+impl Fixture for crate::effect::EffectOrigin {
+    fn fixture() -> Self {
+        Self::Reducer {
+            name: <String as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Reducer {
+            name: <String as Fixture>::fixture(),
+        });
+        f(Self::Plan {
+            name: <String as Fixture>::fixture(),
+        });
+        f(Self::Module {
+            module_id: <String as Fixture>::fixture(),
+        });
+        f(Self::System);
     }
 }
 

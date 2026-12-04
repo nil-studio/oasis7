@@ -304,6 +304,8 @@ impl Model {
         }
         for p in [
             "crates/oasis7_world_state/src/events.rs",
+            "crates/oasis7_world_state/src/effect.rs",
+            "crates/oasis7_world_state/src/capability_authorization.rs",
             "crates/oasis7_world_state/src/lib.rs",
             "crates/oasis7_agent_api/src/world_action.rs",
             "crates/oasis7_proto/src/gameplay_submission_origin.rs",
@@ -523,7 +525,11 @@ impl Model {
                     .get(n)
                     .ok_or_else(|| format!("unclosed type {n}"))?;
                 let p = p.to_str().unwrap();
-                if p.starts_with("crates/oasis7_world_state/") {
+                if p == "crates/oasis7_world_state/src/effect.rs" {
+                    format!("crate::effect::{n}")
+                } else if p == "crates/oasis7_world_state/src/capability_authorization.rs" {
+                    format!("crate::capability_authorization::{n}")
+                } else if p.starts_with("crates/oasis7_world_state/") {
                     format!("crate::events::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/")
                     || p.starts_with("crates/oasis7_domain_types/")
@@ -580,7 +586,8 @@ impl Model {
     }
     fn closure(&self) -> Result<BTreeSet<String>, String> {
         let mut seen = BTreeSet::new();
-        let mut todo = vec!["ActionEnvelope".to_string()];
+        let mut todo = ["ActionEnvelope", "EffectIntent", "CapabilityEffectReceiptLink"]
+            .into_iter().map(str::to_owned).collect::<Vec<_>>();
         while let Some(n) = todo.pop() {
             if seen.contains(&n) {
                 continue;
