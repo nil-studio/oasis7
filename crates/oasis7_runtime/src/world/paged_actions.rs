@@ -149,9 +149,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         })();
         match result {
             Ok((owner, roots)) => {
-                world.pending_actions.clear();
-                world.pending_actions.shrink_to_fit();
-                Ok(Self { state: Some(Box::new(PagedOwnerState {
+                let mut state = Box::new(PagedOwnerState {
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
@@ -160,7 +158,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     source,
                     memory: ctx.memory_budget().clone(),
                     _owner: Some(owner),
-                })) })
+                });
+                state.world.pending_actions.clear();
+                state.world.pending_actions.shrink_to_fit();
+                Ok(Self { state: Some(state) })
             }
             Err(e) => Err((world, e)),
         }

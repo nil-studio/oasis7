@@ -612,7 +612,7 @@ fn owner_state_fee_outlives_the_world_source_and_box_storage() {
     let source = Arc::new(Probe { pages: p.clone(), expected, observed: observed.clone() });
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
-    let owner = PagedActionWorld::bootstrap(Box::new(World::new()),
+    let owner = PagedActionWorld::bootstrap(Box::default(),
         &RootSetV1::empty("owner-drop-probe".into(), [9;32]).unwrap(),
         source.clone(), &mut p.clone(), &mut ctx).map_err(|(_, error)| error).unwrap();
     drop(source);
