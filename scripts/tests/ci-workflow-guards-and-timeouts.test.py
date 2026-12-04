@@ -1082,7 +1082,7 @@ class WindowsWalContract(unittest.TestCase):
                     self.assertFalse((root / 'output').exists())
 
 class WindowsClientQualification(unittest.TestCase):
-    packages = ('oasis7_client_storage', 'oasis7_game_client')
+    packages = ('oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli')
 
     def setUp(self):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
@@ -1097,6 +1097,7 @@ class WindowsClientQualification(unittest.TestCase):
         for value, expected in (({}, True), (dict(scope='full'), True), (plan(None), True),
                                 (plan([]), False), (plan(['other']), False),
                                 (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
+                                (plan([self.packages[2]]), True),
                                 (plan(['oasis7_world_service']), True),
                                 (plan(['x', 'x']), True), (plan([{}]), True),
                                 (plan([]) | {'architecture': {'version': True}}, True)):
@@ -1112,13 +1113,13 @@ class WindowsClientQualification(unittest.TestCase):
     def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
         from types import SimpleNamespace
         code = self.code('          # windows-client-gate/v1\n', '          # windows-client-gate-end')
-        cases = {package: {'count': 10, 'sha256': 'c' * 64} for package in self.packages}
+        cases = {package: {'count': 200, 'sha256': 'c' * 64} for package in self.packages}
         good = {'select': {'outputs': {'run_windows_client': 'true', 'tested_sha': 'a' * 40}},
                 'windows-client-libraries': {'result': 'success', 'outputs': {
                     'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
                 'unrelated-failure': {'result': 'failure'}}
         for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
-                       'zero', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+                       'zero', 'short-cli', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
             needs = json.loads(json.dumps(good))
             report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
             if damage == 'route':
@@ -1135,6 +1136,10 @@ class WindowsClientQualification(unittest.TestCase):
             elif damage in ('zero', 'bool', 'digest'):
                 report[self.packages[0]]['sha256' if damage == 'digest' else 'count'] = {
                     'zero': 0, 'bool': True, 'digest': 'unknown'}[damage]
+            elif damage == 'short-cli':
+                report[self.packages[2]]['count'] = 3
+            elif damage == 'short-game':
+                report[self.packages[1]]['count'] = 178
             elif damage in ('failure', 'skip', 'cancel'):
                 needs['windows-client-libraries']['result'] = {
                     'failure': 'failure', 'skip': 'skipped', 'cancel': 'cancelled'}[damage]
@@ -1179,6 +1184,10 @@ class WindowsClientQualification(unittest.TestCase):
             'real_marker_links_aliases_and_missing_state_never_create_a_new_namespace')]
         core += ['private_storage::name_tests::records_are_single_relative_names',
                  'private_storage::record_tests::encrypted_records_preserve_namespace_key_and_authenticated_context']
+        core += [
+            'private_key_file::tests::exact_private_key_read_rejects_missing_lengths_and_links_without_creating_paths',
+            'private_storage::platform::tests::windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliases',
+        ]
         sdk_source = (ROOT / 'crates/oasis7_game_client/src/orthogonal_native_client_tests.rs').read_text()
         sdk = ['orthogonal_native_client::tests::' + name
                for name in re.findall(r'#\[test\]\s+fn (\w+)\(', sdk_source)]
@@ -1201,11 +1210,16 @@ class WindowsClientQualification(unittest.TestCase):
             self.assertEqual(len(names), count)
             poll += names
         deadline += poll
+        build = 'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read'
+        deadline.append(build)
+        cli_source = (ROOT / 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs').read_text()
+        cli = re.findall(r'#\[test\]\s+fn (\w+)\(', cli_source)
+        self.assertEqual(len(cli), 4)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'missing-poll', 'duplicate',
+            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'missing-poll', 'missing-build', 'missing-cli', 'duplicate',
                            'unexecuted', 'ignored', 'filtered', 'wrong-count'):
-                for package, original in zip(self.packages, (core, deadline)):
+                for package, original in zip(self.packages, (core, deadline, cli)):
                     names = list(original)
                     if damage == 'missing-native' and package == self.packages[0]:
                         names.remove(native[0])
@@ -1213,6 +1227,10 @@ class WindowsClientQualification(unittest.TestCase):
                         names.remove(sdk[0])
                     if damage == 'missing-poll' and package == self.packages[1]:
                         names.remove(poll[0])
+                    if damage == 'missing-cli' and package == self.packages[2]:
+                        names.remove(cli[0])
+                    if damage == 'missing-build' and package == self.packages[1]:
+                        names.remove(build)
                     if damage == 'empty' or (damage == 'missing-core' and package == self.packages[0]) or (
                             damage == 'missing-deadline' and package == self.packages[1]):
                         names = names[:-1]
@@ -1237,7 +1255,7 @@ class WindowsClientQualification(unittest.TestCase):
                     self.assertEqual(report, {package: {
                         'count': len(names),
                         'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
-                    } for package, names in zip(self.packages, (core, deadline))})
+                    } for package, names in zip(self.packages, (core, deadline, cli))})
 
     def test_job_uses_its_own_windows_route_and_complete_library_commands(self):
         jobs = workflow_jobs(self.raw)
@@ -1248,8 +1266,10 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" -- --list', native)
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
-        self.assertIn('cargo clippy "${args[@]}" --tests --no-deps -- -D warnings', native)
+        self.assertIn('cargo clippy "${strict[@]}" --no-deps -- -D warnings', native)
         self.assertIn('args=(-p "$package" --lib --locked)', native)
+        self.assertIn('args=(-p "$package" --test orthogonal_native_sender --locked)', native)
+        self.assertIn('strict=("${args[@]}" --bin oasis7_pure_api_client)', native)
         self.assertIn('cargo check -p oasis7_world_service --no-default-features --lib --locked', native)
         self.assertNotIn('stage_s1', native)
         self.assertIn('windows-client-libraries', jobs['required-gate'].split('    steps:', 1)[0])

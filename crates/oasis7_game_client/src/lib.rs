@@ -698,7 +698,7 @@ pub mod viewer_web_bridge;
 #[cfg(any(unix, windows))]
 pub mod orthogonal_native_client;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod orthogonal_native_cli;
 
 #[cfg(not(target_arch = "wasm32"))]

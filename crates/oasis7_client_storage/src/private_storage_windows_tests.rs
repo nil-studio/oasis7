@@ -84,6 +84,45 @@ fn acl(path: &Path, sddl: &str) {
     }
 }
 
+#[test]
+fn windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliases() {
+    use crate::private_key_file::read_private_key_file;
+    let root = Root::new();
+    assert!(read_private_key_file(&root.0.join("key")).is_err());
+    assert!(!root.0.exists());
+    let directory = open_root(&root.0).unwrap();
+    assert!(publish_immutable(&directory, "key", &[7; 32]).unwrap());
+    drop(directory);
+    let path = root.0.join("key");
+    let sid = owner(&root.0);
+    assert_eq!(&*read_private_key_file(&path).unwrap(), &[7; 32]);
+    for target in [&root.0, &path] {
+        for grants in [
+            format!("(A;;FA;;;{sid})(A;;FR;;;WD)"),
+            format!("(A;;FR;;;{sid})"),
+            format!("(D;;SD;;;WD)(A;;FA;;;{sid})"),
+        ] {
+            acl(target, &format!("D:P{grants}"));
+            assert!(read_private_key_file(&path).is_err());
+            acl(target, &format!("D:P(A;;FA;;;{sid})"));
+            assert_eq!(fs::read(&path).unwrap(), [7; 32]);
+            assert_eq!(&*read_private_key_file(&path).unwrap(), &[7; 32]);
+        }
+    }
+    for name in ["key:ads", "CON", "key.", "key "] {
+        assert!(read_private_key_file(&root.0.join(name)).is_err());
+    }
+    let alias = root.0.join("alias");
+    symlink(&path, &alias).unwrap();
+    assert!(read_private_key_file(&alias).is_err());
+    fs::remove_file(&alias).unwrap();
+    let directory_alias = root.0.with_extension("alias");
+    std::os::windows::fs::symlink_dir(&root.0, &directory_alias).unwrap();
+    assert!(read_private_key_file(&directory_alias.join("key")).is_err());
+    fs::remove_dir(directory_alias).unwrap();
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+}
+
 pub(crate) fn secret_policy() {
     let root = Root::new();
     drop(OperationStore::open(&root.0, [1; 32]).unwrap());
