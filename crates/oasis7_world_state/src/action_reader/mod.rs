@@ -496,7 +496,7 @@ impl<T: Decode, const N: usize> Decode for [T; N] {
         Ok(out.map(|v| v.expect("all fixed array slots decoded")))
     }
 }
-fn tree_charge<K, V>(n: usize) -> Result<usize> {
+pub(super) fn tree_charge<K, V>(n: usize) -> Result<usize> {
     // Rust 1.96 alloc::collections::btree::node: B=6, 11 keys/values,
     // parent pointer + two u16 and 12 internal edges. Seven field-boundary
     // padding allowances cover both nested layouts even under reordering.

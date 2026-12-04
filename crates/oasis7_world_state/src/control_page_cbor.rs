@@ -163,6 +163,28 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     pub fn qualify_owned_control_allocations(&mut self) -> Result<()> {
         self.run(|_| action_reader::qualify_allocations())
     }
+    /// Qualified requested node bytes only; callers must still reserve this
+    /// amount and separately pay owned keys/values before cloning them.
+    pub fn event_json_map_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<String, serde_json::Value>(entries)
+        })
+    }
+    /// Same pinned tree formula for the concrete event action-id set.
+    pub fn event_action_set_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<u64, ()>(entries)
+        })
+    }
+    /// Same pinned tree formula for the concrete signer-id/signature map.
+    pub fn event_signature_map_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<String, String>(entries)
+        })
+    }
     fn check(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);
