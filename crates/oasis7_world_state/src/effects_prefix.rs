@@ -53,36 +53,37 @@ where
         if delta.capacity() != EXECUTION_MAX_WRITES {
             return Err(bad("Effects prefix Vec allocation contract"));
         }
-        let context = RefCell::new(&mut *ctx);
-        // Inspection includes unchanged reads, even though only changed final
-        // writes enter the lookup vector. These are different hard limits.
-        let mut entries = EXECUTION_MAX_READS;
-        tx.visit_pending_writes(
-            StateNamespaceV1::Effects,
-            &mut entries,
-            || {
-                let mut ctx = context.borrow_mut();
-                charge(&mut ctx, 1, 0)
-            },
-            |key, _, after| {
-                let mut ctx = context.borrow_mut();
-                charge(&mut ctx, 1, key.len())?;
-                if delta.len() == EXECUTION_MAX_WRITES
-                    || delta.last().is_some_and(|d| d.key.as_slice() >= key)
-                {
-                    return Err(bad("Effects prefix delta order/count"));
-                }
-                let mut paid = ctx.memory.reserve(key.len(), MemoryClass::Ordinary)?;
-                fee.merge(&mut paid).map_err(ControlPageError::Invalid)?;
-                let owned = key.to_vec();
-                if owned.capacity() != key.len() {
-                    return Err(bad("Effects prefix key allocation contract"));
-                }
-                delta.push(Delta { key: owned, after });
-                Ok(())
-            },
-        )?;
-        drop(context);
+        {
+            let context = RefCell::new(&mut *ctx);
+            // Inspection includes unchanged reads, even though only changed final
+            // writes enter the lookup vector. These are different hard limits.
+            let mut entries = EXECUTION_MAX_READS;
+            tx.visit_pending_writes(
+                StateNamespaceV1::Effects,
+                &mut entries,
+                || {
+                    let mut ctx = context.borrow_mut();
+                    charge(&mut ctx, 1, 0)
+                },
+                |key, _, after| {
+                    let mut ctx = context.borrow_mut();
+                    charge(&mut ctx, 1, key.len())?;
+                    if delta.len() == EXECUTION_MAX_WRITES
+                        || delta.last().is_some_and(|d| d.key.as_slice() >= key)
+                    {
+                        return Err(bad("Effects prefix delta order/count"));
+                    }
+                    let mut paid = ctx.memory.reserve(key.len(), MemoryClass::Ordinary)?;
+                    fee.merge(&mut paid).map_err(ControlPageError::Invalid)?;
+                    let owned = key.to_vec();
+                    if owned.capacity() != key.len() {
+                        return Err(bad("Effects prefix key allocation contract"));
+                    }
+                    delta.push(Delta { key: owned, after });
+                    Ok(())
+                },
+            )?;
+        }
         tx.validate_read_source_guard(&guard, live)?;
         Ok(Self {
             delta,
@@ -257,7 +258,7 @@ where
         Ok(n)
     }
     pub(super) fn stream_key(&mut self, n: Node, output: &mut impl Write) -> Result<()> {
-        let (root, _) = self.key_root(n)?;
+        let (root, header) = self.key_root(n)?;
         let p = &mut self.prefix;
         charge(
             p.ctx,
@@ -265,6 +266,7 @@ where
             usize::try_from(root.0.logical_len).map_err(|_| bad("Effects key output width"))?,
         )?;
         let mut bytes = [0u8; 256];
+        let mut utf8 = KeyUtf8::default();
         let mut at = 0;
         while at < root.0.logical_len {
             let count = (root.0.logical_len - at).min(bytes.len() as u64) as usize;
@@ -276,6 +278,9 @@ where
                 p.ctx,
                 &mut &mut bytes[..count],
             )?;
+            let start = header.saturating_sub(at).min(count as u64) as usize;
+            charge(p.ctx, 1, count - start)?;
+            utf8.read(&bytes[start..count])?;
             let (mut written, mut first) = (0, true);
             while written < count {
                 // The first complete-key pass was prepaid above. A short or
@@ -291,6 +296,9 @@ where
                 }
             }
             at += count as u64;
+        }
+        if utf8.remaining != 0 {
+            return Err(bad("Effects incomplete key UTF8"));
         }
         self.check()
     }
@@ -356,6 +364,43 @@ where
             at += n as u64;
         }
         Ok(a.key_bytes.cmp(&b.key_bytes))
+    }
+}
+
+#[derive(Default)]
+struct KeyUtf8 {
+    remaining: u8,
+    low: u8,
+    high: u8,
+}
+impl KeyUtf8 {
+    fn read(&mut self, bytes: &[u8]) -> Result<()> {
+        for &byte in bytes {
+            if self.remaining != 0 {
+                if byte < self.low || byte > self.high {
+                    return Err(bad("Effects key UTF8"));
+                }
+                self.remaining -= 1;
+                self.low = 0x80;
+                self.high = 0xbf;
+            } else {
+                let (remaining, low, high) = match byte {
+                    0x00..=0x7f => (0, 0, 0),
+                    0xc2..=0xdf => (1, 0x80, 0xbf),
+                    0xe0 => (2, 0xa0, 0xbf),
+                    0xe1..=0xec | 0xee..=0xef => (2, 0x80, 0xbf),
+                    0xed => (2, 0x80, 0x9f),
+                    0xf0 => (3, 0x90, 0xbf),
+                    0xf1..=0xf3 => (3, 0x80, 0xbf),
+                    0xf4 => (3, 0x80, 0x8f),
+                    _ => return Err(bad("Effects key UTF8")),
+                };
+                self.remaining = remaining;
+                self.low = low;
+                self.high = high;
+            }
+        }
+        Ok(())
     }
 }
 fn charge<C: FnMut() -> bool>(

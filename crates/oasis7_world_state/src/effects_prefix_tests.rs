@@ -107,3 +107,118 @@ fn frozen_prefix_keeps_tombstones_and_current_values_without_registering_hash_re
     assert_eq!(entries(&tx), before);
     assert_eq!(memory.used(), before_fee);
 }
+
+fn stream_encoded_key(encoded: &[u8], utf8_bytes: usize) -> Result<Vec<u8>> {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = Pages::new(&memory);
+    let base = parent(RootSetV1::empty("effects-key-shape".into(), [7; 32]).unwrap());
+    let live = base.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let mut sink = p.clone();
+    let node = {
+        let mut tree = OrderIo::new(&mut tx, &p, &mut sink, &mut ctx, OrderKind::Links)?;
+        tree.save(OrderKind::Links.key(None), Some(&OrderHead::default()))?;
+        let payload = writer::small(&7, tree.sink, tree.ctx)?;
+        tree.put("placeholder", payload, true)?;
+        let mut n = tree.find(b"placeholder")?.unwrap();
+        let mut raw = ValueStreamWriter::new(
+            tree.sink,
+            &memory,
+            &mut *tree.ctx.io,
+            encoded.len() as u64,
+            || false,
+        )?;
+        raw.write_all(encoded)?;
+        n.key = raw.finish()?.digest()?;
+        n.key_bytes = utf8_bytes as u64;
+        tree.write(n.id, Some(n))?;
+        n
+    };
+    let mut output = Vec::new();
+    let result = tx.contribute(|tx| {
+        ctx.run(|ctx| {
+            let mut prefix = FrozenEffectsPrefix::new(tx, &p, ctx, &live)?;
+            prefix
+                .order(OrderKind::Links)
+                .stream_key(node, &mut output)?;
+            prefix.finish(&live)
+        })
+    });
+    if result.is_err() {
+        assert!(ctx.is_poisoned());
+        let guard = tx.guard();
+        assert!(tx.seal(&guard, &live, 1).is_err());
+    }
+    result.map(|_| output)
+}
+
+#[test]
+fn canonical_key_text_rejects_valid_cids_with_invalid_utf8_and_keeps_cross_chunk_unicode() {
+    for body in [
+        &[0x80][..],
+        &[0xc0, 0xaf],
+        &[0xe0, 0x80, 0xaf],
+        &[0xed, 0xa0, 0x80],
+        &[0xf4, 0x90, 0x80, 0x80],
+        &[0xe2, 0x82],
+    ] {
+        let mut encoded = vec![0x60 | body.len() as u8];
+        encoded.extend_from_slice(body);
+        assert!(
+            stream_encoded_key(&encoded, body.len()).is_err(),
+            "invalid text {body:?}"
+        );
+    }
+    // A three-byte CBOR header places the first byte of é at output offset255.
+    let text = format!("{}é{}", "a".repeat(252), "b".repeat(9));
+    let expected = serde_cbor::to_vec(&text).unwrap();
+    assert_eq!(expected[255], 0xc3);
+    assert_eq!(stream_encoded_key(&expected, text.len()).unwrap(), expected);
+    assert_eq!(stream_encoded_key(&[0x60], 0).unwrap(), [0x60]);
+}
+
+#[test]
+fn runtime_work_gate_uses_the_same_counter_and_sticks_on_short_budget_or_cancel() {
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut budget = work();
+    budget.visits_remaining = 3;
+    budget.bytes_remaining = 7;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, budget, 10, || false).unwrap();
+    ctx.qualify_owned_control_allocations().unwrap();
+    ctx.charge_work(2, 5).unwrap();
+    assert_eq!(
+        (
+            ctx.work.as_ref().unwrap().visits_remaining,
+            ctx.work.as_ref().unwrap().bytes_remaining
+        ),
+        (1, 2)
+    );
+    assert!(ctx.charge_work(1, 3).is_err());
+    assert!(ctx.is_poisoned());
+    assert!(ctx.charge_work(0, 0).is_err());
+    for kind in 0..3 {
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10, || false).unwrap();
+        let n = match kind {
+            0 => ctx.event_json_map_allocation_bytes(10),
+            1 => ctx.event_action_set_allocation_bytes(10),
+            _ => ctx.event_signature_map_allocation_bytes(10),
+        }
+        .unwrap();
+        assert!(n > 0);
+        let overflow = match kind {
+            0 => ctx.event_json_map_allocation_bytes(usize::MAX),
+            1 => ctx.event_action_set_allocation_bytes(usize::MAX),
+            _ => ctx.event_signature_map_allocation_bytes(usize::MAX),
+        };
+        assert!(overflow.is_err());
+        assert!(ctx.is_poisoned());
+    }
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10, || true).unwrap();
+    assert!(ctx.qualify_owned_control_allocations().is_err());
+    assert!(ctx.is_poisoned());
+}

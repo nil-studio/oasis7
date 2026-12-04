@@ -399,16 +399,14 @@ where
 {
     read_value_owned(source, id, ctx, maximum, action_reader::decode_link_owned)
 }
+type OriginalDecoder<C, T> =
+    fn(&[u8], &mut ControlPageContext<'_, C>, usize) -> Result<action_reader::PaidAction<T>>;
 fn read_value_owned<R, C, T>(
     source: &R,
     id: &[u8; 32],
     ctx: &mut ControlPageContext<'_, C>,
     maximum: usize,
-    decode: fn(
-        &[u8],
-        &mut ControlPageContext<'_, C>,
-        usize,
-    ) -> Result<action_reader::PaidAction<T>>,
+    decode: OriginalDecoder<C, T>,
 ) -> Result<action_reader::PaidAction<T>>
 where
     R: ValueNodeReader,
