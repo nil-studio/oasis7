@@ -2486,5 +2486,62 @@ mod family {
                         path.chmod(0o755)
 
 
+
+class OrdinaryUnitProfileTests(unittest.TestCase):
+    def test_unit_observation_is_bounded_and_not_deep_timing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            (root / 'target/debug/deps').mkdir(parents=True)
+            temp.mkdir()
+            file = root / 'target/debug/deps/libcore-0123456789abcdef.rlib'
+            file.write_bytes(b'unit')
+            event = {'reason': 'compiler-artifact', 'package_id': 'path+file:///private#core@1.0.0',
+                     'manifest_path': str(root / 'crates/core/Cargo.toml'),
+                     'target': {'name': 'core', 'kind': ['lib'], 'crate_types': ['lib']},
+                     'profile': {'test': False, 'opt_level': '0'}, 'features': ['schema'],
+                     'fresh': False, 'filenames': [str(file)]}
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                self.assertIsNotNone(observer)
+                observer.begin('required', ['cargo', 'test'])
+                observer.observe(event)
+                observer.end(0)
+                observer.begin('warmup', ['cargo', 'test'], warmup=True)
+                observer.observe(dict(event, features=[], fresh=True))
+                observer.end(0)
+                observer.close(True)
+            raw = (temp / 'profile/units.jsonl').read_text()
+            self.assertNotIn('/private', raw)
+            self.assertNotIn(str(root), raw)
+            records = [json.loads(line) for line in raw.splitlines()]
+            units = [row for row in records if row.get('event') == 'unit']
+            self.assertEqual(len(units), 2)
+            self.assertEqual(units[0]['fingerprint'], '0123456789abcdef')
+            self.assertEqual(units[0]['artifact_bytes'], 4)
+            self.assertIsNone(units[0]['duration_ms'])
+            self.assertTrue(records[-1]['complete'])
+
+    def test_rejects_checkout_symlink_and_records_truncation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            root.mkdir()
+            temp.mkdir()
+            (temp / 'link').symlink_to(root, target_is_directory=True)
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                self.assertIsNone(artifacts.UnitProfile.open(root, root / 'profile', {}, None))
+                self.assertIsNone(artifacts.UnitProfile.open(root, temp / 'link/profile', {}, None))
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                self.assertIsNotNone(observer)
+                observer.MAX_EVENTS = 1
+                observer.begin('required', ['cargo', 'test'])
+                observer.close(False)
+            rows = [json.loads(line) for line in (temp / 'profile/units.jsonl').read_text().splitlines()]
+            self.assertFalse(rows[-1]['complete'])
+            self.assertGreater(rows[-1]['dropped'], 0)
+            self.assertFalse(rows[-1]['build_success'])
+
+
 if __name__ == '__main__':
     unittest.main()
