@@ -320,8 +320,8 @@ mod work_tests {
             .unwrap_err();
         assert!(matches!(
             error,
-            TaskTerminalValidationError::Callback(ControlPageError::Canonical(
-                CanonicalCborStreamError::Cancelled
+            TaskTerminalValidationError::Callback(ControlPageError::Value(
+                ValueTreeError::Cancelled
             ))
         ));
         assert_eq!(calls, 3);
