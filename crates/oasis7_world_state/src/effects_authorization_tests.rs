@@ -21,7 +21,7 @@ fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_
                 "last_revocation_digest":vec![0u8;32],"last_revocation_result_epoch":2}}});
             json["participants"] = json!({"policy":{
                 "api_rev":1,"world_id":"world","genesis_digest":"genesis",
-                "identity_namespace":{"service_id":"s","environment_id":"e"},
+                "identity_namespace":{"service_id":"s","environment_id":"e","instance_epoch":"1"},
                 "issuer_public_key":"key","generation":1,"max_grant_ticks":2,"max_participants":3,
                 "registry_complete":true,"enabled":true},"bindings":{},"operations":{}});
         }
@@ -100,9 +100,44 @@ fn work() -> CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
         bytes_remaining: 1 << 34,
         max_depth: 64,
-        max_map_keys: 4096,
+        max_map_keys: 64,
         max_key_bytes: 1 << 20,
     }
+}
+fn limits() -> TransactionLimits {
+    TransactionLimits {
+        max_reads: 4096,
+        max_writes: 1024,
+        max_facts: 8,
+        max_pending_node_bytes: 64 << 20,
+    }
+}
+fn quota() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 10_000_000,
+        read_bytes_remaining: 1 << 34,
+        write_bytes_remaining: 1 << 34,
+    }
+}
+fn fill<'l>(
+    tx: &mut ExecutionTransaction<'_, Pages>,
+    source: &Pages,
+    ctx: &mut ControlPageContext<'_, fn() -> bool>,
+    links: impl Iterator<Item = (&'l String, &'l CapabilityEffectReceiptLink)>,
+    initialize: bool,
+) -> Result<()> {
+    let mut sink = source.clone();
+    tx.contribute(|tx| -> Result<()> {
+        let mut tree = OrderIo::new(tx, source, &mut sink, ctx, OrderKind::Links)?;
+        if initialize {
+            tree.save(OrderKind::Links.key(None), Some(&OrderHead::default()))?;
+        }
+        for (key, link) in links {
+            let payload = writer::small(link, tree.sink, tree.ctx)?;
+            tree.put(key, payload, false)?;
+        }
+        Ok(())
+    })
 }
 fn with_order<T>(
     hot: &Hot,
@@ -110,7 +145,37 @@ fn with_order<T>(
 ) -> Result<T> {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let source = Pages::new(&memory);
-    let base = parent(RootSetV1::empty("root-byte-bank".into(), [7; 32]).unwrap());
+    let mut roots = RootSetV1::empty("root-byte-bank".into(), [7; 32]).unwrap();
+    // Construct real committed history in bounded transactions. The final
+    // prefix includes both existing parent leaves and 32 changed link rows.
+    let prior = hot.links.len().saturating_sub(32);
+    for start in (0..prior).step_by(32) {
+        let base = parent(roots);
+        let live = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [9; 32], &source, &memory, limits())?;
+        let mut quota = quota();
+        let cancel: fn() -> bool = || false;
+        let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, cancel)?;
+        fill(
+            &mut tx,
+            &source,
+            &mut ctx,
+            hot.links.iter().skip(start).take((prior - start).min(32)),
+            start == 0,
+        )?;
+        let guard = tx.guard();
+        let sealed = tx.seal(&guard, &live, 1)?;
+        for node in &sealed.new_nodes {
+            source.clone().put_node(
+                *blake3::hash(&node.bytes).as_bytes(),
+                memory
+                    .reserve(node.bytes.len(), MemoryClass::Ordinary)?
+                    .retain(node.bytes.clone()),
+            )?;
+        }
+        roots = sealed.record.after.clone();
+    }
+    let base = parent(roots);
     let live = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(
         base,
@@ -131,16 +196,13 @@ fn with_order<T>(
     };
     let cancel: fn() -> bool = || false;
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, cancel)?;
-    let mut sink = source.clone();
-    tx.contribute(|tx| -> Result<()> {
-        let mut tree = OrderIo::new(tx, &source, &mut sink, &mut ctx, OrderKind::Links)?;
-        tree.save(OrderKind::Links.key(None), Some(&OrderHead::default()))?;
-        for (key, link) in &hot.links {
-            let payload = writer::small(link, tree.sink, tree.ctx)?;
-            tree.put(key, payload, false)?;
-        }
-        Ok(())
-    })?;
+    fill(
+        &mut tx,
+        &source,
+        &mut ctx,
+        hot.links.iter().skip(prior),
+        prior == 0,
+    )?;
     let mut prefix = FrozenEffectsPrefix::new(&tx, &source, &mut ctx, &live)?;
     let result = run(&mut prefix.order(OrderKind::Links));
     let result = match result {
@@ -152,7 +214,6 @@ fn with_order<T>(
     };
     drop(ctx);
     drop(tx);
-    drop(sink);
     drop(source);
     assert_eq!(memory.used(), 0);
     result
@@ -164,6 +225,10 @@ fn seven_component_stream_matches_old_hot_bytes_and_sha_for_empty_and_long_cold_
         for i in 0..count {
             let key = if i == 0 {
                 "legacy-identity-".repeat(5000)
+            } else if i == 1 {
+                // 255 UTF-8 bytes plus its 2-byte CBOR head: é straddles the
+                // first 256-byte source chunk without collecting the key.
+                format!("{}é", "a".repeat(253))
             } else {
                 format!("{}-{i:04}", if i % 2 == 0 { "é" } else { "z" })
             };
@@ -201,11 +266,16 @@ fn seven_component_stream_matches_old_hot_bytes_and_sha_for_empty_and_long_cold_
 }
 struct Fault {
     panic: bool,
+    hit: bool,
 }
 impl Write for Fault {
-    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-        assert!(!self.panic, "root output panic");
-        Err(io::Error::other("root output failure"))
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() == 8192 && bytes.iter().all(|b| *b == b'r') {
+            self.hit = true;
+            assert!(!self.panic, "paid link output panic");
+            return Err(io::Error::other("paid link output failure"));
+        }
+        Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -229,21 +299,15 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
                 order.prefix.ctx.work.as_mut().unwrap().max_depth = 1;
             }
             let mut out = Vec::new();
+            let mut fault = Fault {
+                panic: mode == 3,
+                hit: false,
+            };
             let result = match mode {
-                2 => stream_cold_authorization_root(
-                    order,
-                    &hot.view(),
-                    1 << 20,
-                    &mut Fault { panic: false },
-                ),
+                2 => stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut fault),
                 3 => {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        stream_cold_authorization_root(
-                            order,
-                            &hot.view(),
-                            1 << 20,
-                            &mut Fault { panic: true },
-                        )
+                        stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut fault)
                     }));
                     assert!(result.is_err());
                     Err(bad("expected output panic"))
@@ -256,6 +320,9 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
                 ),
             };
             assert!(result.is_err());
+            if matches!(mode, 2 | 3) {
+                assert!(fault.hit, "must reach the decoded link payload");
+            }
             assert!(order.prefix.ctx.is_poisoned());
             assert_eq!(order.prefix.ctx.memory.used(), baseline);
             if mode == 1 {
@@ -266,4 +333,22 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
         })
         .unwrap_err(); // finish must also reject the poisoned context.
     }
+}
+
+#[test]
+fn invalid_existing_terminal_contract_rejects_before_root_output() {
+    let mut hot = Hot::populated(BTreeMap::new());
+    hot.revocation.task_terminals_v2 = Some(crate::TaskTerminalIndexV2 {
+        schema_revision: 2,
+        records: BTreeMap::new(),
+    });
+    assert!(crate::commitment_envelope::compute_authorization_root_hex(&hot.view()).is_err());
+    with_order(&hot, |order| {
+        let mut out = Vec::new();
+        assert!(stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut out).is_err());
+        assert!(out.is_empty());
+        assert!(order.prefix.ctx.is_poisoned());
+        Ok(())
+    })
+    .unwrap_err();
 }

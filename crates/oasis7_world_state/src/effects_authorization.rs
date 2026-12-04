@@ -81,7 +81,7 @@ where
     field(
         order.prefix.ctx,
         "revocation",
-        &WithoutResults(*revocation),
+        &WithoutResults(revocation),
         output,
     )?;
     field(order.prefix.ctx, "nonce_records", nonce_records, output)?;
@@ -239,13 +239,6 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<S> {
         self.inner.end()
     }
 }
-macro_rules! reject_scalar {
-    ($($name:ident($($arg:ident: $ty:ty),*)),* $(,)?) => {$(
-        fn $name(self, $($arg:$ty),*) -> std::result::Result<Self::Ok,Self::Error> {
-            $(let _ = $arg;)* Err(Self::Error::custom("revocation must serialize as struct"))
-        }
-    )*};
-}
 impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
     type Ok = S::Ok;
     type Error = S::Error;
@@ -274,10 +267,71 @@ impl<S: serde::Serializer> serde::Serializer for StripSerializer<S> {
     fn is_human_readable(&self) -> bool {
         self.inner.is_human_readable()
     }
-    reject_scalar! { serialize_bool(v:bool), serialize_i8(v:i8), serialize_i16(v:i16), serialize_i32(v:i32), serialize_i64(v:i64), serialize_i128(v:i128),
-    serialize_u8(v:u8), serialize_u16(v:u16), serialize_u32(v:u32), serialize_u64(v:u64), serialize_u128(v:u128),
-    serialize_f32(v:f32), serialize_f64(v:f64), serialize_char(v:char), serialize_str(v:&str), serialize_bytes(v:&[u8]), serialize_none(), serialize_unit(),
-    serialize_unit_struct(name:&'static str), serialize_unit_variant(name:&'static str,index:u32,variant:&'static str) }
+    fn serialize_bool(self, _: bool) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_i8(self, _: i8) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_i16(self, _: i16) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_i32(self, _: i32) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_i64(self, _: i64) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_i128(self, _: i128) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_u8(self, _: u8) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_u16(self, _: u16) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_u32(self, _: u32) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_u64(self, _: u64) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_u128(self, _: u128) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_f32(self, _: f32) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_f64(self, _: f64) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_char(self, _: char) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_str(self, _: &str) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_bytes(self, _: &[u8]) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_none(self) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_unit(self) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> std::result::Result<Self::Ok, Self::Error> {
+        Err(Self::Error::custom("revocation struct"))
+    }
     fn serialize_some<T: Serialize + ?Sized>(
         self,
         _: &T,
