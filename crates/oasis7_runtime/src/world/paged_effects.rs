@@ -10,7 +10,7 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
 pub(super) use receipt::ReceiptAllocations;
-use receipt::{ReceiptFrameState, ReadyReceiptFrame};
+use receipt::{ReceiptFrameState, ReadyReceiptFrame, ReceiptIo};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);
 impl std::fmt::Display for PagedEffectFailure {
@@ -215,9 +215,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         if receipts.is_none() {
                             receipts = Some(ReceiptFrameState::new(&self.world, &self.receipt_allocations, ctx, 64)?);
                         }
+                        let mut io = ReceiptIo { tx, source: &*self.source, sink, ctx, maximum: max_original_output };
                         let id = receipts.as_mut().expect("initialized receipt frame").push(
-                            &self.world, tx, &*self.source, sink, ctx, &mut stage,
-                            &mut metadata, receipt, max_original_output)?;
+                            &self.world, &mut io, &mut stage, receipt)?;
                         outcomes.push(PagedEffectOutcome::Receipt(id));
                     }
                     PagedEffectRequest::Handoff => {

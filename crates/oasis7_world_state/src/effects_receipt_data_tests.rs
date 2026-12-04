@@ -56,9 +56,11 @@ fn roots(
     };
     (*bootstrap_indexed_effects(
         &RootSetV1::empty("receipt-bindings".into(), [7; 32]).unwrap(),
-        pending,
-        inflight,
-        &BTreeMap::new(),
+        EffectBootstrapView {
+            pending,
+            inflight,
+            links: &BTreeMap::new(),
+        },
         metadata,
         p,
         &mut p.clone(),

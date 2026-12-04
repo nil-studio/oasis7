@@ -551,8 +551,8 @@ pub use indexed_actions::*;
 mod effects_order;
 
 pub use effects_order::{
-    EffectOwnerMetadata, IndexedEffectSnapshot, ReceiptClosure, bootstrap_indexed_effects,
-    indexed_effect_authorization_root,
+    EffectBootstrapView, EffectOwnerMetadata, IndexedEffectSnapshot, ReceiptClosure,
+    bootstrap_indexed_effects, indexed_effect_authorization_root,
 };
 
 pub use effects_order::{

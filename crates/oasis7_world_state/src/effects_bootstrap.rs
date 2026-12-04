@@ -24,6 +24,12 @@ pub(super) struct Schema {
     pub(super) metadata: EffectOwnerMetadata,
 }
 
+/// Borrowed Hot Effects inputs for one isolated DATA migration.
+pub struct EffectBootstrapView<'a> {
+    pub pending: &'a VecDeque<EffectIntent>,
+    pub inflight: &'a BTreeMap<String, EffectIntent>,
+    pub links: &'a BTreeMap<String, CapabilityEffectReceiptLink>,
+}
 /// Originals stay borrowed until every isolated page and index is complete.
 /// This constructs DATA only; it does not create an execution parent or seal.
 pub fn bootstrap_indexed_effects<
@@ -32,15 +38,18 @@ pub fn bootstrap_indexed_effects<
     C: FnMut() -> bool,
 >(
     parent: &RootSetV1,
-    pending: &VecDeque<EffectIntent>,
-    inflight: &BTreeMap<String, EffectIntent>,
-    links: &BTreeMap<String, CapabilityEffectReceiptLink>,
+    view: EffectBootstrapView<'_>,
     metadata: EffectOwnerMetadata,
     source: &R,
     sink: &mut W,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<RootSetV1>> {
     ctx.run(|ctx| {
+        let EffectBootstrapView {
+            pending,
+            inflight,
+            links,
+        } = view;
         action_reader::qualify_allocations()?;
         if parent.state_root(StateNamespaceV1::Effects).leaf_count != 0 {
             return Err(bad("Effects owner migration required"));

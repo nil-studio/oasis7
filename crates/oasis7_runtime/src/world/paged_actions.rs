@@ -184,9 +184,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 .reserve(8192 + self.roots.world_id.len(), MemoryClass::Ordinary)?;
             let roots = bootstrap_indexed_effects(
                 &self.roots,
-                &self.world.pending_effects,
-                &self.world.inflight_effects,
-                &self.world.capability_effect_receipt_links,
+                EffectBootstrapView {
+                    pending: &self.world.pending_effects,
+                    inflight: &self.world.inflight_effects,
+                    links: &self.world.capability_effect_receipt_links,
+                },
                 metadata,
                 &*self.source,
                 sink,
