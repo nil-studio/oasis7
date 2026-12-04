@@ -468,7 +468,8 @@ fn native_formal_long_history_minimum_and_corruption_fail_closed() {
     primary.verify_minimum(&initial_head).unwrap();
     let mut fork = initial_head;
     fork.record_id = h(200);
-    assert!(primary.verify_minimum(&fork).is_err());
+    let error = primary.verify_minimum(&fork).unwrap_err();
+    assert!(matches!(error, FormalError::Rollback(_)), "{error:?}");
     assert!(
         matches!(primary.query(&h(60)).unwrap(), FormalQueryOutcomeV1::Recorded(entry) if matches!(*entry,FormalRequestStateV1::Qualified {..}))
     );

@@ -11,6 +11,8 @@ description: Use when arranging or responding to review for an oasis7 change.
 
 提供具体问题、版本、diff、验证和风险。记录版本、结论、阻断发现及处置即可，不要求 packet、epoch、派工回执或 ledger 等额外评审证明链；按需交接上下文不构成新的准入或完成条件。
 
+涉及[架构方案定稿前与实施中的复杂度审查](../../../doc/engineering/workflow/source-of-truth.md#architecture-design-review)的变更，先用 [reviewing-architecture-design](../reviewing-architecture-design/SKILL.md) 核对实际设计与已有独立结论；结构性风险不能由局部 diff/CI 通过替代。既有等价独评直接复用，普通 PR 不增加评审轮次。
+
 ## 审阅合同与实现
 
 先读当前需求/设计和 diff，再跟到受影响的调用方、状态变换与最终消费者，不只审改动行。按两条线检查，可由同一审阅者完成，不增加固定角色或轮次：

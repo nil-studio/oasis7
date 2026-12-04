@@ -515,7 +515,10 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == '-p'], ['oasis7_viewer_codec'])
         self.assertIn('--tests', command)
         self.assertIn('--no-run', command)
-        self.assertEqual(command[command.index('--features') + 1], 'oasis7_viewer_codec/test_tier_required')
+        available = artifacts.workspace_package_manifests()['oasis7_viewer_codec'].get('features', {})
+        expected = ['oasis7_viewer_codec/test_tier_required'] if 'test_tier_required' in available else []
+        actual = command[command.index('--features') + 1].split(',') if '--features' in command else []
+        self.assertEqual(actual, expected)
         self.assertEqual(artifacts.required_arguments(self.selection(), 'wasm'),
                          ['-p', 'oasis7_viewer_codec', '--lib', '--target', 'wasm32-unknown-unknown', '--locked'])
 
@@ -576,11 +579,15 @@ class FastExecutionSelection(unittest.TestCase):
     def test_changed_test_policy_includes_expanded_features_before_merge(self):
         plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
         plan['test_policy_changed'] = True
-        features = artifacts.package_features(plan['oasis7_required_packages'], plan)
-        self.assertIn('oasis7_runtime/test_tier_full', features)
-        self.assertIn('oasis7_runtime/test_tier_required', features)
-        self.assertIn('oasis7_viewer_codec/test_tier_required', features)
-        self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
+        for leaf in ({'test_tier_required': []}, {}):
+            manifests = {'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
+                         'oasis7_viewer_codec': {'features': leaf}}
+            with self.subTest(leaf=leaf), patch.object(artifacts, 'workspace_package_manifests', return_value=manifests):
+                features = artifacts.package_features(plan['oasis7_required_packages'], plan)
+                self.assertIn('oasis7_runtime/test_tier_full', features)
+                self.assertIn('oasis7_runtime/test_tier_required', features)
+                self.assertEqual('oasis7_viewer_codec/test_tier_required' in features, bool(leaf))
+                self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
 
     def test_invalid_or_missing_package_selections_fail_before_build(self):
         for key, bad in [('fast_plan_version', 2), ('fast_plan_version', True),
@@ -986,7 +993,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
         entries = [entry for entry in artifacts.expand_ordinary_batches(
                    artifacts.ordinary_entries(manifest), manifest['binaries'])
                    if entry['binary'] == 'runtime-tests']
-        self.assertEqual(len(entries), 3)
+        self.assertEqual(len(entries), len(self.cases) + 1)
         residual = next(entry for entry in entries if entry.get('batch'))
         self.assertEqual(residual['skip_exact'], self.cases)
         singles = [entry for entry in entries if not entry.get('batch')]
@@ -1007,20 +1014,20 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
         entry = dict(binary='runtime-tests', batch=True, skip=[self.cases[0]])
         expanded = artifacts.expand_ordinary_batches([entry], manifest['binaries'])
         self.assertEqual([item['name'] for item in expanded if not item.get('batch')],
-                         [self.cases[1]])
+                         self.cases[1:])
         residual = next(item for item in expanded if item.get('batch'))
         self.assertEqual(residual['skip'], [self.cases[0]])
-        self.assertEqual(residual['skip_exact'], [self.cases[1]])
+        self.assertEqual(residual['skip_exact'], self.cases[1:])
         self.assertEqual(residual['count'], 2)
 
     def test_exact_skips_survive_exclusive_splitting_alongside_deferred_cases(self):
         manifest = self.manifest()
         entry = dict(binary='runtime-tests', batch=True, skip=[self.cases[0]], skip_exact=['unrelated'])
         expanded = artifacts.expand_ordinary_batches([entry], manifest['binaries'])
-        self.assertEqual([item['name'] for item in expanded if not item.get('batch')], [self.cases[1]])
+        self.assertEqual([item['name'] for item in expanded if not item.get('batch')], self.cases[1:])
         residual = next(item for item in expanded if item.get('batch'))
         self.assertEqual(residual['skip'], [self.cases[0]])
-        self.assertEqual(residual['skip_exact'], sorted(['unrelated', self.cases[1]]))
+        self.assertEqual(residual['skip_exact'], sorted(['unrelated', *self.cases[1:]]))
         self.assertEqual(residual['count'], 1)
         self.assertEqual(artifacts.expand_ordinary_batches(expanded, manifest['binaries']), expanded)
         excluded = dict(entry, skip_exact=['unrelated', *self.cases])
@@ -1048,9 +1055,9 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                        artifacts.ordinary_entries(manifest), manifest['binaries'])
                        if entry['binary'] == 'runtime-tests']
             with self.subTest(change=change):
-                self.assertEqual(len(entries), 2 if change == 'only-exclusive' else 1)
+                self.assertEqual(len(entries), len(self.cases) if change == 'only-exclusive' else 1)
                 self.assertEqual(sum(entry.get('exclusive', False) for entry in entries),
-                                 2 if change == 'only-exclusive' else 0)
+                                 len(self.cases) if change == 'only-exclusive' else 0)
 
     def test_ordinary_commands_keep_counts_environment_and_failure(self):
         manifest = self.manifest()
@@ -1060,7 +1067,8 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 self.assertEqual(suite, 'ordinary')
                 self.assertNotIn('OASIS7_FORMAL_TEST', env)
                 if name == 'runtime-tests':
-                    self.assertEqual(command[1:], ['--exact', '--skip', self.cases[0], '--skip', self.cases[1]])
+                    self.assertEqual(command[1:], ['--exact', *[
+                        arg for case in self.cases for arg in ('--skip', case)]])
                     self.assertEqual(expected_count, 2)
                 else:
                     self.assertIn(name, self.cases)
@@ -1081,7 +1089,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 else:
                     artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result',
                                       plan=selected, ordinary_partition='runtime')
-                self.assertEqual(runner.call_count, 3)
+                self.assertEqual(runner.call_count, len(self.cases) + 1)
 
     def test_inline_exclusive_jobs_never_overlap_another_harness(self):
         selected = InlineExecutionSelection().selection()
@@ -1108,7 +1116,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
              patch.object(artifacts, 'native_cpu_budget', return_value=4), \
              patch('ci_process_runner.run', side_effect=invoke):
             artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
-        self.assertEqual(sum(name in self.cases for name in calls), 2)
+        self.assertEqual(sum(name in self.cases for name in calls), len(self.cases))
         self.assertEqual(len(calls), len(set(calls)))
 
     def test_real_libtest_exact_skip_preserves_similar_names_and_counts(self):

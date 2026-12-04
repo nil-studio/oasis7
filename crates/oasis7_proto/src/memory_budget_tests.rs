@@ -1,3 +1,4 @@
+use super::RETAINED_OWNER_METADATA_BYTES;
 use super::*;
 
 #[test]
@@ -85,5 +86,119 @@ fn concurrent_consumers_cannot_over_admit_and_cancel_releases_capacity() {
         .filter(|accepted| *accepted)
         .count();
     assert_eq!(accepted, 4);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn retained_owner_defers_every_split_charge_including_zero_until_last_drop() {
+    use std::sync::Arc;
+    for zero in [false, true] {
+        let budget = MemoryBudget::new(4096, 0).unwrap();
+        let owner: Arc<dyn Send + Sync> = Arc::new(());
+        let mut root = budget
+            .reserve(2048, MemoryClass::Ordinary)
+            .unwrap()
+            .with_retained_owner(owner.clone())
+            .unwrap();
+        assert_eq!(root.bytes(), 2048 - RETAINED_OWNER_METADATA_BYTES);
+        let split = root.split(if zero { 0 } else { root.bytes() }).unwrap();
+        drop(root);
+        assert_eq!(budget.used(), 2048);
+        assert!(split.retains_owner(&owner));
+        let retained = split.retain([7u8; 4]);
+        assert_eq!(*retained, [7; 4]);
+        drop(retained);
+        assert_eq!(budget.used(), 0);
+        assert_eq!(Arc::strong_count(&owner), 1);
+    }
+}
+
+#[test]
+fn retained_merge_preserves_both_zero_sources_and_rejects_distinct_escrows() {
+    use std::sync::Arc;
+    let budget = MemoryBudget::new(8192, 0).unwrap();
+    let owner: Arc<dyn Send + Sync> = Arc::new(());
+    let mut a = budget
+        .reserve(1024, MemoryClass::Ordinary)
+        .unwrap()
+        .with_retained_owner(owner.clone())
+        .unwrap();
+    let mut b = a.split(100).unwrap();
+    a.merge(&mut b).unwrap();
+    assert_eq!(b.bytes(), 0);
+    let mut bare = budget.reserve(512, MemoryClass::Recovery).unwrap();
+    bare.merge(&mut a).unwrap();
+    assert!(bare.retains_owner(&owner) && a.retains_owner(&owner));
+    let mut foreign = budget
+        .reserve(1024, MemoryClass::Ordinary)
+        .unwrap()
+        .with_retained_owner(owner.clone())
+        .unwrap();
+    let before = (bare.bytes(), foreign.bytes(), budget.used());
+    assert!(bare.merge(&mut foreign).is_err());
+    assert_eq!((bare.bytes(), foreign.bytes(), budget.used()), before);
+    drop(bare);
+    drop(a);
+    assert_eq!(budget.used(), 2560);
+    drop(foreign);
+    assert_eq!(budget.used(), 1536);
+    drop(b);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn retained_metadata_is_paid_before_allocating_and_cannot_be_replaced() {
+    use std::sync::Arc;
+    let budget = MemoryBudget::new(4096, 0).unwrap();
+    let owner: Arc<dyn Send + Sync> = Arc::new(());
+    for bytes in [0, RETAINED_OWNER_METADATA_BYTES - 1] {
+        let reservation = budget.reserve(bytes, MemoryClass::Ordinary).unwrap();
+        let rejected = reservation.with_retained_owner(owner.clone()).unwrap_err();
+        assert_eq!(rejected.bytes(), bytes);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        drop(rejected);
+    }
+    let reservation = budget
+        .reserve(1024, MemoryClass::Ordinary)
+        .unwrap()
+        .with_retained_owner(owner.clone())
+        .unwrap();
+    let other: Arc<dyn Send + Sync> = Arc::new(());
+    let rejected = reservation.with_retained_owner(other.clone()).unwrap_err();
+    assert!(rejected.retains_owner(&owner));
+    assert!(!rejected.retains_owner(&other));
+    assert_eq!(Arc::strong_count(&other), 1);
+    drop(rejected);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn retained_owner_finishes_drop_before_any_escrow_capacity_is_returned() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    struct ObserveDrop {
+        budget: MemoryBudget,
+        observed: Arc<AtomicUsize>,
+    }
+    impl Drop for ObserveDrop {
+        fn drop(&mut self) {
+            self.observed.store(self.budget.used(), Ordering::Release);
+        }
+    }
+    let budget = MemoryBudget::new(4096, 0).unwrap();
+    let observed = Arc::new(AtomicUsize::new(usize::MAX));
+    let owner: Arc<dyn Send + Sync> = Arc::new(ObserveDrop {
+        budget: budget.clone(),
+        observed: observed.clone(),
+    });
+    let reservation = budget
+        .reserve(2048, MemoryClass::Ordinary)
+        .unwrap()
+        .with_retained_owner(owner)
+        .unwrap();
+    drop(reservation);
+    assert_eq!(observed.load(Ordering::Acquire), 2048);
     assert_eq!(budget.used(), 0);
 }

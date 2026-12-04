@@ -85,7 +85,7 @@ def workflow_step_script(job, name):
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
 
-def project_selection(directory, plan=None):
+def project_selection(directory, plan=None, select_job=None):
     root = Path(directory)
     selection = root / 'selection.json'
     if plan is not None:
@@ -93,7 +93,7 @@ def project_selection(directory, plan=None):
     output = root / 'projection-output'
     output.unlink(missing_ok=True)
     result = subprocess.run(['bash', '-euo', 'pipefail', '-c',
-        workflow_step_script(JOBS['select'], 'Publish workflow scheduling projection')],
+        workflow_step_script(select_job or JOBS['select'], 'Publish workflow scheduling projection')],
         env=dict(os.environ, RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output)), text=True, capture_output=True)
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
@@ -101,7 +101,7 @@ def project_selection(directory, plan=None):
 
 
 def large_transport_plan():
-    return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
+    return dict(scope='targeted', test_policy_changed=False, execution_profile='pr-fast', fast_plan_version=1,
         fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=1,
         ordinary_artifact_partition_version=1, oasis7_required_packages=['oasis7_runtime'],
         custody_execution_version=1, custody_node_shards=[0, 1, 2, 3], python_control_contract_version=1,
@@ -280,8 +280,61 @@ class WorkflowCorePart13(unittest.TestCase):
                     self.assertEqual(profiles, ['native', 'node', 'net', 'launcher', 'tooling', 'support'])
                     full_rows = rows
 
+    def test_support_timeout_uses_the_real_projected_policy_boolean_and_bound_handoff(self):
+        for workflow in (RAW_WORKFLOW, FULL_RAW_WORKFLOW):
+            jobs = workflow_jobs(workflow_contract_view(workflow))
+            gate = jobs.get('required-gate', jobs.get('explicit-full-gate'))
+            guard = workflow_step_script(gate, 'Validate complete selection handoff')
+            timeout = re.search(r'^    timeout-minutes: (.+)$', jobs['workspace-support-other'], re.M)[1]
+            condition, heavy, ordinary = re.fullmatch(
+                r"\$\{\{\s*(.*?)\s*&& (\d+) \|\| (\d+)\s*\}\}", timeout).groups()
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                def invoke(projected, plan):
+                    return subprocess.run(['bash', '-euo', 'pipefail', '-c', guard],
+                        env=dict(os.environ, RUNNER_TEMP=directory,
+                                 SOURCE_SHA=plan['source_sha'], TESTED_SHA=plan['tested_sha'],
+                                 POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected)),
+                        text=True, capture_output=True)
+                for policy in (True, False, 'absent'):
+                    plan = large_transport_plan()
+                    if policy == 'absent': plan.pop('test_policy_changed')
+                    else: plan['test_policy_changed'] = policy
+                    projected = project_selection(root, plan, jobs['select'])
+                    self.assertEqual(projected.get('test_policy_changed'), plan.get('test_policy_changed'))
+                    self.assertEqual('test_policy_changed' in projected, 'test_policy_changed' in plan)
+                    self.assertEqual(invoke(projected, plan).returncode, 0)
+                    for lane in ('image', 'host', 'signer-image'):
+                        values = {'matrix.execution': lane,
+                                  'fromJSON(needs.select.outputs.plan).scope': projected['scope'],
+                                  'fromJSON(needs.select.outputs.plan).test_policy_changed': projected.get('test_policy_changed'),
+                                  'true': True}
+                        actual = int(heavy) if effective_job_condition(condition, values, []) else int(ordinary)
+                        self.assertEqual(actual, 60 if lane == 'image' and policy is True else 35)
+                    changed = dict(projected)
+                    if policy == 'absent': changed['test_policy_changed'] = False
+                    else: changed['test_policy_changed'] = not policy
+                    self.assertNotEqual(invoke(changed, plan).returncode, 0)
+                    if policy != 'absent':
+                        self.assertNotEqual(invoke({k: v for k, v in projected.items() if k != 'test_policy_changed'}, plan).returncode, 0)
+                    for identity in ('source_sha', 'tested_sha', 'policy_sha'):
+                        self.assertNotEqual(invoke(projected | {identity: '0' * 40}, plan).returncode, 0)
+                    raw = (root / 'selection.json').read_bytes()
+                    (root / 'selection.json').write_bytes(raw + b' ')
+                    self.assertNotEqual(invoke(projected, plan).returncode, 0)
+                for invalid in (1, 'true', None):
+                    plan = large_transport_plan() | {'test_policy_changed': invalid}
+                    with self.assertRaises(AssertionError):
+                        project_selection(root, plan, jobs['select'])
+                    valid = project_selection(root, large_transport_plan(), jobs['select'])
+                    raw = json.dumps(plan).encode()
+                    (root / 'selection.json').write_bytes(raw)
+                    invalid_projection = valid | {'test_policy_changed': invalid,
+                        'selection_sha256': hashlib.sha256(raw).hexdigest()}
+                    self.assertNotEqual(invoke(invalid_projection, plan).returncode, 0)
+
     def test_large_workflow_projection_preserves_fields_and_binds_complete_file_and_identity(self):
-        fields = {'scope', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
+        fields = {'scope', 'test_policy_changed', 'execution_profile', 'fast_plan_version', 'fast_execution_version',
                   'ordinary_execution', 'ordinary_artifact_delivery_version', 'ordinary_artifact_partition_version',
                   'oasis7_required_packages', 'custody_execution_version', 'custody_node_shards',
                   'python_control_contract_version', 'groups', 'source_sha', 'tested_sha', 'policy_sha',
@@ -604,6 +657,14 @@ class WorkflowCorePart13(unittest.TestCase):
             targets.append(('shared-native-cache', shared_writer))
         for name, job in targets:
             if re.search(r'shared-key: (?:ci-shared-native-trusted-v4|ci-formal-(?:debug|endpoint)-deps-trusted-v1)\n', job):
+                if 'runs-on: windows-2022\n' in job:
+                    # ci-rust-cache-toolchains.py enforces RUNNER_OS == 'Linux'; Windows jobs
+                    # install the pinned toolchain before read-only rust-cache without invoking it.
+                    self.assertIn('rustup default "$RUST_TOOLCHAIN"', job, name)
+                    self.assertLess(job.index('rustup default "$RUST_TOOLCHAIN"'),
+                                    job.index('uses: Swatinem/rust-cache@'), name)
+                    self.assertNotIn('ci-rust-cache-toolchains.py', job, name)
+                    continue
                 prepare = job.index('python3 scripts/ci-rust-cache-toolchains.py')
                 self.assertIn('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job, name)
                 self.assertLess(job.index('rustup default'), prepare, name)

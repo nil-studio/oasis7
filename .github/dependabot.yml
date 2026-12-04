@@ -11,6 +11,7 @@ updates:
       - "/crates/oasis7_builtin_wasm_modules/local_test_provider"
       - "/docker/wasm-builder"
       - "/tools/oasis7-command-center"
+      - "/tools/action_seed_codegen/tests/fixtures/json_features"
       - "/vendor/snow-0.10.0"
     schedule:
       interval: cron

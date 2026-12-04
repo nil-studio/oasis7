@@ -191,6 +191,10 @@ impl BrowserOrthogonalSigner {
     }
 }
 impl BrowserOrthogonalSigner {
+    pub(crate) fn blob_inputs(&self) -> (&OutboxPartition, &SessionDelegationCert) {
+        (&self.partition, &self.certificate)
+    }
+
     fn intent(&self, original: &[u8]) -> Result<IntentEnvelope> {
         let intent = IntentEnvelope::decode(original).map_err(error)?;
         if intent.world_id != self.certificate.world_id

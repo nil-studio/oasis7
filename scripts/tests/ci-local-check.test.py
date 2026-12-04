@@ -799,6 +799,9 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                       status='passed', tests_expected=5, tests_executed=5,
                       business_tests_executed=0)
         self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
+        verbose = [dict(cargo[0], argv=[*cargo[0]['argv'][:4], '--verbose', *cargo[0]['argv'][4:]]),
+                   dict(cargo[1], argv=[*cargo[1]['argv'][:5], '--verbose', *cargo[1]['argv'][5:]])]
+        self.assertTrue(entry.support_complete([*verbose, driver], ['action_seed_codegen'], root))
         for commands in (cargo, [driver, *cargo], [*cargo, driver, driver]):
             self.assertFalse(entry.support_complete(commands, ['action_seed_codegen'], root))
         for changes in (dict(status='failed'), dict(tests_expected=4),
@@ -916,16 +919,20 @@ fi
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
         driver = 'tools/action_seed_codegen/check-json-features.py'
         missing = self.result(('action_seed_codegen',))
-        with self.assertRaises(entry.Failed):
+        with self.assertRaisesRegex(entry.Blocked, 'command prerequisite unavailable'):
             self.execute(missing)
+        self.assertEqual([args[0] for args in self.recorded_calls() if args[0] != 'metadata'],
+                         ['test', 'clippy'])
+        self.assertNotEqual(missing['groups'][0]['status'], 'passed')
         self.write(driver, '#!/usr/bin/env python3\nimport json\n'
                    'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc"):\n'
                    ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
         result = self.result(('action_seed_codegen',))
-        self.execute(result)
+        self.execute(result, CI_VERBOSE='1')
         self.assertEqual(result['groups'][0]['status'], 'passed')
         records = result['groups'][0]['commands']
-        self.assertEqual([r['argv'][4] for r in records[:2]], ['test', 'clippy'])
+        calls = [args[0] for args in self.recorded_calls() if args[0] != 'metadata']
+        self.assertEqual(calls, ['test', 'clippy', 'test', 'clippy'])
         self.assertEqual(records[2]['tests_expected'], 5)
         self.assertEqual(records[2]['tests_executed'], 5)
         self.assertEqual(records[2]['business_tests_executed'], 0)
@@ -1106,6 +1113,8 @@ if role=='cargo' and args==['metadata','--no-deps','--format-version','1','--loc
  print(json.dumps({{'target_directory':str(root/'target')}}));sys.exit(0)
 if role=='cargo' and args==['build','--locked','-p','oasis7_browser_game_client','--example','orthogonal_browser_fixture','--example','orthogonal_session_fixture']:
  (root/'target/sender.complete').write_text('complete');sys.exit(0)
+if role=='cargo' and args==['build','--locked','-p','oasis7_world_service','--no-default-features','--example','orthogonal_browser_blob_fixture']:
+ (root/'target/blob.complete').write_text('complete');sys.exit(0)
 def tap(n):print('TAP version 13\\n1..'+str(n)+'\\n'+'\\n'.join('ok '+str(i)+' fixture assertion' for i in range(1,n+1))+'\\n# tests '+str(n)+'\\n# pass '+str(n))
 if role=='node' and args and args[0].endswith('viewer-local-output.mjs'):
  assert args[1:]==['dist','release']
@@ -1125,7 +1134,8 @@ if role=='node' and '--test' in args:
  if any(arg.endswith('browser-orthogonal-outbox.test.mjs') for arg in args):
   assert (root/'target/build.complete').exists() and (root/'target/sender.complete').exists()
   assert any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in args)
-  assert any(arg.endswith('browser-orthogonal-session.test.mjs') for arg in args);tap(29);sys.exit(0)
+  assert any(arg.endswith('browser-orthogonal-session.test.mjs') for arg in args)
+  assert any(arg.endswith('browser-orthogonal-blob.test.mjs') for arg in args) and (root/'target/blob.complete').exists();tap(42);sys.exit(0)
  tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
  assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
@@ -1218,13 +1228,13 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 27)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [23, 4])
+        self.assertEqual(result['checks_executed'], 28)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [24, 4])
         self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
         browser = next(command for command in result['groups'][0]['commands']
                        if any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in command['argv']))
         counts = (browser['tests_expected'], browser['tests_executed'], browser['business_tests_executed'])
-        self.assertEqual(counts, (29, 29, 0))
+        self.assertEqual(counts, (42, 42, 0))
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
         for group in result['groups']:

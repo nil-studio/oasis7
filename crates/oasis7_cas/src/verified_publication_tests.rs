@@ -74,7 +74,7 @@ fn publication_is_durable_before_ack_and_io_leases_block_gc_retirement() {
     let scope = f.create().unwrap();
     f.publish(&scope, 10);
     f.publish(&scope, 0); // A duplicate upload cannot shorten an existing TTL.
-    let bytes = std::fs::read(&scope.lease_path).unwrap();
+    let bytes = std::fs::read(&scope.core.lease_path).unwrap();
     assert_eq!(&bytes[..8], b"O7LEASE2");
     assert_eq!(bytes.len(), 88 + 48);
     assert_eq!(u64::from_le_bytes(bytes[124..132].try_into().unwrap()), 610);
@@ -210,10 +210,10 @@ fn invalid_upload_is_retryable_but_unknown_publication_and_manifest_io_poison() 
             writer.push_chunk(DATA, &[]).unwrap();
             let receipt = writer.publish(&f.store, permit.scope()).unwrap();
             if mode == 1 {
-                std::fs::create_dir(scope.lease_path.with_extension("pending")).unwrap();
+                std::fs::create_dir(scope.core.lease_path.with_extension("pending")).unwrap();
             } else if mode == 2 {
-                std::fs::remove_file(&scope.lease_path).unwrap();
-                std::fs::create_dir(&scope.lease_path).unwrap();
+                std::fs::remove_file(&scope.core.lease_path).unwrap();
+                std::fs::create_dir(&scope.core.lease_path).unwrap();
             } else {
                 drop(permit);
                 assert!(scope.expire(1000).is_err());
@@ -294,7 +294,7 @@ fn wrong_receipt_and_explicit_unknown_commit_cannot_release_pins() {
     writer.push_chunk(DATA, &[]).unwrap();
     let mut permit = scope.begin_publication(0).unwrap();
     permit.scope();
-    let receipt = writer.publish(&f.store, &foreign.scope).unwrap();
+    let receipt = writer.publish(&f.store, &foreign.core.scope).unwrap();
     assert!(permit.commit(receipt).is_err());
     assert!(scope.expire(1000).is_err());
     f.alive();

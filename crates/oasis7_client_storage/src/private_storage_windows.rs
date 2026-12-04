@@ -120,6 +120,44 @@ pub fn read_private(dir: &Directory, name: &str, limit: usize) -> Result<Vec<u8>
     private_file(&file)?;
     Ok(bytes)
 }
+/// Read an existing operator key without creating a namespace or leaving a
+/// plaintext allocation behind on length, IO, or post-read identity errors.
+pub(crate) fn read_private_key(path: &Path) -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
+    let parent = path.parent().ok_or("invalid private key path")?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid private key path")?;
+    if !path.is_absolute() {
+        return Err("invalid private key path".into());
+    }
+    validate_record_name(name)?;
+    let directory = Directory::open(parent).map_err(io_error)?;
+    private_directory(&directory)?;
+    let mut file = directory
+        .options(FileRole::Data)
+        .read(true)
+        .open(name)
+        .map_err(io_error)?;
+    private_file(&file)?;
+    let exact_length = |file: &PrivateFile| {
+        if file.metadata().map_err(io_error)?.len() != 32 {
+            return Err("private key requires exact 32 bytes".to_string());
+        }
+        Ok(())
+    };
+    exact_length(&file)?;
+    let mut key = zeroize::Zeroizing::new([0; 32]);
+    file.read_exact(&mut *key).map_err(io_error)?;
+    let mut extra = zeroize::Zeroizing::new([0; 1]);
+    if file.read(&mut *extra).map_err(io_error)? != 0 {
+        return Err("private key size changed".into());
+    }
+    private_file(&file)?;
+    exact_length(&file)?;
+    private_directory(&directory)?;
+    Ok(key)
+}
 pub fn publish_immutable(dir: &Directory, name: &str, bytes: &[u8]) -> Result<bool, String> {
     validate_record_name(name)?;
     private_directory(dir)?;

@@ -82,7 +82,7 @@ fn missing_proof_ordinary_lane_and_live_owner_do_not_mutate_published_state() {
     f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
     let scope = f.create().unwrap();
     f.publish(&scope, 0);
-    let before = std::fs::read(&scope.lease_path).unwrap();
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
     assert!(matches!(
         recover(&f, [], 0, cp(0)),
         Err(Error::Backpressure)
@@ -190,8 +190,8 @@ fn retirement_sync_failures_poison_and_restart_does_not_trust_stale_permanent_ro
     let f = fixture();
     published(&f);
     let mut scope = recover(&f, [live(&f)], 0, cp(0)).unwrap();
-    scope.lease_path = f.store.root().join("blocked");
-    std::fs::create_dir(&scope.lease_path).unwrap();
+    Arc::get_mut(&mut scope.core).unwrap().lease_path = f.store.root().join("blocked");
+    std::fs::create_dir(&scope.core.lease_path).unwrap();
     assert!(scope.reconcile(cp(1), [], 1000).is_err());
     assert!(scope.contains(&live(&f).cid, 8, 0).is_err());
     f.alive();
@@ -431,8 +431,8 @@ fn damaged_scope_binding_stops_live_authority_and_preserves_staging() {
         let f = fixture();
         let scope = f.create().unwrap();
         f.publish(&scope, 0);
-        let binding = scope.lease_path.with_extension("binding");
-        let before = std::fs::read(&scope.lease_path).unwrap();
+        let binding = scope.core.lease_path.with_extension("binding");
+        let before = std::fs::read(&scope.core.lease_path).unwrap();
         let mut bytes = std::fs::read(&binding).unwrap();
         assert_eq!(bytes.len(), 28);
         match damage {
@@ -456,7 +456,7 @@ fn damaged_scope_binding_stops_live_authority_and_preserves_staging() {
             scope.begin_publication(1),
             Err(Error::RecoveryRequired)
         ));
-        assert_eq!(std::fs::read(&scope.lease_path).unwrap(), before);
+        assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
         f.alive();
         drop(scope);
         assert!(recover(&f, [], 0, cp(0)).is_err());
@@ -508,7 +508,7 @@ fn scope_owner_excludes_an_independent_process_after_replacement() {
         let scope = f.create().unwrap();
         f.publish(&scope, 0);
         if replace {
-            let path = scope.lease_path.with_extension("owner");
+            let path = scope.core.lease_path.with_extension("owner");
             let temp = path.with_extension("replacement");
             std::fs::write(&temp, []).unwrap();
             assert_ne!(
@@ -565,7 +565,7 @@ fn references_iterator_cannot_bypass_owner_confirmation_or_retire_pins() {
         let f = fixture();
         let scope = f.create().unwrap();
         f.publish(&scope, 0);
-        let path = scope.lease_path.clone();
+        let path = scope.core.lease_path.clone();
         let before = std::fs::read(&path).unwrap();
         let references = std::iter::from_fn(|| {
             std::fs::remove_file(path.with_extension("binding")).unwrap();

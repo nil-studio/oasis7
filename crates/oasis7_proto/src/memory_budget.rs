@@ -88,6 +88,7 @@ impl MemoryBudget {
         Ok(MemoryReservation {
             pool: self.0.clone(),
             bytes,
+            retained: None,
         })
     }
 }
@@ -98,7 +99,34 @@ impl MemoryBudget {
 pub struct MemoryReservation {
     pool: Arc<Pool>,
     bytes: usize,
+    retained: Option<Arc<RetainedOwner>>,
 }
+
+struct RetainedOwner {
+    owner: Option<Arc<dyn Send + Sync>>,
+    pool: Arc<Pool>,
+    returned: AtomicUsize,
+}
+impl std::fmt::Debug for RetainedOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RetainedOwner").finish_non_exhaustive()
+    }
+}
+impl Drop for RetainedOwner {
+    fn drop(&mut self) {
+        // A domain owner may block while releasing its real resource. Capacity
+        // stays charged until that final drop has completed.
+        drop(self.owner.take());
+        self.pool
+            .used
+            .fetch_sub(*self.returned.get_mut(), Ordering::AcqRel);
+    }
+}
+
+/// Charged Arc allocation/control for one retained-owner escrow (including
+/// alignment allowance); excluded from the returned usable byte count.
+pub const RETAINED_OWNER_METADATA_BYTES: usize =
+    std::mem::size_of::<RetainedOwner>() + 4 * std::mem::size_of::<usize>();
 
 impl MemoryReservation {
     /// Check the actual allocation pool without exposing or duplicating its charge.
@@ -110,16 +138,51 @@ impl MemoryReservation {
         self.bytes
     }
 
+    /// Retain an opaque owner and every split charge until the last descendant
+    /// drops, including zero-byte descendants. This grants no memory class or
+    /// authority. Its escrow metadata is deducted before allocation; the owner
+    /// itself must already be charged by its domain factory.
+    /// Attaching a second owner is rejected without releasing the first.
+    pub fn with_retained_owner(mut self, owner: Arc<dyn Send + Sync>) -> Result<Self, Self> {
+        if self.retained.is_some() || self.bytes < RETAINED_OWNER_METADATA_BYTES {
+            return Err(self);
+        }
+        self.bytes -= RETAINED_OWNER_METADATA_BYTES;
+        self.retained = Some(Arc::new(RetainedOwner {
+            owner: Some(owner),
+            pool: self.pool.clone(),
+            returned: AtomicUsize::new(RETAINED_OWNER_METADATA_BYTES),
+        }));
+        Ok(self)
+    }
+
+    /// Tests owner identity, never accepting a foreign charge as its authority.
+    pub fn retains_owner(&self, owner: &Arc<dyn Send + Sync>) -> bool {
+        self.retained.as_ref().is_some_and(|r| {
+            r.owner
+                .as_ref()
+                .is_some_and(|held| Arc::ptr_eq(held, owner))
+        })
+    }
+
     /// Combine already admitted charges from the same pool without releasing
     /// capacity between phases. Errors leave both reservations unchanged.
     pub fn merge(&mut self, other: &mut Self) -> Result<(), &'static str> {
         if !Arc::ptr_eq(&self.pool, &other.pool) {
             return Err("reservation pools differ");
         }
+        if let (Some(a), Some(b)) = (&self.retained, &other.retained)
+            && !Arc::ptr_eq(a, b)
+        {
+            return Err("reservation retained owners differ");
+        }
         let bytes = self
             .bytes
             .checked_add(other.bytes)
             .ok_or("reservation merge overflow")?;
+        let retained = self.retained.as_ref().or(other.retained.as_ref()).cloned();
+        self.retained = retained.clone();
+        other.retained = retained;
         self.bytes = bytes;
         other.bytes = 0;
         Ok(())
@@ -147,6 +210,7 @@ impl MemoryReservation {
         Ok(Self {
             pool: self.pool.clone(),
             bytes,
+            retained: self.retained.clone(),
         })
     }
 }
@@ -179,7 +243,11 @@ impl<T> std::ops::Deref for ReservedValue<T> {
 
 impl Drop for MemoryReservation {
     fn drop(&mut self) {
-        self.pool.used.fetch_sub(self.bytes, Ordering::AcqRel);
+        if let Some(retained) = &self.retained {
+            retained.returned.fetch_add(self.bytes, Ordering::AcqRel);
+        } else {
+            self.pool.used.fetch_sub(self.bytes, Ordering::AcqRel);
+        }
     }
 }
 

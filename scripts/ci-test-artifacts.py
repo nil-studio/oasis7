@@ -2144,6 +2144,307 @@ def validate_profile(logical, binary, scope=None):
             raise ValueError(f'{logical} must keep default-only features without {sorted(leaked)}')
 
 
+
+
+class UnitTimingSample:
+    """Bounded stable Cargo HTML evidence, separate from lightweight JSONL.
+
+    This is diagnostic data, not a stable Cargo API. A missing or ambiguous
+    report is explicitly unknown; it cannot authorize a build or cache write.
+    """
+    LIMIT = 2 * 1024 * 1024
+    MAX_HTML = 8 * 1024 * 1024
+    MAX_ROWS = 10000
+
+    def __init__(self, root, directory):
+        self.report = root / 'target/cargo-timings/cargo-timing.html'
+        self.stream = (directory / 'timings.jsonl').open('x', encoding='utf-8')
+        self.bytes = 0
+        self.before = None
+        self.failed = False
+        self.samples = 0
+        self.missing = 0
+
+    def identity(self):
+        try:
+            if self.report.is_symlink():
+                return None
+            info = self.report.stat()
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+        except OSError:
+            return None
+
+    @classmethod
+    def parse(cls, raw):
+        # Decode only the JSON literal; never execute embedded JavaScript.
+        if len(raw) > cls.MAX_HTML:
+            raise ValueError('Cargo timing report exceeds limit')
+        text = raw.decode('utf-8')
+        markers = list(re.finditer(r'(?m)^\s*const UNIT_DATA\s*=\s*', text))
+        if len(markers) != 1:
+            raise ValueError('unknown Cargo timing HTML format')
+        rows, consumed = json.JSONDecoder().raw_decode(text[markers[0].end():])
+        if (not text[markers[0].end() + consumed:].lstrip().startswith(';')
+                or not isinstance(rows, list) or len(rows) > cls.MAX_ROWS):
+            raise ValueError('invalid Cargo timing data')
+        result, ids = [], set()
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError('invalid timing unit')
+            index = row['i']
+            if type(index) is not int or index < 0 or index in ids:
+                raise ValueError('invalid timing unit index')
+            ids.add(index)
+            out = {'i': index}
+            for key in ('name', 'version', 'mode', 'target'):
+                value = row[key]
+                if not isinstance(value, str) or len(value) > 256:
+                    raise ValueError('invalid timing label')
+                out[key] = value
+            for key in ('start', 'duration'):
+                value = row[key]
+                if type(value) not in (int, float) or not 0 <= value <= 86400:
+                    raise ValueError('invalid timing seconds')
+                out[key + '_ms'] = round(value * 1000)
+            # Cargo releases have used both names for these graph edges.
+            for key in ('unlocked_units', 'unlocked_rmeta_units',
+                        'unblocked_units', 'unblocked_rmeta_units'):
+                if key in row:
+                    values = row[key]
+                    if (not isinstance(values, list) or len(values) > cls.MAX_ROWS
+                            or any(type(v) is not int or v < 0 for v in values)):
+                        raise ValueError('invalid timing graph edge')
+                    out[key] = values
+            if 'features' in row:
+                values = row['features']
+                if (not isinstance(values, list) or any(not isinstance(v, str) or len(v) > 256
+                                                       for v in values)):
+                    raise ValueError('invalid timing feature list')
+                out['features'] = sorted(values)
+            result.append(out)
+        for row in result:
+            for key in ('unlocked_units', 'unlocked_rmeta_units',
+                        'unblocked_units', 'unblocked_rmeta_units'):
+                if key in row and not set(row[key]) <= ids:
+                    raise ValueError('unknown timing graph edge')
+        return result
+
+    def write(self, row):
+        if self.failed:
+            return
+        try:
+            encoded = json.dumps(row, sort_keys=True, ensure_ascii=True, separators=(',', ':')) + '\n'
+            size = len(encoded.encode())
+            if self.bytes + size > self.LIMIT - 1024:
+                self.failed = True
+                return
+            self.stream.write(encoded)
+            self.bytes += size
+        except (OSError, ValueError, TypeError):
+            self.failed = True
+
+    def begin(self):
+        self.before = self.identity()
+
+    def end(self, invocation, exit_code):
+        try:
+            after = self.identity()
+            if exit_code != 0 or after is None or after == self.before:
+                raise ValueError('no new successful invocation timing report')
+            with self.report.open('rb') as stream:
+                raw = stream.read(self.MAX_HTML + 1)
+            if self.identity() != after:
+                raise ValueError('timing report changed during read')
+            rows = self.parse(raw)
+            self.write({'event': 'timing_sample', 'invocation': invocation,
+                        'source': 'cargo-stable-html-unit-data', 'units': rows})
+            if self.failed:
+                self.missing += 1
+            else:
+                self.samples += 1
+                print('unit_timing_sample=' + json.dumps(
+                    {'invocation': invocation, 'timed_units': len(rows)}), flush=True)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self.missing += 1
+            self.write({'event': 'timing_unknown', 'invocation': invocation})
+
+    def close(self):
+        try:
+            self.stream.write(json.dumps({'event': 'timing_summary', 'samples': self.samples,
+                                          'missing': self.missing, 'truncated': self.failed}) + '\n')
+        finally:
+            self.stream.close()
+
+
+class UnitProfile:
+    """Best-effort bounded observations; not a build or cache authority."""
+    LIMIT = 10 * 1024 * 1024
+    MAX_EVENTS = 20000
+
+    @classmethod
+    def open(cls, root, directory, plan, partition, *, timings=False):
+        try:
+            return cls(root, directory, plan, partition, timings=timings)
+        except (OSError, ValueError, TypeError) as error:
+            print(f'::warning::Unit profile unavailable: {type(error).__name__}', flush=True)
+            return None
+
+    def __init__(self, root, directory, plan, partition, *, timings=False):
+        self.root = root.resolve()
+        temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True) if os.environ.get('RUNNER_TEMP') else None
+        path = Path(directory).absolute()
+        if (temp is None or path.resolve() != path or path == temp
+                or not path.is_relative_to(temp) or path.is_relative_to(self.root)):
+            raise ValueError('unit profile must be within RUNNER_TEMP and outside checkout')
+        path.mkdir(exist_ok=False)
+        self.stream = (path / 'units.jsonl').open('x', encoding='utf-8')
+        self.timing = None
+        if timings:
+            try:
+                self.timing = UnitTimingSample(self.root, path)
+                self.LIMIT -= UnitTimingSample.LIMIT
+            except OSError:
+                print('::warning::Unit timing sample unavailable', flush=True)
+        self.bytes = self.events = self.dropped = self.index = 0
+        self.current = None
+        self.failed = False
+        self.package_labels = {}
+        header = {'event': 'run', 'schema_version': 1, 'partition': partition,
+                   **{k: (plan or {}).get(k) for k in ('source_sha', 'tested_sha', 'policy_sha')},
+                   'run': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
+                   'job': os.environ.get('GITHUB_JOB'), 'image': os.environ.get('ORDINARY_BUILD_IMAGE'),
+                   'toolchain': os.environ.get('RUST_TOOLCHAIN')}
+        self.emit(header)
+        if self.timing is not None:
+            self.timing.write(dict(header, event='timing_run'))
+
+    def emit(self, row):
+        try:
+            line = json.dumps(row, sort_keys=True, ensure_ascii=True, separators=(',', ':')) + '\n'
+            size = len(line.encode())
+            if self.failed or self.events >= self.MAX_EVENTS or self.bytes + size > self.LIMIT - 4096:
+                self.dropped += 1
+                return
+            self.stream.write(line)
+            self.events += 1
+            self.bytes += size
+        except (OSError, TypeError, ValueError):
+            self.failed = True
+            self.dropped += 1
+
+    def begin(self, variant, command, *, warmup=False):
+        self.index += 1
+        self.current = (self.index, time.monotonic())
+        if self.timing is not None:
+            self.timing.begin()
+        self.emit({'event': 'invocation', 'id': self.index, 'variant': variant, 'warmup': warmup,
+                   'command_sha256': hashlib.sha256(json.dumps(
+                       [arg for arg in command if arg != '--timings']).encode()).hexdigest(),
+                   'explicit_target': next((command[i+1] for i, token in enumerate(command[:-1])
+                                            if token == '--target'), None),
+                   'default_features': '--no-default-features' not in command})
+
+    def package_label(self, package_id, manifest):
+        """Cargo path IDs can omit the name: path+file:///...#0.1.0."""
+        if package_id in self.package_labels:
+            return self.package_labels[package_id]
+        match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)$', package_id)
+        label = match[1] if match else None
+        if label is None and package_id.startswith('path+file:'):
+            version = package_id.rsplit('#', 1)[-1]
+            try:
+                # Only read a contained manifest; never infer from target
+                # name or directory basename (which can differ from package).
+                path = manifest.resolve(strict=True)
+                if path == manifest and path.is_relative_to(self.root) and path.name == 'Cargo.toml':
+                    package = tomllib.loads(path.read_text(encoding='utf-8'))['package']
+                    name = package['name']
+                    if (isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_-]+', name)
+                            and re.fullmatch(r'\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?', version)
+                            and (package.get('version') == version
+                                 or package.get('version') == {'workspace': True})):
+                        label = name + '@' + version
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if len(self.package_labels) < self.MAX_EVENTS:
+            self.package_labels[package_id] = label
+        return label
+
+    def observe(self, artifact):
+        if self.current is None or artifact.get('reason') != 'compiler-artifact':
+            return
+        try:
+            target, profile = artifact['target'], artifact['profile']
+            manifest = Path(artifact['manifest_path'])
+            local = manifest.is_relative_to(self.root)
+            package_id = str(artifact['package_id'])
+            # No raw third-party URLs or absolute Cargo package paths.
+            package = (manifest.relative_to(self.root).as_posix() if local else
+                       hashlib.sha256(package_id.encode()).hexdigest())
+            label = self.package_label(package_id, manifest)
+            kinds = sorted(target['kind'])
+            hashes, inodes = set(), set()
+            size = 0
+            for filename in artifact['filenames']:
+                file = Path(filename)
+                fingerprint = re.search(r'-([0-9a-f]{16})(?:\.|$)', file.name)
+                if fingerprint:
+                    hashes.add(fingerprint[1])
+                if not file.is_relative_to(self.root / 'target') or file.is_symlink():
+                    continue
+                try:
+                    info = file.stat()
+                except OSError:
+                    continue
+                inode = (info.st_dev, info.st_ino)
+                if stat.S_ISREG(info.st_mode) and inode not in inodes:
+                    inodes.add(inode)
+                    size += info.st_size
+            self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
+                       'package_label': label, 'local': local,
+                       'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
+                       'features': sorted(artifact['features']),
+                       'profile': {key: profile.get(key) for key in
+                                   ('test', 'opt_level', 'debuginfo', 'debug_assertions', 'overflow_checks')},
+                       'fresh': artifact['fresh'] is True,
+                       'compile_kind': 'host' if set(kinds) & {'proc-macro', 'custom-build'} else 'unknown',
+                       'target_triple': None, 'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
+                       'artifact_bytes': size if inodes else None, 'duration_ms': None,
+                       'timing_source': 'unknown', 'identity_confidence': 'partial'})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            self.dropped += 1
+
+    def end(self, code):
+        if self.current is not None:
+            if self.timing is not None:
+                self.timing.end(self.current[0], code)
+            self.emit({'event': 'invocation_end', 'id': self.current[0], 'exit_code': code,
+                       'elapsed_ms': round((time.monotonic() - self.current[1]) * 1000)})
+            self.current = None
+
+    def close(self, success):
+        try:
+            self.end(None)
+            self.stream.write(json.dumps({'event': 'summary', 'schema_version': 1,
+                'build_success': success, 'complete': not self.failed and self.dropped == 0,
+                'events': self.events, 'dropped': self.dropped,
+                'duration_coverage': 'separate_sample' if self.timing is not None else 'not_measured'}, sort_keys=True) + '\n')
+        except (OSError, ValueError, TypeError):
+            print('::warning::Unit profile incomplete', flush=True)
+        finally:
+            try:
+                if self.timing is not None:
+                    self.timing.close()
+            except OSError:
+                print('::warning::Unit timing close failed', flush=True)
+            try:
+                self.stream.close()
+            except OSError:
+                print('::warning::Unit profile close failed', flush=True)
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
@@ -2264,7 +2565,7 @@ def strip_staged_elf_unneeded(path):
 
 
 def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None,
-          *, defer_host_docker_wasm_fixtures=False):
+          *, defer_host_docker_wasm_fixtures=False, unit_profile=None):
     validate_plan_identity(plan)
     image = storage_build_image() if scope in STORAGE_COMPONENTS else None
     if ordinary_partition is not None:
@@ -2337,9 +2638,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
         command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
-        if diagnostics_dir is not None:
+        if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
+        if unit_profile is not None:
+            unit_profile.begin(variant, command)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
@@ -2349,6 +2652,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 except ValueError:
                     continue
                 observation.observe_unit(artifact)
+                if unit_profile is not None:
+                    unit_profile.observe(artifact)
                 if controlled and artifact.get('reason') == 'build-script-executed':
                     if not isinstance(artifact.get('package_id'), str):
                         raise ValueError('invalid production build cfg package identity')
@@ -2416,7 +2721,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             library = Path(fields[2])
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
-            if process.wait() != 0:
+            exit_code = process.wait()
+            if unit_profile is not None:
+                unit_profile.end(exit_code)
+            if exit_code != 0:
                 raise RuntimeError(f'build failed: {variant}')
         if controlled:
             for logical, package_id in produced_ids.items():
@@ -2527,7 +2835,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     if cache_state is not None:
         if scope == 'ordinary':
-            _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan)
+            _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan,
+                                          **({'unit_profile': unit_profile} if unit_profile is not None else {}))
         try:
             if not cache_state.get('error'):
                 cache_finish(cache_state)
@@ -2540,7 +2849,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             print('formal_workspace_cache=' + json.dumps(dict(save=False, reason=str(error))), flush=True)
 
 
-def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
+def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit_profile=None):
     """Warm narrow targeted feature units alongside full 28-package builds on trusted main."""
     if (cache_state is None or cache_state.get('error')
             or cache_state.get('selection') != 'libraries'
@@ -2571,6 +2880,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
     command = ['cargo', 'test', '-p', runtime_pkg, *selector,
                '--features', f'{runtime_pkg}/test_tier_required',
                '--no-run', '--locked', '--message-format=json-render-diagnostics']
+    if unit_profile is not None and unit_profile.timing is not None:
+        command.append('--timings')
     selected = fast_plan(plan)
     replace_expanded_baseline = bool(selected is not None and selected.get('test_policy_changed', False))
     prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
@@ -2579,6 +2890,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
+    if unit_profile is not None:
+        unit_profile.begin('targeted-cache-warmup', command, warmup=True)
     try:
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
             for line in process.stdout:
@@ -2586,6 +2899,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
                     artifact = json.loads(line)
                 except ValueError:
                     continue
+                if unit_profile is not None:
+                    unit_profile.observe(artifact)
                 if artifact.get('reason') == 'compiler-message':
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if not cache_state.get('error'):
@@ -2600,9 +2915,14 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
                     else:
                         dependency_units += 1
                         dependency_fresh += bool(artifact['fresh'])
-            if process.wait() != 0:
+            exit_code = process.wait()
+            if unit_profile is not None:
+                unit_profile.end(exit_code)
+            if exit_code != 0:
                 cache_state['error'] = 'ordinary targeted cache warmup failed'
     except (OSError, subprocess.SubprocessError) as error:
+        if unit_profile is not None:
+            unit_profile.end(None)
         cache_state['error'] = str(error)
     if replace_expanded_baseline and (cache_state.get('error') or not cache_state.get('ordinary_baseline_units')):
         cache_state['ordinary_baseline_units'] = prior_baseline
@@ -4598,6 +4918,8 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
     for name in (
         'wire3_membership_actual_world_noise_follower_installs_at_h_plus_two',
         'wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit',
+        'rotation_cases::bootstrap_rotation_live_cases::'
+        'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote',
     )
 )
 
@@ -5062,6 +5384,8 @@ def main():
     parser.add_argument('--max-bytes', type=int, default=8 * 1024 ** 3)
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--cache-state', type=Path)
+    parser.add_argument('--unit-profile-dir', type=Path, help='bounded ordinary Unit JSONL outside checkout')
+    parser.add_argument('--unit-profile-timings', action='store_true', help='sample existing Cargo invocations via stable timing HTML')
     parser.add_argument('--build-diagnostics', type=Path, help='new directory for per-Cargo timing and resource reports')
     parser.add_argument('--measure-only', action='store_true')
     parser.add_argument('--results', type=Path)
@@ -5085,6 +5409,10 @@ def main():
         resolve_ordinary_execution_contract(plan)
         if fast_plan(plan) is None:
             raise ValueError('explicit execution plan must be versioned')
+    if args.unit_profile_timings and args.unit_profile_dir is None:
+        parser.error('--unit-profile-timings requires --unit-profile-dir')
+    if args.unit_profile_dir is not None and (args.action != 'build' or args.scope != 'ordinary'):
+        parser.error('--unit-profile-dir requires ordinary build')
     if args.parallel_ordinary and (args.action != 'run' or args.suite != 'ordinary' or args.shard is not None):
         parser.error('--parallel-ordinary requires run --suite ordinary without --shard')
     if args.defer_host_docker_wasm_fixtures and args.action != 'build':
@@ -5184,8 +5512,18 @@ def main():
         args.output.write_text(''.join('export ' + key + '=' + shlex.quote(value) + '\n' for key, value in environment.items()))
         args.output.chmod(0o600)
     elif args.action == 'build':
-        build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
-              args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures)
+        profile = (UnitProfile.open(ROOT, args.unit_profile_dir, plan, args.ordinary_partition,
+                                    timings=args.unit_profile_timings)
+                   if args.unit_profile_dir is not None else None)
+        success = False
+        try:
+            build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
+                  args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
+                  **({'unit_profile': profile} if profile is not None else {}))
+            success = True
+        finally:
+            if profile is not None:
+                profile.close(success)
     elif args.action == 'merge-formal':
         if not args.debug_bundle or not args.endpoint_bundle:
             parser.error('merge-formal requires --debug-bundle and --endpoint-bundle')

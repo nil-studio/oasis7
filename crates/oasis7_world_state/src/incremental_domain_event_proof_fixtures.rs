@@ -105,7 +105,7 @@ impl MerkleNodeReader for Pages {
 }
 
 enum ProvenanceFixture {
-    Accepted(ReservedValue<VerifiedEventFactOccurrenceV1>),
+    Accepted(Box<ReservedValue<VerifiedEventFactOccurrenceV1>>),
     Candidate(Box<PendingCandidateFixture>),
 }
 pub struct PendingCandidateFixture {
@@ -122,7 +122,7 @@ pub fn candidate_provenance(event: &WorldEvent, memory: &MemoryBudget) -> Pendin
 }
 fn accepted_fixture(value: ProvenanceFixture) -> ReservedValue<VerifiedEventFactOccurrenceV1> {
     match value {
-        ProvenanceFixture::Accepted(raw) => raw,
+        ProvenanceFixture::Accepted(raw) => *raw,
         _ => unreachable!(),
     }
 }
@@ -293,7 +293,7 @@ fn provenance_with_current(
                 _metadata: metadata,
             }));
         }
-        return ProvenanceFixture::Accepted(
+        return ProvenanceFixture::Accepted(Box::new(
             bind_checked_current_event_fact_v1(
                 &CurrentEventFactRequestV1 {
                     head: head.as_ref().unwrap(),
@@ -305,7 +305,7 @@ fn provenance_with_current(
                 || false,
             )
             .unwrap(),
-        );
+        ));
     }
     let raw = verify_event_fact_occurrence_v1(
         &EventFactRequestV1 {
@@ -337,7 +337,7 @@ fn provenance_with_current(
         },
     )
     .unwrap();
-    ProvenanceFixture::Accepted(if inherit {
+    ProvenanceFixture::Accepted(Box::new(if inherit {
         inheritance::extend(
             &s,
             &history,
@@ -349,5 +349,5 @@ fn provenance_with_current(
         )
     } else {
         raw
-    })
+    }))
 }

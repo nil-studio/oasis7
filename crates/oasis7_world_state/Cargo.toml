@@ -28,7 +28,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [features]
 test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_full = []
 test-support = ["oasis7_formal_protocol/test-support"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
@@ -46,6 +46,14 @@ path = "tests/crisis_current.rs"
 [[test]]
 name = "incremental_world_suite"
 path = "tests/incremental_world_suite.rs"
+
+[[test]]
+name = "incremental_world_organization_suite"
+path = "tests/incremental_world_organization_suite.rs"
+
+[[test]]
+name = "incremental_world_supply_suite"
+path = "tests/incremental_world_supply_suite.rs"
 
 [[test]]
 name = "session_delegation"

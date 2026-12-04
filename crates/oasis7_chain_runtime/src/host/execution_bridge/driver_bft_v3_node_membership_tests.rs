@@ -7,6 +7,7 @@ use oasis7_world_service::consensus_action_payload::{
     ConsensusActionAuthEnvelope, ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
 };
 
+#[cfg(feature = "test_tier_full")]
 #[path = "driver_bft_v3_node_membership_fault_tests.rs"]
 mod fault_cases;
 #[cfg(feature = "test_tier_full")]

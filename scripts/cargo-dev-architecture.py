@@ -260,8 +260,11 @@ def matches(condition, package):
 
 
 def validate(config):
-    if set(config) != {'revision', 'rules'} or config['revision'] != VERSION or not config['rules']:
+    if (set(config) not in ({'revision', 'rules'}, {'revision', 'rules', 'feature_policy'})
+            or config['revision'] != VERSION or not config['rules']):
         raise InspectionError('invalid rule document')
+    if 'feature_policy' in config:
+        feature_policy_entries(config['feature_policy'])
     seen = set()
     for rule in config['rules']:
         required = {'key', 'upstream', 'roots', 'forbidden', 'kinds',
@@ -633,6 +636,272 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
 
 
+
+FEATURE_INVENTORY_REVISION = 1
+FEATURE_FACT_LENGTHS = {
+    'feature': 4, 'feature-token': 5,
+    'internal-optional': 8, 'internal-no-default': 8,
+    'internal-dependency-feature': 9,
+}
+
+
+def _feature_facts(document):
+    """Validate exact facts; there is no glob or implicit exception matching."""
+    if (not isinstance(document, dict)
+            or set(document) != {'revision', 'facts'}
+            or type(document['revision']) is not int
+            or document['revision'] != FEATURE_INVENTORY_REVISION
+            or not isinstance(document['facts'], list)):
+        raise InspectionError('invalid feature inventory document')
+    facts = set()
+    for row in document['facts']:
+        if (not isinstance(row, list) or not row
+                or any(not isinstance(value, str) or not value or value == '*'
+                       for value in row)
+                or FEATURE_FACT_LENGTHS.get(row[0]) != len(row)):
+            raise InspectionError('invalid exact feature inventory fact')
+        fact = tuple(row)
+        if fact in facts:
+            raise InspectionError('duplicate feature inventory fact')
+        facts.add(fact)
+    return facts
+
+
+def feature_inventory(root, metadata):
+    """Project Cargo's normalized declarations, not a resolved compilation graph.
+
+    Record only effective member declarations and internal path dependency
+    restrictions. Package IDs contain checkout-specific paths; use the member
+    name and relative manifest instead, so equivalent checkouts compare.
+    Cargo metadata expands workspace inheritance, aliases and implicit features.
+    """
+    root = root.resolve()
+    member_ids = metadata['workspace_members']
+    packages = metadata['packages']
+    if (not isinstance(member_ids, list) or not member_ids
+            or any(not isinstance(value, str) for value in member_ids)
+            or len(set(member_ids)) != len(member_ids)):
+        raise InspectionError('invalid workspace member inventory')
+    members = [p for p in packages if p['id'] in set(member_ids)]
+    if (len(members) != len(member_ids)
+            or {p['id'] for p in members} != set(member_ids)):
+        raise InspectionError('missing or ambiguous workspace member identity')
+    by_dir = {}
+    identities = {}
+    for package in members:
+        manifest = Path(package['manifest_path']).resolve()
+        if manifest.name != 'Cargo.toml' or not manifest.is_relative_to(root):
+            raise InspectionError('workspace member manifest outside checkout')
+        identity = (package['name'], manifest.relative_to(root).as_posix())
+        if manifest.parent in by_dir or identity in identities.values():
+            raise InspectionError('ambiguous workspace member manifest')
+        identities[package['id']] = identity
+        by_dir[manifest.parent] = identity
+
+    facts = set()
+    for package in members:
+        owner = identities[package['id']]
+        for name, tokens in package['features'].items():
+            if (not isinstance(tokens, list)
+                    or any(not isinstance(token, str) or not token for token in tokens)):
+                raise InspectionError('invalid Cargo feature declaration')
+            facts.add(('feature', *owner, name))
+            facts.update(('feature-token', *owner, name, token) for token in tokens)
+        for dep in package['dependencies']:
+            # Name alone cannot distinguish a registry package from a member.
+            # Cargo reports the actual path after resolving workspace=true.
+            path = dep.get('path')
+            if path is None:
+                continue
+            dependency = by_dir.get(Path(path).resolve())
+            if dependency is None:
+                continue  # an excluded/non-member path dependency
+            if dep['name'] != dependency[0]:
+                raise InspectionError('internal dependency path/name mismatch')
+            kind = KINDS.get(dep['kind'])
+            if (kind is None or type(dep['optional']) is not bool
+                    or type(dep['uses_default_features']) is not bool
+                    or not isinstance(dep['features'], list)
+                    or any(not isinstance(token, str) or not token for token in dep['features'])):
+                raise InspectionError('invalid normalized internal dependency')
+            target = dep['target'] if dep['target'] is not None else '<unconditional>'
+            edge = (*owner, *dependency, kind, target, dep.get('rename') or dep['name'])
+            if dep['optional']:
+                facts.add(('internal-optional', *edge))
+            if not dep['uses_default_features']:
+                facts.add(('internal-no-default', *edge))
+            facts.update(('internal-dependency-feature', *edge, token)
+                         for token in dep['features'])
+    document = {'revision': FEATURE_INVENTORY_REVISION,
+                'facts': [list(row) for row in sorted(facts)]}
+    _feature_facts(document)
+    return document
+
+
+def compare_feature_inventories(baseline, candidate):
+    """Compute exact additions/removals; removals never authorize additions.
+
+    The caller must provide a trusted, separately selected baseline. This
+    diagnostic helper does not grant authorization or read candidate approvals.
+    The future gate must bind its baseline to the trusted policy SHA.
+    """
+    old = _feature_facts(baseline)
+    new = _feature_facts(candidate)
+    return {'revision': FEATURE_INVENTORY_REVISION,
+            'added': [list(row) for row in sorted(new - old)],
+            'removed': [list(row) for row in sorted(old - new)]}
+
+
+def inspect_feature_inventory(root):
+    command = ['cargo', 'metadata', '--offline', '--locked', '--no-deps',
+               '--format-version', '1']
+    return feature_inventory(root, json.loads(run(root, command)))
+
+
+
+FEATURE_POLICY_REVISION = 1
+
+
+def feature_policy_entries(document):
+    """Exact policy entries, independent of the candidate's approval claims.
+
+    Active entries must correspond to real inventory facts. Pending entries
+    authorize a future exact fact only once their policy is trusted.
+    """
+    if (not isinstance(document, dict)
+            or set(document) != {'revision', 'entries'}
+            or type(document['revision']) is not int
+            or document['revision'] != FEATURE_POLICY_REVISION
+            or not isinstance(document['entries'], list)):
+        raise InspectionError('invalid feature policy document')
+    entries = {}
+    for entry in document['entries']:
+        if (not isinstance(entry, dict)
+                or set(entry) != {'fact', 'state', 'reason', 'owner_role', 'issue', 'exit_condition'}
+                or entry['state'] not in ('active', 'pending')
+                or type(entry['issue']) is not int or entry['issue'] <= 0
+                or any(not isinstance(entry[key], str) or not entry[key].strip()
+                       for key in ('reason', 'owner_role', 'exit_condition'))):
+            raise InspectionError('invalid feature policy entry')
+        fact = next(iter(_feature_facts(
+            {'revision': FEATURE_INVENTORY_REVISION, 'facts': [entry['fact']]})))
+        if any('*' in value for value in fact):
+            raise InspectionError('feature policy entries must not contain wildcards')
+        for index in (2,) if fact[0] in ('feature', 'feature-token') else (2, 4):
+            path = Path(fact[index])
+            if (path.is_absolute() or path.name != 'Cargo.toml'
+                    or '..' in path.parts or '\\' in fact[index]
+                    or path.as_posix() != fact[index]):
+                raise InspectionError('invalid feature policy manifest identity')
+        if fact in entries:
+            raise InspectionError('duplicate feature policy entry')
+        entries[fact] = entry
+    return entries
+
+
+def _feature_policy_sets(entries):
+    return ({fact for fact, entry in entries.items() if entry['state'] == 'active'},
+            {fact for fact, entry in entries.items() if entry['state'] == 'pending'})
+
+
+def evaluate_feature_policy(baseline, candidate, trusted_policy, candidate_policy):
+    """Compare separately acquired facts and policy documents.
+
+    Only the independently supplied trusted policy can authorize additions.
+    This pure evaluator is not a CI trust anchor: a caller must load the
+    baseline and policy from the selected trusted commit, never candidate
+    input, and bind candidate facts to the tested checkout.
+    """
+    old, new = _feature_facts(baseline), _feature_facts(candidate)
+    trusted = feature_policy_entries(trusted_policy)
+    proposed = feature_policy_entries(candidate_policy)
+    active, pending = _feature_policy_sets(trusted)
+    new_active, new_pending = _feature_policy_sets(proposed)
+    if active != old:
+        raise InspectionError('trusted feature policy active entries differ from trusted inventory')
+    added, removed = new - old, old - new
+    unauthorized = added - pending
+    # Pending approvals are deliberately absent from the actual manifest
+    # inventory. Establish them in a policy-only transition first.
+    introduced_pending = new_pending - pending
+    rearmed = introduced_pending & active
+    mixed_approval = introduced_pending if added or removed else set()
+    changed_approval = {
+        fact for fact in added & pending & new_active
+        if any(trusted[fact][key] != proposed[fact][key]
+               for key in ('reason', 'owner_role', 'issue', 'exit_condition'))
+    }
+    violations = {
+        'unauthorized_additions': unauthorized,
+        'missing_active_entries': new - new_active,
+        'stale_active_entries': new_active - new,
+        'pending_present_in_inventory': new_pending & new,
+        'rearmed_retired_entries': rearmed,
+        'approval_and_manifest_change': mixed_approval,
+        'changed_approval_on_consumption': changed_approval,
+    }
+    return {
+        'revision': FEATURE_POLICY_REVISION,
+        'added': [list(fact) for fact in sorted(added)],
+        'removed': [list(fact) for fact in sorted(removed)],
+        'consumed_pending': [list(fact) for fact in sorted(added & pending & new_active)],
+        'introduced_pending': [list(fact) for fact in sorted(introduced_pending)],
+        'violations': {name: [list(fact) for fact in sorted(facts)]
+                       for name, facts in violations.items()},
+        'accepted': not any(violations.values()),
+    }
+
+
+
+def _committed_feature_policy(root, revision):
+    path = 'scripts/cargo-dev-architecture.json'
+    entry = run(root, ['git', 'ls-tree', revision, '--', path]).strip()
+    if not re.fullmatch(r'100644 blob [0-9a-f]{40}\t' + re.escape(path), entry):
+        raise InspectionError('feature policy is not a regular committed file')
+    config = json.loads(run(root, ['git', 'show', revision + ':' + path]))
+    return config.get('feature_policy')
+
+
+def check_feature_policy(root, plan, expected_policy, expected_tested):
+    """Read authorization from the selected commit, not candidate files."""
+    if (not isinstance(plan, dict)
+            or any(not isinstance(value, str) or not re.fullmatch('[0-9a-f]{40}', value)
+                   for value in (expected_policy, expected_tested))
+            or plan.get('policy_sha') != expected_policy
+            or plan.get('tested_sha') != expected_tested
+            or run(root, ['git', 'rev-parse', 'HEAD']).strip() != expected_tested
+            or run(root, ['git', 'status', '--porcelain', '--untracked-files=no']).strip()):
+        raise InspectionError('feature policy selection or checkout identity mismatch')
+    trusted = _committed_feature_policy(root, expected_policy)
+    proposed = _committed_feature_policy(root, expected_tested)
+    if proposed is None:
+        raise InspectionError('candidate lacks feature policy registry')
+    actual = inspect_feature_inventory(root)
+    proposed_entries = feature_policy_entries(proposed)
+    if trusted is None:
+        # First deployment only: old policy lacks a registry. No manifest or
+        # Cargo configuration change can ride along with seed initialization.
+        changed = run(root, ['git', 'diff', '--name-only', '-z', '--no-renames',
+                             expected_policy, expected_tested]).split('\0')
+        if any(Path(path).name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml')
+               or '.cargo' in Path(path).parts for path in changed if path):
+            raise InspectionError('feature policy bootstrap must not change Cargo inputs')
+        active, pending = _feature_policy_sets(proposed_entries)
+        if pending or active != _feature_facts(actual):
+            raise InspectionError('feature policy bootstrap must exactly describe observed legacy facts')
+        return {'revision': FEATURE_POLICY_REVISION, 'accepted': True, 'bootstrap': True,
+                'active_entries': len(active), 'policy_sha': expected_policy, 'tested_sha': expected_tested}
+    entries = feature_policy_entries(trusted)
+    # The active inventory was initially verified by bootstrap and every
+    # subsequent accepted transition; no candidate approval can change it.
+    active, pending = _feature_policy_sets(entries)
+    baseline = {'revision': FEATURE_INVENTORY_REVISION,
+                'facts': [list(fact) for fact in sorted(active)]}
+    result = evaluate_feature_policy(baseline, actual, trusted, proposed)
+    result.update(policy_sha=expected_policy, tested_sha=expected_tested, bootstrap=False)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1])
@@ -642,8 +911,34 @@ def main():
     plans = parser.add_mutually_exclusive_group()
     plans.add_argument('--plan', help='JSON plan from trusted BASE selector; absent/old plan builds full matrix')
     plans.add_argument('--plan-file', type=Path, help='complete trusted selection JSON file')
+    feature_modes = parser.add_mutually_exclusive_group()
+    feature_modes.add_argument('--feature-inventory', action='store_true',
+                               help='diagnostic: print normalized workspace feature facts')
+    feature_modes.add_argument('--compare-feature-inventory', type=Path,
+                               help='diagnostic: compare with a separately selected baseline JSON')
+    feature_modes.add_argument('--check-feature-policy', action='store_true',
+                               help='validate tested inventory against the selected trusted policy')
     args = parser.parse_args()
     try:
+        if args.check_feature_policy:
+            if args.plan_file is None or args.plan is not None or args.profile or args.graphs_only:
+                raise InspectionError('feature policy gate requires the trusted selection file')
+            result = check_feature_policy(args.repo_root.resolve(),
+                json.loads(args.plan_file.read_text(encoding='utf-8')),
+                os.environ.get('POLICY_SHA'), os.environ.get('TESTED_SHA'))
+            print(json.dumps(result, sort_keys=True))
+            return int(not result['accepted'])
+        if args.feature_inventory or args.compare_feature_inventory is not None:
+            if args.plan is not None or args.plan_file is not None or args.profile or args.graphs_only:
+                raise InspectionError('feature inventory mode cannot inspect architecture profiles')
+            candidate = inspect_feature_inventory(args.repo_root.resolve())
+            if args.feature_inventory:
+                print(json.dumps(candidate, indent=2))
+                return 0
+            baseline = json.loads(args.compare_feature_inventory.read_text(encoding='utf-8'))
+            delta = compare_feature_inventories(baseline, candidate)
+            print(json.dumps(delta, indent=2))
+            return int(bool(delta['added']))
         config = json.loads(args.rules.read_text(encoding='utf-8'))
         plan = (json.loads(args.plan_file.read_text(encoding='utf-8')) if args.plan_file is not None
                 else json.loads(args.plan) if args.plan is not None else None)

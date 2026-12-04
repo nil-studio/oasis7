@@ -1,4 +1,4 @@
-//! Private operator/device keys share the same bounded, no-link Unix loader.
+//! Private operator/device keys use bounded, no-link platform loaders.
 //! Ancestor directories and local listening processes must be trusted by the
 //! operator; ownership checks do not isolate a compromised same-UID process.
 use std::path::Path;
@@ -56,7 +56,47 @@ pub fn read_private_key_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String>
     }
     Ok(key)
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn read_private_key_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+    crate::private_storage::read_private_key(path)
+}
+#[cfg(not(any(unix, windows)))]
 pub fn read_private_key_file(_: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
     Err("private key loading unsupported on this platform".into())
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_private_key_read_rejects_missing_lengths_and_links_without_creating_paths() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("o7-private-key-{}", hex::encode(getrandom_bytes())));
+        assert!(read_private_key_file(&root.join("missing")).is_err());
+        assert!(!root.exists());
+        let directory = crate::private_storage::open_root(&root).unwrap();
+        assert!(crate::private_storage::publish_immutable(&directory, "key", &[7; 32]).unwrap());
+        drop(directory);
+        let path = root.join("key");
+        assert_eq!(&*read_private_key_file(&path).unwrap(), &[7; 32]);
+        for size in [0, 31, 33] {
+            std::fs::write(&path, vec![7; size]).unwrap();
+            assert!(read_private_key_file(&path).is_err());
+        }
+        std::fs::write(&path, [7; 32]).unwrap();
+        let alias = root.join("alias");
+        std::fs::hard_link(&path, &alias).unwrap();
+        assert!(read_private_key_file(&path).is_err());
+        std::fs::remove_file(alias).unwrap();
+        assert_eq!(&*read_private_key_file(&path).unwrap(), &[7; 32]);
+        assert!(read_private_key_file(Path::new("relative/key")).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    fn getrandom_bytes() -> [u8; 16] {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).unwrap();
+        bytes
+    }
 }

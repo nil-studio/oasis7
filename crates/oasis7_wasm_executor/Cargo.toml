@@ -30,7 +30,6 @@ wasmtime = { version = "49.0.6", optional = true, default-features = false, feat
 ] }
 
 [features]
-default = []
 wasmtime = ["dep:wasmtime", "dep:rustix", "dep:regex"]
 
 [target.'cfg(unix)'.dependencies]

@@ -8,7 +8,7 @@ use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
     sync::{
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -18,11 +18,20 @@ mod lease_store;
 mod owner;
 #[path = "verified_read.rs"]
 mod read;
-pub use read::VerifiedAssetReadReceipt;
+pub use read::{OwnedVerifiedChunk, VerifiedAssetReadReceipt};
 pub const MAX_VERIFIED_BLOBS: usize = 8192;
 pub const INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASSET_LEASES: usize = 128;
 const MAX_PUBLICATIONS: usize = 16;
+// Arc headers for TicketCore and PhaseGuard, the phase handle and its Weak.
+// Paid before any of those objects can be allocated; not returned with body scratch.
+const TICKET_CONTROL_BYTES: usize = 128;
+const _: () = assert!(
+    TICKET_CONTROL_BYTES
+        >= 4 * std::mem::size_of::<usize>()
+            + std::mem::size_of::<PhaseGuard>()
+            + std::mem::size_of::<OrdinaryPhase>()
+);
 #[derive(Debug, PartialEq, Eq)]
 pub enum RetentionError {
     Invalid,
@@ -49,6 +58,9 @@ struct State {
     publications: usize,
 }
 pub struct VerifiedAssetScope {
+    core: Arc<ScopeCore>,
+}
+struct ScopeCore {
     store: LocalCasStore,
     budget: MemoryBudget,
     scope: String,
@@ -117,52 +129,60 @@ impl VerifiedAssetScope {
         initialize(&lease_path, &entries)?;
         owner.check()?;
         Ok(Self {
-            store,
-            budget: budget.clone(),
-            scope,
-            lease_path,
-            state: Mutex::new(State {
-                checkpoint: None,
-                entries,
-                leases: 0,
-                publications: 0,
+            core: Arc::new(ScopeCore {
+                store,
+                budget: budget.clone(),
+                scope,
+                lease_path,
+                state: Mutex::new(State {
+                    checkpoint: None,
+                    entries,
+                    leases: 0,
+                    publications: 0,
+                }),
+                failed: AtomicBool::new(false),
+                _memory: memory,
+                _owner: owner,
             }),
-            failed: AtomicBool::new(false),
-            _memory: memory,
-            _owner: owner,
         })
+    }
+    fn retained(&self) -> Self {
+        Self {
+            core: self.core.clone(),
+        }
     }
     fn lock(&self) -> Result<MutexGuard<'_, State>> {
         self.lock_observed(|| {})
     }
     fn lock_observed(&self, before_lock: impl FnOnce()) -> Result<MutexGuard<'_, State>> {
         before_lock();
-        let state = self.state.lock().map_err(|_| Error::Invalid)?;
-        if self._owner.check().is_err() {
+        let state = self.core.state.lock().map_err(|_| Error::Invalid)?;
+        if self.core._owner.check().is_err() {
             self.require_recovery();
         }
-        if self.failed.load(Ordering::Acquire) {
+        if self.core.failed.load(Ordering::Acquire) {
             return Err(Error::RecoveryRequired);
         }
         Ok(state)
     }
     fn persist(&self, state: &State) -> Result<()> {
-        self._owner
+        self.core
+            ._owner
             .check()
             .and_then(|()| {
                 lease_store::save_with_checkpoint(
-                    &self.lease_path,
+                    &self.core.lease_path,
                     state.checkpoint,
                     &state.entries,
                 )
             })
-            .and_then(|()| self._owner.check())
-            .inspect_err(|_| self.failed.store(true, Ordering::Release))
+            .and_then(|()| self.core._owner.check())
+            .inspect_err(|_| self.core.failed.store(true, Ordering::Release))
     }
     /// Fail closed after an unknown external commit or storage outcome.
     /// Existing physical pins remain until authoritative recovery.
     pub fn require_recovery(&self) {
-        self.failed.store(true, Ordering::Release);
+        self.core.failed.store(true, Ordering::Release);
     }
     pub fn contains(&self, cid: &[u8; 32], byte_len: u32, tick: u64) -> Result<bool> {
         Ok(self
@@ -196,24 +216,30 @@ impl VerifiedAssetScope {
     pub fn begin_publication(&self, tick: u64) -> Result<Publication<'_>> {
         let expiry = tick.checked_add(600).ok_or(Error::Invalid)?;
         let mut state = self.lock()?;
+        // Resolved tickets remain counted while a phase retains them. Their
+        // sum with installed entries is a conservative bound and may exceed MAX.
         if state.publications == MAX_PUBLICATIONS
-            || state.entries.len() + state.publications == MAX_VERIFIED_BLOBS
+            || state.entries.len() + state.publications >= MAX_VERIFIED_BLOBS
         {
             return Err(Error::Backpressure);
         }
         let charge = reserve(
-            &self.budget,
-            std::mem::size_of::<Publication<'_>>() + 64,
+            &self.core.budget,
+            std::mem::size_of::<Publication<'_>>() + std::mem::size_of::<TicketCore>() + 128,
             MemoryClass::Ordinary,
         )?;
         state.publications += 1;
         Ok(Publication {
             ticket: Ticket {
-                index: self,
-                input: false,
+                core: Arc::new(TicketCore {
+                    index: self.retained(),
+                    input: false,
+                    phase_active: AtomicBool::new(false),
+                    _charge: charge,
+                }),
                 attempted: false,
                 resolved: false,
-                _charge: charge,
+                _borrow: std::marker::PhantomData,
             },
             expiry,
         })
@@ -234,19 +260,23 @@ impl VerifiedAssetScope {
             }
         }
         let charge = reserve(
-            &self.budget,
-            std::mem::size_of::<AssetLease<'_>>() + 64,
+            &self.core.budget,
+            std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128,
             MemoryClass::Ordinary,
         )?;
         state.leases += 1;
         Ok(AssetLease {
             refs: refs.clone(),
             ticket: Ticket {
-                index: self,
-                input: true,
+                core: Arc::new(TicketCore {
+                    index: self.retained(),
+                    input: true,
+                    phase_active: AtomicBool::new(false),
+                    _charge: charge,
+                }),
                 attempted: false,
                 resolved: false,
-                _charge: charge,
+                _borrow: std::marker::PhantomData,
             },
         })
     }
@@ -263,7 +293,7 @@ impl VerifiedAssetScope {
             .collect();
         for cid in &expired {
             self.remove_pin(cid)
-                .inspect_err(|_| self.failed.store(true, Ordering::Release))?;
+                .inspect_err(|_| self.core.failed.store(true, Ordering::Release))?;
             state.entries.remove(cid);
         }
         self.persist(&state)?;
@@ -271,10 +301,11 @@ impl VerifiedAssetScope {
     }
     fn remove_pin(&self, cid: &[u8; 32]) -> Result<()> {
         let hash = hex::encode(cid);
-        let _retention = self.store.acquire_retention_guard().map_err(storage)?;
+        let _retention = self.core.store.acquire_retention_guard().map_err(storage)?;
         let path = self
+            .core
             .store
-            .pin_scope_shard_path(&self.scope, &hash)
+            .pin_scope_shard_path(&self.core.scope, &hash)
             .map_err(storage)?;
         match crate::remove_local_file(&path) {
             Ok(()) => (),
@@ -288,40 +319,91 @@ impl VerifiedAssetScope {
         Ok(())
     }
 }
-struct Ticket<'a> {
-    index: &'a VerifiedAssetScope,
+struct TicketCore {
+    index: VerifiedAssetScope,
     input: bool,
-    attempted: bool,
-    resolved: bool,
+    phase_active: AtomicBool,
     _charge: MemoryReservation,
 }
-impl Ticket<'_> {
-    fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
-        let _state = self.index.lock()?;
-        let bytes = (512_usize * 1024)
-            .checked_sub(self._charge.bytes())
-            .ok_or(Error::Invalid)?;
-        reserve(&self.index.budget, bytes, MemoryClass::Ordinary)
+struct Ticket<'a> {
+    core: Arc<TicketCore>,
+    attempted: bool,
+    resolved: bool,
+    _borrow: std::marker::PhantomData<&'a VerifiedAssetScope>,
+}
+struct PhaseGuard {
+    ticket: Arc<TicketCore>,
+}
+impl Drop for PhaseGuard {
+    fn drop(&mut self) {
+        self.ticket.phase_active.store(false, Ordering::Release);
     }
-    fn done(&mut self, state: &mut State) {
-        if self.input {
-            state.leases -= 1;
-        } else {
-            state.publications -= 1;
+}
+impl Drop for TicketCore {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.index.core.state.lock() {
+            if self.input {
+                state.leases -= 1;
+            } else {
+                state.publications -= 1;
+            }
         }
+    }
+}
+impl Ticket<'_> {
+    fn phase(&self) -> Result<OrdinaryPhase> {
+        let _state = self.core.index.lock()?;
+        if self.core.phase_active.swap(true, Ordering::AcqRel) {
+            return Err(Error::Backpressure);
+        }
+        let guard = Arc::new(PhaseGuard {
+            ticket: self.core.clone(),
+        });
+        let bytes = (512_usize * 1024)
+            .checked_sub(self.core._charge.bytes())
+            .ok_or(Error::Invalid)?;
+        let workspace = reserve(&self.core.index.core.budget, bytes, MemoryClass::Ordinary)?;
+        let weak = Arc::downgrade(&guard);
+        let owner: Arc<dyn Send + Sync> = guard;
+        let workspace = workspace
+            .with_retained_owner(owner)
+            .map_err(|_| Error::Invalid)?;
+        Ok(OrdinaryPhase {
+            workspace,
+            guard: weak,
+        })
+    }
+    fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
+        Ok(self.phase()?.workspace)
+    }
+    fn done(&mut self) {
         self.resolved = true;
     }
 }
 impl Drop for Ticket<'_> {
     fn drop(&mut self) {
-        if !self.resolved {
-            if !self.input && self.attempted {
-                self.index.failed.store(true, Ordering::Release);
-            }
-            if let Ok(mut state) = self.index.state.lock() {
-                self.done(&mut state);
-            }
+        if !self.resolved && !self.core.input && self.attempted {
+            self.core.index.require_recovery();
         }
+    }
+}
+/// Scope-minted Ordinary workspace. Never constructible from a bare reservation.
+/// No data authority: publication and read metadata still require their checks.
+// transitional: #8283 PR2 migrates WorldService; PR3 retires managed legacy publish.
+pub struct OrdinaryPhase {
+    workspace: MemoryReservation,
+    guard: Weak<PhaseGuard>,
+}
+impl OrdinaryPhase {
+    fn matches(&self, ticket: &Arc<TicketCore>) -> bool {
+        let Some(guard) = self.guard.upgrade() else {
+            return false;
+        };
+        let same_ticket = Arc::ptr_eq(&guard.ticket, ticket);
+        let owner: Arc<dyn Send + Sync> = guard;
+        same_ticket
+            && self.workspace.uses_budget(&ticket.index.core.budget)
+            && self.workspace.retains_owner(&owner)
     }
 }
 pub struct Publication<'a> {
@@ -336,19 +418,47 @@ impl Publication<'_> {
     pub fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
         self.ticket.reserve_stream_workspace()
     }
+    /// Mint the typed phase used by controlled publication. The existing bare
+    /// workspace API shares the same exclusivity and retained charge.
+    pub fn ordinary_phase(&self) -> Result<OrdinaryPhase> {
+        self.ticket.phase()
+    }
+    /// Publish using this ticket's original store/owner and existing-target codec.
+    /// Keep the phase through push/finish; release incoming buffers before decode.
+    pub fn publish_verified(
+        &mut self,
+        phase: &OrdinaryPhase,
+        writer: &mut crate::bao_stream::BaoVerifiedStreamWriter,
+    ) -> Result<PublishedBlob> {
+        if !phase.matches(&self.ticket.core) {
+            return Err(Error::Invalid);
+        }
+        let index = self.ticket.core.index.retained();
+        {
+            let _state = index.lock()?;
+        }
+        self.ticket.attempted = true;
+        let receipt = writer
+            .publish(&index.core.store, &index.core.scope)
+            .map_err(storage)?;
+        {
+            let _state = index.lock()?;
+        }
+        Ok(receipt)
+    }
     /// Server-only scope. Finish client validation before requesting it.
     pub fn scope(&mut self) -> &str {
         self.ticket.attempted = true;
-        &self.ticket.index.scope
+        &self.ticket.core.index.core.scope
     }
     pub fn commit(mut self, receipt: PublishedBlob) -> Result<()> {
-        let index = self.ticket.index;
-        if !self.ticket.attempted || !receipt.belongs_to(&index.store, &index.scope) {
+        let index = self.ticket.core.index.retained();
+        if !self.ticket.attempted || !receipt.belongs_to(&index.core.store, &index.core.scope) {
             return Err(Error::Invalid);
         }
         let mut state = index.lock()?;
         index.install_existing_receipt(&mut state, receipt, self.expiry)?;
-        self.ticket.done(&mut state);
+        self.ticket.done();
         Ok(())
     }
 }
@@ -360,7 +470,7 @@ impl AssetLease<'_> {
     /// A higher-layer transaction with unknown durability must stop retirement.
     /// Only complete authoritative recovery may reopen this scope afterwards.
     pub fn require_recovery(&self) {
-        self.ticket.index.require_recovery();
+        self.ticket.core.index.require_recovery();
     }
     pub fn references(&self) -> &BlobRefList {
         &self.refs
@@ -408,3 +518,7 @@ mod renewal_tests;
 #[cfg(all(test, any(unix, windows)))]
 #[path = "windows_process_tests.rs"]
 mod windows_process_tests;
+
+#[cfg(all(test, any(unix, windows)))]
+#[path = "verified_phase_tests.rs"]
+mod phase_tests;
