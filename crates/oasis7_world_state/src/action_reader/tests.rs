@@ -64,8 +64,15 @@ fn original<T: Serialize>(value: &T) -> Vec<u8> {
     oasis7_wasm_abi::encode_canonical_cbor(value).unwrap()
 }
 fn read<T: Decode + Serialize>(bytes: &[u8], memory: &MemoryBudget) -> Result<ReservedValue<T>> {
+    read_with_work(bytes, memory, work())
+}
+fn read_with_work<T: Decode + Serialize>(
+    bytes: &[u8],
+    memory: &MemoryBudget,
+    work: CanonicalCborWorkV1,
+) -> Result<ReservedValue<T>> {
     let mut io = pages::io();
-    let mut ctx = ControlPageContext::new(memory, &mut io, work(), 10_000, || false)?;
+    let mut ctx = ControlPageContext::new(memory, &mut io, work, 10_000, || false)?;
     qualify_allocations()?;
     ctx.preflight(bytes)?;
     let fee = memory.reserve(size_of::<T>(), MemoryClass::Ordinary)?;
@@ -88,7 +95,12 @@ fn read<T: Decode + Serialize>(bytes: &[u8], memory: &MemoryBudget) -> Result<Re
 pub(super) fn roundtrip<T: Serialize + Decode + PartialEq + Debug>(value: T) {
     let bytes = original(&value);
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
-    let result = read::<T>(&bytes, &memory).unwrap();
+    // Canonical sorting retains one max_key_bytes buffer per map key. The
+    // 100-key positive fixture uses <128-byte keys, not 100 simultaneous 1MiB
+    // buffers. Keep its original 64MiB pool and every record/owned child.
+    let mut limits = work();
+    limits.max_key_bytes = 4096;
+    let result = read_with_work::<T>(&bytes, &memory, limits).unwrap();
     assert_eq!(&*result, &value);
     assert!(result.uses_budget(&memory));
     drop(result);
