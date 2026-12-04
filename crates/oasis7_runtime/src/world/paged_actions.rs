@@ -20,6 +20,7 @@ pub enum PagedActionError {
     Execution(ExecutionError),
     World(crate::WorldError),
     Invalid(&'static str),
+    Unsupported(&'static str),
 }
 impl From<ControlPageError> for PagedActionError {
     fn from(e: ControlPageError) -> Self {
@@ -44,6 +45,8 @@ impl From<oasis7_proto::memory_budget::MemoryLimitExceeded> for PagedActionError
 /// Sole World ownership; neither World references nor an into_inner escape exist.
 pub struct PagedActionWorld<R> {
     world: Box<World>,
+    event_allocations: super::effect_event_stage::EventStageAllocations,
+    effects: Option<EffectOwnerMetadata>,
     roots: Arc<RootSetV1>,
     source: Arc<R>,
     root_charge: Arc<MemoryReservation>,
@@ -114,6 +117,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 world.pending_actions.shrink_to_fit();
                 Ok(Self {
                     world,
+                    event_allocations: Default::default(),
+                    effects: None,
                     roots,
                     source,
                     root_charge,
@@ -122,6 +127,67 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 })
             }
             Err(e) => Err((world, e)),
+        }
+    }
+    /// Opt into the ordinary S1 Effects profile without exposing a second World.
+    /// An unsupported profile or failed migration returns this owner unchanged.
+    pub fn bootstrap_effects<W: ValueNodeWriter, C: FnMut() -> bool>(
+        mut self,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, (Self, PagedActionError)> {
+        // This check intentionally precedes context work, allocation and IO.
+        if super::effect_event_stage::EffectEventStage::validate_profile(&self.world).is_err() {
+            return Err((
+                self,
+                PagedActionError::Unsupported("legacy Formal/BFT Effects profile"),
+            ));
+        }
+        let result = (|| {
+            if self.effects.is_some() || !self.memory.same_pool(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("Effects migration state/pool"));
+            }
+            let metadata = EffectOwnerMetadata {
+                next_id: self.world.next_intent_id,
+                era: self.world.next_intent_id_era,
+                pending_evicted: self
+                    .world
+                    .runtime_backpressure_stats
+                    .pending_effects_evicted,
+                inflight_evicted: self
+                    .world
+                    .runtime_backpressure_stats
+                    .inflight_effects_evicted,
+            };
+            let root_charge = ctx
+                .memory_budget()
+                .reserve(8192 + self.roots.world_id.len(), MemoryClass::Ordinary)?;
+            let roots = bootstrap_indexed_effects(
+                &self.roots,
+                &self.world.pending_effects,
+                &self.world.inflight_effects,
+                &self.world.capability_effect_receipt_links,
+                metadata,
+                &*self.source,
+                sink,
+                ctx,
+            )?;
+            Ok::<_, PagedActionError>((metadata, Arc::new((*roots).clone()), Arc::new(root_charge)))
+        })();
+        match result {
+            Err(error) => Err((self, error)),
+            Ok((metadata, roots, charge)) => {
+                // No operation below can fail. The one World loses its Hot copies
+                // only after all isolated original and index pages are complete.
+                self.world.pending_effects.clear();
+                self.world.pending_effects.shrink_to_fit();
+                self.world.inflight_effects.clear();
+                self.world.capability_effect_receipt_links.clear();
+                self.effects = Some(metadata);
+                self.roots = roots;
+                self.root_charge = charge;
+                Ok(self)
+            }
         }
     }
     pub fn roots(&self) -> &RootSetV1 {

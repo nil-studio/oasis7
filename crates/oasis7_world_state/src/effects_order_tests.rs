@@ -374,7 +374,13 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pages = Pages::new(&memory);
     let parent = RootSetV1::empty("effects-bootstrap".into(), [7; 32]).unwrap();
-    let pending = crate::control_page_cbor::tests::effects(3, 64);
+    let mut pending = crate::control_page_cbor::tests::effects(3, 64);
+    for _ in 0..66 {
+        pending.push_back(pending[0].clone());
+    }
+    let mut other_era = pending[0].clone();
+    other_era.birth_era = Some(9);
+    pending.push_back(other_era);
     let mut inflight = std::collections::BTreeMap::new();
     inflight.insert("z".into(), pending[0].clone());
     inflight.insert("aa".into(), pending[1].clone());
@@ -423,11 +429,26 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     .unwrap())
     .clone();
     assert_eq!(parent.state_root(StateNamespaceV1::Effects).leaf_count, 0);
-    assert_eq!(pending.len(), 3);
+    assert_eq!(pending.len(), 70);
     assert_eq!(inflight.len(), 2);
     let copied = copy_standard_closure(&pages, &roots);
     change(&copied, roots, |io| {
         assert_eq!(io.inorder(|_, _| Ok(()))?, 1);
+        let head_id = io
+            .state_read(&key(ControlFamilyV1::PendingEffects, None))?
+            .unwrap();
+        let head = decode_head(io.source, &head_id, ControlFamilyV1::PendingEffects, io.ctx)?;
+        let mut sequences = Vec::new();
+        assert_eq!(
+            identity::visit(io, &pending[0], head.8, |_, loc| {
+                sequences.push(loc.sequence);
+                Ok(())
+            })?,
+            67
+        );
+        assert_eq!(sequences[0], 0);
+        assert_eq!(sequences[66], 68);
+        assert_eq!(identity::visit(io, &pending[69], head.8, |_, _| Ok(()))?, 1);
         let linked = io.find(b"z")?.unwrap();
         let value = reader::read_link_value_owned(io.source, &linked.payload, io.ctx, 32 << 10)?;
         assert_eq!(value.value(), links.get("z").unwrap());

@@ -61,6 +61,27 @@ pub fn bootstrap_indexed_effects<
         )?
         .ok_or_else(|| bad("Effects queue head"))?;
         let head = decode_head(source, &head_id, ControlFamilyV1::PendingEffects, ctx)?;
+        for (sequence, intent) in pending.iter().enumerate() {
+            ctx.operation()?;
+            let sequence = u64::try_from(sequence).map_err(|_| bad("Effects sequence"))?;
+            let part = write::fresh(
+                writer::Record::Effect(intent),
+                (sequence % 32) as u8,
+                sequence,
+                ctx,
+            )?;
+            let locator = ControlQueueLocator {
+                scope: head.8,
+                family: ControlFamilyV1::PendingEffects,
+                page: sequence / 32,
+                slot: (sequence % 32) as u8,
+                sequence,
+                hash: part.hash,
+            };
+            let mut io =
+                OrderIo::bootstrap(&mut roots, source, source, sink, ctx, OrderKind::Links)?;
+            identity::append(&mut io, intent, locator)?;
+        }
         for kind in [OrderKind::Links, OrderKind::Inflight] {
             let mut io = OrderIo::bootstrap(&mut roots, source, source, sink, ctx, kind)?;
             io.save(kind.key(None), Some(&OrderHead::default()))?;

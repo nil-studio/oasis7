@@ -811,3 +811,6 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
 #[path = "effects_bootstrap.rs"]
 mod owner_bootstrap;
 pub use owner_bootstrap::{EffectOwnerMetadata, bootstrap_indexed_effects};
+
+#[path = "effects_identity.rs"]
+mod identity;
