@@ -203,7 +203,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         max_record_output: usize,
     ) -> Result<PreparedPagedActions<'a, R>, PagedActionError> {
         let (metadata, outcomes, charge) = tx.contribute(|tx| {
-            if tx.parent_fence().parent_roots != self.roots.digest()?
+            if tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)?
                 || !tx.uses_budget(ctx.memory_budget())
                 || !self.memory.same_pool(ctx.memory_budget())
             {

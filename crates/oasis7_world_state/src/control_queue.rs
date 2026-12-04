@@ -348,7 +348,15 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             let h = decode_head(self.source(), &id, f, ctx)?;
             let id = reader::lookup(ns, self.source(), &key(f, Some(page)), ctx)?
                 .ok_or_else(|| bad("missing queue page"))?;
-            load(self.source(), &id, self.roots().digest()?, f, page, &h, ctx)
+            load(
+                self.source(),
+                &id,
+                ctx.root_digest(self.roots())?,
+                f,
+                page,
+                &h,
+                ctx,
+            )
         })
     }
     pub fn stream_control_queue_record<C: FnMut() -> bool>(
@@ -369,7 +377,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
                 return Err(bad("queue source pool/class"));
             }
             if !page.uses_budget(ctx.memory)
-                || page.scope != self.roots().digest()?
+                || page.scope != ctx.root_digest(self.roots())?
                 || locator.scope != page.domain
             {
                 return Err(bad("queue record owner"));
@@ -450,7 +458,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             Ok(ControlQueueCursor {
                 memory: ctx.memory.clone(),
                 _charge: retained,
-                scope: self.roots().digest()?,
+                scope: ctx.root_digest(self.roots())?,
                 family: f,
                 head,
                 next: head.2,
@@ -474,7 +482,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
                 return Err(bad("queue cursor failed"));
             }
             ctx.operation()?;
-            if !cursor.memory.same_pool(ctx.memory) || cursor.scope != self.roots().digest()? {
+            if !cursor.memory.same_pool(ctx.memory)
+                || cursor.scope != ctx.root_digest(self.roots())?
+            {
                 return Err(bad("queue cursor owner"));
             }
             let Some(page) = cursor.next else {

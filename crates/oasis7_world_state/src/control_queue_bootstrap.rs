@@ -64,7 +64,7 @@ pub fn bootstrap_control_queue<M: MerkleNodeReader, W: ValueNodeWriter, C: FnMut
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<RootSetV1>> {
     ctx.run(|ctx| {
-        parent.validate()?;
+        let parent_digest = ctx.root_digest(parent)?;
         let f = input.family();
         if source.allocation_class() != Some(MemoryClass::Ordinary)
             || !source
@@ -89,7 +89,7 @@ pub fn bootstrap_control_queue<M: MerkleNodeReader, W: ValueNodeWriter, C: FnMut
             pages,
             pages,
             count,
-            Head::empty(f, parent.digest()?).8,
+            Head::empty(f, parent_digest).8,
         );
         const PENDING: usize = 2 << 20;
         let _workspace = ctx
