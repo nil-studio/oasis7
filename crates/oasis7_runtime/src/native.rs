@@ -614,4 +614,4 @@ pub use oasis7_world_state::incremental_cognition_history;
 
 pub mod stage_s1;
 
-pub use world::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError};
+pub use world::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};

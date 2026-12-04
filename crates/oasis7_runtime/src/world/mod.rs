@@ -1086,4 +1086,4 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
-pub use paged_actions::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError};
+pub use paged_actions::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};

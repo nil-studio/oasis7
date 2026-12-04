@@ -21,6 +21,7 @@ pub enum PagedActionError {
     World(crate::WorldError),
     Invalid(&'static str),
     Unsupported(&'static str),
+    Effects(PagedEffectFailure),
 }
 impl From<ControlPageError> for PagedActionError {
     fn from(e: ControlPageError) -> Self {
@@ -155,6 +156,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     .world
                     .runtime_backpressure_stats
                     .inflight_effects_evicted,
+                dispatch_blocked: self
+                    .world
+                    .runtime_backpressure_stats
+                    .inflight_effect_dispatch_blocked,
+                next_event_id: self.world.next_event_id,
+                next_event_era: self.world.next_event_id_era,
+                event_batch_count: 0,
+                event_batch_hash: [0; 32],
             };
             let root_charge = ctx
                 .memory_budget()
@@ -396,3 +405,10 @@ impl<R> ReadyPagedActionInstall<'_, R> {
 #[cfg(test)]
 #[path = "paged_actions_tests.rs"]
 mod tests;
+
+#[path = "paged_effects.rs"]
+mod effects;
+pub use effects::{
+    PagedEffectFailure, PagedEffectOutcome, PagedEffectRequest, PreparedPagedEffects,
+    ReadyPagedEffectInstall,
+};

@@ -396,6 +396,11 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
         era: 2,
         pending_evicted: 4,
         inflight_evicted: 5,
+        dispatch_blocked: 0,
+        next_event_id: 1,
+        next_event_era: 0,
+        event_batch_count: 0,
+        event_batch_hash: [0; 32],
     };
     let mut quota = ValueIoBudget {
         nodes_remaining: 10_000_000,

@@ -198,3 +198,61 @@ pub(super) fn visit<
     }
     Ok(count)
 }
+
+pub(super) fn remove<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    io: &mut OrderIo<'_, '_, '_, M, R, W, C>,
+    intent: &EffectIntent,
+    loc: ControlQueueLocator,
+) -> Result<()> {
+    let id = identity(intent, io.ctx)?;
+    let mut head: Head =
+        load(io, &key(&id, None))?.ok_or_else(|| bad("missing Effects identity"))?;
+    head_valid(&head)?;
+    let n = loc.sequence / 32;
+    let mut bucket: Bucket =
+        load(io, &key(&id, Some(n)))?.ok_or_else(|| bad("missing Effects identity bucket"))?;
+    bucket_valid(&bucket, n, &head, loc.scope)?;
+    let slot = (loc.sequence % 32) as usize;
+    if bucket.rows[slot] != Some(loc) {
+        return Err(bad("Effects identity exact locator"));
+    }
+    bucket.rows[slot] = None;
+    head.count = head
+        .count
+        .checked_sub(1)
+        .ok_or_else(|| bad("Effects identity count"))?;
+    if bucket.rows.iter().all(Option::is_none) {
+        if let Some(previous) = bucket.previous {
+            let mut before: Bucket = load(io, &key(&id, Some(previous)))?
+                .ok_or_else(|| bad("Effects identity previous bucket"))?;
+            if before.next != Some(n) {
+                return Err(bad("Effects identity previous link"));
+            }
+            before.next = bucket.next;
+            io.save(key(&id, Some(previous)), Some(&before))?;
+        } else {
+            head.first = bucket.next;
+        }
+        if let Some(next) = bucket.next {
+            let mut after: Bucket = load(io, &key(&id, Some(next)))?
+                .ok_or_else(|| bad("Effects identity next bucket"))?;
+            if after.previous != Some(n) {
+                return Err(bad("Effects identity next link"));
+            }
+            after.previous = bucket.previous;
+            io.save(key(&id, Some(next)), Some(&after))?;
+        } else {
+            head.last = bucket.previous;
+        }
+        io.save::<Bucket>(key(&id, Some(n)), None)?;
+    } else {
+        io.save(key(&id, Some(n)), Some(&bucket))?;
+    }
+    head_valid(&head)?;
+    io.save(key(&id, None), (head.count != 0).then_some(&head))
+}

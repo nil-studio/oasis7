@@ -399,7 +399,7 @@ where
 {
     read_value_owned(source, id, ctx, maximum, action_reader::decode_link_owned)
 }
-type OriginalDecoder<C, T> =
+pub(super) type OriginalDecoder<C, T> =
     fn(&[u8], &mut ControlPageContext<'_, C>, usize) -> Result<action_reader::PaidAction<T>>;
 fn read_value_owned<R, C, T>(
     source: &R,

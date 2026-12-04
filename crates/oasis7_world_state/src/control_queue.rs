@@ -551,3 +551,8 @@ pub use indexed_actions::*;
 mod effects_order;
 
 pub use effects_order::{EffectOwnerMetadata, bootstrap_indexed_effects};
+
+pub use effects_order::{
+    EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
+    read_effect_owner_metadata, write_effect_owner_metadata,
+};

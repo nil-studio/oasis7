@@ -15,12 +15,12 @@ use std::{
 };
 type Nodes = BTreeMap<[u8; 32], Arc<ReservedValue<Vec<u8>>>>;
 #[derive(Clone)]
-struct Pages {
-    memory: MemoryBudget,
+pub(super) struct Pages {
+    pub(super) memory: MemoryBudget,
     nodes: Arc<Mutex<Nodes>>,
-    reads: Arc<AtomicUsize>,
+    pub(super) reads: Arc<AtomicUsize>,
 }
-struct Node(Arc<ReservedValue<Vec<u8>>>);
+pub(super) struct Node(Arc<ReservedValue<Vec<u8>>>);
 impl AsRef<[u8]> for Node {
     fn as_ref(&self) -> &[u8] {
         &self.0
@@ -86,21 +86,21 @@ impl ValueNodeWriter for Pages {
         Ok(())
     }
 }
-fn pages(memory: &MemoryBudget) -> Pages {
+pub(super) fn pages(memory: &MemoryBudget) -> Pages {
     Pages {
         memory: memory.clone(),
         nodes: Arc::new(Mutex::new(BTreeMap::new())),
         reads: Arc::new(AtomicUsize::new(0)),
     }
 }
-fn quota() -> ValueIoBudget {
+pub(super) fn quota() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 100_000_000,
         read_bytes_remaining: 64 << 30,
         write_bytes_remaining: 64 << 30,
     }
 }
-fn work() -> CanonicalCborWorkV1 {
+pub(super) fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 4_000_000_000,
         bytes_remaining: 64 << 30,
@@ -109,7 +109,7 @@ fn work() -> CanonicalCborWorkV1 {
         max_key_bytes: 4096,
     }
 }
-fn limits() -> TransactionLimits {
+pub(super) fn limits() -> TransactionLimits {
     TransactionLimits {
         max_reads: 4096,
         max_writes: 1024,
@@ -117,7 +117,7 @@ fn limits() -> TransactionLimits {
         max_pending_node_bytes: 16 << 20,
     }
 }
-fn parent(roots: RootSetV1) -> ExecutionParent {
+pub(super) fn parent(roots: RootSetV1) -> ExecutionParent {
     ExecutionParent {
         commit: [6; 32],
         roots,
@@ -177,7 +177,7 @@ fn recipe() -> (Action, CommittedRecipeOrigin) {
     };
     (a, origin)
 }
-fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
+pub(super) fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
     PagedActionWorld::bootstrap(
@@ -564,4 +564,13 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
     assert_eq!(std::ptr::from_ref(&*owner.world), address);
     assert!(Arc::ptr_eq(&owner.roots, &roots));
     assert!(owner.world.formal_history_reader.is_some());
+}
+
+pub(super) fn source_page_charge(p: &Pages) -> usize {
+    p.nodes
+        .lock()
+        .unwrap()
+        .values()
+        .map(|value| value.reserved_bytes())
+        .sum()
 }

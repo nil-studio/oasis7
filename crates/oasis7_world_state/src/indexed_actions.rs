@@ -353,13 +353,15 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         Ok(())
     }
 }
-fn original<R: ValueNodeReader, C: FnMut() -> bool>(
+fn original_record<T, R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
     p: &ControlQueuePage,
     loc: &ControlQueueLocator,
     ctx: &mut ControlPageContext<'_, C>,
     maximum: usize,
-) -> Result<action_reader::PaidAction> {
+    family: ControlFamilyV1,
+    decode: reader::OriginalDecoder<C, T>,
+) -> Result<action_reader::PaidAction<T>> {
     action_reader::qualify_allocations()?;
     // Value reads receive the caller's Ordinary allocation contract. range()
     // verifies each actual node's pool, charge, capacity, length and digest;
@@ -370,10 +372,7 @@ fn original<R: ValueNodeReader, C: FnMut() -> bool>(
         .iter()
         .find(|r| r.slot == loc.slot && r.sequence == loc.sequence && r.hash == loc.hash)
         .ok_or_else(|| bad("action original locator"))?;
-    if loc.scope != p.domain
-        || loc.family != ControlFamilyV1::PendingActions
-        || loc.page != p.meta.page
-    {
+    if loc.scope != p.domain || loc.family != family || loc.page != p.meta.page {
         return Err(bad("action original binding"));
     }
     let len = usize::try_from(row.len).map_err(|_| bad("action original size"))?;
@@ -399,8 +398,43 @@ fn original<R: ValueNodeReader, C: FnMut() -> bool>(
     if out.len() != len || blake3::hash(&out).as_bytes() != &row.hash {
         return Err(bad("action original digest"));
     }
-    action_reader::decode_owned(&out, ctx, maximum)
+    decode(&out, ctx, maximum)
 }
+fn original<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    p: &ControlQueuePage,
+    loc: &ControlQueueLocator,
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction> {
+    original_record(
+        source,
+        p,
+        loc,
+        ctx,
+        maximum,
+        ControlFamilyV1::PendingActions,
+        action_reader::decode_owned,
+    )
+}
+pub(super) fn effect_original<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    p: &ControlQueuePage,
+    loc: &ControlQueueLocator,
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<EffectIntent>> {
+    original_record(
+        source,
+        p,
+        loc,
+        ctx,
+        maximum,
+        ControlFamilyV1::PendingEffects,
+        action_reader::decode_effect_owned,
+    )
+}
+
 fn front<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() -> bool>(
     tx: &mut ExecutionTransaction<'_, M>,
     source: &R,

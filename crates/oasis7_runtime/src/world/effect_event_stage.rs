@@ -2,7 +2,7 @@
 use super::World;
 use crate::{CausedBy, TickConsensusRecord, WorldError, WorldEvent, WorldEventBody};
 use oasis7_proto::memory_budget::{
-    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation,
+    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation, ReservedValue,
 };
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::mem::size_of;
@@ -121,6 +121,39 @@ impl Base {
         }
     }
 }
+pub(super) struct IntentParts<'a> {
+    pub(super) birth_era: Option<u64>,
+    pub(super) intent_id: &'a str,
+    pub(super) kind: &'a str,
+    pub(super) params: &'a serde_json::Value,
+    pub(super) cap_ref: &'a str,
+    pub(super) origin: &'a crate::EffectOrigin,
+}
+enum BorrowedBody<'a> {
+    Existing(&'a WorldEventBody),
+    Queued(&'a crate::EffectIntent),
+    Policy(&'a crate::PolicyDecisionRecord),
+}
+impl BorrowedBody<'_> {
+    fn allocation<C: FnMut() -> bool>(
+        &self,
+        cause: &Option<CausedBy>,
+        work: &mut Admission<'_, '_, C>,
+    ) -> StageResult<usize> {
+        match self {
+            Self::Existing(body) => memory::event(body, cause, work),
+            Self::Queued(intent) => memory::queued(intent, work),
+            Self::Policy(record) => memory::policy(record, work),
+        }
+    }
+    fn clone_body(&self) -> WorldEventBody {
+        match self {
+            Self::Existing(body) => (*body).clone(),
+            Self::Queued(intent) => WorldEventBody::EffectQueued((*intent).clone()),
+            Self::Policy(record) => WorldEventBody::PolicyDecisionRecorded((*record).clone()),
+        }
+    }
+}
 pub(super) struct EffectEventStage {
     events: Vec<PaidEvent>,
     base: Base,
@@ -146,6 +179,26 @@ pub(super) struct ReadyEffectEventStage {
     journal_len: usize,
 }
 impl EffectEventStage {
+    pub(super) fn clone_intent_parts<C: FnMut() -> bool>(
+        parts: IntentParts<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<ReservedValue<crate::EffectIntent>> {
+        ctx.qualify_owned_control_allocations()?;
+        let children = memory::intent_parts(&parts, 1, &mut Admission { ctx })?;
+        let fee = ctx.memory_budget().reserve(
+            add(children, size_of::<crate::EffectIntent>())?,
+            MemoryClass::Ordinary,
+        )?;
+        let value = crate::EffectIntent {
+            birth_era: parts.birth_era,
+            intent_id: parts.intent_id.to_owned(),
+            kind: parts.kind.to_owned(),
+            params: parts.params.clone(),
+            cap_ref: parts.cap_ref.to_owned(),
+            origin: parts.origin.clone(),
+        };
+        Ok(fee.retain(value))
+    }
     pub(super) fn validate_profile(world: &World) -> StageResult<()> {
         if world.formal_history_reader.is_some()
             || world.formal_archived_tick_consensus_count != 0
@@ -219,25 +272,53 @@ impl EffectEventStage {
         cause: &Option<CausedBy>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<u64> {
+        self.push_borrowed(world, BorrowedBody::Existing(body), cause, ctx)
+    }
+    pub(super) fn push_queued<C: FnMut() -> bool>(
+        &mut self,
+        world: &World,
+        intent: &crate::EffectIntent,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<u64> {
+        self.push_borrowed(world, BorrowedBody::Queued(intent), &None, ctx)
+    }
+    pub(super) fn push_policy<C: FnMut() -> bool>(
+        &mut self,
+        world: &World,
+        record: &crate::PolicyDecisionRecord,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<u64> {
+        self.push_borrowed(world, BorrowedBody::Policy(record), &None, ctx)
+    }
+    fn push_borrowed<C: FnMut() -> bool>(
+        &mut self,
+        world: &World,
+        body: BorrowedBody<'_>,
+        cause: &Option<CausedBy>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<u64> {
         let checked = self.check(world, ctx.memory_budget());
         self.failed = true;
         checked?;
         if self.events.len() == self.maximum_events {
             return Err(StageError::Invalid("effect event batch full"));
         }
-        if matches!(body, WorldEventBody::ReceiptAppended(_)) {
+        if matches!(
+            body,
+            BorrowedBody::Existing(WorldEventBody::ReceiptAppended(_))
+        ) {
             return Err(StageError::Invalid(
                 "receipt requires the exact signed prefix",
             ));
         }
-        let bytes = memory::event(body, cause, &mut Admission { ctx })?;
+        let bytes = body.allocation(cause, &mut Admission { ctx })?;
         let fee = self.memory.reserve(bytes, MemoryClass::Ordinary)?;
         let (id, next, era) = World::preview_next_event_id(self.next, self.era);
         let event = WorldEvent {
             id,
             time: self.base.tick,
             caused_by: cause.clone(),
-            body: body.clone(),
+            body: body.clone_body(),
         };
         self.events.push(PaidEvent {
             value: Some(event),

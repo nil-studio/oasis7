@@ -1,0 +1,234 @@
+use super::*;
+use crate::world::paged_actions::tests::{
+    Pages, bootstrap, limits, pages, parent, quota, source_page_charge, work,
+};
+use std::sync::atomic::Ordering;
+fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
+    let value = bootstrap(world, p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    value
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, e)| e)
+        .unwrap()
+}
+fn apply<'a>(
+    owner: &mut PagedActionWorld<Pages>,
+    p: &Pages,
+    requests: impl IntoIterator<Item = PagedEffectRequest<'a>>,
+) -> ReservedValue<Vec<PagedEffectOutcome>> {
+    let base = parent(owner.roots().clone());
+    let tick = base.roots.simulation_tick;
+    let fence = base.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, limits()).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let prepared = owner
+        .prepare_effects(&mut tx, &mut p.clone(), &mut ctx, requests, 1 << 20)
+        .unwrap();
+    let guard = tx.guard();
+    let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
+    for n in &sealed.transition().new_nodes {
+        p.clone()
+            .put_node(
+                *blake3::hash(&n.bytes).as_bytes(),
+                p.memory
+                    .reserve(n.bytes.len(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(n.bytes.clone()),
+            )
+            .unwrap();
+    }
+    prepared
+        .qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        )
+        .unwrap()
+        .install()
+}
+fn world() -> World {
+    let mut world = World::new();
+    world
+        .capabilities
+        .insert("cap".into(), crate::CapabilityGrant::allow_all("cap"));
+    world.set_policy(crate::PolicySet::allow_all());
+    world
+}
+#[test]
+fn actual_single_world_emit_handoff_matches_hot_journal_and_consensus() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut hot = world();
+    hot.runtime_memory_limits.max_inflight_effects = 1;
+    let mut cold = owner(hot.clone(), &p);
+    let address = std::ptr::from_ref(&*cold.world);
+    let params = serde_json::json!({"float": 1.5, "nested": [1, "original"]});
+    let origin = EffectOrigin::Plan {
+        name: "actual".into(),
+    };
+    let id = hot
+        .emit_effect("allowed", params.clone(), "cap", origin.clone())
+        .unwrap();
+    let expected = hot.take_next_effect().unwrap();
+    let out = apply(
+        &mut cold,
+        &p,
+        [
+            PagedEffectRequest::Emit {
+                kind: "allowed",
+                params: &params,
+                cap_ref: "cap",
+                origin: &origin,
+            },
+            PagedEffectRequest::Handoff,
+        ],
+    );
+    assert!(matches!(&out[0], PagedEffectOutcome::Queued(value) if value == &id));
+    let PagedEffectOutcome::Handoff(Some(value)) = &out[1] else {
+        panic!("missing actual handoff");
+    };
+    assert_eq!(&***value, &expected);
+    assert_eq!(std::ptr::from_ref(&*cold.world), address);
+    assert_eq!(cold.world.journal, hot.journal);
+    assert_eq!(
+        cold.world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    assert_eq!(cold.world.next_event_id, hot.next_event_id);
+    assert_eq!(cold.world.next_intent_id, hot.next_intent_id);
+    assert!(hot.take_next_effect().is_none());
+    let out = apply(&mut cold, &p, [PagedEffectRequest::Handoff]);
+    assert!(matches!(&out[0], PagedEffectOutcome::Handoff(None)));
+    assert_eq!(
+        cold.world.runtime_backpressure_stats,
+        hot.runtime_backpressure_stats
+    );
+}
+#[test]
+fn policy_denial_then_emit_commits_one_continuous_event_allocator_and_exact_original_hash() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut hot = world();
+    hot.set_policy(crate::PolicySet {
+        rules: vec![
+            crate::PolicyRule {
+                when: crate::PolicyWhen {
+                    effect_kind: Some("deny".into()),
+                    origin_kind: None,
+                    cap_name: None,
+                },
+                decision: PolicyDecision::Deny {
+                    reason: "business denial".into(),
+                },
+            },
+            crate::PolicyRule {
+                when: crate::PolicyWhen {
+                    effect_kind: None,
+                    origin_kind: None,
+                    cap_name: None,
+                },
+                decision: PolicyDecision::Allow,
+            },
+        ],
+    });
+    let mut cold = owner(hot.clone(), &p);
+    let start = hot.journal.events.len();
+    let value = serde_json::json!({"a": [1,2,3]});
+    let origin = EffectOrigin::System;
+    assert!(matches!(
+        hot.emit_effect("deny", value.clone(), "cap", origin.clone()),
+        Err(WorldError::PolicyDenied { .. })
+    ));
+    let accepted = hot
+        .emit_effect("allowed", value.clone(), "cap", origin.clone())
+        .unwrap();
+    let outcomes = apply(
+        &mut cold,
+        &p,
+        [
+            PagedEffectRequest::Emit {
+                kind: "deny",
+                params: &value,
+                cap_ref: "cap",
+                origin: &origin,
+            },
+            PagedEffectRequest::Emit {
+                kind: "allowed",
+                params: &value,
+                cap_ref: "cap",
+                origin: &origin,
+            },
+        ],
+    );
+    assert!(
+        matches!(&outcomes[0], PagedEffectOutcome::PolicyDenied { reason, .. } if reason == "business denial")
+    );
+    assert!(matches!(&outcomes[1], PagedEffectOutcome::Queued(id) if id == &accepted));
+    assert_eq!(cold.world.journal, hot.journal);
+    assert_eq!(
+        cold.world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    assert_eq!(cold.world.next_intent_id, hot.next_intent_id);
+    let metadata = cold.effects.unwrap();
+    let bytes = serde_cbor::to_vec(&&hot.journal.events[start..]).unwrap();
+    assert_eq!(metadata.event_batch_count, 3);
+    assert_eq!(&metadata.event_batch_hash, blake3::hash(&bytes).as_bytes());
+}
+#[test]
+fn frame_iterator_panic_and_one_byte_admission_poison_without_install_or_new_source_io() {
+    struct PanicRequests;
+    impl IntoIterator for PanicRequests {
+        type Item = PagedEffectRequest<'static>;
+        type IntoIter = std::iter::Empty<Self::Item>;
+        fn into_iter(self) -> Self::IntoIter {
+            panic!("actual request iterator construction");
+        }
+    }
+    let limit = 256 << 20;
+    let memory = MemoryBudget::new(limit, 0).unwrap();
+    let p = pages(&memory);
+    let mut cold = owner(world(), &p);
+    let original = cold.world.snapshot();
+    let roots = Arc::clone(&cold.roots);
+    let baseline = memory.used() - source_page_charge(&p);
+    for scarce in [false, true] {
+        let base = parent(cold.roots().clone());
+        let fence = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
+        let mut q = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let fill = scarce.then(|| {
+            memory
+                .reserve(limit - memory.used() - 1, MemoryClass::Ordinary)
+                .unwrap()
+        });
+        let reads = p.reads.load(Ordering::SeqCst);
+        if scarce {
+            assert!(
+                cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx, [], 1 << 20)
+                    .is_err()
+            );
+            assert_eq!(p.reads.load(Ordering::SeqCst), reads);
+        } else {
+            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ =
+                    cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx, PanicRequests, 1 << 20);
+            }));
+            assert!(panic.is_err());
+        }
+        assert!(ctx.is_poisoned());
+        let guard = tx.guard();
+        assert!(tx.seal(&guard, &fence, 1).is_err());
+        assert_eq!(cold.world.snapshot(), original);
+        assert!(Arc::ptr_eq(&cold.roots, &roots));
+        drop(fill);
+        drop(ctx);
+        drop(guard);
+
+        assert_eq!(memory.used() - source_page_charge(&p), baseline);
+    }
+}

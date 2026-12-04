@@ -235,11 +235,16 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             .ok_or(ValueTreeError::ResourceLimited("control operations"))?;
         Ok(())
     }
-    pub(crate) fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// One continuous operation boundary. Errors and panic latch this context;
+    /// this does not mint an execution parent, reset work, or seal a transaction.
+    pub fn contribute<T, E: From<ControlPageError>>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.check()?;
+            self.check().map_err(E::from)?;
             let value = f(self)?;
-            self.check()?;
+            self.check().map_err(E::from)?;
             Ok(value)
         }));
         match result {
@@ -254,6 +259,9 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
                 std::panic::resume_unwind(panic)
             }
         }
+    }
+    pub(crate) fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.contribute(f)
     }
     fn preflight(&mut self, bytes: &[u8]) -> Result<()> {
         let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;

@@ -102,28 +102,8 @@ pub(super) fn event<C: FnMut() -> bool>(
         n = add(n, intent_id.len())?;
     }
     let children = match body {
-        WorldEventBody::PolicyDecisionRecorded(r) => {
-            work.charge_depth(1, 0, if r.decision.is_allowed() { 4 } else { 5 })?;
-            let reason = match &r.decision {
-                crate::PolicyDecision::Allow => "",
-                crate::PolicyDecision::Deny { reason } => reason,
-            };
-            strings(&[&r.intent_id, &r.effect_kind, &r.cap_ref, reason])?
-        }
-        WorldEventBody::EffectQueued(r) => {
-            work.charge_depth(1, 0, 4)?;
-            let origin = match &r.origin {
-                crate::EffectOrigin::Reducer { name } | crate::EffectOrigin::Plan { name } => {
-                    name.as_str()
-                }
-                crate::EffectOrigin::Module { module_id } => module_id.as_str(),
-                crate::EffectOrigin::System => "",
-            };
-            add(
-                strings(&[&r.intent_id, &r.kind, &r.cap_ref, origin])?,
-                json(&r.params, 3, work)?,
-            )?
-        }
+        WorldEventBody::PolicyDecisionRecorded(r) => policy_children(r, work)?,
+        WorldEventBody::EffectQueued(r) => queued_children(r, work)?,
         WorldEventBody::CapabilityAuthorization(
             crate::CapabilityAuthorizationEvent::EffectReceiptCommitted {
                 intent_id,
@@ -136,4 +116,76 @@ pub(super) fn event<C: FnMut() -> bool>(
     };
     work.charge(1, children as u64)?;
     add(n, children)
+}
+
+pub(super) fn intent_parts<C: FnMut() -> bool>(
+    r: &IntentParts<'_>,
+    params_depth: usize,
+    work: &mut Admission<'_, '_, C>,
+) -> StageResult<usize> {
+    let (origin, relative) = match r.origin {
+        crate::EffectOrigin::Reducer { name } | crate::EffectOrigin::Plan { name } => {
+            (name.as_str(), 2)
+        }
+        crate::EffectOrigin::Module { module_id } => (module_id.as_str(), 2),
+        crate::EffectOrigin::System => ("", 1),
+    };
+    work.charge_depth(
+        1,
+        origin.len() as u64,
+        params_depth
+            .checked_add(relative)
+            .ok_or(StageError::Invalid("intent depth overflow"))?,
+    )?;
+    let strings = strings(&[r.intent_id, r.kind, r.cap_ref, origin])?;
+    work.charge_depth(7, strings as u64, params_depth)?;
+    add(strings, json(r.params, params_depth, work)?)
+}
+
+fn policy_children<C: FnMut() -> bool>(
+    r: &crate::PolicyDecisionRecord,
+    work: &mut Admission<'_, '_, C>,
+) -> StageResult<usize> {
+    work.charge_depth(1, 0, if r.decision.is_allowed() { 4 } else { 5 })?;
+    let reason = match &r.decision {
+        crate::PolicyDecision::Allow => "",
+        crate::PolicyDecision::Deny { reason } => reason,
+    };
+    strings(&[&r.intent_id, &r.effect_kind, &r.cap_ref, reason])
+}
+fn queued_children<C: FnMut() -> bool>(
+    r: &crate::EffectIntent,
+    work: &mut Admission<'_, '_, C>,
+) -> StageResult<usize> {
+    work.charge_depth(1, 0, 4)?;
+    intent_parts(
+        &IntentParts {
+            birth_era: r.birth_era,
+            intent_id: &r.intent_id,
+            kind: &r.kind,
+            params: &r.params,
+            cap_ref: &r.cap_ref,
+            origin: &r.origin,
+        },
+        3,
+        work,
+    )
+}
+pub(super) fn queued<C: FnMut() -> bool>(
+    r: &crate::EffectIntent,
+    work: &mut Admission<'_, '_, C>,
+) -> StageResult<usize> {
+    work.charge(1, 0)?;
+    let children = queued_children(r, work)?;
+    work.charge(1, children as u64)?;
+    add(size_of::<WorldEvent>(), children)
+}
+pub(super) fn policy<C: FnMut() -> bool>(
+    r: &crate::PolicyDecisionRecord,
+    work: &mut Admission<'_, '_, C>,
+) -> StageResult<usize> {
+    work.charge(1, 0)?;
+    let children = policy_children(r, work)?;
+    work.charge(1, children as u64)?;
+    add(size_of::<WorldEvent>(), children)
 }

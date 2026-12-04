@@ -3,7 +3,7 @@ use super::*;
 use crate::capability_authorization::CapabilityEffectReceiptLink;
 use std::collections::BTreeMap;
 
-const SCHEMA: &[u8] = b"oasis7.effects.owner.v1";
+pub(super) const SCHEMA: &[u8] = b"oasis7.effects.owner.v1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectOwnerMetadata {
@@ -11,12 +11,17 @@ pub struct EffectOwnerMetadata {
     pub era: u64,
     pub pending_evicted: u64,
     pub inflight_evicted: u64,
+    pub dispatch_blocked: u64,
+    pub next_event_id: u64,
+    pub next_event_era: u64,
+    pub event_batch_count: u64,
+    pub event_batch_hash: [u8; 32],
 }
-#[derive(Serialize)]
-struct Schema {
-    version: u8,
-    birth: [u8; 32],
-    metadata: EffectOwnerMetadata,
+#[derive(Serialize, Deserialize)]
+pub(super) struct Schema {
+    pub(super) version: u8,
+    pub(super) birth: [u8; 32],
+    pub(super) metadata: EffectOwnerMetadata,
 }
 
 /// Originals stay borrowed until every isolated page and index is complete.
@@ -61,6 +66,10 @@ pub fn bootstrap_indexed_effects<
         )?
         .ok_or_else(|| bad("Effects queue head"))?;
         let head = decode_head(source, &head_id, ControlFamilyV1::PendingEffects, ctx)?;
+        for kind in [OrderKind::Links, OrderKind::Inflight, OrderKind::Pending] {
+            let mut io = OrderIo::bootstrap(&mut roots, source, source, sink, ctx, kind)?;
+            io.save(kind.key(None), Some(&OrderHead::default()))?;
+        }
         for (sequence, intent) in pending.iter().enumerate() {
             ctx.operation()?;
             let sequence = u64::try_from(sequence).map_err(|_| bad("Effects sequence"))?;
@@ -81,10 +90,8 @@ pub fn bootstrap_indexed_effects<
             let mut io =
                 OrderIo::bootstrap(&mut roots, source, source, sink, ctx, OrderKind::Links)?;
             identity::append(&mut io, intent, locator)?;
-        }
-        for kind in [OrderKind::Links, OrderKind::Inflight] {
-            let mut io = OrderIo::bootstrap(&mut roots, source, source, sink, ctx, kind)?;
-            io.save(kind.key(None), Some(&OrderHead::default()))?;
+            let link_key = operations::identity_key(intent, io.ctx)?;
+            operations::put_pending(&mut io, locator, !links.contains_key(&link_key.text))?;
         }
         for (key, link) in links {
             ctx.operation()?;

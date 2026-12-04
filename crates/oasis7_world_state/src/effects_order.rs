@@ -298,6 +298,7 @@ fn remove(
 enum OrderKind {
     Links,
     Inflight,
+    Pending,
 }
 impl OrderKind {
     fn key(self, id: Option<u64>) -> Vec<u8> {
@@ -305,6 +306,7 @@ impl OrderKind {
         k.push(match self {
             Self::Links => 0,
             Self::Inflight => 1,
+            Self::Pending => 2,
         });
         k.push(u8::from(id.is_some()));
         if let Some(id) = id {
@@ -348,6 +350,10 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
     where
         Self: Sized,
     {
+        ctx.check()?;
+        if !tx.uses_budget(ctx.memory) {
+            return Err(bad("Effects transaction pool"));
+        }
         let workspace = ctx.memory.reserve(8192, MemoryClass::Ordinary)?;
         Ok(Self {
             target: OrderTarget::Execution(tx),
@@ -366,6 +372,14 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
         ctx: &'a mut ControlPageContext<'io, C>,
         kind: OrderKind,
     ) -> Result<Self> {
+        ctx.check()?;
+        if merkle.allocation_class() != Some(MemoryClass::Ordinary)
+            || !merkle
+                .allocation_budget()
+                .is_some_and(|m| m.same_pool(ctx.memory))
+        {
+            return Err(bad("Effects bootstrap source/pool"));
+        }
         let workspace = ctx.memory.reserve(8192, MemoryClass::Ordinary)?;
         Ok(Self {
             target: OrderTarget::Bootstrap {
@@ -431,7 +445,10 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
         let Some(id) = self.state_read(key)? else {
             return Ok(None);
         };
-        let root = reader::root(self.source, &id, self.ctx)?;
+        self.fixed(&id).map(Some)
+    }
+    fn fixed<T: serde::de::DeserializeOwned + Serialize>(&mut self, id: &[u8; 32]) -> Result<T> {
+        let root = reader::root(self.source, id, self.ctx)?;
         let len =
             usize::try_from(root.0.logical_len).map_err(|_| bad("Effects metadata length"))?;
         if len > 512 {
@@ -449,7 +466,7 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
         self.ctx.preflight(&bytes[..len])?;
         let value = serde_cbor::from_slice(&bytes[..len])?;
         compare(self.ctx, &value, &bytes[..len])?;
-        Ok(Some(value))
+        Ok(value)
     }
     fn save<T: Serialize>(&mut self, key: Vec<u8>, value: Option<&T>) -> Result<()> {
         self.state_read(&key)?;
@@ -814,3 +831,10 @@ pub use owner_bootstrap::{EffectOwnerMetadata, bootstrap_indexed_effects};
 
 #[path = "effects_identity.rs"]
 mod identity;
+
+#[path = "effects_edit.rs"]
+mod operations;
+pub use operations::{
+    EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
+    read_effect_owner_metadata, write_effect_owner_metadata,
+};
