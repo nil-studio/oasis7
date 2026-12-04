@@ -1,4 +1,10 @@
+FROM node:26-bookworm-slim AS node26-tools
 FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e AS runtime-base
+COPY --from=node26-tools /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
+COPY --from=node26-tools /usr/local/bin/node /opt/oasis7-node26/bin/node
+COPY --from=node26-tools /usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx
 
 FROM runtime-base AS distributions
 COPY artifacts.json prepare.py /opt/package-runtime-build/
