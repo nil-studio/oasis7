@@ -17,7 +17,7 @@
 - 仓库文档及 Issue、PR、评审和交接文字遵循[语言与写作要求](doc/engineering/workflow/source-of-truth.md#language-and-writing)。
 - 问题根因确认后，先按[设计检查与修复](doc/engineering/workflow/source-of-truth.md#root-cause-design-check)核对适用要求与系统设计：有缺陷先补受影响文档再修实现；纯实现 bug 直接修复验证，不强制改正确设计。
 - 新增或实质修改的跨层要求按[要求追踪规范](doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)关联唯一声明、适用设计与当前 PR：复用同一要求的 Trace ID，不把它当任务身份或准入条件，不为简单编辑虚构要求或补齐三层。
-- 独立评审的强制范围按[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)执行；其他变更按复杂度和风险选择。专业关注点见 `.agents/roles/`，方法见 `.agents/skills/README.md`。
+- 重要新抽象、协议、跨层设计与批量适配，按[架构方案定稿前与实施中的复杂度审查](doc/engineering/workflow/source-of-truth.md#architecture-design-review)在定稿前独评，并在结构性风险暴露时复审；普通局部修改保持轻量。独立评审的其他强制范围按[验证与评审](doc/engineering/workflow/source-of-truth.md#3-验证与评审)执行。专业关注点见 `.agents/roles/`，方法见 `.agents/skills/README.md`。
 - 实施按[最小完整改动](doc/engineering/workflow/source-of-truth.md#minimal-complete-change)核对影响范围与复用边界；新发现或范围扩大按[范围变化的处置](doc/engineering/workflow/source-of-truth.md#task-scope-change)判断归属，评审按[有依据的评审](doc/engineering/workflow/source-of-truth.md#evidence-based-review)区分缺陷与非阻断建议。
 
 ### PR Boundaries, Scope-Lock & Slicing Gate (Hard Rules)
