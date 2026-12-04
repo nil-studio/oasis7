@@ -223,3 +223,222 @@ fn exhausted_work_rejects_before_stage_allocation_or_semantic_install() {
     assert_eq!(memory.used(), baseline);
     assert_eq!(world.snapshot(), before);
 }
+
+#[test]
+fn low_depth_and_late_tc_error_keep_values_uninstalled_and_error_fee_alive() {
+    let mut world = world(4);
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = io();
+    let mut shallow = work();
+    shallow.max_depth = 2;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, shallow, 1000, || false).unwrap();
+    let baseline = memory.used();
+    let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+    let body = WorldEventBody::EffectQueued(crate::EffectIntent {
+        birth_era: None,
+        intent_id: "effect".into(),
+        kind: "request".into(),
+        params: serde_json::json!({"nested":{"owned":"x".repeat(8192)}}),
+        cap_ref: "cap".into(),
+        origin: EffectOrigin::System,
+    });
+    assert!(stage.push(&world, &body, &None, &mut ctx).is_err());
+    assert!(stage.push(&world, &body, &None, &mut ctx).is_err());
+    drop(stage);
+    assert_eq!(memory.used(), baseline);
+    drop(ctx);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let baseline = memory.used();
+    world.tick_consensus_authority_source = String::new();
+    let before = world.snapshot();
+    let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+    stage.push(&world, &body, &None, &mut ctx).unwrap();
+    let error = match stage.finish(
+        &world,
+        &EventStageAllocations::default(),
+        "0".repeat(64),
+        &mut ctx,
+    ) {
+        Ok(_) => panic!("empty authority must reject"),
+        Err(error) => error,
+    };
+    assert!(matches!(&error, StageError::PaidWorld { .. }));
+    assert!(
+        memory.used() > baseline,
+        "returned allocated error retains its real charge"
+    );
+    assert_eq!(world.snapshot(), before);
+    drop(error);
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn consecutive_emit_deny_closure_and_receipt_share_one_trimmed_prefix() {
+    fn sequence(world: &mut World, receipt: &crate::EffectReceipt) {
+        assert!(matches!(
+            world.emit_effect(
+                "denied",
+                serde_json::json!({"body":2}),
+                "cap",
+                EffectOrigin::System
+            ),
+            Err(WorldError::PolicyDenied { .. })
+        ));
+        world
+            .emit_effect(
+                "allowed",
+                serde_json::json!({"body":1}),
+                "cap",
+                EffectOrigin::System,
+            )
+            .unwrap();
+        world.ingest_receipt(receipt.clone()).unwrap();
+    }
+    let (mut original, command) =
+        crate::tests::capability_command_raw_publication_transaction_regressions::captured_command(
+        );
+    original
+        .append_event_for_test(WorldEventBody::CapabilityAuthorization(command), None)
+        .unwrap();
+    let pending = original.take_next_effect().unwrap();
+    original.add_capability(CapabilityGrant::allow_all("cap"));
+    original.set_receipt_signer(ReceiptSigner::hmac_sha256(b"closure-stage"));
+    let mut policy = PolicySet::allow_all();
+    policy.rules.insert(
+        0,
+        crate::PolicyRule {
+            when: crate::PolicyWhen {
+                effect_kind: Some("denied".into()),
+                origin_kind: None,
+                cap_name: None,
+            },
+            decision: crate::PolicyDecision::Deny {
+                reason: "expected deny".into(),
+            },
+        },
+    );
+    original.set_policy(policy);
+    let receipt = crate::EffectReceipt {
+        birth_era: None,
+        world: None,
+        intent_payload_digest: None,
+        intent_id: pending.intent_id,
+        status: "ok".into(),
+        payload: serde_json::json!({"result":"owned"}),
+        cost_cents: None,
+        signature: None,
+    };
+    for maximum in [1, 32] {
+        let mut world = original.clone();
+        world.runtime_memory_limits.max_journal_events = maximum;
+        let mut hot = world.clone();
+        let mut source = world.clone();
+        source.runtime_memory_limits.max_journal_events = usize::MAX;
+        let start = source.journal.events.len();
+        sequence(&mut source, &receipt);
+        sequence(&mut hot, &receipt);
+        let events = &source.journal.events[start..];
+        assert_eq!(events.len(), 5);
+        assert!(matches!(
+            events[3].body,
+            WorldEventBody::CapabilityAuthorization(
+                crate::CapabilityAuthorizationEvent::EffectReceiptCommitted { .. }
+            )
+        ));
+        let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let mut stage = EffectEventStage::new(&world, &mut ctx, 8).unwrap();
+        for event in events.iter().take(4) {
+            assert_eq!(
+                stage
+                    .push(&world, &event.body, &event.caused_by, &mut ctx)
+                    .unwrap(),
+                event.id
+            );
+        }
+        stage.push_receipt(&world, &receipt, &mut ctx).unwrap();
+        assert_eq!(
+            stage.events().count(),
+            5,
+            "WAL keeps even canonically trimmed batch events"
+        );
+        assert_eq!(
+            stage.events().last().unwrap(),
+            hot.journal.events.last().unwrap()
+        );
+        let mut fees = EventStageAllocations::default();
+        let ready = stage
+            .finish(
+                &world,
+                &fees,
+                hot.current_state_root_hash().unwrap(),
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(ready.events().count(), 5);
+        ready.install(&mut world, &mut fees);
+        assert_eq!(world.journal, hot.journal);
+        assert_eq!(world.tick_consensus_records, hot.tick_consensus_records);
+        drop(ctx);
+        drop(world);
+        drop(fees);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn existing_hot_tick_integrity_is_checked_before_any_ready_install() {
+    let mut world = world(4);
+    world
+        .emit_effect(
+            "http.request",
+            serde_json::json!({"body":1}),
+            "cap",
+            EffectOrigin::System,
+        )
+        .unwrap();
+    world
+        .tick_consensus_records
+        .last_mut()
+        .unwrap()
+        .certificate
+        .block_hash = "corrupt-original".into();
+    let before = world.snapshot();
+    let old_journal = world.journal.clone();
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let baseline = memory.used();
+    let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+    stage
+        .push(
+            &world,
+            &WorldEventBody::PolicyDecisionRecorded(crate::PolicyDecisionRecord {
+                intent_id: "fixture".into(),
+                decision: crate::PolicyDecision::Allow,
+                effect_kind: "request".into(),
+                cap_ref: "cap".into(),
+                origin_kind: crate::OriginKind::System,
+            }),
+            &None,
+            &mut ctx,
+        )
+        .unwrap();
+    let error = match stage.finish(
+        &world,
+        &EventStageAllocations::default(),
+        "0".repeat(64),
+        &mut ctx,
+    ) {
+        Ok(_) => panic!("corrupt old TC cannot become a borrowed preparation fact"),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(&error,StageError::PaidWorld{error:WorldError::DistributedValidationFailed{reason},..} if reason.contains("retained Tick"))
+    );
+    assert_eq!(world.snapshot(), before);
+    assert_eq!(world.journal, old_journal);
+    drop(error);
+    assert_eq!(memory.used(), baseline);
+}

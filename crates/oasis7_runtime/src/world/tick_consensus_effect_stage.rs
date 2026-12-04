@@ -1,5 +1,6 @@
 //! Shared borrowed-event TC preparation. The caller owns event lifetime/admission.
 use super::*;
+use std::mem::size_of;
 /// Borrowed current facts only. Absence requiring an archive query is explicit,
 /// never inferred from an obsolete qualified-parent clock.
 pub(in crate::world) struct EventTickContext<'a> {
@@ -29,7 +30,13 @@ impl World {
             Some(c) => c.parent_hash.to_owned(),
             None => self.parent_hash_for_tick(tick)?,
         };
+        work(3, state_root.len() as u64 * 3)?;
         let executor_version = env!("CARGO_PKG_VERSION").to_string();
+        let seed_bytes = parent_hash
+            .len()
+            .checked_add(20 + "tick-rand:v1||".len())
+            .ok_or(WorldError::SignatureKeyInvalid)?;
+        work(1 + (seed_bytes as u64).div_ceil(64), seed_bytes as u64)?;
         let randomness_seed = Self::derive_tick_randomness_seed(parent_hash.as_str(), tick);
         let consensus_height = match context {
             Some(c) => c.height,
@@ -118,6 +125,12 @@ impl World {
         // audit used by the propagation/submission path.  The source, role,
         // signature, prepared journal, and projected root are all checked
         // before the first canonical install below.
+        charge_source_lookup(self, &candidate.certificate.authority_source, work)?;
+        charge_lookup(
+            candidate.certificate.signatures.len(),
+            candidate.certificate.authority_source.len(),
+            work,
+        )?;
         self.validate_tick_consensus_record_metadata(candidate)?;
         let source = candidate.certificate.authority_source.trim();
         if candidate.certificate.submission_role == TickConsensusSubmissionRole::Authority
@@ -169,6 +182,12 @@ impl World {
                 ),
             });
         }
+        work(
+            2,
+            (prepared_state_root.len() as u64)
+                .checked_mul(2)
+                .ok_or(WorldError::SignatureKeyInvalid)?,
+        )?;
         if candidate.block.header.state_root != prepared_state_root
             || candidate.block.execution_digest.state_projection_hash != prepared_state_root
         {
@@ -259,10 +278,11 @@ fn action_ids<'a>(
     let mut ordered = Vec::new();
     for event in events {
         work(1, 0)?;
-        if let Some(CausedBy::Action(id)) = event.caused_by
-            && seen.insert(id)
-        {
-            ordered.push(id);
+        if let Some(CausedBy::Action(id)) = event.caused_by {
+            charge_lookup(seen.len(), size_of::<u64>(), work)?;
+            if seen.insert(id) {
+                ordered.push(id);
+            }
         }
     }
     Ok(ordered)
@@ -309,6 +329,10 @@ fn charge_block(
         .checked_add(h.events_hash.len())
         .and_then(|n| n.checked_add(h.state_root.len()))
         .and_then(|n| n.checked_add(h.executor_version.len()))
+        .and_then(|n| n.checked_add(h.node_block_hash.as_ref().map_or(0, String::len)))
+        .and_then(|n| n.checked_add(h.action_root.as_ref().map_or(0, String::len)))
+        // v2 has six <=20-byte integer texts plus fixed delimiters/prefix;
+        // v1 is a strict subset of this fixed textual bound.
         .and_then(|n| n.checked_add(256))
         .ok_or_else(|| WorldError::ResourceBalanceInvalid {
             reason: "block text overflow".into(),
@@ -358,6 +382,21 @@ impl World {
             .iter()
             .find(|r| r.block.header.tick == self.state.time);
         let height = if let Some(r) = existing {
+            charge_block(&r.block, work)?;
+            charge_lookup(
+                r.certificate.signatures.len(),
+                r.certificate.authority_source.len(),
+                work,
+            )?;
+            let bytes = r
+                .certificate
+                .authority_source
+                .len()
+                .checked_add(r.certificate.block_hash.len())
+                .and_then(|n| n.checked_add(32))
+                .ok_or(WorldError::SignatureKeyInvalid)?;
+            work(1 + (bytes as u64).div_ceil(64), bytes as u64)?;
+            self.validate_tick_consensus_record_integrity(r)?;
             r.certificate.consensus_height
         } else if self.formal_archived_tick_consensus_count == 0 {
             (self.tick_consensus_records.len() as u64)
@@ -404,5 +443,77 @@ impl World {
             height,
             immutable,
         })
+    }
+}
+
+fn charge_lookup(
+    n: usize,
+    key_bytes: usize,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<(), WorldError> {
+    let levels = n.checked_ilog2().map_or(1, |v| v as usize + 2);
+    let visits = levels
+        .checked_mul(11)
+        .ok_or(WorldError::SignatureKeyInvalid)?;
+    let bytes = key_bytes
+        .checked_add(1)
+        .and_then(|n| n.checked_mul(visits))
+        .ok_or(WorldError::SignatureKeyInvalid)?;
+    work(visits as u64, bytes as u64)
+}
+pub(in crate::world) fn charge_source_lookup(
+    world: &World,
+    source: &str,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<(), WorldError> {
+    work(1, source.len() as u64)?;
+    charge_lookup(world.state.node_identity_bindings.len(), source.len(), work)
+}
+
+impl World {
+    pub(in crate::world) fn charge_event_source_lookup(
+        &self,
+        source: &str,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<(), WorldError> {
+        charge_source_lookup(self, source, work)
+    }
+    pub(in crate::world) fn event_tick_text_allocation_bytes(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<usize, WorldError> {
+        let mut largest = 0usize;
+        for record in &self.tick_consensus_records {
+            work(1, 0)?;
+            let h = &record.block.header;
+            let mut bytes = 0usize;
+            for text in [
+                &h.parent_hash,
+                &h.events_hash,
+                &h.state_root,
+                &h.executor_version,
+                &record.certificate.authority_source,
+                &record.certificate.block_hash,
+            ] {
+                work(1, 0)?;
+                bytes = bytes
+                    .checked_add(text.len())
+                    .ok_or(WorldError::SignatureKeyInvalid)?;
+            }
+            for text in [&h.node_block_hash, &h.action_root].into_iter().flatten() {
+                work(1, 0)?;
+                bytes = bytes
+                    .checked_add(text.len())
+                    .ok_or(WorldError::SignatureKeyInvalid)?;
+            }
+            largest = largest.max(bytes);
+        }
+        // At most one borrowed old header is formatted at a time. A retained
+        // candidate parent copy and a RawVec-growing format buffer coexist:
+        // one retained copy + up to twice the written bytes, rounded to four.
+        // Fixed decimal/hash texts are covered by the separate fixed TC fee.
+        largest
+            .checked_mul(4)
+            .ok_or(WorldError::SignatureKeyInvalid)
     }
 }

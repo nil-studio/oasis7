@@ -166,7 +166,9 @@ impl ReceiptSigner {
                 signer_keys,
             } => {
                 let mut bytes = 0;
+                comparisons(ctx, signer_keys.len(), 0)?;
                 for name in signer_keys.keys().take(usize::from(*threshold)) {
+                    comparisons(ctx, signer_keys.len(), name.len())?;
                     ctx.charge_work(1, name.len() as u64)?;
                     bytes = add(bytes, name.len())?;
                 }
@@ -340,7 +342,9 @@ fn comparisons<C: FnMut() -> bool>(
     // Audited BTree minimum branching is at least two. At most 11 comparisons
     // per level, each string comparison consumes at most query length+1 bytes.
     let height = n.checked_ilog2().map_or(1, |v| v as usize + 2);
-    let visits = mul(11, height)?;
+    // Both the admission's borrowed-set/key lookup and the subsequent real
+    // sign/verify lookup execute; neither pass gets a free traversal.
+    let visits = mul(2, mul(11, height)?)?;
     ctx.charge_work(visits as u64, mul(visits, add(key, 1)?)? as u64)?;
     Ok(())
 }
@@ -363,4 +367,142 @@ fn preflight_hex(
         return Err(WorldError::SignatureKeyInvalid.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    fn receipt() -> EffectReceipt {
+        EffectReceipt {
+            birth_era: None,
+            world: None,
+            intent_payload_digest: None,
+            intent_id: "fixture".into(),
+            status: "ok".into(),
+            payload: serde_json::json!({"result":1}),
+            cost_cents: None,
+            signature: None,
+        }
+    }
+    fn work(bytes: u64) -> CanonicalCborWorkV1 {
+        CanonicalCborWorkV1 {
+            visits_remaining: 10_000_000,
+            bytes_remaining: bytes,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        }
+    }
+    fn empty_io() -> ValueIoBudget {
+        ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        }
+    }
+    fn low_work(signer: &ReceiptSigner, receipt: &EffectReceipt, keys: &BTreeMap<String, String>) {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = empty_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(262_144), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let error = signer
+            .admit_receipt_operation(receipt, 1, "root", keys, &mut ctx)
+            .unwrap_err();
+        assert!(matches!(error.failure, Failure::Control(_)));
+        assert!(ctx.is_poisoned());
+        drop(error);
+        assert_eq!(memory.used(), baseline);
+    }
+    #[test]
+    fn actual_hmac_key_and_foreign_ed_node_are_charged_before_crypto() {
+        low_work(
+            &ReceiptSigner::hmac_sha256(vec![1; 1 << 20]),
+            &receipt(),
+            &BTreeMap::new(),
+        );
+        let private = "07".repeat(32);
+        let node = "node".repeat(16_385);
+        let foreign = ReceiptSigner::ed25519(&node, &private).unwrap();
+        let signer = ReceiptSigner::ed25519("configured-other-node", &private).unwrap();
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let keys = BTreeMap::from([(node, hex::encode(key.verifying_key().as_bytes()))]);
+        let mut input = receipt();
+        input.signature = Some(foreign.sign(&input, 1, "root").unwrap());
+        signer
+            .verify(&input, input.signature.as_ref().unwrap(), &keys, 1, "root")
+            .unwrap();
+        low_work(&signer, &input, &keys);
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = empty_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(1 << 30), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let fee = signer
+            .admit_receipt_operation(&input, 1, "root", &keys, &mut ctx)
+            .unwrap();
+        signer
+            .verify_with_work(
+                &input,
+                input.signature.as_ref().unwrap(),
+                &keys,
+                1,
+                "root",
+                &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|_| WorldError::SignatureKeyInvalid)
+                },
+            )
+            .unwrap();
+        drop(fee);
+        assert_eq!(memory.used(), baseline);
+    }
+    #[test]
+    fn outer_ed_hex_is_rejected_in_admission_and_shape_error_is_prepaid() {
+        let signer = ReceiptSigner::ed25519("node", &"07".repeat(32)).unwrap();
+        let keys = BTreeMap::from([(
+            "node".into(),
+            hex::encode(SigningKey::from_bytes(&[7; 32]).verifying_key().as_bytes()),
+        )]);
+        let mut input = receipt();
+        let mut signature = signer.sign(&input, 1, "root").unwrap();
+        signature.signature_hex = format!("{RECEIPT_SIG_ED25519_PREFIX}{}", "ab".repeat(65_537));
+        input.signature = Some(signature);
+        assert!(matches!(
+            signer.verify(&input, input.signature.as_ref().unwrap(), &keys, 1, "root"),
+            Err(WorldError::SignatureKeyInvalid)
+        ));
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = empty_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(1 << 30), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let error = signer
+            .admit_receipt_operation(&input, 1, "root", &keys, &mut ctx)
+            .unwrap_err();
+        assert!(matches!(
+            error.failure,
+            Failure::World(WorldError::SignatureKeyInvalid)
+        ));
+        drop(error);
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        let memory = MemoryBudget::new(2048, 0).unwrap();
+        let mut io = empty_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(1 << 30), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let mut invalid = receipt();
+        invalid.birth_era = Some(1);
+        invalid.intent_id = "x".repeat(65_537);
+        let error = signer
+            .admit_receipt_operation(&invalid, 1, "root", &keys, &mut ctx)
+            .unwrap_err();
+        assert!(matches!(error.failure, Failure::Memory(_)));
+        drop(error);
+        assert_eq!(memory.used(), baseline);
+    }
 }

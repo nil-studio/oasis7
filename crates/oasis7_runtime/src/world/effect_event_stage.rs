@@ -22,6 +22,17 @@ pub(super) enum StageError {
     },
     Signer(crate::signer::ReceiptAdmissionError),
 }
+impl std::fmt::Display for StageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(message) => f.write_str(message),
+            Self::Memory(error) => std::fmt::Display::fmt(error, f),
+            Self::Control(error) => std::fmt::Display::fmt(error, f),
+            Self::World(error) | Self::PaidWorld { error, .. } => write!(f, "{error:?}"),
+            Self::Signer(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
 impl From<MemoryLimitExceeded> for StageError {
     fn from(e: MemoryLimitExceeded) -> Self {
         Self::Memory(e)
@@ -267,7 +278,7 @@ impl EffectEventStage {
         let height = (self.prefix(world).count() as u64)
             .checked_add(1)
             .ok_or(StageError::Invalid("receipt height overflow"))?;
-        let root = world.compute_next_receipts_root_for_event_refs(
+        let root = match world.compute_next_receipts_root_for_event_refs(
             &receipt,
             height,
             self.prefix(world),
@@ -277,7 +288,10 @@ impl EffectEventStage {
                         reason: e.to_string(),
                     })
             },
-        )?;
+        ) {
+            Ok(root) => root,
+            Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
+        };
         if let Some(signer) = &world.receipt_signer {
             let mut signature_fee = signer.admit_receipt_operation(
                 &receipt,
@@ -370,42 +384,79 @@ impl EffectEventStage {
             mul(4, world.tick_consensus_authority_source.len())?,
             mul(4, state_root.len())?,
         ])?;
-        let candidate_fee = self.memory.reserve(bytes, MemoryClass::Ordinary)?;
-        let source = world
-            .validate_tick_consensus_source_node(world.tick_consensus_authority_source.as_str())?;
-        let context = world.prepare_event_tick_context(&mut |v, b| {
-            ctx.charge_work(v, b)
+        let mut candidate_fee = self.memory.reserve(bytes, MemoryClass::Ordinary)?;
+        let candidate_result = (|| {
+            world.charge_event_source_lookup(
+                &world.tick_consensus_authority_source,
+                &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|e| WorldError::ResourceBalanceInvalid {
+                            reason: e.to_string(),
+                        })
+                },
+            )?;
+            let source = world.validate_tick_consensus_source_node(
+                world.tick_consensus_authority_source.as_str(),
+            )?;
+            let extra_bytes = world.event_tick_text_allocation_bytes(&mut |v, b| {
+                ctx.charge_work(v, b)
+                    .map_err(|e| WorldError::ResourceBalanceInvalid {
+                        reason: e.to_string(),
+                    })
+            })?;
+            let mut extra = self
+                .memory
+                .reserve(extra_bytes, MemoryClass::Ordinary)
                 .map_err(|e| WorldError::ResourceBalanceInvalid {
                     reason: e.to_string(),
-                })
-        })?;
-        let candidate = world.build_tick_consensus_record_from_event_refs(
-            self.base.tick,
-            &source,
-            crate::TickConsensusSubmissionRole::Authority,
-            None,
-            self.prefix(world).filter(|e| e.time == self.base.tick),
-            state_root,
-            Some(&context),
-            &mut |v, b| {
+                })?;
+            candidate_fee
+                .merge(&mut extra)
+                .map_err(|_| WorldError::SignatureKeyInvalid)?;
+            let context = world.prepare_event_tick_context(&mut |v, b| {
                 ctx.charge_work(v, b)
                     .map_err(|e| WorldError::ResourceBalanceInvalid {
                         reason: e.to_string(),
                     })
-            },
-        )?;
-        world.validate_tick_consensus_candidate_for_event_refs(
-            &candidate,
-            self.prefix(world).filter(|e| e.time == self.base.tick),
-            &candidate.block.header.state_root,
-            Some(&context),
-            &mut |v, b| {
-                ctx.charge_work(v, b)
-                    .map_err(|e| WorldError::ResourceBalanceInvalid {
-                        reason: e.to_string(),
-                    })
-            },
-        )?;
+            })?;
+            let candidate = world.build_tick_consensus_record_from_event_refs(
+                self.base.tick,
+                &source,
+                crate::TickConsensusSubmissionRole::Authority,
+                None,
+                self.prefix(world).filter(|e| e.time == self.base.tick),
+                state_root,
+                Some(&context),
+                &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|e| WorldError::ResourceBalanceInvalid {
+                            reason: e.to_string(),
+                        })
+                },
+            )?;
+            world.validate_tick_consensus_candidate_for_event_refs(
+                &candidate,
+                self.prefix(world).filter(|e| e.time == self.base.tick),
+                &candidate.block.header.state_root,
+                Some(&context),
+                &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|e| WorldError::ResourceBalanceInvalid {
+                            reason: e.to_string(),
+                        })
+                },
+            )?;
+            Ok::<_, WorldError>(candidate)
+        })();
+        let candidate = match candidate_result {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                return Err(StageError::PaidWorld {
+                    error,
+                    _fee: candidate_fee,
+                });
+            }
+        };
         let journal_len = self
             .base
             .journal
