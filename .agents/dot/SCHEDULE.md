@@ -27,7 +27,7 @@ Rust 告警处置安排在[主干日频扫描](../../doc/testing/ci/codeql-integ
 
 | 稳定 ID | 纳入巡检 | 周期 | 到期时间 | 执行者 | 事项与输出 |
 | --- | --- | --- | --- | --- | --- |
-| `weekly-engineering-asset-review` | 是 | 每周一 | `11:00` | subagent | 按[周度工程资产熵审](tasks/engineering-asset-review.md)调用 `engineering-asset-review` 对近期切流与热点模块执行取证、强制反证与有界 Issue 去重归并；已有承接且无新证据时静默跳过 |
+| `weekly-engineering-asset-review` | 是 | 每周一 | `11:00` | subagent | 按[周度工程资产熵审](tasks/engineering-asset-review.md)调用 `engineering-asset-review`，并按任务说明抽样 `reviewing-architecture-design` 的结构性风险，对近期切流与热点模块执行取证、反证与有界 Issue 去重归并；已有承接且无新证据时静默跳过 |
 
 周度事项的去重键为 `eng-cc/oasis7/weekly-engineering-asset-review/YYYY-MM-DD`，日期按 `Asia/Shanghai` 取该周计划周一日期；首次激活从不早于 `activated_at` 的首个计划周一开始，不追补激活前历史周。当周周一 `11:00` 漏触发时在同周后续有效巡检补跑一次；若跨周恢复导致存在多个未执行的旧周槽，仅针对最新可读 `origin/main` 执行一次恢复抽样并将更早未跑周记为合并覆盖，不连续补跑多周制造重复扫描。重大架构 `[Slice: Cutover]` 合入后的用户按需触发使用独立任务标识，不覆盖周度例行键。
 

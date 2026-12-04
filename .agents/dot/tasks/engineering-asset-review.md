@@ -7,6 +7,8 @@
 1. **周度例行抽样（`weekly-engineering-asset-review`）：** 使用主 Agent 提供的计划周一本地日期 `D`（时区 `Asia/Shanghai`）、实例键 `eng-cc/oasis7/weekly-engineering-asset-review/YYYY-MM-DD` 与已采用的规则提交。读取实读时刻最新 `origin/main` 固定提交 OID，优先围绕过去 7 日合入的 `[Slice: Cutover]` / `[Slice: Adapter]` 改动、热点模块活跃文档及已关闭 Issue 关联的过渡标记抽样核查，不重扫全仓历史归档。
 2. **重大迁移按需触发：** 当承载跨层迁移的父/子任务（如三层解耦或核心状态机切流）完成 `Cutover` 合入且用户在授权范围内要求退役核查时，以单次明确范围任务运行同一方法，使用独立幂等键，不占用或覆盖周度例行实例记录。
 
+同一周度实例及原预算内，按 [reviewing-architecture-design](../../skills/reviewing-architecture-design/SKILL.md) 对近期重大设计候选、跨层迁移、重复适配和计划异常抽样架构风险；优先核对尚可调整的设计及实际消费者。只读检查不代替定稿前的独立评审，不新增任务槽或自动停工；不明证据按下述反证/去重规则处理。
+
 本任务不新增 20 分钟或每日高频轮询；日常五类 Issue 分类与开放项盘点继续分别由 [增量 Issue 整理](issue-triage.md) 与 [开放 Issue 全量复核](issue-triage.md#daily-open-issue-review) 承担，不在本任务重复执行。
 
 ## 执行步骤与降级规则
@@ -16,7 +18,7 @@
 3. **同仓库互斥查重与有界落单：**
    - 所有 Issue 写入严格经 [HEARTBEAT.md](../HEARTBEAT.md) 的同仓库写入互斥串行执行，操作前实时回读开放及近期关闭的 Issue 与在途 PR（含有效认领和暂停指令）。
    - 反证成立或证据不足以排除合法用途的候选直接丢弃或仅在返回主 Agent 的报告中列为待观察项，**不得建单**。
-   - 经反证仍确凿的问题按根因与模块边界（遵守 `MAX_CRATES <= 3` 及 `L3 -> L2 -> L1 -> L0` 清理顺序）归并：已有开放 Issue 承接同范围且**无新增实质证据**时，严格执行 **`no-op`（零评论、零重复建单）**；确有新定位证据时仅追加一条增量事实评论；尚无承接时按五类 Issue 合同新建单个有界 Issue（保持待 Triage/待认领，不自动标 `implementation:ready` 或启动代码开发）。
+   - 经反证仍确凿的问题按根因与模块边界（遵守[现行切片硬边界](../../../doc/engineering/workflow/pr-slicing-and-circuit-breaker.md)及适用清理顺序）归并：已有开放 Issue 承接同范围且**无新增实质证据**时，严格执行 **`no-op`（零评论、零重复建单）**；确有新定位证据时仅追加一条增量事实评论；尚无承接时按五类 Issue 合同新建单个有界 Issue（保持待 Triage/待认领，不自动标 `implementation:ready` 或启动代码开发）。
    - 严禁自动修改仓库代码/文档、自动提 PR、自动删除分支/文件或自动批量级联关闭子 Issue。
 
 ## 返回给主 Agent
