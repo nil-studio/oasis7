@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [features]
+default = []
 std = []
 wire = ["std", "dep:serde", "dep:serde_cbor", "dep:serde_json"]
 
