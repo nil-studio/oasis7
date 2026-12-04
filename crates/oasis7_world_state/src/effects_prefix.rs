@@ -7,18 +7,30 @@ use oasis7_formal_protocol::incremental_execution::{
 #[path = "effects_authorization.rs"]
 mod authorization;
 pub(super) use authorization::stream_cold_authorization_root;
+#[path = "effects_snapshot.rs"]
+mod snapshot;
+pub(super) use snapshot::SnapshotOrder;
 
 struct Delta {
     key: Vec<u8>,
     after: Option<[u8; 32]>,
 }
+enum SourceAnchor<'a, 'tx, M> {
+    Current {
+        tx: &'a ExecutionTransaction<'tx, M>,
+        guard: PreparedGuard,
+        live: ExecutionFence,
+    },
+    Immutable {
+        roots: &'a RootSetV1,
+        digest: [u8; 32],
+    },
+}
 
 pub(super) struct FrozenEffectsPrefix<'a, 'tx, 'io, M, R, C> {
     // All owned key buffers die before their aggregate fee.
     delta: Vec<Delta>,
-    tx: &'a ExecutionTransaction<'tx, M>,
-    guard: PreparedGuard,
-    live: ExecutionFence,
+    anchor: SourceAnchor<'a, 'tx, M>,
     pub(super) source: &'a R,
     pub(super) ctx: &'a mut ControlPageContext<'io, C>,
     _fee: MemoryReservation,
@@ -91,28 +103,36 @@ where
         tx.validate_read_source_guard(&guard, live)?;
         Ok(Self {
             delta,
-            tx,
-            guard,
-            live: *live,
+            anchor: SourceAnchor::Current {
+                tx,
+                guard,
+                live: *live,
+            },
             source,
             ctx,
             _fee: fee,
         })
     }
-    pub(super) fn check(&mut self, live: &ExecutionFence) -> Result<()> {
+    fn check_source(&mut self) -> Result<()> {
         charge(self.ctx, 1, 128)?;
-        if live != &self.live {
-            return Err(bad("Effects prefix live fence"));
+        if self.source.allocation_class() != Some(MemoryClass::Ordinary)
+            || !self
+                .source
+                .allocation_budget()
+                .is_some_and(|m| m.same_pool(self.ctx.memory))
+        {
+            return Err(bad("Effects prefix source/pool"));
         }
-        self.tx.validate_read_source_guard(&self.guard, live)?;
-        if !self.tx.uses_budget(self.ctx.memory) {
-            return Err(bad("Effects prefix pool"));
+        if let SourceAnchor::Current { tx, guard, live } = &self.anchor {
+            tx.validate_read_source_guard(guard, live)?;
+            if !tx.uses_budget(self.ctx.memory) {
+                return Err(bad("Effects prefix pool"));
+            }
         }
         Ok(())
     }
     pub(super) fn lookup(&mut self, key: &[u8]) -> Result<Option<[u8; 32]>> {
-        let live = self.live;
-        self.check(&live)?;
+        self.check_source()?;
         let (mut low, mut high) = (0, self.delta.len());
         while low < high {
             let middle = low + (high - low) / 2;
@@ -129,22 +149,29 @@ where
                 Ordering::Greater => high = middle,
                 Ordering::Equal => {
                     let result = entry.after;
-                    self.check(&live)?;
+                    self.check_source()?;
                     return Ok(result);
                 }
             }
         }
-        let result = reader::lookup(
-            self.tx.parent_state_root(StateNamespaceV1::Effects),
-            self.source,
-            key,
-            self.ctx,
-        )?;
-        self.check(&live)?;
+        let root = match &self.anchor {
+            SourceAnchor::Current { tx, .. } => tx.parent_state_root(StateNamespaceV1::Effects),
+            SourceAnchor::Immutable { roots, .. } => roots.state_root(StateNamespaceV1::Effects),
+        };
+        let result = reader::lookup(root, self.source, key, self.ctx)?;
+        self.check_source()?;
         Ok(result)
     }
     pub(super) fn finish(mut self, live: &ExecutionFence) -> Result<()> {
-        self.check(live)
+        self.check_source()?;
+        match &self.anchor {
+            SourceAnchor::Current { tx, guard, .. } => tx
+                .validate_read_source_guard(guard, live)
+                .map_err(Into::into),
+            SourceAnchor::Immutable { .. } => {
+                Err(bad("snapshot is not a current transaction prefix"))
+            }
+        }
     }
     pub(super) fn order(&mut self, kind: OrderKind) -> FrozenOrder<'_, 'a, 'tx, 'io, M, R, C> {
         FrozenOrder { prefix: self, kind }
@@ -162,8 +189,7 @@ where
     C: FnMut() -> bool,
 {
     fn check(&mut self) -> Result<()> {
-        let live = self.prefix.live;
-        self.prefix.check(&live)
+        self.prefix.check_source()
     }
     fn small<T: serde::de::DeserializeOwned + Serialize>(
         &mut self,
