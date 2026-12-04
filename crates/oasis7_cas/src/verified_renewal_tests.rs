@@ -54,12 +54,12 @@ fn absent_expired_and_invalid_renewals_preserve_the_manifest() {
     let scope = f.create().unwrap();
     let (cid, length) = key();
     f.publish(&scope, 100);
-    let before = std::fs::read(&scope.lease_path).unwrap();
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
     assert!(!scope.renew_existing([8; 32], length, 200).unwrap());
     assert!(!scope.renew_existing(cid, length, 701).unwrap());
     for (len, tick) in [(length + 1, 200), (0, 200), (length, u64::MAX)] {
         assert_eq!(scope.renew_existing(cid, len, tick), Err(Error::Invalid));
-        assert_eq!(std::fs::read(&scope.lease_path).unwrap(), before);
+        assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
     }
     assert_eq!(scope.lock().unwrap().entries.len(), 1);
     assert_eq!(f.budget.used(), INDEX_BYTES);
@@ -118,17 +118,17 @@ fn failed_renewal_does_not_ack_and_preserves_pins() {
     let scope = f.create().unwrap();
     let (cid, length) = key();
     f.publish(&scope, 0);
-    let backup = scope.lease_path.with_extension("backup");
-    std::fs::rename(&scope.lease_path, &backup).unwrap();
-    std::fs::create_dir(&scope.lease_path).unwrap();
+    let backup = scope.core.lease_path.with_extension("backup");
+    std::fs::rename(&scope.core.lease_path, &backup).unwrap();
+    std::fs::create_dir(&scope.core.lease_path).unwrap();
     assert!(scope.renew_existing(cid, length, 100).is_err());
     assert_eq!(
         scope.contains(&cid, length, 100),
         Err(Error::RecoveryRequired)
     );
     f.alive();
-    std::fs::remove_dir(&scope.lease_path).unwrap();
-    std::fs::rename(backup, &scope.lease_path).unwrap();
+    std::fs::remove_dir(&scope.core.lease_path).unwrap();
+    std::fs::rename(backup, &scope.core.lease_path).unwrap();
     assert_eq!(
         scope.renew_existing(cid, length, 100),
         Err(Error::RecoveryRequired)
@@ -167,9 +167,9 @@ fn public_pin_mutators_cannot_release_a_verified_index_entry() {
             let (cid, length) = key();
             f.publish(&scope, 0);
             let name = if uppercase {
-                scope.scope.to_ascii_uppercase()
+                scope.core.scope.to_ascii_uppercase()
             } else {
-                scope.scope.clone()
+                scope.core.scope.clone()
             };
             let hash = hex::encode(cid);
             let result = match action {

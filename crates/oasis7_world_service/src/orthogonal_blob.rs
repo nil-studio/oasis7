@@ -100,7 +100,7 @@ pub struct BlobUpload<'a> {
     permit: UploadPermit,
     publication: Publication<'a>,
     writer: BaoVerifiedStreamWriter,
-    _workspace: MemoryReservation,
+    _phase: OrdinaryPhase,
 }
 impl BlobProvider {
     pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
@@ -274,7 +274,7 @@ impl BlobProvider {
         }
         let tick = current.with_current(|a| self.check(a, &permit.request))?;
         let publication = self.scope.begin_publication(tick)?;
-        let workspace = publication.reserve_stream_workspace()?;
+        let phase = publication.ordinary_phase()?;
         let mut unique = [0u8; 16];
         getrandom::fill(&mut unique).map_err(stream)?;
         let r = permit.request.request();
@@ -292,7 +292,7 @@ impl BlobProvider {
             permit,
             publication,
             writer,
-            _workspace: workspace,
+            _phase: phase,
         })
     }
     pub fn read(
@@ -384,7 +384,7 @@ impl BlobProvider {
         Ok(self.scope.expire(tick)?)
     }
 }
-impl BlobUpload<'_> {
+impl<'a> BlobUpload<'a> {
     pub fn push_chunk(
         &mut self,
         current: &impl CurrentWorld,
@@ -408,15 +408,21 @@ impl BlobUpload<'_> {
         let (stored, _slot) = self.finish_storage(current)?;
         provider.storage_ack(current, stored, reply)
     }
+    #[cfg(test)]
+    pub(crate) fn replace_with_foreign_phase_for_test(&mut self) -> Publication<'a> {
+        let foreign = self.provider.scope.begin_publication(2).unwrap();
+        self._phase = foreign.ordinary_phase().unwrap();
+        foreign
+    }
     fn finish_storage(mut self, current: &impl CurrentWorld) -> Result<(StoredBlob, TransferSlot)> {
         current.with_current(|a| self.provider.check(a, &self.permit.request))?;
         self.writer.finish().map_err(stream)?;
         let receipt = self
-            .writer
-            .publish(&self.provider.store, self.publication.scope())
+            .publication
+            .publish_verified(&self._phase, &mut self.writer)
             .map_err(|error| {
                 self.provider.scope.require_recovery();
-                stream(error)
+                BlobError::Retention(error)
             })?;
         self.publication.commit(receipt)?;
         let tick = current.with_current(|a| self.provider.check(a, &self.permit.request))?;
@@ -428,7 +434,7 @@ impl BlobUpload<'_> {
         {
             return Err(BlobError::AdmissionExpired);
         }
-        drop(self._workspace);
+        drop(self._phase);
         Ok((StoredBlob(self.permit.request), self.permit._slot))
     }
 }
