@@ -246,7 +246,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p pixel_world_bridge --target wasm32-unknown-unknown
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --lib
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_required --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test-support --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_projection --lib
@@ -255,7 +255,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_runtime --features wasmtime --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_launcher_backend --bins
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --bins
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --features test_tier_required --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --target wasm32-unknown-unknown --lib
