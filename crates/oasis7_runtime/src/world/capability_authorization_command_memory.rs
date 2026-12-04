@@ -126,7 +126,7 @@ pub(in crate::world) struct IndexedCommandParts {
     pub fee: MemoryReservation,
 }
 impl<'a> TrustedCommandStage<'a> {
-    pub(super) fn new_indexed(
+    pub(in crate::world) fn new_indexed(
         base: &'a World,
         backend: &'a dyn CommandEffectBackend,
     ) -> Result<Self> {
@@ -156,7 +156,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_allocations: Some(fee),
         })
     }
-    pub(super) fn into_indexed_parts(self) -> Result<IndexedCommandParts> {
+    pub(in crate::world) fn into_indexed_parts(self) -> Result<IndexedCommandParts> {
         if self.base_head.is_some() {
             return Err(WorldError::JournalMismatch);
         }
