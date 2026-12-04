@@ -6,6 +6,7 @@ const NONE: u64 = u64::MAX;
 const MAX_PATH: usize = 128;
 #[path = "effects_prefix.rs"]
 mod prefix;
+pub use prefix::IndexedEffectSnapshot;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(try_from = "[u64; 17]", into = "[u64; 17]")]

@@ -43,7 +43,7 @@ pub(super) fn identity_key<C: FnMut() -> bool>(
     text.push_str(&intent.intent_id);
     Ok(EffectKey { text, _fee: fee })
 }
-fn sequence_key(mut value: u64) -> [u8; 16] {
+pub(super) fn sequence_key(mut value: u64) -> [u8; 16] {
     let mut bytes = [b'0'; 16];
     for b in bytes.iter_mut().rev() {
         *b = b"0123456789abcdef"[(value & 15) as usize];

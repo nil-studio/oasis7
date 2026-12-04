@@ -10,6 +10,9 @@ pub(super) use authorization::stream_cold_authorization_root;
 #[path = "effects_snapshot.rs"]
 mod snapshot;
 pub(super) use snapshot::SnapshotOrder;
+#[path = "effects_snapshot_output.rs"]
+mod output;
+pub use output::IndexedEffectSnapshot;
 
 struct Delta {
     key: Vec<u8>,
