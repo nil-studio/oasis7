@@ -658,7 +658,7 @@ class TrustedWorkspaceFeatureGateTests(unittest.TestCase):
                                     FEATURE_GATE_STEP.replace('        env:\n',
                                                               '        continue-on-error: true\n        env:\n', 1), 1),
                         raw.replace(FEATURE_GATE_STEP,
-                                    FEATURE_GATE_STEP.replace('git show "\${POLICY_SHA}:scripts/cargo-dev-architecture.py"',
+                                    FEATURE_GATE_STEP.replace('git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py"',
                                                               'cat scripts/cargo-dev-architecture.py'), 1)):
                     self.assertNotEqual(raw, changed)
                     with self.assertRaises(ValueError):
