@@ -579,6 +579,52 @@ fn real_action_canonical_differential_and_exact_admission_peak() {
     }
 }
 
+// Verify the caller's single continuing allowance across preflight, span
+// scanning, typed construction and the existing canonical stream comparator.
+#[test]
+fn real_action_continuing_work_and_byte_allowance_exact_boundary() {
+    for expected in sample_actions() {
+        let bytes = encode_canonical_cbor(&expected).unwrap();
+        let budget = MemoryBudget::new(1 << 20, 0).unwrap();
+        let raw = budget
+            .reserve(bytes.capacity(), MemoryClass::Ordinary)
+            .unwrap();
+        let baseline = Meter::new(&budget, usize::MAX);
+        let initial_steps = baseline.steps.get();
+        let initial_bytes = baseline.bytes.get();
+        let owner = decode(&bytes, &baseline).unwrap();
+        assert_eq!(*owner, expected);
+        let steps = initial_steps - baseline.steps.get();
+        let work_bytes = initial_bytes - baseline.bytes.get();
+        drop(owner);
+        assert_eq!(budget.used(), raw.bytes());
+        assert!(steps > 0 && work_bytes > 0);
+
+        for (step_limit, byte_limit, admitted) in [
+            (steps, work_bytes, true),
+            (steps - 1, work_bytes, false),
+            (steps, work_bytes - 1, false),
+        ] {
+            let meter = Meter::new(&budget, usize::MAX);
+            meter.steps.set(step_limit);
+            meter.bytes.set(byte_limit);
+            let result = decode(&bytes, &meter);
+            if admitted {
+                assert_eq!(*result.unwrap(), expected);
+                assert_eq!((meter.steps.get(), meter.bytes.get()), (0, 0));
+                // The next operation on the same meter must not reset work.
+                assert!(matches!(decode(&bytes, &meter), Err(Error::Limit)));
+            } else {
+                assert!(matches!(result, Err(Error::Limit)));
+            }
+            assert_eq!(budget.used(), raw.bytes());
+        }
+        drop(raw);
+        assert_eq!(budget.used(), 0);
+        eprintln!("action-schema-pilot work_steps={steps} work_bytes={work_bytes}");
+    }
+}
+
 #[test]
 fn real_action_cancel_each_poll_and_partial_drop() {
     let expected = sample_actions().into_iter().nth(2).unwrap();
