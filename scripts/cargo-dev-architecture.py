@@ -755,6 +755,100 @@ def inspect_feature_inventory(root):
     return feature_inventory(root, json.loads(run(root, command)))
 
 
+
+FEATURE_POLICY_REVISION = 1
+
+
+def feature_policy_entries(document):
+    """Exact policy entries, independent of the candidate's approval claims.
+
+    Active entries must correspond to real inventory facts. Pending entries
+    authorize a future exact fact only once their policy is trusted.
+    """
+    if (not isinstance(document, dict)
+            or set(document) != {'revision', 'entries'}
+            or type(document['revision']) is not int
+            or document['revision'] != FEATURE_POLICY_REVISION
+            or not isinstance(document['entries'], list)):
+        raise InspectionError('invalid feature policy document')
+    entries = {}
+    for entry in document['entries']:
+        if (not isinstance(entry, dict)
+                or set(entry) != {'fact', 'state', 'reason', 'owner_role', 'issue', 'exit_condition'}
+                or entry['state'] not in ('active', 'pending')
+                or type(entry['issue']) is not int or entry['issue'] <= 0
+                or any(not isinstance(entry[key], str) or not entry[key].strip()
+                       for key in ('reason', 'owner_role', 'exit_condition'))):
+            raise InspectionError('invalid feature policy entry')
+        fact = next(iter(_feature_facts(
+            {'revision': FEATURE_INVENTORY_REVISION, 'facts': [entry['fact']]})))
+        if any('*' in value for value in fact):
+            raise InspectionError('feature policy entries must not contain wildcards')
+        for index in (2,) if fact[0] in ('feature', 'feature-token') else (2, 4):
+            path = Path(fact[index])
+            if (path.is_absolute() or path.name != 'Cargo.toml'
+                    or '..' in path.parts or '\\' in fact[index]
+                    or path.as_posix() != fact[index]):
+                raise InspectionError('invalid feature policy manifest identity')
+        if fact in entries:
+            raise InspectionError('duplicate feature policy entry')
+        entries[fact] = entry
+    return entries
+
+
+def _feature_policy_sets(entries):
+    return ({fact for fact, entry in entries.items() if entry['state'] == 'active'},
+            {fact for fact, entry in entries.items() if entry['state'] == 'pending'})
+
+
+def evaluate_feature_policy(baseline, candidate, trusted_policy, candidate_policy):
+    """Compare separately acquired facts and policy documents.
+
+    Only the independently supplied trusted policy can authorize additions.
+    This pure evaluator is not a CI trust anchor: a caller must load the
+    baseline and policy from the selected trusted commit, never candidate
+    input, and bind candidate facts to the tested checkout.
+    """
+    old, new = _feature_facts(baseline), _feature_facts(candidate)
+    trusted = feature_policy_entries(trusted_policy)
+    proposed = feature_policy_entries(candidate_policy)
+    active, pending = _feature_policy_sets(trusted)
+    new_active, new_pending = _feature_policy_sets(proposed)
+    if active != old:
+        raise InspectionError('trusted feature policy active entries differ from trusted inventory')
+    added, removed = new - old, old - new
+    unauthorized = added - pending
+    # Pending approvals are deliberately absent from the actual manifest
+    # inventory. Establish them in a policy-only transition first.
+    introduced_pending = new_pending - pending
+    rearmed = introduced_pending & active
+    mixed_approval = introduced_pending if added or removed else set()
+    changed_approval = {
+        fact for fact in added & pending & new_active
+        if any(trusted[fact][key] != proposed[fact][key]
+               for key in ('reason', 'owner_role', 'issue', 'exit_condition'))
+    }
+    violations = {
+        'unauthorized_additions': unauthorized,
+        'missing_active_entries': new - new_active,
+        'stale_active_entries': new_active - new,
+        'pending_present_in_inventory': new_pending & new,
+        'rearmed_retired_entries': rearmed,
+        'approval_and_manifest_change': mixed_approval,
+        'changed_approval_on_consumption': changed_approval,
+    }
+    return {
+        'revision': FEATURE_POLICY_REVISION,
+        'added': [list(fact) for fact in sorted(added)],
+        'removed': [list(fact) for fact in sorted(removed)],
+        'consumed_pending': [list(fact) for fact in sorted(added & pending & new_active)],
+        'introduced_pending': [list(fact) for fact in sorted(introduced_pending)],
+        'violations': {name: [list(fact) for fact in sorted(facts)]
+                       for name, facts in violations.items()},
+        'accepted': not any(violations.values()),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1])

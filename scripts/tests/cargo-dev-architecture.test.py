@@ -1216,5 +1216,112 @@ class WorkspaceFeatureInventory(unittest.TestCase):
             self.assertIn(['feature', 'consumer', 'tools/consumer/Cargo.toml', 'shared'], facts)
 
 
+
+class WorkspaceFeaturePolicy(unittest.TestCase):
+    fact = ['feature', 'core', 'crates/core/Cargo.toml', 'default']
+    extra = ['feature-token', 'core', 'crates/core/Cargo.toml', 'default', 'schema']
+
+    def inventory(self, *facts):
+        return {'revision': 1, 'facts': list(facts)}
+
+    def entry(self, fact, state='active'):
+        return {'fact': fact, 'state': state, 'reason': 'Required for explicit fixture',
+                'owner_role': 'repository_health_engineer', 'issue': 8242,
+                'exit_condition': 'Retire when fixture no longer consumes it'}
+
+    def policy(self, *entries):
+        return {'revision': 1, 'entries': list(entries)}
+
+    def test_same_pr_approval_cannot_authorize_feature(self):
+        base = self.inventory(self.fact)
+        candidate = self.inventory(self.fact, self.extra)
+        trusted = self.policy(self.entry(self.fact))
+        proposed = self.policy(self.entry(self.fact), self.entry(self.extra))
+        result = checker.evaluate_feature_policy(base, candidate, trusted, proposed)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [self.extra])
+        # Merely marking a present feature pending cannot hide it either.
+        proposed['entries'][1]['state'] = 'pending'
+        result = checker.evaluate_feature_policy(base, candidate, trusted, proposed)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['pending_present_in_inventory'], [self.extra])
+
+    def test_policy_only_pending_then_exact_consumption(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact))
+        approved = self.policy(self.entry(self.fact), self.entry(self.extra, 'pending'))
+        self.assertTrue(checker.evaluate_feature_policy(base, base, trusted, approved)['accepted'])
+        candidate = self.inventory(self.fact, self.extra)
+        proposed = self.policy(self.entry(self.fact), self.entry(self.extra))
+        result = checker.evaluate_feature_policy(base, candidate, approved, proposed)
+        self.assertTrue(result['accepted'])
+        self.assertEqual(result['consumed_pending'], [self.extra])
+        other = ['feature-token', *self.extra[1:-1], 'other']
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(self.fact, other), approved,
+            self.policy(self.entry(self.fact), self.entry(other)))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [other])
+
+    def test_approval_metadata_cannot_change_on_consumption(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact), self.entry(self.extra, 'pending'))
+        changed = dict(self.entry(self.extra), owner_role='different_owner')
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(self.fact, self.extra), trusted,
+            self.policy(self.entry(self.fact), changed))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['changed_approval_on_consumption'], [self.extra])
+
+    def test_removed_active_entry_must_be_retired_not_rearmed(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact))
+        result = checker.evaluate_feature_policy(base, self.inventory(), trusted, trusted)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['stale_active_entries'], [self.fact])
+        self.assertTrue(checker.evaluate_feature_policy(
+            base, self.inventory(), trusted, self.policy())['accepted'])
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(), trusted, self.policy(self.entry(self.fact, 'pending')))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['rearmed_retired_entries'], [self.fact])
+
+    def test_new_pending_cannot_accompany_other_fact_removal(self):
+        result = checker.evaluate_feature_policy(
+            self.inventory(self.fact), self.inventory(), self.policy(self.entry(self.fact)),
+            self.policy(self.entry(self.extra, 'pending')))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['approval_and_manifest_change'], [self.extra])
+
+    def test_invalid_exact_entry_and_trusted_snapshot_fail(self):
+        good = self.entry(self.fact)
+        for document in (
+                {'revision': True, 'entries': []},
+                self.policy(good, good),
+                self.policy(dict(good, issue=True)),
+                self.policy(dict(good, owner_role=' ')),
+                self.policy(dict(good, state='all')),
+                self.policy(dict(good, fact=['feature', 'core', 'crates/*/Cargo.toml', 'default'])),
+                self.policy(dict(good, fact=['feature', 'core', '../Cargo.toml', 'default'])),
+                self.policy(dict(good, fact=['feature', 'core', '/Cargo.toml', 'default']))):
+            with self.subTest(document=document), self.assertRaises(checker.InspectionError):
+                checker.feature_policy_entries(document)
+        with self.assertRaises(checker.InspectionError):
+            checker.evaluate_feature_policy(
+                self.inventory(self.fact), self.inventory(self.fact), self.policy(), self.policy(good))
+
+    def test_actual_workspace_inventory_is_available_for_policy_review(self):
+        # Collect actual Cargo normalized facts without another compile. The
+        # output is diagnostic evidence for a separately reviewed seed policy,
+        # never an automatically authorized candidate registry.
+        inventory = checker.inspect_feature_inventory(HERE.parent)
+        facts = checker._feature_facts(inventory)
+        self.assertTrue(facts)
+        self.assertEqual(inventory, checker.inspect_feature_inventory(HERE.parent))
+        payload = json.dumps(inventory, ensure_ascii=True, separators=(',', ':'))
+        self.assertLessEqual(len(payload), 128 * 1024)
+        print('workspace_feature_inventory=' + payload, flush=True)
+
+
 if __name__ == '__main__':
     unittest.main()
