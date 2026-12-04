@@ -185,7 +185,7 @@ const ROTATION_ORACLE_SHA256: &str =
 
 #[test]
 fn independent_rotation_abi_completes_the_92_top_level_oracle() {
-    use super::{BootstrapFinalityKeyRotationRoleV1, FinalityKeyRotationRoleV1};
+    use crate::world_action::{BootstrapFinalityKeyRotationRoleV1, FinalityKeyRotationRoleV1};
 
     assert_eq!(sha256_hex(ROTATION_ORACLE_V2), ROTATION_ORACLE_SHA256);
     let oracle: Value = serde_json::from_slice(ROTATION_ORACLE_V2).unwrap();
