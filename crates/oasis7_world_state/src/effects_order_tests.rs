@@ -371,6 +371,19 @@ fn real_effects_transaction_orders_long_keys_and_rebalances_after_delete() {
 
 #[test]
 fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_parent() {
+    // Finite setup work includes paid State comparisons/replay. The old 10m
+    // visits stopped at row 30; 100m visits then exhausted 2^34 virtual work
+    // bytes after 26,933,326 visits. These are neither IO/wire limits nor a
+    // production default or M1 performance qualification.
+    isolated_effects_bootstrap_fixture(100_000_000, 1 << 36, false);
+}
+
+#[test]
+fn isolated_effects_bootstrap_insufficient_work_keeps_parent_and_originals() {
+    isolated_effects_bootstrap_fixture(10_000_000, 1 << 34, true);
+}
+
+fn isolated_effects_bootstrap_fixture(visits: u64, virtual_bytes: u64, insufficient: bool) {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pages = Pages::new(&memory);
     let parent = RootSetV1::empty("effects-bootstrap".into(), [7; 32]).unwrap();
@@ -391,6 +404,9 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
             authorization_receipt_id: "receipt".repeat(1000),
         },
     );
+    let parent_before = parent.clone();
+    let originals_before = serde_cbor::to_vec(&(&pending, &inflight, &links)).unwrap();
+    let nodes_before = pages.nodes.lock().unwrap().len();
     let metadata = EffectOwnerMetadata {
         next_id: 9,
         era: 2,
@@ -411,8 +427,8 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
         &memory,
         &mut quota,
         CanonicalCborWorkV1 {
-            visits_remaining: 10_000_000,
-            bytes_remaining: 1 << 34,
+            visits_remaining: visits,
+            bytes_remaining: virtual_bytes,
             max_depth: 64,
             max_map_keys: 64,
             max_key_bytes: 64 << 10,
@@ -421,7 +437,7 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
         || false,
     )
     .unwrap();
-    let roots = (*bootstrap_indexed_effects(
+    let result = bootstrap_indexed_effects(
         &parent,
         &pending,
         &inflight,
@@ -430,9 +446,43 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
         &pages,
         &mut pages.clone(),
         &mut ctx,
-    )
-    .unwrap())
-    .clone();
+    );
+    let consumed = visits - ctx.work.as_ref().unwrap().visits_remaining;
+    let virtual_bytes_consumed = virtual_bytes - ctx.work.as_ref().unwrap().bytes_remaining;
+    assert_eq!(parent, parent_before);
+    assert_eq!(
+        serde_cbor::to_vec(&(&pending, &inflight, &links)).unwrap(),
+        originals_before
+    );
+    eprintln!(
+        "isolated Effects bootstrap: visits_allowance={visits}, visits_consumed={consumed}, virtual_bytes_allowance={virtual_bytes}, virtual_bytes_consumed={virtual_bytes_consumed}, insufficient={insufficient}"
+    );
+    if insufficient {
+        let Err(error) = result else {
+            panic!("insufficient work returned a DATA candidate");
+        };
+        assert!(matches!(
+            error,
+            ControlPageError::Value(ValueTreeError::ResourceLimited("control consumer visits"))
+        ));
+        assert!(ctx.is_poisoned());
+        assert_eq!(consumed, visits);
+        let nodes = pages.nodes.lock().unwrap();
+        assert!(
+            nodes.len() > nodes_before,
+            "negative control must reach actual provisional writes"
+        );
+        for (id, raw) in nodes.iter() {
+            assert_eq!(*blake3::hash(raw.as_slice()).as_bytes(), *id);
+        }
+        // This is isolated DATA bootstrap: Err exposes no candidate RootSet.
+        // Runtime's separate owner bank covers absence of World installation.
+        return;
+    }
+    let roots = (*result.unwrap()).clone();
+    assert!(!ctx.is_poisoned());
+    assert!(consumed > 10_000_000 && consumed < visits);
+    assert!(virtual_bytes_consumed > 1 << 34 && virtual_bytes_consumed < virtual_bytes);
     assert_eq!(parent.state_root(StateNamespaceV1::Effects).leaf_count, 0);
     assert_eq!(pending.len(), 70);
     assert_eq!(inflight.len(), 2);
