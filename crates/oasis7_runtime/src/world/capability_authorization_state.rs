@@ -127,16 +127,15 @@ impl World {
         );
         let mut effect_receipt_links = self.capability_effect_receipt_links.clone();
         effect_receipt_links.remove(intent_id);
-        canonical_hash(&CapabilityAuthorizationRootBody {
-            grants: &self.capability_grants_v2,
-            revocation: &self.capability_revocation_state,
-            invocation_contexts: &self.capability_invocation_contexts,
-            budget_accounts: &self.capability_budget_accounts,
-            nonce_records: &self.capability_nonce_records,
-            receipts: &receipts,
-            effect_receipt_links: &effect_receipt_links,
-        })
-        .map_err(|error| deny(format!("authorization root: {error}")))
+        self.compute_capability_authorization_root_with_full_projection(
+            &self.capability_grants_v2,
+            &self.capability_revocation_state,
+            &self.capability_invocation_contexts,
+            &self.capability_budget_accounts,
+            &self.capability_nonce_records,
+            &receipts,
+            &effect_receipt_links,
+        )
     }
 }
 
