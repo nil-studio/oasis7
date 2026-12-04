@@ -502,7 +502,7 @@ class WorkflowCorePart9(unittest.TestCase):
         job = JOBS['viewer-js-required']
         self.assertIn('uses: ./.github/actions/setup-ci-browser', job)
         self.assertIn('browser: agent', job)
-        self.assertIn("node-version: '26'", job)
+        self.assertIn("node-version: '24'", job)
         self.assertNotIn('cache-mode: write', job)
         group = re.search(r'^    viewer_js_required\) (.*?) ;;$',
                           (ROOT / 'scripts/ci-tests.sh').read_text(), re.M).group(1)
@@ -512,7 +512,7 @@ class WorkflowCorePart9(unittest.TestCase):
     def test_signed_read_codegen_runs_in_support_and_full(self):
         job = JOBS['workspace-support-other']
         self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
-        self.assertIn("node-version: '26'", job)
+        self.assertIn("node-version: '22'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         function = driver.split('run_signed_read_protocol_contract_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertIn('protocol_codegen/generate.py check', function)
@@ -537,7 +537,7 @@ class WorkflowCorePart9(unittest.TestCase):
             performance = JOBS['viewer-performance-report']
             self.assertIn('uses: ./.github/actions/setup-ci-browser', performance)
             self.assertIn('browser: agent', performance)
-            self.assertIn("node-version: '26'", performance)
+            self.assertIn("node-version: '24'", performance)
             self.assertLess(performance.index('Install pinned performance browser'), performance.index('Execute selected group'))
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         for job, forbidden in [('net', 'Verify pinned network source'),
