@@ -66,6 +66,15 @@ impl Drop for ProviderLock {
         }
     }
 }
+#[cfg(all(test, unix))]
+thread_local! {
+    static AFTER_LOCK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(all(test, unix))]
+pub(super) fn after_next_lock(callback: impl FnOnce() + 'static) {
+    AFTER_LOCK.with(|slot| *slot.borrow_mut() = Some(Box::new(callback)));
+}
+
 struct Guard {
     _lock: ProviderLock,
     file: PathBuf,
@@ -120,6 +129,13 @@ impl MonotonicEndpointProvider for ControlledFileProvider {
             file: lock,
             process: std::process::id(),
         };
+        #[cfg(all(test, unix))]
+        AFTER_LOCK.with(|slot| {
+            let callback = slot.borrow_mut().take();
+            if let Some(callback) = callback {
+                callback();
+            }
+        });
         let file = self.root.join(format!("{slot}.json"));
         no_symlink(&file)?;
         let ledger = if file.exists() {

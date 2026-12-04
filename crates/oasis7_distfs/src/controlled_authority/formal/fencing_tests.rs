@@ -211,3 +211,60 @@ fn provider_drop_releases_lock_while_inherited_fork_descriptor_is_alive() {
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap();
 }
+
+#[test]
+#[cfg(unix)]
+fn invalid_provider_ledger_releases_lock_while_inherited_fork_descriptor_is_alive() {
+    use crate::controlled_authority::writer_lock::regression;
+    if regression::isolate(
+        "controlled_authority::fencing::tests::invalid_provider_ledger_releases_lock_while_inherited_fork_descriptor_is_alive",
+    ) {
+        return;
+    }
+    let root = root();
+    let endpoint = root.join("endpoint");
+    std::fs::create_dir(&endpoint).unwrap();
+    let binding = instance(&endpoint);
+    let directory = root.join("provider");
+    let provider =
+        ControlledFileProvider::new(&directory, SigningKey::from_bytes(&[4; 32])).unwrap();
+    let initial = checkpoint(1, b"initial");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(provider.acquire(&binding, &initial).unwrap());
+        let ledger = std::fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .unwrap();
+        let original = std::fs::read(&ledger).unwrap();
+        std::fs::write(&ledger, b"{").unwrap();
+        let child = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let observed = child.clone();
+        super::provider::after_next_lock(move || {
+            *observed.borrow_mut() = Some(regression::Child::inherit());
+        });
+        let error = match provider.acquire(&binding, &initial) {
+            Err(error) => error,
+            Ok(_) => panic!("malformed ledger admitted"),
+        };
+        assert!(matches!(error, FencingError::Invalid(_)), "{error:?}");
+        let child = child
+            .borrow_mut()
+            .take()
+            .expect("actual lock stage reached");
+        child.assert_alive();
+        std::fs::write(&ledger, original).unwrap();
+        let successor = provider
+            .acquire(&binding, &initial)
+            .expect("failed acquire must release its inherited lock");
+        child.assert_alive();
+        drop(successor);
+        drop(child);
+    }));
+    drop(provider);
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}
