@@ -274,7 +274,7 @@ class BrowserDependencies(unittest.TestCase):
             execute.assert_not_called()
             self.assertFalse(output.exists())
 
-    def test_agent_requires_pinned_native_platform_package_and_node24(self):
+    def test_agent_requires_pinned_native_platform_package_and_node26(self):
         with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as temporary:
             tools = Path(temporary)
             modules = tools / 'node_modules'
@@ -288,7 +288,7 @@ class BrowserDependencies(unittest.TestCase):
             manifest = package / 'package.json'
             binary.parent.mkdir(parents=True)
             with patch.object(browser, 'TOOLS', tools), \
-                    patch.object(browser.subprocess, 'check_output', return_value='v24.14.1') as node:
+                    patch.object(browser.subprocess, 'check_output', return_value='v26.14.1') as node:
                 with self.assertRaisesRegex(browser.BrowserError, 'missing or linked'):
                     browser.check_tools('agent')
                 binary.write_text('fixture')
@@ -302,8 +302,8 @@ class BrowserDependencies(unittest.TestCase):
                 binary.symlink_to(tools / 'ambient-agent')
                 with self.assertRaisesRegex(browser.BrowserError, 'missing or linked'):
                     browser.check_tools('agent')
-                node.return_value = 'v22.23.5'
-                with self.assertRaisesRegex(browser.BrowserError, 'Node 24'):
+                node.return_value = 'v24.23.5'
+                with self.assertRaisesRegex(browser.BrowserError, 'Node 26'):
                     browser.check_tools('agent')
 
     def test_agent_version_or_launch_failure_cannot_export_runtime_environment(self):

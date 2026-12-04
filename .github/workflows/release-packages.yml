@@ -583,7 +583,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         with:
-          node-version: '22'
+          node-version: '26'
           package-manager-cache: ${{ needs.plan.outputs.readOnly != 'true' }}
       - name: Install viewer web dependencies
         run: npm ci --prefix crates/oasis7_viewer
@@ -944,7 +944,7 @@ jobs:
           test "$(command -v gh)" = /usr/local/bin/gh
           test ! -w /usr/local/bin/gh
           gh --version | grep -E '^gh version 2[.]105[.]0( |$)'
-          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
+          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "26")'
           jq -ne '{sha:"ok"} | .sha == "ok"' >/dev/null
           sha256sum --version | grep -F 'sha256sum (GNU coreutils)'
       - name: Download packaged assets

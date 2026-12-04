@@ -36,7 +36,7 @@ jobs:
       - name: Verify the preinstalled Pages tools
         run: |
           test "$EUID" -eq 1001
-          node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
+          node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "26")'
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
           tar --version | grep -F 'tar (GNU tar)'
 

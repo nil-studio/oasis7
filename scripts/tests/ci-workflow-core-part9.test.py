@@ -502,7 +502,7 @@ class WorkflowCorePart9(unittest.TestCase):
         job = JOBS['viewer-js-required']
         self.assertIn('uses: ./.github/actions/setup-ci-browser', job)
         self.assertIn('browser: agent', job)
-        self.assertIn("node-version: '24'", job)
+        self.assertIn("node-version: '26'", job)
         self.assertNotIn('cache-mode: write', job)
         group = re.search(r'^    viewer_js_required\) (.*?) ;;$',
                           (ROOT / 'scripts/ci-tests.sh').read_text(), re.M).group(1)
@@ -512,7 +512,7 @@ class WorkflowCorePart9(unittest.TestCase):
     def test_signed_read_codegen_runs_in_support_and_full(self):
         job = JOBS['workspace-support-other']
         self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
-        self.assertIn("node-version: '22'", job)
+        self.assertIn("node-version: '26'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         function = driver.split('run_signed_read_protocol_contract_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertIn('protocol_codegen/generate.py check', function)
@@ -537,7 +537,7 @@ class WorkflowCorePart9(unittest.TestCase):
             performance = JOBS['viewer-performance-report']
             self.assertIn('uses: ./.github/actions/setup-ci-browser', performance)
             self.assertIn('browser: agent', performance)
-            self.assertIn("node-version: '24'", performance)
+            self.assertIn("node-version: '26'", performance)
             self.assertLess(performance.index('Install pinned performance browser'), performance.index('Execute selected group'))
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         for job, forbidden in [('net', 'Verify pinned network source'),
@@ -623,10 +623,10 @@ class WorkflowCorePart9(unittest.TestCase):
         if re.search(r'^FROM rust-build AS rust-ordinary-builder$', dockerfile, re.M):
             targets.append('rust-ordinary-builder')
             self.assertRegex(dockerfile, r'(?m)^FROM docker:[0-9]+[.][0-9]+[.][0-9]+-cli@sha256:[0-9a-f]{64} AS docker-cli-tools$')
-        # Retired leaf must not reappear; surviving images retain Node22/tools.
+        # Retired leaf must not reappear; surviving images retain Node26/tools.
         node_stage = 'web-node-tools'
         node_arg = 'WEB_NODE_BASE'
-        self.assertIn(f'ARG {node_arg}=node:22-bookworm-slim', dockerfile)
+        self.assertIn(f'ARG {node_arg}=node:26-bookworm-slim', dockerfile)
         self.assertIn('FROM ${' + node_arg + '} AS ' + node_stage + '\n', dockerfile)
         full_parent = 'rust-build'
         self.assertNotIn('rust-custody-wasm', dockerfile)
@@ -634,12 +634,12 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
         self.assertNotIn('custody-node-tools', dockerfile)
         tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
-        for tool in ('/usr/local/bin/node /opt/oasis7-node22/bin/node',
-                     '/usr/local/lib/node_modules/npm /opt/oasis7-node22/lib/node_modules/npm'):
+        for tool in ('/usr/local/bin/node /opt/oasis7-node26/bin/node',
+                     '/usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm'):
             self.assertIn(f'COPY --from={node_stage} {tool}', tool_leaf)
         self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', tool_leaf)
-        self.assertIn('ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node22/bin/npm', tool_leaf)
-        self.assertIn('ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node22/bin/npx', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm', tool_leaf)
+        self.assertIn('ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx', tool_leaf)
         if re.search(r'^FROM rust-build AS rust-viewer$', dockerfile, re.M):
             targets.append('rust-viewer')
             self.assertIn('activate --prebuilt --browser agent', (ROOT / 'docker/ci-base/build.sh').read_text())
@@ -654,11 +654,11 @@ class WorkflowCorePart9(unittest.TestCase):
         if re.search(r'^FROM rust-viewer AS rust-release-web$', dockerfile, re.M):
             targets.append('rust-release-web')
             leaf = dockerfile.split('FROM rust-viewer AS rust-release-web\n', 1)[1].split('\nFROM ', 1)[0]
-            self.assertIn(f'COPY --from={node_stage} /usr/local/bin/node /opt/oasis7-node22/bin/node', leaf)
+            self.assertIn(f'COPY --from={node_stage} /usr/local/bin/node /opt/oasis7-node26/bin/node', leaf)
             self.assertIn('netcat-openbsd xvfb xauth', leaf)
             smoke = (ROOT / 'docker/ci-base/build.sh').read_text().split('if [[ "$target" == rust-release-web ]]; then', 1)[1]
             self.assertIn('--network none --user 1001:1001', smoke)
-            self.assertIn('export PATH=/opt/oasis7-node22/bin:$PATH', smoke)
+            self.assertIn('export PATH=/opt/oasis7-node26/bin:$PATH', smoke)
             self.assertIn('PATH="/usr/local/bin:$PATH" python3 /opt/oasis7-viewer-browser/scripts/ci-browser-deps.py activate', smoke)
             self.assertIn('xvfb-run -a node', smoke)
             self.assertIn('headless: false', smoke)

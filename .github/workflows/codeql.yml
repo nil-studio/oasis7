@@ -241,7 +241,7 @@ jobs:
         shell: bash
         run: |
           test "$(command -v node)" = /usr/local/bin/node
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 26
           node --version
       - name: Confirm actual analysis checkout
         env:

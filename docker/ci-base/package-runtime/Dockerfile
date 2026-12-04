@@ -29,5 +29,5 @@ COPY --from=python-tools /opt/oasis7-package-python /opt/oasis7-package-python
 COPY --from=worker-tools /opt/oasis7-worker/bin/worker-build /opt/oasis7-worker/bin/worker-build
 COPY --from=worker-tools /tmp/package-worker-source/Cargo.lock /opt/oasis7-package-proof/worker-build.Cargo.lock
 COPY artifacts.json smoke.py /opt/oasis7-package-proof/
-ENV PATH=/opt/oasis7-package-python/bin:/opt/oasis7-worker/bin:/opt/oasis7-node22/bin:$PATH
+ENV PATH=/opt/oasis7-package-python/bin:/opt/oasis7-worker/bin:/opt/oasis7-node26/bin:$PATH
 ENV PYTHONNOUSERSITE=1
