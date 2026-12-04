@@ -497,30 +497,7 @@ impl<T: Decode, const N: usize> Decode for [T; N] {
     }
 }
 pub(super) fn tree_charge<K, V>(n: usize) -> Result<usize> {
-    // Rust 1.96 alloc::collections::btree::node: B=6, 11 keys/values,
-    // parent pointer + two u16 and 12 internal edges. Seven field-boundary
-    // padding allowances cover both nested layouts even under reordering.
-    if n == 0 {
-        return Ok(0);
-    }
-    let a = align_of::<K>()
-        .max(align_of::<V>())
-        .max(align_of::<usize>())
-        .max(2);
-    let bytes = size_of::<K>()
-        .checked_add(size_of::<V>())
-        .and_then(|v| v.checked_mul(11))
-        .and_then(|v| v.checked_add(13 * size_of::<usize>() + 4))
-        .and_then(|v| v.checked_add(7 * (a - 1)))
-        .ok_or_else(allocation)?;
-    let node = bytes
-        .checked_add(a - 1)
-        .map(|v| v / a * a)
-        .ok_or_else(allocation)?;
-    n.checked_add(1)
-        .and_then(|v| v.checked_mul(2))
-        .and_then(|v| v.checked_mul(node))
-        .ok_or_else(allocation)
+    oasis7_proto::memory_budget::requested_btree_bytes::<K, V>(n).ok_or_else(allocation)
 }
 impl<K: Decode + Ord, V: Decode> Decode for BTreeMap<K, V> {
     fn read<C: FnMut() -> bool>(

@@ -3,6 +3,7 @@ use crate::merkle::Node;
 use std::sync::OnceLock;
 
 const MAGIC: &[u8] = b"oasis7.iws.state-page.v1\0";
+pub(super) const BRANCH_BYTES: usize = MAGIC.len() + 4 + 1 + 2 + 2 * 32;
 
 pub(super) struct StateCodec;
 
