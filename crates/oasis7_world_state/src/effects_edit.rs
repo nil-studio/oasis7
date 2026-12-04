@@ -344,3 +344,98 @@ pub fn dispatch_indexed_effect_front<
         })
     })
 }
+
+/// Read the current-prefix link as DATA; this conveys no command/receipt authority.
+pub fn read_indexed_effect_receipt_link<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    tx: &mut ExecutionTransaction<'_, M>,
+    source: &R,
+    sink: &mut W,
+    ctx: &mut ControlPageContext<'_, C>,
+    birth: Option<u64>,
+    id: &str,
+    maximum: usize,
+) -> Result<Option<ReservedValue<crate::capability_authorization::CapabilityEffectReceiptLink>>> {
+    tx.contribute(|tx| {
+        ctx.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let mut io = OrderIo::new(tx, source, sink, ctx, OrderKind::Links)?;
+            checked(&mut io)?;
+            let key = identity_key_parts(birth, id, io.ctx)?;
+            io.kind = OrderKind::Links;
+            match io.find(key.text.as_bytes())? {
+                Some(node) => Ok(Some(
+                    reader::read_link_value_owned(io.source, &node.payload, io.ctx, maximum)?
+                        .retain(),
+                )),
+                None => Ok(None),
+            }
+        })
+    })
+}
+/// Remove only the selected identity from this DATA prefix. The World owner
+/// must perform its receipt/command validation inside the same contribution.
+pub fn remove_indexed_effect_receipt_state<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    tx: &mut ExecutionTransaction<'_, M>,
+    source: &R,
+    sink: &mut W,
+    ctx: &mut ControlPageContext<'_, C>,
+    birth: Option<u64>,
+    id: &str,
+    maximum: usize,
+) -> Result<()> {
+    tx.contribute(|tx| {
+        ctx.run(|ctx| {
+            let selected = super::receipt_data::read_indexed_effect_original(
+                tx, source, sink, ctx, birth, id, maximum,
+            )?;
+            let mut io = OrderIo::new(tx, source, sink, ctx, OrderKind::Links)?;
+            checked(&mut io)?;
+            let key = identity_key_parts(birth, id, io.ctx)?;
+            io.kind = OrderKind::Links;
+            io.delete(&key.text)?;
+            io.kind = OrderKind::Inflight;
+            io.delete(&key.text)?;
+            let Some(original) = selected else {
+                return Ok(());
+            };
+            let identity = identity::identity_parts(birth, id, io.ctx)?;
+            loop {
+                let (_, head) = checked(&mut io)?;
+                let Some(root) = io.state_read(&identity::key(&identity, None))? else {
+                    break;
+                };
+                let h: identity::Head = identity::decode(io.source, &root, io.ctx)?;
+                identity::head_valid(&h)?;
+                if h.count > head.4 {
+                    return Err(bad("Effects identity count exceeds queue"));
+                }
+                let Some(first) = h.first else {
+                    break;
+                };
+                let root = io
+                    .state_read(&identity::key(&identity, Some(first)))?
+                    .ok_or_else(|| bad("Effects identity first bucket"))?;
+                let bucket: identity::Bucket = identity::decode(io.source, &root, io.ctx)?;
+                identity::bucket_valid(&bucket, first, &h, head.8)?;
+                let loc = bucket
+                    .rows
+                    .into_iter()
+                    .flatten()
+                    .next()
+                    .ok_or_else(|| bad("Effects identity first locator"))?;
+                remove_pending(&mut io, &original, loc)?;
+            }
+            Ok(())
+        })
+    })
+}
