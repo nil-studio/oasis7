@@ -2099,7 +2099,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
     permissions:
       contents: read
       packages: read
@@ -2307,6 +2307,22 @@ jobs:
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
             --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests" "${extra_unpack_args[@]}"
       - name: Execute selected group
+        if: >-
+          !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
+        shell: bash
+        env:
+          BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
+          OASIS7_CI_TEST_BUNDLE: ${{ !(fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline') && format('{0}/native-tests', runner.temp) || '' }}
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          CI_VERBOSE: "1"
+          ORDINARY_PARTITION: ${{ matrix.partition }}
+          OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
+          OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
+        run: bash ./scripts/ci-tests.sh required --group "oasis7_required" --plan "$RUNNER_TEMP/selection.json" --ordinary-partition "$ORDINARY_PARTITION" --repo-root "$GITHUB_WORKSPACE"
+      - name: Execute selected host-Docker group
+        if: >-
+          contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
+        timeout-minutes: 47
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
