@@ -19,7 +19,7 @@ impl VerifiedAssetScope {
         receipt: PublishedBlob,
         expiry: u64,
     ) -> Result<()> {
-        if !receipt.belongs_to(&self.store, &self.scope) {
+        if !receipt.belongs_to(&self.core.store, &self.core.scope) {
             return Err(Error::Invalid);
         }
         let mut blob = BlobDescriptor {
@@ -57,8 +57,9 @@ impl VerifiedAssetScope {
         {
             return Err(Error::Invalid);
         }
-        let _scratch = reserve(&self.budget, PREPARATION_BYTES, MemoryClass::Recovery)?;
+        let _scratch = reserve(&self.core.budget, PREPARATION_BYTES, MemoryClass::Recovery)?;
         let Some(proof) = self
+            .core
             .store
             .verified_existing(&cid, length, true)
             .map_err(validation)?
@@ -66,11 +67,11 @@ impl VerifiedAssetScope {
             return Ok(false);
         };
         let result = proof
-            .pin(&self.scope)
+            .pin(&self.core.scope)
             .map_err(storage)
             .and_then(|receipt| self.install_existing_receipt(&mut state, receipt, expiry));
         if result.is_err() {
-            self.failed.store(true, Ordering::Release);
+            self.core.failed.store(true, Ordering::Release);
         }
         result.map(|_| true)
     }
@@ -82,9 +83,10 @@ impl Publication<'_> {
         if length == 0 {
             return Err(Error::Invalid);
         }
-        let index = self.ticket.index;
+        let index = self.ticket.core.index.retained();
         let _decoder = self.reserve_stream_workspace()?;
         let Some(proof) = index
+            .core
             .store
             .verified_existing(&cid, length, false)
             .map_err(validation)?
@@ -92,7 +94,7 @@ impl Publication<'_> {
             return Ok(false);
         };
         self.ticket.attempted = true;
-        let receipt = proof.pin(&index.scope).map_err(storage)?;
+        let receipt = proof.pin(&index.core.scope).map_err(storage)?;
         self.commit(receipt).map(|_| true)
     }
 }
