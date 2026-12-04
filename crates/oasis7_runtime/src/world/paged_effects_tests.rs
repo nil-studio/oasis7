@@ -456,3 +456,92 @@ fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
         assert!(Arc::ptr_eq(&cold.roots, &roots));
     }
 }
+
+#[test]
+fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fees() {
+    for foreign_pool in [false, true] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let other_memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let other = pages(if foreign_pool { &other_memory } else { &memory });
+        let seed = world();
+        let left = owner(seed.clone(), &p);
+        let mut different = seed;
+        if !foreign_pool {
+            different.next_intent_id = 7;
+        }
+        let right = owner(different, &other);
+        let baseline = memory.used();
+        let other_baseline = other_memory.used();
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut right_q = quota();
+        let mut right_ctx = ControlPageContext::new(
+            if foreign_pool { &other_memory } else { &memory },
+            &mut right_q, work(), 1_000_000, || false).unwrap();
+        let left_root = ctx.root_digest(&left.roots).unwrap();
+        let right_root = right_ctx.root_digest(&right.roots).unwrap();
+        assert_eq!(left_root == right_root, foreign_pool,
+            "pool isolation must be tested with identical roots, root isolation in the same pool");
+        let snapshot = left.snapshot(&mut ctx, 8 << 20).unwrap();
+        let view = SnapshotView::new_bounded(Arc::clone(&right.roots), Arc::clone(&right.source), &mut right_ctx).unwrap();
+        let effects = view.indexed_effect_snapshot(&mut right_ctx, 8 << 20).unwrap();
+        assert!(snapshot.with_effects(effects).is_err());
+        drop(view);
+        drop(right_ctx);
+        drop(ctx);
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(other_memory.used(), other_baseline);
+    }
+}
+
+#[test]
+fn either_world_frame_rejects_prewrite_to_the_other_enabled_control_domain() {
+    use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
+    for effects_entry in [false, true] {
+        for raw_owned in [false, true] {
+            let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+            let p = pages(&memory);
+            let seed = world();
+            let mut cold = owner(seed.clone(), &p);
+            let mut other = seed;
+            if effects_entry { other.next_action_id = 17; }
+            else { other.next_intent_id = 23; }
+            let other = owner(other, &p);
+            let (ns, schema): (_, &[u8]) = if effects_entry {
+                (Ns::Scheduler, b"oasis7.actions.owner.v1")
+            } else { (Ns::Effects, b"oasis7.effects.owner.v1") };
+            let mut other_tx = ExecutionTransaction::begin(parent(other.roots().clone()), [9;32], &p, &memory, limits()).unwrap();
+            let replacement = other_tx.read(ns, schema).unwrap().unwrap();
+            drop(other_tx);
+            let original = cold.world.snapshot();
+            let roots = Arc::clone(&cold.roots);
+            let base = parent(cold.roots().clone());
+            let fence = base.fence().unwrap();
+            let mut tx = ExecutionTransaction::begin(base, [8;32], &p, &memory, limits()).unwrap();
+            tx.read(ns, schema).unwrap(); // Unchanged registered reads remain legal.
+            tx.write(if raw_owned { ns } else { Ns::Scheduler },
+                if raw_owned { schema } else { b"unrelated-data-contribution" }, Some(replacement)).unwrap();
+            let mut q = quota();
+            let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            let accepted = if effects_entry {
+                let result = cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx,
+                    [PagedEffectRequest::Handoff], 1 << 20);
+                let accepted = result.is_ok(); drop(result); accepted
+            } else {
+                let result = cold.prepare(&mut tx, &mut p.clone(), &mut ctx,
+                    [PagedActionRequest::ConsumeFront], 1 << 20);
+                let accepted = result.is_ok(); drop(result); accepted
+            };
+            assert_eq!(accepted, !raw_owned,
+                "effects_entry={effects_entry}: all enabled owner domains must share admission");
+            if raw_owned {
+                assert!(ctx.is_poisoned());
+                let guard = tx.guard();
+                assert!(tx.seal(&guard, &fence, 1).is_err());
+            } else { assert!(!ctx.is_poisoned()); }
+            assert_eq!(cold.world.snapshot(), original);
+            assert!(Arc::ptr_eq(&cold.roots, &roots));
+        }
+    }
+}
