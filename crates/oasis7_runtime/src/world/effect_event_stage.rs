@@ -459,7 +459,7 @@ impl EffectEventStage {
         let signatures = ctx.event_signature_map_allocation_bytes(1)?;
         let bytes = sum(&[
             size_of::<TickConsensusRecord>(),
-            mul(count, 8 * size_of::<u64>() + 4 * size_of::<&WorldEvent>())?,
+            mul(count, size_of::<[u64; 8]>() + 4 * size_of::<&WorldEvent>())?,
             mul(2, set)?,
             signatures,
             4096,
@@ -502,12 +502,14 @@ impl EffectEventStage {
                     })
             })?;
             let candidate = world.build_tick_consensus_record_from_event_refs(
-                self.base.tick,
-                &source,
-                crate::TickConsensusSubmissionRole::Authority,
-                None,
+                super::tick_consensus::EventTickBlockInputs {
+                    tick: self.base.tick,
+                    source_node_id: &source,
+                    submission_role: crate::TickConsensusSubmissionRole::Authority,
+                    committed_context: None,
+                    state_root,
+                },
                 self.prefix(world).filter(|e| e.time == self.base.tick),
-                state_root,
                 Some(&context),
                 &mut |v, b| {
                     ctx.charge_work(v, b)
