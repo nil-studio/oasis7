@@ -1323,5 +1323,75 @@ class WorkspaceFeaturePolicy(unittest.TestCase):
         print('workspace_feature_inventory=' + payload, flush=True)
 
 
+
+class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
+    def test_gate_reads_trusted_and_tested_registry_and_rejects_self_authorization(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        policy, tested = 'a' * 40, 'b' * 40
+        plan = {'policy_sha': policy, 'tested_sha': tested}
+        fact = WorkspaceFeaturePolicy.fact
+        added = WorkspaceFeaturePolicy.extra
+        helper = WorkspaceFeaturePolicy()
+        actual = helper.inventory(fact, added)
+        trusted = helper.policy(helper.entry(fact))
+        proposed = helper.policy(helper.entry(fact), helper.entry(added))
+        def git(root, command):
+            if command[:3] == ['git', 'rev-parse', 'HEAD']:
+                return tested
+            if command[:2] == ['git', 'status']:
+                return ''
+            raise AssertionError(command)
+        with patch.object(checker, 'run', side_effect=git), \
+                patch.object(checker, '_committed_feature_policy', side_effect=[trusted, proposed]) as registry, \
+                patch.object(checker, 'inspect_feature_inventory', return_value=actual):
+            result = checker.check_feature_policy(root, plan, policy, tested)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [added])
+        self.assertEqual([args.args[1] for args in registry.call_args_list], [policy, tested])
+        with self.assertRaises(checker.InspectionError):
+            checker.check_feature_policy(root, plan, tested, tested)
+
+    def test_bootstrap_requires_no_cargo_change_and_exact_active_inventory(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        policy, tested = 'a' * 40, 'b' * 40
+        plan = {'policy_sha': policy, 'tested_sha': tested}
+        helper = WorkspaceFeaturePolicy()
+        fact = helper.fact
+        def check(paths, proposed):
+            def git(root, command):
+                if command[:2] == ['git', 'rev-parse']:
+                    return tested
+                if command[:2] == ['git', 'status']:
+                    return ''
+                if command[:2] == ['git', 'diff']:
+                    return paths
+                raise AssertionError(command)
+            with patch.object(checker, 'run', side_effect=git), \
+                    patch.object(checker, '_committed_feature_policy', side_effect=[None, proposed]), \
+                    patch.object(checker, 'inspect_feature_inventory', return_value=helper.inventory(fact)):
+                return checker.check_feature_policy(root, plan, policy, tested)
+        good = helper.policy(helper.entry(fact))
+        self.assertTrue(check('scripts/cargo-dev-architecture.json\0', good)['accepted'])
+        with self.assertRaises(checker.InspectionError):
+            check('crates/core/Cargo.toml\0', good)
+        with self.assertRaises(checker.InspectionError):
+            check('', helper.policy())
+        with self.assertRaises(checker.InspectionError):
+            check('', helper.policy(helper.entry(fact), helper.entry(helper.extra, 'pending')))
+
+    def test_committed_policy_is_read_from_git_not_checkout(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        ref = 'a' * 40
+        path = 'scripts/cargo-dev-architecture.json'
+        with patch.object(checker, 'run', side_effect=[
+                '100644 blob ' + 'b' * 40 + '\t' + path,
+                '{"feature_policy":{"revision":1,"entries":[]}}']) as git:
+            self.assertEqual(checker._committed_feature_policy(root, ref), {'revision': 1, 'entries': []})
+            self.assertEqual(git.call_args_list[1].args[1], ['git', 'show', ref + ':' + path])
+        with patch.object(checker, 'run', return_value='120000 blob ' + 'b' * 40 + '\t' + path):
+            with self.assertRaises(checker.InspectionError):
+                checker._committed_feature_policy(root, ref)
+
+
 if __name__ == '__main__':
     unittest.main()

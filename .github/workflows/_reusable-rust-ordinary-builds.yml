@@ -235,7 +235,7 @@ jobs:
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
             extra_build_args=(--defer-host-docker-wasm-fixtures)
           fi
-          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" "${extra_build_args[@]}"
+          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-unit-profile" "${extra_build_args[@]}"
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
@@ -331,7 +331,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ordinary-workspace-cache-report-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-cache-*.json
+          path: |
+            ${{ runner.temp }}/ordinary-cache-*.json
+            ${{ runner.temp }}/ordinary-unit-profile/units.jsonl
           if-no-files-found: ignore
           retention-days: 2
       - name: Report candidate build capacity on failure
@@ -522,7 +524,7 @@ jobs:
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
             extra_build_args=(--defer-host-docker-wasm-fixtures)
           fi
-          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" "${extra_build_args[@]}"
+          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-unit-profile" "${extra_build_args[@]}"
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
@@ -618,7 +620,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ordinary-workspace-cache-report-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-cache-*.json
+          path: |
+            ${{ runner.temp }}/ordinary-cache-*.json
+            ${{ runner.temp }}/ordinary-unit-profile/units.jsonl
           if-no-files-found: ignore
           retention-days: 2
       - name: Report candidate build capacity on failure

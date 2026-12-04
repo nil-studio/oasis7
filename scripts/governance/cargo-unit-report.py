@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Read bounded ordinary Cargo Unit diagnostics; never execute artifact content.
+
+The report counts observations, not unique Cargo compilation units. Feature
+splits are hypotheses for graph review; no observed event implies wall-clock
+savings. Cold weights are optional, exact-identity diagnostic evidence.
+"""
+import argparse
+from collections import Counter, defaultdict
+import json
+import math
+from pathlib import Path
+import re
+import sys
+
+MAX_BYTES = 10 * 1024 * 1024
+MAX_ROWS = 20002
+HEX = re.compile(r'[0-9a-f]{16}')
+SHA = re.compile(r'[0-9a-f]{40}')
+ENV_KEYS = ('tested_sha', 'image', 'toolchain')
+LIB_KINDS = {'lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro'}
+
+
+def load_rows(path):
+    with path.open('rb') as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('unit report exceeds byte limit')
+    lines = raw.splitlines()
+    if not lines or len(lines) > MAX_ROWS:
+        raise ValueError('invalid unit report row count')
+    return [json.loads(line) for line in lines]
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+
+
+def validate_unit(row):
+    for name in ('package', 'target'):
+        if not isinstance(row.get(name), str) or not row[name]:
+            raise ValueError('invalid unit logical identity')
+    for name in ('features', 'kind', 'crate_types'):
+        values = row.get(name)
+        if (not isinstance(values, list) or any(not isinstance(v, str) for v in values)
+                or len(set(values)) != len(values)):
+            raise ValueError('invalid unit configuration list')
+    if (not isinstance(row.get('profile'), dict)
+            or type(row.get('fresh')) is not bool or type(row.get('local')) is not bool):
+        raise ValueError('invalid unit profile or freshness')
+    fingerprint = row.get('fingerprint')
+    if fingerprint is not None and (not isinstance(fingerprint, str) or not HEX.fullmatch(fingerprint)):
+        raise ValueError('invalid observed fingerprint')
+    if row.get('compile_kind') not in ('host', 'target', 'unknown'):
+        raise ValueError('invalid compilation kind')
+
+
+def library(row):
+    return not row['profile'].get('test') and bool(row['kind']) and set(row['kind']) <= LIB_KINDS
+
+
+def weight_identity(row, invocation):
+    """An exact observation key, not a claim to reconstruct Cargo Unit DAG."""
+    if (not row.get('fingerprint') or row.get('compile_kind') == 'unknown'
+            or not row.get('target_triple') or not invocation.get('command_sha256')):
+        return None
+    return canonical({
+        'package': row['package'], 'target': row['target'],
+        'kind': sorted(row['kind']), 'crate_types': sorted(row['crate_types']),
+        'features': sorted(row['features']), 'profile': row['profile'],
+        'compile_kind': row['compile_kind'], 'target_triple': row['target_triple'],
+        'fingerprint': row['fingerprint'], 'command_sha256': invocation['command_sha256'],
+    })
+
+
+def cold_weights(document, header):
+    if document is None:
+        return {}, 'not_supplied'
+    if not isinstance(document, dict) or document.get('schema_version') != 1:
+        raise ValueError('invalid cold weight schema')
+    environment = document.get('environment')
+    if (not isinstance(environment, dict)
+            or not all(isinstance(header.get(k), str) and header[k] for k in ENV_KEYS)
+            or not SHA.fullmatch(header['tested_sha'])
+            or any(environment.get(k) != header.get(k) for k in ENV_KEYS)):
+        return {}, 'incompatible_environment'
+    weights = {}
+    for record in document['units']:
+        if not isinstance(record, dict) or record.get('fresh') is not False:
+            raise ValueError('cold weight must come from a rebuilt observation')
+        unit, invocation = record['unit'], record['invocation']
+        validate_unit(unit)
+        if unit['fresh'] is not False:
+            raise ValueError('cold weight cannot describe fresh artifact')
+        key = weight_identity(unit, invocation)
+        duration = record['duration_ms']
+        if (key is None or type(duration) not in (int, float)
+                or not math.isfinite(duration) or duration <= 0 or key in weights):
+            raise ValueError('ambiguous or invalid cold weight')
+        weights[key] = duration
+    return weights, 'matched_environment'
+
+
+def analyze(rows, cold=None):
+    if (not isinstance(rows, list) or len(rows) < 2 or len(rows) > MAX_ROWS
+            or any(not isinstance(row, dict) for row in rows)):
+        raise ValueError('invalid unit observations')
+    header, footer = rows[0], rows[-1]
+    if header.get('event') != 'run' or header.get('schema_version') != 1:
+        raise ValueError('missing unit run header')
+    complete = footer.get('event') == 'summary' and footer.get('complete') is True
+    weights, weight_status = cold_weights(cold, header)
+    invocations, finished = {}, {}
+    units = []
+    current = None
+    for row in rows[1:]:
+        event = row.get('event')
+        if event == 'summary':
+            if row is not footer:
+                raise ValueError('summary must be last')
+        elif event == 'invocation':
+            key = row.get('id')
+            if type(key) is not int or key < 1 or key in invocations or current is not None:
+                raise ValueError('invalid invocation ordering')
+            if not isinstance(row.get('variant'), str) or type(row.get('warmup')) is not bool:
+                raise ValueError('invalid invocation descriptor')
+            invocations[key] = row
+            current = key
+        elif event == 'invocation_end':
+            key = row.get('id')
+            if key != current or key not in invocations:
+                raise ValueError('invalid invocation end')
+            finished[key] = row
+            current = None
+        elif event == 'unit':
+            validate_unit(row)
+            if row.get('invocation') != current or current not in invocations:
+                raise ValueError('unit outside invocation')
+            units.append(row)
+        else:
+            raise ValueError('unknown unit observation event')
+    complete = (complete and current is None and set(invocations) == set(finished)
+                and footer.get('dropped') == 0 and footer.get('events') == len(rows) - 1)
+    counts = defaultdict(Counter)
+    groups = defaultdict(list)
+    matched = total_weight = fresh_weight = library_total = 0
+    for unit in units:
+        inv = invocations[unit['invocation']]
+        kind = 'library' if library(unit) else 'other'
+        scope = 'local' if unit['local'] else 'dependency'
+        key = (unit['invocation'], scope, kind)
+        counts[key]['fresh' if unit['fresh'] else 'rebuilt'] += 1
+        if not inv['warmup'] and unit['local'] and kind == 'library':
+            library_total += 1
+            weight = weights.get(weight_identity(unit, inv))
+            if weight is not None:
+                matched += 1
+                total_weight += weight
+                fresh_weight += weight if unit['fresh'] else 0
+        if not inv['warmup'] and kind == 'library':
+            key = (unit['package'], unit['target'], tuple(sorted(unit['kind'])),
+                   canonical(unit['profile']))
+            groups[key].append(unit)
+    splits = []
+    for key, observations in groups.items():
+        features = {tuple(sorted(u['features'])) for u in observations}
+        variants = {invocations[u['invocation']]['variant'] for u in observations}
+        if len(features) > 1 and len(variants) > 1:
+            splits.append({'package': key[0], 'target': key[1],
+                           'kind': list(key[2]), 'profile': json.loads(key[3]),
+                           'features': [list(v) for v in sorted(features)],
+                           'variants': sorted(variants),
+                           'rebuilt_events': sum(not u['fresh'] for u in observations),
+                           'evidence': 'observed_feature_difference_not_equivalence'})
+    splits.sort(key=lambda row: (-row['rebuilt_events'], row['package'], row['target']))
+    return {
+        'schema_version': 1, 'complete': complete,
+        'build_success': footer.get('build_success') if footer.get('event') == 'summary' else None,
+        'environment': {key: header.get(key) for key in ENV_KEYS},
+        'invocation_counts': [
+            {'invocation': key[0], 'variant': invocations[key[0]]['variant'],
+             'warmup': invocations[key[0]]['warmup'], 'scope': key[1], 'kind': key[2],
+             'fresh': value['fresh'], 'rebuilt': value['rebuilt']}
+            for key, value in sorted(counts.items())],
+        'observed_feature_split_count': len(splits), 'split_candidates': splits[:50],
+        'weight_status': weight_status, 'local_library_observations': library_total,
+        'cold_weight_matches': matched,
+        'weighted_library_fresh': fresh_weight / total_weight if total_weight else None,
+        'critical_path_saved_seconds': None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('observations', type=Path)
+    parser.add_argument('--cold-weights', type=Path)
+    args = parser.parse_args()
+    try:
+        cold = None
+        if args.cold_weights:
+            with args.cold_weights.open('rb') as stream:
+                raw = stream.read(MAX_BYTES + 1)
+            if len(raw) > MAX_BYTES:
+                raise ValueError('cold weights exceed byte limit')
+            cold = json.loads(raw)
+        result = analyze(load_rows(args.observations), cold)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        parser.exit(2, f'unit diagnostics rejected: {type(error).__name__}: {error}\n')
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
