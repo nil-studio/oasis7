@@ -620,5 +620,50 @@ class PostgresServiceContract(unittest.TestCase):
                 validate_postgres_service(RAW_WORKFLOW.replace(before, after))
 
 
+
+# Pin only the trusted feature-policy execution contract. Candidate workflow
+# changes must not disable it, substitute candidate authority or swallow errors.
+# A deliberate migration first evolves the fixed trusted BASE contract.
+FEATURE_GATE_STEP = "      - name: Enforce trusted workspace Cargo Feature policy\n        env:\n          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}\n          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}\n        run: |\n          set -euo pipefail\n          [[ \"$POLICY_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          [[ \"$TESTED_SHA\" =~ ^[0-9a-f]{40}$ ]]\n          authority=\"$(mktemp -d \"$RUNNER_TEMP/feature-policy.XXXXXX\")\"\n          trap 'rm -rf -- \"$authority\"' EXIT\n          git show \"${POLICY_SHA}:scripts/cargo-dev-architecture.json\" >\"$authority/rules.json\"\n          if python3 -I -c 'import json,sys; sys.exit(0 if \"feature_policy\" in json.load(open(sys.argv[1])) else 1)' \"$authority/rules.json\"; then\n            git show \"${POLICY_SHA}:scripts/cargo-dev-architecture.py\" >\"$authority/checker.py\"\n          else\n            # One-time bootstrap; the checker rejects all Cargo input changes\n            # and requires the seeded active facts to exactly match Cargo.\n            cp scripts/cargo-dev-architecture.py \"$authority/checker.py\"\n          fi\n          python3 -I \"$authority/checker.py\" --repo-root \"$GITHUB_WORKSPACE\" --check-feature-policy --plan-file \"$RUNNER_TEMP/selection.json\"\n"
+
+
+def validate_trusted_feature_gate(workflow):
+    jobs = workflow_jobs(workflow)
+    architecture = jobs.get('rust-architecture', '')
+    if (architecture.count('      - name: Enforce trusted workspace Cargo Feature policy\n') != 1
+            or FEATURE_GATE_STEP not in architecture
+            or architecture.index(FEATURE_GATE_STEP) > architecture.index('      - name: Execute selected architecture profiles')
+            or "needs.select.outputs.run_rust_architecture == 'true'" not in architecture
+            or 'continue-on-error:' in architecture
+            or not re.search(r'^    needs: \[select, fast-preflight\]$', architecture, re.M)):
+        raise ValueError('trusted workspace Feature gate is missing or bypassable')
+    gate = jobs.get('required-gate', '')
+    if ("architecture = needs.pop('rust-architecture')" not in gate
+            or "architecture['result'] != expected_result" not in gate):
+        raise ValueError('required gate must consume the architecture result')
+
+
+class TrustedWorkspaceFeatureGateTests(unittest.TestCase):
+    def test_trusted_workspace_feature_gate_cannot_be_removed_or_bypassed(self):
+        for filename in ('rust.yml', 'rust-full.yml'):
+            with self.subTest(workflow=filename):
+                raw = (ROOT / '.github/workflows' / filename).read_text()
+                validate_trusted_feature_gate(raw)
+                for changed in (
+                        raw.replace(FEATURE_GATE_STEP, '', 1),
+                        raw.replace(FEATURE_GATE_STEP,
+                                    FEATURE_GATE_STEP.replace('        env:\n',
+                                                              '        if: false\n        env:\n', 1), 1),
+                        raw.replace(FEATURE_GATE_STEP,
+                                    FEATURE_GATE_STEP.replace('        env:\n',
+                                                              '        continue-on-error: true\n        env:\n', 1), 1),
+                        raw.replace(FEATURE_GATE_STEP,
+                                    FEATURE_GATE_STEP.replace('git show "\${POLICY_SHA}:scripts/cargo-dev-architecture.py"',
+                                                              'cat scripts/cargo-dev-architecture.py'), 1)):
+                    self.assertNotEqual(raw, changed)
+                    with self.assertRaises(ValueError):
+                        validate_trusted_feature_gate(changed)
+
+
 if __name__ == '__main__':
     unittest.main()
