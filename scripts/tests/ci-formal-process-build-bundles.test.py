@@ -553,7 +553,8 @@ class BuildAndBundles(unittest.TestCase):
         launcher = 'oasis7_launcher_backend'
         scenario = 'scenario_test_runner'
         configured = artifacts.load_ordinary_artifact_isolated_packages()
-        self.assertEqual(configured, {launcher, scenario})
+        custody = 'oasis7_custody_core'
+        self.assertEqual(configured, {custody, launcher, scenario})
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'scope.json'
             config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
@@ -567,17 +568,19 @@ class BuildAndBundles(unittest.TestCase):
         split = list(artifacts.isolate_ordinary_builds(legacy, configured))
         original = next(args for name, args, _ in legacy if name == 'required')
         expected = list(original)
-        for isolated_pkg in (launcher, scenario):
+        for isolated_pkg in (custody, launcher, scenario):
             root_index = expected.index(isolated_pkg) - 1
             expected = expected[:root_index] + expected[root_index + 2:]
         shared = next(args for name, args, _ in split if name == 'required')
         self.assertEqual(shared, expected)
         isolated_launcher = 'required-isolated-oasis7_launcher_backend'
         isolated_scenario = 'required-isolated-scenario_test_runner'
+        isolated_custody = 'required-isolated-oasis7_custody_core'
         self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--features',
                                            'test_tier_required', '--no-run'], ['test_tier_required']), split)
         self.assertIn((isolated_scenario, ['test', '-p', scenario, '--tests', '--no-run'], []), split)
-        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_scenario)],
+        self.assertIn((isolated_custody, ['test', '-p', custody, '--tests', '--no-run'], []), split)
+        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_scenario, isolated_custody)],
                          [v for v in legacy if v[0] != 'required'])
         chain = 'oasis7_chain_runtime'
         features = [chain + '/test_tier_required', launcher + '/test_tier_required',

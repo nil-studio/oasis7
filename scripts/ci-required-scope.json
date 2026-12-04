@@ -246,7 +246,7 @@
     ]
   },
   "ordinary_artifact_delivery_version": 2,
-  "ordinary_artifact_isolated_packages": ["oasis7_launcher_backend", "scenario_test_runner"],
+  "ordinary_artifact_isolated_packages": ["oasis7_custody_core", "oasis7_launcher_backend", "scenario_test_runner"],
   "ordinary_viewer_snapshot_minimum_cases": [
     "accepted_intent_identity_requires_current_canonical_runtime_projection",
     "compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable",
