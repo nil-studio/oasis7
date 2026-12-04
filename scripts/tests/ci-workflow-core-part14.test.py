@@ -269,9 +269,9 @@ def windows_gate_dependencies(jobs, gate):
     if 'windows-client-libraries' in jobs:
         client = jobs['windows-client-libraries']
         client_gate = section('windows-client-gate')
-        if (not re.search(r'^    needs: select$', client, re.M)
+        if (not re.search(r'^    needs: \[select, fast-preflight\]$', client, re.M)
                 or not re.search(r'^    runs-on: windows-2022$', client, re.M)
-                or "always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.run_windows_client == 'true'" not in client
+                or "always() && !cancelled() && needs.select.result == 'success' && (needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped') && needs.select.outputs.run_windows_client == 'true'" not in client
                 or 'cargo test "${args[@]}" -- --list' not in client
                 or 'cargo test "${args[@]}" -- --test-threads=1' not in client
                 or 'cargo clippy "${strict[@]}" --no-deps -- -D warnings' not in client
@@ -562,8 +562,10 @@ class WorkflowCorePart14(unittest.TestCase):
                 ("client.get('result') != ('success' if client_selected == 'true' else 'skipped')", 'False'),
             ))
             client = JOBS['windows-client-libraries']
-            mutations.append((WORKFLOW, WORKFLOW.replace(client, client.replace(
-                'runs-on: windows-2022', 'runs-on: ubuntu-24.04'), 1)))
+            mutations.extend((WORKFLOW, WORKFLOW.replace(client, client.replace(before, after, 1), 1))
+                             for before, after in (('runs-on: windows-2022', 'runs-on: ubuntu-24.04'),
+                                                   ('always() && !cancelled() && ', ''),
+                                                   ('needs: [select, fast-preflight]', 'needs: select')))
         for base_workflow, workflow in mutations:
             self.assertNotEqual(workflow, base_workflow, 'mutation must exercise the current workflow')
             with self.subTest(workflow=workflow[-100:]), self.assertRaises(ValueError):

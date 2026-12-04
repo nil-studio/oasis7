@@ -1090,25 +1090,95 @@ class WindowsClientQualification(unittest.TestCase):
     def code(self, marker, end):
         return textwrap.dedent(self.raw.split(marker, 1)[1].split(end, 1)[0])
 
-    def test_selection_uses_complete_architecture_packages_and_fails_closed(self):
+    def select(self, plan_payload, changed_files=None):
         code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
-        def plan(packages):
-            return dict(scope='targeted', architecture=dict(version=1, mode='targeted', packages=packages))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'selection.json').write_text(json.dumps(plan_payload))
+            if changed_files is not None:
+                (root / 'changed-files.txt').write_text(''.join(line + '\n' for line in changed_files))
+            output = root / 'output'
+            subprocess.run([sys.executable, '-c', code], check=True, env={
+                **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output)})
+            result = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            self.assertEqual(set(result), {'selected'})
+            self.assertIn(result['selected'], ('true', 'false'))
+            return result['selected'] == 'true'
+
+    def test_selection_uses_complete_architecture_packages_and_fails_closed(self):
+        def plan(packages, profile='pr-fast', **extra):
+            return dict(scope='targeted', execution_profile=profile,
+                        architecture=dict(version=1, mode='targeted', packages=packages), **extra)
         for value, expected in (({}, True), (dict(scope='full'), True), (plan(None), True),
                                 (plan([]), False), (plan(['other']), False),
+                                (plan(['oasis7_viewer']), False),
                                 (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
                                 (plan([self.packages[2]]), True),
+                                (plan(['oasis7_private_fs']), True),
+                                (plan(['oasis7_domain_types']), True),
+                                (plan(['oasis7_proto']), True),
+                                (plan(['oasis7_client_api']), True),
                                 (plan(['oasis7_world_service']), True),
                                 (plan(['x', 'x']), True), (plan([{}]), True),
                                 (plan([]) | {'architecture': {'version': True}}, True)):
-            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                (root / 'selection.json').write_text(json.dumps(value))
-                output = root / 'output'
-                subprocess.run([sys.executable, '-c', code], check=True, env={
-                    **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output)})
-                result = dict(line.split('=', 1) for line in output.read_text().splitlines())
-                self.assertEqual(result, {'selected': str(expected).lower()})
+            with self.subTest(value=value):
+                self.assertEqual(self.select(value), expected)
+        # Direct Windows client dependency closure always selects regardless of changed-files.txt
+        for direct_pkg, direct_path in (
+            ('oasis7_client_storage', 'crates/oasis7_client_storage/src/lib.rs'),
+            ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
+            ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
+            ('oasis7_private_fs', 'crates/oasis7_private_fs/src/lib.rs'),
+            ('oasis7_domain_types', 'crates/oasis7_domain_types/src/lib.rs'),
+            ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
+            ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
+            ('oasis7_formal_protocol', 'crates/oasis7_formal_protocol/src/lib.rs'),
+        ):
+            with self.subTest(direct_pkg=direct_pkg):
+                self.assertTrue(self.select(plan([direct_pkg]), changed_files=[direct_path]))
+        # Narrowed pr-fast selection on closure extras: server-only edits skip; client/private_goal_store/cfg/Cargo.toml edits trigger
+        for owner, unrelated in (
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/formal_bft_read_service.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/membership.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/task_factory_quote.rs'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/src/domains/monetary/settlement.rs'),
+            ('oasis7_world_state', 'crates/oasis7_world_state/src/domains/supply.rs'),
+            ('oasis7_simulator', 'crates/oasis7_simulator/src/lib.rs'),
+        ):
+            with self.subTest(owner=owner, unrelated=unrelated):
+                self.assertFalse(self.select(plan([owner]), changed_files=[unrelated]))
+        for owner, relevant in (
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/lib.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_goal_store.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_goal_store/client_state.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_task_context.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/client.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/game_client_conformance.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/orthogonal_blob.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/Cargo.toml'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/src/windows_client_lock.rs'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/Cargo.toml'),
+        ):
+            with self.subTest(owner=owner, relevant=relevant):
+                self.assertTrue(self.select(plan([owner]), changed_files=[relevant]))
+        # Production cfg changes in closure extras fail closed even on server-only filenames
+        self.assertTrue(self.select(
+            plan(['oasis7_runtime'], fast_plan_exceptions=[
+                'production cfg changed; full package, architecture profile, and affected platform coverage retained']),
+            changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs'],
+        ))
+        self.assertTrue(self.select(
+            plan(['oasis7_world_service'], reasons=[
+                'production cfg changed; scoped package and platform coverage: crates/oasis7_world_service/src/membership.rs']),
+            changed_files=['crates/oasis7_world_service/src/membership.rs'],
+        ))
+        # Fail closed on non-pr-fast, unavailable marker, or empty changed-files.txt
+        self.assertTrue(self.select(plan(['oasis7_world_service'], profile='main-fast'),
+                                    changed_files=['crates/oasis7_world_service/src/membership.rs']))
+        self.assertTrue(self.select(plan(['oasis7_runtime'], profile='main-fast'),
+                                    changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
+        self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=['# unavailable']))
+        self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
 
     def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
         from types import SimpleNamespace
@@ -1261,8 +1331,22 @@ class WindowsClientQualification(unittest.TestCase):
         jobs = workflow_jobs(self.raw)
         native = jobs['windows-client-libraries']
         self.assertIn('runs-on: windows-2022', native)
-        self.assertIn("needs.select.outputs.run_windows_client == 'true'", native)
-        self.assertIn('always() && !cancelled()', native)
+        self.assertIn('needs: [select, fast-preflight]', native)
+        self.assertNotRegex(native, r"CARGO_BUILD_JOBS\s*:\s*['\"]?2['\"]?")
+        self.assertIn('Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0', native)
+        self.assertIn('save-if: false', native)
+        self.assertIn('shared-key: ci-shared-native-trusted-v4', native)
+        self.assertNotIn('GH_TOKEN:', native)
+        condition = re.search(r'^    if: (.*)$', native, re.M)[1]
+        evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
+        values = {'needs.select.result': 'success', 'needs.fast-preflight.result': 'success',
+                  'needs.select.outputs.run_windows_client': 'true'}
+        self.assertTrue(evaluate(condition, values, ['skipped', 'success']))
+        self.assertTrue(evaluate(condition, dict(values, **{'needs.fast-preflight.result': 'skipped'}), ['skipped', 'success']))
+        for override, cancelled in (({'needs.select.result': 'failure'}, False),
+                                    ({'needs.fast-preflight.result': 'failure'}, False),
+                                    ({'needs.select.outputs.run_windows_client': 'false'}, False), ({}, True)):
+            self.assertFalse(evaluate(condition, dict(values, **override), ['skipped', 'success'], cancelled=cancelled))
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" -- --list', native)
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
