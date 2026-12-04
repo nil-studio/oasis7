@@ -19,4 +19,4 @@ tracing = "0.1"
 
 [features]
 test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_full = []
