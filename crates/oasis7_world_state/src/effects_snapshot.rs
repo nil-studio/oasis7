@@ -43,6 +43,7 @@ impl<'a, 'io, R: MerkleNodeReader + ValueNodeReader, C: FnMut() -> bool>
             prefix: FrozenEffectsPrefix {
                 delta: Vec::new(),
                 anchor: SourceAnchor::Immutable { roots, digest },
+                state_on_entry: ctx.state_data.is_some(),
                 source,
                 ctx,
                 _fee: fee,
