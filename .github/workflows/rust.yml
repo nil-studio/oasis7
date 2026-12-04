@@ -706,41 +706,78 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          client_in_packages = (
-              bool({'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli', 'oasis7_world_service'}.intersection(packages))
-              if known else True
-          )
+          direct_client_packages = {
+              'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli',
+              'oasis7_private_fs', 'oasis7_domain_types', 'oasis7_proto',
+              'oasis7_client_api', 'oasis7_agent_api', 'oasis7_wasm_abi',
+              'oasis7_formal_protocol', 'oasis7_observability', 'oasis7_viewer_codec',
+          }
+          closure_extra_packages = {
+              'oasis7_agent_harness', 'oasis7_cas', 'oasis7_chain_runtime',
+              'oasis7_consensus', 'oasis7_distfs', 'oasis7_executable_image',
+              'oasis7_hosted_access', 'oasis7_model_provider', 'oasis7_net',
+              'oasis7_node', 'oasis7_runtime', 'oasis7_runtime_host',
+              'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
+              'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_projection',
+              'oasis7_world_service', 'oasis7_world_state',
+          }
           def client_path_relevant(path):
               return (
-                  path in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/rust.yml')
+                  path in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/rust.yml',
+                           'crates/oasis7_world_service/src/lib.rs',
+                           'crates/oasis7_world_service/src/private_goal_store.rs',
+                           'crates/oasis7_world_service/src/private_task_context.rs')
+                  or path.endswith('/Cargo.toml')
                   or path.startswith((
                       '.cargo/',
                       'crates/oasis7_client_storage/',
                       'crates/oasis7_game_client/',
                       'crates/oasis7_client_cli/',
+                      'crates/oasis7_private_fs/',
+                      'crates/oasis7_domain_types/',
+                      'crates/oasis7_proto/',
                       'crates/oasis7_client_api/',
                       'crates/oasis7_agent_api/',
-                      'crates/oasis7_private_fs/',
-                      'crates/oasis7_cas/',
-                      'crates/oasis7_formal_protocol/',
-                      'crates/oasis7_viewer_codec/',
-                      'crates/oasis7_observability/',
                       'crates/oasis7_wasm_abi/',
-                      'crates/oasis7_proto/',
-                      'crates/oasis7_world_service/',
+                      'crates/oasis7_formal_protocol/',
+                      'crates/oasis7_observability/',
+                      'crates/oasis7_viewer_codec/',
+                      'crates/oasis7_world_service/src/private_goal_store/',
+                      'crates/oasis7_world_service/src/client',
+                      'crates/oasis7_world_service/src/game_client',
+                      'crates/oasis7_world_service/src/orthogonal',
                   ))
                   or (path.startswith('crates/')
                       and bool(re.search(r'(?:^|[/._-])(windows|client|outbox|private_fs|private_storage|orthogonal)(?:[/._-]|$)', path, re.I)))
               )
-          selected = not known or client_in_packages
-          changed_file = runner_temp / 'changed-files.txt'
-          if known and client_in_packages and plan.get('execution_profile') == 'pr-fast' and changed_file.is_file():
-              try:
-                  lines = [line.strip() for line in changed_file.read_text(encoding='utf-8').splitlines() if line.strip()]
-              except OSError:
+          if not known:
+              selected = True
+          elif direct_client_packages.intersection(packages):
+              selected = True
+          elif not closure_extra_packages.intersection(packages):
+              selected = False
+          else:
+              exceptions = plan.get('fast_plan_exceptions')
+              reasons = plan.get('reasons')
+              cfg_changed = any(
+                  isinstance(item, str) and 'production cfg changed' in item
+                  for group in (exceptions, reasons) if isinstance(group, list)
+                  for item in group
+              )
+              if cfg_changed or plan.get('execution_profile') != 'pr-fast':
+                  selected = True
+              else:
+                  changed_file = runner_temp / 'changed-files.txt'
                   lines = []
-              if lines and not any(line.startswith('#') for line in lines):
-                  selected = any(client_path_relevant(path) for path in lines)
+                  if changed_file.is_file():
+                      try:
+                          lines = [line.strip() for line in changed_file.read_text(encoding='utf-8').splitlines() if line.strip()]
+                      except OSError:
+                          lines = []
+                  if not lines or any(line.startswith('#') for line in lines):
+                      selected = True
+                  else:
+                      selected = any(client_path_relevant(path) for path in lines)
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\n')
           PY_WINDOWS_CLIENT_SELECT

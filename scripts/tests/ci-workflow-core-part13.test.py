@@ -604,6 +604,14 @@ class WorkflowCorePart13(unittest.TestCase):
             targets.append(('shared-native-cache', shared_writer))
         for name, job in targets:
             if re.search(r'shared-key: (?:ci-shared-native-trusted-v4|ci-formal-(?:debug|endpoint)-deps-trusted-v1)\n', job):
+                if 'runs-on: windows-2022\n' in job:
+                    # ci-rust-cache-toolchains.py enforces RUNNER_OS == 'Linux'; Windows jobs
+                    # install the pinned toolchain before read-only rust-cache without invoking it.
+                    self.assertIn('rustup default "$RUST_TOOLCHAIN"', job, name)
+                    self.assertLess(job.index('rustup default "$RUST_TOOLCHAIN"'),
+                                    job.index('uses: Swatinem/rust-cache@'), name)
+                    self.assertNotIn('ci-rust-cache-toolchains.py', job, name)
+                    continue
                 prepare = job.index('python3 scripts/ci-rust-cache-toolchains.py')
                 self.assertIn('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job, name)
                 self.assertLess(job.index('rustup default'), prepare, name)

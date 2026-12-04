@@ -1106,42 +1106,76 @@ class WindowsClientQualification(unittest.TestCase):
             return result['selected'] == 'true'
 
     def test_selection_uses_complete_architecture_packages_and_fails_closed(self):
-        def plan(packages, profile='pr-fast'):
+        def plan(packages, profile='pr-fast', **extra):
             return dict(scope='targeted', execution_profile=profile,
-                        architecture=dict(version=1, mode='targeted', packages=packages))
+                        architecture=dict(version=1, mode='targeted', packages=packages), **extra)
         for value, expected in (({}, True), (dict(scope='full'), True), (plan(None), True),
                                 (plan([]), False), (plan(['other']), False),
+                                (plan(['oasis7_viewer']), False),
                                 (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
                                 (plan([self.packages[2]]), True),
+                                (plan(['oasis7_private_fs']), True),
+                                (plan(['oasis7_domain_types']), True),
+                                (plan(['oasis7_proto']), True),
+                                (plan(['oasis7_client_api']), True),
                                 (plan(['oasis7_world_service']), True),
                                 (plan(['x', 'x']), True), (plan([{}]), True),
                                 (plan([]) | {'architecture': {'version': True}}, True)):
             with self.subTest(value=value):
                 self.assertEqual(self.select(value), expected)
-        # Narrowed pr-fast selection: unrelated transitive upstream edits skip; direct client/service/protocol/build edits trigger
-        for unrelated in (
-            'crates/oasis7_runtime/src/domains/monetary/settlement.rs',
-            'crates/oasis7_world_state/src/domains/supply.rs',
-            'crates/oasis7_simulator/src/lib.rs',
+        # Direct Windows client dependency closure always selects regardless of changed-files.txt
+        for direct_pkg, direct_path in (
+            ('oasis7_client_storage', 'crates/oasis7_client_storage/src/lib.rs'),
+            ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
+            ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
+            ('oasis7_private_fs', 'crates/oasis7_private_fs/src/lib.rs'),
+            ('oasis7_domain_types', 'crates/oasis7_domain_types/src/lib.rs'),
+            ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
+            ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
+            ('oasis7_formal_protocol', 'crates/oasis7_formal_protocol/src/lib.rs'),
         ):
-            with self.subTest(unrelated=unrelated):
-                self.assertFalse(self.select(plan(['oasis7_world_service']), changed_files=[unrelated]))
-        for relevant in (
-            'crates/oasis7_client_storage/src/lib.rs',
-            'crates/oasis7_game_client/src/lib.rs',
-            'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs',
-            'crates/oasis7_world_service/src/lib.rs',
-            'crates/oasis7_private_fs/src/lib.rs',
-            'crates/oasis7_client_api/src/lib.rs',
-            'crates/oasis7_proto/src/orthogonal_intent/mod.rs',
-            'crates/oasis7_runtime/src/windows_client_lock.rs',
-            'Cargo.lock',
-            '.github/workflows/rust.yml',
+            with self.subTest(direct_pkg=direct_pkg):
+                self.assertTrue(self.select(plan([direct_pkg]), changed_files=[direct_path]))
+        # Narrowed pr-fast selection on closure extras: server-only edits skip; client/private_goal_store/cfg/Cargo.toml edits trigger
+        for owner, unrelated in (
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/formal_bft_read_service.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/membership.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/task_factory_quote.rs'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/src/domains/monetary/settlement.rs'),
+            ('oasis7_world_state', 'crates/oasis7_world_state/src/domains/supply.rs'),
+            ('oasis7_simulator', 'crates/oasis7_simulator/src/lib.rs'),
         ):
-            with self.subTest(relevant=relevant):
-                self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[relevant]))
+            with self.subTest(owner=owner, unrelated=unrelated):
+                self.assertFalse(self.select(plan([owner]), changed_files=[unrelated]))
+        for owner, relevant in (
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/lib.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_goal_store.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_goal_store/client_state.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/private_task_context.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/client.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/game_client_conformance.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/orthogonal_blob.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/Cargo.toml'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/src/windows_client_lock.rs'),
+            ('oasis7_runtime', 'crates/oasis7_runtime/Cargo.toml'),
+        ):
+            with self.subTest(owner=owner, relevant=relevant):
+                self.assertTrue(self.select(plan([owner]), changed_files=[relevant]))
+        # Production cfg changes in closure extras fail closed even on server-only filenames
+        self.assertTrue(self.select(
+            plan(['oasis7_runtime'], fast_plan_exceptions=[
+                'production cfg changed; full package, architecture profile, and affected platform coverage retained']),
+            changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs'],
+        ))
+        self.assertTrue(self.select(
+            plan(['oasis7_world_service'], reasons=[
+                'production cfg changed; scoped package and platform coverage: crates/oasis7_world_service/src/membership.rs']),
+            changed_files=['crates/oasis7_world_service/src/membership.rs'],
+        ))
         # Fail closed on non-pr-fast, unavailable marker, or empty changed-files.txt
         self.assertTrue(self.select(plan(['oasis7_world_service'], profile='main-fast'),
+                                    changed_files=['crates/oasis7_world_service/src/membership.rs']))
+        self.assertTrue(self.select(plan(['oasis7_runtime'], profile='main-fast'),
                                     changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
