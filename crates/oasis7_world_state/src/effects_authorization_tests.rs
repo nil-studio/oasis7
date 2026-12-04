@@ -4,6 +4,9 @@ use oasis7_wasm_abi::encode_canonical_cbor;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+#[path = "effects_authorization_snapshot_tests.rs"]
+mod snapshot_tests;
+
 #[test]
 fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_clone() {
     let base = CapabilityRevocationState::default();
