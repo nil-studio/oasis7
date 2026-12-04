@@ -502,8 +502,8 @@ print({m0!r})
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
                       'distfs', 'node', 'net', 'scenario-regression', 'fleet-health',
-                      'viewer-js-required', 'windows-local-wal', 'formal-debug-build',
-                      'formal-endpoint-build'):
+                      'viewer-js-required', 'windows-local-wal', 'windows-client-libraries',
+                      'formal-debug-build', 'formal-endpoint-build'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
@@ -527,6 +527,7 @@ print({m0!r})
                 'needs.select.outputs.run_site_quality': 'false',
                 'needs.select.outputs.run_windows_wal': 'true',
                 'needs.select.outputs.run_windows_cas': 'false',
+                'needs.select.outputs.run_windows_client': 'true',
                 'needs.select.outputs.run_formal_process': 'true',
                 'needs.select.outputs.trusted_source': 'false',
                 'needs.select.outputs.workspace_support_partitions': ['other'],
