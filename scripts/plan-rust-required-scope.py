@@ -4072,6 +4072,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
     def enabled_gate(attribute, native_linux, enabled=None):
         return gate_value(attribute, native_linux, enabled) is True
 
+    has_source_graph = source_inputs is not None
     source_inputs = source_inputs or {}
     ref_sources = source_inputs.get('ref_sources')
 
@@ -4350,6 +4351,31 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         if cache_key is not None:
             inherited_cache[cache_key] = result
         return result
+
+    compilation_roots = all_cargo_target_roots(sources, directories, source_inputs.get('manifests', {}))
+    compilation_owner_cache = {}
+
+    def compilation_packages(path, native, visiting=frozenset()):
+        # Feature attributes on the shared source also apply to foreign Cargo
+        # mounts outside the selected driver. Retain these possible compilers,
+        # but never directory/text readers or a fabricated execution root.
+        if not has_source_graph:
+            # The lexical-policy API accepts explicit owner evidence without
+            # a Cargo graph. select() always supplies the graph, where inferred
+            # data readers must be kept separate from compilation owners.
+            return frozenset(feature_owners.get(path, ()))
+        if path in visiting:
+            raise TestPolicyError('unproved feature compilation owner (cyclic module path): ' + path)
+        key = path, native
+        if key not in compilation_owner_cache:
+            packages = {entry[0] for entry in compilation_roots.get(path, ())}
+            parents(path, native)
+            for parent, _, opaque, resolved, _ in reference_cache[(path, native, None, None)]:
+                if opaque or not resolved:
+                    raise TestPolicyError('unproved feature compilation owner: ' + path)
+                packages.update(compilation_packages(parent, native, visiting | {path}))
+            compilation_owner_cache[key] = frozenset(packages)
+        return compilation_owner_cache[key]
 
     def ordinary_source_context(path, native):
         key = path, native
@@ -4665,13 +4691,23 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 if proven and ordinary_value is False and expanded_value is False:
                     continue
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
-            combinations.append((gates, proven, ordinary, expanded))
+            combinations.append((gates, proven, ordinary, expanded, packages))
         if paths and not combinations:
             raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
         return combinations
 
     def native_context(path):
-        owners = feature_owners.get(path, set())
+        # Directory/data readers widen affected tests, but do not compile this
+        # module. Their driver features cannot erase its actual owner's native
+        # context (or grant execution to a file that is only read as data).
+        owners = source_owners(path) if has_source_graph else feature_owners.get(path, set())
+        if has_source_graph and not owners:
+            # Shared modules can live outside every package directory. Only
+            # actual Rust mounts, never data readers, supply their Cargo owner.
+            try:
+                owners = compilation_packages(path, True)
+            except TestPolicyError:
+                return False  # No proven native context; execution stays closed.
         if path in ordinary_roots or owners and owners.issubset(feature_packages):
             return True
         # A package-level default driver covers only its executed target trees,
@@ -5245,14 +5281,14 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         inherited_expanded = inherited_defaults | enabled_features
         # Default features come from the executing packages' Cargo manifests,
         # not a new allowed-feature name or whichever path happened to pass.
-        for gates, _, ordinary_features, expanded_features in inherited:
+        for gates, _, ordinary_features, expanded_features, executing_packages in inherited:
             for attribute in gates:
                 features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                             if value == 'feature' and attribute[index + 1] == '='}
-                if features and (not feature_owners.get(path) or any(
-                        not features.issubset(available_features.get(package, set())) for package in feature_owners[path])):
+                if features and (not executing_packages or any(
+                        not features.issubset(available_features.get(package, set())) for package in executing_packages)):
                     raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
-                mapped = bool(feature_owners.get(path)) and feature_owners[path].issubset(feature_packages)
+                mapped = bool(executing_packages) and executing_packages.issubset(feature_packages)
                 if (not enabled_gate(attribute, native, ordinary_features)
                         and not enabled_gate(attribute, mapped, expanded_features)):
                     raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
@@ -5306,17 +5342,28 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 inherited_expanded = inherited_defaults | enabled_features
             features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                         if value == 'feature' and attribute[index + 1] == '='}
-            mapped_native_driver = (bool(feature_owners.get(path))
-                                    and feature_owners[path].issubset(feature_packages))
+            executing_packages = (compilation_packages(path, native) if features else
+                                  frozenset(package for entry in inherited for package in entry[4]))
+            mapped_native_driver = bool(executing_packages) and executing_packages.issubset(feature_packages)
             ordinary_gate = enabled_gate(attribute, native, inherited_defaults)
-            if not ordinary_gate and features and not mapped_native_driver:
+            if features and (not executing_packages or any(
+                    not features.issubset(available_features.get(package, set()))
+                    for package in executing_packages)):
+                if not ordinary_gate and not mapped_native_driver:
+                    raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
+                raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
+            if features and has_source_graph:
+                for package in executing_packages:
+                    defaults = set(source_inputs.get('default_features', {}).get(package, ()))
+                    if not enabled_gate(attribute, native, defaults):
+                        if package not in feature_packages:
+                            raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
+                        if not enabled_gate(attribute, native, defaults | enabled_features):
+                            raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
+            if not ordinary_gate and features and not has_source_graph and not mapped_native_driver:
                 raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
             if not ordinary_gate and not enabled_gate(attribute, native, inherited_expanded):
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
-            if features and (not feature_owners.get(path) or any(
-                    not features.issubset(available_features.get(package, set()))
-                    for package in feature_owners[path])):
-                raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
     return sorted(policy_paths), False, sorted(production_cfg_paths)
 
 
