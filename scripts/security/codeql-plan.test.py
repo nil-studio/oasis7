@@ -574,6 +574,31 @@ class PlannerTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'unregistered input'):
                         self.run_plan(full=full)
 
+    def test_action_codegen_declaration_manifest_routes_actual_rust_input(self):
+        path = 'tools/action_seed_codegen/source_declarations.tsv'
+        for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
+            self.base = self.git('rev-parse', 'HEAD')
+            if value is None:
+                (self.root / path).unlink()
+            else:
+                self.write(path, value)
+            self.commit()
+            result = self.run_plan()
+            self.assertEqual(result['selected_units'], ['rust-repo'])
+            self.assertIn(path, result['reasons']['rust-repo'])
+            self.assertEqual(result['fallback_reasons'], [])
+            self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
+
+    def test_action_codegen_manifest_neighbors_remain_unregistered(self):
+        for path in ('tools/action_seed_codegen/other.tsv',
+                     'tools/action_seed_codegen/source_declarations_v2.tsv',
+                     'tools/action_seed_codegen/nested/source_declarations.tsv'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path); self.commit()
+            for full in (False, True):
+                with self.subTest(path=path, full=full), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                    self.run_plan(full=full)
+
     def test_viewer_stylesheet_keeps_javascript_owner_across_changes(self):
         for path in ('crates/oasis7_viewer/viewer_base.css', 'crates/oasis7_viewer/viewer_base_tokens.css', 'crates/oasis7_viewer/viewer_base_layout.css', 'crates/oasis7_viewer/viewer_base_components.css', 'crates/oasis7_viewer/viewer_terminal_shell.css', 'crates/oasis7_viewer/viewer_terminal_shell_base.css', 'crates/oasis7_viewer/viewer_terminal_shell_panels.css'):
             for value in ('body { color: red; }', 'body { color: blue; }'):
