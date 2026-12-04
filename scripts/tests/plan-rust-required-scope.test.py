@@ -843,6 +843,78 @@ class Selection(unittest.TestCase):
         self.assertNotIn('ordinary_execution', plan)
         self.assertNotIn('ordinary_fast_targets', plan)
 
+    def test_component_source_data_reader_does_not_erase_native_test_context(self):
+        config = self.component_config()
+        config['oasis7_required_packages'].remove('other')
+        config['package_groups']['other'] = ['other']
+        self.write('crates/core/src/lib.rs', '#[cfg(not(target_arch="wasm32"))] mod behavior;\n')
+        self.write('crates/core/src/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+        # The host generator reads source text. It is an affected consumer,
+        # never an additional Rust compilation owner of the native module.
+        self.write('crates/other/src/lib.rs',
+                   'pub const SOURCE: &str = include_str!("../../core/src/behavior.rs");\n')
+        base = self.commit()
+        self.write('crates/core/src/behavior.rs',
+                   'pub fn value() -> u8 { 1 }\n#[test] fn native_case() { assert_eq!(value(), 1); }\n')
+        plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIn('other', plan['affected_packages'])
+        self.assertIn('other', plan['groups'])
+        self.assertIn('core', plan['oasis7_required_packages'])
+        self.assertIn('core', plan['oasis7_required_wasm_packages'])
+
+    def test_component_data_reader_does_not_own_read_source_features(self):
+        config = self.component_config()
+        config['oasis7_required_packages'].remove('other')
+        config['package_groups']['other'] = ['other']
+        self.write('crates/other/Cargo.toml', '[package]\nname="other"\nversion="0.1.0"\n')
+        self.write('crates/other/src/lib.rs',
+                   'pub const SOURCE: &str = include_str!("../../core/src/behavior.rs");\n')
+        self.write('crates/core/src/lib.rs', '#[cfg(not(target_arch="wasm32"))] mod behavior;\n')
+        self.write('crates/core/src/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+        base = self.commit()
+        self.write('crates/core/src/behavior.rs',
+                   'pub fn value() -> u8 { 1 }\n'
+                   '#[cfg(all(test, feature="test_tier_full"))]\n'
+                   '#[test] fn native_case() { assert_eq!(value(), 1); }\n')
+        plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIn('other', plan['affected_packages'])
+        self.assertIn('other', plan['groups'])
+        self.assertIn('core', plan['oasis7_required_packages'])
+
+    def test_component_foreign_rust_mount_still_requires_its_own_feature_driver(self):
+        config = self.component_config()
+        config['oasis7_required_packages'].remove('other')
+        config['package_groups']['other'] = ['other']
+        core_manifest = Path('crates/core/Cargo.toml').read_text()
+        for declares_full, core_default in ((False, False), (True, False), (True, True)):
+            self.write('crates/core/Cargo.toml', core_manifest +
+                       ('default=["test_tier_full"]\n' if core_default else ''))
+            manifest = '[package]\nname="other"\nversion="0.1.0"\n'
+            if declares_full:
+                manifest += '[features]\ntest_tier_full=[]\n'
+            self.write('crates/other/Cargo.toml', manifest)
+            self.write('crates/other/src/lib.rs',
+                       '#[path="../../core/src/behavior.rs"] mod shared;\n')
+            self.write('crates/core/src/lib.rs', '#[cfg(not(target_arch="wasm32"))] mod behavior;\n')
+            self.write('crates/core/src/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+            base = self.commit()
+            self.write('crates/core/src/behavior.rs',
+                       'pub fn value() -> u8 { 1 }\n'
+                       '#[cfg(all(test, feature="test_tier_full"))]\n'
+                       '#[test] fn shared_case() { assert_eq!(value(), 1); }\n')
+            with self.subTest(declares_full=declares_full, core_default=core_default), self.assertRaises(selector.TestPolicyError):
+                selector.select(config, base, self.commit(), profile='pr-fast')
+
+    def test_component_data_only_source_cannot_acquire_a_feature_execution_root(self):
+        config = self.component_config()
+        self.write('crates/core/src/lib.rs', 'const SOURCE: &str = include_str!("behavior.rs");\n')
+        self.write('crates/core/src/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+        base = self.commit()
+        self.write('crates/core/src/behavior.rs',
+                   '#[cfg(all(test, feature="test_tier_full"))]\n#[test] fn not_executed() {}\n')
+        with self.assertRaises(selector.TestPolicyError):
+            selector.select(config, base, self.commit(), profile='pr-fast')
+
     def test_component_native_test_data_reader_does_not_require_web_packaging(self):
         config = self.component_config()
         self.write('crates/core/src/lib.rs', '#[cfg(not(target_arch="wasm32"))] mod behavior;\n')
