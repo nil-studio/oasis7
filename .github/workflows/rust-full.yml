@@ -3782,7 +3782,7 @@ jobs:
           for name in CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_TERM_COLOR CARGO_NET_RETRY CARGO_REGISTRIES_CRATES_IO_PROTOCOL; do
             test -n "${!name:-}"
           done
-          printf '%s\n' /opt/oasis7-node26/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
+          printf '%s\n' /opt/oasis7-node22/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
           rustup toolchain list
           test "$(rustup run "$RUST_TOOLCHAIN" rustc --version | cut -d ' ' -f2)" = "$RUST_TOOLCHAIN"
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
@@ -3836,7 +3836,7 @@ jobs:
           lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}
       - name: Install viewer web dependencies
         run: |
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 26
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
@@ -4179,7 +4179,7 @@ jobs:
           for name in CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_TERM_COLOR CARGO_NET_RETRY CARGO_REGISTRIES_CRATES_IO_PROTOCOL; do
             test -n "${!name:-}"
           done
-          printf '%s\n' /opt/oasis7-node26/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
+          printf '%s\n' /opt/oasis7-node22/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
           rustup toolchain list
           test "$(rustup run "$RUST_TOOLCHAIN" rustc --version | cut -d ' ' -f2)" = "$RUST_TOOLCHAIN"
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
@@ -4223,7 +4223,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Install viewer web dependencies
         run: |
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 26
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny

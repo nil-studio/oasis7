@@ -122,7 +122,7 @@ def image_phase(phase, source, parent, scratch, docker_env):
     linker = MOLD / 'bin/oasis7-mold-gcc'
     identity = ROOT.stat()
     values = {
-        'PATH': '/opt/oasis7-node26/bin:/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin',
+        'PATH': '/opt/oasis7-node22/bin:/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin',
         'HOME': str(IMAGE_HOME), 'RUNNER_TEMP': str(IMAGE_HOME), 'TMPDIR': str(IMAGE_HOME),
         'CARGO_HOME': str(IMAGE_HOME / 'cargo'), 'GITHUB_WORKSPACE': str(ROOT),
         'RUSTUP_AUTO_INSTALL': '0', 'EXPECTED_SHA': source, 'CI_VERBOSE': '1',

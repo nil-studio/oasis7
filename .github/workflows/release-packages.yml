@@ -944,7 +944,7 @@ jobs:
           test "$(command -v gh)" = /usr/local/bin/gh
           test ! -w /usr/local/bin/gh
           gh --version | grep -E '^gh version 2[.]105[.]0( |$)'
-          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "26")'
+          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
           jq -ne '{sha:"ok"} | .sha == "ok"' >/dev/null
           sha256sum --version | grep -F 'sha256sum (GNU coreutils)'
       - name: Download packaged assets

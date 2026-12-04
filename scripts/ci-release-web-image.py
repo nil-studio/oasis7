@@ -103,19 +103,19 @@ def preflight(root, source, image_source):
     targets = run(["rustup", "target", "list", "--installed", "--toolchain", version], rust_env)
     if "wasm32-unknown-unknown" not in targets.splitlines():
         raise ValueError("preinstalled stable WASM target is missing")
-    if not run(["/usr/local/bin/node", "--version"]).startswith("v26."):
-        raise ValueError("browser activation requires the inherited Node26")
-    node26 = "/opt/oasis7-node26/bin"
-    cli_env = dict(os.environ, PATH=node26 + ":" + os.environ["PATH"])
-    if not run([node26 + "/node", "--version"]).startswith("v26."):
-        raise ValueError("release CLI requires the original Node26")
-    run([node26 + "/npm", "--version"], cli_env)
+    if not run(["/usr/local/bin/node", "--version"]).startswith("v24."):
+        raise ValueError("browser activation requires the inherited Node24")
+    node22 = "/opt/oasis7-node22/bin"
+    cli_env = dict(os.environ, PATH=node22 + ":" + os.environ["PATH"])
+    if not run([node22 + "/node", "--version"]).startswith("v22."):
+        raise ValueError("release CLI requires the original Node22")
+    run([node22 + "/npm", "--version"], cli_env)
     for tool in ("xvfb-run", "Xvfb", "xauth", "nc", "pkg-config", "zstd"):
         if not shutil.which(tool):
             raise ValueError("release Web image is missing " + tool)
     run(["pkg-config", "--exists", "wayland-client", "wayland-protocols", "xkbcommon",
          "x11", "xi", "xcursor", "xrandr", "xinerama", "alsa", "libudev"])
-    # The pinned browser helper checks Node26 before exposing its native CLI.
+    # The pinned browser helper checks Node24 before exposing its native CLI.
     browser_env = dict(os.environ, PATH="/usr/local/bin:" + os.environ["PATH"])
     run(["/usr/bin/python3", "/opt/oasis7-viewer-browser/scripts/ci-browser-deps.py",
          "activate", "--prebuilt", "--browser", "agent", "--work-dir",
@@ -123,7 +123,7 @@ def preflight(root, source, image_source):
          "--github-env", os.environ["GITHUB_ENV"]], browser_env)
     agent = "/opt/oasis7-viewer-browser/scripts/ci-browser-tools/node_modules/@agent-browser/cli-linux-x64-gnu/bin"
     with Path(os.environ["GITHUB_PATH"]).open("a") as output:
-        output.write(node26 + "\n" + agent + "\n")
+        output.write(node22 + "\n" + agent + "\n")
     print("release_web_image_preflight=passed source=" + source)
 
 

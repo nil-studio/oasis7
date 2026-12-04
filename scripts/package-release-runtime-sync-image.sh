@@ -139,7 +139,7 @@ time "${daemon[@]}" pull "$image"
       test "$(git rev-parse --verify "HEAD^1")" = "$OASIS7_PRODUCT_DOC_BASE"
       test "$EXPECTED_SHA" = "$OASIS7_PRODUCT_DOC_HEAD"
       /usr/local/bin/nc -h 2>&1 | grep -F OpenBSD
-      export PATH="/opt/oasis7-node26/bin:$PATH"
+      export PATH="/opt/oasis7-node22/bin:$PATH"
       node --version
       npm --version
       clang --print-targets | grep -w wasm32

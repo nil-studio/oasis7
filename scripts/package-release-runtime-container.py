@@ -194,7 +194,7 @@ def environment(source):
             or tuple(map(int, docker['server_api'].split('.'))) < (1, 48)):
         raise ValueError('package gate requires its fixed Docker clients and default daemon')
     for command, prefix in ((['rustc', '--version'], 'rustc 1.96.0 '),
-                            (['/opt/oasis7-node26/bin/node', '--version'], 'v26.'),
+                            (['/opt/oasis7-node22/bin/node', '--version'], 'v22.'),
                             (['/opt/oasis7-worker/bin/worker-build', '--version'], '0.7.5')):
         if not subprocess.check_output(command, text=True, timeout=20).strip().startswith(prefix):
             raise ValueError('package tool differs from its fixed image')
