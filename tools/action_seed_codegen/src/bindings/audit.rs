@@ -855,8 +855,10 @@ impl Audit<'_> {
                     || matches!(target, Some(Target::Builtin(_) | Target::External(_, _))))
             {
                 let _recording = self.graph.recording(true);
-                if let Some((_, trait_path, _)) = &item.trait_ {
-                    self.graph.pin_method_trait(&self.module, trait_path)?;
+                if let Some((_, trait_path, _)) = &item.trait_
+                    && !self.graph.pin_method_trait(&self.module, trait_path)?
+                {
+                    return Ok(());
                 }
                 self.graph.record(
                     format!(

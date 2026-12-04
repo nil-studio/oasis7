@@ -13,6 +13,7 @@ mod tests;
 mod audit;
 mod effects;
 mod locked;
+mod macro_imports;
 mod semantics;
 
 pub(super) const OWNERS: [&str; 5] = [
@@ -1068,6 +1069,7 @@ fn prelude(name: &str) -> Option<Target> {
         "Ok" | "Err" => format!("core::result::Result::{name}"),
         "Default" => "core::default::Default".into(),
         "Drop" => "core::ops::Drop".into(),
+        "Sized" | "Send" | "Sync" | "Unpin" => format!("core::marker::{name}"),
         "From" | "TryFrom" | "Into" | "TryInto" => format!("core::convert::{name}"),
         "Ord" | "Eq" | "PartialOrd" | "PartialEq" => format!("core::cmp::{name}"),
         _ => return None,
@@ -1087,6 +1089,10 @@ fn normalize_external(package: String, path: Vec<String>) -> Target {
             ("collections::BTreeSet", "alloc::collections::BTreeSet"),
             ("default::Default", "core::default::Default"),
             ("ops::Drop", "core::ops::Drop"),
+            ("marker::Sized", "core::marker::Sized"),
+            ("marker::Send", "core::marker::Send"),
+            ("marker::Sync", "core::marker::Sync"),
+            ("marker::Unpin", "core::marker::Unpin"),
             ("cmp::Ord", "core::cmp::Ord"),
             ("cmp::Eq", "core::cmp::Eq"),
             ("cmp::PartialOrd", "core::cmp::PartialOrd"),

@@ -9,7 +9,12 @@ impl Repository {
             .unwrap()
             .parent()
             .unwrap();
-        let root = std::env::temp_dir().join(format!("action-effects-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "action-effects-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         assert!(
             !root.exists(),
             "isolated effect test directory already exists"
@@ -50,10 +55,10 @@ impl Repository {
 }
 fn prepare_dependency_paths(value: &toml::Value, base: &Path) {
     if let Some(table) = value.as_table() {
-        if let Some(path) = table.get("path").and_then(toml::Value::as_str) {
-            if !path.ends_with(".rs") {
-                std::fs::create_dir_all(base.join(path)).unwrap();
-            }
+        if let Some(path) = table.get("path").and_then(toml::Value::as_str)
+            && !path.ends_with(".rs")
+        {
+            std::fs::create_dir_all(base.join(path)).unwrap();
         }
         for value in table.values() {
             prepare_dependency_paths(value, base);
@@ -160,4 +165,76 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
     let before = std::fs::read_to_string(&path).unwrap();
     std::fs::write(path, format!("{before}\nmacro_rules! uncalled {{ () => {{ #[external_proc_attr] struct Hidden; }}; }}\nfn unrelated_function() {{}}\n")).unwrap();
     assert_eq!(closed_model(&repo.0).unwrap().0.graph.digest(), original);
+}
+
+#[test]
+fn renamed_default_traits_and_macro_import_namespaces_fail_closed() {
+    let repo = Repository::new();
+    let file = repo
+        .0
+        .join("crates/oasis7_agent_api/src/world_action/action_serialize.rs");
+    let original = std::fs::read_to_string(&file).unwrap();
+    let trait_body = "mod candidate { pub trait Original:serde::Serialize+Sized { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { helper(); serde::Serialize::serialize(&self,s) } } impl<T:serde::Serialize> Original for T {} fn helper() { BODY } }";
+    for import in [
+        "use candidate::Original;",
+        "use candidate::Original as Renamed;",
+        "use candidate::*;",
+        "use candidate::Original as _;",
+        "mod reexport { pub use super::candidate::Original as Renamed; } use reexport::*;",
+        "mod reexport { pub use super::candidate::Original as _; } mod relay { pub use super::reexport::*; } use relay::*;",
+    ] {
+        for body in ["", "let _ = String::from(\"allocated\");"] {
+            let added = format!("{} {import}", trait_body.replace("BODY", body));
+            std::fs::write(&file, format!("{original}\n{added}\n")).unwrap();
+            let error = match closed_model(&repo.0) {
+                Err(error) => error,
+                Ok(_) => panic!("competing default trait was accepted: {added}"),
+            };
+            assert!(
+                error.contains("unreviewed local custom method trait"),
+                "{error}"
+            );
+        }
+    }
+    std::fs::write(&file, &original).unwrap();
+    let owner = repo.0.join("crates/oasis7_agent_api/src/lib.rs");
+    let before = std::fs::read_to_string(&owner).unwrap();
+    for added in [
+        "pub use core::ops::Drop as ExportedDrop; mod hygiene { trait Safe {} macro_rules! emit {()=>{{use $crate::{ExportedDrop as Safe}; impl Safe for crate::world_action::Observation {fn drop(&mut self) { let _ = String::from(\"allocated\"); }}};} fn invoke(){emit!();}}",
+        "mod proc_exports {pub use serde::Serialize;} mod evil {pub struct Serialize; pub use super::proc_exports::*;} mod hygiene {use serde::Serialize; macro_rules! emit {()=>{{use $crate::evil::Serialize; #[derive(Serialize)] struct Hidden;}};} fn invoke(){emit!();}}",
+        "mod evil {pub use serde::Serialize;} mod hygiene {use serde::Serialize; macro_rules! emit {()=>{{use $crate::evil::Serialize; #[derive(Serialize)] struct Hidden;}};} fn invoke(){emit!();}}",
+        "mod evil {pub type Alias = crate::world_action::Observation;} mod hygiene {macro_rules! emit {()=>{{use $crate::evil::Alias;}};} fn invoke(){emit!();}}",
+        "mod evil {pub struct Nominal { pub field:u8 } pub static Nominal:u8=0;} mod hygiene {macro_rules! emit {()=>{{use $crate::evil::Nominal; let _ = Nominal;}};} fn invoke(){emit!();}}",
+    ] {
+        std::fs::write(&owner, format!("{before}\n{added}\n")).unwrap();
+        assert!(closed_model(&repo.0).is_err(), "{added}");
+    }
+}
+
+#[test]
+fn unrelated_method_traits_and_direct_nominal_import_do_not_change_the_graph() {
+    let repo = Repository::new();
+    let baseline = closed_model(&repo.0).unwrap().0;
+    let digest = baseline.graph.digest();
+    let file = repo
+        .0
+        .join("crates/oasis7_agent_api/src/world_action/action_serialize.rs");
+    let original = std::fs::read_to_string(&file).unwrap();
+    let owner = repo.0.join("crates/oasis7_agent_api/src/lib.rs");
+    let before = std::fs::read_to_string(&owner).unwrap();
+    std::fs::write(&owner, format!("{before}\nmod nominal {{pub struct Accepted;}} mod hygiene {{macro_rules! emit {{()=>{{{{use $crate::nominal::{{Accepted}}; let _ = core::mem::size_of::<Accepted>();}}}};}} fn invoke(){{emit!();}}}}\n")).unwrap();
+    std::fs::write(&file, format!("{original}\nmod unrelated {{ pub trait Original {{fn unrelated_method(&self) {{}}}} impl<T> Original for T {{}} pub trait NotImported {{ fn serialize(&self) {{}} }} impl<T> NotImported for T {{ fn serialize(&self) {{ let _ = String::from(\"unrelated\"); }} }} }} use unrelated::Original as Renamed;\n")).unwrap();
+    let actual = closed_model(&repo.0).unwrap().0;
+    let approved = baseline.graph.contracts();
+    let added = actual
+        .graph
+        .contracts()
+        .into_iter()
+        .filter(|(key, value)| approved.get(key) != Some(value))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual.graph.digest(),
+        digest,
+        "unexpected contract additions: {added:?}"
+    );
 }

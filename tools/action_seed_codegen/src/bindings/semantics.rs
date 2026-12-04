@@ -90,6 +90,7 @@ impl References<'_> {
             format!("{target:?} associated={:?}", &parts[at..]),
         );
         if let Target::Definition(id) = target {
+            self.graph.reject_semantic_trait(&id)?;
             self.graph.pin_effect_type(&id)?;
             if at < parts.len() {
                 self.graph
