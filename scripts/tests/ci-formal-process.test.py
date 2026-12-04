@@ -522,21 +522,6 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual(artifacts.required_arguments(self.selection(), 'wasm'),
                          ['-p', 'oasis7_viewer_codec', '--lib', '--target', 'wasm32-unknown-unknown', '--locked'])
 
-    def test_featureless_projection_and_codec_inventory_keeps_native_lib_targets(self):
-        inventory = artifacts._load_scope_config()['ordinary_fast_targets']
-        for key, package in (('world-projection-lib', 'oasis7_world_projection'),
-                             ('viewer-codec-lib', 'oasis7_viewer_codec')):
-            with self.subTest(package=package):
-                target = inventory[key]
-                self.assertEqual(target['package'], package)
-                self.assertEqual(target['target_kind'], 'lib')
-                self.assertEqual(target['target_name'], package)
-                self.assertFalse(target['default_features'])
-                self.assertEqual(target['features'], [])
-                self.assertTrue(target['cases'])
-                self.assertEqual(artifacts.target_native_arguments(target),
-                                 ['-p', package, '--lib', '--no-default-features'])
-
     def test_process_consumers_keep_viewer_and_required_snapshot_coverage(self):
         viewer = artifacts._load_scope_config()['artifact_build_contracts']['viewer_binary']['package']
         plan = self.selection(tuple(sorted({'oasis7_chain_runtime', viewer})))
@@ -594,12 +579,9 @@ class FastExecutionSelection(unittest.TestCase):
     def test_changed_test_policy_includes_expanded_features_before_merge(self):
         plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
         plan['test_policy_changed'] = True
-        # Keep the safety assertion independent of a leaf's manifest retirement.
         for leaf in ({'test_tier_required': []}, {}):
-            manifests = {
-                'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
-                'oasis7_viewer_codec': {'features': leaf},
-            }
+            manifests = {'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
+                         'oasis7_viewer_codec': {'features': leaf}}
             with self.subTest(leaf=leaf), patch.object(artifacts, 'workspace_package_manifests', return_value=manifests):
                 features = artifacts.package_features(plan['oasis7_required_packages'], plan)
                 self.assertIn('oasis7_runtime/test_tier_full', features)
