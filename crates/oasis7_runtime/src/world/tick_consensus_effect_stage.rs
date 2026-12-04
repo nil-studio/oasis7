@@ -9,18 +9,31 @@ pub(in crate::world) struct EventTickContext<'a> {
     immutable: Option<&'a TickConsensusRecord>,
 }
 
+/// Existing block facts: borrowed source/commit context and the already-owned
+/// state-root output. Grouping does not create an authority or a new builder.
+pub(in crate::world) struct EventTickBlockInputs<'a> {
+    pub(in crate::world) tick: WorldTime,
+    pub(in crate::world) source_node_id: &'a str,
+    pub(in crate::world) submission_role: TickConsensusSubmissionRole,
+    pub(in crate::world) committed_context: Option<&'a RuntimeCommittedTickContext>,
+    pub(in crate::world) state_root: String,
+}
+
 impl World {
     pub(in crate::world) fn build_tick_consensus_record_from_event_refs<'a>(
         &self,
-        tick: WorldTime,
-        source_node_id: &str,
-        submission_role: TickConsensusSubmissionRole,
-        committed_context: Option<&RuntimeCommittedTickContext>,
+        inputs: EventTickBlockInputs<'_>,
         tick_events: impl Iterator<Item = &'a WorldEvent> + Clone,
-        state_root: String,
         context: Option<&EventTickContext<'_>>,
         work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<TickConsensusRecord, WorldError> {
+        let EventTickBlockInputs {
+            tick,
+            source_node_id,
+            submission_role,
+            committed_context,
+            state_root,
+        } = inputs;
         charge_events(tick_events.clone(), work)?;
         let ordered_event_ids: Vec<WorldEventId> =
             tick_events.clone().map(|event| event.id).collect();

@@ -203,12 +203,14 @@ impl World {
         let source = self
             .validate_tick_consensus_source_node(self.tick_consensus_authority_source.as_str())?;
         let consensus_record = self.build_tick_consensus_record_from_event_refs(
-            self.state.time,
-            &source,
-            crate::TickConsensusSubmissionRole::Authority,
-            None,
+            super::tick_consensus::EventTickBlockInputs {
+                tick: self.state.time,
+                source_node_id: &source,
+                submission_role: crate::TickConsensusSubmissionRole::Authority,
+                committed_context: None,
+                state_root: state_root.clone(),
+            },
             tick_events.clone(),
-            state_root.clone(),
             None,
             &mut |_, _| Ok(()),
         )?;

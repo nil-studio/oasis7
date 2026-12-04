@@ -222,15 +222,17 @@ impl ReceiptSigner {
                 expected_consensus_height,
                 expected_receipts_root,
             ),
-            ReceiptSignerMode::ThresholdEd25519 { threshold, .. } => self.verify_threshold_ed25519(
-                receipt,
-                signature,
-                trusted_signers,
-                expected_consensus_height,
-                expected_receipts_root,
-                *threshold,
-                work,
-            ),
+            ReceiptSignerMode::ThresholdEd25519 { threshold, .. } => {
+                Self::verify_threshold_ed25519(
+                    receipt,
+                    signature,
+                    trusted_signers,
+                    expected_consensus_height,
+                    expected_receipts_root,
+                    *threshold,
+                    work,
+                )
+            }
         }
     }
 
@@ -354,7 +356,6 @@ impl ReceiptSigner {
     }
 
     fn verify_threshold_ed25519(
-        &self,
         receipt: &EffectReceipt,
         signature: &ReceiptSignature,
         trusted_signers: &BTreeMap<String, String>,
