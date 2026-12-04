@@ -6,6 +6,15 @@ use oasis7_world_state::{
 };
 use std::collections::BTreeSet;
 
+/// The caller's existing transaction I/O; this borrows, allocates nothing,
+/// and is not a source qualification, guard or durable confirmation.
+pub(super) struct ReceiptIo<'a, 'tx, 'io, R: MerkleNodeReader, W, C> {
+    pub(super) tx: &'a mut ExecutionTransaction<'tx, R>,
+    pub(super) source: &'a R,
+    pub(super) sink: &'a mut W,
+    pub(super) ctx: &'a mut ControlPageContext<'io, C>,
+    pub(super) maximum: usize,
+}
 struct Slot {
     id: String,
     _key: MemoryReservation,
@@ -172,20 +181,20 @@ impl ReceiptFrameState {
     pub(super) fn push<R, W, C>(
         &mut self,
         world: &World,
-        tx: &mut ExecutionTransaction<'_, R>,
-        source: &R,
-        sink: &mut W,
-        ctx: &mut ControlPageContext<'_, C>,
+        io: &mut ReceiptIo<'_, '_, '_, R, W, C>,
         stage: &mut EffectEventStage,
-        _metadata: &mut EffectOwnerMetadata,
         receipt: &crate::EffectReceipt,
-        maximum: usize,
     ) -> Result<u64, PagedActionError>
     where
         R: MerkleNodeReader + ValueNodeReader,
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let source = io.source;
+        let maximum = io.maximum;
+        let tx = &mut *io.tx;
+        let sink = &mut *io.sink;
+        let ctx = &mut *io.ctx;
         let original = read_indexed_effect_original(
             tx,
             source,

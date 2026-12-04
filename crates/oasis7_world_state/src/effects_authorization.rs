@@ -172,7 +172,15 @@ where
         effect_receipt_links: _,
     } = view;
     if let Some(index) = &revocation.task_terminals_v2 {
-        index.validate().map_err(ControlPageError::State)?;
+        match index
+            .validate_with_work(&mut |visits, bytes| order.prefix.ctx.charge_work(visits, bytes))
+        {
+            Ok(()) => {}
+            Err(crate::TaskTerminalValidationError::Callback(error)) => return Err(error),
+            Err(crate::TaskTerminalValidationError::Metadata(error)) => {
+                return Err(ControlPageError::State(error));
+            }
+        }
     }
     let count = order.head()?.count;
     // Canonical CBOR orders these text keys by encoded length, then bytes.

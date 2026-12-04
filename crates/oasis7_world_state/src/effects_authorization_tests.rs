@@ -8,6 +8,51 @@ use std::collections::BTreeMap;
 mod snapshot_tests;
 
 #[test]
+fn permanent_terminal_validation_uses_root_context_before_scan_and_matches_hot_bytes() {
+    let mut hot = Hot::populated(BTreeMap::new());
+    hot.revocation.task_terminals_v2 = Some(crate::task_terminal_v2::terminal_work_fixture());
+    let expected = hot.oracle();
+    with_order(&hot, |order| {
+        let mut output = Vec::new();
+        stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut output)?;
+        assert_eq!(output, expected);
+        Ok(())
+    })
+    .unwrap();
+    let result = with_order(&hot, |order| {
+        let baseline = order
+            .prefix
+            .source
+            .reads
+            .load(std::sync::atomic::Ordering::SeqCst);
+        // order.check consumes the first visit; the first validator visit must
+        // fail before record iteration, Plan validation, or any root output.
+        order.prefix.ctx.work.as_mut().unwrap().visits_remaining = 1;
+        let mut output = Vec::new();
+        let error =
+            stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut output).unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                ControlPageError::Value(ValueTreeError::ResourceLimited("control consumer visits"))
+            ),
+            "{error:?}"
+        );
+        assert!(output.is_empty());
+        assert_eq!(
+            order
+                .prefix
+                .source
+                .reads
+                .load(std::sync::atomic::Ordering::SeqCst),
+            baseline
+        );
+        Err::<(), _>(error)
+    });
+    assert!(result.is_err());
+}
+
+#[test]
 fn current_root_data_hash_matches_hot_and_codec_error_is_static_inside_phase() {
     let hot = Hot::populated(BTreeMap::from([(
         "link".into(),
