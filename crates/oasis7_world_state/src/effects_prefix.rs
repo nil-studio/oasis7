@@ -174,13 +174,28 @@ where
         }
     }
     pub(super) fn order(&mut self, kind: OrderKind) -> FrozenOrder<'_, 'a, 'tx, 'io, M, R, C> {
-        FrozenOrder { prefix: self, kind }
+        FrozenOrder {
+            prefix: self,
+            kind,
+            cache: None,
+        }
     }
+}
+
+// One order borrows exactly one immutable source/prefix and kind. Only node
+// records whose ID and both direct StateRoot anchors were checked enter this
+// fixed ring. No raw page, logical key, or unbounded index is retained.
+const ANCHORED_NODE_SLOTS: usize = 32;
+struct AnchoredNodes {
+    entries: [Option<Node>; ANCHORED_NODE_SLOTS],
+    next: usize,
+    _fee: MemoryReservation,
 }
 
 pub(super) struct FrozenOrder<'p, 'a, 'tx, 'io, M, R, C> {
     prefix: &'p mut FrozenEffectsPrefix<'a, 'tx, 'io, M, R, C>,
     kind: OrderKind,
+    cache: Option<AnchoredNodes>,
 }
 impl<M, R, C> FrozenOrder<'_, '_, '_, '_, M, R, C>
 where
@@ -221,6 +236,14 @@ where
         Ok(Some(value))
     }
     fn anchor(&mut self, n: Node, payload: bool) -> Result<[u8; 32]> {
+        let actual = self.read(n.id)?;
+        charge(self.prefix.ctx, 17, 2 * std::mem::size_of::<[u64; 17]>())?;
+        if <[u64; 17]>::from(actual) != <[u64; 17]>::from(n) {
+            return Err(bad("Effects cached node binding"));
+        }
+        Ok(if payload { actual.payload } else { actual.key })
+    }
+    fn read_anchor(&mut self, n: Node, payload: bool) -> Result<[u8; 32]> {
         let id = self
             .prefix
             .lookup(&self.kind.anchor(n.id, payload))?
@@ -353,14 +376,51 @@ where
     C: FnMut() -> bool,
 {
     fn read(&mut self, id: u64) -> Result<Node> {
+        self.check()?;
+        if self.cache.is_none() {
+            let fee = self
+                .prefix
+                .ctx
+                .memory
+                .reserve(std::mem::size_of::<AnchoredNodes>(), MemoryClass::Ordinary)?;
+            self.cache = Some(AnchoredNodes {
+                entries: [None; ANCHORED_NODE_SLOTS],
+                next: 0,
+                _fee: fee,
+            });
+        }
+        // Charge the complete bounded search even on a hit. A hit never
+        // replaces the live guard or source/pool checks above and below.
+        charge(
+            self.prefix.ctx,
+            ANCHORED_NODE_SLOTS as u64,
+            ANCHORED_NODE_SLOTS * std::mem::size_of::<u64>(),
+        )?;
+        let found = self
+            .cache
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .flatten()
+            .find(|n| n.id == id)
+            .copied();
+        if let Some(n) = found {
+            self.check()?;
+            return Ok(n);
+        }
         let n: Node = self
             .small(&self.kind.key(Some(id)))?
             .ok_or_else(|| bad("missing Effects node"))?;
         if n.id != id {
             return Err(bad("Effects node ID binding"));
         }
-        self.anchor(n, false)?;
-        self.anchor(n, true)?;
+        self.read_anchor(n, false)?;
+        self.read_anchor(n, true)?;
+        self.check()?;
+        let cache = self.cache.as_mut().unwrap();
+        cache.entries[cache.next] = Some(n);
+        cache.next = (cache.next + 1) % ANCHORED_NODE_SLOTS;
         Ok(n)
     }
     fn compare_nodes(&mut self, a: Node, b: Node) -> Result<Ordering> {

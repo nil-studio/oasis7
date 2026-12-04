@@ -17,9 +17,15 @@ where
     R: MerkleNodeReader + ValueNodeReader,
     C: FnMut() -> bool,
 {
+    let cache_on_entry = order.cache.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         stream(order, view, max_link_bytes, output)
     }));
+    // New read workspace belongs to this operation, including its error and
+    // unwind paths. Preserve a cache already owned by the caller on entry.
+    if !cache_on_entry {
+        drop(order.cache.take());
+    }
     match result {
         Ok(result) => {
             if result.is_err() {
