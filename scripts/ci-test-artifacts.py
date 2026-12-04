@@ -4598,6 +4598,8 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
     for name in (
         'wire3_membership_actual_world_noise_follower_installs_at_h_plus_two',
         'wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit',
+        'rotation_cases::bootstrap_rotation_live_cases::'
+        'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote',
     )
 )
 

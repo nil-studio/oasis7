@@ -972,6 +972,58 @@ def complete_partition_manifest(selected):
 
 
 class OrdinaryExclusiveExecution(unittest.TestCase):
+    def test_actual_four_live_bootstrap_rotation_owns_the_inline_cpu_budget(self):
+        case = (
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::'
+            'formal_read::tests::header_certificate_v3_tests::node_execution_tests::'
+            'node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::'
+            'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote'
+        )
+        selected = InlineExecutionSelection().selection()
+        manifest = complete_partition_manifest(selected)
+        self.assertEqual(artifacts._PRIMARY_RUNTIME_PACKAGE, 'oasis7_chain_runtime')
+        binary = manifest['binaries']['runtime-tests']
+        binary['tests'] = ['budgeted_original_retry', 'budgeted_seventeen_cycles', case]
+        binary['ignored_tests'] = []
+        entries = artifacts.expand_ordinary_batches(
+            artifacts.ordinary_entries(manifest), manifest['binaries'])
+        exclusive = [entry for entry in entries if entry.get('exclusive')]
+        self.assertEqual([entry['name'] for entry in exclusive], [case])
+        residual = next(entry for entry in entries
+                        if entry['binary'] == 'runtime-tests' and entry.get('batch'))
+        self.assertEqual(residual['skip_exact'], [case])
+        self.assertEqual(residual['count'], 2)
+        active, called = set(), []
+        lock = threading.Lock()
+
+        def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
+            with lock:
+                if name == case:
+                    self.assertFalse(active)
+                    self.assertEqual(env['RUST_TEST_THREADS'], '1')
+                    self.assertEqual(command[1:], ['--exact', case, '--test-threads=1'])
+                    self.assertEqual(expected_count, 1)
+                elif name == 'runtime-tests':
+                    self.assertEqual(command[1:], ['--exact', '--skip', case])
+                    self.assertEqual(expected_count, 2)
+                self.assertNotIn(case, active)
+                active.add(name)
+                called.append(name)
+            try:
+                time.sleep(0.01)
+                return parallel_native_receipt(suite, name, results, expected_count)
+            finally:
+                with lock:
+                    active.remove(name)
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(artifacts, 'load', return_value=(manifest, {})), \
+             patch.object(artifacts, 'native_cpu_budget', return_value=4), \
+             patch('ci_process_runner.run', side_effect=invoke):
+            artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
+        self.assertEqual(called.count(case), 1)
+        self.assertEqual(called.count('runtime-tests'), 1)
+
     def manifest(self, selected=None):
         selected = selected or complete_partition_selection()
         manifest = complete_partition_manifest(selected)
@@ -986,7 +1038,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
         entries = [entry for entry in artifacts.expand_ordinary_batches(
                    artifacts.ordinary_entries(manifest), manifest['binaries'])
                    if entry['binary'] == 'runtime-tests']
-        self.assertEqual(len(entries), 3)
+        self.assertEqual(len(entries), len(self.cases) + 1)
         residual = next(entry for entry in entries if entry.get('batch'))
         self.assertEqual(residual['skip_exact'], self.cases)
         singles = [entry for entry in entries if not entry.get('batch')]
@@ -1007,20 +1059,20 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
         entry = dict(binary='runtime-tests', batch=True, skip=[self.cases[0]])
         expanded = artifacts.expand_ordinary_batches([entry], manifest['binaries'])
         self.assertEqual([item['name'] for item in expanded if not item.get('batch')],
-                         [self.cases[1]])
+                         self.cases[1:])
         residual = next(item for item in expanded if item.get('batch'))
         self.assertEqual(residual['skip'], [self.cases[0]])
-        self.assertEqual(residual['skip_exact'], [self.cases[1]])
+        self.assertEqual(residual['skip_exact'], self.cases[1:])
         self.assertEqual(residual['count'], 2)
 
     def test_exact_skips_survive_exclusive_splitting_alongside_deferred_cases(self):
         manifest = self.manifest()
         entry = dict(binary='runtime-tests', batch=True, skip=[self.cases[0]], skip_exact=['unrelated'])
         expanded = artifacts.expand_ordinary_batches([entry], manifest['binaries'])
-        self.assertEqual([item['name'] for item in expanded if not item.get('batch')], [self.cases[1]])
+        self.assertEqual([item['name'] for item in expanded if not item.get('batch')], self.cases[1:])
         residual = next(item for item in expanded if item.get('batch'))
         self.assertEqual(residual['skip'], [self.cases[0]])
-        self.assertEqual(residual['skip_exact'], sorted(['unrelated', self.cases[1]]))
+        self.assertEqual(residual['skip_exact'], sorted(['unrelated', *self.cases[1:]]))
         self.assertEqual(residual['count'], 1)
         self.assertEqual(artifacts.expand_ordinary_batches(expanded, manifest['binaries']), expanded)
         excluded = dict(entry, skip_exact=['unrelated', *self.cases])
@@ -1048,9 +1100,9 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                        artifacts.ordinary_entries(manifest), manifest['binaries'])
                        if entry['binary'] == 'runtime-tests']
             with self.subTest(change=change):
-                self.assertEqual(len(entries), 2 if change == 'only-exclusive' else 1)
+                self.assertEqual(len(entries), len(self.cases) if change == 'only-exclusive' else 1)
                 self.assertEqual(sum(entry.get('exclusive', False) for entry in entries),
-                                 2 if change == 'only-exclusive' else 0)
+                                 len(self.cases) if change == 'only-exclusive' else 0)
 
     def test_ordinary_commands_keep_counts_environment_and_failure(self):
         manifest = self.manifest()
@@ -1060,7 +1112,8 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 self.assertEqual(suite, 'ordinary')
                 self.assertNotIn('OASIS7_FORMAL_TEST', env)
                 if name == 'runtime-tests':
-                    self.assertEqual(command[1:], ['--exact', '--skip', self.cases[0], '--skip', self.cases[1]])
+                    self.assertEqual(command[1:], ['--exact', *[
+                        arg for case in self.cases for arg in ('--skip', case)]])
                     self.assertEqual(expected_count, 2)
                 else:
                     self.assertIn(name, self.cases)
@@ -1081,7 +1134,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 else:
                     artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result',
                                       plan=selected, ordinary_partition='runtime')
-                self.assertEqual(runner.call_count, 3)
+                self.assertEqual(runner.call_count, len(self.cases) + 1)
 
     def test_inline_exclusive_jobs_never_overlap_another_harness(self):
         selected = InlineExecutionSelection().selection()
@@ -1108,7 +1161,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
              patch.object(artifacts, 'native_cpu_budget', return_value=4), \
              patch('ci_process_runner.run', side_effect=invoke):
             artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
-        self.assertEqual(sum(name in self.cases for name in calls), 2)
+        self.assertEqual(sum(name in self.cases for name in calls), len(self.cases))
         self.assertEqual(len(calls), len(set(calls)))
 
     def test_real_libtest_exact_skip_preserves_similar_names_and_counts(self):
