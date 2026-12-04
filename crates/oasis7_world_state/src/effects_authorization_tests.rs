@@ -352,3 +352,6 @@ fn invalid_existing_terminal_contract_rejects_before_root_output() {
     })
     .unwrap_err();
 }
+
+#[path = "effects_authorization_large_tests.rs"]
+mod large_tests;
