@@ -114,7 +114,7 @@ fn the_real_io_lease_blocks_retirement_and_gc_through_the_callback() {
     let asset = reference(DATA);
     scope
         .stream_verified_asset(&asset, 0, |_| {
-            assert_eq!(scope.state.lock().unwrap().leases, 1);
+            assert_eq!(scope.core.state.lock().unwrap().leases, 1);
             assert_eq!(scope.expire(601), Err(Error::Backpressure));
             assert_eq!(
                 scope.reconcile(
@@ -131,7 +131,7 @@ fn the_real_io_lease_blocks_retirement_and_gc_through_the_callback() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(scope.state.lock().unwrap().leases, 0);
+    assert_eq!(scope.core.state.lock().unwrap().leases, 0);
     assert_eq!(scope.expire(601).unwrap(), 1);
     f.store.prune_orphan_blobs().unwrap();
     assert!(!f.store.blob_path(&hex::encode(asset.cid)).unwrap().exists());
@@ -193,7 +193,7 @@ fn invalid_missing_expired_and_budget_rejections_never_call_the_consumer() {
         scope.stream_verified_asset(&asset, 0, |_| panic!("no workspace")),
         Err(Error::Backpressure)
     ));
-    assert_eq!(scope.state.lock().unwrap().leases, 0);
+    assert_eq!(scope.core.state.lock().unwrap().leases, 0);
     assert_eq!(f.budget.used(), INDEX_BYTES + held.bytes());
     drop(held);
     assert!(scope.stream_verified_asset(&asset, 0, |_| Ok(())).is_ok());
@@ -219,7 +219,7 @@ fn socket_failure_is_retryable_but_unknown_scope_outcome_cannot_mint_a_receipt()
         }),
         Err(Error::RecoveryRequired)
     ));
-    assert_eq!(scope.state.lock().unwrap().leases, 0);
+    assert_eq!(scope.core.state.lock().unwrap().leases, 0);
     assert_eq!(f.budget.used(), INDEX_BYTES);
     f.alive();
 }
@@ -270,11 +270,11 @@ fn damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins() {
             scope.renew_existing(asset.cid, asset.byte_len, 0),
             Err(Error::RecoveryRequired)
         );
-        assert_eq!(scope.state.lock().unwrap().leases, 0);
+        assert_eq!(scope.core.state.lock().unwrap().leases, 0);
         assert_eq!(f.budget.used(), INDEX_BYTES);
         assert!(
             f.store
-                .pin_scope_shard_path(&scope.scope, &hex::encode(asset.cid))
+                .pin_scope_shard_path(&scope.core.scope, &hex::encode(asset.cid))
                 .unwrap()
                 .exists()
         );
@@ -342,7 +342,7 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
                         .unwrap();
                 } else {
                     let publication = scope.begin_publication(0).unwrap();
-                    let _workspace = publication.reserve_stream_workspace().unwrap();
+                    let phase = publication.ordinary_phase().unwrap();
                     let mut writer = BaoVerifiedStreamWriter::new(
                         f.store.root().join(format!("mixed-{index}")),
                         reference(DATA).cid,
@@ -352,7 +352,7 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
                     .unwrap();
                     writer.push_chunk(DATA, &[]).unwrap();
                     let mut publication = publication;
-                    let receipt = writer.publish(&f.store, publication.scope()).unwrap();
+                    let receipt = publication.publish_verified(&phase, &mut writer).unwrap();
                     hold();
                     publication.commit(receipt).unwrap();
                 }
@@ -372,8 +372,8 @@ fn sixteen_actual_read_and_upload_phases_share_exactly_eight_mib() {
         release.1.notify_all();
     });
     assert_eq!(f.budget.used(), INDEX_BYTES);
-    assert_eq!(scope.state.lock().unwrap().leases, 0);
-    assert_eq!(scope.state.lock().unwrap().publications, 0);
+    assert_eq!(scope.core.state.lock().unwrap().leases, 0);
+    assert_eq!(scope.core.state.lock().unwrap().publications, 0);
     f.alive();
 }
 
@@ -402,7 +402,7 @@ fn caller_lease_protects_the_completion_tail_after_workspace_release() {
         (asset.cid, asset.byte_len)
     );
     assert_eq!(f.budget.used(), tail_charge);
-    assert_eq!(scope.state.lock().unwrap().publications, 0);
+    assert_eq!(scope.core.state.lock().unwrap().publications, 0);
     assert_eq!(scope.expire(601), Err(Error::Backpressure));
     assert_eq!(
         scope.reconcile(
@@ -532,11 +532,14 @@ fn sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases() {
                 if stage == 1 {
                     INDEX_BYTES + (8 << 20)
                 } else {
-                    INDEX_BYTES + 16 * (std::mem::size_of::<AssetLease<'_>>() + 64)
+                    INDEX_BYTES
+                        + 16 * (std::mem::size_of::<AssetLease<'_>>()
+                            + std::mem::size_of::<TicketCore>()
+                            + 128)
                 }
             );
-            assert_eq!(scope.state.lock().unwrap().leases, 16);
-            assert_eq!(scope.state.lock().unwrap().publications, 0);
+            assert_eq!(scope.core.state.lock().unwrap().leases, 16);
+            assert_eq!(scope.core.state.lock().unwrap().publications, 0);
             assert_eq!(scope.expire(601), Err(Error::Backpressure));
             f.alive();
             *gates.0.lock().unwrap() = stage;
@@ -544,7 +547,7 @@ fn sixteen_caller_owned_readers_release_workspaces_before_their_tail_leases() {
         }
     });
     assert_eq!(f.budget.used(), INDEX_BYTES);
-    assert_eq!(scope.state.lock().unwrap().leases, 0);
+    assert_eq!(scope.core.state.lock().unwrap().leases, 0);
 }
 
 #[test]
