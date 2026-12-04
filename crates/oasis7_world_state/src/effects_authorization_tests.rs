@@ -78,7 +78,7 @@ fn current_root_data_hash_matches_hot_and_codec_error_is_static_inside_phase() {
         assert!(
             matches!(
                 &error,
-                ControlPageError::Invalid("Effects authorization metadata codec")
+                ControlPageError::Execution(ExecutionError::Invalid("bounded State DATA"))
             ),
             "{error:?}"
         );

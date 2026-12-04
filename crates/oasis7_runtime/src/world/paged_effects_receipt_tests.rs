@@ -106,8 +106,22 @@ fn apply(
 }
 #[test]
 fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
-    for (linked, second) in [(false, false), (true, false), (true, true)] {
+    for (linked, second, alias) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
         let (mut hot, mut receipts) = fixture(linked, second);
+        if alias {
+            hot.capability_authorization_receipts
+                .get_mut("audit")
+                .unwrap()
+                .receipt_id = "renamed".into();
+            hot.refresh_capability_authorization_root().unwrap();
+            hot = World::from_snapshot(hot.snapshot(), hot.journal.clone()).unwrap();
+            hot.set_receipt_signer(crate::ReceiptSigner::hmac_sha256(b"cold-receipt-prefix"));
+        }
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(hot.clone(), &p);
@@ -238,11 +252,13 @@ fn hot_restored_matching_root_accepts_audit_key_distinct_from_record_id() {
     let original = snapshot.capability_authorization_receipts["audit"].clone();
     let mut restored = World::from_snapshot(snapshot, world.journal.clone()).unwrap();
     restored.ingest_receipt(receipts[0].clone()).unwrap();
-    assert_eq!(
-        restored.capability_authorization_receipts["audit"],
-        original
+    let inserted = &restored.capability_authorization_receipts["audit"];
+    assert_eq!(inserted.receipt_id, original.receipt_id);
+    assert!(
+        !restored
+            .capability_authorization_receipts
+            .contains_key("renamed")
     );
-    let inserted = &restored.capability_authorization_receipts["renamed"];
     assert_eq!(
         inserted.committed_effect_receipt_id.as_deref(),
         Some(receipts[0].intent_id.as_str())
@@ -252,7 +268,7 @@ fn hot_restored_matching_root_accepts_audit_key_distinct_from_record_id() {
             .committed_effect_receipt_ids
             .contains(&receipts[0].intent_id)
     );
-    assert_eq!(restored.capability_authorization_receipts.len(), 2);
+    assert_eq!(restored.capability_authorization_receipts.len(), 1);
 }
 
 #[test]
@@ -311,6 +327,7 @@ fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
             assert!(prepared.is_err());
             drop(prepared);
             assert!(ctx.is_poisoned());
+            drop(tx);
         } else {
             let prepared = prepared.unwrap();
             let guard = tx.guard();
@@ -330,7 +347,6 @@ fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
         assert_eq!(&**cold.roots, &**roots);
         assert!(cold.receipt_allocations.slots.is_empty());
         drop(ctx);
-        drop(tx);
         drop((roots, cold, p));
         assert_eq!(memory.used(), 0);
     }

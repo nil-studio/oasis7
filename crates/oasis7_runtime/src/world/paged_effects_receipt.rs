@@ -113,12 +113,6 @@ impl ReceiptFrameState {
                 "effect receipt authorization link has no audit receipt",
             )?);
         };
-        ctx.charge_work(1, add(audit_id.len(), audit.receipt_id.len())? as u64)?;
-        if audit.receipt_id != audit_id {
-            return Err(PagedActionError::Invalid(
-                "effect receipt audit key mismatch",
-            ));
-        }
         let (first, ids) = previous.map_or(
             (
                 &audit.committed_effect_receipt_id,
