@@ -17,7 +17,9 @@ use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, 
 use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
 use oasis7_world_state::{
     ActionEnvelope, CommittedRecipeOrigin, GameplaySubmissionOrigin,
-    control_page_cbor::{CONTROL_PAGE_RECORDS, ControlFamilyV1, ControlPageContext, capture_pending_actions},
+    control_page_cbor::{
+        CONTROL_PAGE_RECORDS, ControlFamilyV1, ControlPageContext, capture_pending_actions,
+    },
     snapshot_view::SnapshotView,
 };
 use std::{
@@ -165,7 +167,6 @@ fn limits() -> TransactionLimits {
     }
 }
 
-
 fn rotation_sample(bootstrap: bool) -> Action {
     let auth = serde_json::json!({
         "schema_version":1,"world_id":"pilot","chain_id":"pilot","genesis_digest":"genesis",
@@ -194,7 +195,6 @@ fn rotation_sample(bootstrap: bool) -> Action {
     }))
     .unwrap()
 }
-
 
 fn legacy_samples(stem: &str, count: usize) -> Vec<Action> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -256,7 +256,9 @@ fn verify_originals(records: &VecDeque<ActionEnvelope>) {
                     baseline.len(),
                     &mut context,
                 )
-                .unwrap_or_else(|error| panic!("original {index} {:?}: {error:?}", expected.action));
+                .unwrap_or_else(|error| {
+                    panic!("original {index} {:?}: {error:?}", expected.action)
+                });
             assert_eq!(&*actual, expected, "original {index}");
             assert!(actual.uses_budget(&memory));
             assert_eq!(encode_canonical_cbor(&*actual).unwrap(), baseline);
