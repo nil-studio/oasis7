@@ -38,7 +38,8 @@ impl Fixture {
         let mut writer = self.writer();
         writer.push_chunk(DATA, &[]).unwrap();
         let mut permit = scope.begin_publication(tick).unwrap();
-        let receipt = writer.publish(&self.store, permit.scope()).unwrap();
+        let phase = permit.ordinary_phase().unwrap();
+        let receipt = permit.publish_verified(&phase, &mut writer).unwrap();
         permit.commit(receipt).unwrap();
     }
     pub(super) fn refs(&self) -> BlobRefList {
@@ -208,7 +209,8 @@ fn invalid_upload_is_retryable_but_unknown_publication_and_manifest_io_poison() 
         } else {
             let mut writer = f.writer();
             writer.push_chunk(DATA, &[]).unwrap();
-            let receipt = writer.publish(&f.store, permit.scope()).unwrap();
+            let phase = permit.ordinary_phase().unwrap();
+            let receipt = permit.publish_verified(&phase, &mut writer).unwrap();
             if mode == 1 {
                 std::fs::create_dir(scope.core.lease_path.with_extension("pending")).unwrap();
             } else if mode == 2 {
@@ -294,7 +296,13 @@ fn wrong_receipt_and_explicit_unknown_commit_cannot_release_pins() {
     writer.push_chunk(DATA, &[]).unwrap();
     let mut permit = scope.begin_publication(0).unwrap();
     permit.scope();
-    let receipt = writer.publish(&f.store, &foreign.core.scope).unwrap();
+    let mut foreign_publication = foreign.begin_publication(0).unwrap();
+    let foreign_phase = foreign_publication.ordinary_phase().unwrap();
+    let receipt = foreign_publication
+        .publish_verified(&foreign_phase, &mut writer)
+        .unwrap();
+    drop(foreign_publication);
+    drop(foreign_phase);
     assert!(permit.commit(receipt).is_err());
     assert!(scope.expire(1000).is_err());
     f.alive();
