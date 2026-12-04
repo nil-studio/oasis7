@@ -199,6 +199,14 @@ fn runtime_work_gate_uses_the_same_counter_and_sticks_on_short_budget_or_cancel(
     assert!(ctx.charge_work(1, 3).is_err());
     assert!(ctx.is_poisoned());
     assert!(ctx.charge_work(0, 0).is_err());
+    let mut depth_io = quota();
+    let mut depth_work = work();
+    depth_work.max_depth = 3;
+    let mut depth_ctx =
+        ControlPageContext::new(&memory, &mut depth_io, depth_work, 10, || false).unwrap();
+    depth_ctx.charge_work_at_depth(1, 1, 3).unwrap();
+    assert!(depth_ctx.charge_work_at_depth(0, 0, 4).is_err());
+    assert!(depth_ctx.is_poisoned());
     for kind in 0..3 {
         let mut io = quota();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10, || false).unwrap();

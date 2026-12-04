@@ -144,9 +144,17 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     /// Debit this continuing work/cancellation context from a real Runtime
     /// consumer. This grants no layout, source, execution or commit authority.
     pub fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        self.charge_work_at_depth(visits, bytes, 0)
+    }
+    /// Check an actual nested value's depth against this same context before
+    /// debiting its work. No new depth policy or counter is created.
+    pub fn charge_work_at_depth(&mut self, visits: u64, bytes: u64, depth: usize) -> Result<()> {
         self.run(|ctx| {
             ctx.check()?;
             let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            if depth > work.max_depth {
+                return Err(ValueTreeError::ResourceLimited("control consumer depth").into());
+            }
             work.visits_remaining = work
                 .visits_remaining
                 .checked_sub(visits)
