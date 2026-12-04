@@ -845,3 +845,7 @@ pub use operations::{
 #[path = "effects_receipt_data.rs"]
 mod receipt_data;
 pub use receipt_data::read_indexed_effect_original;
+
+#[path = "effects_command_data.rs"]
+mod command_data;
+pub use command_data::contains_indexed_effect_reference;
