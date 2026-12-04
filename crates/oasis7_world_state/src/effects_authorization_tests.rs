@@ -8,6 +8,190 @@ use std::collections::BTreeMap;
 mod snapshot_tests;
 
 #[test]
+fn current_root_data_hash_matches_hot_and_codec_error_is_static_inside_phase() {
+    let hot = Hot::populated(BTreeMap::from([(
+        "link".into(),
+        CapabilityEffectReceiptLink {
+            authorization_receipt_id: "receipt".into(),
+        },
+    )]));
+    with_order(&hot, |order| {
+        let SourceAnchor::Current { tx, .. } = &order.prefix.anchor else {
+            panic!("current fixture")
+        };
+        let hash = indexed_effect_authorization_root(
+            tx,
+            order.prefix.source,
+            order.prefix.ctx,
+            &hot.view(),
+            &[],
+            1 << 20,
+        )?;
+        assert_eq!(
+            hex::encode(hash),
+            crate::commitment_envelope::compute_authorization_root_hex(&hot.view()).unwrap()
+        );
+        Ok(())
+    })
+    .unwrap();
+    // The parent part of this actual two-phase fixture is nonempty; damage its
+    // physical State node, not the authority DTO or a fabricated typed error.
+    let mut links = BTreeMap::new();
+    for i in 0..64 {
+        links.insert(
+            format!("link-{i}"),
+            CapabilityEffectReceiptLink {
+                authorization_receipt_id: "receipt".into(),
+            },
+        );
+    }
+    let hot = Hot::populated(links);
+    let result: Result<()> = with_order(&hot, |order| {
+        let SourceAnchor::Current { tx, .. } = &order.prefix.anchor else {
+            panic!("current fixture")
+        };
+        let id: [u8; 32] = hex::decode(&tx.parent_state_root(StateNamespaceV1::Effects).node_root)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let source = order.prefix.source;
+        let damaged = source
+            .memory
+            .reserve(1, MemoryClass::Ordinary)?
+            .retain(vec![0]);
+        let old = source
+            .nodes
+            .lock()
+            .unwrap()
+            .insert(id, std::sync::Arc::new(damaged))
+            .unwrap();
+        let baseline = source.memory.used();
+        let error = indexed_effect_authorization_root(
+            tx,
+            source,
+            order.prefix.ctx,
+            &hot.view(),
+            &[],
+            1 << 20,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                ControlPageError::Invalid("Effects authorization metadata codec")
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            source.memory.used(),
+            baseline,
+            "returned static error holds no retired codec allocation"
+        );
+        let damaged = source.nodes.lock().unwrap().insert(id, old).unwrap();
+        drop(damaged);
+        Err(error)
+    });
+    assert!(result.is_err());
+}
+
+#[test]
+fn overlay_length_admission_precedes_iterator_walk() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut budget = work();
+    budget.visits_remaining = 0;
+    let mut ctx = ControlPageContext::new(&memory, &mut q, budget, 1000, || false).unwrap();
+    let observed = std::cell::Cell::new(0);
+    let words = ["first", "second"];
+    let iter = words
+        .into_iter()
+        .inspect(|_| observed.set(observed.get() + 1));
+    assert!(text_lengths(&mut ctx, iter).is_err());
+    assert_eq!(observed.get(), 0);
+}
+
+#[test]
+fn receipt_two_field_projection_matches_hot_for_optional_and_set_transitions() {
+    for populated in [false, true] {
+        let mut hot = Hot::populated(BTreeMap::new());
+        let original = hot.receipts.get_mut("receipt").unwrap();
+        if populated {
+            let mut json = serde_json::to_value(&*original).unwrap();
+            for field in [
+                "root_receipt_id",
+                "grant_id",
+                "module_id",
+                "module_version",
+                "manifest_hash",
+                "catalog_snapshot_id",
+                "response_nonce",
+                "authorization_nonce_key_hash",
+                "denial_code",
+                "finality_block_hash",
+                "state_hash_after",
+            ] {
+                json[field] = json!(format!("{field}-{}", "é".repeat(1024)));
+            }
+            json["presenter"] = json!({"long":[{"body":"x".repeat(4096)}]});
+            json["budget_after"] = json!(4);
+            json["world_head_after"] = json!(9);
+            json["committed_effect_receipt_id"] = json!("old");
+            json["committed_effect_receipt_ids"] = json!(["old"]);
+            *original = serde_json::from_value(json).unwrap();
+        }
+        let mut other = original.clone();
+        other.receipt_id = "second".into();
+        hot.receipts.insert("second".into(), other);
+        let closures: Vec<_> = ["receipt", "second"]
+            .map(|id| ReceiptClosure {
+                receipt_id: id.into(),
+                first: Some(if populated { "old" } else { "new" }.into()),
+                committed: ["new".to_string(), "é".repeat(2048)]
+                    .into_iter()
+                    .chain(populated.then(|| "old".into()))
+                    .collect(),
+            })
+            .into();
+        let mut expected = hot.receipts.clone();
+        for closure in &closures {
+            let audit = expected.get_mut(&closure.receipt_id).unwrap();
+            audit.committed_effect_receipt_id = closure.first.clone();
+            audit.committed_effect_receipt_ids = closure.committed.clone();
+        }
+        assert_eq!(
+            encode_canonical_cbor(&ReceiptMap {
+                base: &hot.receipts,
+                closures: &closures.iter().collect::<Vec<_>>()
+            })
+            .unwrap(),
+            encode_canonical_cbor(&expected).unwrap()
+        );
+        let mut authority = hot.revocation.clone();
+        authority.world_service_results.clear();
+        let expected = encode_canonical_cbor(&AuthorizationRootCommitmentView {
+            receipts: &expected,
+            revocation: &authority,
+            ..hot.view()
+        })
+        .unwrap();
+        with_order(&hot, |order| {
+            let mut actual = Vec::new();
+            stream(
+                order,
+                &hot.view(),
+                &closures.iter().collect::<Vec<_>>(),
+                1 << 20,
+                &mut actual,
+            )?;
+            assert_eq!(actual, expected);
+            assert_eq!(Sha256::digest(actual), Sha256::digest(&expected));
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn existing_read_workspace_survives_stream_success_error_and_unwind() {
     let hot = Hot::populated(BTreeMap::from([(
         "link".into(),

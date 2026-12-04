@@ -550,7 +550,10 @@ pub use indexed_actions::*;
 #[path = "effects_order.rs"]
 mod effects_order;
 
-pub use effects_order::{EffectOwnerMetadata, IndexedEffectSnapshot, bootstrap_indexed_effects};
+pub use effects_order::{
+    EffectOwnerMetadata, IndexedEffectSnapshot, ReceiptClosure, bootstrap_indexed_effects,
+    indexed_effect_authorization_root,
+};
 
 pub use effects_order::{
     EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
