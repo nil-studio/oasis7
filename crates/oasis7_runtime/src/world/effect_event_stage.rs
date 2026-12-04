@@ -179,6 +179,16 @@ pub(super) struct ReadyEffectEventStage {
     journal_len: usize,
 }
 impl EffectEventStage {
+    /// Concrete event children share the pinned JSON clone model and work.
+    /// `depth` is the actual field position in that typed event schema.
+    pub(in crate::world) fn json_clone_allocation<C: FnMut() -> bool>(
+        value: &serde_json::Value,
+        depth: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<usize> {
+        ctx.qualify_owned_control_allocations()?;
+        memory::json(value, depth, &mut Admission { ctx })
+    }
     pub(super) fn clone_intent_parts<C: FnMut() -> bool>(
         parts: IntentParts<'_>,
         ctx: &mut ControlPageContext<'_, C>,
