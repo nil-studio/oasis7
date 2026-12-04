@@ -14,6 +14,18 @@ use oasis7_world_state::{
     commitment_envelope::WorldCommitmentEnvelope, control_page_cbor::*, snapshot_view::SnapshotView,
 };
 use std::sync::Arc;
+fn snapshot_authorization_view(snapshot: &oasis7_world_state::snapshot::Snapshot)
+    -> oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView<'_> {
+    oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView {
+        grants: &snapshot.capability_grants_v2,
+        revocation: &snapshot.capability_revocation_state,
+        invocation_contexts: &snapshot.capability_invocation_contexts,
+        budget_accounts: &snapshot.capability_budget_accounts,
+        nonce_records: &snapshot.capability_nonce_records,
+        receipts: &snapshot.capability_authorization_receipts,
+        effect_receipt_links: &snapshot.capability_effect_receipt_links,
+    }
+}
 #[derive(Debug)]
 pub enum PagedActionError {
     Page(ControlPageError),
@@ -348,19 +360,55 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ctx: &mut ControlPageContext<'_, C>,
         max_action_output: usize,
     ) -> Result<PagedActionSnapshot, PagedActionError> {
-        let view =
-            SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
-        let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
-        Ok(actions.into_snapshot(self.world.snapshot()))
+        ctx.contribute(|ctx| {
+            let view = SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
+            let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
+            let effects = if self.effects.is_some() {
+                let remaining = max_action_output.checked_sub(actions.reserved_control_bytes())
+                    .ok_or(PagedActionError::Invalid("combined control snapshot limit"))?;
+                Some(view.indexed_effect_snapshot(ctx, remaining)?)
+            } else { None };
+            let snapshot = actions.into_snapshot(self.world.snapshot());
+            Ok(match effects { Some(effects) => snapshot.with_effects(effects)?, None => snapshot })
+        })
     }
     pub fn commitment_envelope_v2<C: FnMut() -> bool>(
-        &self,
-        ctx: &mut ControlPageContext<'_, C>,
-        max_action_output: usize,
+        &self, ctx: &mut ControlPageContext<'_, C>, max_action_output: usize,
     ) -> Result<WorldCommitmentEnvelope, PagedActionError> {
-        let snapshot = self.snapshot(ctx, max_action_output)?;
-        Ok(WorldCommitmentEnvelope::v2_from_snapshot(&snapshot)?)
+        ctx.contribute(|ctx| {
+            use oasis7_world_state::commitment_envelope::{
+                ControlContinuationCommitmentView, GovernanceSidecarCommitmentView,
+                compute_business_state_root_digest32,
+            };
+            let snapshot = self.snapshot(ctx, max_action_output)?;
+            if self.effects.is_none() {
+                return Ok(WorldCommitmentEnvelope::v2_from_snapshot(&snapshot)?);
+            }
+            let view = SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
+            let authorization_root = view.effect_authorization_root_data(
+                &snapshot_authorization_view(&snapshot), ctx, max_action_output)?;
+            // Preserve the old cached-root check, without a second cold map
+            // capture or allocating another hexadecimal String.
+            if !snapshot.capability_authorization_root.is_empty() {
+                ctx.charge_work(1, 64 + snapshot.capability_authorization_root.len() as u64)?;
+                let mut hex = [0u8; 64];
+                for (n, byte) in authorization_root.iter().enumerate() {
+                    hex[2*n] = b"0123456789abcdef"[(byte >> 4) as usize];
+                    hex[2*n+1] = b"0123456789abcdef"[(byte & 15) as usize];
+                }
+                if snapshot.capability_authorization_root.as_bytes() != hex {
+                    return Err(PagedActionError::Invalid("cached cold authorization root"));
+                }
+            }
+            Ok(WorldCommitmentEnvelope::new_v2(
+                compute_business_state_root_digest32(&snapshot.state, &snapshot.manifest, &snapshot.policies)?,
+                authorization_root,
+                GovernanceSidecarCommitmentView::from_snapshot(&snapshot).digest32()?,
+                ControlContinuationCommitmentView::from_snapshot(&snapshot).digest32()?,
+            ))
+        })
     }
+
 }
 impl<'a, R> PreparedPagedActions<'a, R> {
     pub fn outcomes(&self) -> &[PagedActionOutcome] {

@@ -105,6 +105,13 @@ fn actual_single_world_emit_handoff_matches_hot_journal_and_consensus() {
         cold.world.runtime_backpressure_stats,
         hot.runtime_backpressure_stats
     );
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 8 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(snapshot.reserved_control_bytes() > 0);
+    let commitment = cold.commitment_envelope_v2(&mut ctx, 8 << 20).unwrap();
+    assert_eq!(commitment, WorldCommitmentEnvelope::v2_from_snapshot(&hot.snapshot()).unwrap());
 }
 #[test]
 fn policy_denial_then_emit_commits_one_continuous_event_allocator_and_exact_original_hash() {

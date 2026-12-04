@@ -754,6 +754,7 @@ pub fn bootstrap_indexed_actions<
 }
 /// Complete cold originals; all children are destroyed before their aggregate charge.
 pub struct IndexedActionSnapshot {
+    root: [u8; 32],
     actions: Vec<ActionEnvelope>,
     fee: MemoryReservation,
 }
@@ -765,6 +766,7 @@ impl std::ops::Deref for IndexedActionSnapshot {
 }
 /// Cold output charge only; remaining Hot DTO allocations keep their old contract.
 pub struct PagedActionSnapshot {
+    root: [u8; 32],
     snapshot: crate::snapshot::Snapshot,
     _actions: MemoryReservation,
 }
@@ -774,11 +776,29 @@ impl std::ops::Deref for PagedActionSnapshot {
         &self.snapshot
     }
 }
+impl PagedActionSnapshot {
+    /// Pair only DATA projected from the exact same RootSet. Both values and
+    /// their backing allocations remain owned until the combined DTO dies.
+    pub fn with_effects(mut self, effects: IndexedEffectSnapshot) -> Result<Self> {
+        if self.root != effects.root_digest() {
+            return Err(bad("mixed snapshot RootSet"));
+        }
+        effects.install_into(&mut self.snapshot, &mut self._actions)?;
+        Ok(self)
+    }
+    pub fn reserved_control_bytes(&self) -> usize {
+        self._actions.bytes()
+    }
+}
 impl IndexedActionSnapshot {
+    pub fn reserved_control_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
     pub fn into_snapshot(self, mut snapshot: crate::snapshot::Snapshot) -> PagedActionSnapshot {
-        let Self { actions, fee } = self;
+        let Self { root, actions, fee } = self;
         snapshot.pending_actions = actions;
         PagedActionSnapshot {
+            root,
             snapshot,
             _actions: fee,
         }
@@ -825,6 +845,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             }
             let fee = ctx.memory.reserve(vector_bytes, MemoryClass::Ordinary)?;
             let mut out = IndexedActionSnapshot {
+                root: cursor.scope,
                 actions: Vec::new(),
                 fee,
             };
