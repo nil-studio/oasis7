@@ -429,6 +429,88 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     assert_eq!(f.provider.expire(2399).unwrap(), 0);
 }
 
+#[test]
+fn upload_rejects_a_real_foreign_publication_phase_before_install_or_ack() {
+    let f = Storage::new();
+    let data = vec![67; 1024];
+    let cid = *blake3::hash(&data).as_bytes();
+    let manifest = f.path.join(format!(
+        ".orthogonal-leases-{}",
+        hex::encode(world_wire_id("world", "genesis"))
+    ));
+    let before = std::fs::read(&manifest).unwrap();
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!("new object")
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, &data, &[]).unwrap();
+    let foreign = upload.replace_with_foreign_phase_for_test();
+    let acknowledged = std::cell::Cell::new(false);
+    let result = upload.finish_transport(&f.current, |_, _| {
+        acknowledged.set(true);
+        Ok(())
+    });
+    assert!(matches!(
+        result,
+        Err(BlobError::Retention(RetentionError::Invalid))
+    ));
+    assert!(!acknowledged.get());
+    assert!(!f.store.has(&hex::encode(cid)).unwrap());
+    assert_eq!(std::fs::read(manifest).unwrap(), before);
+    drop(foreign);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+
+#[test]
+fn upload_existing_target_race_validates_the_actual_decoder_tail_before_ack() {
+    for damage in 0..4 {
+        let f = Storage::new();
+        let data = vec![68; 1024];
+        let cid = *blake3::hash(&data).as_bytes();
+        let BlobAdmission::Upload(permit) =
+            f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+        else {
+            panic!("target must initially be absent")
+        };
+        assert!(!f.store.has(&hex::encode(cid)).unwrap());
+        let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+        upload.push_chunk(&f.current, &data, &[]).unwrap();
+        assert_eq!(f.store.put_bytes(&data).unwrap(), hex::encode(cid));
+        let path = f
+            .store
+            .blobs_dir()
+            .join(format!("{}.blob", hex::encode(cid)));
+        let mut bytes = std::fs::read(&path).unwrap();
+        match damage {
+            0 => {}
+            1 => *bytes.last_mut().unwrap() ^= 1,
+            2 => {
+                bytes.pop();
+            }
+            3 => bytes.push(0),
+            _ => unreachable!(),
+        }
+        std::fs::write(path, bytes).unwrap();
+        let acknowledged = std::cell::Cell::new(false);
+        let result = upload.finish_transport(&f.current, |_, _| {
+            acknowledged.set(true);
+            Ok(())
+        });
+        assert_eq!(result.is_ok(), damage == 0, "damage={damage}: {result:?}");
+        assert_eq!(acknowledged.get(), damage == 0);
+        assert_eq!(f.budget.used(), INDEX_BYTES);
+        if damage == 0 {
+            assert_eq!(f.store.get(&hex::encode(cid)).unwrap(), data);
+        } else {
+            assert!(matches!(
+                f.provider.presign(&f.current, f.authorize(&data)),
+                Err(BlobError::Retention(RetentionError::RecoveryRequired))
+            ));
+        }
+    }
+}
+
 #[path = "orthogonal_blob_read_http_tests.rs"]
 mod http;
 
