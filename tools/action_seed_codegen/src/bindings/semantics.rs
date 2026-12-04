@@ -1,5 +1,6 @@
 //! Lexical bindings actually referenced by the reviewed custom AST nodes.
 //! Unrelated declarations/imports are not an approval dependency.
+use super::effects::identity_for;
 use super::*;
 use syn::visit::{self, Visit};
 
@@ -89,6 +90,15 @@ impl References<'_> {
             format!("{target:?} associated={:?}", &parts[at..]),
         );
         if let Target::Definition(id) = target {
+            self.graph.pin_effect_type(&id)?;
+            if at < parts.len() {
+                self.graph
+                    .effect_methods
+                    .borrow_mut()
+                    .entry(self.module.clone())
+                    .or_default()
+                    .insert(parts[at].clone());
+            }
             let module = module_key(&id.package, &id.module);
             if let Some(item) = self.graph.modules[&module]
                 .items
@@ -109,6 +119,15 @@ impl<'ast> Visit<'ast> for References<'_> {
         visit::visit_path(self, path);
     }
     fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.graph
+            .effect_methods
+            .borrow_mut()
+            .entry(self.module.clone())
+            .or_default()
+            .insert(call.method.to_string());
+        visit::visit_expr_method_call(self, call);
+    }
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         if self.error.is_some() {
             return;
@@ -149,13 +168,22 @@ impl Graph {
         self.pin_semantic_in(&self.file_module(file)?, item)
     }
 
-    fn pin_semantic_in(&self, module: &str, item: &Item) -> Result<(), String> {
+    pub(super) fn pin_semantic_in(&self, module: &str, item: &Item) -> Result<(), String> {
         let ast = item.to_token_stream().to_string();
         let identity = format!("{module}:{}", blake3::hash(ast.as_bytes()));
         if !self.semantic_nodes.borrow_mut().insert(identity.clone()) {
             return Ok(());
         }
         self.record(format!("binding.semantic_node.{identity}"), ast);
+        match item {
+            Item::Struct(item) => {
+                self.pin_effect_type(&identity_for(self, module, &item.ident.to_string())?)?;
+            }
+            Item::Enum(item) => {
+                self.pin_effect_type(&identity_for(self, module, &item.ident.to_string())?)?;
+            }
+            _ => {}
+        }
         let mut locals = Locals::default();
         locals.visit_item(item);
         // A declaration's own name is a real type binding, not a function local.

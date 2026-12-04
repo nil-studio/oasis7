@@ -983,12 +983,11 @@ fn closed_model(root: &Path) -> Result<(Model, String), String> {
         let (path, _) = &model.types[&name];
         closed.insert(model.graph.definition(path, &name)?);
     }
-    model.graph.audit_implementations(&closed)?;
+    model.graph.audit_closed_effects(closed)?;
     Ok((model, source))
 }
 
-fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
-    let (model, source) = closed_model(root)?;
+fn validate_semantic_contracts(root: &Path, model: &Model, inspect: bool) -> Result<(), String> {
     // Each manually implemented semantic node is pinned separately. Regeneration
     // may not silently accept changed custom/default semantics.
     let contracts = root.join("tools/action_seed_codegen/semantic_contracts.txt");
@@ -1005,6 +1004,15 @@ fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let expected = std::fs::read_to_string(&contracts).map_err(|e| e.to_string())?;
     if actual != expected {
         return Err("custom/default semantic contract changed; review and update explicit adapters before regeneration".into());
+    }
+    Ok(())
+}
+
+fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
+    let (model, source) = closed_model(root)?;
+    validate_semantic_contracts(root, &model, inspect)?;
+    if inspect {
+        return Ok(());
     }
     let mut manifest =
         String::from("# Type\tSource declaration\tBLAKE3 of normalized declaration AST\n");
@@ -1120,3 +1128,6 @@ fn main() {
         std::process::exit(1)
     }
 }
+
+#[cfg(test)]
+mod effect_tests;

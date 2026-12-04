@@ -63,9 +63,10 @@ fn has_item_tokens(tokens: proc_macro_tokens::TokenStream) -> bool {
     // Never call such a payload inert merely because the callee is standard.
     tokens.into_iter().any(|token| match token {
         proc_macro_tokens::TokenTree::Ident(name) => {
-            ["impl", "macro_rules"].contains(&name.to_string().as_str())
+            ["impl", "macro_rules", "use", "mod", "trait"].contains(&name.to_string().as_str())
         }
         proc_macro_tokens::TokenTree::Group(group) => has_item_tokens(group.stream()),
+        proc_macro_tokens::TokenTree::Punct(p) => p.as_char() == '#',
         _ => false,
     })
 }
@@ -292,7 +293,7 @@ impl Graph {
         let module = self.file_module(file)?;
         self.verify_module_derives(&module, attributes)
     }
-    fn verify_module_derives(
+    pub(super) fn verify_module_derives(
         &self,
         module: &str,
         attributes: &[syn::Attribute],
@@ -438,6 +439,7 @@ impl Graph {
         mac: &syn::Macro,
         seen: &mut BTreeSet<String>,
     ) -> Result<(), String> {
+        self.audit_macro_attributes(module, mac.tokens.clone())?;
         let path = names(&mac.path);
         let rendered = mac.path.to_token_stream().to_string();
         let name = path.last().ok_or("empty macro")?;
@@ -519,6 +521,8 @@ impl Graph {
         if !seen.insert(visit.clone()) {
             return Err("cyclic macro implementation binding".into());
         }
+        self.audit_macro_attributes(&owner, definition.mac.tokens.clone())
+            .map_err(|e| format!("{e} in invoked macro {}", id.name))?;
         if has_sensitive_template_impl(definition.mac.tokens.clone(), self, &owner)? {
             return Err(format!(
                 "sensitive implementation macro needs an explicit typed adapter: {}",
@@ -689,6 +693,11 @@ impl Audit<'_> {
             let name = mac.path.segments[0].ident.to_string();
             for scope in self.locals.iter().rev() {
                 if let Some(Local::Macro(definition)) = scope.get(&name) {
+                    self.graph
+                        .audit_macro_attributes(&self.module, definition.mac.tokens.clone())
+                        .map_err(|e| format!("{e} in invoked local macro {name}"))?;
+                    self.graph
+                        .audit_macro_attributes(&self.module, mac.tokens.clone())?;
                     if has_sensitive_template_impl(
                         definition.mac.tokens.clone(),
                         self.graph,
@@ -816,9 +825,16 @@ impl Audit<'_> {
         if test_only(&item.attrs) {
             return Ok(());
         }
-        let Some((_, trait_path, _)) = &item.trait_ else {
-            return Ok(());
-        };
+
+        if item.trait_.is_none() && !self.graph.has_effect_method(item) {
+            let name = match &*item.self_ty {
+                Type::Path(path) => path.path.segments.last().map(|part| part.ident.to_string()),
+                _ => None,
+            };
+            if !name.is_some_and(|name| self.closed.iter().any(|id| id.name == name)) {
+                return Ok(());
+            }
+        }
         let mut generic = BTreeMap::new();
         for p in &item.generics.params {
             if let syn::GenericParam::Type(p) = p {
@@ -831,6 +847,26 @@ impl Audit<'_> {
         let target = target
             .map_err(|e| format!("{e}: {} in {}", item.self_ty.to_token_stream(), self.module))?;
         let Some(Target::Definition(id)) = target else {
+            // A blanket implementation can compete with a reviewed custom
+            // method even when its Self is a generic parameter. Pin the full
+            // candidate rather than assuming that concrete Self is required.
+            if self.graph.has_effect_method(item)
+                && (Graph::blanket_self(item)
+                    || matches!(target, Some(Target::Builtin(_) | Target::External(_, _))))
+            {
+                let _recording = self.graph.recording(true);
+                if let Some((_, trait_path, _)) = &item.trait_ {
+                    self.graph.pin_method_trait(&self.module, trait_path)?;
+                }
+                self.graph.record(
+                    format!(
+                        "binding.generic_method_candidate.{}.{}",
+                        self.module,
+                        blake3::hash(item.to_token_stream().to_string().as_bytes())
+                    ),
+                    item.to_token_stream().to_string(),
+                );
+            }
             return Ok(());
         };
         if !self.closed.contains(&id) {
@@ -838,6 +874,18 @@ impl Audit<'_> {
         }
         let _recording = self.graph.recording(true);
         self.self_target(&item.self_ty, &mut BTreeSet::new())?;
+        let Some((_, trait_path, _)) = &item.trait_ else {
+            self.graph.pin_called_methods(&self.module, item)?;
+            self.graph.record(
+                format!("binding.inherent.{}", self.module),
+                format!("{id:?} {}", item.to_token_stream()),
+            );
+            return Ok(());
+        };
+        self.graph.record(
+            format!("binding.closed_trait_impl.{}", self.module),
+            format!("{id:?} {}", item.to_token_stream()),
+        );
         let Some(actual) = self.resolve_path(trait_path)? else {
             return Ok(());
         };
@@ -876,8 +924,9 @@ impl Audit<'_> {
                 ));
             }
             let allowed = match role.as_str() {
-                "Serialize" => ["Action", "MaterialLedgerId"].contains(&id.name.as_str()),
-                "Deserialize" => id.name == "GeoPos",
+                "Serialize" | "Deserialize" => {
+                    self.graph.reviewed_semantic_impl(&self.module, item)
+                }
                 // The generator separately admits every *invoked* default
                 // through default_type(). Other existing manual defaults do
                 // not execute while reading, but pin them so a later change

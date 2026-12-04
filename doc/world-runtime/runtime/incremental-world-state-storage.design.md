@@ -457,6 +457,8 @@ Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4
 
 原类型引用、生成 public 出口与 alias/re-export 必须解析到同一 package/module/declaration。仓库专用解析器只接受当前受审语法子集，闭合实际走过的绑定与 custom AST 调用；未知或歧义绑定拒绝。五个 owner 的 production 可达 AST 另作完整敏感 impl/宏/proc 检查，包含 inline module 与函数 block，不能因不在类型声明文件而漏过 Drop。Serde 属性按实际 site/type kind 验证，未实现的 container default/rename 或未受审转换 serializer 不得静默忽略。
 
+字段 schema 与 custom effect 闭包分开：最终 Serialize 真实构造、返回、字段与自由调用触达的私有 wrapper、borrowed payload、tag 和 helper 类型同样核完整 inherent/敏感 trait impl；实际调用方法的本地 trait、匿名/glob 导入与 generic impl 候选进入受审绑定，不能只比较 concrete Self 名称。当前专用解析器不做通用 method 类型推导，无法闭合的作用域或动态候选拒绝；未调用方法的 body 不扩展执行路径，但相关 inherent impl 变更仍须重审。实例化宏的模板、调用参数与标准宏 opaque tokens 另核属性和声明形状，未知 proc/derive、动态方法或无法证明的命名注入拒绝；未调用宏定义不冒充执行 effect。
+
 持久批准由原 custom 语义细项和排序、长度分帧的闭合绑定图摘要组成；`--inspect-graph` 提供同一图的完整可读节点与路由。普通生成只比较批准摘要，不自动更新；无关函数、impl 或未消费 import 不进入图。相关绑定重定向、实际调用 helper body 或受审 custom 语义变化必须显式重审，不能仅更新全源 SHA 后继续旧 adapter。
 
 已用 serde/schemars derive 与 JSON 表达式宏按真实 package ID、version、source、checksum 闭合其锁定依赖链及相关 patch/replace；不能只钉重导出 serde 的条目而遗漏 serde_derive。当前受信链要求有校验和的 registry 源，缺失、歧义或未受审的本地/Git 宏源拒绝生成，不扩大为锁定整个 workspace。

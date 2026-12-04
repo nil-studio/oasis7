@@ -11,6 +11,7 @@ use std::{
 mod tests;
 
 mod audit;
+mod effects;
 mod locked;
 mod semantics;
 
@@ -87,6 +88,8 @@ pub(super) struct Graph {
     contracts: RefCell<BTreeMap<String, String>>,
     candidates: RefCell<Vec<BTreeMap<String, String>>>,
     semantic_nodes: RefCell<BTreeSet<String>>,
+    effect_types: RefCell<BTreeSet<Identity>>,
+    effect_methods: RefCell<BTreeMap<String, BTreeSet<String>>>,
     recording: Cell<bool>,
     loading: BTreeSet<PathBuf>,
 }
@@ -261,6 +264,8 @@ impl Graph {
             contracts: RefCell::new(BTreeMap::new()),
             candidates: RefCell::new(Vec::new()),
             semantic_nodes: RefCell::new(BTreeSet::new()),
+            effect_types: RefCell::new(BTreeSet::new()),
+            effect_methods: RefCell::new(BTreeMap::new()),
             recording: Cell::new(true),
             loading: BTreeSet::new(),
         };
@@ -354,6 +359,11 @@ impl Graph {
             self.digest()
         );
         out += &format!("Kinds: {kinds:?}\n");
+        out += &format!(
+            "Custom effect types: {}; method scopes: {}\n",
+            self.effect_types.borrow().len(),
+            self.effect_methods.borrow().len()
+        );
         for (key, value) in contracts {
             out += &format!("\n{key} [{} bytes]\n{value}\n", value.len());
         }
