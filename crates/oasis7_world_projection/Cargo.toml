@@ -15,5 +15,3 @@ serde_json = "1"
 serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 
 [features]
-test_tier_required = []
-test_tier_full = ["test_tier_required"]
