@@ -788,7 +788,7 @@ class Ownership(unittest.TestCase):
                         if isinstance(dependency, dict) and 'path' in dependency:
                             pending.append(dependency.get('package', name))
         tools = manifest('oasis7_protocol_tools')
-        self.assertEqual(tools['features']['default'], [])
+        self.assertEqual(tools['features'].get('default', []), [])
         self.assertNotIn('oasis7', tools['dev-dependencies'])
         self.assertEqual(tools['dev-dependencies']['oasis7_runtime'], {
             'path': '../oasis7_runtime',
@@ -802,7 +802,7 @@ class Ownership(unittest.TestCase):
 
     def test_client_production_does_not_enable_world_execution_features(self):
         data = manifest('oasis7_client_cli')
-        self.assertEqual(data['features']['default'], [])
+        self.assertEqual(data['features'].get('default', []), [])
         if 'oasis7' in data['dependencies']:
             self.assertIs(data['dependencies']['oasis7']['default-features'], False)
             self.assertFalse(data['dependencies']['oasis7'].get('features', []))
@@ -810,7 +810,7 @@ class Ownership(unittest.TestCase):
         codec = data['dependencies']['oasis7_viewer_codec']
         self.assertFalse(codec.get('features', []))
         codec_manifest = manifest('oasis7_viewer_codec')
-        self.assertEqual(codec_manifest['features']['default'], [])
+        self.assertEqual(codec_manifest['features'].get('default', []), [])
         self.assertEqual(codec_manifest['features']['test_tier_required'], [])
         self.assertNotIn('legacy-server', codec_manifest['features'])
         self.assertFalse(any(name.startswith('native_') for name in codec_manifest['features']))
@@ -821,7 +821,7 @@ class Ownership(unittest.TestCase):
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)
         self.assertEqual(codec.get('default-features'), False)
-        self.assertEqual(manifest('oasis7_runtime_host')['features']['default'], [])
+        self.assertEqual(manifest('oasis7_runtime_host')['features'].get('default', []), [])
 
     def test_storage_and_protocol_consumers_have_direct_owners(self):
         for package in ('oasis7_consensus', 'oasis7_wasm_materializer'):

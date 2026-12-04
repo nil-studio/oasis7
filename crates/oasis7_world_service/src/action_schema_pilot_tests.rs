@@ -1,6 +1,9 @@
 //! P0-A design experiment only: real Action types and existing resource/CBOR APIs.
-//! No production entrypoint, full schema, or independent allocator qualification.
-use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, MaterialTransitPriority};
+//! Strict sample path; no production entrypoint or independent allocator qualification.
+//! The separate inventory experiment is deliberately NOT a bounded decoder.
+use oasis7_agent_api::world_action::{
+    Action, GeoPos, MaterialLedgerId, MaterialTransitPriority, WorldRuleCommandV1,
+};
 use oasis7_proto::{
     cbor_decode_preflight::{
         CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
@@ -274,6 +277,12 @@ impl Seed for String {
     }
 }
 
+impl Seed for u8 {
+    fn read(input: &[u8], frame: &mut Frame<'_, '_>) -> Result<Self> {
+        u8::try_from(i64::read(input, frame)?).map_err(|_| Error::Invalid)
+    }
+}
+
 impl Seed for i64 {
     fn read(input: &[u8], frame: &mut Frame<'_, '_>) -> Result<Self> {
         let mut c = Cursor::new(input, frame.meter);
@@ -395,6 +404,23 @@ impl Seed for GeoPos {
     }
 }
 
+impl Seed for WorldRuleCommandV1 {
+    fn read(input: &[u8], frame: &mut Frame<'_, '_>) -> Result<Self> {
+        let record = Record::scan(input, ["kind", "data"], frame.meter)?;
+        let tag = text(record.required("kind", frame.meter)?, frame.meter)?;
+        let data = record.required("data", frame.meter)?;
+        match tag {
+            "OpenOrganizationProtection" => record!(data, frame, Self::OpenOrganizationProtection, {
+                organization_id: required
+            }),
+            "DepositOrganizationEstate" => record!(data, frame, Self::DepositOrganizationEstate, {
+                organization_id: required, material: required, amount: required, held_in_trust: required
+            }),
+            _ => Err(Error::Unsupported),
+        }
+    }
+}
+
 fn decode_fields(input: &[u8], frame: &mut Frame<'_, '_>) -> Result<Action> {
     let envelope = Record::scan(input, ["type", "data"], frame.meter)?;
     let tag = text(envelope.required("type", frame.meter)?, frame.meter)?;
@@ -405,6 +431,12 @@ fn decode_fields(input: &[u8], frame: &mut Frame<'_, '_>) -> Result<Action> {
         }),
         "QueryObservation" => record!(data, frame, Action::QueryObservation, {
             agent_id: required
+        }),
+        "DeployModuleArtifact" => record!(data, frame, Action::DeployModuleArtifact, {
+            publisher_agent_id: required, wasm_hash: required, wasm_bytes: required
+        }),
+        "WorldRule" => record!(data, frame, Action::WorldRule, {
+            actor_id: required, request_id: required, command: required
         }),
         "TransferMaterial" => record!(data, frame, Action::TransferMaterial, {
             requester_agent_id: required, from_ledger: required, to_ledger: required,
@@ -457,7 +489,7 @@ fn decode(input: &[u8], meter: &Meter<'_>) -> Result<ReservedValue<Action>> {
     Ok(frame.retained.retain(action))
 }
 
-fn sample_actions() -> [Action; 4] {
+fn sample_actions() -> [Action; 6] {
     [
         Action::MoveAgent {
             agent_id: "pilot-agent".into(),
@@ -489,6 +521,21 @@ fn sample_actions() -> [Action; 4] {
             route_id: None,
             route_ids: Vec::new(),
             auto_reroute: false,
+        },
+        Action::DeployModuleArtifact {
+            publisher_agent_id: "pilot-publisher".into(),
+            wasm_hash: "pilot-hash".into(),
+            wasm_bytes: (0..=255).cycle().take(4096).collect(),
+        },
+        Action::WorldRule {
+            actor_id: "pilot-owner".into(),
+            request_id: "pilot-rule".into(),
+            command: WorldRuleCommandV1::DepositOrganizationEstate {
+                organization_id: "pilot-org".into(),
+                material: "ore".into(),
+                amount: 37,
+                held_in_trust: true,
+            },
         },
     ]
 }
@@ -579,3 +626,8 @@ fn strict_pilot_rejects_duplicate_unknown_truncated_and_uncovered() {
     assert!(matches!(decode(&input, &meter), Err(Error::Unsupported)));
     assert_eq!(budget.used(), 0);
 }
+
+#[path = "action_schema_pilot_inventory.rs"]
+mod inventory;
+#[path = "action_schema_pilot_consumers.rs"]
+mod consumers;

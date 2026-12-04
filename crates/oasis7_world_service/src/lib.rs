@@ -96,3 +96,6 @@ pub mod orthogonal_blob;
 pub mod orthogonal_blob_read_http;
 
 pub mod orthogonal_blob_data_http;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod action_schema_pilot_tests;

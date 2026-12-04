@@ -31,6 +31,7 @@ cap-std = "4"
 oasis7_simulator = { path = "../oasis7_simulator", default-features = false }
 
 [dev-dependencies]
+syn = { version = "2", features = ["full"] }
 oasis7_world_state = { path = "../oasis7_world_state", features = ["test-support"] }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test_tier_required"] }
 
