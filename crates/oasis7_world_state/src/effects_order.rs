@@ -693,6 +693,7 @@ impl<'a, 'tx, 'io, M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, 
     }
     // Each edge is descended/popped once; only the bounded path and one prior
     // fixed node survive a callback. SMT/value lookup IO is still fully charged.
+    #[cfg(test)]
     fn inorder(&mut self, visit: impl FnMut(&mut Self, Node) -> Result<()>) -> Result<u64> {
         let head = self.head()?;
         inorder(self, head, visit)
@@ -828,7 +829,7 @@ impl<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> 
 
 #[path = "effects_bootstrap.rs"]
 mod owner_bootstrap;
-pub use owner_bootstrap::{EffectOwnerMetadata, bootstrap_indexed_effects};
+pub use owner_bootstrap::{EffectBootstrapView, EffectOwnerMetadata, bootstrap_indexed_effects};
 
 #[path = "effects_identity.rs"]
 mod identity;

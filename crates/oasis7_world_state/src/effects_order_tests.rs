@@ -423,9 +423,11 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     .unwrap();
     let roots = (*bootstrap_indexed_effects(
         &parent,
-        &pending,
-        &inflight,
-        &links,
+        EffectBootstrapView {
+            pending: &pending,
+            inflight: &inflight,
+            links: &links,
+        },
         metadata,
         &pages,
         &mut pages.clone(),

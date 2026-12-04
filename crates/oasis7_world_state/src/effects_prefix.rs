@@ -22,7 +22,7 @@ struct Delta {
 enum SourceAnchor<'a, 'tx, M> {
     Current {
         tx: &'a ExecutionTransaction<'tx, M>,
-        guard: PreparedGuard,
+        guard: Box<PreparedGuard>,
         live: ExecutionFence,
     },
     Immutable {
@@ -75,6 +75,7 @@ where
         tx.validate_read_source_guard(&guard, live)?;
         let mut fee = ctx.memory.reserve(
             std::mem::size_of::<Self>()
+                + std::mem::size_of::<PreparedGuard>()
                 + EXECUTION_MAX_WRITES * std::mem::size_of::<Delta>()
                 + 8192, // bounded inorder path, fixed metadata and comparison buffers
             MemoryClass::Ordinary,
@@ -119,7 +120,7 @@ where
             delta,
             anchor: SourceAnchor::Current {
                 tx,
-                guard,
+                guard: Box::new(guard),
                 live: *live,
             },
             state_on_entry: ctx.state_data.is_some(),

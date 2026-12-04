@@ -53,9 +53,11 @@ impl Data {
             ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
         let roots = bootstrap_indexed_effects(
             &RootSetV1::empty("effect-dto".into(), [7; 32]).unwrap(),
-            pending,
-            inflight,
-            links,
+            EffectBootstrapView {
+                pending,
+                inflight,
+                links,
+            },
             metadata(),
             &source,
             &mut source.clone(),
