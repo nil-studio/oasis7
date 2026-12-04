@@ -16,4 +16,4 @@ oasis7_game_client = { path = "../oasis7_game_client", default-features = false 
 
 [features]
 test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_full = []
