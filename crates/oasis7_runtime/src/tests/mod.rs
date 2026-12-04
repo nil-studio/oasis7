@@ -123,10 +123,11 @@ mod capability_authorization_transaction_regressions;
 mod capability_command_raw_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod capability_effect_receipt_raw_publication_transaction_regressions;
+mod capability_effect_receipt_recovery;
+mod capability_effect_receipt_service_result;
 mod capability_grant_v2;
 mod capability_grant_v2_catalog;
 mod capability_grant_v2_fixture;
-mod capability_effect_receipt_service_result;
 #[cfg(feature = "test_tier_full")]
 mod capability_grant_v2_lifecycle;
 #[cfg(feature = "test_tier_full")]
