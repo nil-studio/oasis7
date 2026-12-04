@@ -1,0 +1,190 @@
+use super::*;
+use std::cell::Cell;
+
+const CHILD: &str = "O7_BOUNDED_ROOT_DIGEST_COLD_CHILD";
+
+#[test]
+fn bounded_root_set_digest_cold_cache() {
+    if std::env::var_os(CHILD).is_none() {
+        let roots = RootSetV1::empty("cold-root".into(), [7; 32]).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "incremental_execution::root_set::bounded_tests::bounded_root_set_digest_cold_cache",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("O7_BOUNDED_ROOT_EMPTY", &roots.state[0].node_root)
+            .env("O7_BOUNDED_ROOT_EXPECTED", hex::encode(roots.digest().unwrap()))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(stdout.contains("1 passed; 0 failed"), "{stdout}");
+        return;
+    }
+    // Construct exact parent metadata without invoking empty()/validate()/the
+    // legacy digest. This subprocess starts with the global cache untouched.
+    assert!(!StateRootV1::empty_cache_is_initialized());
+    let empty = std::env::var("O7_BOUNDED_ROOT_EMPTY").unwrap();
+    let roots = RootSetV1 {
+        world_id: "cold-root".into(),
+        genesis_config: [7; 32],
+        height: 0,
+        simulation_tick: 0,
+        state: std::array::from_fn(|i| StateRootV1 {
+            namespace: NAMESPACES[i],
+            node_root: empty.clone(),
+            leaf_count: 0,
+        }),
+    };
+    let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let mut calls = 0;
+    let digest = roots
+        .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+            if calls == 0 {
+                assert_eq!(memory.used(), 0);
+            } else {
+                assert_eq!(memory.used(), 64 * 1024);
+            }
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert!(calls > 256, "empty hashes must consume continuing work");
+    assert_eq!(memory.used(), 0);
+    assert!(!StateRootV1::empty_cache_is_initialized());
+    assert_eq!(
+        hex::encode(digest),
+        std::env::var("O7_BOUNDED_ROOT_EXPECTED").unwrap()
+    );
+    assert_eq!(digest, roots.digest().unwrap());
+    assert!(StateRootV1::empty_cache_is_initialized());
+}
+
+#[test]
+fn bounded_root_set_digest_preserves_original_wire_for_all_namespaces() {
+    for nonempty in [false, true] {
+        for world in ["w".to_string(), "é".repeat(128)] {
+            let mut roots = RootSetV1::empty(world, [3; 32]).unwrap();
+            roots.height = u64::MAX;
+            roots.simulation_tick = 31;
+            if nonempty {
+                for (i, root) in roots.state.iter_mut().enumerate() {
+                    root.node_root = hex::encode(blake3::hash(&[i as u8]).as_bytes());
+                    root.leaf_count = i as u64 + 1;
+                }
+            }
+            let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+            let actual = roots
+                .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| Ok(()))
+                .unwrap();
+            assert_eq!(actual, roots.digest().unwrap());
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
+
+#[test]
+fn bounded_root_set_digest_short_memory_rejects_before_hash_construction() {
+    let roots = RootSetV1::empty("bounded-root".into(), [7; 32]).unwrap();
+    let memory = MemoryBudget::new(64 * 1024 - 1, 0).unwrap();
+    let mut calls = 0;
+    let error = roots
+        .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(error, ExecutionError::Memory(_)));
+    assert_eq!(calls, 1);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn bounded_root_set_digest_stops_at_original_work_error_and_refunds() {
+    let roots = RootSetV1::empty("bounded-root".into(), [7; 32]).unwrap();
+    for allowed in [0, 1, 2, 32, 193, 260] {
+        let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+        let mut calls = 0;
+        let error = roots
+            .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                calls += 1;
+                if calls > allowed {
+                    return Err(ExecutionError::ResourceLimited("original work"));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ExecutionError::ResourceLimited("original work")
+        ));
+        assert_eq!(calls, allowed + 1);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn bounded_root_set_digest_preserves_callback_tree_error_in_final_codec() {
+    let roots = RootSetV1::empty("bounded-root".into(), [7; 32]).unwrap();
+    let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let mut full = 0;
+    roots
+        .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+            full += 1;
+            Ok(())
+        })
+        .unwrap();
+    for cutoff in full - 8..=full {
+        let mut calls = 0;
+        let error = roots
+            .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                calls += 1;
+                if calls == cutoff {
+                    return Err(ExecutionError::Tree("original callback cause".to_string()));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(
+            matches!(&error, ExecutionError::Tree(cause) if cause == "original callback cause"),
+            "callback {cutoff}/{full}: {error:?}"
+        );
+        assert_eq!(calls, cutoff);
+        drop(error);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn bounded_root_set_digest_invalid_metadata_and_panic_release_scratch() {
+    let roots = RootSetV1::empty("bounded-root".into(), [7; 32]).unwrap();
+    let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+    for bad in 0..3 {
+        let mut invalid = roots.clone();
+        match bad {
+            0 => invalid.world_id = "w".repeat(257),
+            1 => invalid.state[2].leaf_count = 1,
+            _ => invalid.state[3].node_root = "g".repeat(64),
+        }
+        assert!(
+            invalid
+                .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| Ok(()),)
+                .is_err()
+        );
+        assert_eq!(memory.used(), 0);
+    }
+    let calls = Cell::new(0);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        roots.digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+            calls.set(calls.get() + 1);
+            assert_ne!(calls.get(), 193, "root work panic");
+            Ok(())
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(calls.get(), 193);
+    assert_eq!(memory.used(), 0);
+}
