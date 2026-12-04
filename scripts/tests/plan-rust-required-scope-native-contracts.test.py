@@ -58,7 +58,7 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         self.assertFalse(policy_contract['candidate_container_eligible'])
         self.assertTrue(policy_contract['build_container_eligible'])
         self.assertEqual(policy_contract['deferred_host_docker_wasm_fixtures'], ['provider_preview_wasm'])
-        self.assertEqual(policy_contract['host_docker_partitions'], ['native-0'])
+        self.assertEqual(policy_contract['host_docker_partitions'], self.plan['ordinary_partitions'])
         legacy_no_delivery = {k: v for k, v in (self.plan | fast | {'test_policy_changed': True}).items()
                               if k != 'ordinary_artifact_delivery_version'}
         legacy_contract = selector.materialize_execution_contracts(self.config, legacy_no_delivery)['ordinary_execution_contract']
@@ -114,23 +114,23 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         for label, pkgs, policy_paths, expected_build, expected_candidate, expected_deferred, expected_host in (
             ('leaf-with-chain', ['oasis7_world_state', 'oasis7_chain_runtime'],
              ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
-             True, False, ['provider_preview_wasm'], ['native-0']),
+             True, False, ['provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('runtime-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
              ['crates/oasis7_runtime/src/lib.rs'],
-             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('chain-owner', ['oasis7_runtime', 'oasis7_chain_runtime'],
              ['crates/oasis7_chain_runtime/src/lib.rs'],
-             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('pr-8247-l2-chain-and-world-state', ['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_world_state'],
              ['crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs',
               'crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
-             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('transitive-world-service-only-runtime', ['oasis7_runtime', 'oasis7_world_service'],
              ['crates/oasis7_world_service/src/lib.rs'],
-             True, False, ['builtin_test_modules'], []),
+             True, False, ['builtin_test_modules'], self.plan['ordinary_partitions']),
             ('transitive-client-cli-with-both', ['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_client_cli'],
              ['crates/oasis7_client_cli/src/lib.rs'],
-             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('targeted-no-fixture-owner-world-state', ['oasis7_world_state'],
              ['crates/oasis7_world_state/tests/pr_fast_reducers.rs'],
              True, True, [], []),
@@ -139,10 +139,10 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
              True, True, [], []),
             ('unmapped-fail-closed', ['oasis7_world_state', 'oasis7_chain_runtime'],
              ['scripts/ci-required-scope.json'],
-             True, False, ['provider_preview_wasm'], ['native-0']),
+             True, False, ['provider_preview_wasm'], self.plan['ordinary_partitions']),
             ('empty-fail-closed', ['oasis7_runtime', 'oasis7_chain_runtime'],
              [],
-             True, False, ['builtin_test_modules', 'provider_preview_wasm'], ['native-0']),
+             True, False, ['builtin_test_modules', 'provider_preview_wasm'], self.plan['ordinary_partitions']),
         ):
             with self.subTest(case=label):
                 contract = self.contract(
@@ -167,7 +167,7 @@ class RequiredIntegrationHostDocker(unittest.TestCase):
         self.assertFalse(full_8247['candidate_container_eligible'])
         self.assertEqual(full_8247['deferred_host_docker_wasm_fixtures'],
                          ['builtin_test_modules', 'provider_preview_wasm'])
-        self.assertEqual(full_8247['host_docker_partitions'], ['native-0'])
+        self.assertEqual(full_8247['host_docker_partitions'], self.plan['ordinary_partitions'])
         for profile in ('periodic-full', 'candidate-full'):
             with self.subTest(profile=profile):
                 contract = self.contract(execution_profile=profile, scope='full', test_policy_changed=True)
