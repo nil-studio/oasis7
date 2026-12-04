@@ -106,6 +106,10 @@ alloc/reduce/call及两种dispatch沿用原签名与init/teardown顺序；导出
 
 ModuleCallInput/Context/EffectIntent/Emit/Output由SDK wire单一拥有；代表builtin与模板复用，不把领域类型或显式旧fallback误认为并行协议。
 
+**Host Action 架构收敛的 Guest 兼容边界**：Host 的 [共享 Action seed 与内部领域命令](../design-architecture-and-migration.md#runtime-action-schema-and-execution) 不属于 Guest SDK 类型/依赖闭包。保持原公开 `ActionEnvelope` canonical CBOR 作为 `ModuleCallInput.action`，原 JSON 作为[订阅过滤输入](../module/module-subscription-filters.design.md#des-filter-001)，不以内部归一命令替换；`ModuleOutput` 与工业/经济专用 DTO、导出、默认值、签名域和顺序维持原契约。原 92 个订阅 label 逐项固定，RuleVerdict::Modify 的 override_action 仍按公开 Action 解码，改写后授权/origin 剥离与实际阶段顺序按 Runtime 合同处理，不能由 SDK 决定授权。
+
+Host AST 工具、预算解码器不得进入 Guest 编译闭包；本次 Host 收敛不修改 `oasis7_wasm_sdk` 源码或 manifest、不改变既有模块构建身份。旧自定义 .wasm 无需改源码或重编是兼容验收目标，非仅凭依赖图可得的已证明结论。迁移前保存旧二进制来源/身份、公开 wire/label 基线，实际运行旧模块订阅、`decode_action`、Modify 正负例与专用 DTO 输出，与原 Host 比较输入/输出字节、事件及效果；native 编译和 wasm32 编译矩阵分别验证，编译成功不代替旧二进制执行。若发现需改变 Guest ABI 或 SDK，必须另行按本设计版本兼容合同评审，不能作为 Host 重构的隐式副作用。
+
 <a id="sdk-cbor"></a>
 ### 6.6 CBOR 与长度兼容
 
