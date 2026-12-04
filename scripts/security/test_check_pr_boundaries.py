@@ -15,6 +15,23 @@ SCRIPT = ROOT / "scripts/check-pr-boundaries.sh"
 WORKFLOW = ROOT / ".github/workflows/pr-boundary-gate.yml"
 
 
+# Read literal defaults independently of the gate's shell loader. Expected boundary
+# behavior comes from explicit cap/cap+1 inputs, not from the gate's output.
+LIMITS = {
+    key: int(value)
+    for key, value in re.findall(
+        r'^([A-Z_]+)="\$\{[A-Z_]+:-(\d+)\}"$',
+        (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(),
+        re.MULTILINE,
+    )
+}
+SLICE_LIMIT_KEYS = {
+    "Dark": "MAX_LOC_DARK", "Adapter": "MAX_LOC_ADAPTER",
+    "Cutover": "MAX_LOC_CUTOVER", "Bugfix": "MAX_LOC_BUGFIX",
+    "Docs": "MAX_LOC_CHORE", "Chore": "MAX_LOC_CHORE",
+}
+
+
 class PrBoundaryGateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -80,25 +97,49 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_LOC_CHORE",
         ):
             env.pop(key, None)
+        env.update(getattr(self, "scenario_limits", {}))
         if env_overrides:
             env.update(env_overrides)
         return subprocess.run(
-            ["bash", str(SCRIPT), *cli_args],
+            ["bash", str(getattr(self, "gate_script", SCRIPT)), *cli_args],
             cwd=self.repo,
             env=env,
             text=True,
             capture_output=True,
         )
 
-    def test_normative_limits_match_independent_policy_expectations(self) -> None:
+    def test_normative_limits_match_configuration(self) -> None:
         spec = (ROOT / "doc/engineering/workflow/pr-slicing-and-circuit-breaker.md").read_text()
-        for slice_type, cap in (("Dark", 4000), ("Adapter", 3000), ("Cutover", 600)):
+        for slice_type in ("Dark", "Adapter", "Cutover", "Bugfix"):
+            cap = LIMITS[SLICE_LIMIT_KEYS[slice_type]]
             self.assertRegex(spec, rf"\[Slice: {slice_type}\].*`<= {cap}`")
-        self.assertIn("`[Slice: Bugfix]` `<= 2000`", spec)
-        self.assertIn("`[Slice: Docs]` / `[Slice: Chore]` `<= 4800`", spec)
-        self.assertIn("**6 个**", spec)
-        self.assertIn("**3 个相邻架构环**", spec)
-        self.assertIn("`max_ring - min_ring <= 2`", spec)
+        self.assertIn(f"`[Slice: Docs]` / `[Slice: Chore]` `<= {LIMITS['MAX_LOC_CHORE']}`", spec)
+        self.assertIn(f"**{LIMITS['MAX_CRATES']} 个**", spec)
+        self.assertIn(f"**{LIMITS['MAX_RING_SPAN'] + 1} 个相邻架构环**", spec)
+        self.assertIn(f"`max_ring - min_ring <= {LIMITS['MAX_RING_SPAN']}`", spec)
+
+    def test_gate_loads_defaults_from_its_adjacent_configuration(self) -> None:
+        # A separate script/config pair proves the gate loads the file rather
+        # than retaining a hardcoded production default. No policy value copied.
+        script_dir = Path(self.temp_dir.name) / "gate"
+        (script_dir / "governance").mkdir(parents=True)
+        self.gate_script = script_dir / "check-pr-boundaries.sh"
+        self.gate_script.write_text(SCRIPT.read_text())
+        config = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text()
+        config = re.sub(r'MAX_LOC_DARK=".*"', 'MAX_LOC_DARK="3"', config)
+        (script_dir / "governance/pr-boundary-limits.sh").write_text(config)
+        self.git("checkout", "-b", "task/custom-config")
+        self.write("scripts/input.txt", "a\nb\nc\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "test: exact custom limit")
+        result = self.run_gate("--slice", "Dark", "--allowed-crates", "none")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.write("scripts/input.txt", "a\nb\nc\nd\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "test: exceed custom limit")
+        result = self.run_gate("--slice", "Dark", "--allowed-crates", "none")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exceeds 'Dark' cap (3)", result.stderr)
 
     def test_1_zero_diff_contract_draft_pr_short_circuits_cleanly(self) -> None:
         self.git("checkout", "-b", "task/empty-contract")
@@ -242,6 +283,8 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertIn("Scope Drift Detected! Touched crate 'oasis7_viewer'", drift_utf8.stderr)
 
     def test_4_non_adjacent_rings_and_cutover_loc_cap_and_fixture_rename_bypass_blocked(self) -> None:
+        # Stable scenario inputs test mechanics independently of production policy.
+        self.scenario_limits = {"MAX_CRATES": "6", "MAX_RING_SPAN": "2", "MAX_LOC_CUTOVER": "600"}
         # Case 4a: L0 (oasis7_proto) + L3 (oasis7_viewer) -> ring span 3 > 2
         self.git("checkout", "-b", "task/ring-jump")
         self.write("crates/oasis7_proto/src/lib.rs", "pub fn runtime_v2() {}\n")
@@ -334,14 +377,8 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertIn("Touched 7 workspace crates (limit: 6)", crates_res.stderr)
 
     def test_default_slice_churn_caps_pass_at_limit_and_fail_one_line_over(self) -> None:
-        for slice_type, cap in (
-            ("Dark", 4000),
-            ("Adapter", 3000),
-            ("Cutover", 600),
-            ("Bugfix", 2000),
-            ("Docs", 4800),
-            ("Chore", 4800),
-        ):
+        for slice_type, key in SLICE_LIMIT_KEYS.items():
+            cap = LIMITS[key]
             with self.subTest(slice_type=slice_type):
                 self.git("checkout", "main")
                 self.git("checkout", "-b", f"task/churn-{slice_type.lower()}")

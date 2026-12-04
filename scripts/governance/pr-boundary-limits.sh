@@ -1,6 +1,6 @@
 # PR 边界默认配置，由 scripts/check-pr-boundaries.sh source，不作为独立命令运行。
 # 权威说明：doc/engineering/workflow/pr-slicing-and-circuit-breaker.md 第 2、3 节。
-# 修改默认值时同步权威说明与独立测试预期；回归测试检查说明和实际门禁。
+# 修改默认值时同步权威说明；回归测试检查说明和实际门禁。
 # ${VAR:-default} 保留既有环境覆盖行为：未设置或为空时使用默认值。
 
 # 单 PR 涉及的 workspace crate 数量上限；声明白名单和实际改动均受约束。
