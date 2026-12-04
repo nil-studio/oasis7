@@ -29,6 +29,7 @@ import unittest
 VERSION = 1
 PLANNER_TEST = 'scripts/plan-rust-required-scope.test.py'
 EVOLVING_POLICY_TESTS = frozenset({
+    'scripts/tests/ci-workflow-core-part14.test.py',
     PLANNER_TEST,
     'scripts/ci-bin-ownership.test.py',
     'scripts/ci-cache-maintenance.test.py',
@@ -52,6 +53,9 @@ EVOLVING_POLICY_TESTS = frozenset({
 # these immutable baseline red-lines from policy_sha while executing their
 # complete updated suite from the candidate checkout.
 FIXED_TESTS = {
+    'scripts/tests/ci-workflow-core-part14.test.py': [
+        'TrustedWorkspaceFeatureGateTests.test_trusted_workspace_feature_gate_cannot_be_removed_or_bypassed',
+    ],
     PLANNER_TEST: [
         'Selection.test_unknown_inputs_block_even_with_full_control_or_extra_groups',
         'Selection.test_unknown_deleted_and_renamed_endpoints_block',
