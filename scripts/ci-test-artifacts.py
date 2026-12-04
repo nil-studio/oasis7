@@ -2310,11 +2310,14 @@ class UnitProfile:
         self.bytes = self.events = self.dropped = self.index = 0
         self.current = None
         self.failed = False
-        self.emit({'event': 'run', 'schema_version': 1, 'partition': partition,
+        header = {'event': 'run', 'schema_version': 1, 'partition': partition,
                    **{k: (plan or {}).get(k) for k in ('source_sha', 'tested_sha', 'policy_sha')},
                    'run': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
                    'job': os.environ.get('GITHUB_JOB'), 'image': os.environ.get('ORDINARY_BUILD_IMAGE'),
-                   'toolchain': os.environ.get('RUST_TOOLCHAIN')})
+                   'toolchain': os.environ.get('RUST_TOOLCHAIN')}
+        self.emit(header)
+        if self.timing is not None:
+            self.timing.write(dict(header, event='timing_run'))
 
     def emit(self, row):
         try:
