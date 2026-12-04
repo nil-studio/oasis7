@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -385,6 +386,181 @@ class SupportHandoffSelection(unittest.TestCase):
             del selected[field]
             with self.subTest(missing=field), self.assertRaises(ValueError):
                 artifacts.required_native_commands(selected)
+
+
+class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
+    def test_actual_four_live_bootstrap_rotation_owns_the_inline_cpu_budget(self):
+        case = (
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::'
+            'formal_read::tests::header_certificate_v3_tests::node_execution_tests::'
+            'node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::'
+            'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote'
+        )
+        fixtures = module('tests/ci-formal-process.test')
+        selected = fixtures.InlineExecutionSelection().selection()
+        manifest = fixtures.complete_partition_manifest(selected)
+        self.assertEqual(artifacts._PRIMARY_RUNTIME_PACKAGE, 'oasis7_chain_runtime')
+        binary = manifest['binaries']['runtime-tests']
+        binary['tests'] = ['budgeted_original_retry', 'budgeted_seventeen_cycles', case]
+        binary['ignored_tests'] = []
+        entries = artifacts.expand_ordinary_batches(
+            artifacts.ordinary_entries(manifest), manifest['binaries'])
+        exclusive = [entry for entry in entries if entry.get('exclusive')]
+        self.assertEqual([entry['name'] for entry in exclusive], [case])
+        residual = next(entry for entry in entries
+                        if entry['binary'] == 'runtime-tests' and entry.get('batch'))
+        self.assertEqual(residual['skip_exact'], [case])
+        self.assertEqual(residual['count'], 2)
+        active, called = set(), []
+        lock = threading.Lock()
+
+        def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
+            with lock:
+                if name == case:
+                    self.assertFalse(active)
+                    self.assertEqual(env['RUST_TEST_THREADS'], '1')
+                    self.assertEqual(command[1:], ['--exact', case, '--test-threads=1'])
+                    self.assertEqual(expected_count, 1)
+                elif name == 'runtime-tests':
+                    self.assertEqual(command[1:], ['--exact', '--skip', case])
+                    self.assertEqual(expected_count, 2)
+                self.assertNotIn(case, active)
+                active.add(name)
+                called.append(name)
+            try:
+                time.sleep(0.01)
+                return fixtures.parallel_native_receipt(suite, name, results, expected_count)
+            finally:
+                with lock:
+                    active.remove(name)
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(artifacts, 'load', return_value=(manifest, {})), \
+             patch.object(artifacts, 'native_cpu_budget', return_value=4), \
+             patch('ci_process_runner.run', side_effect=invoke):
+            artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
+        self.assertEqual(called.count(case), 1)
+        self.assertEqual(called.count('runtime-tests'), 1)
+
+
+class OrdinaryUnitProfileTests(unittest.TestCase):
+    def test_unit_observation_is_bounded_and_not_deep_timing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            (root / 'target/debug/deps').mkdir(parents=True)
+            temp.mkdir()
+            file = root / 'target/debug/deps/libcore-0123456789abcdef.rlib'
+            file.write_bytes(b'unit')
+            event = {'reason': 'compiler-artifact', 'package_id': 'path+file:///private#core@1.0.0',
+                     'manifest_path': str(root / 'crates/core/Cargo.toml'),
+                     'target': {'name': 'core', 'kind': ['lib'], 'crate_types': ['lib']},
+                     'profile': {'test': False, 'opt_level': '0'}, 'features': ['schema'],
+                     'fresh': False, 'filenames': [str(file)]}
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                self.assertIsNotNone(observer)
+                observer.begin('required', ['cargo', 'test'])
+                observer.observe(event)
+                observer.end(0)
+                observer.begin('warmup', ['cargo', 'test'], warmup=True)
+                observer.observe(dict(event, features=[], fresh=True))
+                observer.end(0)
+                observer.close(True)
+            raw = (temp / 'profile/units.jsonl').read_text()
+            self.assertNotIn('/private', raw)
+            self.assertNotIn(str(root), raw)
+            records = [json.loads(line) for line in raw.splitlines()]
+            units = [row for row in records if row.get('event') == 'unit']
+            self.assertEqual(len(units), 2)
+            self.assertEqual(units[0]['fingerprint'], '0123456789abcdef')
+            self.assertEqual(units[0]['artifact_bytes'], 4)
+            self.assertIsNone(units[0]['duration_ms'])
+            self.assertTrue(records[-1]['complete'])
+
+
+    def test_cargo_path_id_without_package_name_uses_manifest_not_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            manifest = root / 'crates/not_the_package_name/Cargo.toml'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('[package]\nname = "real_package"\nversion = "0.1.0"\n')
+            temp.mkdir()
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                try:
+                    identity = manifest.parent.as_uri().replace('file:', 'path+file:', 1) + '#0.1.0'
+                    self.assertEqual(observer.package_label(identity, manifest), 'real_package@0.1.0')
+                    self.assertIsNone(observer.package_label(identity.replace('#0.1.0', '#2.0.0'), manifest))
+                    self.assertEqual(observer.package_label('registry+https://example.invalid/#dep@1.2.3', manifest),
+                                     'dep@1.2.3')
+                finally:
+                    observer.close(True)
+
+    def test_rejects_checkout_symlink_and_records_truncation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            root.mkdir()
+            temp.mkdir()
+            (temp / 'link').symlink_to(root, target_is_directory=True)
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                self.assertIsNone(artifacts.UnitProfile.open(root, root / 'profile', {}, None))
+                self.assertIsNone(artifacts.UnitProfile.open(root, temp / 'link/profile', {}, None))
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                self.assertIsNotNone(observer)
+                observer.MAX_EVENTS = 1
+                observer.begin('required', ['cargo', 'test'])
+                observer.close(False)
+            rows = [json.loads(line) for line in (temp / 'profile/units.jsonl').read_text().splitlines()]
+            self.assertFalse(rows[-1]['complete'])
+            self.assertGreater(rows[-1]['dropped'], 0)
+            self.assertFalse(rows[-1]['build_success'])
+
+
+
+class UnitTimingSampleTests(unittest.TestCase):
+    def test_json_literal_only_and_invalid_graph(self):
+        rows = [{'i': 0, 'name': 'sample', 'version': '0.1.0', 'mode': 'todo',
+                 'target': '', 'start': 0.2, 'duration': 1.5, 'unlocked_units': [1]},
+                {'i': 1, 'name': 'other', 'version': '0.1.0', 'mode': 'todo',
+                 'target': '', 'start': 1.7, 'duration': 0.1}]
+        raw = ('<script>\nconst UNIT_DATA = ' + json.dumps(rows) + ';\n'
+               'throw new Error("not executed");\n</script>').encode()
+        parsed = artifacts.UnitTimingSample.parse(raw)
+        self.assertEqual(parsed[0]['duration_ms'], 1500)
+        self.assertEqual(parsed[0]['unlocked_units'], [1])
+        rows[0]['unlocked_units'] = [99]
+        with self.assertRaises(ValueError):
+            artifacts.UnitTimingSample.parse(('const UNIT_DATA = ' + json.dumps(rows) + ';').encode())
+
+    def test_actual_stable_cargo_timings_are_read_once_per_invocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'checkout'
+            out = Path(tmp) / 'diagnostics'
+            (root / 'src').mkdir(parents=True)
+            out.mkdir()
+            (root / 'Cargo.toml').write_text(
+                '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2021"\n')
+            (root / 'src/lib.rs').write_text('pub fn sample() -> u32 { 1 }\n')
+            env = dict(os.environ, CARGO_TARGET_DIR=str(root / 'target'))
+            env.pop('RUSTC_WRAPPER', None)
+            observer = artifacts.UnitTimingSample(root, out)
+            try:
+                observer.begin()
+                subprocess.run(['cargo', 'build', '--offline', '--timings'],
+                               cwd=root, env=env, check=True, capture_output=True)
+                observer.end(1, 0)
+                observer.begin()
+                observer.end(2, 0)  # no new report; cannot reuse previous invocation
+            finally:
+                observer.close()
+            rows = [json.loads(line) for line in (out / 'timings.jsonl').read_text().splitlines()]
+            self.assertEqual(rows[0]['event'], 'timing_sample')
+            self.assertTrue(any(row['name'] == 'sample' for row in rows[0]['units']))
+            self.assertEqual(rows[1], {'event': 'timing_unknown', 'invocation': 2})
+            self.assertEqual(rows[2]['samples'], 1)
 
 
 if __name__ == '__main__':

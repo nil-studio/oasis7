@@ -694,5 +694,110 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             planner._DEFAULT_CAPS = saved_default
 
 
+
+class CargoUnitReportTests(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'cargo_unit_report', HERE / 'governance/cargo-unit-report.py')
+        self.report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.report)
+
+    def fixture(self):
+        header = {'event': 'run', 'schema_version': 1, 'tested_sha': 'a' * 40,
+                  'image': 'sha256:fixture', 'toolchain': '1.96.0'}
+        inv = {'event': 'invocation', 'id': 1, 'variant': 'required',
+               'warmup': False, 'command_sha256': 'b' * 64}
+        unit = {'event': 'unit', 'invocation': 1, 'package': 'crates/core/Cargo.toml',
+                'target': 'core', 'kind': ['lib'], 'crate_types': ['lib'],
+                'features': ['schema'], 'profile': {'test': False}, 'fresh': False,
+                'local': True, 'compile_kind': 'target', 'target_triple': 'host-triple',
+                'fingerprint': '0123456789abcdef'}
+        end = {'event': 'invocation_end', 'id': 1}
+        second = dict(inv, id=2, variant='risk')
+        other = dict(unit, invocation=2, features=[], fresh=True,
+                     fingerprint='1234567890abcdef')
+        rows = [header, inv, unit, end, second, other, dict(end, id=2)]
+        rows.append({'event': 'summary', 'complete': True, 'dropped': 0,
+                     'events': len(rows), 'build_success': True})
+        return rows
+
+    def test_observed_feature_difference_is_not_wall_clock_savings(self):
+        rows = self.fixture()
+        result = self.report.analyze(rows)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['observed_feature_split_count'], 1)
+        self.assertEqual(result['local_library_observations'], 2)
+        self.assertEqual(result['split_candidates'][0]['rebuilt_events'], 1)
+        self.assertIsNone(result['weighted_library_fresh'])
+        self.assertIsNone(result['critical_path_saved_seconds'])
+
+    def test_cold_weights_require_exact_identity_and_environment(self):
+        rows = self.fixture()
+        cold = {'schema_version': 1,
+                'environment': {key: rows[0][key] for key in self.report.ENV_KEYS},
+                'units': [
+                    {'fresh': False, 'unit': dict(rows[2], fresh=False),
+                     'invocation': rows[1], 'duration_ms': 100},
+                    {'fresh': False, 'unit': dict(rows[5], fresh=False),
+                     'invocation': rows[4], 'duration_ms': 300}]}
+        result = self.report.analyze(rows, cold)
+        self.assertEqual(result['cold_weight_matches'], 2)
+        self.assertEqual(result['weighted_library_fresh'], .75)
+        rows[5]['compile_kind'] = 'unknown'
+        self.assertEqual(self.report.analyze(rows, cold)['cold_weight_matches'], 1)
+        cold['environment']['tested_sha'] = 'c' * 40
+        self.assertIsNone(self.report.analyze(rows, cold)['weighted_library_fresh'])
+
+    def test_incomplete_and_invalid_rows(self):
+        rows = self.fixture()
+        rows[-1]['dropped'] = 1
+        self.assertFalse(self.report.analyze(rows)['complete'])
+        rows[2]['invocation'] = 999
+        with self.assertRaises(ValueError):
+            self.report.analyze(rows)
+
+
+    def timing_fixture(self, rows):
+        rows[0].update(source_sha='b' * 40, policy_sha='c' * 40, run='123',
+                       attempt='1', job='producer', partition=None)
+        rows[2]['package_label'] = 'core@0.1.0'
+        rows[5]['package_label'] = 'core@0.1.0'
+        rows[3]['exit_code'] = 0
+        rows[6]['exit_code'] = 0
+        header = dict(rows[0], event='timing_run')
+        sample = {'event': 'timing_sample', 'invocation': 1,
+                  'source': 'cargo-stable-html-unit-data',
+                  'units': [{'i': 0, 'name': 'core', 'version': '0.1.0',
+                             'mode': 'todo', 'target': '', 'duration_ms': 1250}]}
+        return [header, sample, {'event': 'timing_summary', 'samples': 1,
+                                  'missing': 0, 'truncated': False}]
+
+    def test_pairs_only_same_run_unique_rebuilt_library_and_reports_measured_cost(self):
+        rows = self.fixture()
+        timing = self.timing_fixture(rows)
+        result = self.report.analyze(rows, timing_rows=timing)
+        evidence = result['timing_evidence']
+        self.assertEqual(evidence['matched_rebuilt_libraries'], 1)
+        self.assertEqual(evidence['matches'][0]['duration_ms'], 1250)
+        self.assertFalse(evidence['duration_sum_is_wall_clock'])
+        self.assertIsNone(result['weighted_library_fresh'])
+        self.assertIsNone(result['critical_path_saved_seconds'])
+        timing[0]['run'] = 'another'
+        with self.assertRaises(ValueError):
+            self.report.analyze(rows, timing_rows=timing)
+
+    def test_ambiguous_or_fresh_timing_never_matches(self):
+        rows = self.fixture()
+        timing = self.timing_fixture(rows)
+        timing[1]['units'].append(dict(timing[1]['units'][0], i=1))
+        self.assertEqual(self.report.analyze(rows, timing_rows=timing)
+                         ['timing_evidence']['matched_rebuilt_libraries'], 0)
+        timing[1]['units'].pop()
+        timing[1]['invocation'] = 2
+        self.assertEqual(self.report.analyze(rows, timing_rows=timing)
+                         ['timing_evidence']['matched_rebuilt_libraries'], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

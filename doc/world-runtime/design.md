@@ -801,7 +801,7 @@ ClientStorage只复用PrivateDirectory/PrivateFile能力，不导出raw handle�
 
 原trusted/dev_test工具中5个Unix IPC方法与corrupt-cache的signer_file夹具继续归对应后继；本片不启用这些入口，若最终Windows发行承诺包含它们，仍须完成真实生产与故障验收，不以public orthogonal SDK支持推定已交付。
 
-IdentityStore、私钥文件loader与实际CLI继续保持原Unix/Unsupported边界；C阶段须在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
+本SDK阶段未启用IdentityStore、私钥文件loader与实际CLI；C阶段在完整Windows SDK真实main后另交安全keyloader和子进程消费。Host、renderer、闭epoch、Continue及世界40/41/42仍由原整体验收承接，不以本库或TCP fixture代签。
 
 #### Browser 委托会话生命周期
 
@@ -814,3 +814,21 @@ Register 回执必须匹配原证书 actor 和 epoch。Revoke 回执必须匹配
 会话记录按完整 Outbox partition 隔离，保存有界当前和待确认密钥/原件，并以事务修订号处理多标签竞争。网络或本地提交未知时保留同一原件重试；不替换未确认的注册/撤销，不因 ACK、rekey、watermark 或本地 close 裁剪旧 Intent。执行新 action 前先沿既有 sender 恢复原队列，缺旧 epoch 逐原件证明时保留并报告。close 只关闭本地对象，不能冒充服务端撤销或 closed-epoch 证明。
 
 公开入口保持 opt-in；旧默认 UI、legacy transport 和已有 sender 签名合同不切换。真实 Chrome 的 WebCrypto、IDB、HTTP 故障及原件恢复证明本消费者行为；session 到 master 受众的正式投影路由、真实 Host/closedEpoch、40–42 及默认 Continue/正式游戏 Skill 验收仍由后继实现与实测解除。
+
+#### 浏览器流式数据消费者与网关资格
+
+对象长度沿用正式非零u32域，上限4294967295B，不将服务端8MiB并发workspace误作对象总长。客户端最多16384个256KiB叶和32768个32B树节点；准备末段叶与树短暂并存不超过约1.5MiB，随后释放叶，仅保留约1MiB树与增量hash。这些数值仅计叶/树结构，另有JS↔WASM chunk/frame与浏览器网络内部内存，不代表完整应用峰值；上传/下载始终逐块，不缓存整个对象。
+
+Browser 数据客户端复用 `BrowserOrthogonalSigner` 的唯一已校验分区/证书输入，在 WASM 内按正式 `PresignRequest`、`BlobReadRequest` 生成原 numeric-CBOR 签名前像并核外部 WebCrypto 签名；私钥不进入 WASM。signed Data/metadata 复用 ClientAPI 的 strict、封闭解析与独立完整 World/service/route/exact raw/CID/len/kind/root/ticket 绑定，不把 JS JSON Value 另签一套协议。新的可选 API 不替代 durable Intent/Outbox，也不把存储结果当安装或业务提交。
+
+上传使用真实 `ReadableStream` 请求体和 `duplex:half`，不人为设置浏览器禁止的 Content-Length，也不在失败时退回整对象 Blob/ArrayBuffer。文件准备阶段逐块读取≤256KiB，按上述有界叶/树容量维护增量CID；发送阶段逐块校验原proof/root，末帧须等源EOF及完整CID一致才交网络。请求流完全结束与 strict Stored 两者成立才返回本地不可伪造的成功对象；AlreadyPresent只在其 strict响应通过后返回，不为它读取上传源。GET用 BYOB 有界≤64KiB缓冲、metadata先验与增量CID/精确len，回调是临时借用且结果仍 provisional，只有网络完整EOF后可发布；deadline、取消、坏尾或sink失败均无成功对象。应用内存随单块和有界叶表增长，不随完整对象累计；浏览器实现的网络/TLS内部缓存不由 JS 精确计量，不能借此签服务端512KiB预算。
+
+生产端真实 Fetch 流必须走受信 HTTPS/H2或H3，HTTP1已知CL只是Native路径；测试以外部Chrome实际ALPN h2、跨chunk大对象、跨源CORS和实际BlobDataHttp/LocalCAS闭环。薄测试网关只作H2到已知CL协议适配，按背压转发、精确计数并保留最后一字节至H2 END_STREAM，防断流时下游提前认可EOF；fixture自签TLS信任设置、Node heap/HPACK/window均不构成production资格。生产gateway另须与同一8header/16slot/8MiB owner完成实际TLS/HPACK/codec峰值与Ordinary计费证明；外部proxy、第二池或裸MemoryReservation不能免除配额。完整控制Host/WAL/closedEpoch、默认renderer和Continue验收仍由原父项承接。
+
+Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；实际实施与验证归 #8248/#8250，生产gateway归 #8129 后继。
+
+#### Windows正式Native CLI安全密钥消费
+
+正式`orthogonal --request-json`入口在Windows消费同一Native SDK，仍先严格解析16KiB闭JSON，再从调用者指定的既有绝对私有目录读取master/session原密钥；不创建缺失钱包目录，不创建或修复文件ACL。读取复用PrivateDirectory/PrivateFile及ClientStorage严格secret策略：当前owner完整适用权限、无foreign allow/deny、单链接、无reparse/ADS与held/named身份前后核对。真实文件内容直接进入`Zeroizing<[u8;32]>`，精确EOF的额外字节缓冲同样清零；大小、权限或身份变化的错误路径不返回密钥。
+Unix既有owner/0600/nofollow/O_NONBLOCK原实现保持；IdentityStore/vault与旧Unix IPC未因此获得Windows支持。只有持久Outbox完成后才发原件，ACK不裁剪，恢复仍须逐raw proof，旧41/未知结果保留。Windows真实CLI子进程银行须保原父30秒限、stdout/stderr持续有界drain及完整TCP/缺失状态/坏响应/安全文件拒绝矩阵；资格与SDK银行不代签CLI。ProcessCrash沿现平台库合同，不声称目录掉电fsync或Host业务效果。
+公共loader也被既有`device_client::Client::open`的signer_file路径消费；Windows必须恢复原corrupt-original build/quote银行，以真实安全文件/OperationStore坏原件证明在网络前拒绝并保字节，纳入GameClient完整强制清单（当前至少179）。此为同reader的现存消费，不启原5个Unix IPC或身份vault；Core旧private-goal store及本地participant仍各有原non-Unix前置拒绝，不由loader支持推定其后端或发行已可用。

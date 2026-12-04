@@ -37,7 +37,6 @@ oasis7_runtime = { path = "../oasis7_runtime", default-features = false, feature
 async-openai = { version = "0.43.0", default-features = false, features = ["responses", "rustls"] }
 
 [features]
-default = []
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
 runtime_wasmtime = ["oasis7_runtime/wasmtime"]

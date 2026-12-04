@@ -48,6 +48,14 @@ name = "incremental_world_suite"
 path = "tests/incremental_world_suite.rs"
 
 [[test]]
+name = "incremental_world_organization_suite"
+path = "tests/incremental_world_organization_suite.rs"
+
+[[test]]
+name = "incremental_world_supply_suite"
+path = "tests/incremental_world_supply_suite.rs"
+
+[[test]]
 name = "session_delegation"
 path = "tests/session_delegation.rs"
 

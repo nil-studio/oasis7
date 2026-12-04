@@ -1106,6 +1106,8 @@ if role=='cargo' and args==['metadata','--no-deps','--format-version','1','--loc
  print(json.dumps({{'target_directory':str(root/'target')}}));sys.exit(0)
 if role=='cargo' and args==['build','--locked','-p','oasis7_browser_game_client','--example','orthogonal_browser_fixture','--example','orthogonal_session_fixture']:
  (root/'target/sender.complete').write_text('complete');sys.exit(0)
+if role=='cargo' and args==['build','--locked','-p','oasis7_world_service','--no-default-features','--example','orthogonal_browser_blob_fixture']:
+ (root/'target/blob.complete').write_text('complete');sys.exit(0)
 def tap(n):print('TAP version 13\\n1..'+str(n)+'\\n'+'\\n'.join('ok '+str(i)+' fixture assertion' for i in range(1,n+1))+'\\n# tests '+str(n)+'\\n# pass '+str(n))
 if role=='node' and args and args[0].endswith('viewer-local-output.mjs'):
  assert args[1:]==['dist','release']
@@ -1125,7 +1127,8 @@ if role=='node' and '--test' in args:
  if any(arg.endswith('browser-orthogonal-outbox.test.mjs') for arg in args):
   assert (root/'target/build.complete').exists() and (root/'target/sender.complete').exists()
   assert any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in args)
-  assert any(arg.endswith('browser-orthogonal-session.test.mjs') for arg in args);tap(29);sys.exit(0)
+  assert any(arg.endswith('browser-orthogonal-session.test.mjs') for arg in args)
+  assert any(arg.endswith('browser-orthogonal-blob.test.mjs') for arg in args) and (root/'target/blob.complete').exists();tap(42);sys.exit(0)
  tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
  assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
@@ -1218,13 +1221,13 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with (directory / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
             entry.execute(self.root, self.args, result, directory, self.env)
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['checks_executed'], 27)
-        self.assertEqual([len(group['commands']) for group in result['groups']], [23, 4])
+        self.assertEqual(result['checks_executed'], 28)
+        self.assertEqual([len(group['commands']) for group in result['groups']], [24, 4])
         self.assertEqual(result['groups'][0]['business_tests_executed'], 29)
         browser = next(command for command in result['groups'][0]['commands']
                        if any(arg.endswith('browser-orthogonal-sender.test.mjs') for arg in command['argv']))
         counts = (browser['tests_expected'], browser['tests_executed'], browser['business_tests_executed'])
-        self.assertEqual(counts, (29, 29, 0))
+        self.assertEqual(counts, (42, 42, 0))
         self.assertEqual(result['groups'][1]['business_tests_executed'], 0)
         self.assertFalse(Path((self.root / 'target/socket-path').read_text().strip()).exists())
         for group in result['groups']:

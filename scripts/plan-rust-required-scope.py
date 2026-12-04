@@ -640,6 +640,7 @@ GOVERNANCE_SPLIT_TEST_RE = re.compile(
     r'scripts/(?:tests/)?(?:ci-|build-|plan-rust-required-scope)[A-Za-z0-9._-]*\.test\.py'
 )
 EVOLVING_GOVERNANCE_SPLIT_PARENTS = frozenset((
+    'scripts/tests/ci-workflow-core-part14.test.py',
     'scripts/plan-rust-required-scope.test.py',
     'scripts/ci-bin-ownership.test.py',
     'scripts/ci-cache-maintenance.test.py',
@@ -4071,6 +4072,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
     def enabled_gate(attribute, native_linux, enabled=None):
         return gate_value(attribute, native_linux, enabled) is True
 
+    has_source_graph = source_inputs is not None
     source_inputs = source_inputs or {}
     ref_sources = source_inputs.get('ref_sources')
 
@@ -4349,6 +4351,31 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         if cache_key is not None:
             inherited_cache[cache_key] = result
         return result
+
+    compilation_roots = all_cargo_target_roots(sources, directories, source_inputs.get('manifests', {}))
+    compilation_owner_cache = {}
+
+    def compilation_packages(path, native, visiting=frozenset()):
+        # Feature attributes on the shared source also apply to foreign Cargo
+        # mounts outside the selected driver. Retain these possible compilers,
+        # but never directory/text readers or a fabricated execution root.
+        if not has_source_graph:
+            # The lexical-policy API accepts explicit owner evidence without
+            # a Cargo graph. select() always supplies the graph, where inferred
+            # data readers must be kept separate from compilation owners.
+            return frozenset(feature_owners.get(path, ()))
+        if path in visiting:
+            raise TestPolicyError('unproved feature compilation owner (cyclic module path): ' + path)
+        key = path, native
+        if key not in compilation_owner_cache:
+            packages = {entry[0] for entry in compilation_roots.get(path, ())}
+            parents(path, native)
+            for parent, _, opaque, resolved, _ in reference_cache[(path, native, None, None)]:
+                if opaque or not resolved:
+                    raise TestPolicyError('unproved feature compilation owner: ' + path)
+                packages.update(compilation_packages(parent, native, visiting | {path}))
+            compilation_owner_cache[key] = frozenset(packages)
+        return compilation_owner_cache[key]
 
     def ordinary_source_context(path, native):
         key = path, native
@@ -4664,13 +4691,23 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 if proven and ordinary_value is False and expanded_value is False:
                     continue
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
-            combinations.append((gates, proven, ordinary, expanded))
+            combinations.append((gates, proven, ordinary, expanded, packages))
         if paths and not combinations:
             raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
         return combinations
 
     def native_context(path):
-        owners = feature_owners.get(path, set())
+        # Directory/data readers widen affected tests, but do not compile this
+        # module. Their driver features cannot erase its actual owner's native
+        # context (or grant execution to a file that is only read as data).
+        owners = source_owners(path) if has_source_graph else feature_owners.get(path, set())
+        if has_source_graph and not owners:
+            # Shared modules can live outside every package directory. Only
+            # actual Rust mounts, never data readers, supply their Cargo owner.
+            try:
+                owners = compilation_packages(path, True)
+            except TestPolicyError:
+                return False  # No proven native context; execution stays closed.
         if path in ordinary_roots or owners and owners.issubset(feature_packages):
             return True
         # A package-level default driver covers only its executed target trees,
@@ -5244,14 +5281,14 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         inherited_expanded = inherited_defaults | enabled_features
         # Default features come from the executing packages' Cargo manifests,
         # not a new allowed-feature name or whichever path happened to pass.
-        for gates, _, ordinary_features, expanded_features in inherited:
+        for gates, _, ordinary_features, expanded_features, executing_packages in inherited:
             for attribute in gates:
                 features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                             if value == 'feature' and attribute[index + 1] == '='}
-                if features and (not feature_owners.get(path) or any(
-                        not features.issubset(available_features.get(package, set())) for package in feature_owners[path])):
+                if features and (not executing_packages or any(
+                        not features.issubset(available_features.get(package, set())) for package in executing_packages)):
                     raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
-                mapped = bool(feature_owners.get(path)) and feature_owners[path].issubset(feature_packages)
+                mapped = bool(executing_packages) and executing_packages.issubset(feature_packages)
                 if (not enabled_gate(attribute, native, ordinary_features)
                         and not enabled_gate(attribute, mapped, expanded_features)):
                     raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
@@ -5305,17 +5342,28 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 inherited_expanded = inherited_defaults | enabled_features
             features = {attribute[index + 2].strip('"') for index, value in enumerate(attribute[:-2])
                         if value == 'feature' and attribute[index + 1] == '='}
-            mapped_native_driver = (bool(feature_owners.get(path))
-                                    and feature_owners[path].issubset(feature_packages))
+            executing_packages = (compilation_packages(path, native) if features else
+                                  frozenset(package for entry in inherited for package in entry[4]))
+            mapped_native_driver = bool(executing_packages) and executing_packages.issubset(feature_packages)
             ordinary_gate = enabled_gate(attribute, native, inherited_defaults)
-            if not ordinary_gate and features and not mapped_native_driver:
+            if features and (not executing_packages or any(
+                    not features.issubset(available_features.get(package, set()))
+                    for package in executing_packages)):
+                if not ordinary_gate and not mapped_native_driver:
+                    raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
+                raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
+            if features and has_source_graph:
+                for package in executing_packages:
+                    defaults = set(source_inputs.get('default_features', {}).get(package, ()))
+                    if not enabled_gate(attribute, native, defaults):
+                        if package not in feature_packages:
+                            raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
+                        if not enabled_gate(attribute, native, defaults | enabled_features):
+                            raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
+            if not ordinary_gate and features and not has_source_graph and not mapped_native_driver:
                 raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
             if not ordinary_gate and not enabled_gate(attribute, native, inherited_expanded):
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
-            if features and (not feature_owners.get(path) or any(
-                    not features.issubset(available_features.get(package, set()))
-                    for package in feature_owners[path])):
-                raise TestPolicyError('changed cfg is outside the validated test feature combinations (feature not declared by its executing package): ' + path)
     return sorted(policy_paths), False, sorted(production_cfg_paths)
 
 
@@ -5757,6 +5805,48 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
     plan['reasons'].append('affected package-wide tests retain full scale contracts with exact targets and minimum cases')
 
 
+def _ordinary_host_docker_wasm_fixture_needs(config, plan):
+    """Return (needs_builtin, needs_preview) for policy/risk host-Docker WASM fixtures."""
+    engine = _load_sibling_ci_engine()
+    caps = _caps_of(config)
+    risk_targets = plan.get('ordinary_risk_targets')
+    if caps is None:
+        policy_changed = plan.get('test_policy_changed') is not False
+        has_risk = risk_targets is not None
+        return (policy_changed or has_risk, policy_changed or has_risk)
+    builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
+    preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
+    selected_ord_set = set(plan.get('oasis7_required_packages') or ())
+    if plan.get('test_policy_changed') is False:
+        policy_needs_builtin = False
+        policy_needs_preview = False
+    elif plan.get('test_policy_changed') is True:
+        policy_needs_builtin = bool(builtin_owners & selected_ord_set)
+        policy_needs_preview = bool(preview_owners & selected_ord_set)
+    else:
+        policy_needs_builtin = True
+        policy_needs_preview = True
+    if risk_targets is None:
+        risk_needs_builtin = False
+        risk_needs_preview = False
+    elif not isinstance(risk_targets, list):
+        risk_needs_builtin = True
+        risk_needs_preview = True
+    else:
+        risk_needs_builtin = any(
+            not isinstance(t, dict) or t.get('target_kind') != 'test'
+            for t in risk_targets
+        )
+        risk_needs_preview = any(
+            not isinstance(t, dict)
+            or t.get('target_kind') != 'test'
+            or t.get('package') in preview_owners
+            for t in risk_targets
+        )
+    return (policy_needs_builtin or risk_needs_builtin,
+            policy_needs_preview or risk_needs_preview)
+
+
 def complete_ordinary_partitions(config, plan):
     if (type(config.get('contract_job_consolidation_version')) is int
             and config['contract_job_consolidation_version'] in CONTRACT_JOB_CONSOLIDATION_VERSIONS
@@ -5842,11 +5932,16 @@ def complete_ordinary_partitions(config, plan):
     if (type(config.get('ordinary_main_fast_cache_writer_version')) is int
             and config['ordinary_main_fast_cache_writer_version'] == ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION
             and plan.get('execution_profile') == 'main-fast' and plan['scope'] == 'full'
+            and plan.get('test_policy_changed') is False
+            and not any(_ordinary_host_docker_wasm_fixture_needs(config, plan))
             and 'oasis7_required' in plan['groups']
             and plan.get('ordinary_artifact_partition_version') in (1, 2)
             and 'fast_execution_version' not in plan and plan.get('ordinary_execution') != 'inline'):
         # This opts the complete producer into cache admission, never into a
         # different build or test selection. Event/source trust stays in the DAG.
+        # Plans with test_policy_changed or fixture-requiring ordinary_risk_targets
+        # need host-Docker WASM fixtures, which only the candidate build + deferred
+        # fixture job can satisfy (oasis7-test-build-trusted runs without Docker).
         plan['ordinary_main_fast_cache_writer_version'] = ORDINARY_MAIN_FAST_CACHE_WRITER_VERSION
     if config.get('workspace_support_partition_version') == 1 and 'workspace_support' in plan['groups']:
         plan.update(workspace_support_partition_version=1,
@@ -6031,11 +6126,13 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             policy_needs_preview = False
             policy_needs_docker_fixture = False
         elif plan.get('test_policy_changed') is True:
-            owners = (policy_owner_packages if policy_owner_packages is not None
-                      else _policy_path_owner_packages(plan.get('test_policy_paths'), set(caps)))
-            policy_pkgs = selected_ord_set if owners is None else (owners & selected_ord_set)
-            policy_needs_builtin = bool(builtin_owners & policy_pkgs)
-            policy_needs_preview = bool(preview_owners & policy_pkgs)
+            # Workspace cargo build unifies <pkg>/test_tier_full transitively across
+            # selected packages (e.g. oasis7_chain_runtime/client_cli/world_service/
+            # ops_tools/provider_tools -> oasis7_runtime/test_tier_full). Fail closed
+            # to every fixture owner present in selected_ord_set so Stage 3 never
+            # under-declares deferred_host_docker_wasm_fixtures.
+            policy_needs_builtin = bool(builtin_owners & selected_ord_set)
+            policy_needs_preview = bool(preview_owners & selected_ord_set)
             policy_needs_docker_fixture = policy_needs_builtin or policy_needs_preview
         else:
             policy_needs_builtin = True
@@ -6139,7 +6236,12 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
     else:
         art_partitions = []
     native_art_partitions = [p for p in art_partitions if p.startswith('native-')]
-    if not build_eligible:
+    # Stage 3 stays containerized via deferred WASM fixtures (build_eligible=True),
+    # while Stage 4 shards need host Docker whenever inline_build_eligible is False
+    # because sharded oasis7_runtime --lib test_tier_full tests materialize builtin
+    # WASM modules beyond the 5 prebuilt builtin_test_modules via
+    # build-builtin-wasm-modules.sh --mode canonical-docker.
+    if not inline_build_eligible:
         host_docker_partitions = native_art_partitions
     elif host_docker_target and native_art_partitions:
         host_docker_partitions = ['native-0' if 'native-0' in native_art_partitions else native_art_partitions[0]]

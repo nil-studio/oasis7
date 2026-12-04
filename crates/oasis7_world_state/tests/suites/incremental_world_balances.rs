@@ -220,7 +220,12 @@ impl Write for CancelOutput<'_> {
 fn original_account_and_node_balances_reopen_with_independent_inner_identities() {
     use WorldBalanceFieldV1 as F;
     use WorldBalanceReadV1 as V;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
+        &[PageCompression::Raw, PageCompression::Zstd]
+    } else {
+        &[PageCompression::Raw]
+    };
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let roots = {
@@ -700,14 +705,23 @@ impl Write for HashOutput {
 }
 #[test]
 fn large_inner_identity_streams_without_allocating_a_complete_read_buffer() {
-    let length = 65usize << 20;
+    let length = if cfg!(feature = "test_tier_full") {
+        65usize << 20
+    } else {
+        8usize << 20
+    };
     let block = [b'x'; 8192];
     let mut expected = blake3::Hasher::new();
     for _ in 0..length / block.len() {
         expected.update(&block);
     }
     let expected = expected.finalize();
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
+        &[PageCompression::Raw, PageCompression::Zstd]
+    } else {
+        &[PageCompression::Raw]
+    };
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let root = {

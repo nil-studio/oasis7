@@ -479,24 +479,6 @@ fn recovery_diplomacy_qualifications_require_ordinary_readmission() {
     assert_eq!(output, b"internal-alliance");
 }
 
-// Consolidated sibling integration suites (4-shard LPT balanced).
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_agent_event.rs"]
-mod incremental_agent_event;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_cognition_records.rs"]
-mod incremental_cognition_records;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_governance_records.rs"]
-mod incremental_governance_records;
-#[cfg(feature = "test_tier_full")]
-#[allow(clippy::duplicate_mod)]
-#[path = "suites/incremental_runtime_capability_records.rs"]
-mod incremental_runtime_capability_records;
-
 #[test]
 fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
     use oasis7_formal_protocol::incremental_execution::{

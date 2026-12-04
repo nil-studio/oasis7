@@ -15,6 +15,5 @@ oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_game_client = { path = "../oasis7_game_client", default-features = false }
 
 [features]
-default = []
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
