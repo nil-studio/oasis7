@@ -242,6 +242,86 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             }))
         })
     }
+    fn bound_control_row<'a, C: FnMut() -> bool>(
+        &self,
+        page: &'a ReservedValue<ControlPageData>,
+        slot: usize,
+        ctx: &ControlPageContext<'_, C>,
+    ) -> Result<&'a Row> {
+        if !page.uses_budget(ctx.memory) || page.snapshot != self.roots().digest()? {
+            return Err(ControlPageError::Invalid("record snapshot/pool"));
+        }
+        if self.source().allocation_class() != Some(MemoryClass::Ordinary)
+            || !self
+                .source()
+                .allocation_budget()
+                .is_some_and(|m| m.same_pool(ctx.memory))
+        {
+            return Err(ControlPageError::Invalid("record source pool/class"));
+        }
+        page.metadata
+            .rows
+            .get(slot)
+            .ok_or(ControlPageError::Invalid("record slot"))
+    }
+    fn stream_bound_control_row<C: FnMut() -> bool>(
+        &self,
+        page: &ControlPageData,
+        row: &Row,
+        ctx: &mut ControlPageContext<'_, C>,
+        out: &mut impl Write,
+    ) -> Result<ControlRecordDataCompletion> {
+        let start = page
+            .payload
+            .checked_add(row.offset)
+            .ok_or(ControlPageError::Invalid("record offset"))?;
+        let mut hash = Hashing::new(Some(out));
+        range(self.source(), &page.root, start, row.len, ctx, &mut hash)?;
+        if hash.bytes != row.len || hash.hash.finalize().as_bytes() != &row.hash {
+            return Err(ControlPageError::Invalid("original bytes hash"));
+        }
+        Ok(ControlRecordDataCompletion {
+            bytes: hash.bytes,
+            hash: row.hash,
+        })
+    }
+
+    // dark: #8159 — Runtime owner integration remains a separate consumer.
+    /// Decode one Action original as DATA under the same immutable snapshot.
+    /// This does not grant FIFO position, execution authority or a commit.
+    pub fn read_action_original<C: FnMut() -> bool>(
+        &self,
+        page: &ReservedValue<ControlPageData>,
+        slot: usize,
+        max_original_bytes: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<ActionEnvelope>> {
+        ctx.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            if page.metadata.family != ControlFamilyV1::PendingActions.tag() {
+                return Err(ControlPageError::Invalid("Action original family"));
+            }
+            ctx.operation()?;
+            let row = self.bound_control_row(page, slot, ctx)?;
+            let len = usize::try_from(row.len)
+                .map_err(|_| ControlPageError::Invalid("Action original length"))?;
+            if len > max_original_bytes {
+                return Err(ControlPageError::Invalid("Action original bound"));
+            }
+            let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(len)
+                .map_err(|_| ControlPageError::Invalid("Action original buffer"))?;
+            let mut bounded = ExactOriginal {
+                bytes: &mut bytes,
+                limit: len,
+            };
+            self.stream_bound_control_row(page, row, ctx, &mut bounded)?;
+            action_reader::decode(&bytes, ctx)
+        })
+    }
+
     /// Stream one selected original. Every byte remains provisional until success.
     pub fn stream_control_record<C: FnMut() -> bool>(
         &self,
@@ -252,35 +332,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
     ) -> Result<ControlRecordDataCompletion> {
         ctx.run(|ctx| {
             ctx.operation()?;
-            if !page.uses_budget(ctx.memory) || page.snapshot != self.roots().digest()? {
-                return Err(ControlPageError::Invalid("record snapshot/pool"));
-            }
-            if self.source().allocation_class() != Some(MemoryClass::Ordinary)
-                || !self
-                    .source()
-                    .allocation_budget()
-                    .is_some_and(|m| m.same_pool(ctx.memory))
-            {
-                return Err(ControlPageError::Invalid("record source pool/class"));
-            }
-            let row = page
-                .metadata
-                .rows
-                .get(slot)
-                .ok_or(ControlPageError::Invalid("record slot"))?;
-            let start = page
-                .payload
-                .checked_add(row.offset)
-                .ok_or(ControlPageError::Invalid("record offset"))?;
-            let mut hash = Hashing::new(Some(out));
-            range(self.source(), &page.root, start, row.len, ctx, &mut hash)?;
-            if hash.bytes != row.len || hash.hash.finalize().as_bytes() != &row.hash {
-                return Err(ControlPageError::Invalid("original bytes hash"));
-            }
-            Ok(ControlRecordDataCompletion {
-                bytes: hash.bytes,
-                hash: row.hash,
-            })
+            let row = self.bound_control_row(page, slot, ctx)?;
+            self.stream_bound_control_row(page, row, ctx, out)
         })
     }
 }
@@ -305,4 +358,23 @@ pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
         return Err(error);
     }
     result.map_err(ControlPageError::State)
+}
+
+// A malformed source cannot grow the pre-admitted original buffer before the
+// stream hash/length rejection. The existing Value reader also checks ranges.
+struct ExactOriginal<'a> {
+    bytes: &'a mut Vec<u8>,
+    limit: usize,
+}
+impl Write for ExactOriginal<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            return Err(io::Error::other("Action original exceeds admitted buffer"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
