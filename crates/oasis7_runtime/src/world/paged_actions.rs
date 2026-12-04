@@ -212,7 +212,25 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     pub fn roots(&self) -> &RootSetV1 {
         &self.roots
     }
-    /// No step/effect/mutable-World API is exposed on this opt-in type.
+    fn reject_unvalidated_control_prefix<C: FnMut() -> bool>(
+        &self, tx: &ExecutionTransaction<'_, R>, ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        if !tx.uses_budget(ctx.memory_budget()) || !self.memory.same_pool(ctx.memory_budget()) {
+            return Err(PagedActionError::Invalid("control owner prefix pool"));
+        }
+        effects::reject_owned_prewrite(tx,
+            oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler,
+            ctx, |key| key.starts_with(b"oasis7.actions.")
+                || key.starts_with(b"oasis7.control-queue.v1\0\x01")
+                || key.starts_with(b"oasis7.control-queue.v2\0\x01"))?;
+        if self.effects.is_some() {
+            effects::reject_owned_prewrite(tx,
+                oasis7_formal_protocol::incremental_state::StateNamespaceV1::Effects,
+                ctx, |_| true)?;
+        }
+        Ok(())
+    }
+    /// One Actions frame on the existing World; no step or ACK is granted.
     pub fn prepare<'a, W: ValueNodeWriter, C: FnMut() -> bool>(
         &'a mut self,
         tx: &mut ExecutionTransaction<'_, R>,
@@ -223,11 +241,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     ) -> Result<PreparedPagedActions<'a, R>, PagedActionError> {
         let (metadata, outcomes, charge) = tx.contribute(|tx| ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
-            effects::reject_owned_prewrite(tx,
-                oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler,
-                ctx, |key| key.starts_with(b"oasis7.actions.")
-                    || key.starts_with(b"oasis7.control-queue.v1\0\x01")
-                    || key.starts_with(b"oasis7.control-queue.v2\0\x01"))?;
+            self.reject_unvalidated_control_prefix(tx, ctx)?;
             if tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)?
                 || !tx.uses_budget(ctx.memory_budget())
                 || !self.memory.same_pool(ctx.memory_budget())

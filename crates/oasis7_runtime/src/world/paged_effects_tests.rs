@@ -495,10 +495,8 @@ fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fee
     }
 }
 
-#[test]
-fn either_world_frame_rejects_prewrite_to_the_other_enabled_control_domain() {
+fn cross_enabled_control_domain_prewrite(effects_entry: bool) {
     use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
-    for effects_entry in [false, true] {
         for raw_owned in [false, true] {
             let memory = MemoryBudget::new(256 << 20, 0).unwrap();
             let p = pages(&memory);
@@ -543,5 +541,13 @@ fn either_world_frame_rejects_prewrite_to_the_other_enabled_control_domain() {
             assert_eq!(cold.world.snapshot(), original);
             assert!(Arc::ptr_eq(&cold.roots, &roots));
         }
-    }
+}
+
+#[test]
+fn effects_frame_rejects_raw_actions_in_the_same_world() {
+    cross_enabled_control_domain_prewrite(true);
+}
+#[test]
+fn actions_frame_rejects_raw_effects_in_the_same_world() {
+    cross_enabled_control_domain_prewrite(false);
 }

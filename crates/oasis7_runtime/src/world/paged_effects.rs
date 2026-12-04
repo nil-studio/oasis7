@@ -192,7 +192,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             tx.claim_world_event_counter()?;
             let expected = self.effects.ok_or(PagedActionError::Invalid("Effects profile not bootstrapped"))?;
             ctx.qualify_owned_control_allocations()?;
-            reject_owned_prewrite(tx, oasis7_formal_protocol::incremental_state::StateNamespaceV1::Effects, ctx, |_| true)?;
+            self.reject_unvalidated_control_prefix(tx, ctx)?;
             if !tx.uses_budget(ctx.memory_budget()) || !self.memory.same_pool(ctx.memory_budget())
                 || tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)? {
                 return Err(PagedActionError::Invalid("Effects parent/pool"));
