@@ -475,8 +475,9 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
         self.assertEqual(
             set(plan['groups']),
-            {'baseline', 'rust_baseline', 'cargo_tooling_contracts', 'oasis7_required'},
+            {'baseline', 'rust_baseline', 'cargo_tooling_contracts', 'oasis7_required', 'workspace_support'},
         )
+        self.assertEqual(plan['workspace_support_profiles'], ['action_seed_codegen'])
         self.assertEqual(plan['affected_packages'], ['oasis7_chain_runtime', 'oasis7_runtime_host'])
         self.assertEqual(plan['oasis7_required_packages'], ['oasis7_chain_runtime', 'oasis7_runtime_host'])
         self.assertNotIn('ordinary_fast_targets', plan)

@@ -789,6 +789,42 @@ class Entry(GitFixture):
         self.assertEqual(path.read_bytes(), before)
 
 
+class ActionReaderSupportEvidence(unittest.TestCase):
+    def test_feature_receipts_are_required_after_both_canonical_cargo_commands(self):
+        root = Path('/reviewed/worktree')
+        cargo = [dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', kind,
+                           '-p', 'action_seed_codegen', '--all-targets', '--locked'])
+                 for kind in ('test', 'clippy')]
+        driver = dict(argv=[str(root / 'tools/action_seed_codegen/check-json-features.py')],
+                      status='passed', tests_expected=5, tests_executed=5,
+                      business_tests_executed=0)
+        self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
+        verbose = [dict(cargo[0], argv=[*cargo[0]['argv'][:4], '--verbose', *cargo[0]['argv'][4:]]),
+                   dict(cargo[1], argv=[*cargo[1]['argv'][:5], '--verbose', *cargo[1]['argv'][5:]])]
+        self.assertTrue(entry.support_complete([*verbose, driver], ['action_seed_codegen'], root))
+        for commands in (cargo, [driver, *cargo], [*cargo, driver, driver]):
+            self.assertFalse(entry.support_complete(commands, ['action_seed_codegen'], root))
+        for changes in (dict(status='failed'), dict(tests_expected=4),
+                        dict(tests_executed=4), dict(business_tests_executed=5),
+                        dict(tests_expected=True), dict(argv=[*driver['argv'], '--skip'])):
+            self.assertFalse(entry.support_complete([*cargo, dict(driver, **changes)],
+                                                    ['action_seed_codegen'], root))
+
+    def test_feature_driver_counts_are_fixture_evidence_not_business_cases(self):
+        argv = ['/reviewed/worktree/tools/action_seed_codegen/check-json-features.py']
+        output = '\n'.join(json.dumps(dict(expected_count=1, passed=True, count_ok=True))
+                           for _ in range(5))
+        record = command.evidence(argv, output, 0, 'workspace_support')
+        self.assertEqual((record['tests_expected'], record['tests_executed'],
+                          record['business_tests_executed']), (5, 5, 0))
+        self.assertEqual(record['status'], 'passed')
+        self.assertNotEqual(command.evidence(argv, output, 1, 'workspace_support')['status'], 'passed')
+        tool = ['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test', '-p', 'action_seed_codegen']
+        record = command.evidence(tool, 'running 6 tests\ntest result: ok. 6 passed; 0 failed; 0 ignored;',
+                                  0, 'workspace_support')
+        self.assertEqual((record['tests_executed'], record['business_tests_executed']), (6, 0))
+
+
 class SupportContracts(GitFixture):
     """The real support dispatcher/receipt runner, with an explicit Cargo double.
 
@@ -879,6 +915,34 @@ fi
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(result['groups'][0]['tests_executed'], 2)
         self.assertEqual(len(result['groups'][0]['commands']), 3)
+
+    def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
+        driver = 'tools/action_seed_codegen/check-json-features.py'
+        missing = self.result(('action_seed_codegen',))
+        with self.assertRaisesRegex(entry.Blocked, 'command prerequisite unavailable'):
+            self.execute(missing)
+        self.assertEqual([args[0] for args in self.recorded_calls() if args[0] != 'metadata'],
+                         ['test', 'clippy'])
+        self.assertNotEqual(missing['groups'][0]['status'], 'passed')
+        self.write(driver, '#!/usr/bin/env python3\nimport json\n'
+                   'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc"):\n'
+                   ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
+        result = self.result(('action_seed_codegen',))
+        self.execute(result, CI_VERBOSE='1')
+        self.assertEqual(result['groups'][0]['status'], 'passed')
+        records = result['groups'][0]['commands']
+        calls = [args[0] for args in self.recorded_calls() if args[0] != 'metadata']
+        self.assertEqual(calls, ['test', 'clippy', 'test', 'clippy'])
+        self.assertEqual(records[2]['tests_expected'], 5)
+        self.assertEqual(records[2]['tests_executed'], 5)
+        self.assertEqual(records[2]['business_tests_executed'], 0)
+        self.assertFalse(entry.support_complete(records[:2], ['action_seed_codegen'], self.root))
+        self.assertFalse(entry.support_complete([records[2], *records[:2]], ['action_seed_codegen'], self.root))
+        self.write(driver, '#!/bin/sh\nexit 1\n', True)
+        failed = self.result(('action_seed_codegen',))
+        with self.assertRaises(entry.Failed):
+            self.execute(failed)
+        self.assertNotEqual(failed['groups'][0]['status'], 'passed')
 
     def test_native_profiles_keep_the_complete_canonical_command_chain(self):
         profiles = ('oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_api',

@@ -903,6 +903,74 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertIn('support profile completed: oasis7_model_provider', result.stdout)
         self.assertIn('support profile completed: wasm_module_observe', result.stdout)
 
+    def test_old_full_plan_consumes_candidate_action_tool_and_all_five_configurations(self):
+        # The trusted JSON intentionally predates this candidate root member.
+        # Exercise the real dispatcher and real sequential feature driver. Cargo
+        # is the explicit executable double; this is wiring, not Rust evidence.
+        plan = dict(groups=['workspace_support'], scope='full', test_policy_changed=True,
+                    workspace_support_profile_version=1,
+                    workspace_support_profiles=['oasis7_agent_api'])
+        self.assertNotIn('action_seed_codegen', plan['workspace_support_profiles'])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            calls = root / 'calls.jsonl'
+            cargo = root / 'cargo'
+            cargo.write_text('#!' + sys.executable + '\n' + r'''import json, os, pathlib, sys
+args = sys.argv[1:]
+case = ('unknown_rustc' if 'unqualified-rustc' in os.environ.get('RUSTC', '') else
+        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision'}.get(
+            args[args.index('--features') + 1] if '--features' in args else '', 'normal'))
+with pathlib.Path(os.environ['ACTION_CALLS']).open('a') as stream:
+    stream.write(json.dumps(['fixture',case,args]) + '\n')
+if os.environ.get('ACTION_FAIL') == case: raise SystemExit(31)
+print('running 1 test')
+print('test tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation ... ok')
+print('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;')
+''')
+            cargo.chmod(0o755)
+            script = ('''set -euo pipefail
+ci_python="$1"; driver_dir="$2"; support_profiles="$3"
+''' + support_driver_definitions() + '''
+run() {
+  if [[ "$1" == */tools/action_seed_codegen/check-json-features.py ]]; then "$@"; fi
+}
+run_cargo() {
+  if [[ "$*" == "test -p action_seed_codegen --all-targets --locked" ]]; then
+    echo '["tool-test"]' >> "$ACTION_CALLS"
+    [[ "$ACTION_FAIL" != tool-test ]] || return 29
+  fi
+}
+run_cargo_clippy() {
+  if [[ "$*" == "-p action_seed_codegen --all-targets --locked" ]]; then
+    echo '["tool-clippy"]' >> "$ACTION_CALLS"
+    [[ "$ACTION_FAIL" != tool-clippy ]] || return 30
+  fi
+}
+run_selected_workspace_support
+''')
+            expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
+                        'preserve_order', 'arbitrary_precision', 'unknown_rustc']
+            for fail in ['', *expected]:
+                with self.subTest(fail=fail):
+                    calls.unlink(missing_ok=True)
+                    environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                                       ACTION_CALLS=str(calls), ACTION_FAIL=fail)
+                    result = subprocess.run(['bash', '-c', script, 'test', sys.executable,
+                                             str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
+                                            text=True, capture_output=True, cwd=ROOT,
+                                            env=environment, timeout=90)
+                    events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
+                    actual = [e[1] if e[0] == 'fixture' else e[0] for e in events]
+                    self.assertEqual(actual, expected[:expected.index(fail) + 1] if fail else expected,
+                                     result.stdout + result.stderr)
+                    self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
+                    self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, not fail)
+                    for event in events:
+                        if event[0] == 'fixture':
+                            self.assertEqual(event[2][:3], ['test', '--locked', '--manifest-path'])
+                            self.assertIn('--exact', event[2])
+                            self.assertEqual(event[2][-1], '--test-threads=1')
+
     def test_full_inventory_preserves_packages_and_special_commands(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('scope', ROOT / 'scripts/plan-rust-required-scope.py')
