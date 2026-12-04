@@ -25,7 +25,7 @@ impl ControlQueueInput<'_> {
         }
     }
 }
-pub(super) fn put_delta<W: ValueNodeWriter, C: FnMut() -> bool>(
+fn put_delta<W: ValueNodeWriter, C: FnMut() -> bool>(
     delta: &StateDeltaV1,
     sink: &mut W,
     ctx: &mut ControlPageContext<'_, C>,

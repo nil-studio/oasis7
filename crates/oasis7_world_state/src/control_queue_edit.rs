@@ -6,7 +6,7 @@ pub enum ControlQueueEdit<'a> {
     PopFront(ControlFamilyV1),
     Remove(&'a ControlQueueLocator),
 }
-pub(super) fn page<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() -> bool>(
+fn page<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() -> bool>(
     tx: &mut ExecutionTransaction<'_, M>,
     source: &R,
     f: ControlFamilyV1,

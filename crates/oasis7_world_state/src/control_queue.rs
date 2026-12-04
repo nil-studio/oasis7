@@ -533,7 +533,3 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
 #[cfg(test)]
 #[path = "control_queue_tests.rs"]
 mod tests;
-
-#[path = "indexed_actions.rs"]
-mod indexed_actions;
-pub use indexed_actions::*;
