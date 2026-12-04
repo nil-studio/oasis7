@@ -10,7 +10,7 @@ fn add(a: usize, b: usize) -> StageResult<usize> {
 fn strings(values: &[&str]) -> StageResult<usize> {
     values.iter().try_fold(0, |n, s| add(n, s.len()))
 }
-fn json<C: FnMut() -> bool>(
+pub(super) fn json<C: FnMut() -> bool>(
     v: &serde_json::Value,
     depth: usize,
     work: &mut Admission<'_, '_, C>,
