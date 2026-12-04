@@ -1,0 +1,408 @@
+//! Shared borrowed-event TC preparation. The caller owns event lifetime/admission.
+use super::*;
+/// Borrowed current facts only. Absence requiring an archive query is explicit,
+/// never inferred from an obsolete qualified-parent clock.
+pub(in crate::world) struct EventTickContext<'a> {
+    parent_hash: &'a str,
+    height: u64,
+    immutable: Option<&'a TickConsensusRecord>,
+}
+
+impl World {
+    pub(in crate::world) fn build_tick_consensus_record_from_event_refs<'a>(
+        &self,
+        tick: WorldTime,
+        source_node_id: &str,
+        submission_role: TickConsensusSubmissionRole,
+        committed_context: Option<&RuntimeCommittedTickContext>,
+        tick_events: impl Iterator<Item = &'a WorldEvent> + Clone,
+        state_root: String,
+        context: Option<&EventTickContext<'_>>,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<TickConsensusRecord, WorldError> {
+        charge_events(tick_events.clone(), work)?;
+        let ordered_event_ids: Vec<WorldEventId> =
+            tick_events.clone().map(|event| event.id).collect();
+        let ordered_action_ids = action_ids(tick_events.clone(), work)?;
+        let events_hash = hash_refs(tick_events.clone(), work)?;
+        let parent_hash = match context {
+            Some(c) => c.parent_hash.to_owned(),
+            None => self.parent_hash_for_tick(tick)?,
+        };
+        let executor_version = env!("CARGO_PKG_VERSION").to_string();
+        let randomness_seed = Self::derive_tick_randomness_seed(parent_hash.as_str(), tick);
+        let consensus_height = match context {
+            Some(c) => c.height,
+            None => self.consensus_height_for_tick(tick)?,
+        };
+        let header = TickBlockHeader {
+            schema_version: committed_context
+                .map(|_| TICK_BLOCK_HEADER_SCHEMA_V2)
+                .unwrap_or(TICK_BLOCK_HEADER_SCHEMA_V1),
+            epoch: tick / TICK_CONSENSUS_EPOCH_LEN,
+            tick,
+            parent_hash,
+            events_hash: events_hash.clone(),
+            state_root: state_root.clone(),
+            executor_version,
+            randomness_seed,
+            chain_height: committed_context.map(|context| context.height),
+            chain_slot: committed_context.map(|context| context.slot),
+            chain_epoch: committed_context.map(|context| context.epoch),
+            node_block_hash: committed_context.and_then(|context| {
+                let node_block_hash = context.node_block_hash.trim();
+                (!node_block_hash.is_empty()).then(|| node_block_hash.to_string())
+            }),
+            action_root: committed_context.map(|context| context.action_root.clone()),
+            committed_at_unix_ms: committed_context.map(|context| context.committed_at_unix_ms),
+        };
+        let execution_digest = TickExecutionDigest {
+            action_batch_hash: committed_context
+                .map(|context| Ok(context.action_root.clone()))
+                .unwrap_or_else(|| hash_value(&ordered_action_ids, work))?,
+            domain_events_hash: hash_refs(
+                tick_events
+                    .clone()
+                    .filter(|e| matches!(e.body, WorldEventBody::Domain(_))),
+                work,
+            )?,
+            state_projection_hash: state_root,
+        };
+        let block = TickBlock {
+            header,
+            ordered_action_ids,
+            ordered_event_ids: ordered_event_ids.clone(),
+            event_count: ordered_event_ids.len() as u32,
+            execution_digest,
+        };
+        charge_block(&block, work)?;
+        let block_hash = block.block_hash();
+        work(8, source_node_id.len() as u64 + 256)?;
+        let mut signatures = BTreeMap::new();
+        signatures.insert(
+            source_node_id.to_string(),
+            format!(
+                "{}{}",
+                TICK_CERT_SIGNATURE_PREFIX,
+                sha256_hex(format!("tickcert:v1|{}|{}", source_node_id, block_hash).as_bytes())
+            ),
+        );
+        let candidate = TickConsensusRecord {
+            block,
+            certificate: TickCertificate {
+                block_hash,
+                consensus_height,
+                threshold: 1,
+                authority_source: source_node_id.to_string(),
+                submission_role,
+                signatures,
+            },
+        };
+        validate_immutable(self, &candidate, context)?;
+        Ok(candidate)
+    }
+
+    pub(in crate::world) fn validate_tick_consensus_candidate_for_event_refs<'a>(
+        &self,
+        candidate: &TickConsensusRecord,
+        prepared_tick_events: impl Iterator<Item = &'a WorldEvent> + Clone,
+        prepared_state_root: &str,
+        context: Option<&EventTickContext<'_>>,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<(), WorldError> {
+        validate_immutable(self, candidate, context)?;
+        // This candidate is an internal, authority-only publication assembled
+        // from the validated configured authority source.  It is never an
+        // externally submitted candidate, so a failed check aborts the
+        // prepared transaction instead of emitting the mutable rejection
+        // audit used by the propagation/submission path.  The source, role,
+        // signature, prepared journal, and projected root are all checked
+        // before the first canonical install below.
+        self.validate_tick_consensus_record_metadata(candidate)?;
+        let source = candidate.certificate.authority_source.trim();
+        if candidate.certificate.submission_role == TickConsensusSubmissionRole::Authority
+            && source != self.tick_consensus_authority_source
+        {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "authority submission source mismatch: expected={} found={source}",
+                    self.tick_consensus_authority_source
+                ),
+            });
+        }
+
+        charge_events(prepared_tick_events.clone(), work)?;
+        let expected_event_ids: Vec<WorldEventId> =
+            prepared_tick_events.clone().map(|event| event.id).collect();
+        if candidate.block.ordered_event_ids != expected_event_ids {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick event ids mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        let expected_action_ids = action_ids(prepared_tick_events.clone(), work)?;
+        if candidate.block.ordered_action_ids != expected_action_ids {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick action ids mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        let expected_action_batch_hash = hash_value(&expected_action_ids, work)?;
+        if candidate.block.execution_digest.action_batch_hash != expected_action_batch_hash {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick action batch hash mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        let expected_events_hash = hash_refs(prepared_tick_events.clone(), work)?;
+        if candidate.block.header.events_hash != expected_events_hash {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick events hash mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        if candidate.block.header.state_root != prepared_state_root
+            || candidate.block.execution_digest.state_projection_hash != prepared_state_root
+        {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick state root mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        let expected_domain_events_hash = hash_refs(
+            prepared_tick_events
+                .clone()
+                .filter(|e| matches!(e.body, WorldEventBody::Domain(_))),
+            work,
+        )?;
+        if candidate.block.execution_digest.domain_events_hash != expected_domain_events_hash {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick domain events hash mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        charge_block(&candidate.block, work)?;
+        if candidate.block.event_count != expected_event_ids.len() as u32
+            || candidate.certificate.block_hash != candidate.block.block_hash()
+        {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "prepared tick block integrity mismatch tick={}",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+
+        if candidate.certificate.consensus_height <= self.formal_archived_tick_consensus_count {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: "cannot submit an archived Tick slot".into(),
+            });
+        }
+        work(self.tick_consensus_records.len() as u64, 0)?;
+        let Some(existing) = self
+            .tick_consensus_records
+            .iter()
+            .find(|record| record.block.header.tick == candidate.block.header.tick)
+        else {
+            return Ok(());
+        };
+        if existing.certificate.submission_role == TickConsensusSubmissionRole::Authority {
+            if candidate.certificate.submission_role != TickConsensusSubmissionRole::Authority {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: format!(
+                        "non-authoritative submission rejected at tick {} because authoritative commitment already exists",
+                        candidate.block.header.tick
+                    ),
+                });
+            }
+            if existing.certificate.authority_source != candidate.certificate.authority_source {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: format!(
+                        "conflicting authority sources at tick {}: existing={} attempted={}",
+                        candidate.block.header.tick,
+                        existing.certificate.authority_source,
+                        candidate.certificate.authority_source
+                    ),
+                });
+            }
+        } else if candidate.certificate.submission_role == TickConsensusSubmissionRole::Propagation
+            && existing.certificate.authority_source != candidate.certificate.authority_source
+            && existing.certificate.block_hash != candidate.certificate.block_hash
+        {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "propagation conflict at tick {} requires authoritative adjudication",
+                    candidate.block.header.tick
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+fn action_ids<'a>(
+    events: impl Iterator<Item = &'a WorldEvent>,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<Vec<u64>, WorldError> {
+    let mut seen = BTreeSet::new();
+    let mut ordered = Vec::new();
+    for event in events {
+        work(1, 0)?;
+        if let Some(CausedBy::Action(id)) = event.caused_by
+            && seen.insert(id)
+        {
+            ordered.push(id);
+        }
+    }
+    Ok(ordered)
+}
+
+fn hash_refs<'a>(
+    events: impl Iterator<Item = &'a WorldEvent> + Clone,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<String, WorldError> {
+    struct Events<I>(I);
+    impl<'a, I: Iterator<Item = &'a WorldEvent> + Clone> Serialize for Events<I> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(self.0.clone().map(|e| TickEventHashInput {
+                id: e.id,
+                caused_by: &e.caused_by,
+                body: &e.body,
+            }))
+        }
+    }
+    match oasis7_world_state::util::hash_json_with_work_v1(&Events(events), work) {
+        Ok(hash) => Ok(hash),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Work(e)) => Err(e),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Codec(e)) => Err(e.into()),
+    }
+}
+
+fn charge_events<'a>(
+    events: impl Iterator<Item = &'a WorldEvent>,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<(), WorldError> {
+    for _ in events {
+        work(1, 0)?;
+    }
+    Ok(())
+}
+fn charge_block(
+    block: &TickBlock,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<(), WorldError> {
+    let h = &block.header;
+    let bytes = h
+        .parent_hash
+        .len()
+        .checked_add(h.events_hash.len())
+        .and_then(|n| n.checked_add(h.state_root.len()))
+        .and_then(|n| n.checked_add(h.executor_version.len()))
+        .and_then(|n| n.checked_add(256))
+        .ok_or_else(|| WorldError::ResourceBalanceInvalid {
+            reason: "block text overflow".into(),
+        })?;
+    work(1 + (bytes as u64).div_ceil(64), bytes as u64)
+}
+fn hash_value<T: Serialize>(
+    value: &T,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+) -> Result<String, WorldError> {
+    match oasis7_world_state::util::hash_json_with_work_v1(value, work) {
+        Ok(h) => Ok(h),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Work(e)) => Err(e),
+        Err(oasis7_world_state::util::JsonHashWorkErrorV1::Codec(e)) => Err(e.into()),
+    }
+}
+fn validate_immutable(
+    world: &World,
+    candidate: &TickConsensusRecord,
+    context: Option<&EventTickContext<'_>>,
+) -> Result<(), WorldError> {
+    if let Some(context) = context {
+        if context
+            .immutable
+            .is_some_and(|original| original != candidate)
+        {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: "cannot rewrite an already qualified Tick".into(),
+            });
+        }
+        Ok(())
+    } else {
+        world.validate_formal_tick_immutability(candidate)
+    }
+}
+impl World {
+    pub(in crate::world) fn prepare_event_tick_context(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<EventTickContext<'_>, WorldError> {
+        let missing = || WorldError::DistributedValidationFailed {
+            reason: "paid archived Tick context is required".into(),
+        };
+        work(self.tick_consensus_records.len() as u64, 0)?;
+        let existing = self
+            .tick_consensus_records
+            .iter()
+            .find(|r| r.block.header.tick == self.state.time);
+        let height = if let Some(r) = existing {
+            r.certificate.consensus_height
+        } else if self.formal_archived_tick_consensus_count == 0 {
+            (self.tick_consensus_records.len() as u64)
+                .checked_add(1)
+                .ok_or_else(missing)?
+        } else {
+            return Err(missing());
+        };
+        work(self.tick_consensus_records.len() as u64, 0)?;
+        let parent_hash = if let Some(r) = self
+            .tick_consensus_records
+            .iter()
+            .rev()
+            .find(|r| r.block.header.tick < self.state.time)
+        {
+            r.certificate.block_hash.as_str()
+        } else if self.formal_archived_tick_consensus_count == 0 {
+            TICK_CONSENSUS_GENESIS_PARENT_HASH
+        } else {
+            return Err(missing());
+        };
+        let immutable = if let Some(parent) = self
+            .formal_history_reader
+            .as_ref()
+            .and_then(|h| h.parent.as_ref())
+        {
+            if parent.logical_tick().is_some_and(|t| self.state.time <= t) {
+                work(parent.tick_consensus_records().len() as u64, 0)?;
+                Some(
+                    parent
+                        .tick_consensus_records()
+                        .iter()
+                        .find(|r| r.block.header.tick == self.state.time)
+                        .ok_or_else(missing)?,
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(EventTickContext {
+            parent_hash,
+            height,
+            immutable,
+        })
+    }
+}
