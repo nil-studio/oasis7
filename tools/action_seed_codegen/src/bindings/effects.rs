@@ -53,98 +53,13 @@ impl Graph {
     // scope; an unrelated name/import does not enter this contract.
     pub(super) fn audit_effect_methods(&self) -> Result<(), String> {
         let _recording = self.recording(false);
-        // Include every declared trait name and every explicit alias spelling.
-        // Resolving those names in the actual call scope also covers aliases
-        // re-exported through another module and then imported through a glob.
-        // Names which do not resolve to a competing trait add no contract node.
-        let mut candidates = BTreeSet::new();
-        for module in self.modules.values() {
-            for item in &module.items {
-                if let Item::Trait(item) = item {
-                    candidates.insert(item.ident.to_string());
-                }
-            }
-            for import in &module.imports {
-                if let Some(name) = &import.name {
-                    if name != "_" && Some(name) != import.path.last() {
-                        candidates.insert(name.clone());
-                    }
-                }
-            }
-        }
         for (scope, methods) in self.effect_methods.borrow().clone() {
-            for name in &candidates {
-                if let Some(target) = self.lookup(&scope, name, false, &mut BTreeSet::new())? {
-                    self.reject_local_method_trait(&target, &methods)?;
-                }
-            }
-            let mut anonymous = Vec::new();
-            self.anonymous_method_imports(&scope, false, &mut BTreeSet::new(), &mut anonymous)?;
-            for (owner, import) in anonymous {
-                let target = self.resolve(&owner, &import.path, &mut BTreeSet::new())?;
-                self.reject_local_method_trait(&target, &methods)?;
-                match &target {
-                    Target::External(package, path)
-                        if package == "serde"
-                            && [
-                                vec!["Serialize".to_owned()],
-                                vec!["ser".to_owned(), "Error".to_owned()],
-                                vec!["de".to_owned(), "Error".to_owned()],
-                            ]
-                            .contains(path) => {}
-                    Target::Definition(_) => continue,
-                    _ => {
-                        return Err(format!(
-                            "opaque anonymous custom method trait import in {scope}"
-                        ));
-                    }
-                }
-                let _recording = self.recording(true);
-                self.record(
-                    format!("binding.anonymous_method_import.{scope}"),
-                    format!("{target:?} {}", import.semantic),
-                );
-            }
+            self.audit_method_scope(&scope, &scope, &methods, &mut BTreeSet::new())?;
         }
         Ok(())
     }
 
-    // Underscore imports are also propagated by public glob re-exports.
-    // Visit each (module, visibility) once: cycles add no new imports and are
-    // handled as a finite least fixed point, not by assuming an empty scope.
-    fn anonymous_method_imports(
-        &self,
-        scope: &str,
-        exported: bool,
-        seen: &mut BTreeSet<(String, bool)>,
-        out: &mut Vec<(String, Import)>,
-    ) -> Result<(), String> {
-        if !seen.insert((scope.into(), exported)) {
-            return Ok(());
-        }
-        for import in self.modules[scope]
-            .imports
-            .iter()
-            .filter(|import| !exported || import.public)
-        {
-            if import.name.as_deref() == Some("_") {
-                out.push((scope.into(), import.clone()));
-            }
-            if import.name.is_none() {
-                let Target::Module(owner) =
-                    self.resolve(scope, &import.path, &mut BTreeSet::new())?
-                else {
-                    return Err(
-                        "opaque glob custom method namespace requires an explicit adapter".into(),
-                    );
-                };
-                self.anonymous_method_imports(&owner, true, seen, out)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn reject_local_method_trait(
+    pub(super) fn reject_local_method_trait(
         &self,
         target: &Target,
         methods: &BTreeSet<String>,

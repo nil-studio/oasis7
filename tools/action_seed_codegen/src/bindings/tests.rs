@@ -334,3 +334,55 @@ fn macro_package_id_selectors_reject_missing_ambiguous_and_unqualified_sources()
         "another unused version is not the selected macro source"
     );
 }
+
+#[test]
+fn private_and_restricted_anonymous_imports_are_visible_to_descendant_requesters() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod defs; pub mod owner;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/defs.rs",
+        "pub trait Tr { fn clone(self)->Self where Self:Sized {self} } impl Tr for u8 {}",
+    );
+    let source = "use super::*; pub fn render() { let value = 0u8; let _ = value.clone(); }";
+    let file = Path::new("crates/oasis7_agent_api/src/owner/requester.rs");
+    repo.write(file.to_str().unwrap(), source);
+    for visibility in [
+        "",
+        "pub(self)",
+        "pub(super)",
+        "pub(crate)",
+        "pub(in crate::owner)",
+        "pub",
+    ] {
+        repo.write(
+            "crates/oasis7_agent_api/src/owner.rs",
+            &format!("{visibility} use crate::defs::Tr as _; pub mod requester;"),
+        );
+        let graph = repo.graph();
+        let parsed = syn::parse_file(source).unwrap();
+        graph.pin_semantic_item(file, &parsed.items[1]).unwrap();
+        let error = graph.audit_closed_effects(BTreeSet::new()).unwrap_err();
+        assert!(
+            error.contains("unreviewed local custom method trait"),
+            "{visibility}: {error}"
+        );
+    }
+    // A crate-restricted anonymous import must not leak into a different
+    // package merely because that package has an ordinary glob dependency.
+    repo.write(
+        "crates/oasis7_agent_api/src/owner.rs",
+        "pub(crate) use crate::defs::Tr as _; pub mod requester;",
+    );
+    repo.write("crates/oasis7_world_state/src/lib.rs", "pub mod cross;");
+    let file = Path::new("crates/oasis7_world_state/src/cross.rs");
+    let source =
+        "use oasis7_agent_api::owner::*; pub fn render() {let value=0u8; let _=value.clone();}";
+    repo.write(file.to_str().unwrap(), source);
+    let graph = repo.graph();
+    let parsed = syn::parse_file(source).unwrap();
+    graph.pin_semantic_item(file, &parsed.items[1]).unwrap();
+    graph.audit_closed_effects(BTreeSet::new()).unwrap();
+}

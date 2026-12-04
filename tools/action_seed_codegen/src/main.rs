@@ -1131,3 +1131,6 @@ fn main() {
 
 #[cfg(test)]
 mod effect_tests;
+
+#[cfg(test)]
+mod method_scope_tests;

@@ -14,6 +14,7 @@ mod audit;
 mod effects;
 mod locked;
 mod macro_imports;
+mod method_scope;
 mod semantics;
 
 pub(super) const OWNERS: [&str; 5] = [
@@ -54,6 +55,7 @@ struct Import {
     name: Option<String>,
     path: Vec<String>,
     public: bool,
+    visibility: syn::Visibility,
     semantic: String,
 }
 
@@ -202,7 +204,7 @@ fn meaningful_attrs(attrs: &[syn::Attribute]) -> String {
 fn flatten_use(
     tree: &syn::UseTree,
     prefix: Vec<String>,
-    public: bool,
+    visibility: &syn::Visibility,
     semantic: &str,
     out: &mut Vec<Import>,
 ) -> Result<(), String> {
@@ -210,7 +212,7 @@ fn flatten_use(
         syn::UseTree::Path(p) => {
             let mut path = prefix;
             path.push(p.ident.to_string());
-            flatten_use(&p.tree, path, public, semantic, out)?;
+            flatten_use(&p.tree, path, visibility, semantic, out)?;
         }
         syn::UseTree::Name(n) => {
             let mut path = prefix;
@@ -223,7 +225,8 @@ fn flatten_use(
             out.push(Import {
                 name: Some(name),
                 path,
-                public,
+                public: public(visibility),
+                visibility: visibility.clone(),
                 semantic: semantic.to_owned(),
             });
         }
@@ -233,19 +236,21 @@ fn flatten_use(
             out.push(Import {
                 name: Some(n.rename.to_string()),
                 path,
-                public,
+                public: public(visibility),
+                visibility: visibility.clone(),
                 semantic: semantic.to_owned(),
             });
         }
         syn::UseTree::Glob(_) => out.push(Import {
             name: None,
             path: prefix,
-            public,
+            public: public(visibility),
+            visibility: visibility.clone(),
             semantic: semantic.to_owned(),
         }),
         syn::UseTree::Group(g) => {
             for item in &g.items {
-                flatten_use(item, prefix.clone(), public, semantic, out)?;
+                flatten_use(item, prefix.clone(), visibility, semantic, out)?;
             }
         }
     }
@@ -602,7 +607,7 @@ impl Graph {
                 let semantic =
                     format!("{} {}", u.vis.to_token_stream(), meaningful_attrs(&u.attrs));
                 let mut imports = Vec::new();
-                flatten_use(&u.tree, Vec::new(), public(&u.vis), &semantic, &mut imports)?;
+                flatten_use(&u.tree, Vec::new(), &u.vis, &semantic, &mut imports)?;
                 module.imports.extend(imports);
             }
         }

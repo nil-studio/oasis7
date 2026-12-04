@@ -1041,7 +1041,7 @@ impl<'ast> Visit<'ast> for Audit<'_> {
                     if let Err(error) = flatten_use(
                         &i.tree,
                         Vec::new(),
-                        false,
+                        &i.vis,
                         &i.to_token_stream().to_string(),
                         &mut bindings,
                     ) {

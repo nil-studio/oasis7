@@ -1,9 +1,9 @@
 //! Real repository AST mutations pass through the complete model and approval gate.
 use super::*;
 
-struct Repository(PathBuf);
+pub(super) struct Repository(pub(super) PathBuf);
 impl Repository {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
