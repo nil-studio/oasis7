@@ -200,6 +200,8 @@ def _patched_vendor_units(root, path, trees, embedded, cache=None):
     return None
 
 MANAGED_ROOT_OR_CONFIG_INPUTS = {
+    # Checked against the live Rust AST by action_seed_codegen --check.
+    'tools/action_seed_codegen/source_declarations.tsv': ('rust-repo',),
     'config/chain-pos-defaults.env': ('rust-repo', 'actions-repo'),
     'config.example.toml': ('python-repo',),
     'skills-lock.json': ('python-repo',),

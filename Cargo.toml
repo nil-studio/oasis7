@@ -48,6 +48,7 @@ members = [
     "crates/oasis7_wasm_sdk",
     "crates/oasis7_wasm_router",
     "crates/oasis7_wasm_store",
+    "tools/action_seed_codegen",
     "tools/scenario_test_runner",
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
