@@ -277,3 +277,94 @@ fn restored_audit_alias_direct_ingest_and_actual_journal_replay_agree() {
         world.capability_authorization_root
     );
 }
+
+#[test]
+fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
+    for mode in 0..3 {
+        let (hot, mut receipts) = fixture(true, false);
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let mut cold = owner(hot, &p);
+        let before = cold.world.snapshot();
+        let roots = cold.roots.clone();
+        let base = parent(cold.roots().clone());
+        let tick = base.roots.simulation_tick;
+        let fence = base.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(base, [11; 32], &p, &p.memory, limits()).unwrap();
+        let mut q = quota();
+        let mut w = work();
+        if mode == 0 {
+            w.visits_remaining = 0;
+        }
+        let mut ctx = ControlPageContext::new(&p.memory, &mut q, w, 1_000_000, || false).unwrap();
+        if mode == 1 {
+            receipts[1].intent_id = "second-original-missing".into();
+        }
+        let prepared = cold.prepare_effects(
+            &mut tx,
+            &mut p.clone(),
+            &mut ctx,
+            receipts.iter().take(2).map(PagedEffectRequest::Receipt),
+            1 << 20,
+        );
+        if mode < 2 {
+            assert!(prepared.is_err());
+            drop(prepared);
+            assert!(ctx.is_poisoned());
+        } else {
+            let prepared = prepared.unwrap();
+            let guard = tx.guard();
+            let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
+            let ready = prepared
+                .qualify(
+                    sealed.binding(),
+                    &sealed.transition().record.after,
+                    &mut ctx,
+                )
+                .unwrap();
+            // The durable caller has no confirmed commit: discard Ready, never
+            // invoke install. Ready is not a WAL/ACK qualification by itself.
+            drop(ready);
+        }
+        assert_eq!(cold.world.snapshot(), before);
+        assert_eq!(&**cold.roots, &**roots);
+        assert!(cold.receipt_allocations.slots.is_empty());
+        drop(ctx);
+        drop(tx);
+        drop((roots, cold, p));
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn ordinary_profile_some_birth_without_qualified_world_stays_rejected() {
+    let (mut hot, mut receipts) = fixture(false, false);
+    hot.pending_effects.front_mut().unwrap().birth_era = Some(7);
+    receipts[0].birth_era = Some(7);
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut cold = owner(hot, &p);
+    let before = cold.world.snapshot();
+    let base = parent(cold.roots().clone());
+    let mut tx = ExecutionTransaction::begin(base, [12; 32], &p, &p.memory, limits()).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let error = match cold.prepare_effects(
+        &mut tx,
+        &mut p.clone(),
+        &mut ctx,
+        [PagedEffectRequest::Receipt(&receipts[0])],
+        1 << 20,
+    ) {
+        Ok(_) => panic!("ordinary profile must not fabricate formal scope"),
+        Err(error) => error,
+    };
+    assert!(matches!(
+        error,
+        PagedActionError::Effects(PagedEffectFailure(StageError::PaidWorld {
+            error: WorldError::ResourceBalanceInvalid { .. },
+            ..
+        }))
+    ));
+    assert_eq!(cold.world.snapshot(), before);
+}
