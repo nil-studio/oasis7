@@ -11,7 +11,7 @@ use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::{
     control_page_cbor::{
         ActionOwnerMetadata, ControlFamilyV1, ControlPageContext, ControlPageError,
-        bootstrap_indexed_actions, capture_pending_actions,
+        bootstrap_indexed_actions, capture_pending_actions, capture_pending_effects,
     },
     events::ActionEnvelope,
     snapshot_view::SnapshotView,
@@ -190,6 +190,26 @@ fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_a
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
     capture_pending_actions(&mut tx, &source, &mut sink, &mut ctx, &records).unwrap();
+    let effects = VecDeque::from(
+        [
+            oasis7_world_state::effect::EffectOrigin::Reducer { name: "r".into() },
+            oasis7_world_state::effect::EffectOrigin::Plan { name: "p".into() },
+            oasis7_world_state::effect::EffectOrigin::Module {
+                module_id: "m".into(),
+            },
+            oasis7_world_state::effect::EffectOrigin::System,
+        ]
+        .map(|origin| oasis7_world_state::effect::EffectIntent {
+            birth_era: None,
+            intent_id: "intent-7".into(),
+            kind: "publish".into(),
+            params: serde_json::json!({"large":"x".repeat(8192),"float":1.25}),
+            cap_ref: "grant".into(),
+            origin,
+        }),
+    );
+    capture_pending_effects(&mut tx, &source, &mut sink, &mut ctx, &effects).unwrap();
+
     let guard = tx.guard();
     let sealed = tx.seal(&guard, &live, 1).unwrap();
     for node in &sealed.new_nodes {
@@ -238,6 +258,30 @@ fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_a
             drop(value);
             assert_eq!(memory.used(), before);
         }
+    }
+    let effect_page = view
+        .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut ctx)
+        .unwrap();
+    for (slot, wanted) in effects.iter().enumerate() {
+        let mut effect_io = io();
+        let mut effect_ctx =
+            ControlPageContext::new(&memory, &mut effect_io, work(), 10, || false).unwrap();
+        let before = memory.used();
+        source.reads.store(0, Ordering::SeqCst);
+        let result = view.read_effect_original(&effect_page, slot, 1 << 20, &mut effect_ctx);
+        if unsupported {
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Invalid(
+                    "unsupported Action allocation contract"
+                ))
+            ));
+            assert_eq!(source.reads.load(Ordering::SeqCst), 0);
+        } else {
+            assert_eq!(&*result.unwrap(), wanted);
+            assert!(source.reads.load(Ordering::SeqCst) > 0);
+        }
+        assert_eq!(memory.used(), before);
     }
     if unsupported {
         for populated in [false, true] {

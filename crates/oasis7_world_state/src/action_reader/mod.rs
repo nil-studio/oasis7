@@ -752,26 +752,30 @@ pub(super) fn decode_owned<C: FnMut() -> bool>(
     decode_typed_owned(bytes, ctx, maximum)
 }
 pub(super) fn decode_effect_owned<C: FnMut() -> bool>(
-    bytes: &[u8], ctx: &mut ControlPageContext<'_ , C>, maximum: usize,
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
 ) -> Result<PaidAction<crate::effect::EffectIntent>> {
     decode_typed_owned(bytes, ctx, maximum)
 }
 pub(super) fn decode_link_owned<C: FnMut() -> bool>(
-    bytes: &[u8], ctx: &mut ControlPageContext<'_ , C>, maximum: usize,
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
 ) -> Result<PaidAction<crate::capability_authorization::CapabilityEffectReceiptLink>> {
     decode_typed_owned(bytes, ctx, maximum)
 }
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
-    bytes: &[u8], ctx: &mut ControlPageContext<'_ , C>, maximum: usize,
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
 ) -> Result<PaidAction<T>> {
     qualify_allocations()?;
     ctx.preflight(bytes)?;
     if size_of::<T>() > maximum {
         return Err(allocation());
     }
-    let fee = ctx
-        .memory
-        .reserve(size_of::<T>(), MemoryClass::Ordinary)?;
+    let fee = ctx.memory.reserve(size_of::<T>(), MemoryClass::Ordinary)?;
     let mut d = Decoder {
         bytes,
         ctx,

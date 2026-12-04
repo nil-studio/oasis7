@@ -539,3 +539,6 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         assert_eq!(foreign.used(), 64);
     }
 }
+
+#[path = "effects_tests.rs"]
+mod effects_tests;

@@ -17,7 +17,7 @@ fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_type
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
     let mut m = model();
-    assert_eq!(m.closure().unwrap().len(), 100);
+    assert_eq!(m.closure().unwrap().len(), 103);
     let (_, Decl::Enum(action)) = m.types.get_mut("Action").unwrap() else {
         panic!("Action enum")
     };

@@ -322,6 +322,41 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         })
     }
 
+    /// Decode one Effect original as DATA under the same immutable snapshot.
+    /// This grants neither dispatch authority nor a committed receipt.
+    pub fn read_effect_original<C: FnMut() -> bool>(
+        &self,
+        page: &ReservedValue<ControlPageData>,
+        slot: usize,
+        max_original_bytes: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<crate::effect::EffectIntent>> {
+        ctx.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            if page.metadata.family != ControlFamilyV1::PendingEffects.tag() {
+                return Err(ControlPageError::Invalid("Effect original family"));
+            }
+            ctx.operation()?;
+            let row = self.bound_control_row(page, slot, ctx)?;
+            let len = usize::try_from(row.len)
+                .map_err(|_| ControlPageError::Invalid("Effect original length"))?;
+            if len > max_original_bytes {
+                return Err(ControlPageError::Invalid("Effect original bound"));
+            }
+            let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(len)
+                .map_err(|_| ControlPageError::Invalid("Effect original buffer"))?;
+            let mut bounded = ExactOriginal {
+                bytes: &mut bytes,
+                limit: len,
+            };
+            self.stream_bound_control_row(page, row, ctx, &mut bounded)?;
+            Ok(action_reader::decode_effect_owned(&bytes, ctx, usize::MAX)?.retain())
+        })
+    }
+
     /// Stream one selected original. Every byte remains provisional until success.
     pub fn stream_control_record<C: FnMut() -> bool>(
         &self,
@@ -336,6 +371,71 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             self.stream_bound_control_row(page, row, ctx, out)
         })
     }
+}
+
+// A Value root is DATA only. The actual Effects tree owns its schema/identity
+// association; these readers grant no family, FIFO or execution authority.
+pub(super) fn read_effect_value_owned<R, C>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<crate::effect::EffectIntent>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    read_value_owned(source, id, ctx, maximum, action_reader::decode_effect_owned)
+}
+pub(super) fn read_link_value_owned<R, C>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<crate::capability_authorization::CapabilityEffectReceiptLink>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    read_value_owned(source, id, ctx, maximum, action_reader::decode_link_owned)
+}
+fn read_value_owned<R, C, T>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+    decode: fn(
+        &[u8],
+        &mut ControlPageContext<'_, C>,
+        usize,
+    ) -> Result<action_reader::PaidAction<T>>,
+) -> Result<action_reader::PaidAction<T>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    ctx.run(|ctx| {
+        action_reader::qualify_allocations()?;
+        ctx.check()?;
+        ctx.operation()?;
+        let value = root(source, id, ctx)?;
+        let len = usize::try_from(value.0.logical_len)
+            .map_err(|_| ControlPageError::Invalid("original value length"))?;
+        if len > maximum {
+            return Err(ControlPageError::Invalid("original value bound"));
+        }
+        let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| ControlPageError::Invalid("original value buffer"))?;
+        let mut bounded = ExactOriginal {
+            bytes: &mut bytes,
+            limit: len,
+        };
+        range(source, &value, 0, value.0.logical_len, ctx, &mut bounded)?;
+        decode(&bytes, ctx, maximum)
+    })
 }
 
 pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
