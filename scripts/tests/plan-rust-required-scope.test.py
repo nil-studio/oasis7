@@ -881,6 +881,30 @@ class Selection(unittest.TestCase):
         self.assertIn('other', plan['groups'])
         self.assertIn('core', plan['oasis7_required_packages'])
 
+    def test_component_native_context_follows_a_rust_mount_outside_package_directories(self):
+        config = self.fast_config()
+        self.write('crates/core/src/lib.rs',
+                   '#[cfg(not(target_arch="wasm32"))]\n'
+                   '#[path="../../../shared/behavior.rs"] mod behavior;\n')
+        self.write('shared/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+        base = self.commit()
+        self.write('shared/behavior.rs',
+                   'pub fn value() -> u8 { 1 }\n'
+                   '#[cfg(target_os="linux")] #[test] fn native_case() {}\n')
+        plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertEqual(plan['scope'], 'targeted')
+        self.assertIn('core', plan['oasis7_required_packages'])
+
+    def test_component_external_data_reader_does_not_grant_native_execution(self):
+        config = self.fast_config()
+        self.write('crates/core/src/lib.rs',
+                   'pub const SOURCE: &str = include_str!("../../../shared/behavior.rs");\n')
+        self.write('shared/behavior.rs', 'pub fn value() -> u8 { 1 }\n')
+        base = self.commit()
+        self.write('shared/behavior.rs', '#[cfg(target_os="linux")] #[test] fn not_executed() {}\n')
+        with self.assertRaises(selector.TestPolicyError):
+            selector.select(config, base, self.commit(), profile='pr-fast')
+
     def test_component_foreign_rust_mount_still_requires_its_own_feature_driver(self):
         config = self.component_config()
         config['oasis7_required_packages'].remove('other')

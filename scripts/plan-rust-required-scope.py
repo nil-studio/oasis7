@@ -4701,6 +4701,13 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # module. Their driver features cannot erase its actual owner's native
         # context (or grant execution to a file that is only read as data).
         owners = source_owners(path) if has_source_graph else feature_owners.get(path, set())
+        if has_source_graph and not owners:
+            # Shared modules can live outside every package directory. Only
+            # actual Rust mounts, never data readers, supply their Cargo owner.
+            try:
+                owners = compilation_packages(path, True)
+            except TestPolicyError:
+                return False  # No proven native context; execution stays closed.
         if path in ordinary_roots or owners and owners.issubset(feature_packages):
             return True
         # A package-level default driver covers only its executed target trees,
