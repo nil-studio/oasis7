@@ -1216,6 +1216,25 @@ jobs:
       - *rust-baseline-normalize-cache-toolchains
       - *rust-baseline-restore
       - *rust-architecture-context
+      - name: Enforce trusted workspace Cargo Feature policy
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          authority="$(mktemp -d "$RUNNER_TEMP/feature-policy.XXXXXX")"
+          trap 'rm -rf -- "$authority"' EXIT
+          git show "${POLICY_SHA}:scripts/cargo-dev-architecture.json" >"$authority/rules.json"
+          if python3 -I -c 'import json,sys; sys.exit(0 if "feature_policy" in json.load(open(sys.argv[1])) else 1)' "$authority/rules.json"; then
+            git show "${POLICY_SHA}:scripts/cargo-dev-architecture.py" >"$authority/checker.py"
+          else
+            # One-time bootstrap; the checker rejects all Cargo input changes
+            # and requires the seeded active facts to exactly match Cargo.
+            cp scripts/cargo-dev-architecture.py "$authority/checker.py"
+          fi
+          python3 -I "$authority/checker.py" --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --plan-file "$RUNNER_TEMP/selection.json"
       - name: Execute selected architecture profiles
         id: architecture-checks
         env:
