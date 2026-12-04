@@ -63,10 +63,10 @@ pub(super) trait ModuleCallTarget {
     ) -> Result<(), ModuleCallFailure>;
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError>;
 }
 
@@ -895,12 +895,22 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
 
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError> {
-        self.build_effect_intent(kind, params, cap_ref, origin)
+        if self.control.is_indexed() {
+            return self.build_indexed_effect_intent_parts(kind, params, cap_ref, module_id);
+        }
+        self.build_effect_intent(
+            kind.to_owned(),
+            params.clone(),
+            cap_ref.to_owned(),
+            EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        )
     }
 }
 
