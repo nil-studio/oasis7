@@ -25,12 +25,12 @@ pub(super) mod regression {
         time::{Duration, Instant},
     };
 
-    struct Child {
+    pub(crate) struct Child {
         pid: libc::pid_t,
         release: libc::c_int,
     }
     impl Child {
-        fn inherit() -> Self {
+        pub(crate) fn inherit() -> Self {
             let mut ready = [-1; 2];
             let mut release = [-1; 2];
             // SAFETY: the isolated fork child only uses async-signal-safe libc
@@ -84,7 +84,7 @@ pub(super) mod regression {
                 child
             }
         }
-        fn assert_alive(&self) {
+        pub(crate) fn assert_alive(&self) {
             let mut status = 0;
             // SAFETY: this fixture owns the PID and writable status.
             assert_eq!(
