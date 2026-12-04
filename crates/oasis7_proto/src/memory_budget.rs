@@ -24,6 +24,28 @@ pub enum MemoryClass {
     Recovery,
 }
 
+/// Requested BTree backing bound for the repository's pinned Rust 1.96 alloc
+/// implementation, excluding key/value children. Callers qualify their actual
+/// layouts and include those children separately. This is not RSS accounting.
+pub fn requested_btree_bytes<K, V>(entries: usize) -> Option<usize> {
+    use std::mem::{align_of, size_of};
+    if entries == 0 {
+        return Some(0);
+    }
+    // B=6: eleven keys/values, parent pointer, two u16 and twelve edges.
+    let alignment = align_of::<K>()
+        .max(align_of::<V>())
+        .max(align_of::<usize>())
+        .max(2);
+    let bytes = size_of::<K>()
+        .checked_add(size_of::<V>())?
+        .checked_mul(11)?
+        .checked_add(13 * size_of::<usize>() + 4)?
+        .checked_add(7 * (alignment - 1))?;
+    let node = bytes.checked_add(alignment - 1)? / alignment * alignment;
+    entries.checked_add(1)?.checked_mul(2)?.checked_mul(node)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryLimitExceeded {
     pub requested: usize,
