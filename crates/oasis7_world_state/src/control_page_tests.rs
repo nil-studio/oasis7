@@ -986,3 +986,44 @@ fn an_existing_state_workspace_survives_panic_inside_the_same_work_callback() {
     assert!(ctx.state_data.is_some());
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn canonical_hash_data_uses_continuous_paid_work_and_matches_legacy() {
+    let value = serde_json::json!({"z": "x".repeat(8192), "aa": [1, -2, 1.25, null]});
+    let expected = oasis7_wasm_abi::canonical_hash(&value).unwrap();
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut io = ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    };
+    {
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let result = ctx.canonical_sha256(&value).unwrap();
+        assert_eq!(&**result, expected);
+        assert_eq!(memory.used(), baseline + result.reserved_bytes());
+    }
+    assert_eq!(memory.used(), 0);
+    let mut low = work();
+    low.bytes_remaining = 0;
+    {
+        let mut ctx = ControlPageContext::new(&memory, &mut io, low, 1000, || false).unwrap();
+        let baseline = memory.used();
+        assert!(ctx.canonical_sha256(&value).is_err());
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+    }
+    assert_eq!(memory.used(), 0);
+    let cancelled = std::cell::Cell::new(false);
+    {
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1000, || cancelled.get()).unwrap();
+        let baseline = memory.used();
+        cancelled.set(true);
+        assert!(ctx.canonical_sha256(&value).is_err());
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+    }
+    assert_eq!(memory.used(), 0);
+}

@@ -83,8 +83,8 @@ pub use self::starter_industrial::{
 };
 use self::support::*;
 pub use command_projection::{
-    CommandAgentMapProjection, CommandModuleStateMapProjection, CommandResourceMapProjection,
-    CommandStateOverlay,
+    CommandAgentMapProjection, CommandAgentResourceUpdate, CommandModuleStateMapProjection,
+    CommandResourceMapProjection, CommandStateOverlay,
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
 pub use projection::{BodyOverlay, WorldStateProjection};

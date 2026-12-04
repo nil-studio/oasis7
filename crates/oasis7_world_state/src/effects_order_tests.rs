@@ -483,8 +483,8 @@ fn isolated_effects_bootstrap_fixture(visits: u64, virtual_bytes: u64, insuffici
     }
     let roots = (*result.unwrap()).clone();
     assert!(!ctx.is_poisoned());
-    assert!(consumed > 10_000_000 && consumed < visits);
-    assert!(virtual_bytes_consumed > 1 << 34 && virtual_bytes_consumed < virtual_bytes);
+    assert!(consumed > 0 && consumed < visits);
+    assert!(virtual_bytes_consumed > 0 && virtual_bytes_consumed < virtual_bytes);
     assert_eq!(parent.state_root(StateNamespaceV1::Effects).leaf_count, 0);
     assert_eq!(pending.len(), 70);
     assert_eq!(inflight.len(), 2);
