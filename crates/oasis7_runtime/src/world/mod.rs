@@ -1082,3 +1082,6 @@ mod incremental_scheduler_controls;
 
 #[cfg(test)]
 mod incremental_module_instance_tests;
+
+mod paged_actions;
+pub use paged_actions::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError};

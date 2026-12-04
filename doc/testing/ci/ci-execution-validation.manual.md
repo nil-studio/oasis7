@@ -96,7 +96,7 @@ python3 "$CI_AUTHORITY/plan-rust-required-scope.py" \
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --test pr_fast_runtime \
   --no-default-features --features test_tier_required --locked
 env -u RUSTC_WRAPPER cargo test -p oasis7_world_state --test pr_fast_reducers \
-  --no-default-features --features test_tier_required --locked
+  --no-default-features --locked
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --test pr_fast_incremental \
   --no-default-features --features test_tier_required --locked
 ```

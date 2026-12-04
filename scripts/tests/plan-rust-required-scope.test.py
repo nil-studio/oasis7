@@ -685,6 +685,20 @@ class Selection(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
                     selector.validate_distfs_clippy_commands(altered)
 
+    def test_distfs_clippy_world_state_featureless_policy_keeps_exact_inventory(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        expected = selector.distfs_clippy_targets(config)
+        legacy = copy.deepcopy(config)
+        for key in ('world-state-lib', 'world-reducers'):
+            self.assertEqual(config['ordinary_fast_targets'][key]['features'], [])
+            legacy['ordinary_fast_targets'][key]['features'] = ['test_tier_required']
+        self.assertEqual(selector.distfs_clippy_targets(legacy), expected)
+        for key, features in (('runtime-lib', []), ('world-state-lib', ['test_tier_full'])):
+            invalid = copy.deepcopy(config)
+            invalid['ordinary_fast_targets'][key]['features'] = features
+            with self.assertRaises(ValueError):
+                selector.distfs_clippy_targets(invalid)
+
     def test_distfs_clippy_handoff_requires_its_independent_trusted_capability_and_complete_native_parent(self):
         self.assertEqual(selector.distfs_clippy_targets(json.loads((HERE / 'ci-required-scope.json').read_text())), frozenset((
             ('oasis7_runtime', 'lib', 'oasis7_runtime'),

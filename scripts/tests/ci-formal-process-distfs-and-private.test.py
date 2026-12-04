@@ -207,6 +207,29 @@ class DistfsClippyHandoff(unittest.TestCase):
                 with self.subTest(owner=owner, status=failure), self.assertRaises(ValueError):
                     checker.validate(selected, successful | {owner: {'result': failure}}, jobs)
 
+    def test_world_state_featureless_targets_keep_both_lint_commands_and_legacy_compatibility(self):
+        legacy = self.selection()
+        current = copy.deepcopy(legacy)
+        for target in current['ordinary_fast_targets']:
+            if target['package'] == 'oasis7_world_state':
+                target['features'] = []
+        for plan in (legacy, current):
+            self.assertEqual(artifacts.required_arguments(plan, 'distfs-clippy-group'), ['rust_baseline'])
+            self.assertEqual(artifacts.required_native_commands(plan)[-2:],
+                             artifacts.load_distfs_clippy_commands())
+        expected = artifacts.required_native_commands(legacy)
+        actual = artifacts.required_native_commands(current)
+        for old_command, new_command in zip(expected[:4], actual[:4], strict=True):
+            if 'oasis7_world_state' in old_command:
+                self.assertEqual(new_command, old_command[:-2])
+            else:
+                self.assertEqual(new_command, old_command)
+        for package, features in (('oasis7_runtime', []), ('oasis7_world_state', ['test_tier_full'])):
+            invalid = copy.deepcopy(current)
+            next(t for t in invalid['ordinary_fast_targets'] if t['package'] == package)['features'] = features
+            with self.assertRaises(ValueError):
+                artifacts.required_native_commands(invalid)
+
     def test_registry_rejects_invalid_or_incomplete_target_keys(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         self.assertEqual(artifacts.load_distfs_clippy_targets(), frozenset(
@@ -220,7 +243,8 @@ class DistfsClippyHandoff(unittest.TestCase):
                     path.write_text(json.dumps(config | {'distfs_clippy_target_keys': keys}))
                     with self.assertRaises(ValueError):
                         artifacts.load_distfs_clippy_targets(path)
-            path.write_text(json.dumps(config | {'distfs_clippy_target_keys': ['runtime-lib']}))
+            path.write_text(json.dumps(config | {'distfs_clippy_target_keys': ['runtime-lib'],
+                                                  'distfs_clippy_featureless_target_keys': []}))
             with patch.object(artifacts, 'load_distfs_clippy_targets',
                               return_value=artifacts.load_distfs_clippy_targets(path)):
                 with self.assertRaisesRegex(ValueError, 'invalid complete native DistFS Clippy handoff'):
