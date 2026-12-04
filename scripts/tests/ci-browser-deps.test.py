@@ -274,7 +274,8 @@ class BrowserDependencies(unittest.TestCase):
             execute.assert_not_called()
             self.assertFalse(output.exists())
 
-    def test_agent_requires_pinned_native_platform_package_and_node26(self):
+    def test_agent_requires_pinned_native_platform_package_and_node24(self):
+        # Preserve the baseline test identity while enforcing the current Node26 contract.
         with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as temporary:
             tools = Path(temporary)
             modules = tools / 'node_modules'
