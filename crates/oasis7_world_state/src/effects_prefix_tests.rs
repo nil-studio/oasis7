@@ -230,3 +230,60 @@ fn runtime_work_gate_uses_the_same_counter_and_sticks_on_short_budget_or_cancel(
     assert!(ctx.qualify_owned_control_allocations().is_err());
     assert!(ctx.is_poisoned());
 }
+
+#[test]
+fn repeated_frozen_node_and_anchors_reuse_verified_io_but_recheck_guard() {
+    use std::sync::atomic::Ordering as AtomicOrdering;
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = Pages::new(&memory);
+    let roots = super::super::tests::change(
+        &p,
+        RootSetV1::empty("read-reuse".into(), [7; 32]).unwrap(),
+        |tree| {
+            tree.save(OrderKind::Links.key(None), Some(&OrderHead::default()))?;
+            for key in ["a", "b", "c"] {
+                let payload = writer::small(&key, tree.sink, tree.ctx)?;
+                tree.put(key, payload, false)?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let base = parent(roots);
+    let live = base.fence().unwrap();
+    let tx = ExecutionTransaction::begin(base, [9; 32], &p, &memory, limits()).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let baseline = memory.used();
+    let mut prefix = FrozenEffectsPrefix::new(&tx, &p, &mut ctx, &live).unwrap();
+    {
+        let mut order = prefix.order(OrderKind::Links);
+        let head = order.head().unwrap();
+        let node = order.read(head.root).unwrap();
+        let first = p.reads.load(AtomicOrdering::SeqCst);
+        assert!(first > 0, "first verification reaches the actual source");
+        order.read(node.id).unwrap();
+        order.anchor(node, false).unwrap();
+        order.anchor(node, true).unwrap();
+        assert_eq!(
+            p.reads.load(AtomicOrdering::SeqCst),
+            first,
+            "same immutable node and both direct anchors must not be reread"
+        );
+        let mut forged = node;
+        forged.key[0] ^= 1;
+        assert!(
+            order.anchor(forged, false).is_err(),
+            "cached identity must bind every node field"
+        );
+        order.prefix.ctx.poisoned = true;
+        let before = p.reads.load(AtomicOrdering::SeqCst);
+        assert!(
+            order.read(node.id).is_err(),
+            "a cache hit never bypasses the source/guard check"
+        );
+        assert_eq!(p.reads.load(AtomicOrdering::SeqCst), before);
+    }
+    drop(prefix);
+    assert_eq!(memory.used(), baseline);
+}
