@@ -39,6 +39,21 @@ fn same<C: FnMut() -> bool>(
     result?;
     Ok(a == b)
 }
+// Every identity comparison prepays both string ranges before str equality.
+fn matches_identity<C: FnMut() -> bool>(
+    intent: &EffectIntent,
+    birth: Option<u64>,
+    id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool> {
+    let bytes = intent
+        .intent_id
+        .len()
+        .checked_add(id.len())
+        .ok_or_else(|| bad("Effects identity comparison width"))?;
+    ctx.charge_work(1, bytes as u64)?;
+    Ok(intent.intent_id == id && intent.birth_era == birth)
+}
 /// Read every matching pending original and the actual inflight body, never a
 /// full queue/map capture. Ambiguous bodies fail closed in the same prefix.
 pub fn read_indexed_effect_original<
@@ -66,11 +81,10 @@ pub fn read_indexed_effect_original<
             let mut selected = if let Some(n) = io.find(key.text.as_bytes())? {
                 let original =
                     reader::read_effect_value_owned(io.source, &n.payload, io.ctx, maximum)?;
-                if original.value().intent_id == id && original.value().birth_era == birth {
-                    Some(original)
-                } else {
-                    None
+                if !matches_identity(original.value(), birth, id, io.ctx)? {
+                    return Err(bad("Effects inflight original binding"));
                 }
+                Some(original)
             } else {
                 None
             };
@@ -95,7 +109,7 @@ pub fn read_indexed_effect_original<
                             .next()
                             .ok_or_else(|| bad("Effects identity first locator"))?;
                         let original = operations::original(&mut io, &head, &loc, maximum)?;
-                        if original.value().intent_id != id || original.value().birth_era != birth {
+                        if !matches_identity(original.value(), birth, id, io.ctx)? {
                             return Err(bad("Effects original identity index"));
                         }
                         selected = Some(original);
@@ -107,7 +121,7 @@ pub fn read_indexed_effect_original<
             };
             identity::visit(&mut io, first.value(), head.8, |io, loc| {
                 let other = operations::original(io, &head, &loc, maximum)?;
-                if other.value().intent_id != id || other.value().birth_era != birth {
+                if !matches_identity(other.value(), birth, id, io.ctx)? {
                     return Err(bad("Effects original identity index"));
                 }
                 if !same(first.value(), other.value(), io.ctx)? {
@@ -119,3 +133,7 @@ pub fn read_indexed_effect_original<
         })
     })
 }
+
+#[cfg(test)]
+#[path = "effects_receipt_data_tests.rs"]
+mod tests;
