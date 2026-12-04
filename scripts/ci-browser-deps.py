@@ -311,8 +311,8 @@ def prepare(browser, work, cache_base=None):
 def check_tools(browser, tools=None):
     tools = TOOLS if tools is None else tools
     node = subprocess.check_output(['node', '--version'], text=True, timeout=10).strip()
-    if not re.fullmatch(r'v26\.[0-9]+\.[0-9]+', node):
-        raise BrowserError('CI browser tools require Node 26')
+    if not re.fullmatch(r'v(?:24|26)\.[0-9]+\.[0-9]+', node):
+        raise BrowserError('CI browser tools require Node 24 or Node 26')
     names = {'agent-browser': AGENT_VERSION, 'playwright': PLAYWRIGHT_VERSION,
              'playwright-core': PLAYWRIGHT_VERSION}
     for name, version in names.items():

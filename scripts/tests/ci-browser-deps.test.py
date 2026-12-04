@@ -303,8 +303,8 @@ class BrowserDependencies(unittest.TestCase):
                 binary.symlink_to(tools / 'ambient-agent')
                 with self.assertRaisesRegex(browser.BrowserError, 'missing or linked'):
                     browser.check_tools('agent')
-                node.return_value = 'v24.23.5'
-                with self.assertRaisesRegex(browser.BrowserError, 'Node 26'):
+                node.return_value = 'v22.23.5'
+                with self.assertRaisesRegex(browser.BrowserError, 'Node 24 or Node 26'):
                     browser.check_tools('agent')
 
     def test_agent_version_or_launch_failure_cannot_export_runtime_environment(self):
