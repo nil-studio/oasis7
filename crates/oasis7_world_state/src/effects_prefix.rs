@@ -268,7 +268,34 @@ where
             1,
             usize::try_from(root.0.logical_len).map_err(|_| bad("Effects key output width"))?,
         )?;
-        reader::range(p.source, &root, 0, root.0.logical_len, p.ctx, output)?;
+        let mut bytes = [0u8; 256];
+        let mut at = 0;
+        while at < root.0.logical_len {
+            let count = (root.0.logical_len - at).min(bytes.len() as u64) as usize;
+            reader::range(
+                p.source,
+                &root,
+                at,
+                count as u64,
+                p.ctx,
+                &mut &mut bytes[..count],
+            )?;
+            let (mut written, mut first) = (0, true);
+            while written < count {
+                // The first complete-key pass was prepaid above. A short or
+                // Interrupted writer receives repeated bytes, charged anew.
+                charge(p.ctx, 1, if first { 0 } else { count - written })?;
+                first = false;
+                match output.write(&bytes[written..count]) {
+                    Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+                    Ok(n) if n <= count - written => written += n,
+                    Ok(_) => return Err(bad("Effects key writer length")),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            at += count as u64;
+        }
         self.check()
     }
     pub(super) fn link(
@@ -352,3 +379,7 @@ fn charge<C: FnMut() -> bool>(
         .ok_or(ValueTreeError::ResourceLimited("Effects prefix bytes"))?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "effects_prefix_tests.rs"]
+mod tests;

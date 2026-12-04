@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 type Tree<'a, 'tx, 'io> = OrderIo<'a, 'tx, 'io, Pages, Pages, Pages, fn() -> bool>;
 
-fn change(
+pub(super) fn change(
     p: &Pages,
     roots: RootSetV1,
     edit: impl FnOnce(&mut Tree<'_, '_, '_>) -> Result<()>,
