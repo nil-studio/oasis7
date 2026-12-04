@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::task_factory_quote::{
     TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteDeniedV1, TaskFactoryQuoteRequestV1,
@@ -163,30 +163,25 @@ fn validate_cached_build_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn corrupt_original_cache_blocks_build_and_quote_before_any_network_read() {
-        use std::os::unix::fs::PermissionsExt;
-        struct TestDirectory(PathBuf);
-        impl Drop for TestDirectory {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
+        use oasis7_client_storage::private_storage::{open_root, publish_immutable};
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let temp = TestDirectory(std::fs::canonicalize(std::env::temp_dir()).unwrap().join(
-            format!(
-                "oasis7-client-build-{}-{}",
-                std::process::id(),
-                hex::encode(nonce)
-            ),
-        ));
-        std::fs::create_dir(&temp.0).unwrap();
-        std::fs::set_permissions(&temp.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let temp = crate::test_directory::DirectoryCleanup(
+            std::fs::canonicalize(std::env::temp_dir())
+                .unwrap()
+                .join(format!(
+                    "oasis7-client-build-{}-{}",
+                    std::process::id(),
+                    hex::encode(nonce)
+                )),
+        );
+        let directory = open_root(&temp.0).unwrap();
+        assert!(publish_immutable(&directory, "signer", &[7; 32]).unwrap());
+        drop(directory);
         let signer = temp.0.join("signer");
-        std::fs::write(&signer, [7u8; 32]).unwrap();
-        std::fs::set_permissions(&signer, std::fs::Permissions::from_mode(0o600)).unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let state = temp.0.join("state");
@@ -210,8 +205,17 @@ mod tests {
         let scope =
             oasis7_wasm_abi::encode_canonical_cbor(&(ClientStateKind::Action, "original")).unwrap();
         let record = state.join(format!("client-{}", blake3::keyed_hash(&index_key, &scope)));
-        std::fs::write(&record, b"corrupt original").unwrap();
-        std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(state.is_dir());
+        let directory = open_root(&state).unwrap();
+        assert!(
+            publish_immutable(
+                &directory,
+                record.file_name().unwrap().to_str().unwrap(),
+                b"corrupt original"
+            )
+            .unwrap()
+        );
+        drop(directory);
         assert!(
             client
                 .build("original", "site", "factory", "factory.smelter.mk1")

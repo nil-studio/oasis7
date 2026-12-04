@@ -704,7 +704,7 @@ jobs:
                    and architecture.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
-          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client', 'oasis7_world_service'}.intersection(packages))
+          selected = not known or bool({'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli', 'oasis7_world_service'}.intersection(packages))
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write('selected=' + str(selected).lower() + '\n')
           PY_WINDOWS_CLIENT_SELECT
@@ -2118,7 +2118,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
     permissions:
       contents: read
       packages: read
@@ -2326,6 +2326,22 @@ jobs:
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
             --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests" "${extra_unpack_args[@]}"
       - name: Execute selected group
+        if: >-
+          !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
+        shell: bash
+        env:
+          BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
+          OASIS7_CI_TEST_BUNDLE: ${{ !(fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline') && format('{0}/native-tests', runner.temp) || '' }}
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          CI_VERBOSE: "1"
+          ORDINARY_PARTITION: ${{ matrix.partition }}
+          OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
+          OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
+        run: bash ./scripts/ci-tests.sh required --group "oasis7_required" --plan "$RUNNER_TEMP/selection.json" --ordinary-partition "$ORDINARY_PARTITION" --repo-root "$GITHUB_WORKSPACE"
+      - name: Execute selected host-Docker group
+        if: >-
+          contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
+        timeout-minutes: 47
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
@@ -4028,8 +4044,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           # Compile legacy client-cache consumers without enabling their Unix-only store.
           env -u RUSTC_WRAPPER cargo check -p oasis7_world_service --no-default-features --lib --locked
-          for package in oasis7_client_storage oasis7_game_client; do
+          for package in oasis7_client_storage oasis7_game_client oasis7_client_cli; do
             args=(-p "$package" --lib --locked)
+            if [ "$package" = oasis7_client_cli ]; then
+              args=(-p "$package" --test orthogonal_native_sender --locked)
+            fi
             env -u RUSTC_WRAPPER cargo test "${args[@]}" -- --list > "$RUNNER_TEMP/$package-list.txt"
             # windows-client-capture/v1
             exec {diagnostics}> >(tee "$RUNNER_TEMP/$package-stderr.txt" >&2)
@@ -4042,7 +4061,11 @@ jobs:
               exit "$status"
             fi
             # windows-client-capture-end
-            env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
+            strict=("${args[@]}" --tests)
+            if [ "$package" = oasis7_client_cli ]; then
+              strict=("${args[@]}" --bin oasis7_pure_api_client)
+            fi
+            env -u RUSTC_WRAPPER cargo clippy "${strict[@]}" --no-deps -- -D warnings
           done
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CLIENT_CASES'
@@ -4066,7 +4089,17 @@ jobs:
               'oasis7_game_client': {'request_deadline::tests::' + name for name in (
                   'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
                   'manual_clock_is_scoped_restored_and_only_shared_explicitly')},
+              'oasis7_client_cli': {
+                  'actual_cli_persists_before_http_ack_does_not_trim_and_recovery_keeps_original_41',
+                  'wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet',
+                  'missing_existing_state_is_not_recreated_and_never_reaches_the_transport',
+                  'strict_cli_json_and_private_key_failures_never_create_state_or_reach_http',
+              },
           }
+          required['oasis7_client_storage'].update({
+              'private_key_file::tests::exact_private_key_read_rejects_missing_lengths_and_links_without_creating_paths',
+              'private_storage::platform::tests::windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliases',
+          })
           required['oasis7_client_storage'].update(
               'operation_store::orthogonal_outbox::tests::native::' + name for name in (
                   'native_restart_and_per_original_proofs_preserve_unproven_forty_one',
@@ -4098,6 +4131,8 @@ jobs:
               'existing_outcome_cannot_be_replaced_with_a_different_reason',
               'lifecycle_termination_rechecks_the_immutable_initial_run_fence_before_creating_an_outcome',
               'operation_storage_obeys_the_existing_platform_contract'))
+          required['oasis7_game_client'].add(
+              'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read')
           required['oasis7_game_client'].add(
               'feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts')
           required['oasis7_game_client'].update('device_client::polling::tests::' + name for name in (
@@ -4416,7 +4451,7 @@ jobs:
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('tested-sha', ''))):
                   raise ValueError('Windows client missing exact tested SHA')
               cases = json.loads(outputs.get('cases', 'null'))
-              minimums = {'oasis7_client_storage': 10, 'oasis7_game_client': 3}
+              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client': 179, 'oasis7_client_cli': 4}
               if not isinstance(cases, dict) or set(cases) != set(minimums):
                   raise ValueError('Windows client library inventory differs')
               for package, minimum in minimums.items():
