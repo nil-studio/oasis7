@@ -705,6 +705,20 @@ impl<T> PaidAction<T> {
         let Self { value, fee } = self;
         fee.retain(value.expect("owned Action"))
     }
+    pub(super) fn insert(
+        mut self,
+        key: String,
+        values: &mut BTreeMap<String, T>,
+        fee: &mut MemoryReservation,
+    ) -> Result<()> {
+        if values.contains_key(&key) {
+            return Err(ControlPageError::Invalid("duplicate snapshot map key"));
+        }
+        fee.merge(&mut self.fee)
+            .map_err(ControlPageError::Invalid)?;
+        values.insert(key, self.value.take().expect("owned original"));
+        Ok(())
+    }
     pub(super) fn append(mut self, values: &mut Vec<T>, fee: &mut MemoryReservation) -> Result<()> {
         if values.len() == values.capacity() {
             return Err(allocation());
