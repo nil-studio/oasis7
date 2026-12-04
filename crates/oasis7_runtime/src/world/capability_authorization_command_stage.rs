@@ -752,9 +752,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn prepare(self, state_root: String) -> Result<PreparedTrustedCommand, WorldError> {
-        if self.control.is_indexed() {
-            return Err(WorldError::JournalMismatch);
-        }
+        self.control.require_hot()?;
         let (journal_events, overflow) = self.journal_projection();
         let tick_events: Vec<WorldEvent> = journal_events
             .iter()
@@ -797,9 +795,7 @@ impl<'a> TrustedCommandStage<'a> {
         self,
         routed: Result<usize, WorldError>,
     ) -> Result<Option<(usize, PreparedTrustedCommand)>, WorldError> {
-        if self.control.is_indexed() {
-            return Err(WorldError::JournalMismatch);
-        }
+        self.control.require_hot()?;
         match routed {
             Ok(invoked) => {
                 let (journal_events, overflow) = self.journal_projection();
