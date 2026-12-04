@@ -596,8 +596,11 @@ class PlannerTests(unittest.TestCase):
             self.base = self.git('rev-parse', 'HEAD')
             self.write(path); self.commit()
             for full in (False, True):
-                with self.subTest(path=path, full=full), self.assertRaisesRegex(ValueError, 'unregistered input'):
+                with self.subTest(path=path, full=full), self.assertRaisesRegex(
+                        ValueError, 'unregistered input: ' + re.escape(path)):
                     self.run_plan(full=full)
+            (self.root / path).unlink()
+            self.commit()
 
     def test_viewer_stylesheet_keeps_javascript_owner_across_changes(self):
         for path in ('crates/oasis7_viewer/viewer_base.css', 'crates/oasis7_viewer/viewer_base_tokens.css', 'crates/oasis7_viewer/viewer_base_layout.css', 'crates/oasis7_viewer/viewer_base_components.css', 'crates/oasis7_viewer/viewer_terminal_shell.css', 'crates/oasis7_viewer/viewer_terminal_shell_base.css', 'crates/oasis7_viewer/viewer_terminal_shell_panels.css'):
