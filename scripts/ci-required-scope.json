@@ -575,9 +575,7 @@
       "target_kind": "lib",
       "target_name": "oasis7_world_projection",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "codec_tests::concrete_codecs_preserve_legacy_bytes_and_optional_field_defaults",
         "codec_tests::concrete_codecs_preserve_duplicate_missing_and_malformed_errors",
@@ -589,9 +587,7 @@
       "target_kind": "lib",
       "target_name": "oasis7_viewer_codec",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "client_codec::tests::original_snapshot_fields_and_numeric_epoch_keys_round_trip_without_runtime_types",
         "client_codec::tests::only_well_formed_original_agent_spoke_events_complete_chat"
