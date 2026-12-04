@@ -381,9 +381,9 @@ macro_rules! field {
 }
 
 macro_rules! record {
-    ($input:expr, $frame:ident, $constructor:path, {$($name:ident : $mode:ident),+ $(,)?}) => {{
+    ($input:expr, $frame:ident, $($constructor:ident)::+, {$($name:ident : $mode:ident),+ $(,)?}) => {{
         let data = Record::scan($input, [$(stringify!($name)),+], $frame.meter)?;
-        Ok($constructor { $($name: field!(data, $frame, $name, $mode)),+ })
+        Ok($($constructor)::+ { $($name: field!(data, $frame, $name, $mode)),+ })
     }};
 }
 
