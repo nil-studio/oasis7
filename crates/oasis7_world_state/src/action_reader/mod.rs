@@ -43,6 +43,7 @@ struct Decoder<'b, 'c, 'io, C> {
     bytes: &'b [u8],
     ctx: &'c mut ControlPageContext<'io, C>,
     fee: MemoryReservation,
+    maximum: usize,
 }
 trait Decode: Sized {
     fn read<C: FnMut() -> bool>(
@@ -53,6 +54,14 @@ trait Decode: Sized {
 }
 impl<'b, C: FnMut() -> bool> Decoder<'b, '_, '_, C> {
     fn pay(&mut self, n: usize) -> Result<()> {
+        if self
+            .fee
+            .bytes()
+            .checked_add(n)
+            .is_none_or(|v| v > self.maximum)
+        {
+            return Err(allocation());
+        }
         let mut next = self.ctx.memory.reserve(n, MemoryClass::Ordinary)?;
         self.fee.merge(&mut next).map_err(ControlPageError::Invalid)
     }
@@ -706,16 +715,54 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
 }
 
 mod generated;
+/// Internal move-only original: typed children always die before their fee.
+pub(super) struct PaidAction<T = ActionEnvelope> {
+    value: Option<T>,
+    fee: MemoryReservation,
+}
+impl<T> PaidAction<T> {
+    pub(super) fn value(&self) -> &T {
+        self.value.as_ref().expect("owned Action")
+    }
+    pub(super) fn retain(self) -> ReservedValue<T> {
+        let Self { value, fee } = self;
+        fee.retain(value.expect("owned Action"))
+    }
+    pub(super) fn append(mut self, values: &mut Vec<T>, fee: &mut MemoryReservation) -> Result<()> {
+        if values.len() == values.capacity() {
+            return Err(allocation());
+        }
+        fee.merge(&mut self.fee)
+            .map_err(ControlPageError::Invalid)?;
+        values.push(self.value.take().expect("owned Action"));
+        Ok(())
+    }
+}
 pub(super) fn decode<C: FnMut() -> bool>(
     bytes: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<ActionEnvelope>> {
+    Ok(decode_owned(bytes, ctx, usize::MAX)?.retain())
+}
+pub(super) fn decode_owned<C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<PaidAction> {
     qualify_allocations()?;
     ctx.preflight(bytes)?;
+    if size_of::<ActionEnvelope>() > maximum {
+        return Err(allocation());
+    }
     let fee = ctx
         .memory
         .reserve(size_of::<ActionEnvelope>(), MemoryClass::Ordinary)?;
-    let mut d = Decoder { bytes, ctx, fee };
+    let mut d = Decoder {
+        bytes,
+        ctx,
+        fee,
+        maximum,
+    };
     let value = ActionEnvelope::read(
         &mut d,
         Span {
@@ -725,7 +772,10 @@ pub(super) fn decode<C: FnMut() -> bool>(
         0,
     )?;
     compare(d.ctx, &value, bytes)?;
-    Ok(d.fee.retain(value))
+    Ok(PaidAction {
+        value: Some(value),
+        fee: d.fee,
+    })
 }
 
 #[cfg(test)]

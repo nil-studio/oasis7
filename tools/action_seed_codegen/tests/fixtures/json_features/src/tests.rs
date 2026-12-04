@@ -10,7 +10,8 @@ use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlFamilyV1, ControlPageContext, ControlPageError, capture_pending_actions,
+        ActionOwnerMetadata, ControlFamilyV1, ControlPageContext, ControlPageError,
+        bootstrap_indexed_actions, capture_pending_actions,
     },
     events::ActionEnvelope,
     snapshot_view::SnapshotView,
@@ -236,6 +237,62 @@ fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_a
             assert!(source.reads.load(Ordering::SeqCst) > 0);
             drop(value);
             assert_eq!(memory.used(), before);
+        }
+    }
+    if unsupported {
+        for populated in [false, true] {
+            let cold_memory = MemoryBudget::new(32 << 20, 0).unwrap();
+            let cold_source = Source {
+                memory: cold_memory.clone(),
+                nodes: Default::default(),
+                reads: Default::default(),
+            };
+            let actions = if populated {
+                VecDeque::from([records[0].clone()])
+            } else {
+                VecDeque::new()
+            };
+            let mut quota = io();
+            let mut bootstrap_ctx =
+                ControlPageContext::new(&cold_memory, &mut quota, work(), 100_000, || false)
+                    .unwrap();
+            let roots = bootstrap_indexed_actions(
+                &RootSetV1::empty("cold-feature-probe".into(), [8; 32]).unwrap(),
+                &actions,
+                ActionOwnerMetadata {
+                    next_id: 1,
+                    era: 0,
+                    evicted: 0,
+                },
+                &cold_source,
+                &mut cold_source.clone(),
+                &mut bootstrap_ctx,
+            )
+            .unwrap();
+            let cold = SnapshotView::new(Arc::new((*roots).clone()), Arc::new(cold_source.clone()))
+                .unwrap();
+            let mut read_quota = io();
+            let mut read_ctx =
+                ControlPageContext::new(&cold_memory, &mut read_quota, work(), 100_000, || false)
+                    .unwrap();
+            let before = cold_memory.used();
+            cold_source.reads.store(0, Ordering::SeqCst);
+            let result = cold.indexed_action_snapshot(&mut read_ctx, 1 << 20);
+            assert!(
+                matches!(
+                    &result,
+                    Err(ControlPageError::Invalid(
+                        "unsupported Action allocation contract"
+                    ))
+                ),
+                "cold snapshot gate, populated={populated}: {}",
+                match &result {
+                    Ok(value) => format!("Ok({} records)", value.len()),
+                    Err(error) => format!("{error:?}"),
+                }
+            );
+            assert_eq!(cold_source.reads.load(Ordering::SeqCst), 0);
+            assert_eq!(cold_memory.used(), before);
         }
     }
     if !unsupported {
