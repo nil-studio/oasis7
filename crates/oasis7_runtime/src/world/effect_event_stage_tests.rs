@@ -442,3 +442,59 @@ fn existing_hot_tick_integrity_is_checked_before_any_ready_install() {
     drop(error);
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn command_module_events_pay_children_before_copy_and_keep_exact_bodies() {
+    let world = world(32);
+    let bodies = [
+        WorldEventBody::ModuleEmitted(oasis7_wasm_abi::ModuleEmitEvent {
+            module_id: "module".into(), trace_id: "trace".into(), kind: "custom".into(),
+            payload: serde_json::json!({"nested": ["x".repeat(8192)]}),
+        }),
+        WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
+            module_id: "module".into(), trace_id: "trace".into(), state: vec![7; 8192],
+        }),
+        WorldEventBody::ModuleRuntimeCharged(crate::ModuleRuntimeChargeEvent {
+            module_id: "module".into(), trace_id: "trace".into(), payer_agent_id: "payer".into(),
+            compute_fee_kind: oasis7_agent_api::world_action::ResourceKind::Data,
+            compute_fee_amount: 2,
+            electricity_fee_kind: oasis7_agent_api::world_action::ResourceKind::Electricity,
+            electricity_fee_amount: 3, input_bytes: 4, output_bytes: 5,
+            effect_count: 1, emit_count: 1,
+        }),
+        WorldEventBody::Domain(crate::DomainEvent::ModuleTickScheduleUpdated {
+            instance_id: "instance".into(), next_tick: Some(9),
+        }),
+    ];
+    for body in bodies {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut budget = io();
+        {
+            let mut ctx = ControlPageContext::new(&memory, &mut budget, work(), 1000, || false).unwrap();
+            let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+            stage.push(&world, &body, &None, &mut ctx).unwrap();
+            assert_eq!(&stage.events().next().unwrap().body, &body);
+            assert!(memory.used() > 0);
+        }
+        assert_eq!(memory.used(), 0);
+        let mut limited = work();
+        limited.bytes_remaining = 0;
+        let mut ctx = ControlPageContext::new(&memory, &mut budget, limited, 1000, || false).unwrap();
+        let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+        let before = memory.used();
+        assert!(stage.push(&world, &body, &None, &mut ctx).is_err());
+        assert_eq!(stage.events().count(), 0);
+        assert_eq!(memory.used(), before);
+        assert!(world.journal.events.is_empty());
+        drop(stage);
+        drop(ctx);
+        let mut shallow = work();
+        shallow.max_depth = 2;
+        let mut ctx = ControlPageContext::new(&memory, &mut budget, shallow, 1000, || false).unwrap();
+        let mut stage = EffectEventStage::new(&world, &mut ctx, 4).unwrap();
+        let before = memory.used();
+        assert!(stage.push(&world, &body, &None, &mut ctx).is_err());
+        assert_eq!(stage.events().count(), 0);
+        assert_eq!(memory.used(), before);
+    }
+}

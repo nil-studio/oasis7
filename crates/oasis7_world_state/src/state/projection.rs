@@ -18,6 +18,7 @@ pub struct WorldStateProjection<'a> {
     world_rule_overlay: Option<&'a crate::world_rules::PreparedWorldRule>,
     body_overlay: Option<BodyOverlay>,
     command_overlay: Option<CommandStateOverlay<'a>>,
+    command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
     module_instance_overlay: Option<&'a module_instance_transition::PreparedModuleInstance>,
@@ -82,6 +83,7 @@ impl<'a> WorldStateProjection<'a> {
             world_rule_overlay: None,
             body_overlay: None,
             command_overlay: None,
+            command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
             module_release_overlay: None,
@@ -247,6 +249,14 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    pub fn with_command_agent_resources(
+        mut self,
+        updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+    ) -> Self {
+        self.command_agent_resources = Some(updates);
+        self
+    }
+
     pub fn with_command_overlay(mut self, command_overlay: CommandStateOverlay<'a>) -> Self {
         self.command_overlay = Some(command_overlay);
         self
@@ -298,6 +308,7 @@ fn serialize_world_state<S>(
     world_rule_overlay: Option<&crate::world_rules::PreparedWorldRule>,
     body_overlay: Option<&BodyOverlay>,
     command_overlay: Option<&CommandStateOverlay<'_>>,
+    command_agent_resources: Option<&BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay: Option<&BTreeMap<String, ModuleVisualEntity>>,
     module_instance_overlay: Option<&module_instance_transition::PreparedModuleInstance>,
     module_release_overlay: Option<&module_release_transition::PreparedModuleRelease>,
@@ -580,6 +591,14 @@ where
         overlay.serialize_agents(state, &mut output)?;
     } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_agents(state, &mut output)?;
+    } else if let Some(updates) = command_agent_resources {
+        output.serialize_field(
+            "agents",
+            &super::command_projection::CommandAgentResourceMapProjection {
+                agents: &state.agents,
+                updates,
+            },
+        )?;
     } else if let Some(command_overlay) = command_overlay {
         output.serialize_field(
             "agents",
