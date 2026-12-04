@@ -47,9 +47,8 @@ pub struct PagedActionWorld<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     effects: Option<EffectOwnerMetadata>,
-    roots: Arc<RootSetV1>,
+    roots: Arc<ReservedValue<RootSetV1>>,
     source: Arc<R>,
-    root_charge: Arc<MemoryReservation>,
     memory: MemoryBudget,
     _owner: MemoryReservation,
 }
@@ -77,8 +76,7 @@ pub struct PreparedPagedActions<'a, R> {
 }
 pub struct ReadyPagedActionInstall<'a, R> {
     prepared: PreparedPagedActions<'a, R>,
-    roots: Arc<RootSetV1>,
-    root_charge: Arc<MemoryReservation>,
+    roots: Arc<ReservedValue<RootSetV1>>,
 }
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// The caller retains its original World on failure. No partial root escapes.
@@ -109,10 +107,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 sink,
                 ctx,
             )?;
-            Ok::<_, PagedActionError>((owner, Arc::new(root_charge), Arc::new((*data).clone())))
+            Ok::<_, PagedActionError>((owner, Arc::new(root_charge.retain((*data).clone()))))
         })();
         match result {
-            Ok((owner, root_charge, roots)) => {
+            Ok((owner, roots)) => {
                 world.pending_actions.clear();
                 world.pending_actions.shrink_to_fit();
                 Ok(Self {
@@ -121,7 +119,6 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     effects: None,
                     roots,
                     source,
-                    root_charge,
                     memory: ctx.memory_budget().clone(),
                     _owner: owner,
                 })
@@ -172,11 +169,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 sink,
                 ctx,
             )?;
-            Ok::<_, PagedActionError>((metadata, Arc::new((*roots).clone()), Arc::new(root_charge)))
+            Ok::<_, PagedActionError>((metadata, Arc::new(root_charge.retain((*roots).clone()))))
         })();
         match result {
             Err(error) => Err((self, error)),
-            Ok((metadata, roots, charge)) => {
+            Ok((metadata, roots)) => {
                 // No operation below can fail. The one World loses its Hot copies
                 // only after all isolated original and index pages are complete.
                 self.world.pending_effects.clear();
@@ -185,7 +182,6 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 self.world.capability_effect_receipt_links.clear();
                 self.effects = Some(metadata);
                 self.roots = roots;
-                self.root_charge = charge;
                 Ok(self)
             }
         }
@@ -337,7 +333,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ctx: &mut ControlPageContext<'_, C>,
         max_action_output: usize,
     ) -> Result<PagedActionSnapshot, PagedActionError> {
-        let view = SnapshotView::new(Arc::clone(&self.roots), Arc::clone(&self.source))?;
+        let view =
+            SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
         let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
         Ok(actions.into_snapshot(self.world.snapshot()))
     }
@@ -366,11 +363,10 @@ impl<'a, R> PreparedPagedActions<'a, R> {
             .owner
             .memory
             .reserve(8192 + after.world_id.len(), MemoryClass::Ordinary)?;
-        let roots = Arc::new(after.clone());
+        let roots = Arc::new(charge.retain(after.clone()));
         Ok(ReadyPagedActionInstall {
             prepared: self,
             roots,
-            root_charge: Arc::new(charge),
         })
     }
 }
@@ -378,11 +374,7 @@ impl<R> ReadyPagedActionInstall<'_, R> {
     /// No IO, allocation, canonical decoding or post-sync fallible callback.
     /// A real durable host must call this only after its own commit succeeds.
     pub fn install(self) -> ReservedValue<Vec<PagedActionOutcome>> {
-        let Self {
-            prepared,
-            roots,
-            root_charge,
-        } = self;
+        let Self { prepared, roots } = self;
         let PreparedPagedActions {
             owner,
             metadata,
@@ -391,7 +383,6 @@ impl<R> ReadyPagedActionInstall<'_, R> {
             ..
         } = prepared;
         owner.roots = roots;
-        owner.root_charge = root_charge;
         owner.world.next_action_id = metadata.next_id;
         owner.world.next_action_id_era = metadata.era;
         owner

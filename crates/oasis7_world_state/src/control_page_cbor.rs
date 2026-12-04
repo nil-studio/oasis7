@@ -235,7 +235,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             .ok_or(ValueTreeError::ResourceLimited("control operations"))?;
         Ok(())
     }
-    fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    pub(crate) fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.check()?;
             let value = f(self)?;
