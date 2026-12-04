@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Self-contained core workflow ordinary delivery, governance report, heavy PR timeout, draft PR fail-closed gate, and fast-preflight/main-fast admission contract tests (part 11)."""
 import importlib.util
+import ast
 import itertools
 import json
 import os
@@ -269,19 +270,49 @@ class WorkflowCorePart11(unittest.TestCase):
         self.assertGreater(heavy_minutes, fast_minutes)
         self.assertLessEqual(heavy_minutes, 50)
         heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, owner in itertools.product(
+        for execution, owner, host_parts in itertools.product(
             (None, 'inline'),
             ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
              'native-0', 'native-1', 'native-2', 'native-3'),
+            ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
         ):
             values = {
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                 f"fromJSON('{heavy_list}')": json.loads(heavy_list),
                 'matrix.partition': owner,
+                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
             }
-            expect_heavy = execution == 'inline' or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
-            with self.subTest(execution=execution, owner=owner):
+            expect_heavy = execution == 'inline' or owner in host_parts or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
+            with self.subTest(execution=execution, owner=owner, host_parts=host_parts):
                 self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
+
+    def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
+        job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
+        names = ('Execute selected group', 'Execute selected host-Docker group')
+        steps = {name: next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
+                            if 'name: ' + name + '\n' in step) for name in names}
+        self.assertNotIn('timeout-minutes:', steps[names[0]])
+        minutes = int(re.search(r'^        timeout-minutes: ([0-9]+)$', steps[names[1]], re.M)[1])
+        self.assertEqual(minutes, 47)
+        run = next(node for node in ast.parse((ROOT / 'scripts/ci_process_runner.py').read_text()).body
+                   if isinstance(node, ast.FunctionDef) and node.name == 'run')
+        defaults = dict(zip([arg.arg for arg in run.args.args][-len(run.args.defaults):], run.args.defaults))
+        self.assertLess(ast.literal_eval(defaults['timeout_seconds']), minutes * 60)
+        heavy_minutes = int(re.search(r'^    timeout-minutes: .*?&& ([0-9]+) \|\|', job, re.M)[1])
+        self.assertLess(minutes, heavy_minutes)
+        self.assertEqual(workflow_step_script(job, names[0]), workflow_step_script(job, names[1]))
+        environments = [steps[name].split('        env:\n')[1].split('        run: ')[0] for name in names]
+        self.assertEqual(environments[0], environments[1])
+        for parts, owner in itertools.product(([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
+                                             ('controls', 'native-0', 'native-1', 'native-2', 'native-3')):
+            values = {'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': parts,
+                      'matrix.partition': owner}
+            conditions = [steps[name].split('        if: >-\n')[1].splitlines()[0].strip() for name in names]
+            with self.subTest(parts=parts, owner=owner):
+                selected = [effective_job_condition(condition, values, []) for condition in conditions]
+                self.assertEqual(selected, [owner not in parts, owner in parts])
+                self.assertEqual(sum(selected), 1)
+                self.assertFalse(any(effective_job_condition(condition, values, ['failure']) for condition in conditions))
 
     def test_draft_pr_fail_closed_gate_and_main_fast_cancelled_push_range_recovery(self):
         pr_header = RAW_WORKFLOW.split('  pull_request:\n', 1)[1].split('  schedule:\n', 1)[0]
@@ -471,8 +502,8 @@ print({m0!r})
 
         for heavy in ('rust-baseline', 'oasis7-test-build-candidate', 'workspace-support-other',
                       'distfs', 'node', 'net', 'scenario-regression', 'fleet-health',
-                      'viewer-js-required', 'windows-local-wal', 'formal-debug-build',
-                      'formal-endpoint-build'):
+                      'viewer-js-required', 'windows-local-wal', 'windows-client-libraries',
+                      'formal-debug-build', 'formal-endpoint-build'):
             job = JOBS[heavy]
             self.assertIn('needs: [select, fast-preflight]', job)
             self.assertIn("(needs.fast-preflight.result == 'success' || needs.fast-preflight.result == 'skipped')", job)
@@ -496,6 +527,7 @@ print({m0!r})
                 'needs.select.outputs.run_site_quality': 'false',
                 'needs.select.outputs.run_windows_wal': 'true',
                 'needs.select.outputs.run_windows_cas': 'false',
+                'needs.select.outputs.run_windows_client': 'true',
                 'needs.select.outputs.run_formal_process': 'true',
                 'needs.select.outputs.trusted_source': 'false',
                 'needs.select.outputs.workspace_support_partitions': ['other'],

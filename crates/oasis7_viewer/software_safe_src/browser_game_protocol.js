@@ -14,6 +14,7 @@ export function loadBrowserGameProtocol() {
       validate: bridge.world_validate,
       build: bridge.world_build,
       OrthogonalSigner: bridge.BrowserOrthogonalSigner,
+      OrthogonalSession: bridge.BrowserOrthogonalSession,
       OutboxState: bridge.BrowserOrthogonalOutbox,
     });
   })().catch(() => { loaded = null; throw new Error("game_protocol_unavailable"); });

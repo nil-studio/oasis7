@@ -169,7 +169,16 @@ class ProviderArtifact:
             shutil.rmtree(nested_target)
 
     @staticmethod
-    def build(root, bundle, expected):
+    def build_checker_record(root, bundle, relative_directory):
+        checker_files, libraries = ProviderArtifact.build_checker(root, bundle, relative_directory)
+        return dict(
+            files={key: {'path': name, 'sha256': ProviderArtifact.digest(ProviderArtifact.checked(bundle, name))}
+                   for key, name in checker_files.items()},
+            libraries=libraries,
+        )
+
+    @staticmethod
+    def build_wasm_only(root, bundle, expected):
         directory = bundle / ProviderArtifact.DIRECTORY
         directory.mkdir(parents=True, exist_ok=False)
         before = ProviderArtifact.identity(root)
@@ -187,14 +196,25 @@ class ProviderArtifact:
                     shutil.copy2(Path(temporary) / (ProviderArtifact.MODULE + suffix), directory / (ProviderArtifact.MODULE + suffix))
         finally:
             ProviderArtifact._clean_nested_target(root, ProviderArtifact.MANIFEST, nested_existed)
-        files = {kind: f'{ProviderArtifact.DIRECTORY}/{ProviderArtifact.MODULE}{suffix}' for kind, suffix in
-                 (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json'))}
-        checker_files, libraries = ProviderArtifact.build_checker(root, bundle, ProviderArtifact.DIRECTORY)
-        files.update(checker_files)
         if ProviderArtifact.identity(root) != before:
             raise ValueError('provider source changed during official build')
-        record = dict(before, libraries=libraries, files={kind: {'path': name, 'sha256': ProviderArtifact.digest(ProviderArtifact.checked(bundle, name))}
-                                       for kind, name in files.items()})
+        wasm_files = {
+            kind: {
+                'path': f'{ProviderArtifact.DIRECTORY}/{ProviderArtifact.MODULE}{suffix}',
+                'sha256': ProviderArtifact.digest(ProviderArtifact.checked(bundle, f'{ProviderArtifact.DIRECTORY}/{ProviderArtifact.MODULE}{suffix}')),
+            }
+            for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json'))
+        }
+        return before, wasm_files
+
+    @staticmethod
+    def build(root, bundle, expected):
+        before, wasm_files = ProviderArtifact.build_wasm_only(root, bundle, expected)
+        checker = ProviderArtifact.build_checker_record(root, bundle, ProviderArtifact.DIRECTORY)
+        if ProviderArtifact.identity(root) != before:
+            raise ValueError('provider source changed during official build')
+        files = dict(wasm_files, **checker['files'])
+        record = dict(before, libraries=checker['libraries'], files=files)
         ProviderArtifact.validate(root, bundle, record, expected)
         return record
 
@@ -251,17 +271,13 @@ class BuiltinTestArtifact(ProviderArtifact):
                    for name, binary in manifest.get('binaries', {}).items())
 
     @staticmethod
-    def build(root, bundle, expected):
+    def build_wasm_only(root, bundle, expected):
         directory = bundle / BuiltinTestArtifact.DIRECTORY
         directory.mkdir(parents=True, exist_ok=False)
         before = ProviderArtifact.identity(root)
         if any(before[key] != expected[key] for key in ('tested_sha', 'source_sha')):
             raise ValueError('builtin producer source differs from native identity')
         records = {}
-        # ProviderArtifact builds/copies the receipt checker and its dynamic libraries.
-        checker_files, libraries = ProviderArtifact.build_checker(root, bundle, BuiltinTestArtifact.DIRECTORY)
-        checker = dict(files={key: {'path': name, 'sha256': ProviderArtifact.digest(ProviderArtifact.checked(bundle, name))}
-                                   for key, name in checker_files.items()}, libraries=libraries)
         (root / 'target').mkdir(exist_ok=True)
         for module, crate in BuiltinTestArtifact.MODULES.items():
             manifest_rel = f'crates/oasis7_builtin_wasm_modules/{crate}/Cargo.toml'
@@ -278,9 +294,18 @@ class BuiltinTestArtifact(ProviderArtifact):
             finally:
                 ProviderArtifact._clean_nested_target(root, manifest_rel, nested_existed)
             records[module] = {kind: {'path': f'{BuiltinTestArtifact.DIRECTORY}/{module}{suffix}',
-                                     'sha256': ProviderArtifact.digest(directory / (module + suffix))}
+                                      'sha256': ProviderArtifact.digest(directory / (module + suffix))}
                                for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'),
                                                     ('receipt', '.build-receipt.json'))}
+        if ProviderArtifact.identity(root) != before:
+            raise ValueError('builtin source changed during canonical build')
+        return before, records
+
+    @staticmethod
+    def build(root, bundle, expected):
+        before, records = BuiltinTestArtifact.build_wasm_only(root, bundle, expected)
+        # ProviderArtifact builds/copies the receipt checker and its dynamic libraries.
+        checker = ProviderArtifact.build_checker_record(root, bundle, BuiltinTestArtifact.DIRECTORY)
         if ProviderArtifact.identity(root) != before:
             raise ValueError('builtin source changed during canonical build')
         record = dict(before, modules=records, checker=checker)
@@ -998,6 +1023,13 @@ def resolve_ordinary_execution_contract(plan):
                 not isinstance(raw['host_docker_partitions'], list)
                 or any(not isinstance(item, str) or not item for item in raw['host_docker_partitions'])
                 or len(raw['host_docker_partitions']) != len(set(raw['host_docker_partitions']))
+            ))
+            or ('deferred_host_docker_wasm_fixtures' in raw and (
+                not isinstance(raw['deferred_host_docker_wasm_fixtures'], list)
+                or any(not isinstance(fx, str) or fx not in ('builtin_test_modules', 'provider_preview_wasm')
+                       for fx in raw['deferred_host_docker_wasm_fixtures'])
+                or len(raw['deferred_host_docker_wasm_fixtures']) != len(set(raw['deferred_host_docker_wasm_fixtures']))
+                or not set(raw['deferred_host_docker_wasm_fixtures']) <= set(raw['required_host_docker_wasm_fixtures'])
             ))):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
     deferred = raw.get('deferred_cases')
@@ -2112,6 +2144,307 @@ def validate_profile(logical, binary, scope=None):
             raise ValueError(f'{logical} must keep default-only features without {sorted(leaked)}')
 
 
+
+
+class UnitTimingSample:
+    """Bounded stable Cargo HTML evidence, separate from lightweight JSONL.
+
+    This is diagnostic data, not a stable Cargo API. A missing or ambiguous
+    report is explicitly unknown; it cannot authorize a build or cache write.
+    """
+    LIMIT = 2 * 1024 * 1024
+    MAX_HTML = 8 * 1024 * 1024
+    MAX_ROWS = 10000
+
+    def __init__(self, root, directory):
+        self.report = root / 'target/cargo-timings/cargo-timing.html'
+        self.stream = (directory / 'timings.jsonl').open('x', encoding='utf-8')
+        self.bytes = 0
+        self.before = None
+        self.failed = False
+        self.samples = 0
+        self.missing = 0
+
+    def identity(self):
+        try:
+            if self.report.is_symlink():
+                return None
+            info = self.report.stat()
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+        except OSError:
+            return None
+
+    @classmethod
+    def parse(cls, raw):
+        # Decode only the JSON literal; never execute embedded JavaScript.
+        if len(raw) > cls.MAX_HTML:
+            raise ValueError('Cargo timing report exceeds limit')
+        text = raw.decode('utf-8')
+        markers = list(re.finditer(r'(?m)^\s*const UNIT_DATA\s*=\s*', text))
+        if len(markers) != 1:
+            raise ValueError('unknown Cargo timing HTML format')
+        rows, consumed = json.JSONDecoder().raw_decode(text[markers[0].end():])
+        if (not text[markers[0].end() + consumed:].lstrip().startswith(';')
+                or not isinstance(rows, list) or len(rows) > cls.MAX_ROWS):
+            raise ValueError('invalid Cargo timing data')
+        result, ids = [], set()
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError('invalid timing unit')
+            index = row['i']
+            if type(index) is not int or index < 0 or index in ids:
+                raise ValueError('invalid timing unit index')
+            ids.add(index)
+            out = {'i': index}
+            for key in ('name', 'version', 'mode', 'target'):
+                value = row[key]
+                if not isinstance(value, str) or len(value) > 256:
+                    raise ValueError('invalid timing label')
+                out[key] = value
+            for key in ('start', 'duration'):
+                value = row[key]
+                if type(value) not in (int, float) or not 0 <= value <= 86400:
+                    raise ValueError('invalid timing seconds')
+                out[key + '_ms'] = round(value * 1000)
+            # Cargo releases have used both names for these graph edges.
+            for key in ('unlocked_units', 'unlocked_rmeta_units',
+                        'unblocked_units', 'unblocked_rmeta_units'):
+                if key in row:
+                    values = row[key]
+                    if (not isinstance(values, list) or len(values) > cls.MAX_ROWS
+                            or any(type(v) is not int or v < 0 for v in values)):
+                        raise ValueError('invalid timing graph edge')
+                    out[key] = values
+            if 'features' in row:
+                values = row['features']
+                if (not isinstance(values, list) or any(not isinstance(v, str) or len(v) > 256
+                                                       for v in values)):
+                    raise ValueError('invalid timing feature list')
+                out['features'] = sorted(values)
+            result.append(out)
+        for row in result:
+            for key in ('unlocked_units', 'unlocked_rmeta_units',
+                        'unblocked_units', 'unblocked_rmeta_units'):
+                if key in row and not set(row[key]) <= ids:
+                    raise ValueError('unknown timing graph edge')
+        return result
+
+    def write(self, row):
+        if self.failed:
+            return
+        try:
+            encoded = json.dumps(row, sort_keys=True, ensure_ascii=True, separators=(',', ':')) + '\n'
+            size = len(encoded.encode())
+            if self.bytes + size > self.LIMIT - 1024:
+                self.failed = True
+                return
+            self.stream.write(encoded)
+            self.bytes += size
+        except (OSError, ValueError, TypeError):
+            self.failed = True
+
+    def begin(self):
+        self.before = self.identity()
+
+    def end(self, invocation, exit_code):
+        try:
+            after = self.identity()
+            if exit_code != 0 or after is None or after == self.before:
+                raise ValueError('no new successful invocation timing report')
+            with self.report.open('rb') as stream:
+                raw = stream.read(self.MAX_HTML + 1)
+            if self.identity() != after:
+                raise ValueError('timing report changed during read')
+            rows = self.parse(raw)
+            self.write({'event': 'timing_sample', 'invocation': invocation,
+                        'source': 'cargo-stable-html-unit-data', 'units': rows})
+            if self.failed:
+                self.missing += 1
+            else:
+                self.samples += 1
+                print('unit_timing_sample=' + json.dumps(
+                    {'invocation': invocation, 'timed_units': len(rows)}), flush=True)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self.missing += 1
+            self.write({'event': 'timing_unknown', 'invocation': invocation})
+
+    def close(self):
+        try:
+            self.stream.write(json.dumps({'event': 'timing_summary', 'samples': self.samples,
+                                          'missing': self.missing, 'truncated': self.failed}) + '\n')
+        finally:
+            self.stream.close()
+
+
+class UnitProfile:
+    """Best-effort bounded observations; not a build or cache authority."""
+    LIMIT = 10 * 1024 * 1024
+    MAX_EVENTS = 20000
+
+    @classmethod
+    def open(cls, root, directory, plan, partition, *, timings=False):
+        try:
+            return cls(root, directory, plan, partition, timings=timings)
+        except (OSError, ValueError, TypeError) as error:
+            print(f'::warning::Unit profile unavailable: {type(error).__name__}', flush=True)
+            return None
+
+    def __init__(self, root, directory, plan, partition, *, timings=False):
+        self.root = root.resolve()
+        temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True) if os.environ.get('RUNNER_TEMP') else None
+        path = Path(directory).absolute()
+        if (temp is None or path.resolve() != path or path == temp
+                or not path.is_relative_to(temp) or path.is_relative_to(self.root)):
+            raise ValueError('unit profile must be within RUNNER_TEMP and outside checkout')
+        path.mkdir(exist_ok=False)
+        self.stream = (path / 'units.jsonl').open('x', encoding='utf-8')
+        self.timing = None
+        if timings:
+            try:
+                self.timing = UnitTimingSample(self.root, path)
+                self.LIMIT -= UnitTimingSample.LIMIT
+            except OSError:
+                print('::warning::Unit timing sample unavailable', flush=True)
+        self.bytes = self.events = self.dropped = self.index = 0
+        self.current = None
+        self.failed = False
+        self.package_labels = {}
+        header = {'event': 'run', 'schema_version': 1, 'partition': partition,
+                   **{k: (plan or {}).get(k) for k in ('source_sha', 'tested_sha', 'policy_sha')},
+                   'run': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
+                   'job': os.environ.get('GITHUB_JOB'), 'image': os.environ.get('ORDINARY_BUILD_IMAGE'),
+                   'toolchain': os.environ.get('RUST_TOOLCHAIN')}
+        self.emit(header)
+        if self.timing is not None:
+            self.timing.write(dict(header, event='timing_run'))
+
+    def emit(self, row):
+        try:
+            line = json.dumps(row, sort_keys=True, ensure_ascii=True, separators=(',', ':')) + '\n'
+            size = len(line.encode())
+            if self.failed or self.events >= self.MAX_EVENTS or self.bytes + size > self.LIMIT - 4096:
+                self.dropped += 1
+                return
+            self.stream.write(line)
+            self.events += 1
+            self.bytes += size
+        except (OSError, TypeError, ValueError):
+            self.failed = True
+            self.dropped += 1
+
+    def begin(self, variant, command, *, warmup=False):
+        self.index += 1
+        self.current = (self.index, time.monotonic())
+        if self.timing is not None:
+            self.timing.begin()
+        self.emit({'event': 'invocation', 'id': self.index, 'variant': variant, 'warmup': warmup,
+                   'command_sha256': hashlib.sha256(json.dumps(
+                       [arg for arg in command if arg != '--timings']).encode()).hexdigest(),
+                   'explicit_target': next((command[i+1] for i, token in enumerate(command[:-1])
+                                            if token == '--target'), None),
+                   'default_features': '--no-default-features' not in command})
+
+    def package_label(self, package_id, manifest):
+        """Cargo path IDs can omit the name: path+file:///...#0.1.0."""
+        if package_id in self.package_labels:
+            return self.package_labels[package_id]
+        match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)$', package_id)
+        label = match[1] if match else None
+        if label is None and package_id.startswith('path+file:'):
+            version = package_id.rsplit('#', 1)[-1]
+            try:
+                # Only read a contained manifest; never infer from target
+                # name or directory basename (which can differ from package).
+                path = manifest.resolve(strict=True)
+                if path == manifest and path.is_relative_to(self.root) and path.name == 'Cargo.toml':
+                    package = tomllib.loads(path.read_text(encoding='utf-8'))['package']
+                    name = package['name']
+                    if (isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_-]+', name)
+                            and re.fullmatch(r'\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?', version)
+                            and (package.get('version') == version
+                                 or package.get('version') == {'workspace': True})):
+                        label = name + '@' + version
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if len(self.package_labels) < self.MAX_EVENTS:
+            self.package_labels[package_id] = label
+        return label
+
+    def observe(self, artifact):
+        if self.current is None or artifact.get('reason') != 'compiler-artifact':
+            return
+        try:
+            target, profile = artifact['target'], artifact['profile']
+            manifest = Path(artifact['manifest_path'])
+            local = manifest.is_relative_to(self.root)
+            package_id = str(artifact['package_id'])
+            # No raw third-party URLs or absolute Cargo package paths.
+            package = (manifest.relative_to(self.root).as_posix() if local else
+                       hashlib.sha256(package_id.encode()).hexdigest())
+            label = self.package_label(package_id, manifest)
+            kinds = sorted(target['kind'])
+            hashes, inodes = set(), set()
+            size = 0
+            for filename in artifact['filenames']:
+                file = Path(filename)
+                fingerprint = re.search(r'-([0-9a-f]{16})(?:\.|$)', file.name)
+                if fingerprint:
+                    hashes.add(fingerprint[1])
+                if not file.is_relative_to(self.root / 'target') or file.is_symlink():
+                    continue
+                try:
+                    info = file.stat()
+                except OSError:
+                    continue
+                inode = (info.st_dev, info.st_ino)
+                if stat.S_ISREG(info.st_mode) and inode not in inodes:
+                    inodes.add(inode)
+                    size += info.st_size
+            self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
+                       'package_label': label, 'local': local,
+                       'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
+                       'features': sorted(artifact['features']),
+                       'profile': {key: profile.get(key) for key in
+                                   ('test', 'opt_level', 'debuginfo', 'debug_assertions', 'overflow_checks')},
+                       'fresh': artifact['fresh'] is True,
+                       'compile_kind': 'host' if set(kinds) & {'proc-macro', 'custom-build'} else 'unknown',
+                       'target_triple': None, 'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
+                       'artifact_bytes': size if inodes else None, 'duration_ms': None,
+                       'timing_source': 'unknown', 'identity_confidence': 'partial'})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            self.dropped += 1
+
+    def end(self, code):
+        if self.current is not None:
+            if self.timing is not None:
+                self.timing.end(self.current[0], code)
+            self.emit({'event': 'invocation_end', 'id': self.current[0], 'exit_code': code,
+                       'elapsed_ms': round((time.monotonic() - self.current[1]) * 1000)})
+            self.current = None
+
+    def close(self, success):
+        try:
+            self.end(None)
+            self.stream.write(json.dumps({'event': 'summary', 'schema_version': 1,
+                'build_success': success, 'complete': not self.failed and self.dropped == 0,
+                'events': self.events, 'dropped': self.dropped,
+                'duration_coverage': 'separate_sample' if self.timing is not None else 'not_measured'}, sort_keys=True) + '\n')
+        except (OSError, ValueError, TypeError):
+            print('::warning::Unit profile incomplete', flush=True)
+        finally:
+            try:
+                if self.timing is not None:
+                    self.timing.close()
+            except OSError:
+                print('::warning::Unit timing close failed', flush=True)
+            try:
+                self.stream.close()
+            except OSError:
+                print('::warning::Unit profile close failed', flush=True)
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
@@ -2231,7 +2564,8 @@ def strip_staged_elf_unneeded(path):
     subprocess.run([strip_bin, '--strip-unneeded', str(path)], check=True)
 
 
-def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None):
+def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None,
+          *, defer_host_docker_wasm_fixtures=False, unit_profile=None):
     validate_plan_identity(plan)
     image = storage_build_image() if scope in STORAGE_COMPONENTS else None
     if ordinary_partition is not None:
@@ -2304,9 +2638,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
         command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
-        if diagnostics_dir is not None:
+        if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
+        if unit_profile is not None:
+            unit_profile.begin(variant, command)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
@@ -2316,6 +2652,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 except ValueError:
                     continue
                 observation.observe_unit(artifact)
+                if unit_profile is not None:
+                    unit_profile.observe(artifact)
                 if controlled and artifact.get('reason') == 'build-script-executed':
                     if not isinstance(artifact.get('package_id'), str):
                         raise ValueError('invalid production build cfg package identity')
@@ -2383,7 +2721,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             library = Path(fields[2])
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
-            if process.wait() != 0:
+            exit_code = process.wait()
+            if unit_profile is not None:
+                unit_profile.end(exit_code)
+            if exit_code != 0:
                 raise RuntimeError(f'build failed: {variant}')
         if controlled:
             for logical, package_id in produced_ids.items():
@@ -2442,26 +2783,60 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     manifest['selection'] = None
     provider_required = scope in ('ordinary', 'all') and preview_provider_required(dict(manifest, selection={'suite': 'ordinary'}))
     builtin_required = BuiltinTestArtifact.required(manifest)
-    if os.environ.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1' and (provider_required or builtin_required):
-        raise ValueError('candidate ordinary image forbids canonical Docker WASM builds')
-    if cache_state is not None and not cache_state.get('error'):
-        material_manifests = ([ProviderArtifact.MANIFEST] if provider_required else [])
+    if defer_host_docker_wasm_fixtures:
+        if scope != 'ordinary' or not isinstance(plan, dict) or 'ordinary_execution_contract' not in plan:
+            raise ValueError('--defer-host-docker-wasm-fixtures requires ordinary scope with ordinary_execution_contract')
+        contract = resolve_ordinary_execution_contract(plan)
+        declared_deferred = contract.get('deferred_host_docker_wasm_fixtures') or []
+        needed_deferred = []
+        if provider_required:
+            needed_deferred.append('provider_preview_wasm')
         if builtin_required:
-            material_manifests += [f'crates/oasis7_builtin_wasm_modules/{crate}/Cargo.toml'
-                                   for crate in BuiltinTestArtifact.MODULES.values()]
-        try:
-            cache_register_canonical_targets(cache_state, material_manifests)
-        except (OSError, ValueError) as error:
-            cache_state['error'] = str(error)
-    if provider_required:
-        manifest['preview_provider'] = provider_artifact.build(ROOT, bundle, manifest)
-    if builtin_required:
-        manifest['builtin_test_resources'] = BuiltinTestArtifact.build(ROOT, bundle, manifest)
+            needed_deferred.append('builtin_test_modules')
+        if not set(needed_deferred) <= set(declared_deferred):
+            raise ValueError('deferred_host_docker_wasm_fixtures does not cover required host-Docker WASM fixtures')
+        if declared_deferred:
+            before = ProviderArtifact.identity(ROOT)
+            if any(before[key] != manifest[key] for key in ('tested_sha', 'source_sha')):
+                raise ValueError('deferred fixture checker source differs from native identity')
+            checkers = {}
+            if provider_required:
+                checkers['provider_preview_wasm'] = ProviderArtifact.build_checker_record(ROOT, bundle, ProviderArtifact.DIRECTORY)
+            if builtin_required:
+                checkers['builtin_test_modules'] = ProviderArtifact.build_checker_record(ROOT, bundle, BuiltinTestArtifact.DIRECTORY)
+            if ProviderArtifact.identity(ROOT) != before:
+                raise ValueError('checkout source changed during deferred fixture checker build')
+            manifest['deferred_host_docker_wasm_fixtures'] = {
+                'schema_version': 1,
+                'tested_sha': before['tested_sha'],
+                'source_sha': before['source_sha'],
+                'checkout_tree_sha256': before['checkout_tree_sha256'],
+                'fixtures': sorted(needed_deferred),
+                'declared_fixtures': sorted(declared_deferred),
+                'checkers': checkers,
+            }
+    else:
+        if os.environ.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1' and (provider_required or builtin_required):
+            raise ValueError('candidate ordinary image forbids canonical Docker WASM builds')
+        if cache_state is not None and not cache_state.get('error'):
+            material_manifests = ([ProviderArtifact.MANIFEST] if provider_required else [])
+            if builtin_required:
+                material_manifests += [f'crates/oasis7_builtin_wasm_modules/{crate}/Cargo.toml'
+                                       for crate in BuiltinTestArtifact.MODULES.values()]
+            try:
+                cache_register_canonical_targets(cache_state, material_manifests)
+            except (OSError, ValueError) as error:
+                cache_state['error'] = str(error)
+        if provider_required:
+            manifest['preview_provider'] = provider_artifact.build(ROOT, bundle, manifest)
+        if builtin_required:
+            manifest['builtin_test_resources'] = BuiltinTestArtifact.build(ROOT, bundle, manifest)
     validate_ordinary_selection(manifest)
     (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     if cache_state is not None:
         if scope == 'ordinary':
-            _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan)
+            _warm_ordinary_targeted_cache(cache_state, env, variants, plan=plan,
+                                          **({'unit_profile': unit_profile} if unit_profile is not None else {}))
         try:
             if not cache_state.get('error'):
                 cache_finish(cache_state)
@@ -2474,7 +2849,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             print('formal_workspace_cache=' + json.dumps(dict(save=False, reason=str(error))), flush=True)
 
 
-def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
+def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit_profile=None):
     """Warm narrow targeted feature units alongside full 28-package builds on trusted main."""
     if (cache_state is None or cache_state.get('error')
             or cache_state.get('selection') != 'libraries'
@@ -2505,6 +2880,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
     command = ['cargo', 'test', '-p', runtime_pkg, *selector,
                '--features', f'{runtime_pkg}/test_tier_required',
                '--no-run', '--locked', '--message-format=json-render-diagnostics']
+    if unit_profile is not None and unit_profile.timing is not None:
+        command.append('--timings')
     selected = fast_plan(plan)
     replace_expanded_baseline = bool(selected is not None and selected.get('test_policy_changed', False))
     prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
@@ -2513,6 +2890,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
+    if unit_profile is not None:
+        unit_profile.begin('targeted-cache-warmup', command, warmup=True)
     try:
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
             for line in process.stdout:
@@ -2520,6 +2899,8 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
                     artifact = json.loads(line)
                 except ValueError:
                     continue
+                if unit_profile is not None:
+                    unit_profile.observe(artifact)
                 if artifact.get('reason') == 'compiler-message':
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if not cache_state.get('error'):
@@ -2534,9 +2915,14 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None):
                     else:
                         dependency_units += 1
                         dependency_fresh += bool(artifact['fresh'])
-            if process.wait() != 0:
+            exit_code = process.wait()
+            if unit_profile is not None:
+                unit_profile.end(exit_code)
+            if exit_code != 0:
                 cache_state['error'] = 'ordinary targeted cache warmup failed'
     except (OSError, subprocess.SubprocessError) as error:
+        if unit_profile is not None:
+            unit_profile.end(None)
         cache_state['error'] = str(error)
     if replace_expanded_baseline and (cache_state.get('error') or not cache_state.get('ordinary_baseline_units')):
         cache_state['ordinary_baseline_units'] = prior_baseline
@@ -2959,7 +3345,114 @@ def checked_file(bundle, name, sha):
     return path
 
 
-def packed_manifest(bundle, suite=None, shard=None, plan=None):
+WASM_FIXTURES_MANIFEST = 'wasm-fixtures-manifest.json'
+_DEFERRED_WASM_FIXTURE_DIRS = {
+    'provider_preview_wasm': ProviderArtifact.DIRECTORY,
+    'builtin_test_modules': BuiltinTestArtifact.DIRECTORY,
+}
+
+
+def validate_deferred_wasm_fixtures_record(manifest, record, *, bundle=None):
+    """Validate deferred host-Docker WASM fixture metadata and return checker file pairs."""
+    if (not isinstance(record, dict)
+            or type(record.get('schema_version')) is not int or record['schema_version'] != 1
+            or any(record.get(key) != manifest.get(key) for key in ('tested_sha', 'source_sha'))
+            or not isinstance(record.get('checkout_tree_sha256'), str)
+            or re.fullmatch('[0-9a-f]{64}', record['checkout_tree_sha256']) is None):
+        raise ValueError('invalid deferred_host_docker_wasm_fixtures identity')
+    fixtures = record.get('fixtures')
+    declared = record.get('declared_fixtures')
+    if (not isinstance(fixtures, list) or not isinstance(declared, list) or not declared
+            or any(fx not in _DEFERRED_WASM_FIXTURE_DIRS for fx in fixtures)
+            or any(fx not in _DEFERRED_WASM_FIXTURE_DIRS for fx in declared)
+            or len(fixtures) != len(set(fixtures)) or len(declared) != len(set(declared))
+            or not set(fixtures) <= set(declared)):
+        raise ValueError('invalid deferred_host_docker_wasm_fixtures fixture list')
+    expected_required = set()
+    if preview_provider_required(manifest):
+        expected_required.add('provider_preview_wasm')
+    if BuiltinTestArtifact.required(manifest):
+        expected_required.add('builtin_test_modules')
+    if set(fixtures) != expected_required:
+        raise ValueError('deferred_host_docker_wasm_fixtures mismatch with required fixtures')
+    checkers = record.get('checkers')
+    if not isinstance(checkers, dict) or set(checkers) != set(fixtures):
+        raise ValueError('deferred_host_docker_wasm_fixtures checkers inventory mismatch')
+    checker_name = 'sync_builtin_wasm_identity' + ('.exe' if os.name == 'nt' else '')
+    file_pairs = []
+    for fx in fixtures:
+        rel_dir = _DEFERRED_WASM_FIXTURE_DIRS[fx]
+        checker_rec = checkers[fx]
+        if (not isinstance(checker_rec, dict)
+                or not isinstance(checker_rec.get('files'), dict)
+                or set(checker_rec['files']) != {'checker'}
+                or not isinstance(checker_rec.get('libraries'), list)):
+            raise ValueError('invalid deferred fixture checker record')
+        entry = checker_rec['files']['checker']
+        if (not isinstance(entry, dict)
+                or entry.get('path') != f'{rel_dir}/{checker_name}'
+                or not isinstance(entry.get('sha256'), str)
+                or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None):
+            raise ValueError('invalid deferred fixture checker path/hash')
+        if bundle is not None:
+            checker_path = ProviderArtifact.checked(bundle, entry['path'])
+            if ProviderArtifact.digest(checker_path) != entry['sha256'] or not os.access(checker_path, os.X_OK):
+                raise ValueError('deferred fixture checker missing, corrupt, or not executable')
+        file_pairs.append((entry['path'], entry['sha256']))
+        seen_libs = set()
+        for lib in checker_rec['libraries']:
+            name = lib.get('path', '') if isinstance(lib, dict) else ''
+            sha = lib.get('sha256', '') if isinstance(lib, dict) else ''
+            if (not name.startswith(rel_dir + '/lib/') or name in seen_libs
+                    or not isinstance(sha, str) or re.fullmatch('[0-9a-f]{64}', sha) is None):
+                raise ValueError('invalid deferred fixture checker library')
+            if bundle is not None and ProviderArtifact.digest(ProviderArtifact.checked(bundle, name)) != sha:
+                raise ValueError('deferred fixture checker library hash mismatch')
+            seen_libs.add(name)
+            file_pairs.append((name, sha))
+    return file_pairs
+
+
+def build_ordinary_wasm_fixtures(plan, output_path):
+    """Build deferred host-Docker canonical WASM fixtures into a standalone tar.gz archive."""
+    if os.environ.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1':
+        raise ValueError('build-ordinary-wasm-fixtures forbids OASIS7_FORBID_ORDINARY_DOCKER_WASM=1')
+    validate_plan_identity(plan)
+    contract = resolve_ordinary_execution_contract(plan)
+    deferred = contract.get('deferred_host_docker_wasm_fixtures') or []
+    if not deferred:
+        raise ValueError('ordinary plan has no deferred_host_docker_wasm_fixtures to build')
+    ordinary_docker_preflight()
+    before = ProviderArtifact.identity(ROOT)
+    with tempfile.TemporaryDirectory(prefix='ci-ordinary-wasm-fixtures-') as tmp_dir:
+        staging = Path(tmp_dir)
+        wasm_manifest = {
+            'schema_version': 1,
+            'tested_sha': before['tested_sha'],
+            'source_sha': before['source_sha'],
+            'checkout_tree_sha256': before['checkout_tree_sha256'],
+            'fixtures': list(deferred),
+        }
+        archive_files = []
+        if 'provider_preview_wasm' in deferred:
+            _, provider_files = ProviderArtifact.build_wasm_only(ROOT, staging, before)
+            wasm_manifest['preview_provider'] = {'files': provider_files}
+            archive_files += [(entry['path'], entry['sha256']) for entry in provider_files.values()]
+        if 'builtin_test_modules' in deferred:
+            _, builtin_modules = BuiltinTestArtifact.build_wasm_only(ROOT, staging, before)
+            wasm_manifest['builtin_test_resources'] = {'modules': builtin_modules}
+            archive_files += [(entry['path'], entry['sha256'])
+                              for files in builtin_modules.values() for entry in files.values()]
+        if ProviderArtifact.identity(ROOT) != before:
+            raise ValueError('checkout source changed during ordinary wasm fixture build')
+        manifest_bytes = (json.dumps(wasm_manifest, indent=2) + '\n').encode()
+        report = write_artifact_archive(staging, output_path, {WASM_FIXTURES_MANIFEST: manifest_bytes}, archive_files)
+    report.update(fixtures=list(deferred), tested_sha=before['tested_sha'], source_sha=before['source_sha'])
+    print('ordinary_wasm_fixtures=' + json.dumps(report), flush=True)
+    return report
+
+
+def packed_manifest(bundle, suite=None, shard=None, plan=None, *, allow_deferred_wasm_fixtures=False):
     """Retain the complete parent inventory while resolving its published closure."""
     manifest = json.loads((bundle / 'manifest.json').read_text())
     complete_bundle_scope(manifest)
@@ -2980,17 +3473,26 @@ def packed_manifest(bundle, suite=None, shard=None, plan=None):
     manifest['libraries'] = {name: manifest['libraries'][name] for name in sorted(libraries)}
     files = [(manifest['binaries'][name]['path'], manifest['binaries'][name]['sha256']) for name in sorted(included)]
     files += list(manifest['libraries'].items())
-    if preview_provider_required(manifest):
-        provider_artifact.validate(ROOT, bundle, manifest.get('preview_provider'), manifest)
-        files += [(entry['path'], entry['sha256']) for entry in manifest['preview_provider']['files'].values()]
-        files += [(entry['path'], entry['sha256']) for entry in manifest['preview_provider']['libraries']]
+    if 'deferred_host_docker_wasm_fixtures' in manifest:
+        if not allow_deferred_wasm_fixtures:
+            raise ValueError('monolithic pack refuses unmerged deferred_host_docker_wasm_fixtures')
+        if 'preview_provider' in manifest or 'builtin_test_resources' in manifest:
+            raise ValueError('manifest cannot combine deferred and materialized host-Docker WASM fixtures')
+        files += validate_deferred_wasm_fixtures_record(
+            manifest, manifest['deferred_host_docker_wasm_fixtures'], bundle=bundle,
+        )
     else:
-        manifest.pop('preview_provider', None)
-    if BuiltinTestArtifact.required(manifest):
-        BuiltinTestArtifact.validate(ROOT, bundle, manifest.get('builtin_test_resources'), manifest)
-        files += [(entry['path'], entry['sha256']) for entry in BuiltinTestArtifact.files(manifest['builtin_test_resources'])]
-    else:
-        manifest.pop('builtin_test_resources', None)
+        if preview_provider_required(manifest):
+            provider_artifact.validate(ROOT, bundle, manifest.get('preview_provider'), manifest)
+            files += [(entry['path'], entry['sha256']) for entry in manifest['preview_provider']['files'].values()]
+            files += [(entry['path'], entry['sha256']) for entry in manifest['preview_provider']['libraries']]
+        else:
+            manifest.pop('preview_provider', None)
+        if BuiltinTestArtifact.required(manifest):
+            BuiltinTestArtifact.validate(ROOT, bundle, manifest.get('builtin_test_resources'), manifest)
+            files += [(entry['path'], entry['sha256']) for entry in BuiltinTestArtifact.files(manifest['builtin_test_resources'])]
+        else:
+            manifest.pop('builtin_test_resources', None)
     file_map = {}
     for name, sha in files:
         if name in file_map and file_map[name] != sha:
@@ -3141,21 +3643,26 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             paths.add(path)
             files[owner][path] = binary['sha256']
     resources = list(manifest['libraries'].items())
-    if preview_provider_required(manifest):
-        provider = manifest.get('preview_provider')
-        if not isinstance(provider, dict):
-            raise ValueError('ordinary delivery missing provider resources')
-        resources += [(entry['path'], entry['sha256']) for entry in provider['files'].values()]
-        resources += [(entry['path'], entry['sha256']) for entry in provider['libraries']]
-    elif 'preview_provider' in manifest:
-        raise ValueError('unexpected provider material outside expanded ordinary execution')
-    if BuiltinTestArtifact.required(manifest):
-        if not isinstance(manifest.get('builtin_test_resources'), dict):
-            raise ValueError('ordinary delivery missing builtin resources')
-        resources += [(entry['path'], entry['sha256'])
-                      for entry in BuiltinTestArtifact.files(manifest['builtin_test_resources'])]
-    elif 'builtin_test_resources' in manifest:
-        raise ValueError('unexpected builtin test resources')
+    if 'deferred_host_docker_wasm_fixtures' in manifest:
+        if 'preview_provider' in manifest or 'builtin_test_resources' in manifest:
+            raise ValueError('ordinary delivery cannot combine deferred and materialized WASM fixtures')
+        resources += validate_deferred_wasm_fixtures_record(manifest, manifest['deferred_host_docker_wasm_fixtures'])
+    else:
+        if preview_provider_required(manifest):
+            provider = manifest.get('preview_provider')
+            if not isinstance(provider, dict):
+                raise ValueError('ordinary delivery missing provider resources')
+            resources += [(entry['path'], entry['sha256']) for entry in provider['files'].values()]
+            resources += [(entry['path'], entry['sha256']) for entry in provider['libraries']]
+        elif 'preview_provider' in manifest:
+            raise ValueError('unexpected provider material outside expanded ordinary execution')
+        if BuiltinTestArtifact.required(manifest):
+            if not isinstance(manifest.get('builtin_test_resources'), dict):
+                raise ValueError('ordinary delivery missing builtin resources')
+            resources += [(entry['path'], entry['sha256'])
+                          for entry in BuiltinTestArtifact.files(manifest['builtin_test_resources'])]
+        elif 'builtin_test_resources' in manifest:
+            raise ValueError('unexpected builtin test resources')
     for name, sha in resources:
         if name in paths or name in files['common'] and files['common'][name] != sha:
             raise ValueError('ordinary delivery resource path overlaps another role')
@@ -3186,7 +3693,7 @@ def check_delivery_receipt(receipt, parent_bytes, owner, included, diagnostic=Fa
 
 
 def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
-    manifest, original_files = packed_manifest(bundle, 'ordinary', plan=plan)
+    manifest, original_files = packed_manifest(bundle, 'ordinary', plan=plan, allow_deferred_wasm_fixtures=True)
     layout, files = ordinary_delivery_layout(manifest, plan, diagnostic)
     if {name: sha for values in files.values() for name, sha in values.items()} != dict(original_files):
         raise ValueError('ordinary delivery changes the original file closure')
@@ -3268,7 +3775,87 @@ def extract_artifact_files(archive, bundle, expected):
         raise ValueError('ordinary delivery is missing required files')
 
 
-def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagnostic=False):
+def _merge_deferred_wasm_fixtures(bundle, manifest, wasm_fixtures_archive):
+    """Extract, verify, and merge deferred host-Docker WASM fixtures into an unpacked ordinary bundle."""
+    deferred = manifest['deferred_host_docker_wasm_fixtures']
+    validate_deferred_wasm_fixtures_record(manifest, deferred, bundle=bundle)
+    checkout_tree = ProviderArtifact.tree_digest(ROOT)
+    if deferred['checkout_tree_sha256'] != checkout_tree:
+        raise ValueError('deferred wasm fixture checkout tree differs from consumer checkout')
+    with tarfile.open(wasm_fixtures_archive, mode='r|gz') as archive:
+        fx_raw = read_archive_metadata(archive, WASM_FIXTURES_MANIFEST)
+        fx_manifest = json.loads(fx_raw)
+        if (not isinstance(fx_manifest, dict)
+                or type(fx_manifest.get('schema_version')) is not int or fx_manifest['schema_version'] != 1
+                or any(fx_manifest.get(k) != manifest.get(k) for k in ('tested_sha', 'source_sha'))
+                or fx_manifest.get('checkout_tree_sha256') != checkout_tree):
+            raise ValueError('ordinary wasm fixtures manifest identity mismatch')
+        fx_list = fx_manifest.get('fixtures')
+        if (not isinstance(fx_list, list) or not fx_list
+                or any(fx not in _DEFERRED_WASM_FIXTURE_DIRS for fx in fx_list)
+                or len(fx_list) != len(set(fx_list))
+                or not set(deferred['fixtures']) <= set(fx_list)):
+            raise ValueError('ordinary wasm fixtures archive does not cover deferred fixtures')
+        expected_fx_files = {}
+        if 'provider_preview_wasm' in fx_list:
+            provider_block = fx_manifest.get('preview_provider')
+            if (not isinstance(provider_block, dict)
+                    or not isinstance(provider_block.get('files'), dict)
+                    or set(provider_block['files']) != {'wasm', 'metadata', 'receipt'}):
+                raise ValueError('ordinary wasm fixtures archive missing provider files')
+            for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json')):
+                entry = provider_block['files'][kind]
+                expected_path = f'{ProviderArtifact.DIRECTORY}/{ProviderArtifact.MODULE}{suffix}'
+                if (not isinstance(entry, dict) or entry.get('path') != expected_path
+                        or not isinstance(entry.get('sha256'), str)
+                        or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None):
+                    raise ValueError('invalid provider file record in wasm fixtures archive')
+                expected_fx_files[expected_path] = entry['sha256']
+        if 'builtin_test_modules' in fx_list:
+            builtin_block = fx_manifest.get('builtin_test_resources')
+            if (not isinstance(builtin_block, dict)
+                    or not isinstance(builtin_block.get('modules'), dict)
+                    or set(builtin_block['modules']) != set(BuiltinTestArtifact.MODULES)):
+                raise ValueError('ordinary wasm fixtures archive missing builtin modules')
+            for module, mod_files in builtin_block['modules'].items():
+                if not isinstance(mod_files, dict) or set(mod_files) != {'wasm', 'metadata', 'receipt'}:
+                    raise ValueError('invalid builtin module record in wasm fixtures archive')
+                for kind, suffix in (('wasm', '.wasm'), ('metadata', '.metadata.json'), ('receipt', '.build-receipt.json')):
+                    entry = mod_files[kind]
+                    expected_path = f'{BuiltinTestArtifact.DIRECTORY}/{module}{suffix}'
+                    if (not isinstance(entry, dict) or entry.get('path') != expected_path
+                            or not isinstance(entry.get('sha256'), str)
+                            or re.fullmatch('[0-9a-f]{64}', entry['sha256']) is None):
+                        raise ValueError('invalid builtin file record in wasm fixtures archive')
+                    expected_fx_files[expected_path] = entry['sha256']
+        extract_artifact_files(archive, bundle, expected_fx_files)
+    identity = {
+        'tested_sha': manifest['tested_sha'],
+        'source_sha': manifest['source_sha'],
+        'checkout_tree_sha256': checkout_tree,
+    }
+    if 'provider_preview_wasm' in deferred['fixtures']:
+        checker = deferred['checkers']['provider_preview_wasm']
+        provider_record = dict(
+            identity,
+            libraries=checker['libraries'],
+            files=dict(fx_manifest['preview_provider']['files'], **checker['files']),
+        )
+        ProviderArtifact.validate(ROOT, bundle, provider_record, manifest)
+        manifest['preview_provider'] = provider_record
+    if 'builtin_test_modules' in deferred['fixtures']:
+        builtin_record = dict(
+            identity,
+            modules=fx_manifest['builtin_test_resources']['modules'],
+            checker=deferred['checkers']['builtin_test_modules'],
+        )
+        BuiltinTestArtifact.validate(ROOT, bundle, builtin_record, manifest)
+        manifest['builtin_test_resources'] = builtin_record
+    manifest.pop('deferred_host_docker_wasm_fixtures')
+
+
+def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagnostic=False,
+                             wasm_fixtures_archive=None):
     started = time.monotonic()
     # Own a new directory. Failed validation never destroys a caller's existing bundle.
     bundle.mkdir(parents=True, exist_ok=False)
@@ -3290,6 +3877,17 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
             check_delivery_receipt(json.loads(receipt), raw, partition, layout[partition], diagnostic)
             (bundle / ORDINARY_DELIVERY_RECEIPTS[1]).write_bytes(receipt)
             extract_artifact_files(archive, bundle, files[partition])
+        if 'deferred_host_docker_wasm_fixtures' in manifest:
+            if wasm_fixtures_archive is None:
+                raise ValueError('missing --wasm-fixtures-archive for deferred_host_docker_wasm_fixtures')
+            _merge_deferred_wasm_fixtures(bundle, manifest, wasm_fixtures_archive)
+            raw = (json.dumps(manifest, indent=2) + '\n').encode()
+            (bundle / 'manifest.json').write_bytes(raw)
+            for receipt_name, owner in zip(ORDINARY_DELIVERY_RECEIPTS, ('common', partition)):
+                resealed = delivery_receipt(raw, owner, layout[owner], diagnostic)
+                (bundle / receipt_name).write_bytes((json.dumps(resealed, indent=2) + '\n').encode())
+        elif wasm_fixtures_archive is not None:
+            raise ValueError('unexpected --wasm-fixtures-archive for manifest without deferred_host_docker_wasm_fixtures')
         report = dict(partition=partition, diagnostic_only=diagnostic,
                       parent_manifest_sha256=hashlib.sha256(raw).hexdigest(),
                       included_binaries=sorted(layout['common'] + layout[partition]),
@@ -4022,6 +4620,8 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
     env = dict(os.environ)
     for variable in provider_artifact.VARIABLES:
         env.pop(variable, None)
+    if 'deferred_host_docker_wasm_fixtures' in manifest:
+        raise ValueError('cannot execute bundle with unmerged deferred_host_docker_wasm_fixtures')
     if preview_provider_required(manifest):
         env.update(provider_artifact.validate(ROOT, bundle, manifest.get('preview_provider'), manifest))
     elif 'preview_provider' in manifest:
@@ -4318,6 +4918,8 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
     for name in (
         'wire3_membership_actual_world_noise_follower_installs_at_h_plus_two',
         'wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit',
+        'rotation_cases::bootstrap_rotation_live_cases::'
+        'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote',
     )
 )
 
@@ -4761,8 +5363,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['ordinary-image-preflight', 'prepare-provider', 'build', 'merge-formal', 'run', 'pack',
-                        'unpack-ordinary', 'shards', 'required-args',
+    parser.add_argument('action', choices=['ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+                        'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
                         'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
     parser.add_argument('--repo-root', type=Path, default=ROOT)
     parser.add_argument('--bundle', type=Path)
@@ -4775,18 +5377,23 @@ def main():
     parser.add_argument('--split-ordinary', action='store_true')
     parser.add_argument('--common-archive', type=Path)
     parser.add_argument('--partition-archive', type=Path)
+    parser.add_argument('--wasm-fixtures-archive', type=Path)
     parser.add_argument('--input-archive', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--github-output', type=Path)
     parser.add_argument('--max-bytes', type=int, default=8 * 1024 ** 3)
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--cache-state', type=Path)
+    parser.add_argument('--unit-profile-dir', type=Path, help='bounded ordinary Unit JSONL outside checkout')
+    parser.add_argument('--unit-profile-timings', action='store_true', help='sample existing Cargo invocations via stable timing HTML')
     parser.add_argument('--build-diagnostics', type=Path, help='new directory for per-Cargo timing and resource reports')
     parser.add_argument('--measure-only', action='store_true')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--plan', type=Path, help='the same trusted selection used by producer and consumers')
     parser.add_argument('--ordinary-partition', help='exact execution owner declared by the complete trusted plan')
     parser.add_argument('--parallel-ordinary', action='store_true', help='run prebuilt ordinary bundle harnesses with bounded pool')
+    parser.add_argument('--defer-host-docker-wasm-fixtures', action='store_true',
+                        help='build checker only and defer host-Docker WASM fixtures to build-ordinary-wasm-fixtures')
     parser.add_argument('--forbid-docker', action='store_true', help='verify non-root 1001:1001 isolation and Docker socket denial')
     parser.add_argument('--expected-selection-sha256', help='expected SHA-256 of --plan for candidate image preflight')
     parser.add_argument('--formal-config', type=Path, help='trusted baseline Formal minimum inventory')
@@ -4802,8 +5409,16 @@ def main():
         resolve_ordinary_execution_contract(plan)
         if fast_plan(plan) is None:
             raise ValueError('explicit execution plan must be versioned')
+    if args.unit_profile_timings and args.unit_profile_dir is None:
+        parser.error('--unit-profile-timings requires --unit-profile-dir')
+    if args.unit_profile_dir is not None and (args.action != 'build' or args.scope != 'ordinary'):
+        parser.error('--unit-profile-dir requires ordinary build')
     if args.parallel_ordinary and (args.action != 'run' or args.suite != 'ordinary' or args.shard is not None):
         parser.error('--parallel-ordinary requires run --suite ordinary without --shard')
+    if args.defer_host_docker_wasm_fixtures and args.action != 'build':
+        parser.error('--defer-host-docker-wasm-fixtures requires build')
+    if args.wasm_fixtures_archive is not None and args.action != 'unpack-ordinary':
+        parser.error('--wasm-fixtures-archive requires unpack-ordinary')
     if (args.forbid_docker or args.expected_selection_sha256 is not None) and args.action != 'ordinary-image-preflight':
         parser.error('--forbid-docker and --expected-selection-sha256 require ordinary-image-preflight')
     if args.expected_selection_sha256 is not None and not args.forbid_docker:
@@ -4879,6 +5494,11 @@ def main():
             with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as stream:
                 stream.write('\n### Formal workspace cache: ' + args.action + '\n\n```json\n' + json.dumps(report, indent=2) + '\n```\n')
         return
+    if args.action == 'build-ordinary-wasm-fixtures':
+        if not args.plan or not args.output:
+            parser.error('build-ordinary-wasm-fixtures requires --plan and --output')
+        build_ordinary_wasm_fixtures(plan, args.output)
+        return
     if not args.bundle:
         parser.error('--bundle is required for build, merge-formal, run and pack')
     if args.action == 'prepare-provider':
@@ -4892,7 +5512,18 @@ def main():
         args.output.write_text(''.join('export ' + key + '=' + shlex.quote(value) + '\n' for key, value in environment.items()))
         args.output.chmod(0o600)
     elif args.action == 'build':
-        build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics, args.ordinary_partition)
+        profile = (UnitProfile.open(ROOT, args.unit_profile_dir, plan, args.ordinary_partition,
+                                    timings=args.unit_profile_timings)
+                   if args.unit_profile_dir is not None else None)
+        success = False
+        try:
+            build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
+                  args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
+                  **({'unit_profile': profile} if profile is not None else {}))
+            success = True
+        finally:
+            if profile is not None:
+                profile.close(success)
     elif args.action == 'merge-formal':
         if not args.debug_bundle or not args.endpoint_bundle:
             parser.error('merge-formal requires --debug-bundle and --endpoint-bundle')
@@ -4913,7 +5544,7 @@ def main():
         if not args.common_archive or not args.partition_archive or not args.ordinary_partition:
             parser.error('unpack-ordinary requires common/partition archives and a native owner')
         unpack_ordinary_delivery(args.common_archive, args.partition_archive, args.bundle.resolve(), plan,
-                                 args.ordinary_partition)
+                                 args.ordinary_partition, wasm_fixtures_archive=args.wasm_fixtures_archive)
     else:
         execute(args.bundle.resolve(), args.suite, args.results or ROOT / 'output/formal-process/results.jsonl',
                 args.shard, plan, args.ordinary_partition, parallel_ordinary=args.parallel_ordinary)

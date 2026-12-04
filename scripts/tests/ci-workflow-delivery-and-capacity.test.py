@@ -553,7 +553,8 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
         hooks = [step.splitlines()[0] for step in steps if '          BASH_ENV:' in step]
         self.assertEqual(hooks, ['      - name: Unpack exact ordinary consumption closure',
-                                 '      - name: Execute selected group'])
+                                 '      - name: Execute selected group',
+                                 '      - name: Execute selected host-Docker group'])
         preflight = workflow_step_script(job, 'Verify prebuilt native artifact consumer environment')
         hook = preflight.split("<<'NATIVE_ENV'\n", 1)[1].split('\nNATIVE_ENV', 1)[0]
         canonical = '/home/runner/work/oasis7/oasis7'
@@ -631,8 +632,7 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
             or 'needs: [select, fast-preflight, oasis7-test-build-candidate, oasis7-test-build-trusted]' in header
         )
         self.assertIn('oasis7-required', JOBS['required-gate'])
-        step = job.split('      - name: Execute selected group\n', 1)[1]
-        script = textwrap.dedent(step.split('        run: ', 1)[1])
+        script = workflow_step_script(job, 'Execute selected group')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'scripts').mkdir()

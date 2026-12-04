@@ -1114,5 +1114,284 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         self.assertIn('test_tier_full', failing_profiles)
 
 
+
+class WorkspaceFeatureInventory(unittest.TestCase):
+    def fixture(self, root):
+        def package(name, directory, features=None, dependencies=None):
+            return {'id': f'path+file://{root}/{directory}#{name}@0.1.0',
+                    'name': name, 'manifest_path': str(root / directory / 'Cargo.toml'),
+                    'features': features or {}, 'dependencies': dependencies or []}
+        dep = {'name': 'foundation', 'path': str(root / 'crates/foundation'),
+               'rename': 'foundation_alias', 'kind': 'dev',
+               'target': 'cfg(unix)', 'optional': True,
+               'uses_default_features': False, 'features': ['schema']}
+        foreign = dict(dep, path=None, rename='registry_foundation')
+        tool = package('tool', 'tools/tool',
+                       {'default': [], 'support': ['foundation_alias?/schema']},
+                       [dep, foreign])
+        foundation = package('foundation', 'crates/foundation', {'schema': []})
+        return {'workspace_members': [tool['id'], foundation['id']],
+                'packages': [tool, foundation]}
+
+    def test_exact_normalized_members_and_edges(self):
+        root = Path('/tmp/oasis7-feature-fixture')
+        inventory = checker.feature_inventory(root, self.fixture(root))
+        facts = inventory['facts']
+        edge = ['tool', 'tools/tool/Cargo.toml', 'foundation',
+                'crates/foundation/Cargo.toml', 'dev', 'cfg(unix)', 'foundation_alias']
+        self.assertIn(['feature', 'tool', 'tools/tool/Cargo.toml', 'default'], facts)
+        self.assertIn(['feature-token', 'tool', 'tools/tool/Cargo.toml',
+                       'support', 'foundation_alias?/schema'], facts)
+        self.assertIn(['internal-optional', *edge], facts)
+        self.assertIn(['internal-no-default', *edge], facts)
+        self.assertIn(['internal-dependency-feature', *edge, 'schema'], facts)
+        self.assertFalse(any('registry_foundation' in row for row in facts))
+        self.assertEqual(inventory, checker.feature_inventory(
+            Path('/tmp/other-checkout'), self.fixture(Path('/tmp/other-checkout'))))
+
+    def test_expansion_is_not_authorized_by_removal_or_same_name(self):
+        root = Path('/tmp/oasis7-feature-fixture')
+        metadata = self.fixture(root)
+        baseline = checker.feature_inventory(root, metadata)
+        metadata['packages'][0]['features']['support'].append('foundation_alias')
+        metadata['packages'][0]['features'].pop('default')
+        metadata['packages'][0]['dependencies'][0]['features'].append('extra')
+        candidate = checker.feature_inventory(root, metadata)
+        delta = checker.compare_feature_inventories(baseline, candidate)
+        self.assertEqual(len(delta['added']), 2)
+        self.assertEqual(len(delta['removed']), 1)
+        self.assertEqual(checker.compare_feature_inventories(candidate, baseline)['added'],
+                         delta['removed'])
+        self.assertEqual(checker.compare_feature_inventories(baseline, baseline)['added'], [])
+
+    def test_alias_target_and_kind_changes_are_new_facts(self):
+        root = Path('/tmp/oasis7-feature-fixture')
+        metadata = self.fixture(root)
+        baseline = checker.feature_inventory(root, metadata)
+        metadata['packages'][0]['dependencies'][0].update(
+            rename='new_alias', kind='build', target=None)
+        delta = checker.compare_feature_inventories(
+            baseline, checker.feature_inventory(root, metadata))
+        self.assertEqual(len(delta['added']), 3)
+        self.assertEqual(len(delta['removed']), 3)
+
+    def test_bad_inventory_and_missing_members_fail_closed(self):
+        root = Path('/tmp/oasis7-feature-fixture')
+        metadata = self.fixture(root)
+        good = checker.feature_inventory(root, metadata)
+        for bad in ({'revision': True, 'facts': []},
+                    {'revision': 1, 'facts': [['feature', '*', 'Cargo.toml', 'x']]},
+                    {'revision': 1, 'facts': [good['facts'][0], good['facts'][0]]},
+                    {'revision': 1, 'facts': [['feature', 'a']]},
+                    {'revision': 1, 'facts': [], 'approvals': []}):
+            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
+                checker.compare_feature_inventories(bad, good)
+        metadata['workspace_members'].append('missing')
+        with self.assertRaises(checker.InspectionError):
+            checker.feature_inventory(root, metadata)
+
+    def test_real_cargo_workspace_inheritance_and_implicit_feature(self):
+        with tempfile.TemporaryDirectory(prefix='oasis7-feature-inventory-') as temp:
+            root = Path(temp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = ["core", "tools/consumer"]\n'
+                '[workspace.dependencies]\nshared = {package = "foundation", '
+                'path = "core", default-features = false, features = ["schema"]}\n')
+            for name, directory, extra in (
+                    ('foundation', 'core', '[features]\nschema = []\n'),
+                    ('consumer', 'tools/consumer', '[target."cfg(unix)".dependencies]\n'
+                     'shared = {workspace = true, optional = true}\n')):
+                folder = root / directory
+                (folder / 'src').mkdir(parents=True)
+                (folder / 'src/lib.rs').write_text('pub fn marker() {}\n')
+                (folder / 'Cargo.toml').write_text(
+                    f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n' + extra)
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            facts = checker.inspect_feature_inventory(root)['facts']
+            edge = ['consumer', 'tools/consumer/Cargo.toml', 'foundation',
+                    'core/Cargo.toml', 'normal', 'cfg(unix)', 'shared']
+            self.assertIn(['internal-optional', *edge], facts)
+            self.assertIn(['internal-no-default', *edge], facts)
+            self.assertIn(['internal-dependency-feature', *edge, 'schema'], facts)
+            self.assertIn(['feature', 'consumer', 'tools/consumer/Cargo.toml', 'shared'], facts)
+
+
+
+class WorkspaceFeaturePolicy(unittest.TestCase):
+    fact = ['feature', 'core', 'crates/core/Cargo.toml', 'default']
+    extra = ['feature-token', 'core', 'crates/core/Cargo.toml', 'default', 'schema']
+
+    def inventory(self, *facts):
+        return {'revision': 1, 'facts': list(facts)}
+
+    def entry(self, fact, state='active'):
+        return {'fact': fact, 'state': state, 'reason': 'Required for explicit fixture',
+                'owner_role': 'repository_health_engineer', 'issue': 8242,
+                'exit_condition': 'Retire when fixture no longer consumes it'}
+
+    def policy(self, *entries):
+        return {'revision': 1, 'entries': list(entries)}
+
+    def test_same_pr_approval_cannot_authorize_feature(self):
+        base = self.inventory(self.fact)
+        candidate = self.inventory(self.fact, self.extra)
+        trusted = self.policy(self.entry(self.fact))
+        proposed = self.policy(self.entry(self.fact), self.entry(self.extra))
+        result = checker.evaluate_feature_policy(base, candidate, trusted, proposed)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [self.extra])
+        # Merely marking a present feature pending cannot hide it either.
+        proposed['entries'][1]['state'] = 'pending'
+        result = checker.evaluate_feature_policy(base, candidate, trusted, proposed)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['pending_present_in_inventory'], [self.extra])
+
+    def test_policy_only_pending_then_exact_consumption(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact))
+        approved = self.policy(self.entry(self.fact), self.entry(self.extra, 'pending'))
+        self.assertTrue(checker.evaluate_feature_policy(base, base, trusted, approved)['accepted'])
+        candidate = self.inventory(self.fact, self.extra)
+        proposed = self.policy(self.entry(self.fact), self.entry(self.extra))
+        result = checker.evaluate_feature_policy(base, candidate, approved, proposed)
+        self.assertTrue(result['accepted'])
+        self.assertEqual(result['consumed_pending'], [self.extra])
+        other = ['feature-token', *self.extra[1:-1], 'other']
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(self.fact, other), approved,
+            self.policy(self.entry(self.fact), self.entry(other)))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [other])
+
+    def test_approval_metadata_cannot_change_on_consumption(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact), self.entry(self.extra, 'pending'))
+        changed = dict(self.entry(self.extra), owner_role='different_owner')
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(self.fact, self.extra), trusted,
+            self.policy(self.entry(self.fact), changed))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['changed_approval_on_consumption'], [self.extra])
+
+    def test_removed_active_entry_must_be_retired_not_rearmed(self):
+        base = self.inventory(self.fact)
+        trusted = self.policy(self.entry(self.fact))
+        result = checker.evaluate_feature_policy(base, self.inventory(), trusted, trusted)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['stale_active_entries'], [self.fact])
+        self.assertTrue(checker.evaluate_feature_policy(
+            base, self.inventory(), trusted, self.policy())['accepted'])
+        result = checker.evaluate_feature_policy(
+            base, self.inventory(), trusted, self.policy(self.entry(self.fact, 'pending')))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['rearmed_retired_entries'], [self.fact])
+
+    def test_new_pending_cannot_accompany_other_fact_removal(self):
+        result = checker.evaluate_feature_policy(
+            self.inventory(self.fact), self.inventory(), self.policy(self.entry(self.fact)),
+            self.policy(self.entry(self.extra, 'pending')))
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['approval_and_manifest_change'], [self.extra])
+
+    def test_invalid_exact_entry_and_trusted_snapshot_fail(self):
+        good = self.entry(self.fact)
+        for document in (
+                {'revision': True, 'entries': []},
+                self.policy(good, good),
+                self.policy(dict(good, issue=True)),
+                self.policy(dict(good, owner_role=' ')),
+                self.policy(dict(good, state='all')),
+                self.policy(dict(good, fact=['feature', 'core', 'crates/*/Cargo.toml', 'default'])),
+                self.policy(dict(good, fact=['feature', 'core', '../Cargo.toml', 'default'])),
+                self.policy(dict(good, fact=['feature', 'core', '/Cargo.toml', 'default']))):
+            with self.subTest(document=document), self.assertRaises(checker.InspectionError):
+                checker.feature_policy_entries(document)
+        with self.assertRaises(checker.InspectionError):
+            checker.evaluate_feature_policy(
+                self.inventory(self.fact), self.inventory(self.fact), self.policy(), self.policy(good))
+
+    def test_actual_workspace_inventory_is_available_for_policy_review(self):
+        # Collect actual Cargo normalized facts without another compile. The
+        # output is diagnostic evidence for a separately reviewed seed policy,
+        # never an automatically authorized candidate registry.
+        inventory = checker.inspect_feature_inventory(HERE.parent)
+        facts = checker._feature_facts(inventory)
+        self.assertTrue(facts)
+        self.assertEqual(inventory, checker.inspect_feature_inventory(HERE.parent))
+        payload = json.dumps(inventory, ensure_ascii=True, separators=(',', ':'))
+        self.assertLessEqual(len(payload), 128 * 1024)
+        print('workspace_feature_inventory=' + payload, flush=True)
+
+
+
+class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
+    def test_gate_reads_trusted_and_tested_registry_and_rejects_self_authorization(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        policy, tested = 'a' * 40, 'b' * 40
+        plan = {'policy_sha': policy, 'tested_sha': tested}
+        fact = WorkspaceFeaturePolicy.fact
+        added = WorkspaceFeaturePolicy.extra
+        helper = WorkspaceFeaturePolicy()
+        actual = helper.inventory(fact, added)
+        trusted = helper.policy(helper.entry(fact))
+        proposed = helper.policy(helper.entry(fact), helper.entry(added))
+        def git(root, command):
+            if command[:3] == ['git', 'rev-parse', 'HEAD']:
+                return tested
+            if command[:2] == ['git', 'status']:
+                return ''
+            raise AssertionError(command)
+        with patch.object(checker, 'run', side_effect=git), \
+                patch.object(checker, '_committed_feature_policy', side_effect=[trusted, proposed]) as registry, \
+                patch.object(checker, 'inspect_feature_inventory', return_value=actual):
+            result = checker.check_feature_policy(root, plan, policy, tested)
+        self.assertFalse(result['accepted'])
+        self.assertEqual(result['violations']['unauthorized_additions'], [added])
+        self.assertEqual([args.args[1] for args in registry.call_args_list], [policy, tested])
+        with self.assertRaises(checker.InspectionError):
+            checker.check_feature_policy(root, plan, tested, tested)
+
+    def test_bootstrap_requires_no_cargo_change_and_exact_active_inventory(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        policy, tested = 'a' * 40, 'b' * 40
+        plan = {'policy_sha': policy, 'tested_sha': tested}
+        helper = WorkspaceFeaturePolicy()
+        fact = helper.fact
+        def check(paths, proposed):
+            def git(root, command):
+                if command[:2] == ['git', 'rev-parse']:
+                    return tested
+                if command[:2] == ['git', 'status']:
+                    return ''
+                if command[:2] == ['git', 'diff']:
+                    return paths
+                raise AssertionError(command)
+            with patch.object(checker, 'run', side_effect=git), \
+                    patch.object(checker, '_committed_feature_policy', side_effect=[None, proposed]), \
+                    patch.object(checker, 'inspect_feature_inventory', return_value=helper.inventory(fact)):
+                return checker.check_feature_policy(root, plan, policy, tested)
+        good = helper.policy(helper.entry(fact))
+        self.assertTrue(check('scripts/cargo-dev-architecture.json\0', good)['accepted'])
+        with self.assertRaises(checker.InspectionError):
+            check('crates/core/Cargo.toml\0', good)
+        with self.assertRaises(checker.InspectionError):
+            check('', helper.policy())
+        with self.assertRaises(checker.InspectionError):
+            check('', helper.policy(helper.entry(fact), helper.entry(helper.extra, 'pending')))
+
+    def test_committed_policy_is_read_from_git_not_checkout(self):
+        root = Path('/tmp/oasis7-policy-fixture')
+        ref = 'a' * 40
+        path = 'scripts/cargo-dev-architecture.json'
+        with patch.object(checker, 'run', side_effect=[
+                '100644 blob ' + 'b' * 40 + '\t' + path,
+                '{"feature_policy":{"revision":1,"entries":[]}}']) as git:
+            self.assertEqual(checker._committed_feature_policy(root, ref), {'revision': 1, 'entries': []})
+            self.assertEqual(git.call_args_list[1].args[1], ['git', 'show', ref + ':' + path])
+        with patch.object(checker, 'run', return_value='120000 blob ' + 'b' * 40 + '\t' + path):
+            with self.assertRaises(checker.InspectionError):
+                checker._committed_feature_policy(root, ref)
+
+
 if __name__ == '__main__':
     unittest.main()

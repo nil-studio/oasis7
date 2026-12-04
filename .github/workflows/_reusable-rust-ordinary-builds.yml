@@ -42,6 +42,10 @@ on:
         type: string
         required: false
         default: ""
+      defer_host_docker_wasm_fixtures:
+        type: string
+        required: false
+        default: "false"
     outputs:
       cache_key:
         description: "Ordinary cache key"
@@ -224,9 +228,26 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ORDINARY_DELIVERY_VERSION: ${{ fromJSON(inputs.plan).ordinary_artifact_delivery_version || 0 }}
+          DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
+          UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
         run: |
           set -euo pipefail
-          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json"
+          extra_build_args=()
+          if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
+            extra_build_args=(--defer-host-docker-wasm-fixtures)
+          fi
+          # Sample natural builds and changes to the diagnostic implementation itself.
+          # No extra Cargo compile or cache permission is introduced.
+          if [[ "${GITHUB_JOB:-}" == oasis7-test-build-trusted || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "$((GITHUB_RUN_ID % 8))" == 0 ]] ||
+             { [[ "${UNIT_PROFILE_POLICY_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
+            extra_build_args+=(--unit-profile-timings)
+          fi
+          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-cache-unit-profile" "${extra_build_args[@]}"
+          for profile in "$RUNNER_TEMP/ordinary-cache-unit-profile/"*.jsonl; do
+            if [[ -f "$profile" ]]; then
+              printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
+            fi
+          done
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
@@ -322,7 +343,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ordinary-workspace-cache-report-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-cache-*.json
+          path: ${{ runner.temp }}/ordinary-cache-*
           if-no-files-found: ignore
           retention-days: 2
       - name: Report candidate build capacity on failure
@@ -334,6 +355,46 @@ jobs:
           for path in "$GITHUB_WORKSPACE/target" "$RUNNER_TEMP/native-tests" "$RUNNER_TEMP/ordinary-workspace-cache"; do
             if [[ -d "$path" && ! -L "$path" ]]; then timeout 30s du -sk "$path" || true; fi
           done
+
+  oasis7-wasm-fixtures-candidate:
+    if: ${{ inputs.role == 'candidate' && inputs.defer_host_docker_wasm_fixtures == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tested_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.selection_artifact }}
+          path: ${{ runner.temp }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Build deferred ordinary host-Docker WASM fixtures
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci-test-artifacts.py build-ordinary-wasm-fixtures \
+            --plan "$RUNNER_TEMP/selection.json" \
+            --output "$RUNNER_TEMP/ordinary-wasm-fixtures.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-wasm-fixtures-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-wasm-fixtures.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
 
   oasis7-test-build-trusted:
     if: inputs.role == 'trusted'
@@ -466,9 +527,26 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ORDINARY_DELIVERY_VERSION: ${{ fromJSON(inputs.plan).ordinary_artifact_delivery_version || 0 }}
+          DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
+          UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
         run: |
           set -euo pipefail
-          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json"
+          extra_build_args=()
+          if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
+            extra_build_args=(--defer-host-docker-wasm-fixtures)
+          fi
+          # Sample natural builds and changes to the diagnostic implementation itself.
+          # No extra Cargo compile or cache permission is introduced.
+          if [[ "${GITHUB_JOB:-}" == oasis7-test-build-trusted || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "$((GITHUB_RUN_ID % 8))" == 0 ]] ||
+             { [[ "${UNIT_PROFILE_POLICY_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
+            extra_build_args+=(--unit-profile-timings)
+          fi
+          python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-cache-unit-profile" "${extra_build_args[@]}"
+          for profile in "$RUNNER_TEMP/ordinary-cache-unit-profile/"*.jsonl; do
+            if [[ -f "$profile" ]]; then
+              printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
+            fi
+          done
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
@@ -564,7 +642,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ordinary-workspace-cache-report-${{ github.sha }}
-          path: ${{ runner.temp }}/ordinary-cache-*.json
+          path: ${{ runner.temp }}/ordinary-cache-*
           if-no-files-found: ignore
           retention-days: 2
       - name: Report candidate build capacity on failure

@@ -4,6 +4,7 @@ use oasis7_node::{
     NodeBftPrivateCandidateExchangeV3, NodeBftPrivateFetchKindV3, NodeBftPrivateFetchRequestV3,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn wire3_formal_read_private_nonce_exhaustion_isolated_between_real_noise_readers() {
     thread::Builder::new()

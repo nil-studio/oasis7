@@ -562,6 +562,9 @@ pub mod device_client;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, any(unix, windows)))]
+mod test_directory;
+
 mod feedback;
 #[cfg(test)]
 mod transport_error_tests;
@@ -692,10 +695,10 @@ mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer_web_bridge;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod orthogonal_native_client;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod orthogonal_native_cli;
 
 #[cfg(not(target_arch = "wasm32"))]

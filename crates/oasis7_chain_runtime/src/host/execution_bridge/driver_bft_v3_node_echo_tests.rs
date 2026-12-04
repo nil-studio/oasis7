@@ -4,6 +4,7 @@ use oasis7_consensus::tendermint_v3::{BftPublicPeerMessageV3, BftSigningJournalE
 use oasis7_node::NodeBftPeerTransportV3;
 use oasis7_proto::distributed_bft::v3::BftVotePhaseV3;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn wire3_formal_read_three_noise_nodes_ignore_echoed_local_proposal_and_prevote() {
     thread::Builder::new()

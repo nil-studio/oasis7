@@ -339,7 +339,10 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
                                      1 if delivery == 1 else 2)
                     self.assertEqual(plan['oasis7_required_packages'], sorted(enabled['oasis7_required_packages']))
                     self.assertNotIn('fast_execution_version', plan)
-                    self.assertEqual(plan.pop(field), 1)
+                    if expanded:
+                        self.assertNotIn(field, plan)
+                    else:
+                        self.assertEqual(plan.pop(field), 1)
                     self.assertEqual(plan, selector.select(disabled, self.base, head, profile='main-fast'))
                     self.assertNotIn(field, selector.select(enabled, self.base, head, profile='pr-fast'))
             for profile in ('periodic-full', 'candidate-full'):
