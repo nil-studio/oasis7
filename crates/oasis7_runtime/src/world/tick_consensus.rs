@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "tick_consensus_effect_stage.rs"]
 mod effect_stage;
+pub(super) use effect_stage::EventTickBlockInputs;
 #[path = "tick_consensus_events.rs"]
 mod retained_events;
 
@@ -303,12 +304,14 @@ impl World {
         state_root: String,
     ) -> Result<TickConsensusRecord, WorldError> {
         self.build_tick_consensus_record_from_event_refs(
-            tick,
-            source_node_id,
-            submission_role,
-            committed_context,
+            EventTickBlockInputs {
+                tick,
+                source_node_id,
+                submission_role,
+                committed_context,
+                state_root,
+            },
             tick_events.iter(),
-            state_root,
             None,
             &mut |_, _| Ok(()),
         )
