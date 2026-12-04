@@ -468,7 +468,11 @@ fn native_formal_long_history_minimum_and_corruption_fail_closed() {
     primary.verify_minimum(&initial_head).unwrap();
     let mut fork = initial_head;
     fork.record_id = h(200);
-    assert!(primary.verify_minimum(&fork).is_err());
+    let fork_result = primary.verify_minimum(&fork);
+    assert!(
+        matches!(fork_result, Err(FormalError::Rollback(_))),
+        "canonical fork must be Rollback without poisoning: {fork_result:?}"
+    );
     assert!(
         matches!(primary.query(&h(60)).unwrap(), FormalQueryOutcomeV1::Recorded(entry) if matches!(*entry,FormalRequestStateV1::Qualified {..}))
     );

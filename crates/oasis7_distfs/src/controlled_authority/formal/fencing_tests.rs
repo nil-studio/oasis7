@@ -183,3 +183,31 @@ fn protected_signature_rejects_changed_purpose_floor_nonce_resource_and_key() {
     );
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+#[cfg(unix)]
+fn provider_drop_releases_lock_while_inherited_fork_descriptor_is_alive() {
+    use crate::controlled_authority::writer_lock::regression;
+    if regression::isolate(
+        "controlled_authority::fencing::tests::provider_drop_releases_lock_while_inherited_fork_descriptor_is_alive",
+    ) {
+        return;
+    }
+    let root = root();
+    let endpoint = root.join("endpoint");
+    std::fs::create_dir(&endpoint).unwrap();
+    let binding = instance(&endpoint);
+    let provider =
+        ControlledFileProvider::new(root.join("provider"), SigningKey::from_bytes(&[4; 32]))
+            .unwrap();
+    let initial = checkpoint(1, b"initial");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        regression::assert_release(
+            || provider.acquire(&binding, &initial),
+            |error| matches!(error, FencingError::Locked),
+        );
+    }));
+    drop(provider);
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}

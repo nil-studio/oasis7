@@ -50,8 +50,24 @@ impl ControlledFileProvider {
         &self.resource
     }
 }
+// Close alone cannot release a flock while a fork child retains the shared
+// open file description. Own it immediately after locking, including errors
+// before a fully validated ledger can become a Guard.
+struct ProviderLock {
+    file: File,
+    process: u32,
+}
+impl Drop for ProviderLock {
+    fn drop(&mut self) {
+        // A fork child's cleanup may close its copy, but cannot unlock the
+        // parent's shared lock. No writing authority is granted by this PID.
+        if self.process == std::process::id() {
+            let _ = self.file.unlock();
+        }
+    }
+}
 struct Guard {
-    _lock: File,
+    _lock: ProviderLock,
     file: PathBuf,
     ledger: Ledger,
     key: SigningKey,
@@ -100,6 +116,10 @@ impl MonotonicEndpointProvider for ControlledFileProvider {
             return Err(invalid("provider lock is not regular"));
         }
         lock.try_lock().map_err(|_| FencingError::Locked)?;
+        let lock = ProviderLock {
+            file: lock,
+            process: std::process::id(),
+        };
         let file = self.root.join(format!("{slot}.json"));
         no_symlink(&file)?;
         let ledger = if file.exists() {
@@ -316,4 +336,43 @@ fn sync(path: &Path) -> Result<(), FencingError> {
 #[cfg(not(unix))]
 fn sync(_: &Path) -> Result<(), FencingError> {
     Err(FencingError::FencingUnproven)
+}
+
+#[cfg(all(test, unix))]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn inherited_guard_cleanup_does_not_unlock_the_parent() {
+        let path =
+            std::env::temp_dir().join(format!("o7-provider-inherited-drop-{}", std::process::id()));
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        file.try_lock().unwrap();
+        let parent = ProviderLock {
+            file,
+            process: std::process::id(),
+        };
+        let inherited = ProviderLock {
+            file: parent.file.try_clone().unwrap(),
+            process: 0,
+        };
+        // Exercise the actual Drop with a non-owner PID, without allocator or
+        // Rust destructors in a fork child. The real fork bank covers FD hold.
+        drop(inherited);
+        let contender = File::options().read(true).write(true).open(&path).unwrap();
+        assert!(matches!(
+            contender.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(parent);
+        contender.try_lock().unwrap();
+        contender.unlock().unwrap();
+        drop(contender);
+        std::fs::remove_file(path).unwrap();
+    }
 }
