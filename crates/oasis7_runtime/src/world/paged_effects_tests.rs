@@ -63,7 +63,7 @@ fn actual_single_world_emit_handoff_matches_hot_journal_and_consensus() {
     let mut hot = world();
     hot.runtime_memory_limits.max_inflight_effects = 1;
     let mut cold = owner(hot.clone(), &p);
-    let address = std::ptr::from_ref(&*cold.world);
+    let address = std::ptr::from_ref(&*cold.state().world);
     let params = serde_json::json!({"float": 1.5, "nested": [1, "original"]});
     let origin = EffectOrigin::Plan {
         name: "actual".into(),
@@ -90,19 +90,19 @@ fn actual_single_world_emit_handoff_matches_hot_journal_and_consensus() {
         panic!("missing actual handoff");
     };
     assert_eq!(&***value, &expected);
-    assert_eq!(std::ptr::from_ref(&*cold.world), address);
-    assert_eq!(cold.world.journal, hot.journal);
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert_eq!(cold.state().world.journal, hot.journal);
     assert_eq!(
-        cold.world.tick_consensus_records,
+        cold.state().world.tick_consensus_records,
         hot.tick_consensus_records
     );
-    assert_eq!(cold.world.next_event_id, hot.next_event_id);
-    assert_eq!(cold.world.next_intent_id, hot.next_intent_id);
+    assert_eq!(cold.state().world.next_event_id, hot.next_event_id);
+    assert_eq!(cold.state().world.next_intent_id, hot.next_intent_id);
     assert!(hot.take_next_effect().is_none());
     let out = apply(&mut cold, &p, [PagedEffectRequest::Handoff]);
     assert!(matches!(&out[0], PagedEffectOutcome::Handoff(None)));
     assert_eq!(
-        cold.world.runtime_backpressure_stats,
+        cold.state().world.runtime_backpressure_stats,
         hot.runtime_backpressure_stats
     );
     let mut q = quota();
@@ -173,13 +173,13 @@ fn policy_denial_then_emit_commits_one_continuous_event_allocator_and_exact_orig
         matches!(&outcomes[0], PagedEffectOutcome::PolicyDenied { reason, .. } if reason == "business denial")
     );
     assert!(matches!(&outcomes[1], PagedEffectOutcome::Queued(id) if id == &accepted));
-    assert_eq!(cold.world.journal, hot.journal);
+    assert_eq!(cold.state().world.journal, hot.journal);
     assert_eq!(
-        cold.world.tick_consensus_records,
+        cold.state().world.tick_consensus_records,
         hot.tick_consensus_records
     );
-    assert_eq!(cold.world.next_intent_id, hot.next_intent_id);
-    let metadata = cold.effects.unwrap();
+    assert_eq!(cold.state().world.next_intent_id, hot.next_intent_id);
+    let metadata = cold.state().effects.unwrap();
     let bytes = serde_cbor::to_vec(&&hot.journal.events[start..]).unwrap();
     assert_eq!(metadata.event_batch_count, 3);
     assert_eq!(&metadata.event_batch_hash, blake3::hash(&bytes).as_bytes());
@@ -198,8 +198,8 @@ fn frame_iterator_panic_and_one_byte_admission_poison_without_install_or_new_sou
     let memory = MemoryBudget::new(limit, 0).unwrap();
     let p = pages(&memory);
     let mut cold = owner(world(), &p);
-    let original = cold.world.snapshot();
-    let roots = Arc::clone(&cold.roots);
+    let original = cold.state().world.snapshot();
+    let roots = Arc::clone(&cold.state().roots);
     let baseline = memory.used() - source_page_charge(&p);
     for scarce in [false, true] {
         let base = parent(cold.roots().clone());
@@ -230,8 +230,8 @@ fn frame_iterator_panic_and_one_byte_admission_poison_without_install_or_new_sou
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
         assert!(tx.seal(&guard, &fence, 1).is_err());
-        assert_eq!(cold.world.snapshot(), original);
-        assert!(Arc::ptr_eq(&cold.roots, &roots));
+        assert_eq!(cold.state().world.snapshot(), original);
+        assert!(Arc::ptr_eq(&cold.state().roots, &roots));
         drop(fill);
         drop(ctx);
         drop(guard);
@@ -321,8 +321,8 @@ fn an_already_claimed_world_event_counter_rejects_the_entire_effect_frame() {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut cold = owner(world(), &p);
-    let original = cold.world.snapshot();
-    let roots = Arc::clone(&cold.roots);
+    let original = cold.state().world.snapshot();
+    let roots = Arc::clone(&cold.state().roots);
     let base = parent(cold.roots().clone());
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
@@ -338,8 +338,8 @@ fn an_already_claimed_world_event_counter_rejects_the_entire_effect_frame() {
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
     assert!(tx.seal(&guard, &fence, 1).is_err());
-    assert_eq!(cold.world.snapshot(), original);
-    assert!(Arc::ptr_eq(&cold.roots, &roots));
+    assert_eq!(cold.state().world.snapshot(), original);
+    assert!(Arc::ptr_eq(&cold.state().roots, &roots));
 }
 
 #[test]
@@ -349,8 +349,8 @@ fn raw_effects_prewrite_is_rejected_but_registered_reads_and_other_data_are_allo
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(world(), &p);
-        let original = cold.world.snapshot();
-        let roots = Arc::clone(&cold.roots);
+        let original = cold.state().world.snapshot();
+        let roots = Arc::clone(&cold.state().roots);
         let base = parent(cold.roots().clone());
         let fence = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
@@ -375,8 +375,8 @@ fn raw_effects_prewrite_is_rejected_but_registered_reads_and_other_data_are_allo
             drop(result);
             assert!(!ctx.is_poisoned());
         }
-        assert_eq!(cold.world.snapshot(), original);
-        assert!(Arc::ptr_eq(&cold.roots, &roots));
+        assert_eq!(cold.state().world.snapshot(), original);
+        assert!(Arc::ptr_eq(&cold.state().roots, &roots));
     }
 }
 
@@ -385,8 +385,8 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut cold = owner(world(), &p);
-    let original = cold.world.snapshot();
-    let roots = Arc::clone(&cold.roots);
+    let original = cold.state().world.snapshot();
+    let roots = Arc::clone(&cold.state().roots);
     let base = parent(cold.roots().clone());
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
@@ -404,8 +404,8 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
     assert!(tx.seal(&guard, &fence, 1).is_err());
-    assert_eq!(cold.world.snapshot(), original);
-    assert!(Arc::ptr_eq(&cold.roots, &roots));
+    assert_eq!(cold.state().world.snapshot(), original);
+    assert!(Arc::ptr_eq(&cold.state().roots, &roots));
     drop(ctx);
     let mut q = quota();
     let mut allowance = work();
@@ -430,8 +430,8 @@ fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = bootstrap(world(), &p);
-        let original = cold.world.snapshot();
-        let roots = Arc::clone(&cold.roots);
+        let original = cold.state().world.snapshot();
+        let roots = Arc::clone(&cold.state().roots);
         let base = parent(cold.roots().clone());
         let fence = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
@@ -452,8 +452,8 @@ fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
             drop(result);
             assert!(!ctx.is_poisoned());
         }
-        assert_eq!(cold.world.snapshot(), original);
-        assert!(Arc::ptr_eq(&cold.roots, &roots));
+        assert_eq!(cold.state().world.snapshot(), original);
+        assert!(Arc::ptr_eq(&cold.state().roots, &roots));
     }
 }
 
@@ -479,12 +479,12 @@ fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fee
         let mut right_ctx = ControlPageContext::new(
             if foreign_pool { &other_memory } else { &memory },
             &mut right_q, work(), 1_000_000, || false).unwrap();
-        let left_root = ctx.root_digest(&left.roots).unwrap();
-        let right_root = right_ctx.root_digest(&right.roots).unwrap();
+        let left_root = ctx.root_digest(&left.state().roots).unwrap();
+        let right_root = right_ctx.root_digest(&right.state().roots).unwrap();
         assert_eq!(left_root == right_root, foreign_pool,
             "pool isolation must be tested with identical roots, root isolation in the same pool");
         let snapshot = left.snapshot(&mut ctx, 8 << 20).unwrap();
-        let view = SnapshotView::new_bounded(Arc::clone(&right.roots), Arc::clone(&right.source), &mut right_ctx).unwrap();
+        let view = SnapshotView::new_bounded(Arc::clone(&right.state().roots), Arc::clone(&right.state().source), &mut right_ctx).unwrap();
         let effects = view.indexed_effect_snapshot(&mut right_ctx, 8 << 20).unwrap();
         assert!(snapshot.with_effects(effects).is_err());
         drop(view);
@@ -512,8 +512,8 @@ fn cross_enabled_control_domain_prewrite(effects_entry: bool) {
             let mut other_tx = ExecutionTransaction::begin(parent(other.roots().clone()), [9;32], &p, &memory, limits()).unwrap();
             let replacement = other_tx.read(ns, schema).unwrap().unwrap();
             drop(other_tx);
-            let original = cold.world.snapshot();
-            let roots = Arc::clone(&cold.roots);
+            let original = cold.state().world.snapshot();
+            let roots = Arc::clone(&cold.state().roots);
             let base = parent(cold.roots().clone());
             let fence = base.fence().unwrap();
             let mut tx = ExecutionTransaction::begin(base, [8;32], &p, &memory, limits()).unwrap();
@@ -538,8 +538,8 @@ fn cross_enabled_control_domain_prewrite(effects_entry: bool) {
                 let guard = tx.guard();
                 assert!(tx.seal(&guard, &fence, 1).is_err());
             } else { assert!(!ctx.is_poisoned()); }
-            assert_eq!(cold.world.snapshot(), original);
-            assert!(Arc::ptr_eq(&cold.roots, &roots));
+            assert_eq!(cold.state().world.snapshot(), original);
+            assert!(Arc::ptr_eq(&cold.state().roots, &roots));
         }
 }
 

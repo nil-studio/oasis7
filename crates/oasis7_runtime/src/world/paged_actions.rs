@@ -57,6 +57,9 @@ impl From<oasis7_proto::memory_budget::MemoryLimitExceeded> for PagedActionError
 }
 /// Sole World ownership; neither World references nor an into_inner escape exist.
 pub struct PagedActionWorld<R> {
+    state: Option<Box<PagedOwnerState<R>>>,
+}
+struct PagedOwnerState<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
@@ -64,8 +67,29 @@ pub struct PagedActionWorld<R> {
     roots: Arc<ReservedValue<RootSetV1>>,
     source: Arc<R>,
     memory: MemoryBudget,
-    _owner: MemoryReservation,
+    _owner: Option<MemoryReservation>,
 }
+impl<R> PagedActionWorld<R> {
+    // Kept private: the opaque owner never exposes a World reference.
+    fn state(&self) -> &PagedOwnerState<R> {
+        self.state.as_deref().expect("live paged owner")
+    }
+    fn state_mut(&mut self) -> &mut PagedOwnerState<R> {
+        self.state.as_deref_mut().expect("live paged owner")
+    }
+}
+impl<R> Drop for PagedActionWorld<R> {
+    fn drop(&mut self) {
+        if let Some(mut state) = self.state.take() {
+            let fee = state._owner.take();
+            // World and all of its paid children, then the State allocation,
+            // are destroyed before this allocation's reservation is returned.
+            drop(state);
+            drop(fee);
+        }
+    }
+}
+
 pub enum PagedActionRequest {
     Submit(Action),
     Governance(
@@ -104,7 +128,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         let result = (|| {
             let owner = ctx
                 .memory_budget()
-                .reserve(std::mem::size_of::<Self>(), MemoryClass::Ordinary)?;
+                .reserve(std::mem::size_of::<Self>() + std::mem::size_of::<PagedOwnerState<R>>(), MemoryClass::Ordinary)?;
             let root_charge = ctx
                 .memory_budget()
                 .reserve(8192 + roots.world_id.len(), MemoryClass::Ordinary)?;
@@ -127,7 +151,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             Ok((owner, roots)) => {
                 world.pending_actions.clear();
                 world.pending_actions.shrink_to_fit();
-                Ok(Self {
+                Ok(Self { state: Some(Box::new(PagedOwnerState {
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
@@ -135,8 +159,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     roots,
                     source,
                     memory: ctx.memory_budget().clone(),
-                    _owner: owner,
-                })
+                    _owner: Some(owner),
+                })) })
             }
             Err(e) => Err((world, e)),
         }
@@ -149,48 +173,45 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, (Self, PagedActionError)> {
         // This check intentionally precedes context work, allocation and IO.
-        if super::effect_event_stage::EffectEventStage::validate_profile(&self.world).is_err() {
+        if super::effect_event_stage::EffectEventStage::validate_profile(&self.state().world).is_err() {
             return Err((
                 self,
                 PagedActionError::Unsupported("legacy Formal/BFT Effects profile"),
             ));
         }
         let result = (|| {
-            if self.effects.is_some() || !self.memory.same_pool(ctx.memory_budget()) {
+            if self.state().effects.is_some() || !self.state().memory.same_pool(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("Effects migration state/pool"));
             }
             let metadata = EffectOwnerMetadata {
-                next_id: self.world.next_intent_id,
-                era: self.world.next_intent_id_era,
-                pending_evicted: self
-                    .world
+                next_id: self.state().world.next_intent_id,
+                era: self.state().world.next_intent_id_era,
+                pending_evicted: self.state().world
                     .runtime_backpressure_stats
                     .pending_effects_evicted,
-                inflight_evicted: self
-                    .world
+                inflight_evicted: self.state().world
                     .runtime_backpressure_stats
                     .inflight_effects_evicted,
-                dispatch_blocked: self
-                    .world
+                dispatch_blocked: self.state().world
                     .runtime_backpressure_stats
                     .inflight_effect_dispatch_blocked,
-                next_event_id: self.world.next_event_id,
-                next_event_era: self.world.next_event_id_era,
+                next_event_id: self.state().world.next_event_id,
+                next_event_era: self.state().world.next_event_id_era,
                 event_batch_count: 0,
                 event_batch_hash: [0; 32],
             };
             let root_charge = ctx
                 .memory_budget()
-                .reserve(8192 + self.roots.world_id.len(), MemoryClass::Ordinary)?;
+                .reserve(8192 + self.state().roots.world_id.len(), MemoryClass::Ordinary)?;
             let roots = bootstrap_indexed_effects(
-                &self.roots,
+                &self.state().roots,
                 EffectBootstrapView {
-                    pending: &self.world.pending_effects,
-                    inflight: &self.world.inflight_effects,
-                    links: &self.world.capability_effect_receipt_links,
+                    pending: &self.state().world.pending_effects,
+                    inflight: &self.state().world.inflight_effects,
+                    links: &self.state().world.capability_effect_receipt_links,
                 },
                 metadata,
-                &*self.source,
+                &*self.state().source,
                 sink,
                 ctx,
             )?;
@@ -199,25 +220,26 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         match result {
             Err(error) => Err((self, error)),
             Ok((metadata, roots)) => {
+                let state = self.state_mut();
                 // No operation below can fail. The one World loses its Hot copies
                 // only after all isolated original and index pages are complete.
-                self.world.pending_effects.clear();
-                self.world.pending_effects.shrink_to_fit();
-                self.world.inflight_effects.clear();
-                self.world.capability_effect_receipt_links.clear();
-                self.effects = Some(metadata);
-                self.roots = roots;
+                state.world.pending_effects.clear();
+                state.world.pending_effects.shrink_to_fit();
+                state.world.inflight_effects.clear();
+                state.world.capability_effect_receipt_links.clear();
+                state.effects = Some(metadata);
+                state.roots = roots;
                 Ok(self)
             }
         }
     }
     pub fn roots(&self) -> &RootSetV1 {
-        &self.roots
+        &self.state().roots
     }
     fn reject_unvalidated_control_prefix<C: FnMut() -> bool>(
         &self, tx: &ExecutionTransaction<'_, R>, ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
-        if !tx.uses_budget(ctx.memory_budget()) || !self.memory.same_pool(ctx.memory_budget()) {
+        if !tx.uses_budget(ctx.memory_budget()) || !self.state().memory.same_pool(ctx.memory_budget()) {
             return Err(PagedActionError::Invalid("control owner prefix pool"));
         }
         effects::reject_owned_prewrite(tx,
@@ -225,7 +247,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             ctx, |key| key.starts_with(b"oasis7.actions.")
                 || key.starts_with(b"oasis7.control-queue.v1\0\x01")
                 || key.starts_with(b"oasis7.control-queue.v2\0\x01"))?;
-        if self.effects.is_some() {
+        if self.state().effects.is_some() {
             effects::reject_owned_prewrite(tx,
                 oasis7_formal_protocol::incremental_state::StateNamespaceV1::Effects,
                 ctx, |_| true)?;
@@ -244,9 +266,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         let (metadata, outcomes, charge) = tx.contribute(|tx| ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             self.reject_unvalidated_control_prefix(tx, ctx)?;
-            if tx.parent_fence().parent_roots != ctx.root_digest(&self.roots)?
+            if tx.parent_fence().parent_roots != ctx.root_digest(&self.state().roots)?
                 || !tx.uses_budget(ctx.memory_budget())
-                || !self.memory.same_pool(ctx.memory_budget())
+                || !self.state().memory.same_pool(ctx.memory_budget())
             {
                 return Err(PagedActionError::Invalid("paged action parent/pool"));
             }
@@ -258,7 +280,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     + 4096,
                 MemoryClass::Ordinary,
             )?;
-            let mut metadata = read_action_owner_metadata(tx, &*self.source, ctx)?;
+            let mut metadata = read_action_owner_metadata(tx, &*self.state().source, ctx)?;
             if metadata != self.metadata() {
                 return Err(PagedActionError::Invalid("action allocator cache/root"));
             }
@@ -271,7 +293,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     PagedActionRequest::ConsumeFront => {
                         let value = consume_indexed_action_front(
                             tx,
-                            &*self.source,
+                            &*self.state().source,
                             sink,
                             ctx,
                             max_record_output,
@@ -281,7 +303,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     PagedActionRequest::RemoveId(id) => {
                         let n = edit_indexed_actions(
                             tx,
-                            &*self.source,
+                            &*self.state().source,
                             sink,
                             ctx,
                             IndexedActionEdit::RemoveId(id),
@@ -325,7 +347,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         };
                         edit_indexed_actions(
                             tx,
-                            &*self.source,
+                            &*self.state().source,
                             sink,
                             ctx,
                             IndexedActionEdit::Append(&original),
@@ -334,11 +356,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         metadata.next_id = next;
                         metadata.era = era;
                         let maximum =
-                            self.world.runtime_memory_limits.max_pending_actions.max(1) as u64;
-                        while indexed_action_count(tx, &*self.source, ctx)? > maximum {
+                            self.state().world.runtime_memory_limits.max_pending_actions.max(1) as u64;
+                        while indexed_action_count(tx, &*self.state().source, ctx)? > maximum {
                             edit_indexed_actions(
                                 tx,
-                                &*self.source,
+                                &*self.state().source,
                                 sink,
                                 ctx,
                                 IndexedActionEdit::PopFront,
@@ -350,7 +372,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     }
                 }
             }
-            write_action_owner_metadata(tx, &*self.source, sink, ctx, metadata)?;
+            write_action_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
             Ok::<_, PagedActionError>((metadata, outcomes, charge))
         }))?;
         Ok(PreparedPagedActions {
@@ -363,10 +385,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     }
     fn metadata(&self) -> ActionOwnerMetadata {
         ActionOwnerMetadata {
-            next_id: self.world.next_action_id,
-            era: self.world.next_action_id_era,
-            evicted: self
-                .world
+            next_id: self.state().world.next_action_id,
+            era: self.state().world.next_action_id_era,
+            evicted: self.state().world
                 .runtime_backpressure_stats
                 .pending_actions_evicted,
         }
@@ -379,14 +400,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         max_action_output: usize,
     ) -> Result<PagedActionSnapshot, PagedActionError> {
         ctx.contribute(|ctx| {
-            let view = SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
+            let view = SnapshotView::new_bounded(Arc::clone(&self.state().roots), Arc::clone(&self.state().source), ctx)?;
             let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
-            let effects = if self.effects.is_some() {
+            let effects = if self.state().effects.is_some() {
                 let remaining = max_action_output.checked_sub(actions.reserved_control_bytes())
                     .ok_or(PagedActionError::Invalid("combined control snapshot limit"))?;
                 Some(view.indexed_effect_snapshot(ctx, remaining)?)
             } else { None };
-            let snapshot = actions.into_snapshot(self.world.snapshot());
+            let snapshot = actions.into_snapshot(self.state().world.snapshot());
             Ok(match effects { Some(effects) => snapshot.with_effects(effects)?, None => snapshot })
         })
     }
@@ -399,10 +420,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 compute_business_state_root_digest32,
             };
             let snapshot = self.snapshot(ctx, max_action_output)?;
-            if self.effects.is_none() {
+            if self.state().effects.is_none() {
                 return Ok(WorldCommitmentEnvelope::v2_from_snapshot(&snapshot)?);
             }
-            let view = SnapshotView::new_bounded(Arc::clone(&self.roots), Arc::clone(&self.source), ctx)?;
+            let view = SnapshotView::new_bounded(Arc::clone(&self.state().roots), Arc::clone(&self.state().source), ctx)?;
             let authorization_root = view.effect_authorization_root_data(
                 &snapshot_authorization_view(&snapshot), ctx, max_action_output)?;
             // Preserve the old cached-root check, without a second cold map
@@ -438,11 +459,9 @@ impl<'a, R> PreparedPagedActions<'a, R> {
         binding: &SealedExecutionBindingV1,
         after: &RootSetV1,
     ) -> Result<ReadyPagedActionInstall<'a, R>, PagedActionError> {
-        binding.validate_source_guard(&self.guard, &self.owner.memory)?;
-        binding.validate_after_roots(after, &self.owner.memory)?;
-        let charge = self
-            .owner
-            .memory
+        binding.validate_source_guard(&self.guard, &self.owner.state().memory)?;
+        binding.validate_after_roots(after, &self.owner.state().memory)?;
+        let charge = self.owner.state().memory
             .reserve(8192 + after.world_id.len(), MemoryClass::Ordinary)?;
         let roots = Arc::new(charge.retain(after.clone()));
         Ok(ReadyPagedActionInstall {
@@ -463,11 +482,11 @@ impl<R> ReadyPagedActionInstall<'_, R> {
             _charge,
             ..
         } = prepared;
-        owner.roots = roots;
-        owner.world.next_action_id = metadata.next_id;
-        owner.world.next_action_id_era = metadata.era;
-        owner
-            .world
+        let state = owner.state_mut();
+        state.roots = roots;
+        state.world.next_action_id = metadata.next_id;
+        state.world.next_action_id_era = metadata.era;
+        state.world
             .runtime_backpressure_stats
             .pending_actions_evicted = metadata.evicted;
         _charge.retain(outcomes)
