@@ -181,15 +181,24 @@ fn work(bytes: u64, visits: u64) -> CanonicalCborWorkV1 {
 #[test]
 fn root_owns_exact_same_pool_and_continuous_work() {
     let memory = MemoryBudget::new(ROOT_BYTES + INPUT.len(), 0).unwrap();
-    let raw = memory
-        .reserve(INPUT.len(), MemoryClass::Ordinary)
-        .unwrap();
+    let raw = memory.reserve(INPUT.len(), MemoryClass::Ordinary).unwrap();
     let mut allowance = work(11, 3);
-    let result = root(INPUT, &memory, &mut allowance, &mut || false, build, verify).unwrap();
+    let result = root(
+        INPUT,
+        &memory,
+        &mut allowance,
+        &mut || false,
+        build,
+        verify,
+    )
+    .unwrap();
     assert!(result.uses_budget(&memory));
     assert_eq!(result.reserved_bytes(), ROOT_BYTES);
     assert_eq!(memory.used(), ROOT_BYTES + INPUT.len());
-    assert_eq!((allowance.bytes_remaining, allowance.visits_remaining), (0, 0));
+    assert_eq!(
+        (allowance.bytes_remaining, allowance.visits_remaining),
+        (0, 0)
+    );
     drop(result);
     assert_eq!(memory.used(), INPUT.len());
     assert!(matches!(
@@ -251,10 +260,20 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
 fn every_cancellation_poll_leaves_no_charge() {
     let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
     let mut polls = 0;
-    drop(root(INPUT, &memory, &mut work(11, 3), &mut || {
-        polls += 1;
-        false
-    }, build, verify).unwrap());
+    drop(
+        root(
+            INPUT,
+            &memory,
+            &mut work(11, 3),
+            &mut || {
+                polls += 1;
+                false
+            },
+            build,
+            verify,
+        )
+        .unwrap(),
+    );
     for at in 1..=polls {
         let mut current = 0;
         assert!(matches!(
