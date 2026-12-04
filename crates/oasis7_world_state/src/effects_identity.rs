@@ -3,32 +3,39 @@ use super::*;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Head {
-    first: Option<u64>,
-    last: Option<u64>,
-    count: u64,
+pub(super) struct Head {
+    pub(super) first: Option<u64>,
+    pub(super) last: Option<u64>,
+    pub(super) count: u64,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Bucket {
-    previous: Option<u64>,
-    next: Option<u64>,
-    rows: [Option<ControlQueueLocator>; 32],
+pub(super) struct Bucket {
+    pub(super) previous: Option<u64>,
+    pub(super) next: Option<u64>,
+    pub(super) rows: [Option<ControlQueueLocator>; 32],
 }
 fn identity<C: FnMut() -> bool>(
     intent: &EffectIntent,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<[u8; 32]> {
-    ctx.charge_work(1, intent.intent_id.len() as u64)?;
+    identity_parts(intent.birth_era, &intent.intent_id, ctx)
+}
+pub(super) fn identity_parts<C: FnMut() -> bool>(
+    birth_era: Option<u64>,
+    intent_id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<[u8; 32]> {
+    ctx.charge_work(1, intent_id.len() as u64)?;
     let mut hash = blake3::Hasher::new();
     hash.update(b"oasis7.effects.identity.v1\0");
-    hash.update(&[u8::from(intent.birth_era.is_some())]);
-    hash.update(&intent.birth_era.unwrap_or_default().to_be_bytes());
-    hash.update(&(intent.intent_id.len() as u64).to_be_bytes());
-    hash.update(intent.intent_id.as_bytes());
+    hash.update(&[u8::from(birth_era.is_some())]);
+    hash.update(&birth_era.unwrap_or_default().to_be_bytes());
+    hash.update(&(intent_id.len() as u64).to_be_bytes());
+    hash.update(intent_id.as_bytes());
     Ok(*hash.finalize().as_bytes())
 }
-fn key(identity: &[u8; 32], bucket: Option<u64>) -> Vec<u8> {
+pub(super) fn key(identity: &[u8; 32], bucket: Option<u64>) -> Vec<u8> {
     let mut key = b"oasis7.effects.identity.v1\0".to_vec();
     key.extend(identity);
     key.push(u8::from(bucket.is_some()));
@@ -37,7 +44,7 @@ fn key(identity: &[u8; 32], bucket: Option<u64>) -> Vec<u8> {
     }
     key
 }
-fn head_valid(head: &Head) -> Result<()> {
+pub(super) fn head_valid(head: &Head) -> Result<()> {
     if (head.count == 0) != (head.first.is_none() && head.last.is_none())
         || (head.count > 0 && (head.first.is_none() || head.last.is_none()))
     {
@@ -45,7 +52,7 @@ fn head_valid(head: &Head) -> Result<()> {
     }
     Ok(())
 }
-fn bucket_valid(bucket: &Bucket, n: u64, head: &Head, birth: [u8; 32]) -> Result<()> {
+pub(super) fn bucket_valid(bucket: &Bucket, n: u64, head: &Head, birth: [u8; 32]) -> Result<()> {
     let mut previous = None;
     let mut count = 0;
     for row in bucket.rows.iter().flatten() {
@@ -85,18 +92,29 @@ fn load<
     let Some(id) = io.state_read(key)? else {
         return Ok(None);
     };
-    let root = reader::root(io.source, &id, io.ctx)?;
+    Ok(Some(decode(io.source, &id, io.ctx)?))
+}
+pub(super) fn decode<
+    T: serde::de::DeserializeOwned + Serialize,
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<T> {
+    let root = reader::root(source, id, ctx)?;
     let n = usize::try_from(root.0.logical_len).map_err(|_| bad("Effects index size"))?;
     if n > 8192 {
         return Err(bad("Effects index metadata bound"));
     }
-    let _fee = io.ctx.memory.reserve(16 << 10, MemoryClass::Ordinary)?;
+    let _fee = ctx.memory.reserve(16 << 10, MemoryClass::Ordinary)?;
     let mut bytes = [0u8; 8192];
-    reader::range(io.source, &root, 0, n as u64, io.ctx, &mut &mut bytes[..n])?;
-    io.ctx.preflight(&bytes[..n])?;
+    reader::range(source, &root, 0, n as u64, ctx, &mut &mut bytes[..n])?;
+    ctx.preflight(&bytes[..n])?;
     let value = serde_cbor::from_slice(&bytes[..n])?;
-    compare(io.ctx, &value, &bytes[..n])?;
-    Ok(Some(value))
+    compare(ctx, &value, &bytes[..n])?;
+    Ok(value)
 }
 pub(super) fn append<
     M: MerkleNodeReader,
