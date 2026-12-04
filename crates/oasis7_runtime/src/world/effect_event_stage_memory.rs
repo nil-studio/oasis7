@@ -1,4 +1,4 @@
-//! Requested allocations of the four concrete effect journal bodies.
+//! Requested allocations of concrete Effects and trusted-command journal bodies.
 //! The caller must first pass the shared reader's Global/JSON qualification.
 use super::*;
 use std::mem::size_of;
@@ -112,6 +112,19 @@ pub(super) fn event<C: FnMut() -> bool>(
             },
         ) => strings(&[intent_id, authorization_receipt_id, effect_receipt_id])?,
         WorldEventBody::ReceiptAppended(r) => receipt(r, work)?,
+        WorldEventBody::ModuleEmitted(r) => add(
+            strings(&[&r.module_id, &r.trace_id, &r.kind])?,
+            json(&r.payload, 3, work)?,
+        )?,
+        WorldEventBody::ModuleStateUpdated(r) => {
+            add(strings(&[&r.module_id, &r.trace_id])?, r.state.len())?
+        }
+        WorldEventBody::ModuleRuntimeCharged(r) => {
+            strings(&[&r.module_id, &r.trace_id, &r.payer_agent_id])?
+        }
+        WorldEventBody::Domain(crate::DomainEvent::ModuleTickScheduleUpdated {
+            instance_id, ..
+        }) => instance_id.len(),
         _ => return Err(StageError::Invalid("unsupported effect stage event")),
     };
     work.charge(1, children as u64)?;
