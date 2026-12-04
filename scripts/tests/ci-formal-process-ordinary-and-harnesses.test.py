@@ -478,6 +478,26 @@ class OrdinaryUnitProfileTests(unittest.TestCase):
             self.assertIsNone(units[0]['duration_ms'])
             self.assertTrue(records[-1]['complete'])
 
+
+    def test_cargo_path_id_without_package_name_uses_manifest_not_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            manifest = root / 'crates/not_the_package_name/Cargo.toml'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('[package]\nname = "real_package"\nversion = "0.1.0"\n')
+            temp.mkdir()
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                try:
+                    identity = manifest.parent.as_uri().replace('file:', 'path+file:', 1) + '#0.1.0'
+                    self.assertEqual(observer.package_label(identity, manifest), 'real_package@0.1.0')
+                    self.assertIsNone(observer.package_label(identity.replace('#0.1.0', '#2.0.0'), manifest))
+                    self.assertEqual(observer.package_label('registry+https://example.invalid/#dep@1.2.3', manifest),
+                                     'dep@1.2.3')
+                finally:
+                    observer.close(True)
+
     def test_rejects_checkout_symlink_and_records_truncation(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

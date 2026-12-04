@@ -2310,6 +2310,7 @@ class UnitProfile:
         self.bytes = self.events = self.dropped = self.index = 0
         self.current = None
         self.failed = False
+        self.package_labels = {}
         header = {'event': 'run', 'schema_version': 1, 'partition': partition,
                    **{k: (plan or {}).get(k) for k in ('source_sha', 'tested_sha', 'policy_sha')},
                    'run': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
@@ -2345,6 +2346,32 @@ class UnitProfile:
                                             if token == '--target'), None),
                    'default_features': '--no-default-features' not in command})
 
+    def package_label(self, package_id, manifest):
+        """Cargo path IDs can omit the name: path+file:///...#0.1.0."""
+        if package_id in self.package_labels:
+            return self.package_labels[package_id]
+        match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)$', package_id)
+        label = match[1] if match else None
+        if label is None and package_id.startswith('path+file:'):
+            version = package_id.rsplit('#', 1)[-1]
+            try:
+                # Only read a contained manifest; never infer from target
+                # name or directory basename (which can differ from package).
+                path = manifest.resolve(strict=True)
+                if path == manifest and path.is_relative_to(self.root) and path.name == 'Cargo.toml':
+                    package = tomllib.loads(path.read_text(encoding='utf-8'))['package']
+                    name = package['name']
+                    if (isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_-]+', name)
+                            and re.fullmatch(r'\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?', version)
+                            and (package.get('version') == version
+                                 or package.get('version') == {'workspace': True})):
+                        label = name + '@' + version
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if len(self.package_labels) < self.MAX_EVENTS:
+            self.package_labels[package_id] = label
+        return label
+
     def observe(self, artifact):
         if self.current is None or artifact.get('reason') != 'compiler-artifact':
             return
@@ -2356,7 +2383,7 @@ class UnitProfile:
             # No raw third-party URLs or absolute Cargo package paths.
             package = (manifest.relative_to(self.root).as_posix() if local else
                        hashlib.sha256(package_id.encode()).hexdigest())
-            match = re.search(r'#([A-Za-z0-9_-]+@[A-Za-z0-9.+-]+)$', package_id)
+            label = self.package_label(package_id, manifest)
             kinds = sorted(target['kind'])
             hashes, inodes = set(), set()
             size = 0
@@ -2376,7 +2403,7 @@ class UnitProfile:
                     inodes.add(inode)
                     size += info.st_size
             self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
-                       'package_label': match[1] if match else None, 'local': local,
+                       'package_label': label, 'local': local,
                        'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
                        'features': sorted(artifact['features']),
                        'profile': {key: profile.get(key) for key in
