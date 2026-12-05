@@ -239,7 +239,7 @@ PY
   --platform darwin-arm64 \
   --build-manifest-hash cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc \
   --source-hash bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
-  --wasm-hash 31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a \
+  --wasm-hash aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --builder-image-digest sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd \
   --container-platform linux-x86_64 \
   --canonicalizer-version strip-custom-sections-v1
