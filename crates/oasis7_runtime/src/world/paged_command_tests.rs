@@ -506,3 +506,74 @@ fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
     }
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn whole_command_exact_nonce_retry_returns_an_independently_paid_audit_without_side_effects() {
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let (world, grant, catalog, response) = indexed_command_fixture(4, 4);
+    let mut cold = owner(world, &p);
+    let output = ModuleOutput {
+        new_state: None,
+        effects: Vec::new(),
+        emits: Vec::new(),
+        tick_lifecycle: None,
+        output_bytes: 0,
+    };
+    let mut first_sandbox = Sandbox {
+        output: output.clone(),
+        calls: 0,
+    };
+    let first = apply(
+        &mut cold,
+        &p,
+        PagedCommandRequest {
+            grant: &grant,
+            catalog: &catalog,
+            response: &response,
+            sandbox: &mut first_sandbox,
+            staged_context: None,
+        },
+    );
+    assert_eq!(first_sandbox.calls, 1);
+    let expected = (*first).clone();
+    drop(first);
+    let roots_before = cold.roots().clone();
+    let world_before = cold.state().world.snapshot();
+    let journal_before = cold.state().world.journal().clone();
+    let baseline = memory.used() - crate::world::paged_actions::tests::source_page_charge(&p);
+    let mut retry_sandbox = Sandbox { output, calls: 0 };
+    let retry = apply(
+        &mut cold,
+        &p,
+        PagedCommandRequest {
+            grant: &grant,
+            catalog: &catalog,
+            response: &response,
+            sandbox: &mut retry_sandbox,
+            staged_context: None,
+        },
+    );
+    assert_eq!(retry_sandbox.calls, 0);
+    assert_eq!(retry.decision, "idempotent");
+    assert_eq!(retry.receipt_id, expected.receipt_id);
+    assert_eq!(retry.budget_before, expected.budget_before);
+    assert_eq!(retry.budget_after, expected.budget_after);
+    let mut sealed_roots = roots_before;
+    sealed_roots.height = sealed_roots.height.checked_add(1).unwrap();
+    assert_eq!(cold.roots(), &sealed_roots);
+    assert_eq!(cold.state().world.snapshot(), world_before);
+    assert_eq!(cold.state().world.journal(), &journal_before);
+    assert_eq!(
+        memory.used() - crate::world::paged_actions::tests::source_page_charge(&p),
+        baseline + retry.reserved_bytes()
+    );
+    drop(retry);
+    assert_eq!(
+        memory.used() - crate::world::paged_actions::tests::source_page_charge(&p),
+        baseline
+    );
+    drop(cold);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}

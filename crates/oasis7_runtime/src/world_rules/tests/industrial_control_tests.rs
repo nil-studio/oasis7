@@ -1,24 +1,6 @@
 //! Claim-backed control integration; production helpers live in the parent fixture.
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
-fn delivered() -> (WorldState, String) {
-    let mut state = industrial_fixture();
-    let id = reserve(&mut state);
-    produce(&mut state, &id);
-    apply(
-        &mut state,
-        &event(
-            "owner",
-            "deliver-control",
-            WorldRuleCommandV1::DeliverAgentOrder {
-                order_id: id.clone(),
-            },
-        ),
-        24,
-    );
-    let target = order(&state, &id).target_agent_id.clone();
-    (state, target)
-}
 
 #[test]
 fn manufactured_actor_cannot_reuse_unbound_first_claim_to_expand_without_an_order() {

@@ -404,20 +404,20 @@ impl TrustedCommandStage<'_> {
             (charge.compute_fee_kind, charge.compute_fee_amount),
             (charge.electricity_fee_kind, charge.electricity_fee_amount),
         ] {
-            if amount > 0 {
-                if let Err(error) = resources.remove(kind, amount) {
-                    let bytes = add(charge.payer_agent_id.len(), 384)?;
-                    io.charge_work_at_depth(1, bytes as u64, 1)?;
-                    let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
-                    let mut reason = String::with_capacity(bytes);
-                    use std::fmt::Write;
-                    // The second debit can fail when both configured kinds
-                    // are identical. Preserve the old typed StockError text.
-                    write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err={error:?}", charge.payer_agent_id, kind, amount).expect("String write");
-                    return Err(
-                        io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee)
-                    );
-                }
+            if amount > 0
+                && let Err(error) = resources.remove(kind, amount)
+            {
+                let bytes = add(charge.payer_agent_id.len(), 384)?;
+                io.charge_work_at_depth(1, bytes as u64, 1)?;
+                let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+                let mut reason = String::with_capacity(bytes);
+                use std::fmt::Write;
+                // The second debit can fail when both configured kinds
+                // are identical. Preserve the old typed StockError text.
+                write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err={error:?}", charge.payer_agent_id, kind, amount).expect("String write");
+                return Err(
+                    io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee)
+                );
             }
         }
         self.agent_resource_updates.insert(
@@ -583,6 +583,7 @@ impl TrustedCommandStage<'_> {
 }
 
 impl IndexedCommandParts {
+    #[cfg(test)]
     pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
             + self.event_fee.as_ref().map_or(0, MemoryReservation::bytes)
