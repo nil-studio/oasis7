@@ -2322,28 +2322,16 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         runs = [self.run_item(10, m0, "completed", "success", updated_at="2026-11-24T08:00:00Z")]
 
         # Ordinary source change between m0 and m1 keeps cooldown active.
-        decision_normal = module.admit_main_fast(
-            self.make_api(runs), now, repo_root=self.repo, head_sha=m1,
-        )
+        decision_normal = module.admit_main_fast(self.make_api(runs), now, repo_root=self.repo, head_sha=m1)
         self.assertFalse(decision_normal["run_main_fast"])
         self.assertEqual(decision_normal["reason"], "cooldown_active")
-
         # Missing/unfetched commit falls back safely to cooldown_active.
-        decision_missing = module.admit_main_fast(
-            self.make_api(runs), now, repo_root=self.repo, head_sha="f" * 40,
-        )
+        decision_missing = module.admit_main_fast(self.make_api(runs), now, repo_root=self.repo, head_sha="f" * 40)
         self.assertFalse(decision_missing["run_main_fast"])
         self.assertEqual(decision_missing["reason"], "cooldown_active")
-
         # Cache-rotating file changes bypass cooldown immediately.
-        for rel in (
-            "Cargo.lock",
-            "rust-toolchain.toml",
-            ".cargo/config.toml",
-            "scripts/ci-workspace-cache.py",
-            "scripts/ci-rust-cache-admission.py",
-            ".github/workflows/_reusable-rust-ordinary-builds.yml",
-        ):
+        for rel in ("Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "scripts/ci-workspace-cache.py",
+                    "scripts/ci-rust-cache-admission.py", ".github/workflows/_reusable-rust-ordinary-builds.yml"):
             with self.subTest(path=rel):
                 target = self.repo / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -2351,9 +2339,7 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
                 self.git("add", rel)
                 self.git("commit", "-m", f"update {rel}")
                 head = self.git("rev-parse", "HEAD")
-                decision = module.admit_main_fast(
-                    self.make_api(runs), now, repo_root=self.repo, head_sha=head,
-                )
+                decision = module.admit_main_fast(self.make_api(runs), now, repo_root=self.repo, head_sha=head)
                 self.assertTrue(decision["run_main_fast"])
                 self.assertEqual(decision["reason"], "cache_rotation_bypass")
                 self.assertIn(rel, decision["cache_rotation_files"])
