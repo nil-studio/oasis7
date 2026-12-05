@@ -901,6 +901,10 @@ replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 d
 
 预扫描的费用只证明那次真实扫描；原 codec 实际执行期间仍须持续收费/取消。可使用原库 unsealed_read_write 公开的 Read 接缝，薄委托 SliceReadFixed 的借用返回与每实际读取、拼接、UTF8 前扫描；不启用 tags 改变解码语义，不建立 Content 中间图或编码长度到 owned 图的倍率。seed 负责真实子值、容器增长与未知子树，任意长输入不进入未预付的错误格式化。
 
+JSON Value 必须沿原 serde_json 的实际调用语义：map 首 key 使用严格 string classifier，后续 key 才按原 String 解码；不得一刀切接受或拒绝 byte-string key。统一 raw_value 配置下，原私有 RawValue token 仅在首 key 激活；其字符串内容须复用原 JSON grammar 并以同 paid seed 建图，保原嵌套、数值、错误及 trailing 行为。可同步借用仍活着的 provider/外层 scratch 文本，不能令其逃逸，额外 JSON scratch 与 typed 图分别保费。
+
+IoRead 单 scratch 的资格不能由 Map/Number 布局推及 float_roundtrip 的 lexical Bigint 临时图。实际 raw JSON 消费前，使用同 State 内一次且预付固定工作/错误内存的有界公共数值语义见证，按锁定原源码及真实 feature-on/off 实验证明所支持分支；意外结果或未支持的 raw numeric scratch 配置明确拒绝，不自报依赖 feature、不建立全局未付 cache，也不把既定五配置结果冒充任意 Cargo feature 的资格。未进入 raw JSON 解析的原 CBOR Value 路径保持原支持范围。
+
 sink 恰好消费一次。GuestDecode 与原 limits VM outcome 先保存在 sink，consume 返回成功，只有 provider 完整成功且 callback 计数准确才取出；真实资源、取消、Host 或协议失败 fatal。成功无 callback、重复 callback、callback 后 Err/Panic 均不得 finish 或覆盖首因。worker 返回后先恢复原 ctx 的 control/paid World 首因，再处理 typed Host/Vm，不从 code/detail 字符串猜分类。
 
 provider 调用位于 control 的 RefCell 借用外；sink、allocator 与运行期 poll 各自短借同一 control，避免重入借用。typed worker 的新增取消桥委托原 execute_component/run/run_shared 核，原 AtomicBool 开关仍有效，不建立第二执行循环。paid 输出贯穿原 Pure/lifecycle、limits、授权、policy、effect/state/emits 后半；旧错误优先序和业务拒绝语义保持，无第二 prepare、World 或独立 seal。
