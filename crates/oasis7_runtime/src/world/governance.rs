@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 #[path = "governance_internal.rs"]
 mod governance_internal;
+pub(in crate::world) use governance_internal::FinalityAdmission;
 #[path = "governance_validator_admission.rs"]
 mod governance_validator_admission;
 
@@ -67,15 +68,20 @@ fn local_governance_finality_signing_key(seed_label: &str) -> SigningKey {
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], WorldError> {
-    let bytes = hex::decode(raw).map_err(|_| WorldError::GovernanceFinalityInvalid {
-        reason: format!("{label} is not valid hex"),
-    })?;
+    decode_hex_array_with_admission(raw, label, &mut FinalityAdmission::hot())
+}
+pub(in crate::world) fn decode_hex_array_with_admission<const N: usize, C: FnMut() -> bool>(
+    raw: &str,
+    label: &str,
+    work: &mut FinalityAdmission<'_, '_, C>,
+) -> Result<[u8; N], WorldError> {
+    work.hex(raw)?;
+    let bytes = hex::decode(raw)
+        .map_err(|_| work.error(false, format_args!("{label} is not valid hex")))?;
     bytes
         .as_slice()
         .try_into()
-        .map_err(|_| WorldError::GovernanceFinalityInvalid {
-            reason: format!("{label} has invalid length"),
-        })
+        .map_err(|_| work.error(false, format_args!("{label} has invalid length")))
 }
 
 pub(super) fn governance_finality_validator_set_hash(signer_node_ids: &[String]) -> String {

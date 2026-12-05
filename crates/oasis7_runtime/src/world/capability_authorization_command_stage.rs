@@ -34,6 +34,9 @@ pub(super) use command_control::{CommandEffectBackend, IndexedCommandControl};
 #[path = "capability_authorization_command_memory.rs"]
 mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
+#[path = "paged_command_sandbox.rs"]
+mod indexed_sandbox;
+pub(super) use indexed_sandbox::IndexedCommandInput;
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 

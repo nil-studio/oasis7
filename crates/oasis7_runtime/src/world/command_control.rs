@@ -84,7 +84,7 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
         } = &mut *io;
         f(tx, *source, sink, ctx)
     }
-    fn with_control<T>(
+    pub(in crate::world) fn with_control<T>(
         &self,
         f: impl FnOnce(
             &mut ExecutionTransaction<'tx, R>,
@@ -97,7 +97,10 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
             tx.contribute(|tx| ctx.contribute(|ctx| f(tx, source, sink, ctx)))
         })
     }
-    fn record<T>(&self, result: Result<T, ControlPageError>) -> Result<T, WorldError> {
+    pub(in crate::world) fn record<T>(
+        &self,
+        result: Result<T, ControlPageError>,
+    ) -> Result<T, WorldError> {
         result.map_err(|error| {
             let mut failure = self.failure.borrow_mut();
             if failure.is_none() && self.owned_failure.borrow().is_none() {
