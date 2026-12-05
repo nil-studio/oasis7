@@ -85,22 +85,12 @@ fn verify_key_proof_with_admission<C: FnMut() -> bool>(
         .map_err(|_| work.error(true, format_args!("rotation key proof rejected")))
 }
 
+fn rotation_order_key(record: &FinalityKeyRotationRecordV1) -> Result<(u64, &str), WorldError> {
+    let body = record.body().map_err(invalid)?;
+    Ok((body.expected_generation, body.rotation_id.as_str()))
+}
+
 impl World {
-    pub(super) fn project_finality_key_rotations(
-        &self,
-        registry: &mut GovernanceFinalitySignerRegistry,
-        admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
-        selected: &BTreeMap<String, &GovernanceValidatorAdmissionRecord>,
-        epoch: u64,
-    ) -> Result<(), WorldError> {
-        self.project_finality_key_rotations_with_admission(
-            registry,
-            admissions,
-            selected,
-            epoch,
-            &mut crate::world::governance::FinalityAdmission::hot(),
-        )
-    }
     pub(in crate::world) fn project_finality_key_rotations_with_admission<C: FnMut() -> bool>(
         &self,
         registry: &mut GovernanceFinalitySignerRegistry,
@@ -117,9 +107,9 @@ impl World {
         let maximum = self.state.governance_finality_key_rotations.len();
         work.tree::<&str, Vec<&FinalityKeyRotationRecordV1>>(maximum)?;
         // RawVec starts at four pointer elements and doubles. Across groups,
-        // sum(capacity) <= 4 * number_of_records; stable sort scratch <= n.
+        // sum(capacity) <= 4 * number_of_records. Heapsort uses no heap scratch.
         work.scratch::<&FinalityKeyRotationRecordV1>(
-            maximum.checked_mul(5).ok_or(WorldError::JournalMismatch)?,
+            maximum.checked_mul(4).ok_or(WorldError::JournalMismatch)?,
         )?;
         let mut groups: BTreeMap<&str, Vec<&FinalityKeyRotationRecordV1>> = BTreeMap::new();
         for (id, record) in &self.state.governance_finality_key_rotations {
@@ -150,14 +140,7 @@ impl World {
             let admission = admissions.get(candidate_id).ok_or_else(|| {
                 work.error(true, format_args!("rotation original admission missing"))
             })?;
-            work.work(
-                (records.len() as u64)
-                    .checked_mul(records.len() as u64 + 1)
-                    .and_then(|n| n.checked_mul(11))
-                    .ok_or(WorldError::JournalMismatch)?,
-                0,
-            )?;
-            records.sort_by_key(|r| r.body().map(|b| b.expected_generation).unwrap_or(u64::MAX));
+            work.sort_records(&mut records, rotation_order_key)?;
             let mut generation = 0_u64;
             work.text(&admission.finality_signer_public_key)?;
             let mut key = admission.finality_signer_public_key.clone();

@@ -147,6 +147,12 @@ impl World {
             certificate.manifest_hash.as_str(),
             certificate.epoch_id,
             certificate,
+            // The original authority entry already requires this exact map
+            // member before any certificate/proof verification. No paid
+            // fallback policy or caller-reported snapshot is introduced.
+            self.governance_finality_epoch_snapshots
+                .get(&certificate.epoch_id)
+                .expect("immutable authority epoch checked above"),
             work,
         )
         .map_err(|error| {
@@ -286,6 +292,7 @@ impl World {
                         "capability authority proof signature length is invalid: {node_id}"
                     ))
                 })?;
+            work.work(1, 32)?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
                 work.authorization_error(format_args!(
                     "capability authority proof signer key is invalid: {node_id}"

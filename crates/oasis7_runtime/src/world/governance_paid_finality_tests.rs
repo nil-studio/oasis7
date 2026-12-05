@@ -130,3 +130,258 @@ fn paid_finality_error_owns_its_text_after_the_context_has_gone() {
     drop(error);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn paid_finality_accepts_nonempty_long_prefix_history_with_logarithmic_lookup_work() {
+    use std::cell::Cell;
+    let mut world = fixture();
+    let (_, proof) = inputs(&world);
+    let keys: Vec<_> = proof.certificate.signatures.keys().cloned().collect();
+    world.state.governance_finality_signer_registry =
+        Some(crate::GovernanceFinalitySignerRegistry {
+            slot_id: "paid-history".into(),
+            threshold: 2,
+            threshold_bps: 10000,
+            signer_bindings: keys
+                .iter()
+                .map(|id| {
+                    (
+                        id.clone(),
+                        world.node_identity_public_key(id).unwrap().to_owned(),
+                    )
+                })
+                .collect(),
+            validator_stakes: keys.iter().map(|id| (id.clone(), 100)).collect(),
+        });
+    for i in 0u64..512 {
+        let id = format!("pending-{i:04}");
+        let mut seed = [0u8; 32];
+        seed[..8].copy_from_slice(&i.to_le_bytes());
+        let record = crate::GovernanceValidatorAdmissionRecord {
+            candidate_id: id.clone(),
+            node_id: format!("{}-{i:04}", "n".repeat(200)),
+            finality_signer_public_key: hex::encode(
+                ed25519_dalek::SigningKey::from_bytes(&seed)
+                    .verifying_key()
+                    .to_bytes(),
+            ),
+            stake: 100,
+            operator_owner: "o".repeat(128),
+            public_manifest_hash: "a".repeat(64),
+            requested_at_epoch: 5,
+            last_transition_tick: 0,
+            approved_at_epoch: None,
+            activation_epoch: None,
+            status: crate::GovernanceValidatorAdmissionStatus::Applied,
+            revoked_at_epoch: None,
+            revocation_reason: None,
+        };
+        world
+            .state
+            .governance_validator_admissions
+            .insert(id, record);
+    }
+    // Applied applications do not become authority. The original validator
+    // must still verify the exact two historical certificate signatures.
+    let (record, proof) = inputs(&world);
+    world
+        .verify_capability_authority_finality_proof(record, proof)
+        .unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let peak = Cell::new(0);
+    let mut io = io();
+    let mut quota = work();
+    quota.visits_remaining = 1_000_000;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, quota, 1000, || {
+        peak.set(peak.get().max(memory.used()));
+        false
+    })
+    .unwrap();
+    world
+        .verify_indexed_capability_authority_finality_proof(record, proof, &mut ctx)
+        .unwrap();
+    assert!(!ctx.is_poisoned());
+    assert!(peak.get() > 0 && peak.get() < 64 << 20);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(io.nodes_remaining, 0);
+}
+
+#[test]
+fn paid_finality_rotated_history_and_original_preimages_match_hot() {
+    use oasis7_agent_api::world_action::{
+        Action, FINALITY_KEY_ROTATION_MAX_BYTES_V1, FinalityKeyRotationRoleV1,
+    };
+    let (world, old, new) = super::certificate_rotation_tests::fixture();
+    for (epoch, signing_key) in [(1, &old), (2, &new)] {
+        let certificate =
+            super::certificate_rotation_tests::certificate(&world, epoch, signing_key);
+        // Preserve the original public Hot fallback: this fixture has no
+        // preinstalled snapshot for the certificate epoch.
+        assert!(
+            !world
+                .governance_finality_epoch_snapshots
+                .contains_key(&epoch)
+        );
+        world
+            .validate_governance_finality_certificate(71, "manifest", epoch, &certificate)
+            .unwrap();
+        let snapshot = world.governance_finality_epoch_snapshot_for_epoch(epoch);
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        ctx.contribute(|ctx| {
+            let mut admission = FinalityAdmission::paid(ctx)?;
+            let result = world.validate_finality_certificate_with_admission(
+                71,
+                "manifest",
+                epoch,
+                &certificate,
+                &snapshot,
+                &mut admission,
+            );
+            admission.finish(result)
+        })
+        .unwrap();
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+    let record = world
+        .state
+        .governance_finality_key_rotations
+        .get("rotation")
+        .unwrap();
+    let Action::RotateGovernanceValidatorFinalityKeyV1 { body, .. } =
+        record.authorized_action.action.as_ref()
+    else {
+        panic!("real rotation");
+    };
+    for role in [
+        FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        FinalityKeyRotationRoleV1::NewKeyPossession,
+    ] {
+        let expected = body.signing_bytes(role).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        ctx.contribute(|ctx| {
+            let mut admission = FinalityAdmission::paid(ctx)?;
+            let result = (|| {
+                admission.admitted_body(body)?;
+                let value =
+                    admission.framed(body, role.domain(), FINALITY_KEY_ROTATION_MAX_BYTES_V1)?;
+                assert_eq!(value.as_ref(), expected);
+                Ok(())
+            })();
+            admission.finish(result)
+        })
+        .unwrap();
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+#[test]
+fn paid_finality_raw_rotation_checks_the_callers_depth_before_encoding() {
+    use oasis7_agent_api::world_action::Action;
+    let (world, _, _) = super::certificate_rotation_tests::fixture();
+    let record = world
+        .state
+        .governance_finality_key_rotations
+        .get("rotation")
+        .unwrap();
+    let Action::RotateGovernanceValidatorFinalityKeyV1 { body, .. } =
+        record.authorized_action.action.as_ref()
+    else {
+        panic!("real rotation");
+    };
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut io = io();
+    let mut quota = work();
+    quota.max_depth = 1;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, quota, 1000, || false).unwrap();
+    let error = ctx
+        .contribute(|ctx| {
+            let mut admission = FinalityAdmission::paid(ctx)?;
+            let result = admission.admitted_body(body);
+            admission.finish(result)
+        })
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        StageError::Control(ControlPageError::Value(
+            oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                "control consumer depth"
+            )
+        ))
+    ));
+    assert!(ctx.is_poisoned());
+    drop(error);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn paid_finality_bad_rotation_hex_and_lengths_keep_the_original_shape_error_order() {
+    use oasis7_agent_api::world_action::{Action, FinalityKeyRotationRoleV1};
+    for case in 0..4 {
+        let (mut world, _, new) = super::certificate_rotation_tests::fixture();
+        let certificate = super::certificate_rotation_tests::certificate(&world, 2, &new);
+        let snapshot = world.governance_finality_epoch_snapshot_for_epoch(2);
+        let record = world
+            .state
+            .governance_finality_key_rotations
+            .get_mut("rotation")
+            .unwrap();
+        let Action::RotateGovernanceValidatorFinalityKeyV1 {
+            body,
+            old_key_proof,
+            ..
+        } = record.authorized_action.action.as_mut()
+        else {
+            panic!("real rotation");
+        };
+        match case {
+            0 => body.old_public_key_hex.push('0'),
+            1 => body.old_public_key_hex.replace_range(..1, "g"),
+            2 => old_key_proof.signature_hex.push('0'),
+            _ => old_key_proof.signature_hex.replace_range(..1, "g"),
+        }
+        // The unchanged public ABI's first predicate rejects exact key/signature
+        // shape before the original decode->length pipeline could execute.
+        let expected = old_key_proof
+            .validate_for(body, FinalityKeyRotationRoleV1::OldKeyAuthorization)
+            .unwrap_err();
+        let hot = world
+            .validate_governance_finality_certificate(71, "manifest", 2, &certificate)
+            .unwrap_err();
+        assert!(
+            matches!(&hot, WorldError::GovernancePolicyInvalid { reason } if reason == &expected),
+            "case {case}: {hot:?}"
+        );
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let error = ctx
+            .contribute(|ctx| {
+                let mut admission = FinalityAdmission::paid(ctx)?;
+                let result = world.validate_finality_certificate_with_admission(
+                    71,
+                    "manifest",
+                    2,
+                    &certificate,
+                    &snapshot,
+                    &mut admission,
+                );
+                admission.finish(result)
+            })
+            .unwrap_err();
+        assert!(
+            matches!(&error, StageError::PaidWorld { error: WorldError::GovernancePolicyInvalid { reason }, .. } if reason == &expected),
+            "case {case}: {error:?}"
+        );
+        assert!(ctx.is_poisoned());
+        drop(error);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}

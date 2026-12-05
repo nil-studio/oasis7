@@ -52,9 +52,6 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             fee: Some(fee),
         })
     }
-    pub(in crate::world) fn has_context(&self) -> bool {
-        self.ctx.is_some()
-    }
     fn fail(&mut self, error: StageError) -> WorldError {
         if self.failure.is_none() {
             self.failure = Some(error);
@@ -62,6 +59,9 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         WorldError::JournalMismatch
     }
     pub(in crate::world) fn work(&mut self, visits: u64, bytes: u64) -> Result<(), WorldError> {
+        if self.failure.is_some() {
+            return Err(WorldError::JournalMismatch);
+        }
         if let Some(ctx) = &mut self.ctx {
             if let Err(error) = ctx.charge_work(visits, bytes) {
                 return Err(self.fail(StageError::Control(error)));
@@ -80,7 +80,21 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         self.work(visits, bytes as u64)
     }
+    pub(in crate::world) fn depth(&mut self, depth: usize) -> Result<(), WorldError> {
+        if self.failure.is_some() {
+            return Err(WorldError::JournalMismatch);
+        }
+        if let Some(ctx) = &mut self.ctx {
+            if let Err(error) = ctx.charge_work_at_depth(1, 0, depth) {
+                return Err(self.fail(StageError::Control(error)));
+            }
+        }
+        Ok(())
+    }
     pub(in crate::world) fn reserve(&mut self, bytes: usize) -> Result<(), WorldError> {
+        if self.failure.is_some() {
+            return Err(WorldError::JournalMismatch);
+        }
         let Some(ctx) = &mut self.ctx else {
             return Ok(());
         };
@@ -113,11 +127,78 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         entries: usize,
         key_bytes: usize,
     ) -> Result<(), WorldError> {
-        // The pinned BTree has at most eleven comparisons at each level;
-        // a nonempty level contains a node, so height <= entries + 1.
-        let comparisons = self.checked(entries.checked_add(1).and_then(|n| n.checked_mul(11)))?;
-        let bytes = self.checked(key_bytes.checked_mul(comparisons))?;
-        self.work(comparisons as u64, bytes as u64)
+        // Every nonleaf BTree node has >= two children; bit_length(n) bounds
+        // path nodes. Each node has at most eleven key comparisons. Admit
+        // both sides of every string comparison before entering std's lookup.
+        let nodes = (usize::BITS - entries.max(1).leading_zeros()) as usize;
+        let comparisons = self.checked(nodes.checked_mul(11))?;
+        let visits = self.checked(comparisons.checked_add(nodes))?;
+        let bytes = self.checked(
+            key_bytes
+                .checked_mul(2)
+                .and_then(|n| n.checked_mul(comparisons)),
+        )?;
+        self.work(visits as u64, bytes as u64)
+    }
+    pub(in crate::world) fn sort_records<T, F>(
+        &mut self,
+        records: &mut [&T],
+        key: F,
+    ) -> Result<(), WorldError>
+    where
+        F: for<'v> Fn(&'v T) -> Result<(u64, &'v str), WorldError>,
+    {
+        for root in (0..records.len() / 2).rev() {
+            self.sift_records(records, root, &key)?;
+        }
+        for end in (1..records.len()).rev() {
+            self.work(1, (2 * size_of::<&T>()) as u64)?;
+            records.swap(0, end);
+            self.sift_records(&mut records[..end], 0, &key)?;
+        }
+        Ok(())
+    }
+    fn record_less<T, F>(&mut self, left: &T, right: &T, key: &F) -> Result<bool, WorldError>
+    where
+        F: for<'v> Fn(&'v T) -> Result<(u64, &'v str), WorldError>,
+    {
+        self.work(3, 16)?;
+        let (left_generation, left_id) = key(left)?;
+        let (right_generation, right_id) = key(right)?;
+        match left_generation.cmp(&right_generation) {
+            std::cmp::Ordering::Less => Ok(true),
+            std::cmp::Ordering::Greater => Ok(false),
+            std::cmp::Ordering::Equal => {
+                self.texts_work(1, &[left_id, right_id])?;
+                Ok(left_id < right_id)
+            }
+        }
+    }
+    fn sift_records<T, F>(
+        &mut self,
+        records: &mut [&T],
+        mut root: usize,
+        key: &F,
+    ) -> Result<(), WorldError>
+    where
+        F: for<'v> Fn(&'v T) -> Result<(u64, &'v str), WorldError>,
+    {
+        while root < records.len() / 2 {
+            self.work(1, 0)?;
+            let mut child = root * 2 + 1;
+            if child + 1 < records.len()
+                && self.record_less(records[child], records[child + 1], key)?
+            {
+                child += 1;
+            }
+            if !self.record_less(records[root], records[child], key)? {
+                break;
+            }
+            self.work(1, (2 * size_of::<&T>()) as u64)?;
+            records.swap(root, child);
+            root = child;
+        }
+        Ok(())
     }
     pub(in crate::world) fn canonical<T: serde::Serialize>(
         &mut self,
@@ -268,6 +349,8 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         domain: &str,
     ) -> Result<String, WorldError> {
         use sha2::{Digest, Sha256};
+        // Registry root -> bindings/stakes map -> scalar key/value.
+        self.depth(2)?;
         let encoded = self.serde_cbor(value)?;
         let length = self.checked(
             encoded
@@ -324,6 +407,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         value: &oasis7_agent_api::world_action::GovernanceAuthorizationV1,
         cloned: bool,
     ) -> Result<(), WorldError> {
+        self.depth(if value.signatures.is_empty() { 1 } else { 2 })?;
         let oasis7_agent_api::world_action::GovernanceAuthorizationV1 {
             schema_version: _,
             world_id,
@@ -370,6 +454,11 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         &mut self,
         value: &oasis7_agent_api::world_action::FinalityKeyRotationBodyV1,
     ) -> Result<(), WorldError> {
+        self.depth(if value.authorization.signatures.is_empty() {
+            2
+        } else {
+            3
+        })?;
         let oasis7_agent_api::world_action::FinalityKeyRotationBodyV1 {
             schema_version: _,
             authorization,
@@ -403,6 +492,11 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         &mut self,
         value: &oasis7_agent_api::world_action::BootstrapFinalityKeyRotationBodyV1,
     ) -> Result<(), WorldError> {
+        self.depth(if value.authorization.signatures.is_empty() {
+            2
+        } else {
+            3
+        })?;
         let oasis7_agent_api::world_action::BootstrapFinalityKeyRotationBodyV1 {
             schema_version: _,
             authorization,
@@ -528,9 +622,6 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             self.text(key)?;
         }
         Ok(())
-    }
-    pub(in crate::world) fn refs<K, V>(&mut self, entries: usize) -> Result<(), WorldError> {
-        self.tree::<K, V>(entries)
     }
     pub(in crate::world) fn scratch<T>(&mut self, entries: usize) -> Result<(), WorldError> {
         let bytes = self.checked(entries.checked_mul(size_of::<T>()))?;
