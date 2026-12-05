@@ -393,6 +393,40 @@ pub fn remove_indexed_effect_receipt_state<
     id: &str,
     maximum: usize,
 ) -> Result<()> {
+    remove_original_state(tx, source, sink, ctx, (birth, id, maximum), true)
+}
+/// Remove pending/inflight originals without changing capability links. This is
+/// DATA editing only; replay validates the original ACK and closure separately.
+pub fn remove_indexed_effect_original<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    tx: &mut ExecutionTransaction<'_, M>,
+    source: &R,
+    sink: &mut W,
+    ctx: &mut ControlPageContext<'_, C>,
+    birth: Option<u64>,
+    id: &str,
+    maximum: usize,
+) -> Result<()> {
+    remove_original_state(tx, source, sink, ctx, (birth, id, maximum), false)
+}
+fn remove_original_state<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    tx: &mut ExecutionTransaction<'_, M>,
+    source: &R,
+    sink: &mut W,
+    ctx: &mut ControlPageContext<'_, C>,
+    selected: (Option<u64>, &str, usize),
+    remove_link: bool,
+) -> Result<()> {
+    let (birth, id, maximum) = selected;
     tx.contribute(|tx| {
         ctx.run(|ctx| {
             let selected = super::receipt_data::read_indexed_effect_original(
@@ -401,8 +435,10 @@ pub fn remove_indexed_effect_receipt_state<
             let mut io = OrderIo::new(tx, source, sink, ctx, OrderKind::Links)?;
             checked(&mut io)?;
             let key = identity_key_parts(birth, id, io.ctx)?;
-            io.kind = OrderKind::Links;
-            io.delete(&key.text)?;
+            if remove_link {
+                io.kind = OrderKind::Links;
+                io.delete(&key.text)?;
+            }
             io.kind = OrderKind::Inflight;
             io.delete(&key.text)?;
             let Some(original) = selected else {
@@ -439,3 +475,7 @@ pub fn remove_indexed_effect_receipt_state<
         })
     })
 }
+
+#[cfg(test)]
+#[path = "effects_remove_tests.rs"]
+mod removal_tests;
