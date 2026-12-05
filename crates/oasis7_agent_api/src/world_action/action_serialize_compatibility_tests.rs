@@ -369,3 +369,79 @@ fn independent_service_and_organization_command_wire() {
     assert_eq!(coverage["MinimumService"], [0].into_iter().collect());
     assert_eq!(coverage["OrganizationContinuity"], (0..15).collect());
 }
+
+const WORLD_RULE_INDUSTRY_V2: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/action_serde_v2/world_rule_industry_starter.json"
+));
+const WORLD_RULE_INDUSTRY_SHA256: &str =
+    "58bd797289792132f34a8a3167ce2aef75926c3fdc3aa8808198e4cab097a401";
+
+#[test]
+fn independent_industry_and_starter_command_wire() {
+    assert_eq!(
+        sha256_hex(WORLD_RULE_INDUSTRY_V2),
+        WORLD_RULE_INDUSTRY_SHA256
+    );
+    let oracle: Value = serde_json::from_slice(WORLD_RULE_INDUSTRY_V2).unwrap();
+    assert_eq!(oracle["format"], "action-abi-v2-world-rule-industry-starter");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 20);
+    let mut coverage = std::collections::BTreeMap::<String, std::collections::BTreeSet<u64>>::new();
+    let mut ledgers = std::collections::BTreeSet::new();
+    for sample in samples {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let value = serde_json::to_value(&action).unwrap();
+        let outer = &value["data"]["command"];
+        assert_eq!(outer["kind"], sample["family"]);
+        let inner = &outer["data"]["command"];
+        let tag_field = if sample["family"] == "OrdinaryStarter" {
+            "kind"
+        } else {
+            "operation"
+        };
+        assert_eq!(inner[tag_field], sample["kind"]);
+        coverage
+            .entry(sample["family"].as_str().unwrap().to_owned())
+            .or_default()
+            .insert(sample["variant_index"].as_u64().unwrap());
+        if inner["operation"] == "import_qualified_lot" {
+            ledgers.insert(inner["facts"]["source_ledger"].as_str().unwrap().to_owned());
+            for invalid in ["agent:", "site: ", "factory:", "unknown:x"] {
+                let mut rejected = value.clone();
+                rejected["data"]["command"]["data"]["command"]["facts"]["source_ledger"] =
+                    Value::String(invalid.to_owned());
+                assert!(serde_json::from_value::<Action>(rejected).is_err());
+            }
+        }
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&action).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&action).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&action).unwrap()).unwrap(),
+            sample["trace"]
+        );
+    }
+    assert_eq!(coverage.len(), 3);
+    assert_eq!(coverage["IndustrialWork"], (0..5).collect());
+    assert_eq!(coverage["RecipeSubstitution"], (0..5).collect());
+    assert_eq!(coverage["OrdinaryStarter"], (0..2).collect());
+    assert_eq!(
+        ledgers,
+        ["world", "agent:agent-a", "site:site-1", "factory:factory-1"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+}
