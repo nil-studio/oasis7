@@ -149,9 +149,17 @@ impl ReceiptFrameState {
             ctx.charge_work(1, id.len() as u64)?;
         }
         bytes = add(bytes, identity.len())?;
-        // Rebuild through actual insertions. n comparisons per insertion is a
-        // conservative bound, charged before std's non-interruptible Ord work.
-        ctx.charge_work(mul(n, n)? as u64, mul(mul(n, n)?, mul(longest, 2)?)? as u64)?;
+        // Qualified std BTree nodes contain at most 11 keys. Every internal
+        // node has at least two children, so bit_length(n)+1 bounds all visited
+        // levels while these n insertions grow the tree. Each String comparison
+        // reads at most both longest ranges, including common prefixes.
+        let levels = add((usize::BITS - n.max(1).leading_zeros()) as usize, 1)?;
+        let comparisons = mul(mul(n, levels)?, 11)?;
+        ctx.charge_work(
+            comparisons as u64,
+            mul(comparisons, mul(longest, 2)?)? as u64,
+        )?;
+        ctx.charge_work(1, identity.len() as u64)?;
         ctx.charge_work(
             1,
             add(
@@ -390,7 +398,7 @@ impl ReadyReceiptFrame {
         }
     }
 }
-fn validate_binding<C: FnMut() -> bool>(
+pub(in crate::world::paged_actions) fn validate_binding<C: FnMut() -> bool>(
     world: &World,
     intent: &crate::EffectIntent,
     receipt: &crate::EffectReceipt,
@@ -462,3 +470,25 @@ fn denied<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_effects_receipt_tests.rs"]
 mod tests;
+
+impl ReceiptAllocations {
+    /// The original EffectReceiptCommitted verifier has already established
+    /// the external audit key and closure identity. This installs only the
+    /// same two mutable fields; it neither validates nor removes a link and
+    /// does not substitute the audit's inner receipt_id for its map key.
+    pub(in crate::world::paged_actions) fn apply_recorded_closure<C: FnMut() -> bool>(
+        &mut self,
+        world: &mut World,
+        external_audit_key: &str,
+        effect_receipt_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            let mut frame = ReceiptFrameState::new(world, self, ctx, 1)?;
+            frame.candidate(world, external_audit_key, effect_receipt_id, ctx)?;
+            let ready = frame.finish(world, self, ctx)?;
+            ready.install(world, self);
+            Ok(())
+        })
+    }
+}

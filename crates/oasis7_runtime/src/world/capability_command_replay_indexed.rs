@@ -392,3 +392,298 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             .map_err(PagedActionError::from)
     }
 }
+
+impl World {
+    /// Original recorded single-map checks. This does not install the event,
+    /// refresh a root, or turn an incoming event into a live command.
+    pub(in crate::world) fn validate_indexed_recorded_authorization<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &self,
+        event: &CapabilityAuthorizationEvent,
+        time: WorldTime,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        maximum: usize,
+    ) -> Result<Option<PaidCommandJson>, PagedActionError> {
+        let result = (|| {
+            let mut work = Indexed::new(control, maximum)?;
+            match event {
+                CapabilityAuthorizationEvent::GrantRegistered { grant } => {
+                    work.grant_body(grant, time)?;
+                    work.authority(self, grant)?;
+                    let encoded = work.grant(grant)?;
+                    work.lookup(self.capability_grants_v2.len(), &grant.grant_id)?;
+                    if let Some(old) = self.capability_grants_v2.get(&grant.grant_id)
+                        && !work.json_eq(old, encoded.value())?
+                    {
+                        return Err(work.denied("immutable grant body changed"));
+                    }
+                    Ok(Some(encoded))
+                }
+                CapabilityAuthorizationEvent::BudgetAccountInstalled { key, account } => {
+                    work.budget_account(account)?;
+                    let expected = work.budget_key(account)?;
+                    work.charge(1, add(key.len(), expected.len())?)?;
+                    if expected.as_str() != key {
+                        return Err(
+                            work.denied("capability budget journal key does not match account")
+                        );
+                    }
+                    work.lookup(self.capability_budget_accounts.len(), key)?;
+                    if let Some(old) = self.capability_budget_accounts.get(key) {
+                        // Admit the subject's actual strings before the
+                        // original typed equality; hashes are not equality.
+                        let left = work.subject(&old.subject)?;
+                        let right = work.subject(&account.subject)?;
+                        control.with_io(|_, _, _, ctx| {
+                            let _ = EffectEventStage::json_clone_allocation(left.value(), 4, ctx)?;
+                            let _ = EffectEventStage::json_clone_allocation(right.value(), 4, ctx)?;
+                            Ok::<(), StageError>(())
+                        })?;
+                        work.charge(4, add(old.grant_id.len(), account.grant_id.len())?)?;
+                        if old != account {
+                            return Err(work.denied("capability budget account is immutable"));
+                        }
+                    }
+                    Ok(None)
+                }
+                CapabilityAuthorizationEvent::InvocationContextInstalled { key, context } => {
+                    control.with_io(|_, _, _, ctx| validate_recorded_context(context, ctx))?;
+                    let expected = work.context_key(&context.grant_id, &context.response_nonce)?;
+                    work.charge(1, add(key.len(), expected.len())?)?;
+                    if key != expected.as_str() {
+                        return Err(
+                            work.denied("invocation context journal key does not match context")
+                        );
+                    }
+                    work.lookup(self.capability_invocation_contexts.len(), key)?;
+                    if let Some(old) = self.capability_invocation_contexts.get(key) {
+                        work.read_context(old)?;
+                        work.read_context(context)?;
+                        if old != context {
+                            return Err(work.denied("invocation context is immutable"));
+                        }
+                    }
+                    Ok(None)
+                }
+                _ => Err(PagedActionError::Invalid(
+                    "recorded authorization verifier kind",
+                )),
+            }
+        })();
+        if result.is_err() {
+            // Preserve the original owned cause; latch the actual IO objects
+            // independently, including errors which originate before a read.
+            let _ = control.with_control::<()>(|_, _, _, _| {
+                Err(
+                    oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                        "recorded authorization rejected",
+                    ),
+                )
+            });
+        }
+        result
+    }
+}
+
+// The ABI owns the one field validator. Its only owned validation errors for
+// these concrete types are InvalidEnum(String); keep that exact clone credit
+// alive until the paid WorldError has finished formatting the original error.
+fn validate_recorded_context<C: FnMut() -> bool>(
+    context: &CapabilityInvocationContext,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), StageError> {
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        for (field, value) in [
+            ("grant_id", context.grant_id.as_str()),
+            ("catalog_snapshot_id", context.catalog_snapshot_id.as_str()),
+            ("module_id", context.module_id.as_str()),
+            ("module_version", context.module_version.as_str()),
+            ("response_nonce", context.response_nonce.as_str()),
+        ] {
+            ctx.charge_work(1, value.len() as u64)?;
+            if value.trim().is_empty() {
+                return Err(denied(
+                    ctx,
+                    format_args!("invocation context {field} is required"),
+                ));
+            }
+        }
+        if let Err(error) = context
+            .subject
+            .validate_with_fallible_work_v1(&mut |v, b| ctx.charge_work(v, b))?
+        {
+            return Err(denied(
+                ctx,
+                format_args!("invocation context subject: {error}"),
+            ));
+        }
+        {
+            let _credit = ctx.memory_budget().reserve(
+                context.presenter.presenter_kind.len(),
+                MemoryClass::Ordinary,
+            )?;
+            // The ABI's fixed enum alternatives inspect this actual text
+            // outside its required-field callback (four alternatives).
+            ctx.charge_work(
+                4,
+                context
+                    .presenter
+                    .presenter_kind
+                    .len()
+                    .checked_mul(4)
+                    .ok_or(StageError::Invalid("context enum work"))? as u64,
+            )?;
+            if let Err(error) = context
+                .presenter
+                .validate_with_fallible_work_v1(&mut |v, b| ctx.charge_work(v, b))?
+            {
+                return Err(denied(
+                    ctx,
+                    format_args!("invocation context presenter: {error}"),
+                ));
+            }
+        }
+        {
+            let _credit = ctx
+                .memory_budget()
+                .reserve(context.audience.target_kind.len(), MemoryClass::Ordinary)?;
+            ctx.charge_work(
+                3,
+                context
+                    .audience
+                    .target_kind
+                    .len()
+                    .checked_mul(3)
+                    .ok_or(StageError::Invalid("context enum work"))? as u64,
+            )?;
+            if let Err(error) = context
+                .audience
+                .validate_with_fallible_work_v1(&mut |v, b| ctx.charge_work(v, b))?
+            {
+                return Err(denied(
+                    ctx,
+                    format_args!("invocation context audience: {error}"),
+                ));
+            }
+        }
+        Ok(())
+    })
+}
+
+impl World {
+    /// The original completion predicate, preserving malformed grant JSON as
+    /// false while resource/cancel/qualification failures remain real errors.
+    pub(in crate::world) fn indexed_capability_context_completed<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &self,
+        context: &CapabilityInvocationContext,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        maximum: usize,
+    ) -> Result<bool, PagedActionError> {
+        let result = (|| {
+            let mut work = Indexed::new(control, maximum)?;
+            work.lookup(self.capability_grants_v2.len(), &context.grant_id)?;
+            let Some(encoded) = self.capability_grants_v2.get(&context.grant_id) else {
+                return Ok(false);
+            };
+            let grant = control
+                .with_io(|_, _, _, ctx| ctx.try_decode_capability_grant_value(encoded, maximum))?;
+            let Some(grant) = grant else { return Ok(false) };
+            work.charge(1, context.response_nonce.len())?;
+            // The original predicate treats this particular invalid key input
+            // as false. It must not poison an otherwise valid context.
+            if context.response_nonce.trim().is_empty() {
+                return Ok(false);
+            }
+            let nonce_key = work.nonce_key(&grant, &context.response_nonce)?;
+            work.lookup(self.capability_nonce_records.len(), &nonce_key)?;
+            let Some(nonce) = self.capability_nonce_records.get(nonce_key.as_str()) else {
+                return Ok(false);
+            };
+            work.charge(1, add(nonce.state.len(), "committed".len())?)?;
+            if nonce.state != "committed" {
+                return Ok(false);
+            }
+            let Some(receipt_id) = nonce.committed_receipt_id.as_deref() else {
+                return Ok(false);
+            };
+            work.lookup(self.capability_authorization_receipts.len(), receipt_id)?;
+            let Some(receipt) = self.capability_authorization_receipts.get(receipt_id) else {
+                return Ok(false);
+            };
+            let subject = work.subject(&context.subject)?;
+            let presenter = work.presenter(&context.presenter)?;
+            let audience = work.audience(&context.audience)?;
+            work.read_context(context)?;
+            // Every variable operand of the shared final comparisons is read
+            // before entering PartialEq. JSON traversal is the existing exact
+            // concrete visitor, not an encoded-byte or owned-size multiplier.
+            control.with_io(|_, _, _, ctx| {
+                for value in [
+                    Some(&receipt.subject),
+                    receipt.presenter.as_ref(),
+                    Some(&receipt.audience),
+                    Some(subject.value()),
+                    Some(presenter.value()),
+                    Some(audience.value()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    let _ = EffectEventStage::json_clone_allocation(value, 4, ctx)?;
+                }
+                for text in [
+                    Some(receipt.decision.as_str()),
+                    receipt.grant_id.as_deref(),
+                    receipt.response_nonce.as_deref(),
+                    receipt.authorization_nonce_key_hash.as_deref(),
+                    receipt.catalog_snapshot_id.as_deref(),
+                    receipt.module_id.as_deref(),
+                    receipt.module_version.as_deref(),
+                    Some(nonce.request_hash.as_str()),
+                    Some(nonce.outcome_hash.as_str()),
+                    Some(receipt.canonical_request_hash.as_str()),
+                    Some(receipt.canonical_result_hash.as_str()),
+                    Some(nonce_key.as_str()),
+                    Some("accepted"),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    ctx.charge_work(1, text.len() as u64)?;
+                }
+                Ok::<(), StageError>(())
+            })?;
+            Ok(
+                crate::world::event_processing::capability_context_completion_matches(
+                    context,
+                    nonce,
+                    receipt,
+                    &nonce_key,
+                    crate::world::event_processing::CompletionJson {
+                        subject: subject.value(),
+                        presenter: presenter.value(),
+                        audience: audience.value(),
+                    },
+                ),
+            )
+        })();
+        if result.is_err() {
+            let _ = control.with_control::<()>(|_, _, _, _| {
+                Err(
+                    oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                        "replay completion predicate failed",
+                    ),
+                )
+            });
+        }
+        result
+    }
+}

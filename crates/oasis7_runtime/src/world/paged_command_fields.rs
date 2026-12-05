@@ -15,6 +15,9 @@ use oasis7_wasm_abi::ModuleCache;
 use oasis7_world_state::state::CommandAgentResourceUpdate;
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_command_replay_fields.rs"]
+mod replay;
+
 #[derive(Default)]
 pub(in crate::world) struct CommandFieldAllocations {
     module_states: MapAllocations,

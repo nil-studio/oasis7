@@ -318,6 +318,21 @@ impl World {
         event: &CapabilityAuthorizationEvent,
         time: WorldTime,
     ) -> Result<(), WorldError> {
+        if self.apply_capability_authorization_mutation(event, time)? {
+            self.refresh_capability_authorization_root()?;
+        }
+        Ok(())
+    }
+
+    // One original business mutation kernel. Indexed replay uses the exact
+    // original handlers for the fields which remain Hot, then refreshes the
+    // root from its actual cold links. The return value denotes the original
+    // root-refresh point, not authorization or a validated-tail receipt.
+    pub(super) fn apply_capability_authorization_mutation(
+        &mut self,
+        event: &CapabilityAuthorizationEvent,
+        time: WorldTime,
+    ) -> Result<bool, WorldError> {
         match event {
             CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
             | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. } => {
@@ -369,14 +384,14 @@ impl World {
             }
             CapabilityAuthorizationEvent::CommandCommitted { .. } => {
                 self.prepare_raw_command_commit(event, time)?.install(self);
-                return Ok(());
+                return Ok(false);
             }
             CapabilityAuthorizationEvent::EffectReceiptCommitted { .. } => {
                 self.prepare_raw_effect_receipt_commit(event)?.install(self);
-                return Ok(());
+                return Ok(false);
             }
         }
-        self.refresh_capability_authorization_root()
+        Ok(true)
     }
 }
 

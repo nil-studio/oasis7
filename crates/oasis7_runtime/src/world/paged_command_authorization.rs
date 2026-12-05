@@ -8,6 +8,8 @@ mod event_memory;
 mod json;
 #[path = "paged_command_payload.rs"]
 mod payload;
+#[path = "paged_command_recorded.rs"]
+mod recorded;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
