@@ -208,7 +208,7 @@ pub(super) fn grant<C: FnMut() -> bool>(
     n = add(n, list(resource_selector, d + 2, c)?)?;
     add(n, optional(policy_class, d + 2, c)?)
 }
-pub(super) fn context<C: FnMut() -> bool>(
+pub(in crate::world) fn context<C: FnMut() -> bool>(
     s: &crate::CapabilityInvocationContext,
     d: usize,
     c: &mut ControlPageContext<'_, C>,
@@ -327,6 +327,37 @@ pub(super) fn audit<C: FnMut() -> bool>(
     }
     Ok(n)
 }
+pub(super) fn budget<C: FnMut() -> bool>(
+    value: &crate::CapabilityBudgetAccount,
+    d: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize> {
+    let crate::CapabilityBudgetAccount {
+        subject: who,
+        grant_id,
+        remaining_units: _,
+        reserved_units: _,
+        spent_units: _,
+    } = value;
+    add(subject(who, d + 1, ctx)?, text(grant_id, d + 1, ctx)?)
+}
+pub(super) fn nonce<C: FnMut() -> bool>(
+    value: &crate::CapabilityAuthorizationNonceRecord,
+    d: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize> {
+    let crate::CapabilityAuthorizationNonceRecord {
+        request_hash,
+        outcome_hash,
+        committed_receipt_id,
+        state,
+    } = value;
+    add(
+        strings(&[request_hash, outcome_hash, state], d + 1, ctx)?,
+        optional(committed_receipt_id, d + 1, ctx)?,
+    )
+}
+
 pub(in crate::world) fn command_event_allocation<C: FnMut() -> bool>(
     body: &crate::CapabilityAuthorizationEvent,
     ctx: &mut ControlPageContext<'_, C>,
@@ -355,28 +386,9 @@ pub(in crate::world) fn command_event_allocation<C: FnMut() -> bool>(
                 4,
                 ctx,
             )?;
-            let crate::CapabilityBudgetAccount {
-                subject: who,
-                grant_id,
-                remaining_units: _,
-                reserved_units: _,
-                spent_units: _,
-            } = budget_account;
-            n = add(n, add(subject(who, 5, ctx)?, text(grant_id, 5, ctx)?)?)?;
+            n = add(n, budget(budget_account, 4, ctx)?)?;
             n = add(n, grant(value, 4, ctx)?)?;
-            let crate::CapabilityAuthorizationNonceRecord {
-                request_hash,
-                outcome_hash,
-                committed_receipt_id,
-                state,
-            } = nonce_record;
-            n = add(
-                n,
-                add(
-                    strings(&[request_hash, outcome_hash, state], 5, ctx)?,
-                    optional(committed_receipt_id, 5, ctx)?,
-                )?,
-            )?;
+            n = add(n, nonce(nonce_record, 4, ctx)?)?;
             n = add(n, audit(receipt, 4, ctx)?)?;
             ctx.charge_work_at_depth(effect_receipt_links.len() as u64, 0, 4)?;
             n = add(

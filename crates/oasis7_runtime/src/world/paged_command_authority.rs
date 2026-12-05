@@ -229,13 +229,82 @@ impl<
         })
     }
 }
+pub(in crate::world) struct AuthorityBlockHash {
+    value: String,
+    _fee: MemoryReservation,
+}
+impl AsRef<str> for AuthorityBlockHash {
+    fn as_ref(&self) -> &str {
+        &self.value
+    }
+}
 impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
     AuthorityValidationWork for IndexedAuthorityWork<'_, '_, '_, '_, R, W, C>
 {
     type Error = StageError;
     type Message = AuthorityMessage;
+    type BlockHash = AuthorityBlockHash;
     type Grant = ReservedValue<CapabilityGrantV2>;
     type Visited = AuthorityVisited;
+    fn block_hash(
+        &mut self,
+        block: &oasis7_world_state::consensus::TickBlock,
+    ) -> Result<AuthorityBlockHash> {
+        self.control.with_io(|_, _, _, ctx| {
+            ctx.contribute(|ctx| {
+                use oasis7_world_state::consensus::{TICK_BLOCK_HEADER_SCHEMA_V2, TickBlockHeader};
+                let TickBlockHeader {
+                    schema_version,
+                    epoch: _,
+                    tick: _,
+                    parent_hash,
+                    events_hash,
+                    state_root,
+                    executor_version,
+                    randomness_seed: _,
+                    chain_height: _,
+                    chain_slot: _,
+                    chain_epoch: _,
+                    node_block_hash,
+                    action_root,
+                    committed_at_unix_ms: _,
+                } = &block.header;
+                // The original method formats precisely these strings and at most
+                // five 20-byte decimal scalars. Do not hash a second wire schema.
+                let v2 = *schema_version >= TICK_BLOCK_HEADER_SCHEMA_V2;
+                let mut bytes = if v2 {
+                    "tickblock:v2|".len() + 10 + 5 * 20
+                } else {
+                    "tickblock:v1|".len() + 4 + 20
+                };
+                for text in [parent_hash, events_hash, state_root, executor_version] {
+                    bytes = plus(bytes, text.len())?;
+                }
+                if v2 {
+                    for text in [node_block_hash.as_deref(), action_root.as_deref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        bytes = plus(bytes, text.len())?;
+                    }
+                }
+                // RawVec byte growth/reallocation, then the 64-byte hex result;
+                // the latter is live while the original payload String remains.
+                let phase = plus(plus(times(bytes, 4)?, 8)?, 64)?;
+                let blocks = plus(bytes, 72)? / 64;
+                ctx.charge_work(
+                    plus(blocks, 128)? as u64,
+                    plus(times(bytes, 2)?, 64)? as u64,
+                )?;
+                let fee = ctx.memory_budget().reserve(phase, MemoryClass::Ordinary)?;
+                let value = block.block_hash();
+                if value.len() != 64 || value.capacity() > 64 {
+                    return Err(StageError::Invalid("tick hash allocation contract"));
+                }
+                Ok(AuthorityBlockHash { value, _fee: fee })
+            })
+        })
+    }
     fn charge(&mut self, v: u64, b: u64) -> Result<()> {
         self.control
             .with_io(|_, _, _, ctx| ctx.charge_work(v, b))
