@@ -38,6 +38,7 @@ pub(super) fn validate_hot(
 ) -> Result<(), WorldError> {
     validate(
         world,
+        &authorization::read_view::CommandReadView::base(world),
         input,
         &mut HotRawCommandWork,
         |stage| stage.state_hash(),
@@ -47,6 +48,25 @@ pub(super) fn validate_hot(
 impl World {
     pub(in crate::world) fn validate_indexed_projected_command_commit<R, W, C>(
         &self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        input: &ProjectedCommandInput<'_, '_>,
+        maximum_original: usize,
+    ) -> Result<(), PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.validate_indexed_projected_command_in_view(
+            &authorization::read_view::CommandReadView::base(self),
+            control,
+            input,
+            maximum_original,
+        )
+    }
+    pub(in crate::world) fn validate_indexed_projected_command_in_view<R, W, C>(
+        &self,
+        view: &authorization::read_view::CommandReadView<'_>,
         control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         input: &ProjectedCommandInput<'_, '_>,
         maximum_original: usize,
@@ -80,6 +100,7 @@ impl World {
         let mut ops = IndexedRawCommandWork::new(control, maximum_original)?;
         validate(
             self,
+            view,
             input,
             &mut ops,
             |stage| {
@@ -93,6 +114,7 @@ impl World {
 }
 fn validate<K: RawCommandWork>(
     world: &World,
+    view: &authorization::read_view::CommandReadView<'_>,
     input: &ProjectedCommandInput<'_, '_>,
     ops: &mut K,
     mut state_hash: impl FnMut(&TrustedCommandStage<'_>) -> Result<K::Hash, K::Error>,
@@ -129,8 +151,10 @@ fn validate<K: RawCommandWork>(
     {
         return Err(ops.denied("capability command budget transition is invalid"));
     }
-    ops.lookup(world.capability_budget_accounts.len(), budget_key)?;
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
+    for count in view.budget_reads().into_iter().flatten() {
+        ops.lookup(count, budget_key)?;
+    }
+    if let Some(existing) = view.budget(budget_key)
         && existing != budget_account
         && (existing.remaining_units != budget_before
             || existing.reserved_units != 0
@@ -155,20 +179,18 @@ fn validate<K: RawCommandWork>(
         return Err(ops.denied("capability command nonce key is not canonical"));
     }
     let context_key = ops.context_key(grant.grant_id.as_str(), response_nonce)?;
-    ops.lookup(
-        world.capability_invocation_contexts.len(),
-        context_key.text(),
-    )?;
-    ops.lookup(world.capability_invocation_contexts.len(), &grant.grant_id)?;
-    let context = world
-        .capability_invocation_contexts
-        .get(context_key.text())
+    for count in view.context_reads().into_iter().flatten() {
+        ops.lookup(count, context_key.text())?;
+        ops.lookup(count, &grant.grant_id)?;
+    }
+    let context = view
+        .context(context_key.text())
         .or_else(|| {
             staged_context
                 .filter(|(k, _)| *k == context_key.text())
                 .map(|(_, c)| c)
         })
-        .or_else(|| world.capability_invocation_contexts.get(&grant.grant_id))
+        .or_else(|| view.context(&grant.grant_id))
         .ok_or_else(|| ops.denied("capability command invocation context is missing"))?;
     ops.read_context(context)?;
     if context.grant_id != grant.grant_id
@@ -243,31 +265,34 @@ fn validate<K: RawCommandWork>(
         return Err(ops.denied("capability command receipt journal head binding is invalid"));
     }
     let encoded_grant = ops.grant(grant)?;
-    ops.lookup(world.capability_grants_v2.len(), &grant.grant_id)?;
-    if let Some(existing) = world.capability_grants_v2.get(&grant.grant_id)
+    for count in view.grant_reads().into_iter().flatten() {
+        ops.lookup(count, &grant.grant_id)?;
+    }
+    if let Some(existing) = view.grant(&grant.grant_id)
         && !ops.json_eq(existing, encoded_grant.value())?
     {
         return Err(ops.denied("immutable grant body changed"));
     }
-    ops.lookup(world.capability_nonce_records.len(), nonce_key)?;
-    if let Some(existing) = world.capability_nonce_records.get(nonce_key)
+    for count in view.nonce_reads().into_iter().flatten() {
+        ops.lookup(count, nonce_key)?;
+    }
+    if let Some(existing) = view.nonce(nonce_key)
         && existing != nonce_record
     {
         return Err(ops.denied("capability nonce journal record changed"));
     }
-    ops.lookup(
-        world.capability_authorization_receipts.len(),
-        &receipt.receipt_id,
-    )?;
-    if let Some(existing) = world
-        .capability_authorization_receipts
-        .get(&receipt.receipt_id)
+    for count in view.audit_reads().into_iter().flatten() {
+        ops.lookup(count, &receipt.receipt_id)?;
+    }
+    if let Some(existing) = view.audit(&receipt.receipt_id)
         && existing != receipt
     {
         return Err(ops.denied("capability authorization receipt changed"));
     }
-    ops.lookup(world.capability_budget_accounts.len(), budget_key)?;
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
+    for count in view.budget_reads().into_iter().flatten() {
+        ops.lookup(count, budget_key)?;
+    }
+    if let Some(existing) = view.budget(budget_key)
         && (existing.remaining_units < budget_account.remaining_units
             || existing.spent_units > budget_account.spent_units)
     {

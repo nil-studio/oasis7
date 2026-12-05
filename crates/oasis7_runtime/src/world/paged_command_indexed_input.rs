@@ -114,34 +114,14 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     fn grant_hashes(&mut self, g: &CapabilityGrantV2) -> Result<bool> {
         self.authority.parent_hash_valid(g).map_err(stage_error)
     }
-    fn root(&mut self, w: &World) -> Result<()> {
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<()> {
         let matches = self.control.with_io(|tx, source, _, ctx| {
-            use oasis7_world_state::{
-                commitment_envelope::AuthorizationRootCommitmentView,
-                control_page_cbor::indexed_effect_authorization_root,
-            };
-            let view = AuthorizationRootCommitmentView {
-                grants: &w.capability_grants_v2,
-                revocation: &w.capability_revocation_state,
-                invocation_contexts: &w.capability_invocation_contexts,
-                budget_accounts: &w.capability_budget_accounts,
-                nonce_records: &w.capability_nonce_records,
-                receipts: &w.capability_authorization_receipts,
-                effect_receipt_links: &w.capability_effect_receipt_links,
-            };
-            let digest = indexed_effect_authorization_root(
-                tx,
-                source,
-                ctx,
-                &view,
-                &[],
-                self.maximum_original,
-            )?;
+            let digest = view.root(tx, source, ctx, self.maximum_original)?;
             ctx.charge_work(2, 128)?;
             let mut text = [0u8; 64];
             hex::encode_to_slice(digest, &mut text)
                 .map_err(|_| PagedActionError::Invalid("command root hex"))?;
-            Ok::<_, PagedActionError>(w.capability_authorization_root.as_bytes() == text)
+            Ok::<_, PagedActionError>(view.expected_root.as_bytes() == text)
         })?;
         if !matches {
             return Err(self.denied("capability authorization root does not match durable state"));
@@ -838,13 +818,34 @@ impl<
         staged: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
         limits: crate::world::PagedCommandLimits,
     ) -> Result<Self> {
+        Self::new_in_view(
+            world,
+            &CommandReadView::base(world),
+            control,
+            grant,
+            catalog,
+            response,
+            staged,
+            limits,
+        )
+    }
+    pub(super) fn new_in_view(
+        world: &'w World,
+        view: &CommandReadView<'_>,
+        control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
+        limits: crate::world::PagedCommandLimits,
+    ) -> Result<Self> {
         let mut work = IndexedInputWork::new(
             control,
             limits.maximum_grant_owned_bytes,
             limits.maximum_effect_original_bytes,
         )?;
-        let checked = world.validate_trusted_command_inputs_with_work(
-            grant, catalog, response, staged, &mut work,
+        let checked = world.validate_trusted_command_inputs_in_view(
+            view, grant, catalog, response, staged, &mut work,
         )?;
         Ok(Self { checked, work })
     }

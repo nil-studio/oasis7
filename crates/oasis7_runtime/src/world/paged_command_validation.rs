@@ -38,7 +38,7 @@ impl World {
         if !work.grant_hashes(grant)? {
             return Err(work.denied("grant canonical body hash or id mismatch"));
         }
-        work.root(self)?;
+        work.root(view)?;
         work.catalog_shape(catalog)?;
         work.response_shape(response)?;
         let catalog_hash = work.catalog_hash(catalog)?;
@@ -379,7 +379,7 @@ impl World {
             world_head_before,
             staged_context,
         } = inputs;
-        work.root(self)?;
+        work.root(view)?;
         if view.head < world_head_before {
             return Err(work.denied("staged world head moved backwards"));
         }

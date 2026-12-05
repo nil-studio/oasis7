@@ -282,11 +282,26 @@ impl<'a> TrustedCommandStage<'a> {
     pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
         self.events.len()
     }
+    pub(super) fn prefix_journal_len(&self) -> usize {
+        self.base
+            .journal
+            .events
+            .len()
+            .saturating_add(self.events.len())
+            .min(self.base.runtime_memory_limits.max_journal_events.max(1))
+    }
     pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
-        self.events.iter().filter_map(|event| match &event.body {
-            WorldEventBody::EffectQueued(intent) => Some(intent),
-            _ => None,
-        })
+        self.queued_effects_from(0)
+    }
+    pub(super) fn queued_effects_from(&self, start: usize) -> impl Iterator<Item = &EffectIntent> {
+        self.events
+            .get(start..)
+            .expect("command event range")
+            .iter()
+            .filter_map(|event| match &event.body {
+                WorldEventBody::EffectQueued(intent) => Some(intent),
+                _ => None,
+            })
     }
 
     pub(super) fn reserve_capability_budget(

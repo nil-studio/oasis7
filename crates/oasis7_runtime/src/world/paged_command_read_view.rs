@@ -1,22 +1,135 @@
 //! Borrowed command-prefix reads. This view owns no World or authorization graph.
 use super::*;
+use oasis7_formal_protocol::{
+    incremental_execution::ExecutionTransaction, incremental_state::MerkleNodeReader,
+    incremental_value::ValueNodeReader,
+};
+use oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView;
+use oasis7_world_state::control_page_cbor::{
+    MixedCommandAuthorizationOverlay, ReceiptClosure, indexed_effect_authorization_root,
+    indexed_mixed_authorization_root,
+};
 
+/// A borrowed DATA prefix of the private mixed frame, not an execution fact.
+#[derive(Clone, Copy)]
+pub(in crate::world) struct CommandPrefix<'a> {
+    pub(in crate::world) updates: &'a CommandAuthorizationUpdates,
+    pub(in crate::world) root: &'a str,
+    pub(in crate::world) closures: &'a [&'a ReceiptClosure],
+}
 /// Latest accepted replacements belong to the paid frame. A missing replacement
 /// always falls through to the unique owner's unchanged base value.
 pub(in crate::world) struct CommandReadView<'a> {
     pub(in crate::world) base: &'a World,
     pub(super) updates: Option<&'a CommandAuthorizationUpdates>,
     pub(in crate::world) head: u64,
+    pub(in crate::world) expected_root: &'a str,
+    pub(in crate::world) closures: &'a [&'a ReceiptClosure],
     pub(in crate::world) stage:
         Option<&'a crate::world::capability_authorization_command_stage::TrustedCommandStage<'a>>,
 }
 #[derive(Default)]
-pub(super) struct CommandAuthorizationUpdates {
-    pub(super) grants: BTreeMap<String, Admitted<Value>>,
-    pub(super) nonces: BTreeMap<String, Admitted<CapabilityAuthorizationNonceRecord>>,
-    pub(super) budgets: BTreeMap<String, Admitted<CapabilityBudgetAccount>>,
-    pub(super) audits: BTreeMap<String, Admitted<CapabilityAuthorizationAuditReceipt>>,
-    pub(super) contexts: BTreeMap<String, Admitted<CapabilityInvocationContext>>,
+pub(in crate::world) struct CommandAuthorizationUpdates {
+    pub(super) grants: BTreeMap<String, Update<Value>>,
+    pub(super) nonces: BTreeMap<String, Update<CapabilityAuthorizationNonceRecord>>,
+    pub(super) budgets: BTreeMap<String, Update<CapabilityBudgetAccount>>,
+    pub(super) audits: BTreeMap<String, Update<CapabilityAuthorizationAuditReceipt>>,
+    pub(super) contexts: BTreeMap<String, Update<CapabilityInvocationContext>>,
+    structure: [LatestMapFee; 5],
+}
+#[derive(Default)]
+struct LatestMapFee {
+    bytes: usize,
+    fee: Option<MemoryReservation>,
+}
+impl CommandAuthorizationUpdates {
+    pub(super) fn merge<C: FnMut() -> bool>(
+        &mut self,
+        values: CommandAuthorizationValues,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        let CommandAuthorizationValues {
+            grant,
+            nonce,
+            budget,
+            audit,
+            context,
+        } = values;
+        latest(&mut self.grants, &mut self.structure[0], grant, ctx)?;
+        latest(&mut self.nonces, &mut self.structure[1], nonce, ctx)?;
+        latest(&mut self.budgets, &mut self.structure[2], budget, ctx)?;
+        latest(&mut self.audits, &mut self.structure[3], audit, ctx)?;
+        if let Some(context) = context {
+            latest(&mut self.contexts, &mut self.structure[4], context, ctx)?;
+        }
+        Ok(())
+    }
+}
+fn latest<V, C: FnMut() -> bool>(
+    target: &mut BTreeMap<String, Update<V>>,
+    retained: &mut LatestMapFee,
+    mut update: Update<V>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PagedActionError> {
+    ctx.qualify_owned_control_allocations()?;
+    if !update.fee.uses_budget(ctx.memory_budget())
+        || !update._key_fee.uses_budget(ctx.memory_budget())
+    {
+        return Err(PagedActionError::Invalid("mixed authorization update pool"));
+    }
+    let comparisons = tree_comparisons(add(target.len(), 1)?, 3)?;
+    ctx.charge_work(
+        comparisons as u64,
+        mul(mul(comparisons, update.key.len())?, 2)? as u64,
+    )?;
+    let count = add(target.len(), usize::from(!target.contains_key(&update.key)))?;
+    let bytes = requested_btree_bytes::<String, Update<V>>(count)
+        .ok_or(PagedActionError::Invalid("mixed authorization tree"))?;
+    if bytes > retained.bytes {
+        let mut added = ctx
+            .memory_budget()
+            .reserve(bytes - retained.bytes, MemoryClass::Ordinary)?;
+        if let Some(fee) = &mut retained.fee {
+            fee.merge(&mut added).map_err(PagedActionError::Invalid)?;
+        } else {
+            retained.fee = Some(added);
+        }
+        retained.bytes = bytes;
+    }
+    // std insert retains an old key. Remove the old physical entry first so
+    // its key and V die before the associated fee; the incoming paid key is
+    // then the one actually owned by the latest map.
+    drop(target.remove_entry(&update.key));
+    let key = std::mem::take(&mut update.key);
+    target.insert(key, update);
+    Ok(())
+}
+struct BorrowedUpdates<'a, V> {
+    values: Vec<(&'a str, &'a V)>,
+    _fee: MemoryReservation,
+}
+fn borrowed_updates<'a, V, C: FnMut() -> bool>(
+    map: &'a BTreeMap<String, Update<V>>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<BorrowedUpdates<'a, V>, PagedActionError> {
+    let count = map.len();
+    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+    ctx.charge_work(add(add(mul(count, 2)?, height)?, 1)? as u64, 0)?;
+    let bytes = add(
+        size_of::<Vec<(&str, &V)>>(),
+        mul(count, size_of::<(&str, &V)>())?,
+    )?;
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let mut values = Vec::with_capacity(count);
+    if values.capacity() != count {
+        return Err(PagedActionError::Invalid(
+            "mixed authorization references capacity",
+        ));
+    }
+    for (key, update) in map {
+        values.push((key.as_str(), &update.value));
+    }
+    Ok(BorrowedUpdates { values, _fee: fee })
 }
 impl<'a> CommandReadView<'a> {
     pub(in crate::world) fn base(base: &'a World) -> Self {
@@ -25,7 +138,77 @@ impl<'a> CommandReadView<'a> {
             updates: None,
             stage: None,
             head: base.journal.events.last().map_or(0, |event| event.id),
+            expected_root: &base.capability_authorization_root,
+            closures: &[],
         }
+    }
+    pub(in crate::world) fn staged(
+        base: &'a World,
+        stage: Option<
+            &'a crate::world::capability_authorization_command_stage::TrustedCommandStage<'a>,
+        >,
+        prefix: Option<CommandPrefix<'a>>,
+    ) -> Self {
+        Self {
+            base,
+            updates: prefix.map(|p| p.updates),
+            expected_root: prefix.map_or(&base.capability_authorization_root, |p| p.root),
+            closures: prefix.map_or(&[], |p| p.closures),
+            head: stage.map_or_else(
+                || base.journal.events.last().map_or(0, |event| event.id),
+                |stage| stage.current_head(),
+            ),
+            stage,
+        }
+    }
+    pub(in crate::world) fn root<R: MerkleNodeReader + ValueNodeReader, C: FnMut() -> bool>(
+        &self,
+        tx: &ExecutionTransaction<'_, R>,
+        source: &R,
+        ctx: &mut ControlPageContext<'_, C>,
+        maximum: usize,
+    ) -> Result<[u8; 32], PagedActionError> {
+        let base = self.base;
+        let view = AuthorizationRootCommitmentView {
+            grants: &base.capability_grants_v2,
+            revocation: &base.capability_revocation_state,
+            invocation_contexts: &base.capability_invocation_contexts,
+            budget_accounts: &base.capability_budget_accounts,
+            nonce_records: &base.capability_nonce_records,
+            receipts: &base.capability_authorization_receipts,
+            effect_receipt_links: &base.capability_effect_receipt_links,
+        };
+        let Some(updates) = self.updates else {
+            return Ok(indexed_effect_authorization_root(
+                tx,
+                source,
+                ctx,
+                &view,
+                self.closures,
+                maximum,
+            )?);
+        };
+        let grants = borrowed_updates(&updates.grants, ctx)?;
+        let nonces = borrowed_updates(&updates.nonces, ctx)?;
+        let budgets = borrowed_updates(&updates.budgets, ctx)?;
+        let audits = borrowed_updates(&updates.audits, ctx)?;
+        let contexts = borrowed_updates(&updates.contexts, ctx)?;
+        let overlay = MixedCommandAuthorizationOverlay {
+            grants: &grants.values,
+            nonces: &nonces.values,
+            budgets: &budgets.values,
+            audits: &audits.values,
+            contexts: &contexts.values,
+        };
+        Ok(indexed_mixed_authorization_root(
+            tx,
+            source,
+            ctx,
+            &view,
+            &overlay,
+            self.closures,
+            maximum,
+        )?)
     }
     pub(in crate::world) fn nonce(&self, key: &str) -> Option<&CapabilityAuthorizationNonceRecord> {
         self.updates

@@ -20,6 +20,21 @@ use oasis7_proto::memory_budget::ReservedValue;
 use std::collections::BTreeSet;
 type Result<T> = std::result::Result<T, PagedActionError>;
 
+pub(in crate::world) struct CommandContribution<'input> {
+    pub(super) audit: Admitted<CapabilityAuthorizationAuditReceipt>,
+    pub(super) execution: Option<CommandExecution<'input>>,
+}
+pub(super) struct CommandExecution<'input> {
+    pub(super) event: super::owned::PaidAuthorizationEvent,
+    pub(super) values: CommandAuthorizationValues,
+    pub(super) staged_context: Option<&'input (String, crate::CapabilityInvocationContext)>,
+}
+pub(super) struct CommandEventTail<'input> {
+    pub(super) event: super::owned::PaidAuthorizationEvent,
+    pub(super) staged_context: Option<&'input (String, crate::CapabilityInvocationContext)>,
+    pub(super) install_context: bool,
+}
+
 impl World {
     pub(in crate::world) fn prepare_indexed_trusted_module_command<R, W, C>(
         &self,
@@ -34,6 +49,57 @@ impl World {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let mut staged = None;
+        let contribution =
+            self.prepare_indexed_command_contribution(control, &mut staged, None, limits, request)?;
+        let CommandContribution { audit, execution } = contribution;
+        let Some(CommandExecution {
+            event,
+            values,
+            staged_context,
+        }) = execution
+        else {
+            return Ok(PreparedIndexedCommand {
+                audit: audit.fee.retain(audit.value),
+                contribution: None,
+            });
+        };
+        let tail = CommandEventTail {
+            event,
+            staged_context,
+            install_context: values.context.is_some(),
+        };
+        let (original, authorization) =
+            self.finish_indexed_command_contribution(control, &mut staged, audit, tail, || {
+                let mut authorization = control.with_io(|_, _, _, ctx| {
+                    PreparedCommandAuthorization::prepare(self, values, previous, receipts, ctx)
+                })?;
+                authorization.root(self, control, limits.maximum_effect_original_bytes)?;
+                Ok(authorization)
+            })?;
+        let parts = staged
+            .expect("executed command stage")
+            .into_indexed_parts()
+            .map_err(|e| stage_error(StageError::World(e)))?;
+        Ok(PreparedIndexedCommand {
+            audit: original,
+            contribution: Some((parts, authorization)),
+        })
+    }
+
+    pub(super) fn prepare_indexed_command_contribution<'w, 'input, R, W, C>(
+        &'w self,
+        control: &'w IndexedCommandControl<'_, '_, '_, R, W, C>,
+        staged: &mut Option<TrustedCommandStage<'w>>,
+        prefix: Option<super::read_view::CommandPrefix<'_>>,
+        limits: crate::world::PagedCommandLimits,
+        request: IndexedCommandRequest<'input>,
+    ) -> Result<CommandContribution<'input>>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
         let IndexedCommandRequest {
             grant,
             catalog,
@@ -41,8 +107,10 @@ impl World {
             sandbox,
             staged_context,
         } = request;
-        let mut frame = PaidInputFrame::new(
+        let view = super::read_view::CommandReadView::staged(self, staged.as_ref(), prefix);
+        let mut frame = PaidInputFrame::new_in_view(
             self,
+            &view,
             control,
             grant,
             catalog,
@@ -55,13 +123,10 @@ impl World {
             let CommandPreflight::Idempotent(audit) = checked else {
                 unreachable!()
             };
-            let audit = control.with_io(|_, _, _, ctx| {
-                let Admitted { value, fee } = clone_audit(audit, ctx)?;
-                Ok::<_, PagedActionError>(fee.retain(value))
-            })?;
-            return Ok(PreparedIndexedCommand {
+            let audit = control.with_io(|_, _, _, ctx| clone_audit(audit, ctx))?;
+            return Ok(CommandContribution {
                 audit,
-                contribution: None,
+                execution: None,
             });
         };
         let CommandValidation {
@@ -77,31 +142,36 @@ impl World {
         } = checked;
         let mut budget = control.with_io(|_, _, _, ctx| {
             // This is a distinct lookup from the ordered validator's read.
-            let visits = tree_comparisons(self.capability_budget_accounts.len(), 1)?;
-            ctx.charge_work(
-                visits as u64,
-                mul(mul(visits, budget_key.len())?, 2)? as u64,
-            )?;
-            clone_budget(
-                self.capability_budget_accounts
-                    .get(budget_key)
-                    .expect("validated budget"),
-                ctx,
-            )
+            for count in view.budget_reads().into_iter().flatten() {
+                let visits = tree_comparisons(count, 1)?;
+                ctx.charge_work(
+                    visits as u64,
+                    mul(mul(visits, budget_key.len())?, 2)? as u64,
+                )?;
+            }
+            clone_budget(view.budget(budget_key).expect("validated budget"), ctx)
         })?;
-        let mut staged = TrustedCommandStage::new_indexed(self, control)
-            .map_err(|e| stage_error(StageError::World(e)))?;
+        drop(view);
+        if staged.is_none() {
+            *staged = Some(
+                TrustedCommandStage::new_indexed(self, control)
+                    .map_err(|e| stage_error(StageError::World(e)))?,
+            );
+        }
+        let staged = staged.as_mut().expect("initialized command stage");
+        let event_start = staged.queued_effect_scan_len();
         budget_operation(control, || {
             staged.reserve_capability_budget(&mut budget.value, *reservation_units)
         })?;
         let output_holder = self.execute_indexed_trusted_module_sandbox(
-            &mut staged,
+            staged,
             control,
             IndexedCommandInput {
                 manifest,
                 response,
                 subject: &grant.subject,
                 maximum_grant_owned_bytes: limits.maximum_grant_owned_bytes,
+                authorization_prefix: prefix,
             },
             sandbox,
         )?;
@@ -115,7 +185,9 @@ impl World {
         let budget_after = budget_operation(control, || {
             staged.settle_capability_budget(&mut budget.value, *reservation_units, actual)
         })?;
-        self.verify_live_authorization_with_input_work(
+        let view = super::read_view::CommandReadView::staged(self, Some(staged), prefix);
+        self.verify_live_authorization_in_view(
+            &view,
             CommandLiveInputs {
                 grant,
                 catalog,
@@ -202,8 +274,9 @@ impl World {
                 fee,
             ))
         })?;
-        let links = command_links(&staged, control, &receipt_id)?;
-        self.validate_indexed_projected_command_commit(
+        let links = command_links(staged, event_start, control, &receipt_id)?;
+        self.validate_indexed_projected_command_in_view(
+            &view,
             control,
             &crate::world::capability_authorization_command::ProjectedCommandInput {
                 budget_key,
@@ -215,7 +288,7 @@ impl World {
                 nonce_key: nonce_key_hash,
                 nonce_record: &nonce.value,
                 effect_receipt_links: &links.values,
-                staged: &staged,
+                staged,
                 staged_context: staged_context.map(|(k, v)| (k.as_str(), v)),
             },
             limits.maximum_effect_original_bytes,
@@ -244,20 +317,46 @@ impl World {
         // their own physical copies, then transfer the event payer to Stage.
         let encoded = control.with_io(|_, _, _, ctx| command_grant_json(grant, ctx))?;
         let values = control.with_io(|_, _, _, ctx| {
-            CommandAuthorizationValues::from_committed(
-                self,
+            CommandAuthorizationValues::from_committed_in_view(
+                &view,
                 event.value(),
                 encoded,
                 staged_context,
                 ctx,
             )
         })?;
-        let mut authorization = control.with_io(|_, _, _, ctx| {
-            PreparedCommandAuthorization::prepare(self, values, previous, receipts, ctx)
-        })?;
-        authorization.root(self, control, limits.maximum_effect_original_bytes)?;
+        Ok(CommandContribution {
+            audit,
+            execution: Some(CommandExecution {
+                event,
+                values,
+                staged_context,
+            }),
+        })
+    }
+
+    fn finish_indexed_command_contribution<R, W, C, A>(
+        &self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        staged: &mut Option<TrustedCommandStage<'_>>,
+        audit: Admitted<CapabilityAuthorizationAuditReceipt>,
+        tail: CommandEventTail<'_>,
+        finalize: impl FnOnce() -> Result<A>,
+    ) -> Result<(ReservedValue<CapabilityAuthorizationAuditReceipt>, A)>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let authorization = finalize()?;
+        let CommandEventTail {
+            event,
+            staged_context,
+            install_context,
+        } = tail;
+        let staged = staged.as_mut().expect("executed command stage");
         event
-            .append(&mut staged)
+            .append(staged)
             .map_err(|e| stage_error(StageError::World(e)))?;
         if let Some((key, context)) = staged_context {
             control.with_io(|_, _, _, ctx| {
@@ -265,7 +364,7 @@ impl World {
                 ctx.charge_work(n as u64, mul(mul(n, key.len())?, 2)? as u64)?;
                 Ok::<_, PagedActionError>(())
             })?;
-            if !self.capability_invocation_contexts.contains_key(key) {
+            if install_context {
                 let event = control.with_io(|_, _, _, ctx| {
                     let mut builder = AuthorizationEventBuilder::new(ctx)?;
                     let body = CapabilityAuthorizationEvent::InvocationContextInstalled {
@@ -275,7 +374,7 @@ impl World {
                     Ok::<_, PagedActionError>(builder.finish(body))
                 })?;
                 event
-                    .append(&mut staged)
+                    .append(staged)
                     .map_err(|e| stage_error(StageError::World(e)))?;
             }
         }
@@ -283,13 +382,7 @@ impl World {
             let Admitted { value, fee } = clone_audit(&audit.value, ctx)?;
             Ok::<_, PagedActionError>(fee.retain(value))
         })?;
-        let parts = staged
-            .into_indexed_parts()
-            .map_err(|e| stage_error(StageError::World(e)))?;
-        Ok(PreparedIndexedCommand {
-            audit: original,
-            contribution: Some((parts, authorization)),
-        })
+        Ok((original, authorization))
     }
 }
 
@@ -345,6 +438,7 @@ struct CommandLinks {
 }
 fn command_links<R, W, C>(
     staged: &TrustedCommandStage<'_>,
+    event_start: usize,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     receipt: &str,
 ) -> Result<CommandLinks>
@@ -355,8 +449,12 @@ where
 {
     control.with_io(|_, _, _, ctx| {
         // filter_map inspects all newly staged events, including non-effects.
-        ctx.charge_work(mul(staged.queued_effect_scan_len(), 2)? as u64, 0)?;
-        let count = staged.queued_effects().count();
+        let rows = staged
+            .queued_effect_scan_len()
+            .checked_sub(event_start)
+            .ok_or(PagedActionError::Invalid("command event range"))?;
+        ctx.charge_work(mul(rows, 2)? as u64, 0)?;
+        let count = staged.queued_effects_from(event_start).count();
         let tree = requested_btree_bytes::<String, CapabilityEffectReceiptLink>(count)
             .ok_or(PagedActionError::Invalid("command links allocation"))?;
         let mut fee = ctx.memory_budget().reserve(
@@ -367,7 +465,7 @@ where
             MemoryClass::Ordinary,
         )?;
         let mut values = BTreeMap::new();
-        for effect in staged.queued_effects() {
+        for effect in staged.queued_effects_from(event_start) {
             let bytes = match effect.birth_era {
                 None => effect.intent_id.len(),
                 Some(_) => add(effect.intent_id.len(), "effect:v2:".len() + 20 + 1)?,

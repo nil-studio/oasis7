@@ -53,7 +53,7 @@ pub(in crate::world) trait CommandInputWork {
     fn denied(&mut self, message: &'static str) -> Self::Error;
     fn grant_shape(&mut self, grant: &CapabilityGrantV2) -> Result<(), Self::Error>;
     fn grant_hashes(&mut self, grant: &CapabilityGrantV2) -> Result<bool, Self::Error>;
-    fn root(&mut self, world: &World) -> Result<(), Self::Error>;
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<(), Self::Error>;
     fn catalog_shape(&mut self, value: &CapabilityCatalogSnapshot) -> Result<(), Self::Error>;
     fn response_shape(&mut self, value: &AgentCommandResponse) -> Result<(), Self::Error>;
     fn catalog_hash(&mut self, value: &CapabilityCatalogSnapshot) -> Result<String, Self::Error>;
@@ -211,8 +211,8 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
                 .map_err(|e| deny(format!("grant id hash: {e}")))?
                 == g.grant_id)
     }
-    fn root(&mut self, w: &World) -> Result<(), WorldError> {
-        (self.root)(w)
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<(), WorldError> {
+        (self.root)(view.base)
     }
     fn catalog_shape(&mut self, v: &CapabilityCatalogSnapshot) -> Result<(), WorldError> {
         v.validate()

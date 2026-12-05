@@ -341,6 +341,21 @@ impl CommandAuthorizationValues {
         staged_context: Option<&(String, CapabilityInvocationContext)>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, PagedActionError> {
+        Self::from_committed_in_view(
+            &read_view::CommandReadView::base(world),
+            event,
+            encoded_grant,
+            staged_context,
+            ctx,
+        )
+    }
+    pub(super) fn from_committed_in_view<C: FnMut() -> bool>(
+        view: &read_view::CommandReadView<'_>,
+        event: &crate::CapabilityAuthorizationEvent,
+        encoded_grant: PaidCommandJson,
+        staged_context: Option<&(String, CapabilityInvocationContext)>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
         ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             let crate::CapabilityAuthorizationEvent::CommandCommitted {
@@ -371,14 +386,16 @@ impl CommandAuthorizationValues {
             let audit = clone_audit(receipt, ctx)?;
             let audit = Update::new(&receipt.receipt_id, audit, ctx)?;
             let context = if let Some((key, value)) = staged_context {
-                let comparisons = tree_comparisons(world.capability_invocation_contexts.len(), 1)?;
-                ctx.charge_work(
-                    comparisons as u64,
-                    mul(comparisons, mul(key.len(), 2)?)? as u64,
-                )?;
+                for count in view.context_reads().into_iter().flatten() {
+                    let comparisons = tree_comparisons(count, 1)?;
+                    ctx.charge_work(
+                        comparisons as u64,
+                        mul(comparisons, mul(key.len(), 2)?)? as u64,
+                    )?;
+                }
                 // Preserve Hot's entry.or_insert: an existing context is not
                 // overwritten by fields from an ignored staged proposal.
-                if world.capability_invocation_contexts.contains_key(key) {
+                if view.context(key).is_some() {
                     None
                 } else {
                     let bytes = event_memory::context(value, 2, ctx)
