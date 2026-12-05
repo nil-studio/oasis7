@@ -60,6 +60,18 @@ fn replay_resource_writer_matches_hot_sequential_debits_and_treasury_saturation(
     ] {
         let memory = oasis7_proto::memory_budget::MemoryBudget::new(8 << 20, 0).unwrap();
         let mut candidate = world();
+        if event.compute_fee_amount == 0 && event.electricity_fee_amount == 0 {
+            // Legacy DTOs may contain explicit zero/negative stock entries.
+            let stock = &mut candidate
+                .state
+                .agents
+                .get_mut("agent-7")
+                .unwrap()
+                .state
+                .resources;
+            stock.amounts.insert(ResourceKind::Data, 0);
+            stock.amounts.insert(ResourceKind::Electricity, -7);
+        }
         let mut hot = candidate.clone(); // Independent legacy oracle, test only.
         hot.apply_module_runtime_charge_event(&event, 91).unwrap();
         let address = std::ptr::from_ref(candidate.state.agents.get("agent-7").unwrap());
@@ -161,12 +173,17 @@ fn replay_resource_writer_keeps_original_errors_and_never_installs_partial_debit
 
 #[test]
 fn replay_resource_writer_one_byte_pool_refuses_before_mutating_world() {
-    let memory = oasis7_proto::memory_budget::MemoryBudget::new(1, 0).unwrap();
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(4096, 0).unwrap();
     let mut candidate = world();
     let before = candidate.snapshot();
     let mut fields = CommandFieldAllocations::default();
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    // Admit the real context's fixed workspace, then leave one byte for the
+    // writer rather than failing in the context constructor.
+    let blocker = memory
+        .reserve(4096 - memory.used() - 1, MemoryClass::Ordinary)
+        .unwrap();
     let error = ctx
         .contribute(|ctx| fields.apply_charge(&mut candidate, 9, &charge(1, 1, false), ctx))
         .unwrap_err();
@@ -181,5 +198,6 @@ fn replay_resource_writer_one_byte_pool_refuses_before_mutating_world() {
     assert!(fields.agent_values.is_empty());
     drop(error);
     drop(ctx);
+    drop(blocker);
     assert_eq!(memory.used(), 0);
 }

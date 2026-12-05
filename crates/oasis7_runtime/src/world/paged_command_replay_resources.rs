@@ -12,6 +12,11 @@ use oasis7_formal_protocol::{
 #[path = "paged_command_replay_resources_tests.rs"]
 mod tests;
 
+// The fixed resource-tree work bounds below cover this complete enum.
+const _: fn(ResourceKind) = |kind| match kind {
+    ResourceKind::Data | ResourceKind::Electricity => (),
+};
+
 fn lookup<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     count: usize,
