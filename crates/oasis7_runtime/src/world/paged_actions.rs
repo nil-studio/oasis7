@@ -102,6 +102,14 @@ pub enum PagedActionRequest {
     ConsumeFront,
     RemoveId(ActionId),
 }
+/// Resource bounds for the opt-in command consumer. A stored original's
+/// encoded length is distinct from a decoded Grant's requested allocations;
+/// neither limit is an authorization fact or a caller-supplied heap model.
+#[derive(Clone, Copy, Debug)]
+pub struct PagedCommandLimits {
+    pub maximum_grant_owned_bytes: usize,
+    pub maximum_effect_original_bytes: usize,
+}
 pub enum PagedActionOutcome {
     Submitted(ActionId),
     Consumed(Option<Box<ReservedValue<ActionEnvelope>>>),

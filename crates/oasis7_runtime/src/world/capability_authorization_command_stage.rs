@@ -178,6 +178,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
+    indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -202,6 +203,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_routing_sample: None,
             indexed_allocations: None,
             indexed_seed_fees: None,
+            indexed_event_fee: None,
         })
     }
 
@@ -521,6 +523,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn append_event(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
+        self.ensure_indexed_event_capacity(1)?;
         match &body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
