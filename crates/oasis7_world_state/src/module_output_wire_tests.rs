@@ -259,25 +259,35 @@ fn module_output_wire_paid_unit_variant_sequence_tail_matches_original_codec() {
         }
         assert_eq!(memory.used(), 0);
     }
-    let mut lifecycle = vec![0x83];
-    lifecycle.extend(text("wake_after_ticks"));
-    lifecycle.extend([7, 0]);
-    let raw = map(
-        &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
-        false,
-    );
-    assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
-    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
-    let mut io = no_io();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
-    assert!(
-        ctx.try_decode_module_output_wire(&raw, 1 << 20)
-            .unwrap()
-            .is_none()
-    );
-    assert!(!ctx.is_poisoned());
-    drop(ctx);
-    assert_eq!(memory.used(), 0);
+    for extra in [false, true] {
+        let mut lifecycle = vec![if extra { 0x83 } else { 0x82 }];
+        lifecycle.extend(text("wake_after_ticks"));
+        lifecycle.push(7);
+        if extra {
+            lifecycle.push(0);
+        }
+        let raw = map(
+            &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+            false,
+        );
+        let old = serde_cbor::from_slice::<ModuleOutput>(&raw);
+        assert_eq!(old.is_ok(), !extra);
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        let paid = ctx.try_decode_module_output_wire(&raw, 1 << 20).unwrap();
+        assert_eq!(paid.is_some(), !extra);
+        if let Some(paid) = paid {
+            assert_eq!(
+                paid.output().tick_lifecycle,
+                Some(ModuleTickLifecycleDirective::WakeAfterTicks { ticks: 7 })
+            );
+        }
+        assert!(!ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
 }
 
 #[test]
