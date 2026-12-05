@@ -615,6 +615,37 @@ class AdmissionTests(unittest.TestCase):
             with patch.object(admission.subprocess, 'check_output', return_value='b' * 40 + '\n'):
                 self.assertFalse(admission.check_archive(self.archive, environment, self.api)['allowed'])
 
+    def test_windows_qualification_writer_requires_main_windows_and_exact_key(self):
+        self.assertEqual(
+            admission.FAMILIES['windows-qualification'],
+            ('ci-rust-windows-qualification-v1', '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
+        )
+        self.assertEqual(admission.PLATFORMS['windows-qualification'], (('Windows', 'X64'),))
+        event = self.root / 'win-event.json'
+        event.write_text(json.dumps({'inputs': {'run_mode': 'full'}}))
+        self.run.update(event='schedule', path='.github/workflows/rust-cache.yml')
+        environment = self.environment | dict(
+            OASIS7_DEPENDENCY_CACHE_FAMILY='windows-qualification',
+            GITHUB_JOB='windows-qualification-cache',
+            RUNNER_OS='Windows',
+            RUNNER_ARCH='X64',
+            GITHUB_EVENT_NAME='schedule',
+            GITHUB_WORKFLOW_REF='nil-studio/oasis7/.github/workflows/rust-cache.yml@refs/heads/main',
+            GITHUB_EVENT_PATH=str(event),
+        )
+        environment['INPUT_SHARED-KEY'] = 'ci-rust-windows-qualification-v1'
+        with patch.object(admission.subprocess, 'check_output', return_value=self.source_sha + '\n'):
+            self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
+            for bad in (
+                {'RUNNER_OS': 'Linux'},
+                {'GITHUB_REF': 'refs/heads/topic'},
+                {'GITHUB_EVENT_NAME': 'pull_request'},
+                {'GITHUB_JOB': 'windows-local-wal'},
+                {'INPUT_SHARED-KEY': 'ci-rust-windows-local-wal-v1'},
+            ):
+                with self.subTest(bad=bad):
+                    self.assertFalse(admission.check_archive(self.archive, environment | bad, self.api)['allowed'])
+
     def test_web_writer_migration_retains_one_identity_and_event_boundary(self):
         namespace = 'release-packages-web-wasm-trusted-v3'
         identities = ((namespace, '.github/workflows/release-packages.yml', 'build-web-dist'),

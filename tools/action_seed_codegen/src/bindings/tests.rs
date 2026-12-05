@@ -519,3 +519,80 @@ fn json_expression_cannot_hide_a_nested_sensitive_macro_and_benign_expressions_r
         "nested JSON Drop escaped qualification"
     );
 }
+
+#[test]
+fn lookup_miss_cache_keeps_qualifier_and_value_namespaces_separate() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        "pub const VALUE: u8 = 0;",
+    );
+    for qualifier_first in [true, false] {
+        let graph = repo.graph();
+        let key = module_key("oasis7_agent_api", &["model".into()]);
+        for qualifier in [qualifier_first, !qualifier_first] {
+            let found = graph
+                .lookup_namespace(&key, "VALUE", false, &mut BTreeSet::new(), qualifier)
+                .unwrap();
+            assert_eq!(found.is_none(), qualifier);
+        }
+        assert!(graph.lookup_miss_cache.borrow().contains(&(
+            key.clone(),
+            "VALUE".into(),
+            false,
+            true
+        )));
+        assert!(!graph.lookup_miss_cache.borrow().contains(&(
+            key.clone(),
+            "VALUE".into(),
+            false,
+            false
+        )));
+        assert!(
+            graph
+                .lookup(&key, "VALUE", false, &mut BTreeSet::new())
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn lookup_cycle_shortcut_is_not_cached_as_an_independent_miss() {
+    let repo = Repository::new();
+    let graph = repo.graph();
+    let key = module_key("oasis7_agent_api", &["model".into()]);
+    let cycles_before = graph.lookup_cycle_hits.get();
+    let mut active = BTreeSet::from([format!("lookup:{key}:Observation:false:true")]);
+    assert!(
+        graph
+            .lookup_namespace(&key, "Observation", false, &mut active, true)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(graph.lookup_cycle_hits.get(), cycles_before + 1);
+    assert!(!graph.lookup_miss_cache.borrow().contains(&(
+        key.clone(),
+        "Observation".into(),
+        false,
+        true
+    )));
+    assert!(
+        graph
+            .lookup_namespace(&key, "Observation", false, &mut BTreeSet::new(), true)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        graph
+            .lookup_namespace(&key, "MISSING", false, &mut BTreeSet::new(), true)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        graph
+            .lookup_miss_cache
+            .borrow()
+            .contains(&(key, "MISSING".into(), false, true))
+    );
+}
