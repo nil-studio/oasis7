@@ -2336,7 +2336,14 @@ class MainFastRangeRecoveryTests(unittest.TestCase):
         self.assertEqual(decision_missing["reason"], "cooldown_active")
 
         # Cache-rotating file changes bypass cooldown immediately.
-        for rel in ("Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "scripts/ci-workspace-cache.py"):
+        for rel in (
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            "scripts/ci-workspace-cache.py",
+            "scripts/ci-rust-cache-admission.py",
+            ".github/workflows/_reusable-rust-ordinary-builds.yml",
+        ):
             with self.subTest(path=rel):
                 target = self.repo / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
