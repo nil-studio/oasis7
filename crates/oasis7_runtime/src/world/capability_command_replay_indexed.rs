@@ -47,7 +47,7 @@ fn twice(n: usize) -> Result<usize, StageError> {
         .ok_or(StageError::Invalid("raw command allocation"))
 }
 
-pub(super) struct Indexed<'b, 'a, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
+pub(in crate::world) struct Indexed<'b, 'a, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'b IndexedCommandControl<'a, 'tx, 'ctx, R, W, C>,
     maximum: usize,
     // Only concrete key/error temporaries use this scratch credit. It is not
@@ -64,7 +64,7 @@ impl<
     C: FnMut() -> bool,
 > Indexed<'b, 'a, 'tx, 'ctx, R, W, C>
 {
-    pub(super) fn new(
+    pub(in crate::world) fn new(
         control: &'b IndexedCommandControl<'a, 'tx, 'ctx, R, W, C>,
         maximum: usize,
     ) -> Result<Self, StageError> {

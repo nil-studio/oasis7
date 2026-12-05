@@ -4,7 +4,7 @@ use super::*;
 use oasis7_wasm_abi::{CapabilityPresenter, CapabilitySubject};
 use serde_json::Value;
 
-pub(super) trait RawJson {
+pub(in crate::world) trait RawJson {
     fn value(&self) -> &Value;
 }
 impl RawJson for Value {
@@ -12,7 +12,7 @@ impl RawJson for Value {
         self
     }
 }
-pub(super) trait RawHash {
+pub(in crate::world) trait RawHash {
     fn text(&self) -> &str;
 }
 impl RawHash for String {
@@ -23,7 +23,7 @@ impl RawHash for String {
 
 /// Operations of the original retained-event validator. Both implementations
 /// execute this one set of business checks; neither is a live catalog check.
-pub(super) trait RawCommandWork {
+pub(in crate::world) trait RawCommandWork {
     type Error;
     type Json: RawJson;
     type Hash: RawHash;
@@ -84,7 +84,7 @@ pub(super) trait RawCommandWork {
         link: &CapabilityEffectReceiptLink,
     ) -> Result<bool, Self::Error>;
 }
-struct Hot;
+pub(in crate::world) struct Hot;
 impl RawCommandWork for Hot {
     type Error = WorldError;
     type Json = Value;
@@ -180,6 +180,7 @@ impl RawCommandWork for Hot {
 
 #[path = "capability_command_replay_indexed.rs"]
 mod indexed;
+pub(in crate::world) use indexed::Indexed;
 
 #[derive(Clone, Copy)]
 pub(in crate::world) struct RawCommandCommit<'a> {
