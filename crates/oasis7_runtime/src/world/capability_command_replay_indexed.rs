@@ -687,3 +687,100 @@ impl World {
         result
     }
 }
+
+impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
+    super::super::receipt_validation::ReceiptCommitWork for Indexed<'_, '_, '_, '_, R, W, C>
+{
+    fn receipt_nonempty(&mut self, value: &str) -> Result<bool, PagedActionError> {
+        self.charge(1, value.len())?;
+        Ok(!value.trim().is_empty())
+    }
+    fn receipt_link_matches(
+        &mut self,
+        _: &World,
+        identity: &str,
+        audit: &str,
+    ) -> Result<Option<bool>, PagedActionError> {
+        self.control.with_control(|tx, source, sink, ctx| {
+            let link = read_indexed_effect_receipt_link(tx, source, sink, ctx,
+                None, identity, self.maximum)?;
+            match link {
+                None => Ok(None),
+                Some(link) => {
+                    ctx.charge_work(1, link.authorization_receipt_id.len().checked_add(audit.len())
+                        .ok_or(oasis7_world_state::control_page_cbor::ControlPageError::Invalid("receipt link comparison"))? as u64)?;
+                    Ok(Some(link.authorization_receipt_id == audit))
+                },
+            }
+        }).map_err(PagedActionError::from)
+    }
+    fn receipt_already_committed(
+        &mut self,
+        world: &World,
+        audit: &str,
+        effect: &str,
+    ) -> Result<bool, PagedActionError> {
+        self.lookup(world.capability_authorization_receipts.len(), audit)?;
+        let Some(row) = world.capability_authorization_receipts.get(audit) else {
+            return Ok(false);
+        };
+        self.lookup(row.committed_effect_receipt_ids.len(), effect)?;
+        if row.committed_effect_receipt_ids.contains(effect) {
+            return Ok(true);
+        }
+        if let Some(first) = &row.committed_effect_receipt_id {
+            self.charge(1, add(first.len(), effect.len())?)?;
+            return Ok(first == effect);
+        }
+        Ok(false)
+    }
+    fn receipt_audit_exists(
+        &mut self,
+        world: &World,
+        audit: &str,
+    ) -> Result<bool, PagedActionError> {
+        self.lookup(world.capability_authorization_receipts.len(), audit)?;
+        Ok(world.capability_authorization_receipts.contains_key(audit))
+    }
+}
+impl World {
+    pub(in crate::world) fn validate_indexed_recorded_receipt<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &self,
+        event: &CapabilityAuthorizationEvent,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        maximum: usize,
+    ) -> Result<bool, PagedActionError> {
+        let result = (|| {
+            let CapabilityAuthorizationEvent::EffectReceiptCommitted {
+                intent_id,
+                authorization_receipt_id,
+                effect_receipt_id,
+            } = event
+            else {
+                return Err(PagedActionError::Invalid("recorded receipt event kind"));
+            };
+            let mut work = Indexed::new(control, maximum)?;
+            super::super::receipt_validation::validate(
+                self,
+                intent_id,
+                authorization_receipt_id,
+                effect_receipt_id,
+                &mut work,
+            )
+        })();
+        if result.is_err() {
+            let _ = control.with_control::<()>(|_, _, _, _| {
+                Err(
+                    oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                        "recorded receipt rejected",
+                    ),
+                )
+            });
+        }
+        result
+    }
+}
