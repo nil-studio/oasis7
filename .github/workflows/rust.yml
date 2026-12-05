@@ -3959,7 +3959,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-windows-local-wal-v1
+          shared-key: ci-rust-windows-qualification-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           cache-on-failure: false
@@ -4117,9 +4117,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ci-rust-windows-qualification-v1
           add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           cache-on-failure: false
       - name: Qualify complete existing client libraries
         id: qualify

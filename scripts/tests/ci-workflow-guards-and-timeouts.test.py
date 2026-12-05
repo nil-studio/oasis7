@@ -1441,7 +1441,7 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertNotRegex(native, r"CARGO_BUILD_JOBS\s*:\s*['\"]?2['\"]?")
         self.assertIn('Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0', native)
         self.assertIn('save-if: false', native)
-        self.assertIn('shared-key: ci-shared-native-trusted-v4', native)
+        self.assertIn('shared-key: ci-rust-windows-qualification-v1', native)
         self.assertNotIn('GH_TOKEN:', native)
         condition = re.search(r'^    if: (.*)$', native, re.M)[1]
         evaluate = runpy.run_path(str(ROOT / 'scripts/tests/ci-workflow-core-part11.test.py'))['effective_job_condition']
