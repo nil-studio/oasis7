@@ -546,3 +546,83 @@ fn rotation_serialization_work_depth_cancel_and_panic_never_escape_unpaid() {
         assert_eq!(io.nodes_remaining, 0);
     }
 }
+
+#[test]
+fn rotation_serialization_signed_inner_context_checks_depth_before_its_text() {
+    use oasis7_agent_api::world_action::Action;
+    for bootstrap in [false, true] {
+        let (mut world, _, _) = super::certificate_rotation_tests::fixture();
+        if bootstrap {
+            let input = crate::world::governance_bootstrap_finality_key_rotation::tests::world();
+            let row = crate::world::governance_bootstrap_finality_key_rotation::tests::record(
+                &input,
+                "bootstrap-rotation",
+                0,
+                1,
+                2,
+                118,
+            );
+            world.state.governance_finality_key_rotations.clear();
+            world
+                .state
+                .governance_bootstrap_finality_key_rotations
+                .insert("bootstrap-rotation".into(), row);
+        }
+        let action = if bootstrap {
+            world
+                .state
+                .governance_bootstrap_finality_key_rotations
+                .get_mut("bootstrap-rotation")
+                .unwrap()
+                .authorized_action
+                .action
+                .as_mut()
+        } else {
+            world
+                .state
+                .governance_finality_key_rotations
+                .get_mut("rotation")
+                .unwrap()
+                .authorized_action
+                .action
+                .as_mut()
+        };
+        let signatures = match action {
+            Action::RotateGovernanceValidatorFinalityKeyV1 { body, .. } => {
+                &mut body.authorization.signatures
+            }
+            Action::RotateGovernanceBootstrapFinalityKeyV1 { body, .. } => {
+                &mut body.authorization.signatures
+            }
+            _ => panic!("real rotation"),
+        };
+        signatures.insert("a".repeat(64), "b".repeat(128));
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let mut quota = work();
+        quota.max_depth = 8;
+        // Any text scan admitted ahead of the inner-container depth would
+        // instead fail bytes. The exact depth cause proves the order here.
+        quota.bytes_remaining = 0;
+        let mut ctx = ControlPageContext::new(&memory, &mut io, quota, 1000, || false).unwrap();
+        let error = World::admit_state_rotation_validation(&world.state, &mut ctx, 1, 0)
+            .err()
+            .expect("signed inner context exceeds caller depth");
+        assert!(
+            matches!(
+                error,
+                StageError::Control(ControlPageError::Value(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                        "control consumer depth"
+                    )
+                ))
+            ),
+            "{error:?}"
+        );
+        assert!(ctx.is_poisoned());
+        drop(error);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(io.nodes_remaining, 0);
+    }
+}
