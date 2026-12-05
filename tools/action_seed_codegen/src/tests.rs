@@ -247,3 +247,23 @@ fn serde_attributes_are_admitted_only_at_the_implemented_site_and_type_kind() {
     assert!(site_attrs(&[syn::parse_quote!(#[serde(tag="kind")])], Site::Field).is_err());
     assert!(site_attrs(&[syn::parse_quote!(#[serde(default)])], Site::Variant).is_err());
 }
+
+#[test]
+fn unreviewed_flatten_field_callbacks_cannot_be_ignored() {
+    let mut m = model();
+    let (_, Decl::Struct(event)) = m.types.get_mut("ModuleEvent").unwrap() else {
+        panic!("ModuleEvent source")
+    };
+    let field = event
+        .fields
+        .iter_mut()
+        .find(|f| f.ident.as_ref().is_some_and(|name| name == "kind"))
+        .unwrap();
+    field
+        .attrs
+        .push(syn::parse_quote!(#[serde(deserialize_with="unreviewed_flatten_parser")]));
+    assert!(
+        m.generate().is_err(),
+        "flatten callback bypassed the reviewed field contract"
+    );
+}

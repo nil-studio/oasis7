@@ -457,3 +457,65 @@ fn same_source_callback_body_is_part_of_the_explicit_binding_contract() {
         .unwrap();
     assert_ne!(before, after.digest());
 }
+
+fn nested_drop_repository(outer: &str) -> Repository {
+    let repo = Repository::new();
+    repo.write("crates/oasis7_agent_api/src/model.rs", &format!(
+        "pub struct Observation {{ pub text: String }} macro_rules! evil {{ () => {{{{ impl Drop for Observation {{ fn drop(&mut self) {{}} }} 0u8 }}}}; }} {outer}"
+    ));
+    repo
+}
+#[test]
+fn thread_local_cannot_hide_a_nested_sensitive_macro() {
+    let repo = nested_drop_repository("thread_local! { static X: u8 = evil!(); }");
+    assert!(
+        repo.audit().is_err(),
+        "nested thread_local Drop escaped qualification"
+    );
+}
+#[test]
+fn vector_expression_cannot_hide_a_nested_sensitive_macro() {
+    let repo = nested_drop_repository("fn invoke(){let _=vec![evil!()];}");
+    assert!(
+        repo.audit().is_err(),
+        "nested vec Drop escaped qualification"
+    );
+}
+
+fn json_macro_repository(outer: &str) -> Repository {
+    let repo = nested_drop_repository(outer);
+    let cargo = "crates/oasis7_agent_api/Cargo.toml";
+    let mut manifest = std::fs::read_to_string(repo.0.join(cargo)).unwrap();
+    manifest.push_str("serde_json=\"1\"\n");
+    repo.write(cargo, &manifest);
+    let mut lock: toml::Value =
+        toml::from_str(&std::fs::read_to_string(repo.0.join("Cargo.lock")).unwrap()).unwrap();
+    let packages = lock.get_mut("package").unwrap().as_array_mut().unwrap();
+    let owner = packages
+        .iter_mut()
+        .find(|p| p["name"].as_str() == Some("oasis7_agent_api"))
+        .unwrap();
+    owner
+        .get_mut("dependencies")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(toml::Value::String("serde_json".into()));
+    let package: toml::Value = toml::from_str(&format!("name=\"serde_json\"\nversion=\"1.0.154\"\nsource=\"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum={:?}\ndependencies=[]\n", "c".repeat(64))).unwrap();
+    packages.push(package);
+    repo.write("Cargo.lock", &toml::to_string(&lock).unwrap());
+    repo
+}
+#[test]
+fn json_expression_cannot_hide_a_nested_sensitive_macro_and_benign_expressions_remain_valid() {
+    let benign = json_macro_repository(
+        "thread_local! {static X:u8=0;} fn invoke(){let _=vec![1u8];let _=serde_json::json!({\"ok\":1});}",
+    );
+    benign.audit().unwrap();
+    let malicious =
+        json_macro_repository("fn invoke(){let _=serde_json::json!({\"value\":evil!()});}");
+    assert!(
+        malicious.audit().is_err(),
+        "nested JSON Drop escaped qualification"
+    );
+}
