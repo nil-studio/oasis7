@@ -294,6 +294,7 @@ impl<C: FnMut() -> bool> ser::SerializeStruct for Container<'_, '_, '_, C> {
 fn convert<T: Serialize + ?Sized, C: FnMut() -> bool>(
     v: &T,
     ctx: &mut ControlPageContext<'_, C>,
+    depth: usize,
 ) -> Result<(Value, MemoryReservation), PagedActionError> {
     ctx.qualify_owned_control_allocations()?;
     let mut m = Measure {
@@ -301,7 +302,7 @@ fn convert<T: Serialize + ?Sized, C: FnMut() -> bool>(
         heap: 0,
         visits: 0,
         bytes: 0,
-        depth: 0,
+        depth,
         failure: None,
     };
     if v.serialize(&mut m).is_err() {
@@ -340,25 +341,47 @@ pub(in crate::world) fn grant<C: FnMut() -> bool>(
     v: &oasis7_wasm_abi::CapabilityGrantV2,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<PaidCommandJson, PagedActionError> {
-    convert(v, ctx).map(|(value, fee)| PaidCommandJson { value, fee })
+    convert(v, ctx, 0).map(|(value, fee)| PaidCommandJson { value, fee })
 }
 pub(in crate::world) fn subject<C: FnMut() -> bool>(
     v: &oasis7_wasm_abi::CapabilitySubject,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<PaidCommandJson, PagedActionError> {
-    convert(v, ctx).map(|(value, fee)| PaidCommandJson { value, fee })
+    convert(v, ctx, 0).map(|(value, fee)| PaidCommandJson { value, fee })
 }
 pub(in crate::world) fn presenter<C: FnMut() -> bool>(
     v: &oasis7_wasm_abi::CapabilityPresenter,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<PaidCommandJson, PagedActionError> {
-    convert(v, ctx).map(|(value, fee)| PaidCommandJson { value, fee })
+    convert(v, ctx, 0).map(|(value, fee)| PaidCommandJson { value, fee })
 }
 pub(in crate::world) fn audience<C: FnMut() -> bool>(
     v: &oasis7_wasm_abi::CapabilityAudience,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<PaidCommandJson, PagedActionError> {
-    convert(v, ctx).map(|(value, fee)| PaidCommandJson { value, fee })
+    convert(v, ctx, 0).map(|(value, fee)| PaidCommandJson { value, fee })
+}
+
+pub(super) fn subject_at_depth<C: FnMut() -> bool>(
+    v: &oasis7_wasm_abi::CapabilitySubject,
+    depth: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidCommandJson, PagedActionError> {
+    convert(v, ctx, depth).map(|(value, fee)| PaidCommandJson { value, fee })
+}
+pub(super) fn presenter_at_depth<C: FnMut() -> bool>(
+    v: &oasis7_wasm_abi::CapabilityPresenter,
+    depth: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidCommandJson, PagedActionError> {
+    convert(v, ctx, depth).map(|(value, fee)| PaidCommandJson { value, fee })
+}
+pub(super) fn audience_at_depth<C: FnMut() -> bool>(
+    v: &oasis7_wasm_abi::CapabilityAudience,
+    depth: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidCommandJson, PagedActionError> {
+    convert(v, ctx, depth).map(|(value, fee)| PaidCommandJson { value, fee })
 }
 
 #[cfg(test)]
