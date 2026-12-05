@@ -122,8 +122,21 @@ impl ReadyCommandFields {
         let slots_fee = ctx
             .memory_budget()
             .reserve(slots_bytes, MemoryClass::Ordinary)?;
+        ctx.charge_work(add(changes, 1)? as u64, 0)?;
+        let patch_keys = parts
+            .agent_resource_updates
+            .keys()
+            .try_fold(0usize, |total, key| add(total, key.len()))?;
+        // The patch map outlives the temporary source events. Its inline
+        // stock headers, keys and nodes need a separate owner until install;
+        // per-payer fees below cover the stock's child trees themselves.
+        let patch_nodes = requested_btree_bytes::<String, CommandAgentResourceUpdate>(changes)
+            .ok_or(PagedActionError::Invalid("command patch nodes"))?;
         let temporary = ctx.memory_budget().reserve(
-            mul(changes, size_of::<MemoryReservation>())?,
+            add(
+                add(patch_nodes, patch_keys)?,
+                mul(changes, size_of::<MemoryReservation>())?,
+            )?,
             MemoryClass::Ordinary,
         )?;
         let mut values = BTreeMap::new();
