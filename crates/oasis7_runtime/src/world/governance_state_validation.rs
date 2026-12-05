@@ -76,7 +76,17 @@ impl crate::world::World {
                                 new_key_proof,
                             } = row.authorized_action.action.as_ref()
                             {
-                                let depth = work.checked(state_depth.checked_add(8))?;
+                                // A signed inner context is invalid, but its
+                                // authorization validator scans the signature
+                                // key/value before rejecting that body. Admit
+                                // that actual depth before reading the text.
+                                let relative_depth = if body.authorization.signatures.is_empty() {
+                                    8
+                                } else {
+                                    9
+                                };
+                                let depth =
+                                    work.checked(state_depth.checked_add(relative_depth))?;
                                 work.depth(depth)?;
                                 // record.validate calls body.validate three
                                 // times (authorization + both role proofs).
@@ -119,7 +129,17 @@ impl crate::world::World {
                                 new_key_proof,
                             } = row.authorized_action.action.as_ref()
                             {
-                                let depth = work.checked(state_depth.checked_add(8))?;
+                                // A signed inner context is invalid, but its
+                                // authorization validator scans the signature
+                                // key/value before rejecting that body. Admit
+                                // that actual depth before reading the text.
+                                let relative_depth = if body.authorization.signatures.is_empty() {
+                                    8
+                                } else {
+                                    9
+                                };
+                                let depth =
+                                    work.checked(state_depth.checked_add(relative_depth))?;
                                 work.depth(depth)?;
                                 for _ in 0..6 {
                                     work.bootstrap_body(body)?;
