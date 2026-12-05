@@ -36,6 +36,11 @@ impl Error {
     }
 }
 trait WorkSink {
+    // Preserve the old correlation meter's empty-leaf charges. The new
+    // observer separately accounts for its own empty-leaf traversal visits.
+    fn empty_leaf(&self) -> Result<(), CanonicalCborStreamError> {
+        Ok(())
+    }
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), CanonicalCborStreamError>;
 }
 struct LegacySource<'a, A>(&'a A);
@@ -65,6 +70,9 @@ impl<A: WorkSink> Trace<'_, A> {
     }
     fn text(&self, v: &str) -> Result<(), Error> {
         self.add(1, v.len())?;
+        if v.is_empty() {
+            self.source.empty_leaf().map_err(Error::Work)?;
+        }
         for part in v.as_bytes().chunks(8192) {
             self.source
                 .charge_work(1 + (part.len() as u64).saturating_mul(4), part.len() as u64)
@@ -94,6 +102,9 @@ impl<'a, A: WorkSink> ser::Serializer for Trace<'a, A> {
     }
     fn serialize_bytes(self, v: &[u8]) -> Result<(), Error> {
         self.add(1, v.len())?;
+        if v.is_empty() {
+            self.source.empty_leaf().map_err(Error::Work)?;
+        }
         for part in v.chunks(8192) {
             self.source
                 .charge_work(1 + part.len() as u64, part.len() as u64)
@@ -318,6 +329,9 @@ pub fn prepay_json_source_scan_v1<T: Serialize + ?Sized, E>(
         first: std::cell::RefCell<Option<E>>,
     }
     impl<F: FnMut(u64, u64) -> Result<(), E> + ?Sized, E> WorkSink for Callback<'_, F, E> {
+        fn empty_leaf(&self) -> Result<(), CanonicalCborStreamError> {
+            self.charge_work(1, 0)
+        }
         fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), CanonicalCborStreamError> {
             if self.first.borrow().is_some() {
                 return Err(CanonicalCborStreamError::Poisoned);
@@ -500,5 +514,33 @@ mod source_scan_tests {
         assert_eq!(calls, 1);
         assert!(!after.get());
         assert!(!json_entered);
+    }
+    #[test]
+    fn source_scan_charges_each_empty_leaf_without_changing_legacy_work() {
+        let values = vec![String::new(); 32];
+        let legacy = Meter::new();
+        assert_eq!(trace_size(&values, &legacy).unwrap(), (34, 0));
+        assert_eq!(*legacy.calls.borrow(), vec![(1, 0), (1, 0)]);
+        let mut remaining = 2u64;
+        assert_eq!(
+            prepay_json_source_scan_v1(&values, &mut |v, _| {
+                remaining = remaining.checked_sub(v).ok_or("empty leaf visits")?;
+                Ok(())
+            }),
+            Err("empty leaf visits")
+        );
+        struct EmptyBytes;
+        impl Serialize for EmptyBytes {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_bytes(&[])
+            }
+        }
+        let legacy = Meter::new();
+        assert_eq!(trace_size(&EmptyBytes, &legacy).unwrap(), (1, 0));
+        assert!(legacy.calls.borrow().is_empty());
+        assert_eq!(
+            prepay_json_source_scan_v1(&EmptyBytes, &mut |_, _| Err("empty bytes visit")),
+            Err("empty bytes visit")
+        );
     }
 }
