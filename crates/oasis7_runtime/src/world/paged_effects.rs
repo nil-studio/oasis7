@@ -9,7 +9,7 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
-pub(super) use receipt::ReceiptAllocations;
+pub(super) use receipt::{ReceiptAllocations, PreparedAuditData};
 use receipt::{ReceiptFrameState, ReadyReceiptFrame, ReceiptIo};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);

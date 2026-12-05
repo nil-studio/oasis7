@@ -249,7 +249,7 @@ impl World {
         let issuer=&grant.issuer;
         work.lookup(state.authority_records.len(),&issuer.issuer_id)?;
         let authority=state.authority_records.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no finalized authority record"))?;
-        work.validate_record(authority)?;
+        validate_authority_record_with_validation(authority,work)?;
         work.lookup(state.authority_finality_proofs.len(),&issuer.issuer_id)?;
         let proof=state.authority_finality_proofs.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no replayable finality proof"))?;
         work.proof(self,authority,proof)?;
@@ -264,7 +264,7 @@ impl World {
             || grant.audience.finality_epoch!=authority.finality_epoch {
             return Err(work.denied("grant issuer or governance finality binding mismatch"));
         }
-        let key=work.public_key(&authority.public_key_hex)?;
+        let key=work.public_key(&authority.public_key_hex,validation_work::AuthorityKeyPurpose::Issuer)?;
         for encoded in [&issuer.signature,&grant.issuance_signature] {
             work.charge(1,encoded.len() as u64)?;
             let signature_hex=encoded.strip_prefix("ed25519:").ok_or_else(||work.denied("issuer signature algorithm is not ed25519"))?;
@@ -291,70 +291,49 @@ impl World {
 
 }
 
-pub(super) fn validate_authority_record(
-    record: &CapabilityAuthorityRecord,
-) -> Result<(), WorldError> {
-    for (field, value) in [
-        ("issuer_id", record.issuer_id.as_str()),
-        ("issuer_kind", record.issuer_kind.as_str()),
-        ("key_id", record.key_id.as_str()),
-        ("public_key_hex", record.public_key_hex.as_str()),
-        ("finalized_receipt_id", record.finalized_receipt_id.as_str()),
-        ("world_id", record.world_id.as_str()),
-        ("branch_id", record.branch_id.as_str()),
-        ("finality_block_hash", record.finality_block_hash.as_str()),
-        ("finality_status", record.finality_status.as_str()),
-    ] {
-        if value.trim().is_empty() {
-            return Err(deny(format!("authority record {field} is required")));
-        }
+pub(super) fn validate_authority_record(record:&CapabilityAuthorityRecord)->Result<(),WorldError>{
+    validate_authority_record_with_validation(record,&mut validation_work::HotAuthorityValidation)
+}
+pub(in crate::world) fn validate_authority_record_with_validation<K:validation_work::AuthorityValidationWork>(record:&CapabilityAuthorityRecord,work:&mut K)->Result<(),K::Error>{
+    for(field,value)in [
+        ("issuer_id",record.issuer_id.as_str()),("issuer_kind",record.issuer_kind.as_str()),("key_id",record.key_id.as_str()),
+        ("public_key_hex",record.public_key_hex.as_str()),("finalized_receipt_id",record.finalized_receipt_id.as_str()),
+        ("world_id",record.world_id.as_str()),("branch_id",record.branch_id.as_str()),("finality_block_hash",record.finality_block_hash.as_str()),("finality_status",record.finality_status.as_str()),
+    ]{
+        work.charge(1,(value.len() as u64)*2)?;
+        if value.trim().is_empty(){return Err(work.missing_authority_field(field));}
     }
-    if !matches!(
-        record.issuer_kind.as_str(),
-        "governance" | "system" | "kernel_migration"
-    ) {
-        return Err(deny("authority record issuer kind is invalid"));
+    work.charge(3,2*("governance".len()+"system".len()+"kernel_migration".len()) as u64)?;
+    if !matches!(record.issuer_kind.as_str(),"governance"|"system"|"kernel_migration"){return Err(work.denied("authority record issuer kind is invalid"));}
+    work.charge(1,2*"finalized".len() as u64)?;
+    if record.finality_status!="finalized" {return Err(work.denied("authority record is not finalized"));}
+    if let Some(receipt)=&record.authority_rotation_receipt_id {
+        work.charge(1,2*receipt.len() as u64)?;
+        if receipt.trim().is_empty(){return Err(work.denied("capability authority rotation receipt cannot be empty"));}
     }
-    if record.finality_status != "finalized" {
-        return Err(deny("authority record is not finalized"));
+    work.public_key(&record.public_key_hex,validation_work::AuthorityKeyPurpose::Record)?;
+    work.charge(record.revoked_grant_ids.len() as u64,0)?;
+    for id in &record.revoked_grant_ids {
+        work.charge(1,2*id.len() as u64)?;
+        if id.trim().is_empty(){return Err(work.denied("authority record contains an invalid supersession id"));}
     }
-    if record
-        .authority_rotation_receipt_id
-        .as_deref()
-        .is_some_and(|receipt| receipt.trim().is_empty())
-    {
-        return Err(deny(
-            "capability authority rotation receipt cannot be empty",
-        ));
+    work.charge(record.superseded_by.len() as u64,0)?;
+    for(id,replacement)in &record.superseded_by {
+        let mut valid=!work.text_equal(id,replacement)?;
+        if valid {work.charge(1,64)?;valid=is_canonical_grant_id(id);}
+        if valid {work.charge(1,64)?;valid=is_canonical_grant_id(replacement);}
+        if valid {work.lookup(record.revoked_grant_ids.len(),replacement)?;valid=!record.revoked_grant_ids.contains(replacement);}
+        if !valid {return Err(work.denied("authority record contains an invalid supersession id"));}
     }
-    let key_bytes = hex::decode(record.public_key_hex.trim())
-        .map_err(|_| deny("authority record public key is invalid hex"))?;
-    let key_bytes: [u8; 32] = key_bytes
-        .try_into()
-        .map_err(|_| deny("authority record public key length is invalid"))?;
-    VerifyingKey::from_bytes(&key_bytes)
-        .map_err(|_| deny("authority record public key is invalid"))?;
-    if record
-        .revoked_grant_ids
-        .iter()
-        .any(|grant_id| grant_id.trim().is_empty())
-        || record.superseded_by.iter().any(|(grant_id, replacement)| {
-            grant_id == replacement
-                || !is_canonical_grant_id(grant_id)
-                || !is_canonical_grant_id(replacement)
-                || record.revoked_grant_ids.contains(replacement)
-        })
-    {
-        return Err(deny("authority record contains an invalid supersession id"));
-    }
-    for (grant_id, replacement_id) in &record.superseded_by {
-        let mut cursor = replacement_id.as_str();
-        let mut visited = BTreeSet::new();
-        while let Some(next_target) = record.superseded_by.get(cursor) {
-            if !visited.insert(cursor.to_string()) || next_target == grant_id {
-                return Err(deny("authority record supersession graph contains a cycle"));
-            }
-            cursor = next_target.as_str();
+    work.charge(record.superseded_by.len() as u64,0)?;
+    for(grant_id,replacement)in &record.superseded_by {
+        let mut cursor=replacement.as_str();
+        let mut visited=work.new_visited()?;
+        loop {
+            work.lookup(record.superseded_by.len(),cursor)?;
+            let Some(next)=record.superseded_by.get(cursor)else{break};
+            if !work.insert_visited(&mut visited,cursor)? || work.text_equal(next,grant_id)? {return Err(work.denied("authority record supersession graph contains a cycle"));}
+            cursor=next;
         }
     }
     Ok(())

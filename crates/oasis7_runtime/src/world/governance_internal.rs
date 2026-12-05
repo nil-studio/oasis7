@@ -1,5 +1,8 @@
 use super::*;
 use crate::GovernanceValidatorAdmissionStatus;
+#[path = "governance_finality_admission.rs"]
+mod admission;
+pub(in crate::world) use admission::Admission as FinalityAdmission;
 impl World {
     pub(crate) fn governance_finality_registry_epoch_snapshot(
         &self,
@@ -161,50 +164,58 @@ impl World {
     }
     pub(crate) fn validate_governance_finality_signer_registry(
         &self,
-        mut registry: GovernanceFinalitySignerRegistry,
+        registry: GovernanceFinalitySignerRegistry,
     ) -> Result<GovernanceFinalitySignerRegistry, WorldError> {
+        self.validate_finality_registry_with_admission(registry, &mut FinalityAdmission::hot())
+    }
+    pub(super) fn validate_finality_registry_with_admission<C: FnMut() -> bool>(
+        &self,
+        mut registry: GovernanceFinalitySignerRegistry,
+        work: &mut FinalityAdmission<'_, '_, C>,
+    ) -> Result<GovernanceFinalitySignerRegistry, WorldError> {
+        work.normalization(&registry)?;
         registry.slot_id = registry.slot_id.trim().to_string();
         if registry.slot_id.is_empty() {
-            return Err(WorldError::GovernancePolicyInvalid {
-                reason: "finality signer registry slot_id cannot be empty".to_string(),
-            });
+            return Err(work.error(
+                true,
+                format_args!("finality signer registry slot_id cannot be empty"),
+            ));
         }
         if registry.threshold == 0 {
-            return Err(WorldError::GovernancePolicyInvalid {
-                reason: format!(
+            return Err(work.error(
+                true,
+                format_args!(
                     "finality signer registry threshold must be > 0 slot_id={}",
                     registry.slot_id
                 ),
-            });
+            ));
         }
         let mut normalized_bindings = BTreeMap::new();
         let mut unique_public_keys = BTreeSet::new();
         for (node_id, public_key_hex) in registry.signer_bindings {
             let node_id = node_id.trim().to_string();
             if node_id.is_empty() {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: format!(
+                return Err(work.error(
+                    true,
+                    format_args!(
                         "finality signer registry node_id cannot be empty slot_id={}",
                         registry.slot_id
                     ),
-                });
+                ));
             }
             let public_key_hex = public_key_hex.trim().to_string();
-            decode_hex_array::<32>(
-                public_key_hex.as_str(),
-                format!(
-                    "finality signer public key slot_id={} node_id={node_id}",
-                    registry.slot_id
-                )
-                .as_str(),
-            )?;
+            let label = work.formatted(format_args!(
+                "finality signer public key slot_id={} node_id={node_id}",
+                registry.slot_id
+            ))?;
+            let label =
+                std::str::from_utf8(label.as_ref()).map_err(|_| WorldError::JournalMismatch)?;
+            decode_hex_array_with_admission::<32, _>(public_key_hex.as_str(), label, work)?;
             if !unique_public_keys.insert(public_key_hex.clone()) {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: format!(
+                return Err(work.error(true, format_args!(
                         "finality signer registry public key must be unique slot_id={} public_key={}",
                         registry.slot_id, public_key_hex
-                    ),
-                });
+                    )));
             }
             normalized_bindings.insert(node_id, public_key_hex);
         }
@@ -212,28 +223,28 @@ impl World {
         for (node_id, stake) in registry.validator_stakes {
             let node_id = node_id.trim().to_string();
             if node_id.is_empty() {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: format!(
+                return Err(work.error(
+                    true,
+                    format_args!(
                         "finality signer registry stake node_id cannot be empty slot_id={}",
                         registry.slot_id
                     ),
-                });
+                ));
             }
             if !normalized_bindings.contains_key(node_id.as_str()) {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: format!(
+                return Err(work.error(true, format_args!(
                         "finality signer registry stake references unknown signer slot_id={} node_id={}",
                         registry.slot_id, node_id
-                    ),
-                });
+                    )));
             }
             if stake == 0 {
-                return Err(WorldError::GovernancePolicyInvalid {
-                    reason: format!(
+                return Err(work.error(
+                    true,
+                    format_args!(
                         "finality signer registry stake must be > 0 slot_id={} node_id={}",
                         registry.slot_id, node_id
                     ),
-                });
+                ));
             }
             normalized_stakes.insert(node_id, stake);
         }
@@ -243,26 +254,22 @@ impl World {
                 .or_insert(DEFAULT_GOVERNANCE_VALIDATOR_STAKE);
         }
         if normalized_bindings.len() < usize::from(registry.threshold) {
-            return Err(WorldError::GovernancePolicyInvalid {
-                reason: format!(
+            return Err(work.error(true, format_args!(
                     "finality signer registry threshold exceeds signer count slot_id={} threshold={} signers={}",
                     registry.slot_id,
                     registry.threshold,
                     normalized_bindings.len()
-                ),
-            });
+                )));
         }
         if registry.threshold_bps == 0 {
             registry.threshold_bps =
                 governance_threshold_bps(registry.threshold, normalized_bindings.len());
         }
         if registry.threshold_bps == 0 || registry.threshold_bps > 10_000 {
-            return Err(WorldError::GovernancePolicyInvalid {
-                reason: format!(
+            return Err(work.error(true, format_args!(
                     "finality signer registry threshold_bps must be within 1..=10000 slot_id={} threshold_bps={}",
                     registry.slot_id, registry.threshold_bps
-                ),
-            });
+                )));
         }
         registry.signer_bindings = normalized_bindings;
         registry.validator_stakes = normalized_stakes;
@@ -425,112 +432,159 @@ impl World {
         epoch_id: u64,
         certificate: &GovernanceFinalityCertificate,
     ) -> Result<(), WorldError> {
-        let snapshot = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
+        self.validate_finality_certificate_with_admission(
+            proposal_id,
+            manifest_hash,
+            epoch_id,
+            certificate,
+            &mut FinalityAdmission::hot(),
+        )
+    }
+    pub(in crate::world) fn validate_finality_certificate_with_admission<C: FnMut() -> bool>(
+        &self,
+        proposal_id: ProposalId,
+        manifest_hash: &str,
+        epoch_id: u64,
+        certificate: &GovernanceFinalityCertificate,
+        work: &mut FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
+        let fallback;
+        let snapshot =
+            if let Some(snapshot) = self.governance_finality_epoch_snapshots.get(&epoch_id) {
+                snapshot
+            } else {
+                if work.has_context() {
+                    return Err(work.error(
+                        false,
+                        format_args!(
+                            "authority finality requires a historical governance epoch snapshot"
+                        ),
+                    ));
+                }
+                fallback = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
+                &fallback
+            };
         let snapshot_min_unique_signers = snapshot.effective_min_unique_signers();
+        work.tree::<String, ()>(snapshot.signer_node_ids.len())?;
+        for node in &snapshot.signer_node_ids {
+            work.lookup(snapshot.signer_node_ids.len(), node.len())?;
+            work.text(node)?;
+        }
+        work.work(
+            8,
+            (manifest_hash.len()
+                + certificate.manifest_hash.len()
+                + certificate.validator_set_hash.len()
+                + snapshot.validator_set_hash.len()
+                + certificate.stake_root.len()
+                + snapshot.stake_root.len()) as u64,
+        )?;
         let epoch_signers: BTreeSet<String> = snapshot.signer_node_ids.iter().cloned().collect();
         if certificate.proposal_id != proposal_id {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "proposal_id mismatch: expected={} found={}",
                     proposal_id, certificate.proposal_id
                 ),
-            });
+            ));
         }
         if certificate.manifest_hash != manifest_hash {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: "manifest_hash mismatch".to_string(),
-            });
+            return Err(work.error(false, format_args!("manifest_hash mismatch")));
         }
         if certificate.consensus_height == 0 {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: "consensus_height must be > 0".to_string(),
-            });
+            return Err(work.error(false, format_args!("consensus_height must be > 0")));
         }
         if certificate.epoch_id != epoch_id {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "epoch_id mismatch: expected={} found={}",
                     epoch_id, certificate.epoch_id
                 ),
-            });
+            ));
         }
         if certificate.validator_set_hash.trim().is_empty() {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: "validator_set_hash must be non-empty".to_string(),
-            });
+            return Err(work.error(false, format_args!("validator_set_hash must be non-empty")));
         }
         if certificate.validator_set_hash != snapshot.validator_set_hash {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "validator_set_hash mismatch: epoch_id={} certificate={} snapshot={}",
                     epoch_id, certificate.validator_set_hash, snapshot.validator_set_hash
                 ),
-            });
+            ));
         }
         if certificate.stake_root.trim().is_empty() {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: "stake_root must be non-empty".to_string(),
-            });
+            return Err(work.error(false, format_args!("stake_root must be non-empty")));
         }
         if certificate.stake_root != snapshot.stake_root {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "stake_root mismatch: epoch_id={} certificate={} snapshot={}",
                     epoch_id, certificate.stake_root, snapshot.stake_root
                 ),
-            });
+            ));
         }
         if certificate.threshold_bps == 0 || certificate.threshold_bps > 10_000 {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "threshold_bps must be within 1..=10000: {}",
                     certificate.threshold_bps
                 ),
-            });
+            ));
         }
         if certificate.threshold_bps != snapshot.threshold_bps {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "threshold_bps mismatch: epoch_id={} certificate={} snapshot={}",
                     epoch_id, certificate.threshold_bps, snapshot.threshold_bps
                 ),
-            });
+            ));
         }
         let certificate_min_unique_signers = certificate.effective_min_unique_signers();
         if certificate_min_unique_signers == 0 {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: "min_unique_signers must be > 0".to_string(),
-            });
+            return Err(work.error(false, format_args!("min_unique_signers must be > 0")));
         }
         if certificate_min_unique_signers != snapshot_min_unique_signers {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "min_unique_signers mismatch: epoch_id={} certificate={} snapshot={}",
                     epoch_id, certificate_min_unique_signers, snapshot_min_unique_signers
                 ),
-            });
+            ));
         }
         if certificate.signatures.len() < certificate_min_unique_signers as usize {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(
+                false,
+                format_args!(
                     "signatures below min_unique_signers: signatures={} min_unique_signers={}",
                     certificate.signatures.len(),
                     certificate_min_unique_signers
                 ),
-            });
+            ));
         }
         // Finality authority follows the certificate epoch and its retained
         // admission/rotation history. Node identity remains the service binding.
+        work.admissions(&self.state.governance_validator_admissions)?;
         let mut historical_admissions = self.state.governance_validator_admissions.clone();
         for admission in historical_admissions.values_mut() {
+            work.work(1, 0)?;
             if admission.status == GovernanceValidatorAdmissionStatus::Revoked {
                 let revoked = admission.revoked_at_epoch.ok_or_else(|| {
-                    WorldError::GovernanceFinalityInvalid {
-                        reason: format!(
+                    work.error(
+                        false,
+                        format_args!(
                             "historical admission {} lacks revocation epoch",
                             admission.candidate_id
                         ),
-                    }
+                    )
                 })?;
                 if epoch_id < revoked {
                     // A retained revoked record still carries its original key,
@@ -547,60 +601,95 @@ impl World {
                 }
             }
         }
-        let epoch_registry = self
-            .resolve_governance_effective_finality_signer_registry_from_admissions_at_epoch(
-                &historical_admissions,
-                epoch_id,
-            )?;
+        let epoch_registry =
+            self.resolve_finality_registry_with_admission(&historical_admissions, epoch_id, work)?;
         for (node_id, signature_with_prefix) in &certificate.signatures {
+            work.lookup(epoch_signers.len(), node_id.len())?;
             if !epoch_signers.contains(node_id) {
-                return Err(WorldError::GovernanceFinalityInvalid {
-                    reason: format!(
+                return Err(work.error(
+                    false,
+                    format_args!(
                         "signer node_id={} is not part of finality epoch snapshot epoch_id={}",
                         node_id, epoch_id
                     ),
-                });
+                ));
             }
+            work.lookup(
+                epoch_registry
+                    .as_ref()
+                    .map_or(self.state.node_identity_bindings.len(), |registry| {
+                        registry.signer_bindings.len()
+                    }),
+                node_id.len(),
+            )?;
             let signer_public_key = match &epoch_registry {
                 Some(registry) => registry.signer_bindings.get(node_id).map(String::as_str),
                 // Preserve the explicit legacy local-signer contract when no
                 // registry is configured; never fall back for a missing member.
                 None => self.node_identity_public_key(node_id),
             }
-            .ok_or_else(|| WorldError::GovernanceFinalityInvalid {
-                reason: format!("untrusted finality signer node_id: {node_id} epoch: {epoch_id}"),
+            .ok_or_else(|| {
+                work.error(
+                    false,
+                    format_args!("untrusted finality signer node_id: {node_id} epoch: {epoch_id}"),
+                )
             })?;
             let signature_hex = signature_with_prefix
                 .strip_prefix(GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1)
-                .ok_or_else(|| WorldError::GovernanceFinalityInvalid {
-                    reason: format!("signature prefix mismatch for signer {node_id}"),
+                .ok_or_else(|| {
+                    work.error(
+                        false,
+                        format_args!("signature prefix mismatch for signer {node_id}"),
+                    )
                 })?;
-            let payload = GovernanceFinalityCertificate::signing_payload_v1(
+            work.work(1, signature_with_prefix.len() as u64)?;
+            let payload = work.formatted(format_args!(
+                "govfinal:ed25519:v1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 certificate.proposal_id,
-                certificate.manifest_hash.as_str(),
+                certificate.manifest_hash,
                 certificate.consensus_height,
                 certificate.epoch_id,
-                certificate.validator_set_hash.as_str(),
-                certificate.stake_root.as_str(),
+                certificate.validator_set_hash,
+                certificate.stake_root,
                 certificate.threshold_bps,
                 certificate_min_unique_signers,
-                node_id.as_str(),
-            );
-            let public_key_bytes =
-                decode_hex_array::<32>(signer_public_key, "governance finality signer public key")?;
-            let signature_bytes =
-                decode_hex_array::<64>(signature_hex, "governance finality signature")?;
+                node_id,
+            ))?;
+            let public_key_bytes = decode_hex_array_with_admission::<32, _>(
+                signer_public_key,
+                "governance finality signer public key",
+                work,
+            )?;
+            let signature_bytes = decode_hex_array_with_admission::<64, _>(
+                signature_hex,
+                "governance finality signature",
+                work,
+            )?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
-                WorldError::GovernanceFinalityInvalid {
-                    reason: format!("invalid signer public key for {node_id}"),
-                }
+                work.error(
+                    false,
+                    format_args!("invalid signer public key for {node_id}"),
+                )
             })?;
             let signature = Signature::from_bytes(&signature_bytes);
             verifying_key
-                .verify(payload.as_slice(), &signature)
-                .map_err(|error| WorldError::GovernanceFinalityInvalid {
-                    reason: format!("signature verification failed for {node_id}: {error}"),
+                .verify(payload.as_ref(), &signature)
+                .map_err(|error| {
+                    work.error(
+                        false,
+                        format_args!("signature verification failed for {node_id}: {error}"),
+                    )
                 })?;
+        }
+        work.tree::<String, ()>(certificate.signatures.len())?;
+        for node in certificate.signatures.keys() {
+            work.text(node)?;
+            work.lookup(certificate.signatures.len(), node.len())?;
+        }
+        for node in &snapshot.signer_node_ids {
+            work.lookup(snapshot.validator_stakes.len(), node.len())?;
+            work.lookup(certificate.signatures.len(), node.len())?;
+            work.lookup(snapshot.validator_stakes.len(), node.len())?;
         }
         let signed_signer_node_ids = certificate.signatures.keys().cloned().collect();
         let signed_stake_bps = governance_finality_signed_stake_bps(
@@ -609,12 +698,10 @@ impl World {
             &signed_signer_node_ids,
         );
         if signed_stake_bps < certificate.threshold_bps {
-            return Err(WorldError::GovernanceFinalityInvalid {
-                reason: format!(
+            return Err(work.error(false, format_args!(
                     "signed stake below threshold_bps: epoch_id={} signed_stake_bps={} threshold_bps={}",
                     epoch_id, signed_stake_bps, certificate.threshold_bps
-                ),
-            });
+                )));
         }
         Ok(())
     }
@@ -1007,3 +1094,7 @@ impl World {
 #[cfg(test)]
 #[path = "governance_finality_certificate_rotation_tests.rs"]
 mod certificate_rotation_tests;
+
+#[cfg(test)]
+#[path = "governance_paid_finality_tests.rs"]
+mod paid_finality_tests;

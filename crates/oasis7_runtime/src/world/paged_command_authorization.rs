@@ -1,8 +1,14 @@
 //! Paid concrete authorization-map preparation for the sole command owner.
 //! A prepared key skeleton is not an authorization verdict or a durable ACK.
+#[path = "paged_command_authority.rs"]
+pub(in crate::world) mod authority;
+#[path = "paged_command_event_memory.rs"]
+mod event_memory;
 #[path = "paged_command_json.rs"]
 mod json;
 use crate::world::World;
+use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
+pub(in crate::world) use event_memory::command_event_allocation;
 pub(in crate::world) use json::{
     PaidCommandJson, audience as command_audience_json, grant as command_grant_json,
     presenter as command_presenter_json, subject as command_subject_json,
@@ -20,7 +26,7 @@ pub(in crate::world) struct PreparedCommandAuthorization {
     grants: PreparedMap<Value>,
     nonces: PreparedMap<CapabilityAuthorizationNonceRecord>,
     budgets: PreparedMap<CapabilityBudgetAccount>,
-    audits: PreparedMap<CapabilityAuthorizationAuditReceipt>,
+    audits: PreparedAuditMap,
     context: Option<PreparedMap<CapabilityInvocationContext>>,
     root: Option<OwnedRoot>,
 }
@@ -31,7 +37,24 @@ pub(in crate::world) struct CommandAllocations {
     budgets: MapAllocations,
     audits: MapAllocations,
     contexts: MapAllocations,
-    root_fee: Option<MemoryReservation>,
+}
+struct PreparedAuditMap {
+    map: PreparedMap<CapabilityAuthorizationAuditReceipt>,
+    data: PreparedAuditData,
+}
+impl PreparedAuditMap {
+    fn proposal(&self) -> (&str, &CapabilityAuthorizationAuditReceipt) {
+        self.map.proposal()
+    }
+    fn install(
+        self,
+        target: &mut BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
+        previous: &mut MapAllocations,
+        receipts: &mut ReceiptAllocations,
+    ) {
+        self.map.install(target, previous);
+        self.data.install(receipts);
+    }
 }
 struct OwnedRoot {
     value: String,
@@ -53,25 +76,30 @@ fn mul(a: usize, b: usize) -> Result<usize, PagedActionError> {
 /// Ordered alongside the actual World map. None denotes pre-existing Hot data,
 /// never an assertion that new values require no charge.
 #[derive(Default)]
-struct MapAllocations {
+pub(super) struct MapAllocations {
     values: Vec<Option<MemoryReservation>>,
     values_fee: Option<MemoryReservation>,
     structure_fee: Option<MemoryReservation>,
 }
 /// The new V must already have its complete dynamic graph admitted. Its key is
 /// admitted independently as part of the exact key/node skeleton below.
-struct Admitted<V> {
+pub(super) struct Admitted<V> {
     value: V,
     fee: MemoryReservation,
 }
-struct Update<V> {
+pub(super) struct Update<V> {
     key: String,
     value: V,
     fee: MemoryReservation,
     _key_fee: MemoryReservation,
 }
+impl<V> Admitted<V> {
+    pub(super) fn new(value: V, fee: MemoryReservation) -> Self {
+        Self { value, fee }
+    }
+}
 impl<V> Update<V> {
-    fn new<C: FnMut() -> bool>(
+    pub(super) fn new<C: FnMut() -> bool>(
         key: &str,
         admitted: Admitted<V>,
         ctx: &mut ControlPageContext<'_, C>,
@@ -99,7 +127,7 @@ fn tree_comparisons(count: usize, calls: usize) -> Result<usize, PagedActionErro
     let depth = (usize::BITS - count.max(1).leading_zeros()) as usize;
     mul(mul(11, depth)?, calls)
 }
-struct PreparedMap<V> {
+pub(super) struct PreparedMap<V> {
     skeleton: BTreeMap<String, V>,
     old_positions: Vec<usize>,
     values: Vec<Option<MemoryReservation>>,
@@ -114,7 +142,7 @@ impl<V> PreparedMap<V> {
         let update = self.update.as_ref().expect("prepared command proposal");
         (&update.key, &update.value)
     }
-    fn prepare<C: FnMut() -> bool>(
+    pub(super) fn prepare<C: FnMut() -> bool>(
         base: &BTreeMap<String, V>,
         update: Update<V>,
         empty: fn() -> V,
@@ -205,7 +233,11 @@ impl<V> PreparedMap<V> {
             _positions_fee: positions_fee,
         })
     }
-    fn install(mut self, target: &mut BTreeMap<String, V>, previous: &mut MapAllocations) {
+    pub(super) fn install(
+        mut self,
+        target: &mut BTreeMap<String, V>,
+        previous: &mut MapAllocations,
+    ) {
         let update = self.update.take().expect("prepared command update");
         let mut old_fees = std::mem::take(&mut previous.values).into_iter();
         for ((key, value), &position) in std::mem::take(target).into_iter().zip(&self.old_positions)
@@ -253,8 +285,25 @@ impl PreparedCommandAuthorization {
         world: &World,
         values: CommandAuthorizationValues,
         previous: &CommandAllocations,
+        receipts: &ReceiptAllocations,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, PagedActionError> {
+        let audit_bytes = audit_data_bytes(&values.audit.value, ctx)?;
+        let data = PreparedAuditData::prepare(&values.audit.key, audit_bytes, receipts, ctx)?;
+        let mut audits = PreparedAuditMap {
+            map: PreparedMap::prepare(
+                &world.capability_authorization_receipts,
+                values.audit,
+                empty_audit,
+                &previous.audits,
+                ctx,
+            )?,
+            data,
+        };
+        audits.data.partition(
+            &mut audits.map.update.as_mut().expect("prepared audit").fee,
+            audit_bytes,
+        )?;
         Ok(Self {
             grants: PreparedMap::prepare(
                 &world.capability_grants_v2,
@@ -277,13 +326,7 @@ impl PreparedCommandAuthorization {
                 &previous.budgets,
                 ctx,
             )?,
-            audits: PreparedMap::prepare(
-                &world.capability_authorization_receipts,
-                values.audit,
-                empty_audit,
-                &previous.audits,
-                ctx,
-            )?,
+            audits,
             root: None,
             context: match values.context {
                 Some(update) => Some(PreparedMap::prepare(
@@ -375,7 +418,12 @@ impl PreparedCommandAuthorization {
     }
 }
 impl ReadyCommandAuthorization {
-    pub(in crate::world) fn install(self, world: &mut World, previous: &mut CommandAllocations) {
+    pub(in crate::world) fn install(
+        self,
+        world: &mut World,
+        previous: &mut CommandAllocations,
+        receipts: &mut ReceiptAllocations,
+    ) {
         let PreparedCommandAuthorization {
             grants,
             nonces,
@@ -390,6 +438,7 @@ impl ReadyCommandAuthorization {
         audits.install(
             &mut world.capability_authorization_receipts,
             &mut previous.audits,
+            receipts,
         );
         if let Some(context) = context {
             context.install(
@@ -401,7 +450,7 @@ impl ReadyCommandAuthorization {
             &mut world.capability_authorization_root,
             self.root.value,
         ));
-        previous.root_fee = Some(self.root.fee);
+        receipts.replace_root_fee(self.root.fee);
     }
 }
 fn empty_nonce() -> CapabilityAuthorizationNonceRecord {
@@ -487,3 +536,31 @@ fn empty_audit() -> CapabilityAuthorizationAuditReceipt {
 #[cfg(test)]
 #[path = "paged_command_authorization_tests.rs"]
 mod tests;
+
+fn audit_data_bytes<C: FnMut() -> bool>(
+    audit: &CapabilityAuthorizationAuditReceipt,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize, PagedActionError> {
+    ctx.charge_work(audit.committed_effect_receipt_ids.len() as u64, 0)?;
+    let mut bytes = requested_btree_bytes::<String, ()>(audit.committed_effect_receipt_ids.len())
+        .ok_or(PagedActionError::Invalid("audit Set allocation"))?;
+    bytes = add(
+        bytes,
+        audit
+            .committed_effect_receipt_id
+            .as_ref()
+            .map_or(0, String::capacity),
+    )?;
+    for id in &audit.committed_effect_receipt_ids {
+        bytes = add(bytes, id.capacity())?;
+    }
+    Ok(bytes)
+}
+
+pub(in crate::world) struct IndexedCommandRequest<'a> {
+    pub(in crate::world) grant: &'a oasis7_wasm_abi::CapabilityGrantV2,
+    pub(in crate::world) catalog: &'a oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    pub(in crate::world) response: &'a oasis7_wasm_abi::AgentCommandResponse,
+    pub(in crate::world) sandbox: &'a mut dyn oasis7_wasm_abi::ModuleSandbox,
+    pub(in crate::world) staged_context: Option<&'a (String, CapabilityInvocationContext)>,
+}

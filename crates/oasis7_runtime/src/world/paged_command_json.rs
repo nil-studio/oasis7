@@ -326,6 +326,11 @@ pub(in crate::world) struct PaidCommandJson {
     pub(super) value: Value,
     pub(super) fee: MemoryReservation,
 }
+impl std::borrow::Borrow<Value> for PaidCommandJson {
+    fn borrow(&self) -> &Value {
+        &self.value
+    }
+}
 impl PaidCommandJson {
     pub(in crate::world) fn value(&self) -> &Value {
         &self.value
