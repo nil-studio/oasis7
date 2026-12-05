@@ -252,9 +252,9 @@ impl<C: FnMut() -> bool> Paid<'_, '_, C> {
             .charge_work(comparisons as u64, mul(mul(comparisons, bytes)?, 2)? as u64)?;
         Ok(())
     }
-    fn json_hash<T: Serialize + ?Sized>(
+    fn json_hash(
         &mut self,
-        value: &T,
+        value: &[TickEventHashInput<'_>],
         tick: u64,
     ) -> Result<PaidHash, PagedActionError> {
         use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
@@ -262,6 +262,13 @@ impl<C: FnMut() -> bool> Paid<'_, '_, C> {
         // The closed JSON serializer's own lexical errors are fixed messages;
         // guest/provider diagnostics never enter this private serializer.
         let error_fee = self.reserve(1024)?;
+        // A typed serializer rejection belongs to the original JSON kernel;
+        // a real work/cancellation failure remains fatal with its exact cause.
+        let _walk_complete =
+            oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
+                value,
+                &mut |visits, bytes| self.ctx.charge_work(visits, bytes),
+            )?;
         let value = match hash_json_with_work_v1(value, &mut |v, b| self.ctx.charge_work(v, b)) {
             Ok(value) => value,
             Err(JsonHashWorkErrorV1::Work(error)) => return Err(error.into()),
@@ -450,18 +457,47 @@ impl<C: FnMut() -> bool> ChainWork for Paid<'_, '_, C> {
         }
         self.json_hash(&inputs, tick)
     }
-    fn state_hash(&mut self, world: &World, _tick: u64) -> Result<Self::Hash, Self::Error> {
-        Ok(PaidHash::Projection(
-            crate::world::paged_actions::commands::plain_state_root(world, self.ctx)?,
-        ))
+    fn state_hash(&mut self, world: &World, tick: u64) -> Result<Self::Hash, Self::Error> {
+        // The closed projection's codec errors are literal diagnostics. Keep
+        // this fallback scratch admitted before serialization; rotation errors
+        // carry their original, separately admitted backing through wrapping.
+        let error_fee = self.reserve(1024)?;
+        match crate::world::paged_actions::commands::plain_state_root(world, self.ctx) {
+            Ok(value) => Ok(PaidHash::Projection(value)),
+            Err(StageError::PaidWorld { error, _fee }) => {
+                Err(self.legacy_error(tick, LegacyError { value: error, _fee }))
+            }
+            Err(StageError::World(error)) => Err(self.legacy_error(
+                tick,
+                LegacyError {
+                    value: error,
+                    _fee: error_fee,
+                },
+            )),
+            Err(error) => Err(error.into()),
+        }
     }
     fn report(&mut self, _tick: u64, args: std::fmt::Arguments<'_>) -> Self::Error {
+        let mut root_fee = match self.reserve(size_of::<WorldError>()) {
+            Ok(fee) => fee,
+            Err(error) => return error,
+        };
         match self.text(args) {
-            Ok((reason, fee)) => StageError::PaidWorld {
-                error: WorldError::DistributedValidationFailed { reason },
-                _fee: fee,
+            Ok((reason, fee)) => {
+                // Value precedes its backing on every success/error exit.
+                let mut error = LegacyError {
+                    value: WorldError::DistributedValidationFailed { reason },
+                    _fee: fee,
+                };
+                if let Err(reason) = error._fee.merge(&mut root_fee) {
+                    return PagedActionError::Invalid(reason);
+                }
+                StageError::PaidWorld {
+                    error: error.value,
+                    _fee: error._fee,
+                }
+                .into()
             }
-            .into(),
             Err(error) => error,
         }
     }

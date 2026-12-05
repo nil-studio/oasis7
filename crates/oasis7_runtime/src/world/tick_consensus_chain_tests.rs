@@ -309,3 +309,108 @@ fn original_hot(world: &World) -> Option<TickConsensusDriftReport> {
     }
     None
 }
+
+#[test]
+fn paid_tick_chain_malformed_state_preserves_original_codec_report_and_backing() {
+    use oasis7_agent_api::world_action::{
+        Action, GovernanceAuthorizationV1, GovernanceAuthorizedActionV1,
+    };
+    use oasis7_world_state::governance::FinalityKeyRotationRecordV1;
+    let mut world = fixture();
+    let record = FinalityKeyRotationRecordV1 {
+        authorized_action: GovernanceAuthorizedActionV1 {
+            action: Box::new(Action::QueryObservation {
+                agent_id: "wrong-rotation-kind".into(),
+            }),
+            authorization: GovernanceAuthorizationV1 {
+                schema_version: 1,
+                world_id: String::new(),
+                chain_id: String::new(),
+                genesis_digest: String::new(),
+                parent_position: 0,
+                parent_record_id: String::new(),
+                parent_state_root: String::new(),
+                policy_digest: String::new(),
+                controller_account_id: String::new(),
+                nonce: 0,
+                valid_from_position: 0,
+                valid_through_position: 0,
+                signatures: BTreeMap::new(),
+            },
+        },
+        applied_at_tick: world.state.time,
+    };
+    world
+        .state
+        .governance_finality_key_rotations
+        .insert("malformed".into(), record.clone());
+    let expected = original_hot(&world).expect("original state serializer rejects wrong action");
+    assert!(
+        expected
+            .reason
+            .contains("rotation record does not retain a rotation action")
+    );
+    assert_eq!(
+        world.first_tick_consensus_drift().unwrap().reason,
+        expected.reason
+    );
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let error = ctx
+        .contribute(|ctx| check_chain(&world, &mut Paid { ctx }))
+        .unwrap_err();
+    assert!(
+        format!("{error:?}").contains(&format!("{:?}", expected.reason)),
+        "{error:?}"
+    );
+    assert!(ctx.is_poisoned());
+    assert_eq!(
+        world
+            .state
+            .governance_finality_key_rotations
+            .get("malformed"),
+        Some(&record)
+    );
+    drop(ctx);
+    assert!(memory.used() >= size_of::<WorldError>() + expected.reason.len());
+    drop(error);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn paid_tick_chain_short_json_source_work_preserves_fatal_resource_error() {
+    let world = fixture();
+    let inputs: Vec<_> = world
+        .journal
+        .events
+        .iter()
+        .map(|event| TickEventHashInput {
+            id: event.id,
+            caused_by: &event.caused_by,
+            body: &event.body,
+        })
+        .collect();
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut short = work();
+    short.bytes_remaining = 2048;
+    let mut ctx = ControlPageContext::new(&memory, &mut q, short, 1_000_000, || false).unwrap();
+    let error = ctx
+        .contribute(|ctx| Paid { ctx }.json_hash(&inputs, world.state.time))
+        .err()
+        .expect("short source scan work");
+    let detail = format!("{error:?}");
+    assert!(
+        detail.contains("ResourceLimited") && detail.contains("control consumer bytes"),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains("PaidWorld"),
+        "work exhaustion is not a business drift: {detail}"
+    );
+    assert!(ctx.is_poisoned());
+    drop(error);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}

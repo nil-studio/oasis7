@@ -17,12 +17,12 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_command_replay_fields.rs"]
 mod replay;
+#[path = "paged_command_replay_modules.rs"]
+mod replay_modules;
 #[path = "paged_command_replay_resources.rs"]
 mod replay_resources;
 #[path = "paged_command_resource_backing.rs"]
 mod resource_backing;
-#[path = "paged_command_replay_modules.rs"]
-mod replay_modules;
 
 #[derive(Default)]
 pub(in crate::world) struct CommandFieldAllocations {
@@ -250,7 +250,7 @@ pub(super) fn command_state_root<C: FnMut() -> bool>(
 ) -> Result<ReservedValue<String>, PagedActionError> {
     use oasis7_world_state::state::{CommandStateOverlay, WorldStateProjection};
     ctx.contribute(|ctx| {
-        let validation = World::admit_state_rotation_validation(&world.state, ctx, 1, 1)
+        let validation = World::admit_state_rotation_validation(&world.state, ctx, 2, 1)
             .map_err(super::super::effects::stage_error)?;
         let projection = WorldStateProjection::borrowed(validation.state())
             .with_command_overlay(CommandStateOverlay {
@@ -271,18 +271,17 @@ pub(super) fn command_state_root<C: FnMut() -> bool>(
 pub(in crate::world) fn plain_state_root<C: FnMut() -> bool>(
     world: &World,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<ReservedValue<String>, PagedActionError> {
+) -> Result<ReservedValue<String>, crate::world::effect_event_stage::StageError> {
     use oasis7_world_state::state::WorldStateProjection;
-    ctx.contribute(|ctx| {
-        let validation = World::admit_state_rotation_validation(&world.state, ctx, 1, 1)
-            .map_err(super::super::effects::stage_error)?;
-        let projection = WorldStateProjection::borrowed(validation.state());
-        let result = hash_projection(world, &projection, ctx);
-        validation
-            .finish(result)
-            .map_err(super::super::effects::stage_error)
-    })
+    // Both callers already own the real ctx/TX contribution frame. Return the
+    // original paid codec error while that frame is still healthy so the TC
+    // caller can preserve the legacy drift wrapping before the frame latches.
+    let validation = World::admit_state_rotation_validation(&world.state, ctx, 2, 1)?;
+    let projection = WorldStateProjection::borrowed(validation.state());
+    let result = hash_projection(world, &projection, ctx);
+    validation.finish(result)
 }
+
 fn hash_projection<C: FnMut() -> bool>(
     world: &World,
     projection: &oasis7_world_state::state::WorldStateProjection<'_>,
@@ -298,6 +297,13 @@ fn hash_projection<C: FnMut() -> bool>(
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<String>, StageError> {
         let fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
+        // Prepay the source-field scan before serde_json searches for escapes.
+        // The original serializer retains the acceptance/error verdict.
+        let _walk_complete =
+            oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
+                value,
+                &mut |visits, bytes| ctx.charge_work(visits, bytes),
+            )?;
         let value =
             hash_json_with_work_v1(value, &mut |v, b| ctx.charge_work(v, b)).map_err(|error| {
                 match error {
