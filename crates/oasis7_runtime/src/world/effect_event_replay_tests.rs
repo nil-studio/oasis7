@@ -287,6 +287,10 @@ fn paid_replay_adopter_late_owned_limit_failure_drops_prepared_prefix() {
     )
     .err()
     .expect("the final original graph exceeds the concrete owned limit");
+    assert!(matches!(
+        error,
+        StageError::Control(ControlPageError::Invalid("Action original allocation"))
+    ));
     assert!(ctx.is_poisoned());
     assert_eq!(candidate.snapshot(), before);
     assert_eq!(candidate.journal, journal);
