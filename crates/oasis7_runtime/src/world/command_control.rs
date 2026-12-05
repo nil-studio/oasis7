@@ -9,6 +9,8 @@ use oasis7_world_state::control_page_cbor::{
     append_indexed_effect, contains_indexed_effect_reference, read_effect_owner_metadata,
 };
 use std::cell::RefCell;
+#[path = "command_links.rs"]
+mod links;
 mod sealed {
     pub trait Sealed {}
 }
