@@ -1027,3 +1027,38 @@ fn canonical_hash_data_uses_continuous_paid_work_and_matches_legacy() {
     }
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn canonical_data_bytes_match_the_old_envelope_without_unpaid_vec_growth() {
+    let value = oasis7_wasm_abi::ModuleCommandEnvelope {
+        namespace: "ordinary".into(),
+        name: "command".into(),
+        schema_version: 2,
+        schema_hash: "hash".repeat(16),
+        payload: (0..=255).collect(),
+    };
+    let expected = value.encode_canonical().unwrap();
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut io = ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    };
+    {
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let bytes = ctx.canonical_bytes(&value, expected.len()).unwrap();
+        assert_eq!(&**bytes, &expected);
+        assert_eq!(bytes.capacity(), expected.len());
+        assert_eq!(memory.used(), baseline + bytes.reserved_bytes());
+    }
+    assert_eq!(memory.used(), 0);
+    {
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        assert!(ctx.canonical_bytes(&value, expected.len() - 1).is_err());
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+    }
+    assert_eq!(memory.used(), 0);
+}
