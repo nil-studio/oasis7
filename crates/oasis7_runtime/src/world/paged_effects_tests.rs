@@ -3,6 +3,8 @@ use crate::world::paged_actions::tests::{
     Pages, bootstrap, limits, pages, parent, quota, source_page_charge, work,
 };
 use std::sync::atomic::Ordering;
+#[path = "paged_effects_qualification_tests.rs"]
+mod qualification;
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let value = bootstrap(world, p);
     let mut q = quota();
