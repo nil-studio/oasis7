@@ -2,7 +2,7 @@ use super::*;
 use crate::GovernanceValidatorAdmissionStatus;
 #[path = "governance_finality_admission.rs"]
 mod admission;
-pub(in crate::world) use admission::Admission as FinalityAdmission;
+pub(in crate::world) use admission::{Admission as FinalityAdmission, StateRotationValidation};
 impl World {
     pub(crate) fn governance_finality_registry_epoch_snapshot(
         &self,
@@ -432,11 +432,20 @@ impl World {
         epoch_id: u64,
         certificate: &GovernanceFinalityCertificate,
     ) -> Result<(), WorldError> {
+        let fallback;
+        let snapshot =
+            if let Some(snapshot) = self.governance_finality_epoch_snapshots.get(&epoch_id) {
+                snapshot
+            } else {
+                fallback = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
+                &fallback
+            };
         self.validate_finality_certificate_with_admission(
             proposal_id,
             manifest_hash,
             epoch_id,
             certificate,
+            snapshot,
             &mut FinalityAdmission::hot(),
         )
     }
@@ -446,39 +455,33 @@ impl World {
         manifest_hash: &str,
         epoch_id: u64,
         certificate: &GovernanceFinalityCertificate,
+        snapshot: &GovernanceFinalityEpochSnapshot,
         work: &mut FinalityAdmission<'_, '_, C>,
     ) -> Result<(), WorldError> {
-        work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
-        let fallback;
-        let snapshot =
-            if let Some(snapshot) = self.governance_finality_epoch_snapshots.get(&epoch_id) {
-                snapshot
-            } else {
-                if work.has_context() {
-                    return Err(work.error(
-                        false,
-                        format_args!(
-                            "authority finality requires a historical governance epoch snapshot"
-                        ),
-                    ));
-                }
-                fallback = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
-                &fallback
-            };
+        // Both the retained epoch snapshot and certificate have one nested
+        // signer collection. The raw UTF-8 signing message does not reset this
+        // caller's logical metadata depth allowance.
+        work.depth(2)?;
         let snapshot_min_unique_signers = snapshot.effective_min_unique_signers();
         work.tree::<String, ()>(snapshot.signer_node_ids.len())?;
         for node in &snapshot.signer_node_ids {
             work.lookup(snapshot.signer_node_ids.len(), node.len())?;
             work.text(node)?;
         }
-        work.work(
-            8,
-            (manifest_hash.len()
-                + certificate.manifest_hash.len()
-                + certificate.validator_set_hash.len()
-                + snapshot.validator_set_hash.len()
-                + certificate.stake_root.len()
-                + snapshot.stake_root.len()) as u64,
+        // The two certificate roots are each trimmed and then compared with
+        // the snapshot. Admit the extra trim reads, not just the Eq operands.
+        work.texts_work(
+            10,
+            &[
+                manifest_hash,
+                &certificate.manifest_hash,
+                &certificate.validator_set_hash,
+                &snapshot.validator_set_hash,
+                &certificate.stake_root,
+                &snapshot.stake_root,
+                &certificate.validator_set_hash,
+                &certificate.stake_root,
+            ],
         )?;
         let epoch_signers: BTreeSet<String> = snapshot.signer_node_ids.iter().cloned().collect();
         if certificate.proposal_id != proposal_id {
@@ -634,6 +637,7 @@ impl World {
                     format_args!("untrusted finality signer node_id: {node_id} epoch: {epoch_id}"),
                 )
             })?;
+            work.work(1, signature_with_prefix.len() as u64)?;
             let signature_hex = signature_with_prefix
                 .strip_prefix(GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1)
                 .ok_or_else(|| {
@@ -642,7 +646,6 @@ impl World {
                         format_args!("signature prefix mismatch for signer {node_id}"),
                     )
                 })?;
-            work.work(1, signature_with_prefix.len() as u64)?;
             let payload = work.formatted(format_args!(
                 "govfinal:ed25519:v1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 certificate.proposal_id,
@@ -665,6 +668,7 @@ impl World {
                 "governance finality signature",
                 work,
             )?;
+            work.work(1, 32)?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
                 work.error(
                     false,
@@ -672,6 +676,10 @@ impl World {
                 )
             })?;
             let signature = Signature::from_bytes(&signature_bytes);
+            work.work(
+                1 + (payload.as_ref().len() as u64).div_ceil(64),
+                (payload.as_ref().len() + 64) as u64,
+            )?;
             verifying_key
                 .verify(payload.as_ref(), &signature)
                 .map_err(|error| {

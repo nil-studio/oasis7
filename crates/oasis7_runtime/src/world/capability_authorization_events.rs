@@ -113,14 +113,14 @@ impl World {
         work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
     ) -> Result<(), WorldError> {
         work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
-        if !self
+        let Some(snapshot) = self
             .governance_finality_epoch_snapshots
-            .contains_key(&certificate.epoch_id)
-        {
+            .get(&certificate.epoch_id)
+        else {
             return Err(work.authorization_error(format_args!(
                 "authority finality requires a historical governance epoch snapshot",
             )));
-        }
+        };
         work.lookup(self.proposals.len(), 8)?;
         let proposal = self
             .proposals
@@ -147,6 +147,10 @@ impl World {
             certificate.manifest_hash.as_str(),
             certificate.epoch_id,
             certificate,
+            // The original authority entry already requires this exact map
+            // member before any certificate/proof verification. No paid
+            // fallback policy or caller-reported snapshot is introduced.
+            snapshot,
             work,
         )
         .map_err(|error| {
@@ -286,6 +290,7 @@ impl World {
                         "capability authority proof signature length is invalid: {node_id}"
                     ))
                 })?;
+            work.work(1, 32)?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
                 work.authorization_error(format_args!(
                     "capability authority proof signer key is invalid: {node_id}"
