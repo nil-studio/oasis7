@@ -4,6 +4,10 @@
 pub(in crate::world) mod authority;
 #[path = "paged_command_event_memory.rs"]
 mod event_memory;
+#[path = "paged_command_input.rs"]
+pub(in crate::world) mod input;
+#[path = "paged_command_indexed_input.rs"]
+mod indexed_input;
 #[path = "paged_command_json.rs"]
 mod json;
 #[path = "paged_command_owned.rs"]
@@ -129,11 +133,11 @@ impl<V> Update<V> {
         })
     }
 }
-// Qualified std BTree nodes have at most 11 keys; every non-leaf has at
+// Qualified std BTree nodes have at most 11 keys plus a node visit; every non-leaf has at
 // least two children. bit_length(count) therefore bounds visited levels.
 fn tree_comparisons(count: usize, calls: usize) -> Result<usize, PagedActionError> {
     let depth = (usize::BITS - count.max(1).leading_zeros()) as usize;
-    mul(mul(11, depth)?, calls)
+    mul(mul(12, depth)?, calls)
 }
 pub(super) struct PreparedMap<V> {
     skeleton: BTreeMap<String, V>,
