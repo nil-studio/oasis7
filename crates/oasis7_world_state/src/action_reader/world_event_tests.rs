@@ -193,3 +193,146 @@ fn world_event_reader_real_memory_failure_and_decimal_source_domain() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+fn nested_event() -> WorldEvent {
+    let mut payload = serde_json::Value::String("深".repeat(512));
+    for _ in 0..8 {
+        payload = serde_json::Value::Array(vec![payload]);
+    }
+    WorldEvent {
+        id: 17,
+        time: 41,
+        caused_by: Some(CausedBy::Action(99)),
+        body: WorldEventBody::ModuleEmitted(oasis7_wasm_abi::ModuleEmitEvent {
+            module_id: "real-module".into(),
+            trace_id: "real-trace".into(),
+            kind: "nested-data".into(),
+            payload,
+        }),
+    }
+}
+
+#[test]
+fn world_event_consumer_depth_has_an_exact_relative_boundary() {
+    let original = nested_event();
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&original).unwrap();
+    let attempt = |depth, offset| {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = pages::io();
+        let mut limits = work();
+        limits.max_depth = depth;
+        let mut ctx = ControlPageContext::new(&memory, &mut io, limits, 10_000, || false).unwrap();
+        let result = ctx.decode_world_event_original_at_depth(&bytes, 4 << 20, offset);
+        let accepted = result.is_ok();
+        match &result {
+            Ok(value) => assert_eq!(value.value(), &original),
+            Err(_) => assert!(ctx.is_poisoned()),
+        }
+        assert_eq!(ctx.work.as_ref().unwrap().max_depth, depth);
+        drop(result);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        accepted
+    };
+    // Independent finite contexts locate the actual combined preflight,
+    // generated reader and canonical comparison boundary for this original.
+    let minimum = (0..=64).find(|&depth| attempt(depth, 0)).unwrap();
+    assert!((8..64).contains(&minimum));
+    assert!(!attempt(minimum, 1));
+    assert!(attempt(minimum + 1, 1));
+    assert!(!attempt(minimum + 1, 2));
+}
+
+#[test]
+fn world_event_depth_scope_keeps_remaining_work_and_restores_the_caller_limit() {
+    let original = nested_event();
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&original).unwrap();
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = pages::io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10_000, || false).unwrap();
+    let visits = ctx.work.as_ref().unwrap().visits_remaining;
+    let charged_bytes = ctx.work.as_ref().unwrap().bytes_remaining;
+    let first = ctx
+        .decode_world_event_original_at_depth(&bytes, 4 << 20, 1)
+        .unwrap();
+    let after_visits = ctx.work.as_ref().unwrap().visits_remaining;
+    let after_bytes = ctx.work.as_ref().unwrap().bytes_remaining;
+    assert!(after_visits < visits);
+    assert!(after_bytes < charged_bytes);
+    ctx.charge_work_at_depth(0, 0, 64).unwrap();
+    let second = ctx.decode_world_event_original(&bytes, 4 << 20).unwrap();
+    assert_eq!(first.value(), second.value());
+    assert!(ctx.work.as_ref().unwrap().visits_remaining < after_visits);
+    assert!(ctx.work.as_ref().unwrap().bytes_remaining < after_bytes);
+    let before = memory.used();
+    let visits = ctx.work.as_ref().unwrap().visits_remaining;
+    let charged_bytes = ctx.work.as_ref().unwrap().bytes_remaining;
+    assert!(matches!(
+        ctx.decode_world_event_original_at_depth(&[], 4 << 20, usize::MAX),
+        Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+            "WorldEvent consumer depth"
+        )))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(ctx.work.as_ref().unwrap().max_depth, 64);
+    assert_eq!(ctx.work.as_ref().unwrap().visits_remaining, visits);
+    assert_eq!(ctx.work.as_ref().unwrap().bytes_remaining, charged_bytes);
+    assert_eq!(memory.used(), before);
+    drop(ctx);
+    assert_eq!(first.value(), &original);
+    drop(first);
+    drop(second);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn world_event_depth_scope_cancellation_and_panic_release_the_owned_graph() {
+    use std::cell::Cell;
+    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&nested_event()).unwrap();
+    for panic in [false, true] {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = pages::io();
+        let hit = Cell::new(false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10_000, || {
+            if memory.used() > size_of::<WorldEvent>() + 2048 {
+                hit.set(true);
+                assert!(!panic, "after actual typed graph allocation");
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap();
+        let baseline = memory.used();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ctx.decode_world_event_original_at_depth(&bytes, 4 << 20, 1)
+        }));
+        assert!(hit.get(), "cancellation observes an actual owned graph");
+        if panic {
+            assert!(result.is_err());
+        } else {
+            let error = match result {
+                Ok(Err(error)) => error,
+                Ok(Ok(_)) => panic!("cancellation unexpectedly accepted an event"),
+                Err(_) => panic!("cancellation unexpectedly unwound"),
+            };
+            eprintln!("actual owned-phase cancellation: {error:?}");
+            assert!(
+                matches!(
+                    error,
+                    ControlPageError::Value(ValueTreeError::Cancelled)
+                        | ControlPageError::Canonical(CanonicalCborStreamError::Cancelled)
+                ),
+                "{error:?}"
+            );
+        }
+        assert!(ctx.is_poisoned());
+        // A canonical panic may consume work; never recreate its counter.
+        if let Some(work) = &ctx.work {
+            assert_eq!(work.max_depth, 64);
+        }
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
