@@ -513,7 +513,8 @@ mod linux_raw {
         };
         // This program observes the actual SDK input. Only the prior state has
         // the full CBOR marker; no host-side switch or fabricated raw result.
-        let comparisons = marker.iter().enumerate().map(|(offset, byte)| format!(
+        let first_byte = marker[0];
+        let comparisons = marker.iter().enumerate().skip(1).map(|(offset, byte)| format!(
             "local.get $p local.get $i i32.add i32.const {offset} i32.add i32.load8_u i32.const {byte} i32.eq i32.and"
         )).collect::<Vec<_>>().join("\n");
         format!(
@@ -524,8 +525,11 @@ mod linux_raw {
                 (local $i i32) (local $found i32)
                 block $done loop $scan
                     local.get $i i32.const {} i32.add local.get $n i32.gt_u br_if $done
-                    i32.const 1 {comparisons}
-                    if i32.const 1 local.set $found br $done end
+                    local.get $p local.get $i i32.add i32.load8_u i32.const {first_byte} i32.eq
+                    if
+                        i32.const 1 {comparisons}
+                        if i32.const 1 local.set $found br $done end
+                    end
                     local.get $i i32.const 1 i32.add local.set $i br $scan
                 end end
                 local.get $found if (result i32 i32)
