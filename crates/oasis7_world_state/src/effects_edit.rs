@@ -377,6 +377,57 @@ pub fn read_indexed_effect_receipt_link<
         })
     })
 }
+/// Remove one validated closure's wire-key link while retaining its originals.
+/// This DATA contribution grants no receipt, execution or recovery authority.
+pub fn remove_indexed_effect_receipt_link<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    tx: &mut ExecutionTransaction<'_, M>,
+    source: &R,
+    sink: &mut W,
+    ctx: &mut ControlPageContext<'_, C>,
+    birth: Option<u64>,
+    id: &str,
+    maximum: usize,
+) -> Result<()> {
+    tx.contribute(|tx| {
+        ctx.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let mut io = OrderIo::new(tx, source, sink, ctx, OrderKind::Links)?;
+            let (_, head) = checked(&mut io)?;
+            let key = identity_key_parts(birth, id, io.ctx)?;
+            io.kind = OrderKind::Links;
+            io.delete(&key.text)?;
+            super::command_finalize::set_pending_eligibility(
+                &mut io, &head, None, &key.text, &key.text, maximum, true,
+            )?;
+            if let Some((era, id)) = key
+                .text
+                .strip_prefix("effect:v2:")
+                .and_then(|s| s.split_once(':'))
+                && !era.is_empty()
+                && era.len() <= 20
+                && (era == "0" || !era.starts_with('0'))
+                && era.bytes().all(|b| b.is_ascii_digit())
+                && let Ok(era) = era.parse::<u64>()
+            {
+                super::command_finalize::set_pending_eligibility(
+                    &mut io,
+                    &head,
+                    Some(era),
+                    id,
+                    &key.text,
+                    maximum,
+                    true,
+                )?;
+            }
+            Ok(())
+        })
+    })
+}
 /// Remove only the selected identity from this DATA prefix. The World owner
 /// must perform its receipt/command validation inside the same contribution.
 pub fn remove_indexed_effect_receipt_state<
