@@ -4,6 +4,9 @@ use oasis7_wasm_abi::encode_canonical_cbor;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+#[path = "effects_command_authorization_tests.rs"]
+mod command_tests;
+
 #[path = "effects_authorization_snapshot_tests.rs"]
 mod snapshot_tests;
 
@@ -225,6 +228,7 @@ fn receipt_two_field_projection_matches_hot_for_optional_and_set_transitions() {
                 order,
                 &hot.view(),
                 &closures.iter().collect::<Vec<_>>(),
+                None,
                 1 << 20,
                 &mut actual,
             )?;

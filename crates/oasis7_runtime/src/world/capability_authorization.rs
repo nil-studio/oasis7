@@ -17,6 +17,9 @@ use super::super::{CapabilityAuthorizationEvent, WorldError};
 use super::World;
 use super::capability_authorization_state::{capability_budget_key, validate_budget_account};
 
+#[path = "capability_authorization_validation_work.rs"]
+pub(in crate::world) mod validation_work;
+
 impl World {
     /// Reject the legacy unproven authority import path.
     ///
@@ -238,70 +241,54 @@ impl World {
     }
 
     pub(super) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> { self.verify_issuer_with_revocation_state(&self.capability_revocation_state, grant) }
-    pub(in crate::world) fn verify_issuer_with_revocation_state(&self, state: &crate::capability_authorization::CapabilityRevocationState, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
-        let issuer = &grant.issuer;
-        let authority = state
-            .authority_records
-            .get(&issuer.issuer_id)
-            .ok_or_else(|| deny("issuer has no finalized authority record"))?;
-        validate_authority_record(authority)?;
-        let proof = state
-            .authority_finality_proofs
-            .get(&issuer.issuer_id)
-            .ok_or_else(|| deny("issuer has no replayable finality proof"))?;
-        self.verify_capability_authority_finality_proof(authority, proof)?;
-        if issuer.issuer_kind != authority.issuer_kind
-            || issuer.governance_epoch != authority.governance_epoch
-            || issuer.finalized_receipt_id != authority.finalized_receipt_id
-            || issuer.key_id != authority.key_id
-            || issuer.issuer_key_epoch != authority.issuer_key_epoch
-            || issuer.authority_rotation_receipt_id != authority.authority_rotation_receipt_id
-            || grant.audience.world_id != authority.world_id
-            || grant.audience.branch_id != authority.branch_id
-            || grant.audience.finality_epoch != authority.finality_epoch
-        {
-            return Err(deny("grant issuer or governance finality binding mismatch"));
+    pub(in crate::world) fn verify_issuer_with_revocation_state(&self,state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2)->Result<(),WorldError>{
+        self.verify_issuer_with_validation(state,grant,&mut validation_work::HotAuthorityValidation)
+    }
+    pub(in crate::world) fn verify_issuer_with_validation<K:validation_work::AuthorityValidationWork>(&self,state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2,work:&mut K)->Result<(),K::Error>{
+        work.charge(20,0)?;
+        let issuer=&grant.issuer;
+        work.lookup(state.authority_records.len(),&issuer.issuer_id)?;
+        let authority=state.authority_records.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no finalized authority record"))?;
+        work.validate_record(authority)?;
+        work.lookup(state.authority_finality_proofs.len(),&issuer.issuer_id)?;
+        let proof=state.authority_finality_proofs.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no replayable finality proof"))?;
+        work.proof(self,authority,proof)?;
+        if !work.text_equal(&issuer.issuer_kind,&authority.issuer_kind)?
+            || issuer.governance_epoch!=authority.governance_epoch
+            || !work.text_equal(&issuer.finalized_receipt_id,&authority.finalized_receipt_id)?
+            || !work.text_equal(&issuer.key_id,&authority.key_id)?
+            || issuer.issuer_key_epoch!=authority.issuer_key_epoch
+            || !work.optional_equal(&issuer.authority_rotation_receipt_id,&authority.authority_rotation_receipt_id)?
+            || !work.text_equal(&grant.audience.world_id,&authority.world_id)?
+            || !work.text_equal(&grant.audience.branch_id,&authority.branch_id)?
+            || grant.audience.finality_epoch!=authority.finality_epoch {
+            return Err(work.denied("grant issuer or governance finality binding mismatch"));
         }
-        let key_bytes = hex::decode(authority.public_key_hex.trim())
-            .map_err(|_| deny("issuer public key is invalid"))?;
-        let key_bytes: [u8; 32] = key_bytes
-            .try_into()
-            .map_err(|_| deny("issuer public key length is invalid"))?;
-        let key = VerifyingKey::from_bytes(&key_bytes)
-            .map_err(|_| deny("issuer public key is invalid"))?;
-        for encoded in [&issuer.signature, &grant.issuance_signature] {
-            let signature_hex = encoded
-                .strip_prefix("ed25519:")
-                .ok_or_else(|| deny("issuer signature algorithm is not ed25519"))?;
-            let bytes =
-                hex::decode(signature_hex).map_err(|_| deny("issuer signature is invalid hex"))?;
-            let bytes: [u8; 64] = bytes
-                .try_into()
-                .map_err(|_| deny("issuer signature length is invalid"))?;
-            key.verify(
-                grant
-                    .canonical_body_bytes()
-                    .map_err(|error| deny(format!("canonical grant body: {error}")))?
-                    .as_slice(),
-                &Signature::from_bytes(&bytes),
-            )
-            .map_err(|_| deny("issuer signature verification failed"))?;
+        let key=work.public_key(&authority.public_key_hex)?;
+        for encoded in [&issuer.signature,&grant.issuance_signature] {
+            work.charge(1,encoded.len() as u64)?;
+            let signature_hex=encoded.strip_prefix("ed25519:").ok_or_else(||work.denied("issuer signature algorithm is not ed25519"))?;
+            let signature=work.signature(signature_hex)?;
+            let body=work.body(grant,"canonical grant body")?;
+            key.verify(body.as_ref(),&signature).map_err(|_|work.denied("issuer signature verification failed"))?;
         }
         Ok(())
     }
 
     pub(super) fn verify_live_revocation(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> { Self::verify_live_revocation_with_state(&self.capability_revocation_state, grant) }
-    pub(in crate::world) fn verify_live_revocation_with_state(state: &crate::capability_authorization::CapabilityRevocationState, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
-        if state.epoch < grant.revocation_epoch {
-            return Err(deny("revocation registry is stale"));
-        }
-        if state.revoked_grant_ids.contains(&grant.grant_id)
-            || state.superseded_by.contains_key(&grant.grant_id)
-        {
-            return Err(deny("grant is revoked or superseded"));
-        }
+    pub(in crate::world) fn verify_live_revocation_with_state(state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2)->Result<(),WorldError>{
+        Self::verify_revocation_with_validation(state,grant,&mut validation_work::HotAuthorityValidation)
+    }
+    pub(in crate::world) fn verify_revocation_with_validation<K:validation_work::AuthorityValidationWork>(state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2,work:&mut K)->Result<(),K::Error>{
+        work.charge(1,0)?;
+        if state.epoch<grant.revocation_epoch {return Err(work.denied("revocation registry is stale"));}
+        work.lookup(state.revoked_grant_ids.len(),&grant.grant_id)?;
+        if state.revoked_grant_ids.contains(&grant.grant_id) {return Err(work.denied("grant is revoked or superseded"));}
+        work.lookup(state.superseded_by.len(),&grant.grant_id)?;
+        if state.superseded_by.contains_key(&grant.grant_id) {return Err(work.denied("grant is revoked or superseded"));}
         Ok(())
     }
+
 }
 
 pub(super) fn validate_authority_record(

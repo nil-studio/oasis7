@@ -1,5 +1,7 @@
 //! Opt-in pending-actions owner. This does not implement a World tick or ACK.
 use super::World;
+#[path = "paged_command.rs"]
+pub(in crate::world) mod commands;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
