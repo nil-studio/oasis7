@@ -796,7 +796,7 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                            '-p', 'action_seed_codegen', '--all-targets', '--locked'])
                  for kind in ('test', 'clippy')]
         driver = dict(argv=[str(root / 'tools/action_seed_codegen/check-json-features.py')],
-                      status='passed', tests_expected=5, tests_executed=5,
+                      status='passed', tests_expected=6, tests_executed=6,
                       business_tests_executed=0)
         self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
         verbose = [dict(cargo[0], argv=[*cargo[0]['argv'][:4], '--verbose', *cargo[0]['argv'][4:]]),
@@ -804,8 +804,8 @@ class ActionReaderSupportEvidence(unittest.TestCase):
         self.assertTrue(entry.support_complete([*verbose, driver], ['action_seed_codegen'], root))
         for commands in (cargo, [driver, *cargo], [*cargo, driver, driver]):
             self.assertFalse(entry.support_complete(commands, ['action_seed_codegen'], root))
-        for changes in (dict(status='failed'), dict(tests_expected=4),
-                        dict(tests_executed=4), dict(business_tests_executed=5),
+        for changes in (dict(status='failed'), dict(tests_expected=5),
+                        dict(tests_executed=5), dict(business_tests_executed=6),
                         dict(tests_expected=True), dict(argv=[*driver['argv'], '--skip'])):
             self.assertFalse(entry.support_complete([*cargo, dict(driver, **changes)],
                                                     ['action_seed_codegen'], root))
@@ -813,10 +813,10 @@ class ActionReaderSupportEvidence(unittest.TestCase):
     def test_feature_driver_counts_are_fixture_evidence_not_business_cases(self):
         argv = ['/reviewed/worktree/tools/action_seed_codegen/check-json-features.py']
         output = '\n'.join(json.dumps(dict(expected_count=1, passed=True, count_ok=True))
-                           for _ in range(5))
+                           for _ in range(6))
         record = command.evidence(argv, output, 0, 'workspace_support')
         self.assertEqual((record['tests_expected'], record['tests_executed'],
-                          record['business_tests_executed']), (5, 5, 0))
+                          record['business_tests_executed']), (6, 6, 0))
         self.assertEqual(record['status'], 'passed')
         self.assertNotEqual(command.evidence(argv, output, 1, 'workspace_support')['status'], 'passed')
         tool = ['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test', '-p', 'action_seed_codegen']
