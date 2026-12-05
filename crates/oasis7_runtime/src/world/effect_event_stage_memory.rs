@@ -59,7 +59,8 @@ pub(super) fn json_with_capacity<const RETAINED: bool, C: FnMut() -> bool>(
         }
         serde_json::Value::Object(v) => {
             if RETAINED {
-                work.charge((v.len() as u64).saturating_mul(2).saturating_add(1), 0)?;
+                let height = usize::BITS as usize - v.len().max(1).leading_zeros() as usize;
+                work.charge(add(add(mul(v.len(), 2)?, mul(height, 2)?)?, 1)? as u64, 0)?;
             }
             let mut n = work
                 .ctx
@@ -135,8 +136,11 @@ fn receipt_with_capacity<const RETAINED: bool, C: FnMut() -> bool>(
                 .checked_mul(size_of::<String>())
                 .ok_or(StageError::Invalid("signature participants"))?,
         )?;
+        if RETAINED {
+            work.charge_depth(participants.len() as u64 + 1, 0, 5)?;
+        }
         for text in participants {
-            work.charge_depth(1, text.len() as u64, 5)?;
+            work.charge_depth(1, text.len() as u64, if RETAINED { 6 } else { 5 })?;
             n = add(n, self::text::<RETAINED>(text))?;
         }
         n = add(
@@ -148,6 +152,9 @@ fn receipt_with_capacity<const RETAINED: bool, C: FnMut() -> bool>(
             .checked_mul(size_of::<crate::ReceiptParticipantSignature>())
             .ok_or(StageError::Invalid("signature participants"))?,
         )?;
+        if RETAINED {
+            work.charge_depth(participant_signatures.len() as u64 + 1, 0, 5)?;
+        }
         for s in participant_signatures {
             let crate::ReceiptParticipantSignature {
                 signer_node_id,
